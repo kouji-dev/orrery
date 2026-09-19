@@ -261,7 +261,9 @@ impl Provider for OpenAiCompatProvider {
             && !req.model.starts_with(prefix.as_str())
         {
             let model = req.model.clone();
-            return once_err(ProviderError::NoSuchModel(model));
+            return once_err(ProviderError::NoSuchModel(format!(
+                "no model named `{model}`"
+            )));
         }
         let body = match request::build_body(&req, &self.capabilities) {
             Ok(b) => b,

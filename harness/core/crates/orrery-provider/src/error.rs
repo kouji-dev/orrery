@@ -58,7 +58,14 @@ pub enum ProviderError {
         max: u64,
     },
     /// The model id is not one this provider serves.
-    #[error("model {0} not available")]
+    ///
+    /// Holds whatever the server said, because only the server knows *why* -
+    /// a typo, a model not pulled yet, one withdrawn. The Display does not
+    /// wrap it in a sentence of its own: a provider that passed the server's
+    /// prose in here produced `model model 'x' not found not available`, which
+    /// is what happens when two layers each assume they are the one adding
+    /// the words.
+    #[error("{0}")]
     NoSuchModel(String),
 }
 

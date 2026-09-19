@@ -121,7 +121,21 @@ fn report(completed: &Completed) {
                 .eprint();
         }
         TurnOutcome::Failed { code, message, .. } => {
-            Report::failure(format!("{code}: {message}")).eprint();
+            // The message, not `{code}: {message}`. `code` is the machine tag
+            // - `connection`, `no_such_model` - and it goes out on the `--json`
+            // path where a parser wants it. Printing both gave a person
+            // `connection: connection: error sending request`, because the
+            // Display already says in words what the tag says in a token.
+            let mut report = Report::failure(message.clone());
+            report = match code.as_str() {
+                "connection" => report
+                    .step("is it running?", "curl <base-url>/v1/models")
+                    .note("a local server answers on its own port; nothing was reached on this one"),
+                "no_such_model" => report.step("what it serves", "curl <base-url>/v1/models"),
+                "auth" => report.step("sign in", "orrery auth login <provider>"),
+                _ => report,
+            };
+            report.eprint();
         }
         other => {
             Report::failure(format!(
