@@ -51,7 +51,7 @@ Options:
           Log level on stderr. Never mixed into `--json` stdout. Repeatable
 
       --provider <SPEC>
-          Where the model comes from, as `<kind>:<what>`: `fixture:<path.jsonl>`, `anthropic:<model>[@<url>]`, `openai-compat:<model>@<url>`, or its `ollama:` / `vllm:` aliases. Only `fixture:` repeats, one stream per pass, the last repeating. Without it, a `[provider]` table decides
+          Where the model comes from, as `<id>:<model>[@<url>]`. The ids are whatever this build registered, and naming one it has not lists them — `--provider ? run -p x` is the quickest way to ask. Only `fixture:` repeats, one stream per pass, the last repeating. Without it, a `[provider]` table decides
 
       --state-dir <PATH>
           Where the session database lives. Defaults to `<workspace>/.orrery`

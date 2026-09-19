@@ -36,10 +36,21 @@ pub struct Cli {
     #[arg(short = 'v', global = true, action = clap::ArgAction::Count)]
     pub verbose: u8,
 
-    /// Where the model comes from, as `<kind>:<what>`: `fixture:<path.jsonl>`,
-    /// `anthropic:<model>[@<url>]`, `openai-compat:<model>@<url>`, or its
-    /// `ollama:` / `vllm:` aliases. Only `fixture:` repeats, one stream per
-    /// pass, the last repeating. Without it, a `[provider]` table decides.
+    /// Where the model comes from, as `<id>:<model>[@<url>]`. The ids are
+    /// whatever this build registered, and naming one it has not lists them —
+    /// `--provider ? run -p x` is the quickest way to ask. Only `fixture:`
+    /// repeats, one stream per pass, the last repeating. Without it, a
+    /// `[provider]` table decides.
+    //
+    // This help **does not enumerate the ids**, and that is the point. It used
+    // to, and it was the third hand-kept copy of the same table: `FORMS` in
+    // `cmd/mod.rs`, a `match` in `orrery-harness::config`, and this. All three
+    // drifted the same way — none of them ever learned `gemini`, so the help
+    // advertised a provider the build could not select and stayed silent about
+    // one it could. The other two collapsed into the registry in plan 19 task
+    // B4; this one cannot, because clap wants a `&'static str` and what is
+    // registered is only known at runtime. So it says where to ask instead of
+    // guessing, which is the one answer that cannot go stale.
     #[arg(long, global = true, value_name = "SPEC")]
     pub provider: Vec<String>,
 
@@ -413,7 +424,8 @@ pub enum RegistryCommand {
 pub enum AuthCommand {
     /// Sign in. Prints a code and a page, then waits for the person.
     Login {
-        /// Which provider. Defaults to `anthropic`.
+        /// Which provider. Optional when this build has exactly one that
+        /// signs in; `orrery auth status` lists them.
         #[arg(value_name = "PROVIDER")]
         provider: Option<String>,
         /// The authorization server to talk to, for a gateway that fronts it.
