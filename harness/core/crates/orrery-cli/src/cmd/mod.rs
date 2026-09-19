@@ -131,6 +131,21 @@ fn provider_choice(cli: &Cli) -> Option<ProviderChoice> {
     })
 }
 
+/// The model a [`ProviderChoice`] was named with, if it was named with one.
+///
+/// `model` is the one key [`ProviderSettings`] gives an accessor for, and this
+/// is why: the kernel has to put *something* in the request, and the only
+/// honest something is what the person wrote after the colon. Core still learns
+/// nothing about what the id means — it reads a model id and hands it back.
+fn model_named_by(choice: Option<&ProviderChoice>) -> Option<String> {
+    match choice? {
+        ProviderChoice::Named { settings, .. } => settings.model().map(str::to_owned),
+        // A fixture replays a file whatever it is asked for, and `Custom` is an
+        // embedder that never went through a flag.
+        _ => None,
+    }
+}
+
 /// Turn the global flags into something [`Session::build`] can use.
 ///
 /// [`Session::build`]: crate::session::Session::build
@@ -151,17 +166,36 @@ pub fn setup(cli: &Cli) -> Setup {
     // The flag first, then the `[provider]` table in force. Neither is
     // privileged over the other in what it can *name*; the flag simply wins
     // when both speak.
-    let provider = provider_choice(cli).or_else(|| {
+    let flagged = provider_choice(cli);
+    let from_flag = model_named_by(flagged.as_ref());
+    let provider = flagged.or_else(|| {
         orrery_harness::config::provider_choice(&resolved.values, &resolved.profile.name)
     });
+    // **The model a provider was named with is the model the turn asks for.**
+    //
+    // It was not, and the defect was invisible for as long as the only reachable
+    // provider was the fixture, which ignores the model and replays a file
+    // whatever you ask it. Point the same flag at a real endpoint and the
+    // request goes out asking for `fixture`, which every server on earth answers
+    // `no_such_model` to — `orrery --provider ollama:qwen3:4b run -p hi` failed
+    // exactly that way.
+    //
+    // Three sources, closest first: the `--provider <id>:<model>` flag, the
+    // top-level `model =` key, then `[provider] model`. The flag is applied
+    // after the layers because a flag beats a file, which is the same precedence
+    // the provider *choice* above already follows.
     let kernel = orrery_harness::kernel_config(
         &resolved.values,
         &resolved.profile.name,
         KernelConfig {
-            model: "fixture".to_owned(),
+            model: model_named_by(provider.as_ref()).unwrap_or_else(|| "fixture".to_owned()),
             ..KernelConfig::default()
         },
     );
+    let kernel = match from_flag {
+        Some(model) => KernelConfig { model, ..kernel },
+        None => kernel,
+    };
 
     // The `[[route]]` list lives beside `[permissions]`, in the workspace's own
     // `orrery.toml`. One file a person already has, rather than a flag: a
@@ -208,5 +242,45 @@ pub fn session(cli: &Cli) -> crate::session::Session {
         Ok(session) => session,
         Err(e @ crate::session::SetupError::NoProvider) => fail(Exit::Usage, e),
         Err(e) => fail(Exit::Kernel, e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn named(model: Option<&str>) -> ProviderChoice {
+        let mut settings = ProviderSettings::new();
+        if let Some(model) = model {
+            settings = settings.with("model", model);
+        }
+        ProviderChoice::Named {
+            id: "vendorco".to_owned(),
+            settings,
+        }
+    }
+
+    /// The model after the colon is the model the request asks for.
+    #[test]
+    fn a_named_provider_carries_its_model() {
+        assert_eq!(
+            model_named_by(Some(&named(Some("vendorco-large")))).as_deref(),
+            Some("vendorco-large")
+        );
+    }
+
+    /// And a provider named without one leaves the model to the layers, which
+    /// is what keeps a bare `--provider <id>` reading `model =` from a file.
+    #[test]
+    fn a_provider_named_without_a_model_decides_nothing() {
+        assert_eq!(model_named_by(Some(&named(None))), None);
+        assert_eq!(model_named_by(None), None);
+        assert_eq!(
+            model_named_by(Some(&ProviderChoice::Fixture {
+                passes: vec![PathBuf::from("a.jsonl")]
+            })),
+            None,
+            "a fixture replays a file whatever it is asked for"
+        );
     }
 }
