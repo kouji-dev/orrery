@@ -5,7 +5,16 @@ use clap::{Parser, Subcommand, ValueEnum};
 
 /// One binary that starts a kernel, attaches a renderer, and explains itself.
 #[derive(Debug, Parser)]
-#[command(name = "orrery", version, about, long_about = None)]
+#[command(
+    name = "orrery",
+    version,
+    long_version = crate::style::long_version(),
+    about,
+    long_about = None,
+    // `--help`, `--version` and every usage error come from clap rather than
+    // from this crate, so they need telling. See `style::clap_styles`.
+    styles = crate::style::clap_styles()
+)]
 pub struct Cli {
     /// Which profile to resolve.
     #[arg(long, global = true, value_name = "NAME")]
