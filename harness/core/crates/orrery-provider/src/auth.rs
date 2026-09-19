@@ -9,15 +9,75 @@ use orrery_proto::Surface;
 
 use crate::error::ProviderError;
 
-/// How a provider can be signed in to.
+/// The shape of a way in.
+///
+/// Only the shape: what it is *called* and which variables it reads belong to
+/// the [`AuthMethod`] that carries it, because those differ per provider while
+/// the shape does not.
 #[non_exhaustive]
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub enum AuthMethod {
+pub enum AuthKind {
     /// A long-lived key held in the credential broker under a named grant.
     ApiKey,
-    /// A device-code flow: the person types a short code on a page the
-    /// provider names, and the flow polls until they have.
+    /// A browser or device-code flow ending in a token that expires.
     OAuth,
+}
+
+/// One way in, as the provider describes it.
+///
+/// # Why this is data and not a bare tag
+///
+/// It was `enum AuthMethod { ApiKey, OAuth }`, which cannot answer either
+/// question a person actually asks. *What do I call this?* — "Anthropic API
+/// key" and "Sign in with browser" are the provider's words, not a shape's.
+/// *Which variable do I set?* — a provider reading `ANTHROPIC_API_KEY` and one
+/// reading `GOOGLE_CLOUD_PROJECT` were the same tag, so `auth status` could
+/// name neither and the stepper had nothing to offer.
+///
+/// The fields are `&'static str` so a provider keeps declaring
+/// `const METHODS: &[AuthMethod]`, which is how every one of them already does
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct AuthMethod {
+    /// What `--method` takes, and what a ledger line records. Stable.
+    pub id: &'static str,
+    /// What a person is shown. The provider's own words.
+    pub label: &'static str,
+    /// Which shape it is.
+    pub kind: AuthKind,
+    /// The environment variables this method reads, most preferred first.
+    ///
+    /// Empty is meaningful: a flow that ends in a stored token reads no
+    /// variable, and `auth status` must not invent one.
+    pub env: &'static [&'static str],
+}
+
+impl AuthMethod {
+    /// A key under a grant, read from `env`.
+    #[must_use]
+    pub const fn api_key(
+        id: &'static str,
+        label: &'static str,
+        env: &'static [&'static str],
+    ) -> Self {
+        Self {
+            id,
+            label,
+            kind: AuthKind::ApiKey,
+            env,
+        }
+    }
+
+    /// A flow ending in a token this harness stores and refreshes.
+    #[must_use]
+    pub const fn oauth(id: &'static str, label: &'static str) -> Self {
+        Self {
+            id,
+            label,
+            kind: AuthKind::OAuth,
+            env: &[],
+        }
+    }
 }
 
 /// Where a provider's credentials stand.
@@ -95,6 +155,24 @@ pub trait AuthCtx: Send + Sync {
     /// [`ProviderError::Auth`] when there is nobody to ask, or the person
     /// declined.
     async fn ask(&self, surface: Surface) -> Result<serde_json::Value, ProviderError>;
+
+    /// Put a surface in front of whoever is driving and **carry on**.
+    ///
+    /// [`ask`](Self::ask) blocks for an answer, which is wrong for the two
+    /// things a login most needs to show: a device code, which the person
+    /// types somewhere else while the flow polls, and the guidance before a
+    /// step ("run `gcloud auth application-default login`, then give me the
+    /// project"). Both are told, not asked. Routing them through `ask` would
+    /// stall the flow waiting for an answer that is never coming.
+    ///
+    /// The default does nothing, which is the honest behaviour for a driver
+    /// with nowhere to draw — `--json` piped to a file, a profile with
+    /// `consent = "never"`, an eval run. Progress a nobody cannot see is not
+    /// an error; a *question* nobody can answer still is, which is why `ask`
+    /// has no default.
+    async fn notify(&self, surface: Surface) {
+        let _ = surface;
+    }
 }
 
 /// A provider's credential lifecycle.

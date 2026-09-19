@@ -105,7 +105,11 @@ impl OptionalKeyAuth {
 
 /// One way in. There is no OAuth flow for "whatever you are running", because
 /// there is no authorization server to name.
-const METHODS: &[AuthMethod] = &[AuthMethod::ApiKey];
+const METHODS: &[AuthMethod] = &[AuthMethod::api_key(
+    "api-key",
+    "API key",
+    &["OPENAI_API_KEY"],
+)];
 
 #[async_trait]
 impl ProviderAuth for OptionalKeyAuth {

@@ -184,7 +184,10 @@ impl std::fmt::Debug for DeviceCodeAuth {
 }
 
 /// Both variants, both implemented.
-const METHODS: &[AuthMethod] = &[AuthMethod::ApiKey, AuthMethod::OAuth];
+const METHODS: &[AuthMethod] = &[
+    AuthMethod::api_key("api-key", "Anthropic API key", &["ANTHROPIC_API_KEY"]),
+    AuthMethod::oauth("device-code", "Sign in with a device code"),
+];
 
 impl DeviceCodeAuth {
     /// A flow over a transport and a store of the caller's choosing.

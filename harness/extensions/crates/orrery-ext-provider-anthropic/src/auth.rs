@@ -64,7 +64,11 @@ impl std::fmt::Debug for ApiKeyAuth {
 /// which is a separate [`ProviderAuth`] rather than a branch inside this one:
 /// they store different things under different names and share nothing but the
 /// grant.
-const METHODS: &[AuthMethod] = &[AuthMethod::ApiKey];
+const METHODS: &[AuthMethod] = &[AuthMethod::api_key(
+    "api-key",
+    "Anthropic API key",
+    &["ANTHROPIC_API_KEY"],
+)];
 
 impl ApiKeyAuth {
     /// Auth for one grant name.

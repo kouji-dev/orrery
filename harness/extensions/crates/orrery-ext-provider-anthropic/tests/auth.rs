@@ -5,7 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use orrery_ext_provider_anthropic::auth::{ApiKeyAuth, CredStore, MemoryCredStore};
 use orrery_proto::{Surface, SurfaceKind};
-use orrery_provider::{AuthCtx, AuthMethod, AuthState, ProviderAuth, ProviderError};
+use orrery_provider::{AuthCtx, AuthKind, AuthState, ProviderAuth, ProviderError};
 
 /// Answers whatever it is asked with a fixed value.
 struct Canned(serde_json::Value);
@@ -60,11 +60,19 @@ async fn a_present_key_is_ready() {
         auth.state().await.expect("state"),
         AuthState::Ready { .. }
     ));
-    assert!(auth.methods().contains(&AuthMethod::ApiKey));
+    // The method is data now, so this checks what a person is actually shown
+    // and which variable it reads - not merely that a tag is present.
+    let [only] = auth.methods() else {
+        panic!("this half offers exactly one way in: {:?}", auth.methods())
+    };
+    assert_eq!(only.kind, AuthKind::ApiKey);
+    assert_eq!(only.id, "api-key");
+    assert_eq!(only.label, "Anthropic API key");
+    assert_eq!(only.env, ["ANTHROPIC_API_KEY"]);
     // OAuth is `oauth::DeviceCodeAuth`, a `ProviderAuth` of its own, and
     // `tests/oauth.rs` is where it is exercised. This half offers one method
     // and says so, rather than advertising a flow it does not run.
-    assert!(!auth.methods().contains(&AuthMethod::OAuth));
+    assert!(!auth.methods().iter().any(|m| m.kind == AuthKind::OAuth));
 }
 
 #[tokio::test]

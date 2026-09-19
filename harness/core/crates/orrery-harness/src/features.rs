@@ -241,19 +241,35 @@ pub fn anthropic_auth(
 ) -> Result<Arc<dyn orrery_provider::ProviderAuth>, BuildError> {
     #[cfg(feature = "anthropic")]
     {
+        use orrery_ext_provider_anthropic::auth::ApiKeyAuth;
         use orrery_ext_provider_anthropic::oauth::{
             AUTH_BASE_URL, DeviceCodeAuth, HttpTransport, OAuthConfig,
         };
+        use orrery_provider::{AuthMethod, EitherAuth};
+
+        let store = grant_store(state_dir);
         let config = OAuthConfig {
             grant: grant.to_owned(),
             ..OAuthConfig::anthropic()
         };
         let transport = Arc::new(HttpTransport::new(base_url.unwrap_or(AUTH_BASE_URL)));
-        Ok(Arc::new(DeviceCodeAuth::new(
-            config,
-            grant_store(state_dir),
-            transport,
-        )))
+
+        // Both halves, offered. This returned the device-code one alone, whose
+        // `client_id` is a placeholder until Anthropic publishes one — so the
+        // command the binary tells people to run reached the flow that cannot
+        // finish, while the key flow beside it, which works and is tested,
+        // could only be used by setting `ANTHROPIC_API_KEY` by hand.
+        Ok(Arc::new(
+            EitherAuth::new("How do you want to sign in to Anthropic?")
+                .or(
+                    AuthMethod::api_key("api-key", "Paste an API key", &["ANTHROPIC_API_KEY"]),
+                    Arc::new(ApiKeyAuth::new(grant, Arc::clone(&store))),
+                )
+                .or(
+                    AuthMethod::oauth("device-code", "Sign in with a device code"),
+                    Arc::new(DeviceCodeAuth::new(config, store, transport)),
+                ),
+        ))
     }
     #[cfg(not(feature = "anthropic"))]
     {

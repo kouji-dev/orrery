@@ -22,6 +22,7 @@
 
 pub mod accumulate;
 pub mod auth;
+mod choice;
 pub mod counter;
 pub mod error;
 pub mod event;
@@ -29,7 +30,8 @@ pub mod provider;
 pub mod request;
 
 pub use accumulate::{AccumulateError, CompletedToolCall, ToolCallAccumulator};
-pub use auth::{AuthCtx, AuthMethod, AuthState, ProviderAuth};
+pub use auth::{AuthCtx, AuthKind, AuthMethod, AuthState, ProviderAuth};
+pub use choice::EitherAuth;
 pub use counter::{HeuristicCounter, TokenCounter};
 pub use error::ProviderError;
 pub use event::{ModelEvent, StopReason};

@@ -217,30 +217,219 @@ fn report(grant: &str, state: &AuthState, json: bool) {
     }
 }
 
-/// A client that prints what it is asked to draw and answers nothing.
+/// The terminal's side of a login: draw each step, and answer the ones that
+/// are questions.
 ///
-/// The device-code flow needs no answer — the person answers in a browser —
-/// so this is the whole of the terminal's side of it.
+/// # Why this answers at all
+///
+/// It used to print and return an empty object, which was enough while the
+/// only flow was device-code — nobody types anything here, they type it in a
+/// browser. The moment a provider offers a *choice* of how to sign in, or asks
+/// for a key, an empty answer means "no method was chosen" and the login
+/// cannot start.
+///
+/// So the two surfaces a login actually asks with are answered here, and
+/// nothing else is: a [`SurfaceKind::Question`] by its choices, a
+/// [`SurfaceKind::Form`] field by field. Anything else is drawn and passed
+/// over, which is what [`AuthCtx::notify`] is for.
+///
+/// **`--json` never prompts.** Its stdout is a stream somebody is parsing and
+/// its stdin is usually closed; a prompt there would hang a pipeline. It emits
+/// the surface as data and refuses to answer, so the flow fails with a reason
+/// instead of blocking forever.
 struct Printing {
     json: bool,
+}
+
+impl Printing {
+    /// Draw a surface, as prose for a person or as data for a parser.
+    fn draw(&self, surface: &Surface) {
+        use std::io::Write as _;
+        match &surface.kind {
+            SurfaceKind::Markdown { value, .. } if !self.json => print!("{value}"),
+            SurfaceKind::Progress { label, .. } if !self.json => println!("{label}"),
+            // `--json` stdout stays parseable: the surface goes out as the
+            // object a client would have been handed, not as prose.
+            _ => println!(
+                "{}",
+                serde_json::to_value(surface).unwrap_or(serde_json::Value::Null)
+            ),
+        }
+        let _ = std::io::stdout().flush();
+    }
+
+    /// Refuse to prompt, with the reason this driver cannot.
+    fn cannot_ask(what: &str) -> ProviderError {
+        ProviderError::Auth(format!(
+            "there is nobody to ask: {what} needs an answer, and this is `--json`; \
+             run `orrery auth login` without `--json` to sign in interactively"
+        ))
+    }
 }
 
 #[async_trait]
 impl AuthCtx for Printing {
     async fn ask(&self, surface: Surface) -> Result<serde_json::Value, ProviderError> {
         match &surface.kind {
-            SurfaceKind::Markdown { value, .. } if !self.json => print!("{value}"),
-            // `--json` stdout stays parseable: the surface goes out as the
-            // object a client would have been handed, not as prose.
-            _ => println!(
-                "{}",
-                serde_json::to_value(&surface).unwrap_or(serde_json::Value::Null)
-            ),
+            SurfaceKind::Question { prompt, choices, .. } if !choices.is_empty() => {
+                if self.json {
+                    self.draw(&surface);
+                    return Err(Self::cannot_ask("a choice of sign-in method"));
+                }
+                ask_choice(prompt, choices).map(serde_json::Value::String)
+            }
+            SurfaceKind::Form { fields, .. } => {
+                if self.json {
+                    self.draw(&surface);
+                    return Err(Self::cannot_ask("a form"));
+                }
+                ask_form(fields)
+            }
+            _ => {
+                self.draw(&surface);
+                Ok(serde_json::Value::Object(serde_json::Map::new()))
+            }
         }
-        use std::io::Write as _;
-        let _ = std::io::stdout().flush();
-        Ok(serde_json::Value::Object(serde_json::Map::new()))
     }
+
+    /// Told, not asked: draw it and let the flow carry on.
+    async fn notify(&self, surface: Surface) {
+        self.draw(&surface);
+    }
+}
+
+/// One of a fixed set, by number or by id.
+fn ask_choice(prompt: &str, choices: &[orrery_proto::Choice]) -> Result<String, ProviderError> {
+    use std::io::Write as _;
+    println!("{prompt}");
+    for (at, choice) in choices.iter().enumerate() {
+        println!("  {}) {}", at + 1, choice.label);
+    }
+    // The first is the default because that is the order the provider offered
+    // them in, and a person pressing Enter means "the obvious one".
+    let default = &choices[0];
+    print!("[1-{}, default 1]: ", choices.len());
+    let _ = std::io::stdout().flush();
+
+    let line = read_line()?;
+    let line = line.trim();
+    if line.is_empty() {
+        return Ok(default.value.clone());
+    }
+    if let Ok(n) = line.parse::<usize>() {
+        if let Some(choice) = n.checked_sub(1).and_then(|at| choices.get(at)) {
+            return Ok(choice.value.clone());
+        }
+    }
+    // A person who typed the id rather than its number meant the id.
+    choices
+        .iter()
+        .find(|c| c.value.eq_ignore_ascii_case(line) || c.label.eq_ignore_ascii_case(line))
+        .map(|c| c.value.clone())
+        .ok_or_else(|| ProviderError::Auth(format!("`{line}` is not one of the offered answers")))
+}
+
+/// Every field of a form, in order, secrets without an echo.
+fn ask_form(fields: &[orrery_proto::Field]) -> Result<serde_json::Value, ProviderError> {
+    use std::io::Write as _;
+    let mut answers = serde_json::Map::new();
+    for (at, field) in fields.iter().enumerate() {
+        // Which step of how many, so the reader knows the shape of what is
+        // coming — the same courtesy the ratatui form widget extends.
+        if fields.len() > 1 {
+            println!("({} of {})", at + 1, fields.len());
+        }
+        let secret = matches!(field.kind, orrery_proto::FieldKind::Secret {});
+        match &field.default {
+            Some(default) if !secret => print!("{} [{default}]: ", field.label),
+            _ => print!("{}: ", field.label),
+        }
+        let _ = std::io::stdout().flush();
+
+        let typed = if secret { read_secret()? } else { read_line()? };
+        let typed = typed.trim().to_owned();
+        let value = match (typed.is_empty(), &field.default) {
+            (true, Some(default)) => default.clone(),
+            _ => typed,
+        };
+        if value.is_empty() && field.required {
+            return Err(ProviderError::Auth(format!(
+                "`{}` is required and nothing was entered; nothing was stored",
+                field.label
+            )));
+        }
+        answers.insert(field.name.clone(), serde_json::Value::String(value));
+    }
+    Ok(serde_json::Value::Object(answers))
+}
+
+/// A line of stdin.
+fn read_line() -> Result<String, ProviderError> {
+    let mut line = String::new();
+    match std::io::stdin().read_line(&mut line) {
+        // End of input is a person who cannot answer, not an empty answer.
+        Ok(0) => Err(ProviderError::Auth(
+            "stdin ended before the question was answered; nothing was stored".to_owned(),
+        )),
+        Ok(_) => Ok(line),
+        Err(e) => Err(ProviderError::Auth(format!(
+            "could not read the answer: {e}"
+        ))),
+    }
+}
+
+/// A line of stdin that is never echoed.
+///
+/// A key pasted into a terminal that echoes it ends up in the scrollback, and
+/// in any screen recording — which is the whole reason
+/// [`orrery_proto::FieldKind::Secret`] exists. Raw mode is entered for the read
+/// and left on every path out, including the error ones.
+fn read_secret() -> Result<String, ProviderError> {
+    use std::io::IsTerminal as _;
+
+    use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, read};
+    use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
+
+    // DEFECT: this read blocked forever when stdin was a pipe. Raw mode is a
+    // property of the *console*, so `enable_raw_mode` succeeds even when this
+    // process's stdin is `printf ... | orrery auth login`, and `read()` then
+    // waits on a terminal event that is never coming. A piped key is already
+    // not echoed anywhere, so the plain read is both correct and the only one
+    // that terminates.
+    if !std::io::stdin().is_terminal() {
+        return read_line();
+    }
+
+    enable_raw_mode()
+        .map_err(|e| ProviderError::Auth(format!("could not read without echoing: {e}")))?;
+    let mut typed = String::new();
+    let outcome = loop {
+        match read() {
+            Ok(Event::Key(KeyEvent {
+                code, modifiers, ..
+            })) => match code {
+                KeyCode::Enter => break Ok(typed.clone()),
+                KeyCode::Backspace => {
+                    typed.pop();
+                }
+                // Ctrl-C in raw mode is ours to honour: the terminal will not
+                // deliver a signal, so a person who cannot get out is stuck.
+                KeyCode::Char('c') if modifiers.contains(KeyModifiers::CONTROL) => {
+                    break Err(ProviderError::Auth(
+                        "cancelled; nothing was stored".to_owned(),
+                    ));
+                }
+                KeyCode::Char(c) => typed.push(c),
+                _ => {}
+            },
+            Ok(_) => {}
+            Err(e) => break Err(ProviderError::Auth(format!("could not read the key: {e}"))),
+        }
+    };
+    let _ = disable_raw_mode();
+    // The Enter the person pressed was swallowed by raw mode.
+    println!();
+    outcome
 }
 
 /// A runtime for the one async call this command makes.

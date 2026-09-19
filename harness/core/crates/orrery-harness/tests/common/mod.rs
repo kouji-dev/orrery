@@ -199,7 +199,12 @@ pub struct NeedsLogin;
 #[async_trait]
 impl ProviderAuth for NeedsLogin {
     fn methods(&self) -> &[orrery_provider::AuthMethod] {
-        &[orrery_provider::AuthMethod::ApiKey]
+        const M: &[orrery_provider::AuthMethod] = &[orrery_provider::AuthMethod::api_key(
+            "api-key",
+            "test key",
+            &[],
+        )];
+        M
     }
 
     async fn state(&self) -> Result<orrery_provider::AuthState, ProviderError> {

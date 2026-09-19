@@ -17,7 +17,7 @@ use orrery_ext_provider_anthropic::oauth::{
     Clock, DeviceCodeAuth, OAuthConfig, OAuthTransport, TokenForm,
 };
 use orrery_proto::{Surface, SurfaceKind};
-use orrery_provider::{AuthCtx, AuthMethod, AuthState, ProviderAuth, ProviderError};
+use orrery_provider::{AuthCtx, AuthKind, AuthState, ProviderAuth, ProviderError};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
@@ -191,7 +191,15 @@ async fn the_happy_path_stores_a_token_and_reports_the_account() {
         Some("ort-live-1")
     );
 
-    assert!(auth.methods().contains(&AuthMethod::OAuth));
+    let oauth = auth
+        .methods()
+        .iter()
+        .find(|m| m.kind == AuthKind::OAuth)
+        .expect("the device-code way is offered");
+    assert_eq!(oauth.id, "device-code");
+    // A flow ending in a stored token reads no variable, and `auth status`
+    // must not invent one.
+    assert!(oauth.env.is_empty());
 }
 
 #[tokio::test]
