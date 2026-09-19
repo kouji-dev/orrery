@@ -6,3 +6,4 @@ publish = false
 
 [dependencies]
 fixture-ext-thing = { path = "../../../extensions/crates/fixture-ext-thing" }
+fixture-client-renderer = { path = "../../../clients/renderer" }

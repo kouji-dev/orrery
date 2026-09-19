@@ -30,7 +30,18 @@ default = [
   "builtin-tools", "sqlite", "fixture-provider", "views-default", "agents-default",
   "memory-file", "rpc-extensions", "wasm-extensions", "graders",
   "git-tools", "lsp-tools",
+  "client-ratatui", "client-json",
 ]
+# The two first-party renderers, linked and registered here for the same reason
+# the tool bundles are: the facade is the composition root, and a renderer is a
+# contribution like any other. **Default-on**, because without them a build can
+# resolve a turn and has nothing to show it with - the catalog would be empty
+# and `orrery` would answer "no client is registered" on a machine that has
+# every other feature. They are still ordinary contributions: a build with
+# `--no-default-features` draws with whatever `[ui.<id>]` describes, and a
+# third-party renderer registers through the identical door.
+client-ratatui = ["dep:orrery-client-ratatui"]
+client-json = ["dep:orrery-client-json"]
 # The three ported example extensions (phase 4). **Off by default**: they are
 # demos, and a shipped binary has no business carrying them. On, they are
 # registered through the same door the builtin tools go through, so `orrery ext
@@ -65,7 +76,7 @@ agents-default = ["dep:orrery-ext-agents-default"]
 memory-file = ["dep:orrery-ext-memory-file"]
 # Node, python and plain process extensions. On by default: `orrery install`
 # happily installs one, so a build that cannot start it is a build that lies.
-rpc-extensions = ["dep:orrery-host-rpc"]
+rpc-extensions = ["dep:orrery-host-rpc", "dep:orrery-ext-runtime-node"]
 # The wasm runtime: the one runtime with a real sandbox, and the only reason
 # `orrery-wit`'s arena encoding is in the binary at all. On by default so the
 # engine a `runtime = "wasm"` manifest needs is present rather than a rebuild
@@ -141,6 +152,13 @@ tracing = { workspace = true }
 
 # --- the first-party set, each behind its feature ---------------------------
 orrery-ext-tools-builtin = { path = "../../../extensions/crates/orrery-ext-tools-builtin", optional = true }
+# The two first-party renderers. `cargo xtask deps-check` rule 1 allows the
+# facade to name a client for the same reason it already allows it to name an
+# extension: this crate is the composition root, not a library underneath the
+# kernel.
+orrery-client-host = { workspace = true }
+orrery-client-ratatui = { path = "../../../clients/ratatui", optional = true }
+orrery-client-json = { path = "../../../clients/json", optional = true }
 orrery-ext-session-sqlite = { path = "../../../extensions/crates/orrery-ext-session-sqlite", optional = true }
 orrery-ext-provider-fixture = { path = "../../../extensions/crates/orrery-ext-provider-fixture", optional = true }
 orrery-ext-provider-anthropic = { path = "../../../extensions/crates/orrery-ext-provider-anthropic", optional = true }
@@ -162,6 +180,7 @@ release-train = { path = "../../../extensions/examples/release-train", optional 
 # these were dev-dependencies - reachable from `tests/parity.rs` and from
 # nowhere the product could use them.
 orrery-host-rpc = { path = "../orrery-host-rpc", optional = true }
+orrery-ext-runtime-node = { path = "../../../extensions/crates/orrery-ext-runtime-node", optional = true }
 orrery-host-wasm = { path = "../orrery-host-wasm", optional = true }
 
 [dev-dependencies]

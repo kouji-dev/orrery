@@ -92,30 +92,102 @@ impl fmt::Display for Timestamp {
 
 /// Where a package's bytes actually come from.
 ///
-/// The registry indexes; it does not host. `kind` is pinned per variant because
-/// `crates-io` is not what any `rename_all` rule produces from `CratesIo`.
-#[non_exhaustive]
+/// The registry indexes; it does not host.
+///
+/// # Open on purpose, and byte-identical anyway
+///
+/// This was a closed enum of three variants, which meant an organisation that
+/// mirrors its extensions somewhere this build has never heard of could not
+/// write the index it already has: pinning an artefact needed a new variant in
+/// this crate, a release, and an upgrade on every machine.
+///
+/// So it is a `kind` and the keys that locate the package under it. The
+/// serialisation is **unchanged to the byte** — `{"kind":"crates-io","name":"x"}`
+/// still reads and writes exactly that — because an index is signed as text and
+/// every entry signature covers a line holding this value's one-line spelling.
+/// `golden::a_signed_index_from_before_still_verifies` is the proof, and it
+/// holds a document signed by the previous build.
+///
+/// What this crate still *understands* is the three it always did; what it can
+/// now *carry* is anything. A kind nothing here knows is read, round-tripped and
+/// hashed correctly, and staged by whichever fetcher the organisation installed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind")]
-pub enum EntrySource {
+pub struct EntrySource {
+    /// What sort of place the bytes are in: `crates-io`, `npm`, `url`, or a
+    /// name only the organisation's own fetcher knows.
+    pub kind: String,
+    /// The keys that locate the package under that kind — `name`, `url`, or
+    /// whatever the kind needs. Sorted, so a rendering cannot depend on the
+    /// order somebody typed them in.
+    #[serde(flatten)]
+    pub locator: BTreeMap<String, String>,
+}
+
+impl EntrySource {
+    /// A source of `kind`, located by `locator`.
+    #[must_use]
+    pub fn new(kind: impl Into<String>, locator: BTreeMap<String, String>) -> Self {
+        Self {
+            kind: kind.into(),
+            locator,
+        }
+    }
+
+    /// A source located by a single key, which is every kind so far.
+    #[must_use]
+    pub fn of(
+        kind: impl Into<String>,
+        key: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Self {
+        let mut locator = BTreeMap::new();
+        locator.insert(key.into(), value.into());
+        Self::new(kind, locator)
+    }
+
     /// A crates.io crate.
-    #[serde(rename = "crates-io")]
-    CratesIo {
-        /// The crate name.
-        name: String,
-    },
+    #[must_use]
+    pub fn crates_io(name: impl Into<String>) -> Self {
+        Self::of("crates-io", "name", name)
+    }
+
     /// An npm package.
-    #[serde(rename = "npm")]
-    Npm {
-        /// The package name.
-        name: String,
-    },
+    #[must_use]
+    pub fn npm(name: impl Into<String>) -> Self {
+        Self::of("npm", "name", name)
+    }
+
     /// A tarball at a URL the organisation controls.
-    #[serde(rename = "url")]
-    Url {
-        /// Where.
-        url: String,
-    },
+    #[must_use]
+    pub fn url(url: impl Into<String>) -> Self {
+        Self::of("url", "url", url)
+    }
+
+    /// One locator key, if this source has it.
+    #[must_use]
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.locator.get(key).map(String::as_str)
+    }
+
+    /// The package's name, for a kind that names one.
+    #[must_use]
+    pub fn name(&self) -> Option<&str> {
+        self.get("name")
+    }
+
+    /// The one string that locates the package: its `name`, else its `url`,
+    /// else whatever single key a kind this build does not know uses.
+    ///
+    /// It is deliberately not called `url`: [`EntrySource::url`] is the
+    /// constructor, and one name cannot be both. `get("url")` is the accessor
+    /// for that key specifically.
+    #[must_use]
+    pub fn target(&self) -> &str {
+        self.name()
+            .or_else(|| self.get("url"))
+            .or_else(|| self.locator.values().next().map(String::as_str))
+            .unwrap_or("")
+    }
 }
 
 impl std::str::FromStr for EntrySource {
@@ -124,11 +196,16 @@ impl std::str::FromStr for EntrySource {
     /// The same spelling [`EntrySource`] prints, so `orrery registry add
     /// --source crates-io:x` and what the index shows are one string.
     ///
-    /// An index pins **three** of [`crate::VOCABULARY`] — the three whose bytes
+    /// An index pins **three** of the source vocabulary — the three whose bytes
     /// the registry can hash. The others are install-only, and saying so is not
     /// the same as having a second vocabulary: `crate:` means here exactly what
     /// it means at `orrery install`, and a refusal here prints the same list
     /// that one does.
+    ///
+    /// This stays a closed list while the *document* is open, and the
+    /// difference is the point: a person typing a source at a command line is
+    /// told what this build can act on, while an index written elsewhere may
+    /// pin a kind only the fetcher on that machine understands.
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let bad = |message: &str| RegistryError::SourceSyntax {
             input: text.to_owned(),
@@ -142,23 +219,17 @@ impl std::str::FromStr for EntrySource {
         }
         Ok(match kind {
             // `crate` is the other spelling `orrery install` accepts for the
-            // same concept. It parses to the same variant and is written back
+            // same concept. It parses to the same kind and is written back
             // as `crates-io:`, so an index holds one spelling.
-            "crates-io" | "crate" => EntrySource::CratesIo {
-                name: rest.to_owned(),
-            },
-            "npm" => EntrySource::Npm {
-                name: rest.to_owned(),
-            },
-            "url" => EntrySource::Url {
-                url: rest.to_owned(),
-            },
+            "crates-io" | "crate" => EntrySource::crates_io(rest),
+            "npm" => EntrySource::npm(rest),
+            "url" => EntrySource::url(rest),
             other => {
                 return Err(bad(&format!(
-                    "`{other}` is not something an index can pin; an index pins \
+                    "`{other}` is not something `orrery registry add` can pin; it pins \
                      `crates-io:<name>`, `npm:<name>` and `url:<url>`. The full \
                      source vocabulary, which `orrery install` takes, is {vocabulary}",
-                    vocabulary = crate::source::VOCABULARY
+                    vocabulary = crate::source::SourceRegistry::builtin().vocabulary()
                 )));
             }
         })
@@ -166,12 +237,29 @@ impl std::str::FromStr for EntrySource {
 }
 
 impl fmt::Display for EntrySource {
+    /// `kind:target` — the one line an entry signature covers.
+    ///
+    /// # Every locator key is in here, and that is not cosmetic
+    ///
+    /// [`Entry::signed_bytes`] renders this value, so whatever this leaves out
+    /// is a field nobody signed. A kind with one locator prints
+    /// `crates-io:orrery-ext-x`, exactly as it always did; a kind with several
+    /// prints all of them, sorted, so an artefact pinned by repository *and*
+    /// digest cannot have its digest swapped while the signature still
+    /// verifies. The three kinds that existed before this was an open shape all
+    /// have exactly one key, which is why the bytes did not move.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            EntrySource::CratesIo { name } => write!(f, "crates-io:{name}"),
-            EntrySource::Npm { name } => write!(f, "npm:{name}"),
-            EntrySource::Url { url } => write!(f, "url:{url}"),
+        if self.locator.len() <= 1 {
+            return write!(f, "{}:{}", self.kind, self.target());
         }
+        write!(f, "{}:", self.kind)?;
+        for (i, (key, value)) in self.locator.iter().enumerate() {
+            if i > 0 {
+                f.write_str(",")?;
+            }
+            write!(f, "{key}={value}")?;
+        }
+        Ok(())
     }
 }
 

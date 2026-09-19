@@ -67,8 +67,7 @@ pub fn sandbox_home() -> &'static Path {
     static HOME: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
     HOME.get_or_init(|| {
         let dir = tempfile::tempdir().expect("a temporary home");
-        std::fs::create_dir_all(dir.path().join("ProgramData"))
-            .expect("the sandboxed ProgramData");
+        std::fs::create_dir_all(dir.path().join("ProgramData")).expect("the sandboxed ProgramData");
         dir
     })
     .path()

@@ -562,14 +562,24 @@ impl Installer<'_> {
                 // The fetcher decides how the bytes arrive; offline, that is a
                 // local mirror directory.
                 let entry_source = match source {
-                    Source::Crate { .. } => crate::index::EntrySource::CratesIo {
-                        name: name.clone(),
-                    },
-                    _ => crate::index::EntrySource::Npm { name: name.clone() },
+                    Source::Crate { .. } => crate::index::EntrySource::crates_io(name.clone()),
+                    _ => crate::index::EntrySource::npm(name.clone()),
                 };
                 std::fs::create_dir_all(&scratch).map_err(|e| RegistryError::io(&scratch, &e))?;
                 self.fetcher
                     .stage(&source.provisional_id(), &entry_source, &scratch)?;
+                Ok(Staged {
+                    dir: scratch,
+                    verified: None,
+                    resolved: None,
+                })
+            }
+            // A form this build has never heard of: whoever understood the
+            // scheme stages it. Unpinned by definition, like the other five
+            // non-registry forms, and recorded as such.
+            Source::Scheme { resolver, .. } => {
+                std::fs::create_dir_all(&scratch).map_err(|e| RegistryError::io(&scratch, &e))?;
+                resolver.get().stage(source, &scratch)?;
                 Ok(Staged {
                     dir: scratch,
                     verified: None,

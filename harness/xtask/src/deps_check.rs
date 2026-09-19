@@ -4,12 +4,29 @@
 //!
 //! 1. No `core/` crate depends on an `extensions/` or `clients/` crate. Two
 //!    exceptions, and both are composition roots rather than libraries:
-//!    [`FACADE`], which links the first-party extension set behind cargo
-//!    features, and any **binary-only** core crate — `orrery-cli`, which
-//!    00-overview's crate table has linking `client-ratatui` and `client-json`.
-//!    A binary is the one place where the wiring is allowed to be concrete;
-//!    a core *library* that named a client would put a renderer underneath the
-//!    kernel, which is the thing the rule exists to stop.
+//!    [`FACADE`] and any **binary-only** core crate. A composition root is the
+//!    one place where the wiring is allowed to be concrete; a core *library*
+//!    that named a client would put a renderer underneath the kernel, which is
+//!    the thing the rule exists to stop.
+//!
+//!    **[`FACADE`] may name a client as well as an extension.** It could only
+//!    name an extension until plan 19 task C, because the binary linked the two
+//!    renderers itself — 00-overview's crate table had `orrery-cli` depending
+//!    on `client-ratatui` and `client-json` directly. That is what made them
+//!    privileged: reaching them was a `match` over an enum of the two the
+//!    binary knew, so a third-party renderer could not be reached the way the
+//!    first-party ones were. A renderer is a contribution now, registered
+//!    through `orrery-client-host` exactly as a tool bundle is registered
+//!    through `orrery-ext-api`, and the facade links it behind a default-on
+//!    feature beside `builtin-tools` and `views-default`. The allowance is
+//!    therefore the *same* allowance the facade already had, applied to the
+//!    same kind of thing: one crate, named by cargo features, holding every
+//!    first-party choice so that no library below it has to.
+//!
+//!    The binary exception stays only because `orrery-cli` still depends on
+//!    `orrery-client`, the AG-UI SDK, which is filed under `clients/` although
+//!    it is protocol infrastructure and links no renderer. Move that crate to
+//!    `core/` and this exception can go, leaving [`FACADE`] as the only one.
 //! 2. Every `extensions/` → `core/` dependency names a `publish = true` crate
 //!    **and** carries a `version`. `version` is what makes an extension
 //!    publishable; `path` is only what makes it build in-tree.
@@ -204,11 +221,12 @@ fn check_metadata(metadata: &Metadata) -> Vec<String> {
             };
             let target_area = Area::of(&target.manifest_path, &metadata.workspace_root);
 
-            // Rule 1. The facade may link an extension; a binary-only core
-            // crate — the composition root — may link a client.
+            // Rule 1. Both exceptions are composition roots: the facade,
+            // which holds every first-party choice behind cargo features —
+            // extensions and renderers alike — and a binary-only core crate.
             let excused = match target_area {
                 Area::Extension => package.name == FACADE,
-                Area::Client => package.is_binary_only(),
+                Area::Client => package.name == FACADE || package.is_binary_only(),
                 _ => false,
             };
             if area == Area::Core

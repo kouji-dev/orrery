@@ -1,17 +1,22 @@
-//! Draining a hub into a renderer.
+//! Getting frames out of the kernel and into whatever is drawing them.
 //!
-//! The two in-binary renderers differ only in what they do with a [`Frame`], so
-//! the loop that gets frames out of the kernel is written once here. Neither
-//! reaches past the transport: both take frames off a [`ClientStream`], which
-//! is the same thing a pipe or an SSE connection carries.
+//! # Nothing here draws
 //!
-//! Implementation plan: `harness/docs/plans/17-cli.md`
+//! This module used to hold the two in-binary draw loops and a headless
+//! scrollback built from a `ratatui::Buffer`, which is why the composition root
+//! linked a renderer. Both are gone: a renderer is a contribution now, and what
+//! is left is the adapter between a transport and
+//! [`Frames`](orrery_client_host::Frames) — AG-UI events on one side, a trait
+//! on the other, no renderer named on either.
+//!
+//! Implementation plan: `harness/docs/plans/17-cli.md`, and
+//! `harness/docs/plans/19-extension-seams.md` task C.
 
-use std::io::Write;
+use std::collections::VecDeque;
 
+use async_trait::async_trait;
 use orrery_agui::{AguiEvent, Frame};
-use orrery_client_json::JsonRenderer;
-use orrery_client_ratatui::Scrollback;
+use orrery_client_host::Frames;
 use orrery_transport::ClientStream;
 
 /// Whether a frame is the end of a run.
@@ -20,72 +25,97 @@ pub fn is_run_finished(frame: &Frame) -> bool {
     matches!(frame.event, AguiEvent::RunFinished { .. })
 }
 
-/// Emit frames as line-delimited JSON until the run ends.
+/// A hub subscription, as frames a renderer can read.
 ///
-/// # Errors
-///
-/// Whatever the writer said.
-pub async fn json_until_run_finished<W: Write>(
-    stream: &mut ClientStream,
-    out: &mut JsonRenderer<W>,
-) -> std::io::Result<()> {
-    while let Some(batch) = stream.next_batch().await {
-        let mut done = false;
-        for frame in &batch {
-            out.emit(frame)?;
-            done |= is_run_finished(frame);
-        }
-        if done {
-            break;
-        }
-    }
-    Ok(())
+/// The batches survive: a hub that coalesces at a tick hands over everything it
+/// has at once, and passing that through means a burst of text deltas costs one
+/// draw rather than twenty. Flattening here would have moved the frame budget
+/// into the renderer's lap.
+pub struct HubFrames {
+    stream: ClientStream,
+    /// Whether the end of a run is the end of the frames.
+    ///
+    /// True for `run` and `attach`, which watch one turn. False for an
+    /// interactive session, where the next prompt starts another.
+    until_run_finished: bool,
+    done: bool,
+    pending: VecDeque<Frame>,
 }
 
-/// A scrollback that keeps what was printed instead of drawing it.
-///
-/// What `orrery attach --ui ratatui` falls back to when there is no terminal to
-/// put into raw mode. The point is not to pretend there is a TUI: it is that a
-/// piped `attach` still shows the turn, in the same words the TUI would have
-/// used, so a test and a CI log see what a person would.
-#[derive(Debug, Default)]
-pub struct HeadlessScrollback {
-    /// Every line, in the order it was printed.
-    pub lines: Vec<String>,
-    width: u16,
-}
-
-impl HeadlessScrollback {
-    /// One this wide.
+impl HubFrames {
+    /// Frames from this subscription.
     #[must_use]
-    pub fn new(width: u16) -> Self {
+    pub fn new(stream: ClientStream, until_run_finished: bool) -> Self {
         Self {
-            lines: Vec::new(),
-            width: width.max(1),
+            stream,
+            until_run_finished,
+            done: false,
+            pending: VecDeque::new(),
         }
+    }
+
+    /// The next batch off the transport, or nothing when there is no more.
+    async fn pull(&mut self) -> Vec<Frame> {
+        if self.done {
+            return Vec::new();
+        }
+        let Some(batch) = self.stream.next_batch().await else {
+            self.done = true;
+            return Vec::new();
+        };
+        // The whole batch is delivered even when the run ended inside it: a
+        // frame the kernel emitted alongside `RunFinished` is a frame a reader
+        // is owed.
+        if self.until_run_finished && batch.iter().any(is_run_finished) {
+            self.done = true;
+        }
+        batch
     }
 }
 
-impl Scrollback for HeadlessScrollback {
-    fn width(&self) -> u16 {
-        self.width
+#[async_trait]
+impl Frames for HubFrames {
+    async fn next_frame(&mut self) -> Option<Frame> {
+        loop {
+            if let Some(frame) = self.pending.pop_front() {
+                return Some(frame);
+            }
+            let batch = self.pull().await;
+            if batch.is_empty() {
+                return None;
+            }
+            self.pending.extend(batch);
+        }
     }
 
-    fn insert_before(
-        &mut self,
-        height: u16,
-        render: &mut dyn FnMut(&mut ratatui::buffer::Buffer),
-    ) -> std::io::Result<()> {
-        let area = ratatui::layout::Rect::new(0, 0, self.width, height.max(1));
-        let mut buffer = ratatui::buffer::Buffer::empty(area);
-        render(&mut buffer);
-        for y in 0..area.height {
-            let mut line = String::new();
-            for x in 0..area.width {
-                line.push_str(buffer[(x, y)].symbol());
-            }
-            self.lines.push(line.trim_end().to_owned());
+    async fn next_batch(&mut self) -> Vec<Frame> {
+        if !self.pending.is_empty() {
+            return self.pending.drain(..).collect();
         }
-        Ok(())
+        self.pull().await
+    }
+}
+
+/// Frames already in hand: a replay of stored turns.
+pub struct VecFrames(VecDeque<Frame>);
+
+impl VecFrames {
+    /// These frames, then nothing.
+    #[must_use]
+    pub fn new(frames: Vec<Frame>) -> Self {
+        Self(frames.into())
+    }
+}
+
+#[async_trait]
+impl Frames for VecFrames {
+    async fn next_frame(&mut self) -> Option<Frame> {
+        self.0.pop_front()
+    }
+
+    async fn next_batch(&mut self) -> Vec<Frame> {
+        // All of it. A replay has no timing to respect, and drawing it one
+        // frame at a time would repaint the live region once per stored event.
+        self.0.drain(..).collect()
     }
 }

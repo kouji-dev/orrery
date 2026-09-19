@@ -190,7 +190,11 @@ fn leaves(values: &Provenanced, prefix: &str) -> Vec<Contribution> {
 /// A key's own contributions, or — when it names a table — its leaves'.
 fn contributions_or_leaves(values: &Provenanced, key: &str, fold: Fold) -> Vec<Contribution> {
     let own = contributions(values, key, fold);
-    if own.is_empty() { leaves(values, key) } else { own }
+    if own.is_empty() {
+        leaves(values, key)
+    } else {
+        own
+    }
 }
 
 #[cfg(test)]
@@ -201,7 +205,9 @@ mod tests {
     use crate::layer::LayerFile;
 
     fn values(files: &[LayerFile]) -> Provenanced {
-        crate::merge::merge(files).expect("the fixture parses").values
+        crate::merge::merge(files)
+            .expect("the fixture parses")
+            .values
     }
 
     #[test]
@@ -236,12 +242,23 @@ mod tests {
     #[test]
     fn a_union_key_has_no_loser() {
         let vals = values(&[
-            LayerFile::new(Layer::Managed, "managed.toml", "[permissions]\ndeny = [\"creds(*)\"]\n"),
-            LayerFile::new(Layer::User, "user.toml", "[permissions]\ndeny = [\"net(domain: *)\"]\n"),
+            LayerFile::new(
+                Layer::Managed,
+                "managed.toml",
+                "[permissions]\ndeny = [\"creds(*)\"]\n",
+            ),
+            LayerFile::new(
+                Layer::User,
+                "user.toml",
+                "[permissions]\ndeny = [\"net(domain: *)\"]\n",
+            ),
         ]);
         let explained = explain(&vals, "permissions.deny");
         assert_eq!(explained.fold, Fold::Union);
-        assert!(explained.shadowed().is_empty(), "deny is a union: {explained}");
+        assert!(
+            explained.shadowed().is_empty(),
+            "deny is a union: {explained}"
+        );
         assert_eq!(explained.contributions.len(), 2);
         assert!(explained.to_string().contains("union"));
     }
@@ -263,7 +280,11 @@ model = \"review-model\"
         let winner = explained.winner().expect("the overlay is in force");
         assert_eq!(winner.value.as_str(), Some("review-model"));
         let shadowed = explained.shadowed();
-        assert_eq!(shadowed.len(), 1, "the bare key is still named: {explained}");
+        assert_eq!(
+            shadowed.len(),
+            1,
+            "the bare key is still named: {explained}"
+        );
         assert_eq!(shadowed[0].value.as_str(), Some("sonnet"));
 
         // A profile that sets nothing falls through to the bare key.

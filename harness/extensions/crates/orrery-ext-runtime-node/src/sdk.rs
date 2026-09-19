@@ -24,12 +24,13 @@
 //!
 //! # Why the host does it rather than the installer
 //!
-//! [`RpcHost::install`](crate::RpcHost::install) is told where an extension's
-//! files are on every path that can run one: the session builder, `orrery ext
-//! test`, and this crate's own tests. Vendoring there means an extension that
-//! arrived by `orrery install`, by `--link`, or by being checked into a
-//! repository all resolve the SDK the same way. An installer-only fix would
-//! have left `--link` and the in-tree example broken.
+//! A host is told where an extension's files are on every path that can run
+//! one: the session builder, `orrery ext test`, and this crate's own tests.
+//! [`Launcher::vendor`](orrery_ext_api::runtime::Launcher::vendor) is called
+//! there, so an extension that arrived by `orrery install`, by `--link`, or by
+//! being checked into a repository all resolve the SDK the same way. An
+//! installer-only fix would have left `--link` and the in-tree example
+//! broken.
 //!
 //! # It is not a sandbox
 //!
@@ -51,31 +52,31 @@ pub const PACKAGE: &str = "@orrery/ext";
 pub const FILES: &[(&str, &str)] = &[
     (
         "package.json",
-        include_str!("../../../../extensions/node/ext-sdk/package.json"),
+        include_str!("../../../node/ext-sdk/package.json"),
     ),
     (
         "src/index.mjs",
-        include_str!("../../../../extensions/node/ext-sdk/src/index.mjs"),
+        include_str!("../../../node/ext-sdk/src/index.mjs"),
     ),
     (
         "src/ctx.mjs",
-        include_str!("../../../../extensions/node/ext-sdk/src/ctx.mjs"),
+        include_str!("../../../node/ext-sdk/src/ctx.mjs"),
     ),
     (
         "src/framing.mjs",
-        include_str!("../../../../extensions/node/ext-sdk/src/framing.mjs"),
+        include_str!("../../../node/ext-sdk/src/framing.mjs"),
     ),
     (
         "src/loader.mjs",
-        include_str!("../../../../extensions/node/ext-sdk/src/loader.mjs"),
+        include_str!("../../../node/ext-sdk/src/loader.mjs"),
     ),
     (
         "src/rpc.mjs",
-        include_str!("../../../../extensions/node/ext-sdk/src/rpc.mjs"),
+        include_str!("../../../node/ext-sdk/src/rpc.mjs"),
     ),
     (
         "src/strip.mjs",
-        include_str!("../../../../extensions/node/ext-sdk/src/strip.mjs"),
+        include_str!("../../../node/ext-sdk/src/strip.mjs"),
     ),
 ];
 

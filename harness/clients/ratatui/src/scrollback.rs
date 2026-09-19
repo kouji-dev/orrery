@@ -85,6 +85,51 @@ impl Scrollback for Recording {
     }
 }
 
+/// A scrollback that keeps what was printed instead of drawing it.
+///
+/// What `orrery attach --ui ratatui` falls back to when there is no terminal to
+/// put into raw mode. The point is not to pretend there is a TUI: it is that a
+/// piped `attach` still shows the turn, in the same words the TUI would have
+/// used, so a test and a CI log see what a person would.
+///
+/// It lives here rather than in the binary because drawing into a
+/// [`ratatui::buffer::Buffer`] is this crate's job: a composition root that
+/// owned this owned a renderer, and linked `ratatui` to do it.
+#[derive(Debug, Default)]
+pub struct HeadlessScrollback {
+    /// Every line, in the order it was printed.
+    pub lines: Vec<String>,
+    width: u16,
+}
+
+impl HeadlessScrollback {
+    /// One this wide.
+    #[must_use]
+    pub fn new(width: u16) -> Self {
+        Self {
+            lines: Vec::new(),
+            width: width.max(1),
+        }
+    }
+}
+
+impl Scrollback for HeadlessScrollback {
+    fn width(&self) -> u16 {
+        self.width
+    }
+
+    fn insert_before(
+        &mut self,
+        height: u16,
+        render: &mut dyn FnMut(&mut Buffer),
+    ) -> std::io::Result<()> {
+        let mut buf = Buffer::empty(Rect::new(0, 0, self.width, height.max(1)));
+        render(&mut buf);
+        self.lines.extend(lines_of(&buf));
+        Ok(())
+    }
+}
+
 /// A buffer's rows as trimmed strings. The snapshot format for every test here.
 #[must_use]
 pub fn lines_of(buf: &Buffer) -> Vec<String> {
@@ -97,4 +142,33 @@ pub fn lines_of(buf: &Buffer) -> Vec<String> {
             line.trim_end().to_owned()
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A piped `attach` still shows the turn: the lines are kept, flattened,
+    /// in the order they were printed.
+    #[test]
+    fn a_headless_scrollback_keeps_every_line() {
+        let mut sink = HeadlessScrollback::new(12);
+        sink.insert_before(1, &mut |buf: &mut Buffer| {
+            buf.set_string(0, 0, "first", ratatui::style::Style::default());
+        })
+        .expect("a headless scrollback cannot fail");
+        sink.insert_before(2, &mut |buf: &mut Buffer| {
+            buf.set_string(0, 1, "second", ratatui::style::Style::default());
+        })
+        .expect("a headless scrollback cannot fail");
+
+        assert_eq!(sink.lines, vec!["first", "", "second"]);
+        assert_eq!(sink.width(), 12);
+    }
+
+    /// A zero width would make an empty buffer and lose the turn.
+    #[test]
+    fn a_zero_width_is_widened_to_one() {
+        assert_eq!(HeadlessScrollback::new(0).width(), 1);
+    }
 }

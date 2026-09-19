@@ -36,7 +36,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use orrery_ext_api::CredStore;
 use orrery_proto::{Surface, SurfaceKind};
-use orrery_provider::{AuthCtx, AuthMethod, AuthState, ProviderAuth, ProviderError};
+use orrery_provider::{AuthCtx, AuthMethod, AuthState, AuthVar, ProviderAuth, ProviderError};
 use serde_json::Value;
 use tokio::sync::Mutex;
 
@@ -184,8 +184,9 @@ impl std::fmt::Debug for DeviceCodeAuth {
 }
 
 /// Both variants, both implemented.
+const KEY_VARS: &[AuthVar] = &[AuthVar::secret("ANTHROPIC_API_KEY")];
 const METHODS: &[AuthMethod] = &[
-    AuthMethod::api_key("api-key", "Anthropic API key", &["ANTHROPIC_API_KEY"]),
+    AuthMethod::api_key("api-key", "Anthropic API key", KEY_VARS),
     AuthMethod::oauth("device-code", "Sign in with a device code"),
 ];
 

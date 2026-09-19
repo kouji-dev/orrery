@@ -10,7 +10,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use orrery_proto::{Surface, SurfaceKind};
-use orrery_provider::{AuthCtx, AuthMethod, AuthState, EitherAuth, ProviderAuth, ProviderError};
+use orrery_provider::{
+    AuthCtx, AuthMethod, AuthState, AuthVar, EitherAuth, ProviderAuth, ProviderError,
+};
 
 /// A way in that records whether it was the one chosen.
 struct Spy {
@@ -97,7 +99,8 @@ impl AuthCtx for Answers {
 }
 
 fn key() -> AuthMethod {
-    AuthMethod::api_key("api-key", "Paste an API key", &["ANTHROPIC_API_KEY"])
+    const VARS: &[AuthVar] = &[AuthVar::secret("ANTHROPIC_API_KEY")];
+    AuthMethod::api_key("api-key", "Paste an API key", VARS)
 }
 
 fn device() -> AuthMethod {

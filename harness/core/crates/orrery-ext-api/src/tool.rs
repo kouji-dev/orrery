@@ -113,6 +113,40 @@ pub trait NativeExtension: Send + Sync {
     /// What it contributes, in registration order.
     fn tools(&self) -> Vec<ToolDef>;
 
+    /// The providers it contributes. Default: none.
+    ///
+    /// # Why this is defaulted, and why it exists at all
+    ///
+    /// `[provides]` has accepted `providers = [...]` since plan 06, and
+    /// **nothing read it**. Of the sixteen contribution kinds a manifest can
+    /// declare, `tools` was the only one a bundle could actually hand over, so
+    /// `ProviderChoice` in `orrery-harness` had to name every vendor itself and
+    /// a third party's provider was the one the match had no arm for.
+    ///
+    /// The default body is what keeps that fix from being a breaking change:
+    /// every extension in and out of this tree compiles unchanged, and the
+    /// precedent is already set — see [`BrokerFacade`](crate::broker) for a
+    /// method added under `orrery-ext/1` the same way.
+    ///
+    /// A bundle that returns a provider here **must** declare it under
+    /// `providers` in its manifest. The load path holds it to that: a
+    /// contribution declared and not supplied is reported rather than claimed.
+    fn providers(&self) -> Vec<crate::def::ProviderDef> {
+        Vec::new()
+    }
+
+    /// The extension runtimes it contributes. Default: none.
+    ///
+    /// A runtime is how a *guest* is started — `node index.mjs`, `python
+    /// main.py`. Before this, `orrery-host-rpc` matched on `RuntimeKind` and
+    /// hardcoded both the interpreter and the entrypoint filename, so a Deno,
+    /// Ruby or JVM host could only masquerade as `process` and write a
+    /// `[process]` table. Now it registers, and `runtime = "deno"` resolves
+    /// like any other.
+    fn runtimes(&self) -> Vec<crate::runtime::RuntimeDef> {
+        Vec::new()
+    }
+
     /// Anything that has to happen before the first call. The default is
     /// nothing, which is what most bundles need.
     async fn activate(&self) -> Result<(), HostError> {

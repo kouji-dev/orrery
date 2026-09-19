@@ -18,6 +18,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use async_trait::async_trait;
+use orrery_ext_api::runtime::{LaunchCtx, RuntimeDef};
 use orrery_ext_api::{
     BrokerFacade, CallCtx, DeniesEverything, ExtensionManifest, HostError, RuntimeKind, ToolDef,
 };
@@ -48,8 +49,13 @@ struct Loaded {
 }
 
 /// The host for child-process extensions.
+///
+/// One host, one [`RuntimeDef`]. The host knows how to speak the protocol over
+/// a pipe and nothing whatever about interpreters: what program to run is the
+/// def's [`Launcher`](orrery_ext_api::runtime::Launcher), which is as reachable
+/// for a stranger's runtime as for ours.
 pub struct RpcHost {
-    runtime: RuntimeKind,
+    def: Arc<RuntimeDef>,
     framing: Framing,
     roots: RwLock<HashMap<ExtId, PathBuf>>,
     broker: RwLock<Arc<dyn BrokerFacade>>,
@@ -59,40 +65,71 @@ pub struct RpcHost {
 impl std::fmt::Debug for RpcHost {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RpcHost")
-            .field("runtime", &self.runtime)
+            .field("runtime", &self.def.id)
             .field("loaded", &self.loaded.read().len())
             .finish_non_exhaustive()
     }
 }
 
 impl RpcHost {
+    /// A host for one registered runtime.
+    ///
+    /// This is the whole door. A first-party runtime and a third-party one are
+    /// the same call with a different [`RuntimeDef`].
+    #[must_use]
+    pub fn with(def: Arc<RuntimeDef>) -> Self {
+        Self {
+            def,
+            framing: Framing::ContentLength,
+            roots: RwLock::new(HashMap::new()),
+            broker: RwLock::new(Arc::new(DeniesEverything)),
+            loaded: RwLock::new(HashMap::new()),
+        }
+    }
+
     /// A host for `node` extensions.
+    ///
+    /// A thin shim over [`first_party::node`](crate::first_party::node), so
+    /// `runtime = "node"` resolves through the same path a stranger's runtime
+    /// does. It launches `node <root>/index.mjs` and vendors nothing: the SDK
+    /// lives in `orrery-ext-runtime-node`, whose def a build registers when it
+    /// wants `@orrery/ext` written beside an extension.
     #[must_use]
     pub fn node() -> Self {
-        Self::for_runtime(RuntimeKind::Node)
+        Self::with(Arc::new(crate::first_party::node()))
     }
 
     /// A host for `python` extensions.
     #[must_use]
     pub fn python() -> Self {
-        Self::for_runtime(RuntimeKind::Python)
+        Self::with(Arc::new(crate::first_party::python()))
     }
 
     /// A host for any other child process that speaks the protocol.
     #[must_use]
     pub fn process() -> Self {
-        Self::for_runtime(RuntimeKind::Process)
+        Self::with(Arc::new(crate::first_party::process()))
     }
 
-    /// A host for one child-process runtime.
+    /// A host for one of the runtimes this crate knows by name.
+    ///
+    /// **Compatibility only, and on its way out.** It is the last place a
+    /// [`RuntimeKind`] is turned into an implementation without a registry
+    /// being asked, which is exactly what task D removes; a
+    /// [`RuntimeKind::Custom`] gets a host that refuses at
+    /// [`LoadStage::Resolve`] with the name it could not resolve. The caller
+    /// that still needs it is `orrery-harness`'s `features::host_for`, and it
+    /// goes when that resolves through the runtime registry.
     #[must_use]
     pub fn for_runtime(runtime: RuntimeKind) -> Self {
-        Self {
-            runtime,
-            framing: Framing::ContentLength,
-            roots: RwLock::new(HashMap::new()),
-            broker: RwLock::new(Arc::new(DeniesEverything)),
-            loaded: RwLock::new(HashMap::new()),
+        match runtime {
+            RuntimeKind::Node => Self::node(),
+            RuntimeKind::Python => Self::python(),
+            other => Self::with(Arc::new(RuntimeDef::new(
+                other.clone(),
+                other.to_string(),
+                Arc::new(crate::first_party::NeedsProcessTable),
+            ))),
         }
     }
 
@@ -101,12 +138,16 @@ impl RpcHost {
     /// Where an extension's files are, and where `@orrery/ext` is put so the
     /// guest can import it.
     ///
-    /// The SDK travels in this binary (see [`crate::sdk`]) because there is
-    /// nowhere else it could come from: the default build makes no network
-    /// request, so `npm install` is not available, and an installed extension
-    /// is a copied directory with no `node_modules` of its own. Without this,
-    /// `orrery install ./node-hello` produced an extension whose first turn
-    /// died with `ERR_MODULE_NOT_FOUND`.
+    /// Whatever a guest has to be able to import travels in this binary,
+    /// because there is nowhere else it could come from: the default build
+    /// makes no network request, so `npm install` is not available, and an
+    /// installed extension is a copied directory with no `node_modules` of its
+    /// own. Without this, `orrery install ./node-hello` produced an extension
+    /// whose first turn died with `ERR_MODULE_NOT_FOUND`.
+    ///
+    /// *Which* files those are is the runtime's business, not the host's:
+    /// this calls [`Launcher::vendor`](orrery_ext_api::runtime::Launcher::vendor)
+    /// and does not know what it wrote.
     ///
     /// A directory that will not take the files is **not** fatal here: the load
     /// goes on and the guest fails with node's own message, which names the
@@ -115,15 +156,14 @@ impl RpcHost {
     /// extension.
     pub fn install(&self, ext: &ExtId, root: impl Into<PathBuf>) {
         let root = root.into();
-        if self.runtime == RuntimeKind::Node
-            && let Err(e) = crate::sdk::vendor(&root)
-        {
+        if let Err(e) = self.def.launch.vendor(&root) {
             tracing::warn!(
                 target: "orrery.host.rpc",
                 ext = %ext,
                 root = %root.display(),
+                runtime = %self.def.id,
                 error = %e,
-                "could not vendor `@orrery/ext` beside the extension"
+                "could not vendor the runtime's files beside the extension"
             );
         }
         self.roots.write().insert(ext.clone(), root);
@@ -156,7 +196,7 @@ impl RpcHost {
                 )
             })?;
 
-        let mut command = match &manifest.process {
+        let command = match &manifest.process {
             Some(spec) => {
                 let program = if spec.command.starts_with("./") || spec.command.starts_with(".\\") {
                     root.join(&spec.command).to_string_lossy().into_owned()
@@ -168,30 +208,26 @@ impl RpcHost {
                 for (key, value) in &spec.env {
                     command.env(key, value);
                 }
+                command.current_dir(&root);
                 command
             }
-            // No `[process]`: the runtime implies the argv. `node index.mjs` is
-            // the convention `@orrery/ext` scaffolds.
-            None => match self.runtime {
-                RuntimeKind::Node => {
-                    let mut command = Command::new("node");
-                    command.arg(root.join("index.mjs"));
-                    command
+            // No `[process]`: the runtime says how it starts. Which runtime
+            // that is came from a registry, so there is no arm here to be
+            // missing one.
+            None => {
+                let launch = self
+                    .def
+                    .launch
+                    .launch(LaunchCtx::new(&manifest.name, &root, manifest))?;
+                let mut command = Command::new(&launch.program);
+                command.args(&launch.args);
+                for (key, value) in &launch.env {
+                    command.env(key, value);
                 }
-                RuntimeKind::Python => {
-                    let mut command = Command::new("python");
-                    command.arg(root.join("main.py"));
-                    command
-                }
-                other => {
-                    return Err(format!(
-                        "a `{other}` extension needs a [process] table naming the \
-                         command to run"
-                    ));
-                }
-            },
+                command.current_dir(launch.cwd.as_deref().unwrap_or(root.as_path()));
+                command
+            }
         };
-        command.current_dir(&root);
         Ok(command)
     }
 }
@@ -199,7 +235,7 @@ impl RpcHost {
 #[async_trait]
 impl ExtensionHost for RpcHost {
     fn runtime(&self) -> RuntimeKind {
-        self.runtime
+        self.def.id.clone()
     }
 
     async fn load(&self, manifest: Arc<ExtensionManifest>, grant: Grant) -> LoadOutcome {

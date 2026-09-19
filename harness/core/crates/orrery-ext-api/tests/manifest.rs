@@ -227,3 +227,71 @@ fn every_shipped_first_party_manifest_parses() {
     }
     assert!(seen >= 5, "expected the first-party bundles, found {seen}");
 }
+
+/// **The rule, as a manifest sees it.** A runtime core has never heard of is a
+/// name core carries, not a parse error. `runtime = "deno"` is what somebody
+/// who built a Deno extension host writes, and nothing about this build has to
+/// change for them to write it.
+#[test]
+fn a_runtime_core_never_heard_of_round_trips() {
+    let src = CANONICAL.replace(r#"runtime = "native""#, r#"runtime = "deno""#);
+    let m = ExtensionManifest::from_toml_str(&src, "buildgraph/orrery.toml")
+        .expect("a runtime this build does not implement still parses");
+
+    assert_eq!(m.runtime, RuntimeKind::Custom("deno".to_owned()));
+    assert_eq!(
+        m.runtime.to_string(),
+        "deno",
+        "what it says is what it was written as"
+    );
+
+    let wire = serde_json::to_string(&m.runtime).expect("it serialises");
+    assert_eq!(wire, "\"deno\"");
+    let back: RuntimeKind = serde_json::from_str(&wire).expect("it deserialises");
+    assert_eq!(back, m.runtime, "one string, out and back");
+}
+
+/// The five named runtimes did not move. Adding the escape hatch changed no
+/// manifest already in the tree, which is why the api major stays
+/// `orrery-ext/1`.
+#[test]
+fn the_named_runtimes_still_parse_to_their_variants() {
+    for (spelling, expected) in [
+        ("native", RuntimeKind::Native),
+        ("wasm", RuntimeKind::Wasm),
+        ("node", RuntimeKind::Node),
+        ("python", RuntimeKind::Python),
+    ] {
+        let src = CANONICAL.replace(r#"runtime = "native""#, &format!(r#"runtime = "{spelling}""#));
+        let m = ExtensionManifest::from_toml_str(&src, "buildgraph/orrery.toml")
+            .unwrap_or_else(|e| panic!("`{spelling}`: {e}"));
+        assert_eq!(m.runtime, expected, "`{spelling}`");
+        assert_eq!(m.runtime.to_string(), spelling);
+        assert_eq!(m.api.to_string(), "orrery-ext/1", "no version bump");
+    }
+}
+
+/// A runtime with no name is the one string that is not a runtime.
+#[test]
+fn an_empty_runtime_name_is_refused() {
+    let src = CANONICAL.replace(r#"runtime = "native""#, r#"runtime = """#);
+    let err = ExtensionManifest::from_toml_str(&src, "buildgraph/orrery.toml")
+        .expect_err("`` names nothing");
+    assert_eq!(err.stage(), LoadStage::Manifest);
+    assert!(err.to_string().contains("buildgraph/orrery.toml"), "{err}");
+}
+
+/// The manifest-time rule that survived: only `process` implies a `[process]`
+/// table. A `Custom` runtime is not asked the question here, because the
+/// registry has not been consulted yet and there is no honest answer.
+#[test]
+fn only_process_needs_a_process_table_at_manifest_time() {
+    let src = CANONICAL.replace(r#"runtime = "native""#, r#"runtime = "deno""#);
+    let m = ExtensionManifest::from_toml_str(&src, "buildgraph/orrery.toml")
+        .expect("a custom runtime with no [process] table parses");
+    assert!(m.process.is_none());
+
+    let src = CANONICAL.replace(r#"runtime = "native""#, r#"runtime = "process""#);
+    ExtensionManifest::from_toml_str(&src, "buildgraph/orrery.toml")
+        .expect_err("`process` is the one that implies a table");
+}

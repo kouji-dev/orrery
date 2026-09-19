@@ -33,9 +33,7 @@ fn a_signed_index_verifies_and_the_text_is_the_signed_text() {
     let staged = mirror.join("orrery-ext-buildgraph");
     orrery_registry::fetch::copy_tree(&package, &staged).expect("a mirror");
 
-    let source = EntrySource::CratesIo {
-        name: "orrery-ext-buildgraph".to_owned(),
-    };
+    let source = EntrySource::crates_io("orrery-ext-buildgraph");
     let fetcher = DirFetcher::new(&mirror);
     let entry = author::entry_from_fetch(
         "buildgraph",
@@ -86,9 +84,7 @@ fn the_pinned_hash_is_what_the_installer_stages() {
     orrery_registry::fetch::copy_tree(&package, &mirror.join("orrery-ext-buildgraph"))
         .expect("a mirror");
 
-    let source = EntrySource::CratesIo {
-        name: "orrery-ext-buildgraph".to_owned(),
-    };
+    let source = EntrySource::crates_io("orrery-ext-buildgraph");
     let fetcher = DirFetcher::new(&mirror);
     let entry = author::entry_from_fetch(
         "buildgraph",

@@ -549,15 +549,34 @@ impl EvalRunner {
     /// no `command`, or when the program it names is nowhere on `PATH`. Both
     /// are found here, once, rather than per case an hour into a run.
     pub fn with_adapters(
+        self,
+        suite: &Suite,
+        store: Arc<dyn SessionStore>,
+    ) -> Result<Self, EvalError> {
+        self.with_adapters_from(suite, store, &crate::adapter::BuiltinAdapters)
+    }
+
+    /// [`EvalRunner::with_adapters`], with `catalog` deciding what an id means.
+    ///
+    /// This is how a suite names a competitor nobody compiled into core: the
+    /// catalog supplies the argv, and neither the suite file nor this crate has
+    /// to spell it.
+    ///
+    /// # Errors
+    ///
+    /// As [`EvalRunner::with_adapters`], against `catalog` rather than the
+    /// built-in one.
+    pub fn with_adapters_from(
         mut self,
         suite: &Suite,
         store: Arc<dyn SessionStore>,
+        catalog: &dyn crate::adapter::AdapterCatalog,
     ) -> Result<Self, EvalError> {
         for (id, entry) in &suite.adapters {
             if self.runners.contains_key(id) {
                 continue;
             }
-            let spec = entry.resolve(id)?;
+            let spec = entry.resolve_with(id, catalog)?;
             let mut runner = crate::adapter::ExternalRunner::new(spec, Arc::clone(&store))?;
             if let Some(ms) = entry.timeout_ms {
                 runner = runner.with_timeout_ms(ms);

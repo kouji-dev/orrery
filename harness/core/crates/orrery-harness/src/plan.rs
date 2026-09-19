@@ -51,7 +51,7 @@ impl Skip {
 /// by `plan::tests::the_two_agree`: a runtime this says is hosted must be one
 /// `host_for` returns a host for.
 #[must_use]
-pub fn no_host_reason(runtime: RuntimeKind) -> Option<String> {
+pub fn no_host_reason(runtime: &RuntimeKind) -> Option<String> {
     match runtime {
         RuntimeKind::Native => Some(
             "this build has no host for `native`; a native extension is compiled in, \
@@ -82,7 +82,7 @@ pub fn managed_registry() -> Option<orrery_registry::ManagedRegistry> {
 /// the words the ledger and `ext list` both use.
 #[must_use]
 pub fn skip_for(
-    runtime: RuntimeKind,
+    runtime: &RuntimeKind,
     root: &Path,
     managed: Option<&orrery_registry::ManagedRegistry>,
 ) -> Option<Skip> {
@@ -123,10 +123,10 @@ mod tests {
         ] {
             let broker: Arc<dyn orrery_ext_api::BrokerFacade> =
                 Arc::new(orrery_ext_api::testing::MockBroker::new(Vec::new()));
-            let host = crate::features::host_for(runtime, &ext, &root, broker);
+            let host = crate::features::host_for(&runtime, &ext, &root, broker);
             assert_eq!(
                 host.is_none(),
-                no_host_reason(runtime).is_some(),
+                no_host_reason(&runtime).is_some(),
                 "`{runtime}` disagrees"
             );
         }
@@ -135,7 +135,7 @@ mod tests {
     /// The native answer says what to do about it, not only that it failed.
     #[test]
     fn a_native_extension_on_disk_says_why() {
-        let why = no_host_reason(RuntimeKind::Native).expect("native has no disk host");
+        let why = no_host_reason(&RuntimeKind::Native).expect("native has no disk host");
         assert!(why.contains("native"), "{why}");
         assert!(why.contains("compiled in"), "{why}");
     }

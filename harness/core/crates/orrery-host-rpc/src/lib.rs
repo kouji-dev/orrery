@@ -13,7 +13,10 @@
 //! - [`spawn`] — starting a guest and holding on to it.
 //! - [`protocol`] — what the two sides say to each other.
 //! - [`broker_bridge`] — the guest calling back into the broker.
-//! - [`node`] — the host itself.
+//! - [`node`] — the host itself, built from one
+//!   [`RuntimeDef`](orrery_ext_api::runtime::RuntimeDef).
+//! - [`first_party`] — the runtimes this build registers for itself, through
+//!   the same door a stranger's goes through.
 //!
 //! Implementation plan: `harness/docs/plans/06-extension-host.md`
 
@@ -23,9 +26,9 @@
 pub mod broker_bridge;
 #[allow(unsafe_code, reason = "there is no safe AssignProcessToJobObject")]
 pub mod contain;
+pub mod first_party;
 pub mod node;
 pub mod protocol;
-pub mod sdk;
 pub mod spawn;
 
 pub use broker_bridge::BrokerBridge;

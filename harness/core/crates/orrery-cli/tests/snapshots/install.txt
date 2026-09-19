@@ -31,12 +31,7 @@ Options:
           Symlink a local path instead of copying it: the development loop
 
       --ui <UI>
-          Renderer. Defaults to ratatui on a tty, json otherwise
-
-          Possible values:
-          - ratatui: The default TUI, linked into this binary (`orrery-client-ratatui`)
-          - ink:     The React/Ink TUI, spawned as a Node process
-          - json:    Line-delimited AG-UI events on stdout
+          Which client renders. Drawing on a tty, events otherwise; `--ui <id>` names any client this build registered or a `[ui.<id>]` table describes
 
       --json
           Shorthand for `--ui json`

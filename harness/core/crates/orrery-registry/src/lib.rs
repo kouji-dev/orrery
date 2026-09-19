@@ -80,5 +80,7 @@ pub use pin::{
     ManagedRegistry, PinDecision, RECEIPTS_DIR, SupplyChainLedger, SupplyChainRecord, Unpinned,
     UnpinnedReason, load_refusal, receipt_beside,
 };
-pub use source::{GitRef, GitRunner, Source, SystemGit, VOCABULARY};
+pub use source::{
+    GitRef, GitRunner, HOSTS, ResolverRef, Source, SourceRegistry, SourceResolver, SystemGit,
+};
 pub use verify::{Keyring, PublicKey};

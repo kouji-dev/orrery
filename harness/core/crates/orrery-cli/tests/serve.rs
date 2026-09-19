@@ -234,21 +234,27 @@ fn attach_over_http_renders_the_turn() {
     assert!(seen.contains(FINAL_TAIL), "…and what it said: {seen}");
 }
 
-/// `--ui ink` with no Node says so in a sentence rather than a spawn trace.
+/// `--ui <id>` for a client nothing registered lists what is registered.
 ///
-/// Node is usually *present* on a developer machine, so the assertion is on the
-/// message the code produces, reached by pointing it at a bundle that is not
-/// there — the other half of the same check, and the half that cannot be
-/// arranged by deleting Node.
+/// This replaces a test that asserted the opposite arrangement: `--ui ink` used
+/// to reach a launcher built into the binary, with its own environment variable
+/// pointing at a bundle inside this repository, and the check was that the
+/// launcher complained sensibly when the bundle was missing. That launcher was
+/// the privilege - one client the binary knew the build layout of, reached by a
+/// branch no third party could ever be on.
+///
+/// `ink` is now an ordinary id. A build that has not been told about it has not
+/// been told about it, and says so by naming every id that would have worked -
+/// which is the only answer that helps somebody whose client is one of an open
+/// set.
 #[test]
-fn ink_reports_what_is_missing() {
+fn an_unregistered_client_lists_what_is_registered() {
     let dir = common::workspace();
     let mut args = base(dir.path(), &["text-turn.jsonl"]);
     args.push("--ui".to_owned());
     args.push("ink".to_owned());
     let out = Command::new(env!("CARGO_BIN_EXE_orrery"))
         .args(&args)
-        .env("ORRERY_INK_BUNDLE", dir.path().join("not-built.js"))
         .stdin(Stdio::null())
         .output()
         .expect("the orrery binary runs");
@@ -260,12 +266,16 @@ fn ink_reports_what_is_missing() {
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains("not built") || stderr.contains("needs Node"),
-        "it names what is missing: {stderr}"
+        stderr.contains("there is no `ink` client"),
+        "it names what was asked for: {stderr}"
     );
     assert!(
-        stderr.contains("--ui ink") || stderr.contains("built-in TUI"),
-        "…and what to do instead: {stderr}"
+        stderr.contains("ratatui") && stderr.contains("json"),
+        "...and every id that would have worked: {stderr}"
+    );
+    assert!(
+        stderr.contains("[ui.<id>]"),
+        "...and how to add one: {stderr}"
     );
     assert!(
         !stderr.contains("panicked"),

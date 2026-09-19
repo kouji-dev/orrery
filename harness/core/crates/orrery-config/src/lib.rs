@@ -45,7 +45,7 @@ pub use discover::{
 };
 pub use error::ConfigError;
 pub use explain::Explanation;
-pub use import::Imported;
+pub use import::{ImportFn, Imported, ImporterDef, Importers};
 pub use layer::{CONFIG_DIR, CONFIG_FILE, ConfigPaths, LayerFile};
 pub use merge::{
     DEFAULT_PERMISSIONS, DEFAULT_PERMISSIONS_SOURCE, IgnoredClaim, MergeReport, Relaxation,
@@ -382,8 +382,7 @@ mod startup {
         assert_eq!(untrusted.values.str("model"), Some("user"));
 
         // And when it succeeds, the same five in the same order.
-        let trusted =
-            resolve(&StartupCtx::new(paths).with_answer(true)).expect("a session starts");
+        let trusted = resolve(&StartupCtx::new(paths).with_answer(true)).expect("a session starts");
         assert_eq!(trusted.trust, TrustState::Trusted);
         assert_eq!(trusted.steps(), Step::order());
         assert_eq!(trusted.values.str("model"), Some("project"));

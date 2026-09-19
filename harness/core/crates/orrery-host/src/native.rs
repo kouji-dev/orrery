@@ -14,7 +14,9 @@
 //! secret isolation. It is still policy-checked and still budgeted. Saying that
 //! plainly is the point; hiding it would be the problem.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use orrery_ext_api::def::ProviderDef;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -87,6 +89,61 @@ impl NativeRegistry {
                 self.broken.push(e);
             }
         }
+    }
+
+    /// One contributed provider, by the id configuration names.
+    ///
+    /// # Why the registry answers this and not `orrery-harness`
+    ///
+    /// Because the facade's answer was a `match` over vendor names, and a
+    /// third party is never in it. Resolving by id here means a provider
+    /// compiled in and a provider discovered on disk are found the same way,
+    /// which is the whole point: if ours has a shortcut, the shortcut is the
+    /// bug.
+    #[must_use]
+    pub fn provider(&self, id: &str) -> Option<ProviderDef> {
+        self.by_ext
+            .values()
+            .flat_map(|r| r.code.providers())
+            .find(|p| p.id == id)
+    }
+
+    /// Every contributed provider, sorted by id so a listing is stable.
+    ///
+    /// This is what `--provider` and the `[provider]` table list when they are
+    /// given a name nothing answers to — an error that reflects the build
+    /// rather than a list somebody maintained by hand.
+    #[must_use]
+    pub fn providers(&self) -> Vec<ProviderDef> {
+        let mut found: Vec<ProviderDef> = self
+            .by_ext
+            .values()
+            .flat_map(|r| r.code.providers())
+            .collect();
+        found.sort_by(|a, b| a.id.cmp(&b.id));
+        found
+    }
+
+    /// Two extensions claiming the same provider id, as
+    /// `(id, the extensions claiming it)`.
+    ///
+    /// Not a silent last-one-wins: which of two `gemini` providers answered a
+    /// turn is undebuggable at runtime, and the person who installed the second
+    /// one has no way to discover they shadowed the first. The caller reports
+    /// this at startup, naming both.
+    #[must_use]
+    pub fn clashing_providers(&self) -> Vec<(String, Vec<ExtId>)> {
+        let mut claims: BTreeMap<String, Vec<ExtId>> = BTreeMap::new();
+        for (ext, registered) in &self.by_ext {
+            for provider in registered.code.providers() {
+                claims.entry(provider.id).or_default().push(ext.clone());
+            }
+        }
+        claims.retain(|_, who| who.len() > 1);
+        for who in claims.values_mut() {
+            who.sort();
+        }
+        claims.into_iter().collect()
     }
 
     /// The manifests that did not parse, in registration order.
@@ -188,16 +245,16 @@ impl ExtensionHost for NativeHost {
         let mut problems = Vec::new();
 
         // A collection member that is not there costs exactly itself: the
-        // manifest promised it, the code does not have it, and the rest of the
-        // extension carries on.
-        for promised in &manifest.provides.tools {
-            if !tools.iter().any(|t| &t.name == promised) {
-                problems.push(format!(
-                    "the manifest promises tool `{promised}`, and the extension does \
-                     not contribute it"
-                ));
-            }
-        }
+        // manifest promised it, the code does not have it, and the rest of
+        // the extension carries on.
+        //
+        // One check over every kind this host can hold, rather than a loop
+        // per collection. A loop per collection is how `providers` came to be
+        // declarable and unreadable for four plans: nobody wrote its arm.
+        problems.extend(crate::host::promised_but_absent(
+            &manifest,
+            &supplied(registered.code.as_ref()),
+        ));
 
         // A tool whose aspect was not granted is disabled rather than broken:
         // it is never offered to the model, so it cannot be called and fail.
@@ -216,7 +273,17 @@ impl ExtensionHost for NativeHost {
         let contributions: Vec<orrery_proto::Contribution> = manifest
             .contributions()
             .into_iter()
-            .filter(|c| c.kind != ContributionKind::Tool || live.contains(&c.name))
+            // A kind outside `CHECKED` is passed through rather than
+            // verified: it has no seam yet, and the ones first-party bundles
+            // declare today - views, agents, graders, memory, session - are
+            // wired directly by `orrery-harness` and do work, so claiming
+            // them is true. The bug this replaces was claiming a kind that
+            // *nothing* holds, which `CHECKED` catches as each kind gains a
+            // supplier.
+            .filter(|c| {
+                !crate::host::CHECKED.contains(&c.kind)
+                    || (c.kind == ContributionKind::Tool && live.contains(&c.name))
+            })
             .collect();
 
         self.loaded.write().insert(
@@ -288,4 +355,24 @@ impl ExtensionHost for NativeHost {
             None => Ok(()),
         }
     }
+}
+
+/// What this bundle actually handed over, by kind.
+///
+/// The other half of [`promised_but_absent`](crate::host::promised_but_absent):
+/// a kind is only checkable once there is a method to collect it from, and
+/// this is where each new one is added as plan 19 opens it.
+fn supplied(
+    code: &dyn orrery_ext_api::NativeExtension,
+) -> HashMap<ContributionKind, BTreeSet<String>> {
+    let mut out: HashMap<ContributionKind, BTreeSet<String>> = HashMap::new();
+    out.insert(
+        ContributionKind::Tool,
+        code.tools().into_iter().map(|t| t.name).collect(),
+    );
+    out.insert(
+        ContributionKind::Provider,
+        code.providers().into_iter().map(|p| p.id).collect(),
+    );
+    out
 }

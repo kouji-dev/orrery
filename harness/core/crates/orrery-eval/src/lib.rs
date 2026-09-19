@@ -51,12 +51,15 @@ pub mod report;
 pub mod run;
 pub mod telemetry;
 
-pub use adapter::{AdapterEntry, AdapterSpec, ExternalRunner, ParseMode, ReportedCost};
+pub use adapter::{
+    AdapterCatalog, AdapterEntry, AdapterSpec, BuiltinAdapters, ExternalRunner, ParseMode,
+    ReportedCost,
+};
 pub use case::{EvalCase, GraderSpec, Suite, WorkspaceSpec};
 pub use compare::{CompareError, Comparison, Delta, compare};
 pub use conformance::{Singletons, run_conformance};
 pub use error::EvalError;
-pub use isolate::{CaseWorkspace, Isolator};
+pub use isolate::{CaseIsolator, CaseWorkspace, GitWorktree, Isolator, Prepared};
 pub use junit::{Baseline, exit_code, junit_xml};
 pub use matrix::{Matrix, MatrixPoint};
 pub use replay::{Replay, replay};

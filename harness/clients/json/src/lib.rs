@@ -60,6 +60,11 @@ impl<W: Write> JsonRenderer<W> {
         self.out
     }
 
+    /// The writer, to flush it.
+    pub fn out_mut(&mut self) -> &mut W {
+        &mut self.out
+    }
+
     /// Emit one frame, and any fallback it makes visible.
     ///
     /// # Errors
@@ -211,5 +216,144 @@ pub fn render_text(surface: &Surface) -> String {
         // renderer without either would show.
         SurfaceKind::Custom { fallback, .. } => render_text(fallback),
         other => format!("{other:?}"),
+    }
+}
+
+/// This renderer, as a contribution.
+///
+/// The host links it, registers it and then knows nothing else about it:
+/// `--json` reaches it by asking the catalog for [`Role::Machine`], never by
+/// naming `json`.
+pub mod host {
+    use std::io::{Stdout, Write, stdout};
+
+    use async_trait::async_trait;
+    use orrery_client_host::{
+        ClientDef, Control, Frames, RenderCtx, RenderError, Renderer, RendererFactory, Role,
+    };
+
+    use crate::JsonRenderer;
+
+    /// The id this renderer registers under.
+    pub const ID: &str = "json";
+
+    /// What to register.
+    #[must_use]
+    pub fn def() -> ClientDef {
+        ClientDef::in_process(
+            ID,
+            "line-delimited events",
+            Role::Machine,
+            std::sync::Arc::new(Factory),
+        )
+    }
+
+    /// Opens a renderer on stdout.
+    #[derive(Clone, Copy, Debug, Default)]
+    pub struct Factory;
+
+    impl RendererFactory for Factory {
+        fn open(&self, ctx: RenderCtx) -> Result<Box<dyn Renderer>, RenderError> {
+            // No tty check: events on a terminal are exactly as valid as events
+            // in a pipe, and a person who typed `--json` at a prompt meant it.
+            Ok(Box::new(Emitter {
+                inner: JsonRenderer::new(stdout()),
+                interactive: ctx.interactive,
+            }))
+        }
+    }
+
+    /// A [`JsonRenderer`] driven by the host's frames.
+    struct Emitter {
+        inner: JsonRenderer<Stdout>,
+        /// Whether to read prompts from stdin.
+        interactive: bool,
+    }
+
+    #[async_trait]
+    impl Renderer for Emitter {
+        async fn render(
+            &mut self,
+            frames: &mut dyn Frames,
+            control: &dyn Control,
+        ) -> Result<(), RenderError> {
+            if self.interactive {
+                self.converse(frames, control).await?;
+            } else {
+                // Watching. Nothing is sent back, because a `run`, an `attach`
+                // or a `replay` has nothing to say - and a renderer that
+                // submitted on its reader's behalf is how a CI job starts a
+                // turn nobody asked for.
+                while let Some(frame) = frames.next_frame().await {
+                    self.inner.emit(&frame)?;
+                }
+            }
+            self.inner.out_mut().flush()?;
+            Ok(())
+        }
+    }
+
+    impl Emitter {
+        /// One prompt per line of stdin, one stream of events on stdout.
+        ///
+        /// The shape a CI job and an adapter want, and it goes through the same
+        /// control channel the drawing client's composer does. Stdin closing is
+        /// not an abort: a turn already in flight is drawn to its end first, so
+        /// `echo hi | orrery --json` prints the answer rather than half of it.
+        async fn converse(
+            &mut self,
+            frames: &mut dyn Frames,
+            control: &dyn Control,
+        ) -> Result<(), RenderError> {
+            let mut lines = stdin_lines();
+            let mut in_flight = false;
+            let mut stdin_closed = false;
+            loop {
+                tokio::select! {
+                    line = lines.recv(), if !stdin_closed => match line {
+                        Some(line) => {
+                            let prompt = line.trim().to_owned();
+                            if !prompt.is_empty() {
+                                control.submit(prompt);
+                                in_flight = true;
+                            }
+                        }
+                        None => {
+                            stdin_closed = true;
+                            if !in_flight {
+                                break;
+                            }
+                        }
+                    },
+                    frame = frames.next_frame() => {
+                        let Some(frame) = frame else { break };
+                        let ended = matches!(frame.event, orrery_agui::AguiEvent::RunFinished { .. });
+                        self.inner.emit(&frame)?;
+                        if ended {
+                            in_flight = false;
+                            if stdin_closed {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
+
+    /// Lines of stdin, off the blocking reader and onto the loop.
+    fn stdin_lines() -> tokio::sync::mpsc::UnboundedReceiver<String> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::stdin().lock().lines() {
+                let Ok(line) = line else { return };
+                if tx.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        rx
     }
 }

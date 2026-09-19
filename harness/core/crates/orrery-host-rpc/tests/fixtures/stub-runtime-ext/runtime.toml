@@ -1,0 +1,14 @@
+# The zero-Rust tier: a runtime as configuration, deserialised into a
+# `DeclaredRuntime`. No crate, no compiler, no core edit.
+#
+# It is an argv and only an argv. `{entry}` is one of the two placeholders that
+# expand; there is no shell between this table and the OS.
+[runtime]
+id      = "stub"
+command = "node"
+args    = ["{entry}"]
+entry   = "main.stub.js"
+probe   = ["node", "--version"]
+
+[runtime.env]
+ORRERY_STUB_GREETING = "pong"

@@ -23,4 +23,5 @@ indexmap = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+orrery-provider = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

@@ -46,16 +46,20 @@ fn core_may_not_depend_on_an_extension() {
     );
 }
 
-/// Rule 1's single allow-list entry: `orrery-harness`, the facade, links the
-/// first-party set behind cargo features.
+/// Rule 1's first allow-list entry: `orrery-harness`, the facade, links the
+/// first-party set behind cargo features — **extensions and renderers alike**.
+/// The fixture depends on one of each, because the facade gained the client
+/// half when plan 19 task C made a renderer a contribution instead of something
+/// the binary linked by name.
 #[test]
-fn orrery_harness_is_the_one_exception() {
+fn the_facade_may_link_an_extension_and_a_client() {
     assert_eq!(violations("harness-facade-exception"), Vec::<String>::new());
 }
 
-/// Rule 1's second allow-list entry: a **binary-only** `core/` crate is the
-/// composition root, and 00-overview's crate table has it linking the clients
-/// (`orrery-cli` → `client-ratatui`, `client-json`). A library may not.
+/// Rule 1's second allow-list entry: a **binary-only** `core/` crate is a
+/// composition root too. `orrery-cli` no longer links a renderer, but it does
+/// link `orrery-client` — the AG-UI SDK, filed under `clients/` though it draws
+/// nothing — so the exception is still load-bearing. A library may not.
 #[test]
 fn a_core_binary_may_link_a_client() {
     assert_eq!(violations("core-binary-links-client"), Vec::<String>::new());

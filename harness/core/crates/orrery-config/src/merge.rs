@@ -412,7 +412,10 @@ where
         }
         toml_edit::Item::Value(toml_edit::Value::InlineTable(t)) => {
             for (name, value) in t.iter() {
-                let start = t.key(name).and_then(|k| k.span()).map_or(key_start, |s| s.start);
+                let start = t
+                    .key(name)
+                    .and_then(|k| k.span())
+                    .map_or(key_start, |s| s.start);
                 path.push(name.to_owned());
                 walk_value(value, path, start, sink);
                 path.pop();
@@ -429,7 +432,10 @@ where
 {
     if let toml_edit::Value::InlineTable(t) = value {
         for (name, inner) in t.iter() {
-            let start = t.key(name).and_then(|k| k.span()).map_or(key_start, |s| s.start);
+            let start = t
+                .key(name)
+                .and_then(|k| k.span())
+                .map_or(key_start, |s| s.start);
             path.push(name.to_owned());
             walk_value(inner, path, start, sink);
             path.pop();

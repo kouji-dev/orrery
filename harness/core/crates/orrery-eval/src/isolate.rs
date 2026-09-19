@@ -9,14 +9,171 @@
 //! the enum and returns [`EvalError::Unsupported`] by name, because a case that
 //! installs its own dependencies needs a container and pretending a worktree is
 //! one would be worse than saying no (plan 16, open question 1).
+//!
+//! # git is one backend, not the definition
+//!
+//! A [`WorkspaceSpec::Repo`] case used to *mean* `git worktree add`: the argv
+//! was written into [`Isolator::prepare`] and the matching `worktree remove`
+//! into `Drop`. A repository that is not a git repository, or a machine with
+//! no git on it at all, had nowhere to plug in.
+//!
+//! [`CaseIsolator`] is that seam. Core knows a case must get a private
+//! directory and must give it back; [`GitWorktree`] is the implementation this
+//! build defaults to, and is the old body, moved. See
+//! `harness/docs/plans/19-extension-seams.md` task G.
+//!
+//! **On the name.** The trait would read better as `Isolator`, but that name
+//! belongs to the per-case factory below, which `orrery-cli` and six test
+//! files spell. Renaming it is a separate, mechanical change; this one leaves
+//! every existing call site untouched.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
 use crate::case::{EvalCase, WorkspaceSpec};
 use crate::error::EvalError;
 use crate::matrix::MatrixPoint;
 use crate::run::Isolation;
+
+/// A workspace an isolator handed out, and whatever it needs back to release it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Prepared {
+    /// Where the case runs.
+    pub path: PathBuf,
+    /// What it was made from, when releasing has to know — the repository a
+    /// worktree was forked from, say. `None` when the directory is the whole
+    /// story and removing it is the whole release.
+    pub source: Option<PathBuf>,
+}
+
+impl Prepared {
+    /// A workspace that is nothing but its directory.
+    #[must_use]
+    pub fn at(path: impl Into<PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            source: None,
+        }
+    }
+
+    /// A workspace that was forked from somewhere.
+    #[must_use]
+    pub fn from_source(path: impl Into<PathBuf>, source: impl Into<PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            source: Some(source.into()),
+        }
+    }
+}
+
+/// How a [`WorkspaceSpec::Repo`] case gets a private checkout, and gives it back.
+///
+/// Core knows the capability — a directory of its own, released when the case
+/// is done — and nothing about version control. [`GitWorktree`] is one
+/// implementation and has no standing beyond being the default.
+pub trait CaseIsolator: std::fmt::Debug + Send + Sync {
+    /// What this backend is called, for a message that has to name it.
+    fn id(&self) -> &str;
+
+    /// Make the workspace at `dir`. Its parent already exists.
+    ///
+    /// # Errors
+    ///
+    /// [`EvalError`] when the checkout cannot be made: the case has no
+    /// workspace to run in, which is a runner failure rather than a result.
+    fn prepare(
+        &self,
+        case: &EvalCase,
+        point: &MatrixPoint,
+        dir: &Path,
+    ) -> Result<Prepared, EvalError>;
+
+    /// Give it back. Called from `Drop`, so it cannot fail loudly: a best
+    /// effort that leaves a stale registration behind beats a panic while
+    /// unwinding.
+    fn release(&self, prepared: &Prepared);
+}
+
+/// The default backend: `worktree add --detach`, and `worktree remove --force`
+/// on the way out.
+///
+/// The removal is not optional bookkeeping. Without it the *source* repository
+/// keeps a registration pointing at a directory that no longer exists, and the
+/// next run trips over it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitWorktree {
+    /// The program to run. A bare name is resolved on `PATH`; a path is taken
+    /// as given, which is how a test points this somewhere else.
+    pub program: String,
+}
+
+impl Default for GitWorktree {
+    fn default() -> Self {
+        Self {
+            program: "git".to_owned(),
+        }
+    }
+}
+
+impl CaseIsolator for GitWorktree {
+    fn id(&self) -> &str {
+        "git-worktree"
+    }
+
+    fn prepare(
+        &self,
+        case: &EvalCase,
+        _point: &MatrixPoint,
+        dir: &Path,
+    ) -> Result<Prepared, EvalError> {
+        let WorkspaceSpec::Repo { repo, commit } = &case.workspace else {
+            return Err(EvalError::Adapter {
+                adapter: self.id().to_owned(),
+                detail: format!("case `{}` is not a repository case", case.id),
+            });
+        };
+        let mut args = vec![
+            "worktree".to_owned(),
+            "add".to_owned(),
+            "--detach".to_owned(),
+            dir.display().to_string(),
+        ];
+        if let Some(commit) = commit {
+            args.push(commit.clone());
+        }
+        let out = Command::new(&self.program)
+            .current_dir(repo)
+            .args(&args)
+            .output()
+            .map_err(|e| EvalError::Adapter {
+                adapter: self.id().to_owned(),
+                detail: format!("could not run {}: {e}", self.program),
+            })?;
+        if !out.status.success() {
+            return Err(EvalError::Adapter {
+                adapter: self.id().to_owned(),
+                detail: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+            });
+        }
+        Ok(Prepared::from_source(dir, repo))
+    }
+
+    fn release(&self, prepared: &Prepared) {
+        let Some(repo) = &prepared.source else {
+            return;
+        };
+        let _ = Command::new(&self.program)
+            .current_dir(repo)
+            .args([
+                "worktree",
+                "remove",
+                "--force",
+                &prepared.path.display().to_string(),
+            ])
+            .output();
+    }
+}
 
 /// Makes a fresh workspace per case.
 #[derive(Debug, Clone)]
@@ -24,17 +181,32 @@ pub struct Isolator {
     base: PathBuf,
     isolation: Isolation,
     keep: bool,
+    backend: Arc<dyn CaseIsolator>,
 }
 
 impl Isolator {
-    /// Put case workspaces under `base`.
+    /// Put case workspaces under `base`, isolating repository cases with git.
     #[must_use]
     pub fn new(base: impl Into<PathBuf>) -> Self {
         Self {
             base: base.into(),
             isolation: Isolation::Worktree,
             keep: false,
+            backend: Arc::new(GitWorktree::default()),
         }
+    }
+
+    /// Isolate repository cases with something other than [`GitWorktree`].
+    #[must_use]
+    pub fn with_backend(mut self, backend: Arc<dyn CaseIsolator>) -> Self {
+        self.backend = backend;
+        self
+    }
+
+    /// Which backend repository cases go through.
+    #[must_use]
+    pub fn backend(&self) -> &Arc<dyn CaseIsolator> {
+        &self.backend
     }
 
     /// Choose the isolation mode.
@@ -78,8 +250,8 @@ impl Isolator {
             WorkspaceSpec::Empty => {
                 std::fs::create_dir_all(&dir).map_err(|e| EvalError::io("creating", &dir, e))?;
                 Ok(CaseWorkspace {
-                    path: dir,
-                    repo: None,
+                    prepared: Prepared::at(dir),
+                    isolator: None,
                     keep: self.keep,
                 })
             }
@@ -87,42 +259,23 @@ impl Isolator {
                 std::fs::create_dir_all(&dir).map_err(|e| EvalError::io("creating", &dir, e))?;
                 copy_tree(archive, &dir)?;
                 Ok(CaseWorkspace {
-                    path: dir,
-                    repo: None,
+                    prepared: Prepared::at(dir),
+                    isolator: None,
                     keep: self.keep,
                 })
             }
-            WorkspaceSpec::Repo { repo, commit } => {
+            // The one mode that needs a backend, and the one place that used
+            // to spell a version control system by name.
+            WorkspaceSpec::Repo { .. } => {
                 if let Some(parent) = dir.parent() {
                     std::fs::create_dir_all(parent)
                         .map_err(|e| EvalError::io("creating", parent, e))?;
                 }
-                let mut args = vec![
-                    "worktree".to_owned(),
-                    "add".to_owned(),
-                    "--detach".to_owned(),
-                    dir.display().to_string(),
-                ];
-                if let Some(commit) = commit {
-                    args.push(commit.clone());
-                }
-                let out = Command::new("git")
-                    .current_dir(repo)
-                    .args(&args)
-                    .output()
-                    .map_err(|e| EvalError::Adapter {
-                        adapter: "git".to_owned(),
-                        detail: format!("could not run git: {e}"),
-                    })?;
-                if !out.status.success() {
-                    return Err(EvalError::Adapter {
-                        adapter: "git".to_owned(),
-                        detail: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-                    });
-                }
+                let backend = Arc::clone(&self.backend);
+                let prepared = backend.prepare(case, point, &dir)?;
                 Ok(CaseWorkspace {
-                    path: dir,
-                    repo: Some(repo.clone()),
+                    prepared,
+                    isolator: Some(backend),
                     keep: self.keep,
                 })
             }
@@ -130,11 +283,13 @@ impl Isolator {
     }
 }
 
-/// One case's private directory, removed when it is dropped.
+/// One case's private directory, released when it is dropped.
 #[derive(Debug)]
 pub struct CaseWorkspace {
-    path: PathBuf,
-    repo: Option<PathBuf>,
+    prepared: Prepared,
+    /// Who made it, and therefore who has to be told it is finished with.
+    /// `None` for a workspace that is only a directory.
+    isolator: Option<Arc<dyn CaseIsolator>>,
     keep: bool,
 }
 
@@ -142,7 +297,13 @@ impl CaseWorkspace {
     /// Where the case runs.
     #[must_use]
     pub fn path(&self) -> &Path {
-        &self.path
+        &self.prepared.path
+    }
+
+    /// What the isolator handed out.
+    #[must_use]
+    pub const fn prepared(&self) -> &Prepared {
+        &self.prepared
     }
 
     /// Keep this one after all.
@@ -154,24 +315,18 @@ impl CaseWorkspace {
 impl Drop for CaseWorkspace {
     /// Cleanup in `Drop` rather than at the end of the run, so that a case
     /// which panics still takes its workspace with it.
+    ///
+    /// The isolator is released *first*: whatever bookkeeping it holds — a
+    /// worktree registration, a mount, a lease — refers to a directory that is
+    /// about to stop existing.
     fn drop(&mut self) {
         if self.keep {
             return;
         }
-        if let Some(repo) = &self.repo {
-            // Best effort: the worktree registration has to go as well, or the
-            // next run finds a stale entry in the source repository.
-            let _ = Command::new("git")
-                .current_dir(repo)
-                .args([
-                    "worktree",
-                    "remove",
-                    "--force",
-                    &self.path.display().to_string(),
-                ])
-                .output();
+        if let Some(isolator) = &self.isolator {
+            isolator.release(&self.prepared);
         }
-        let _ = std::fs::remove_dir_all(&self.path);
+        let _ = std::fs::remove_dir_all(&self.prepared.path);
     }
 }
 

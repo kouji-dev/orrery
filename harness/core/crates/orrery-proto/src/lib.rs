@@ -24,6 +24,7 @@
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod authvar;
 pub mod budget;
 pub mod expr;
 pub mod frame;
@@ -36,6 +37,7 @@ pub mod surface;
 pub mod tool;
 pub mod verdict;
 
+pub use authvar::AuthVar;
 pub use budget::{Budget, BudgetKind, TokenBudget, Usage};
 pub use expr::{CmpOp, Expr, Predicate};
 pub use frame::{

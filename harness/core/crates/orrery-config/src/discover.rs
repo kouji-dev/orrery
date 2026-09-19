@@ -367,7 +367,9 @@ mod tests {
 
     fn values(text: &str) -> Provenanced {
         let file = LayerFile::new(Layer::Workspace, "config.toml", text);
-        crate::merge::merge(&[file]).expect("the fixture parses").values
+        crate::merge::merge(&[file])
+            .expect("the fixture parses")
+            .values
     }
 
     #[test]
@@ -391,7 +393,11 @@ mod tests {
         let mut unique = seen.clone();
         unique.sort();
         unique.dedup();
-        assert_eq!(seen.len(), unique.len(), "no directory is read twice: {seen:?}");
+        assert_eq!(
+            seen.len(),
+            unique.len(),
+            "no directory is read twice: {seen:?}"
+        );
         assert_eq!(
             seen.len(),
             5,

@@ -25,23 +25,16 @@
 //!
 //! Implementation plan: `harness/docs/plans/17-cli.md` task 8.
 
-use std::io::Write as _;
-
 use orrery_agui::Frame;
-use orrery_client_json::JsonRenderer;
-use orrery_client_ratatui::{App, VecSource};
+use orrery_client_host::{NoControl, RenderCtx};
 use orrery_proto::{ContentBlock, SessionId, TurnId, Usage};
 use orrery_session::{TurnKind, TurnRow};
 use orrery_transport::Hub;
 
 use crate::args::Cli;
 use crate::exit::{Exit, fail};
-use crate::render::HeadlessScrollback;
 use crate::session::Publisher;
-use crate::ui::Ui;
-
-/// How wide to draw when there is no terminal to ask.
-const HEADLESS_WIDTH: u16 = 80;
+use crate::ui;
 
 /// Replay a stored session into the selected renderer.
 pub fn dispatch(cli: &Cli, session: &str) -> ! {
@@ -66,17 +59,34 @@ pub fn dispatch(cli: &Cli, session: &str) -> ! {
         .block_on(store.turns(handle.root))
         .unwrap_or_else(|e| fail(Exit::Kernel, e));
 
-    let frames = encode(&handle.profile, &rows);
-    match Ui::resolve(cli.ui, cli.json, crate::ui::stdout_is_tty()) {
-        Ui::Json => emit_json(&frames),
-        // Ink attaches to a running kernel over an endpoint; there is none here,
-        // and pretending otherwise would spawn a client that waits forever.
-        Ui::Ink => fail(
+    let catalog = crate::cmd::layers::clients(cli);
+    let def = ui::resolve(cli.ui.as_deref(), cli.json, ui::stdout_is_tty(), &catalog)
+        .unwrap_or_else(|e| fail(Exit::Usage, e));
+
+    // A described client attaches to a running kernel over an endpoint; there
+    // is none here, and pretending otherwise would spawn a client that waits
+    // forever. That is true of every spawned client, not of one we happened to
+    // name in an enum.
+    let Some(factory) = def.factory().cloned() else {
+        fail(
             Exit::Usage,
-            "`--ui ink` attaches to a running kernel; `replay` has none. \
-             Use `--json`, or the built-in renderer.",
-        ),
-        Ui::Ratatui => rt.block_on(draw(frames)),
+            format!(
+                "`--ui {}` attaches to a running kernel; `replay` has none. \n                 Use `--json`, or a renderer this build has linked in.",
+                def.id
+            ),
+        );
+    };
+    let mut renderer = match factory.open(RenderCtx {
+        tty: ui::stdout_is_tty(),
+        interactive: false,
+    }) {
+        Ok(renderer) => renderer,
+        Err(e) => fail(Exit::Kernel, format!("could not start the renderer: {e}")),
+    };
+
+    let mut frames = crate::render::VecFrames::new(encode(&handle.profile, &rows));
+    if let Err(e) = rt.block_on(renderer.render(&mut frames, &NoControl)) {
+        fail(Exit::Kernel, e);
     }
     Exit::Ok.exit()
 }
@@ -206,47 +216,4 @@ fn accumulate(total: &mut Usage, add: &Usage) {
         (Some(a), Some(b)) => Some(a.saturating_add(b)),
         (a, b) => a.or(b),
     };
-}
-
-/// The frames, one JSON object per line, exactly as `run --json` writes them.
-fn emit_json(frames: &[Frame]) {
-    let stdout = std::io::stdout();
-    let mut out = JsonRenderer::new(stdout.lock());
-    for frame in frames {
-        if let Err(e) = out.emit(frame) {
-            fail(Exit::Kernel, format!("could not write events: {e}"));
-        }
-    }
-}
-
-/// The frames, drawn by the built-in renderer.
-async fn draw(frames: Vec<Frame>) {
-    let mut source = VecSource::new(frames);
-    if crate::ui::stdout_is_tty() {
-        if let Ok(mut terminal) = crate::term::setup() {
-            let _guard = crate::term::guard();
-            let width = terminal.size().map_or(HEADLESS_WIDTH, |s| s.width);
-            let mut app = App::new(width);
-            let mut sink =
-                orrery_client_ratatui::terminal::TerminalScrollback::new(&mut terminal, width);
-            let drawn = app.run(&mut source, &mut sink).await;
-            crate::term::restore();
-            if let Err(e) = drawn {
-                fail(Exit::Kernel, e);
-            }
-            return;
-        }
-    }
-
-    let mut app = App::new(HEADLESS_WIDTH);
-    let mut sink = HeadlessScrollback::new(HEADLESS_WIDTH);
-    if let Err(e) = app.run(&mut source, &mut sink).await {
-        fail(Exit::Kernel, e);
-    }
-    let stdout = std::io::stdout();
-    let mut out = stdout.lock();
-    for line in &sink.lines {
-        let _ = writeln!(out, "{line}");
-    }
-    let _ = out.flush();
 }

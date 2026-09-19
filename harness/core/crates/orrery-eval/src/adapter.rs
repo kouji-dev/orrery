@@ -105,10 +105,12 @@ impl AdapterSpec {
 /// timeout-ms = 300000
 /// ```
 ///
-/// Everything is optional: an id [`known_adapter`] recognises needs no
-/// `command`, because the argv for these three binaries is already knowledge
-/// this crate holds. An id it does not recognise must bring one, and
-/// [`AdapterEntry::resolve`] says so by name rather than guessing.
+/// Everything is optional: an id the [`AdapterCatalog`] in force registers
+/// needs no `command`, because the argv for it is already knowledge somebody
+/// contributed. An id nothing registers must bring one, and
+/// [`AdapterEntry::resolve_with`] says so — listing what *is* registered
+/// rather than guessing, and rather than reciting a list that goes stale the
+/// moment a fourth adapter is contributed.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct AdapterEntry {
@@ -125,24 +127,39 @@ pub struct AdapterEntry {
 }
 
 impl AdapterEntry {
-    /// The full spec for this block, under the id it was written against.
+    /// The full spec for this block, resolved against [`BuiltinAdapters`].
     ///
     /// # Errors
     ///
-    /// [`EvalError::Adapter`] when the id names no CLI this crate knows and the
-    /// block carries no `command`, because the alternative is inventing an
-    /// argv for a binary nobody named.
+    /// See [`AdapterEntry::resolve_with`].
     pub fn resolve(&self, id: &str) -> Result<AdapterSpec, EvalError> {
-        let known = known_adapter(id);
+        self.resolve_with(id, &BuiltinAdapters)
+    }
+
+    /// The full spec for this block, under the id it was written against,
+    /// taking any argv it does not carry from `catalog`.
+    ///
+    /// # Errors
+    ///
+    /// [`EvalError::Adapter`] when `catalog` registers no argv under the id and
+    /// the block carries no `command`, because the alternative is inventing an
+    /// argv for a binary nobody named.
+    pub fn resolve_with(
+        &self,
+        id: &str,
+        catalog: &dyn AdapterCatalog,
+    ) -> Result<AdapterSpec, EvalError> {
+        let known = catalog.spec(id);
         let command = match (&self.command, &known) {
             (Some(command), _) => command.clone(),
             (None, Some(known)) => known.command.clone(),
             (None, None) => {
                 return Err(EvalError::Adapter {
                     adapter: id.to_owned(),
-                    detail: "is not a CLI this build knows an argv for — give the block a \
-                             `command`, or name one of `claude`, `codex` or `pi`"
-                        .to_owned(),
+                    detail: format!(
+                        "has no registered argv — give the block a `command`, {}",
+                        registered(catalog)
+                    ),
                 });
             }
         };
@@ -156,14 +173,63 @@ impl AdapterEntry {
     }
 }
 
+/// The tail of the "no registered argv" message: what the catalog does hold.
+fn registered(catalog: &dyn AdapterCatalog) -> String {
+    let ids = catalog.ids();
+    if ids.is_empty() {
+        return "because nothing at all is registered to take one from".to_owned();
+    }
+    let quoted: Vec<String> = ids.iter().map(|id| format!("`{id}`")).collect();
+    format!("or name one that is registered: {}", quoted.join(", "))
+}
+
+/// Who knows an argv for an adapter id.
+///
+/// This is the seam. Core knows that a suite may name a competitor and that
+/// something must turn that name into a command line; it does not know *which*
+/// competitors exist. [`BuiltinAdapters`] is one implementation and has no
+/// standing beyond being the default, and the "no such adapter" message reads
+/// its [`ids`](AdapterCatalog::ids) rather than a list written into core.
+pub trait AdapterCatalog: Send + Sync {
+    /// The argv registered under `id`, if any.
+    fn spec(&self, id: &str) -> Option<AdapterSpec>;
+
+    /// Every id this catalog answers to, for the message a person reads when
+    /// theirs is not one of them.
+    fn ids(&self) -> Vec<String>;
+}
+
+/// The catalog this build happens to ship with.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct BuiltinAdapters;
+
+/// The ids [`BuiltinAdapters`] answers to, in the order the error lists them.
+const BUILTIN_IDS: &[&str] = &["claude", "claude-code", "codex", "pi"];
+
+impl AdapterCatalog for BuiltinAdapters {
+    fn spec(&self, id: &str) -> Option<AdapterSpec> {
+        builtin_spec(id)
+    }
+
+    fn ids(&self) -> Vec<String> {
+        BUILTIN_IDS.iter().map(|s| (*s).to_owned()).collect()
+    }
+}
+
 /// The non-interactive argv for the three CLIs the ADE already drives.
 ///
 /// Claude Code prints one JSON object with `--print --output-format json`;
 /// codex streams JSONL from `exec --json`; pi takes the prompt as a positional
 /// argument. These are the same binaries and the same names the ADE's
-/// `base_argv` resolves — see the module docs.
+/// `base_argv` resolves — see the module docs. Kept as a free function because
+/// it is what the rest of the tree spells; it is [`BuiltinAdapters::spec`].
 #[must_use]
 pub fn known_adapter(id: &str) -> Option<AdapterSpec> {
+    BuiltinAdapters.spec(id)
+}
+
+/// [`BuiltinAdapters`]' own table.
+fn builtin_spec(id: &str) -> Option<AdapterSpec> {
     Some(match id {
         "claude" | "claude-code" => AdapterSpec::new(
             "claude-code",

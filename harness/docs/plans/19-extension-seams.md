@@ -10,6 +10,58 @@
 
 ---
 
+## State
+
+**Wave 1 landed.** 518 tests green across the groups below; the vendor allowlist
+is at **34**, down from 41.
+
+| Group | State |
+|---|---|
+| **A** seam | **Done.** `NativeExtension::{providers,runtimes}` (defaulted, so nothing broke), `AuthVar` in proto, `ProviderDef`/`ProviderSettings`/`ProviderCtx` in ext-api, the generic honesty check, `NativeRegistry::{provider,providers,clashing_providers}`. |
+| **B** providers | **Not started.** `ProviderChoice` still names vendors; `Provider` is deliberately not yet in `CHECKED` (see below). |
+| **C** clients | **In progress.** Ink's privileged launcher deleted and replaced by a `[ui.ink]` table; `orrery-client-spec` published. Round 2 removes the last concrete client from core. |
+| **D** runtimes | **Done.** `RuntimeKind::Custom`, `Launcher`/`RuntimeDef`/`DeclaredRuntime`, the interpreter match deleted, `sdk.rs` moved to `orrery-ext-runtime-node`. A `runtime = "stub"` extension loads with no core edit. |
+| **E** creds | **Done.** `AuthKind` deleted, `AuthMethod.vars`, `EnvCredStore` reads the declared list with the derived name as fallback. A key in `GOOGLE_APPLICATION_CREDENTIALS` is reachable. |
+| **F** registry | **Done.** `Source::Scheme` + `SourceResolver`, `EntrySource` an open struct that serialises byte-identically. |
+| **G** tail | **Done except G4.** Adapters, importers and isolation are contributed; the agui dialect is skipped as speculation (open question 3). |
+
+### Three things the work found that review had not
+
+1. **`Entry::signed_bytes` rendered `EntrySource` through `Display`.** A
+   multi-key locator — an OCI repository *and* digest — would have left the
+   digest **unsigned and swappable**. `Display` now emits every key when there
+   is more than one; single-key kinds stay byte-identical, so the golden index
+   still verifies.
+2. **A vendoring regression.** With `sdk.rs` moved out, `RpcHost::node()` no
+   longer wrote `@orrery/ext`, and the node tests passed *only because*
+   `node_modules` was already on disk — they fail on a clean tree. The facade
+   now registers `orrery_ext_runtime_node::def()`, which is the one crate
+   allowed to link both halves.
+3. **The allowlist went stale faster than it was read.** Seven entries stopped
+   being real hits within one wave. `a_stale_exception_is_deleted_rather_than_left`
+   now fails on a stale entry, because an exception nobody removes quietly
+   re-excuses the name when it comes back.
+
+### Why `Provider` is not yet in `CHECKED`
+
+Eight first-party bundles declare non-tool contributions — views, agents,
+graders, memory, session and three providers — that `orrery-harness` wires
+**directly** rather than through the seam. They work. Checking them before B3
+gives them suppliers would report all eight as broken, which is the same lie
+pointing the other way. The assertion is written and `#[ignore]`d with the
+reason, so B3 cannot forget to flip it.
+
+### The facade keeps linking extensions, deliberately
+
+`orrery-harness` naming twelve extension crates behind cargo features is **not**
+a violation of the rule: it is the composition root, and a native extension in
+Rust must be linked at compile time. The alternative is dynamic loading, which
+is a different plan. What the rule forbids is core *encoding* an extension —
+a `match` over vendor ids, a base URL, a default model — not the composition
+root wiring one up.
+
+---
+
 ## The rule
 
 > **Core may name a capability. It may not name an implementation.**

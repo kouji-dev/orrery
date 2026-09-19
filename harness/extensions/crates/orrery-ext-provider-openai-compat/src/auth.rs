@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_proto::{Field, FieldKind, Surface, SurfaceKind};
-use orrery_provider::{AuthCtx, AuthMethod, AuthState, ProviderAuth, ProviderError};
+use orrery_provider::{AuthCtx, AuthMethod, AuthState, AuthVar, ProviderAuth, ProviderError};
 use parking_lot::RwLock;
 
 pub use orrery_ext_api::creds::{
@@ -90,6 +90,22 @@ impl OptionalKeyAuth {
         }
     }
 
+    /// The variable to point a person at when there is no key.
+    ///
+    /// The **declared** one, not one derived from the grant: this provider is
+    /// the reason the derivation was wrong: Gemini reads `GEMINI_API_KEY` *and*
+    /// `GOOGLE_API_KEY`, and a hosted gateway reads whatever its operator
+    /// named. Falls back to the derived name only when a method declares no
+    /// variable at all, so the message always has something to say.
+    fn env_hint(&self) -> String {
+        self.methods
+            .iter()
+            .flat_map(|m| m.vars)
+            .map(|v| v.name.to_owned())
+            .next()
+            .unwrap_or_else(|| orrery_ext_api::creds::EnvCredStore::var(&self.grant))
+    }
+
     /// The key, if one has been read. Never blocks and never errors: a server
     /// that wants no key must not be held up by a credential lookup.
     #[must_use]
@@ -140,23 +156,23 @@ impl OptionalKeyAuth {
 
 /// One way in. There is no OAuth flow for "whatever you are running", because
 /// there is no authorization server to name.
-const METHODS: &[AuthMethod] = &[AuthMethod::api_key(
-    "api-key",
-    "API key",
-    &["OPENAI_API_KEY"],
-)];
+const OPENAI_VARS: &[AuthVar] = &[AuthVar::secret("OPENAI_API_KEY")];
+const METHODS: &[AuthMethod] = &[AuthMethod::api_key("api-key", "API key", OPENAI_VARS)];
 
-/// Gemini's, in Google's own name for it.
+/// Gemini's, in Google's own names for it.
 ///
-/// Only `GEMINI_API_KEY` is listed, and deliberately: `EnvCredStore` derives
-/// the variable from the grant, so `GOOGLE_API_KEY` is not read however
-/// familiar it looks. Declaring a variable nothing reads would send somebody
-/// to export it and wonder why the turn still refuses.
-pub const GEMINI_METHODS: &[AuthMethod] = &[AuthMethod::api_key(
-    "api-key",
-    "Gemini API key",
-    &["GEMINI_API_KEY"],
-)];
+/// `GOOGLE_API_KEY` is listed second and is now genuinely read: the store walks
+/// this list in order rather than deriving one name from the grant, so the
+/// variable Google's own tooling exports is no longer a dead letter. It is
+/// declared second because `GEMINI_API_KEY` is the specific one, and somebody
+/// with both set meant the specific one.
+pub const GEMINI_VARS: &[AuthVar] = &[
+    AuthVar::secret("GEMINI_API_KEY"),
+    AuthVar::secret("GOOGLE_API_KEY").optional(),
+];
+/// Gemini's one way in, carrying [`GEMINI_VARS`].
+pub const GEMINI_METHODS: &[AuthMethod] =
+    &[AuthMethod::api_key("api-key", "Gemini API key", GEMINI_VARS)];
 
 #[async_trait]
 impl ProviderAuth for OptionalKeyAuth {
@@ -182,7 +198,7 @@ impl ProviderAuth for OptionalKeyAuth {
                     "no credential for the `{}` grant: run `orrery auth login {}`, or set {}",
                     self.grant,
                     self.grant,
-                    orrery_ext_api::creds::EnvCredStore::var(&self.grant)
+                    self.env_hint()
                 ),
             },
             None => AuthState::Anonymous,

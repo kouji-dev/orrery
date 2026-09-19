@@ -5330,8 +5330,8 @@ dependencies = [
  "orrery-audit",
  "orrery-broker",
  "orrery-client",
- "orrery-client-json",
- "orrery-client-ratatui",
+ "orrery-client-host",
+ "orrery-client-spec",
  "orrery-config",
  "orrery-eval",
  "orrery-ext-api",
@@ -5347,7 +5347,6 @@ dependencies = [
  "orrery-session",
  "orrery-skills",
  "orrery-transport",
- "ratatui",
  "serde_json",
  "tempfile",
  "thiserror 2.0.18",
@@ -5378,11 +5377,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "orrery-client-host"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "orrery-agui",
+ "orrery-client-spec",
+ "orrery-proto",
+ "serde_json",
+ "thiserror 2.0.18",
+ "toml 0.8.2",
+]
+
+[[package]]
 name = "orrery-client-json"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "orrery-agui",
  "orrery-client",
+ "orrery-client-host",
  "orrery-ported",
  "orrery-proto",
  "serde",
@@ -5399,6 +5413,7 @@ dependencies = [
  "insta",
  "orrery-agui",
  "orrery-client",
+ "orrery-client-host",
  "orrery-ported",
  "orrery-proto",
  "ratatui",
@@ -5407,6 +5422,15 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.18",
  "tokio",
+]
+
+[[package]]
+name = "orrery-client-spec"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.18",
+ "toml 0.8.2",
 ]
 
 [[package]]
@@ -5466,6 +5490,7 @@ dependencies = [
  "async-trait",
  "globset",
  "orrery-proto",
+ "orrery-provider",
  "parking_lot",
  "semver",
  "serde",
@@ -5596,6 +5621,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "orrery-ext-runtime-node"
+version = "0.0.0"
+dependencies = [
+ "orrery-ext-api",
+ "tempfile",
+]
+
+[[package]]
 name = "orrery-ext-session-sqlite"
 version = "0.0.0"
 dependencies = [
@@ -5664,6 +5697,9 @@ dependencies = [
  "native-hello",
  "orrery-audit",
  "orrery-broker",
+ "orrery-client-host",
+ "orrery-client-json",
+ "orrery-client-ratatui",
  "orrery-config",
  "orrery-ext-agents-default",
  "orrery-ext-api",
@@ -5674,6 +5710,7 @@ dependencies = [
  "orrery-ext-provider-anthropic",
  "orrery-ext-provider-fixture",
  "orrery-ext-provider-openai-compat",
+ "orrery-ext-runtime-node",
  "orrery-ext-session-sqlite",
  "orrery-ext-tools-builtin",
  "orrery-ext-views-default",
@@ -5714,6 +5751,7 @@ dependencies = [
  "indexmap 2.14.0",
  "orrery-ext-api",
  "orrery-proto",
+ "orrery-provider",
  "orrery-tools",
  "parking_lot",
  "serde_json",
@@ -5740,6 +5778,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "toml 0.8.2",
  "tracing",
  "windows-sys 0.59.0",
 ]

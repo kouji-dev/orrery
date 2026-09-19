@@ -34,10 +34,144 @@
 //! **reported as a note**, never dropped in silence and never guessed at.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::error::ConfigError;
 use crate::profile::{Profile, SHORTHANDS};
+
+/// The reader half of an [`ImporterDef`]: the file it opened, that file's
+/// text, and what it made of it.
+pub type ImportFn = Arc<dyn Fn(&Path, &str) -> Result<Imported, ConfigError> + Send + Sync>;
+
+/// How one foreign harness is read: what it is called, where it keeps its file,
+/// and the function that turns that file's text into an [`Imported`].
+///
+/// This is the seam. `orrery import --from <id>` looks the id up in a
+/// [`Importers`] registry; it does not `match` over a closed enum, and the
+/// dotfile paths live here rather than in the CLI. A def nobody compiled into
+/// this crate is reachable the moment it is registered.
+#[derive(Clone)]
+pub struct ImporterDef {
+    /// What `--from` spells.
+    pub id: String,
+    /// What it is called in a sentence: "no {label} in …".
+    pub label: String,
+    /// Where the harness keeps its file, closest first, **relative to a root**.
+    /// The caller tries each one under the workspace, then under the home
+    /// directory, so a def never has to know either.
+    pub candidates: Vec<PathBuf>,
+    /// The reader. It is handed the path it actually opened — a message that
+    /// says `config.toml:0` leaves a person guessing which of the candidates
+    /// it was.
+    pub import: ImportFn,
+}
+
+impl ImporterDef {
+    /// A def from its parts.
+    #[must_use]
+    pub fn new<F>(
+        id: impl Into<String>,
+        label: impl Into<String>,
+        candidates: impl IntoIterator<Item = impl Into<PathBuf>>,
+        import: F,
+    ) -> Self
+    where
+        F: Fn(&Path, &str) -> Result<Imported, ConfigError> + Send + Sync + 'static,
+    {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            candidates: candidates.into_iter().map(Into::into).collect(),
+            import: Arc::new(import),
+        }
+    }
+
+    /// Read one file with this importer.
+    ///
+    /// # Errors
+    ///
+    /// Whatever the reader says, unchanged.
+    pub fn read(&self, path: &Path, text: &str) -> Result<Imported, ConfigError> {
+        (self.import)(path, text)
+    }
+}
+
+impl fmt::Debug for ImporterDef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ImporterDef")
+            .field("id", &self.id)
+            .field("label", &self.label)
+            .field("candidates", &self.candidates)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The importers in force, in the order they are offered.
+#[derive(Clone, Debug, Default)]
+pub struct Importers {
+    defs: Vec<ImporterDef>,
+}
+
+impl Importers {
+    /// No importers at all.
+    #[must_use]
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
+    /// The two this build happens to ship with.
+    ///
+    /// They register under `claude-code` and `codex`, which is what keeps
+    /// `orrery import --from claude-code` working across the change.
+    #[must_use]
+    pub fn builtin() -> Self {
+        Self::empty()
+            .with(ImporterDef::new(
+                "claude-code",
+                "Claude Code `settings.json`",
+                [".claude/settings.json", ".claude/settings.local.json"],
+                |path, text| claude_code(path, text),
+            ))
+            .with(ImporterDef::new(
+                "codex",
+                "Codex `.codex/config.toml`",
+                [".codex/config.toml"],
+                |path, text| codex(path, text),
+            ))
+    }
+
+    /// Register one more. A later def with the same id replaces the earlier.
+    #[must_use]
+    pub fn with(mut self, def: ImporterDef) -> Self {
+        if let Some(slot) = self.defs.iter_mut().find(|d| d.id == def.id) {
+            *slot = def;
+        } else {
+            self.defs.push(def);
+        }
+        self
+    }
+
+    /// The def registered under `id`.
+    #[must_use]
+    pub fn get(&self, id: &str) -> Option<&ImporterDef> {
+        self.defs.iter().find(|d| d.id == id)
+    }
+
+    /// Every registered id, for the message a person reads when theirs is not
+    /// one of them.
+    #[must_use]
+    pub fn ids(&self) -> Vec<&str> {
+        self.defs.iter().map(|d| d.id.as_str()).collect()
+    }
+
+    /// Every def, in registration order.
+    #[must_use]
+    pub fn defs(&self) -> &[ImporterDef] {
+        &self.defs
+    }
+}
 
 /// What an import produced: a config to review, and what it could not map.
 #[derive(Clone, Debug, Default)]
@@ -130,12 +264,11 @@ impl Imported {
 ///
 /// When the text is not JSON.
 pub fn claude_code(path: impl AsRef<Path>, text: &str) -> Result<Imported, ConfigError> {
-    let root: serde_json::Value =
-        serde_json::from_str(text).map_err(|e| ConfigError::Syntax {
-            file: path.as_ref().to_path_buf(),
-            line: u32::try_from(e.line()).unwrap_or(0),
-            message: e.to_string(),
-        })?;
+    let root: serde_json::Value = serde_json::from_str(text).map_err(|e| ConfigError::Syntax {
+        file: path.as_ref().to_path_buf(),
+        line: u32::try_from(e.line()).unwrap_or(0),
+        message: e.to_string(),
+    })?;
 
     let mut out = Imported::default();
     if let Some(model) = root.get("model").and_then(serde_json::Value::as_str) {
@@ -167,7 +300,10 @@ pub fn claude_code(path: impl AsRef<Path>, text: &str) -> Result<Imported, Confi
         }
     }
 
-    if let Some(servers) = root.get("mcpServers").and_then(serde_json::Value::as_object) {
+    if let Some(servers) = root
+        .get("mcpServers")
+        .and_then(serde_json::Value::as_object)
+    {
         for (name, value) in servers {
             if let Some(v) = json_to_toml(value) {
                 out.mcp_servers.insert(name.clone(), v);
@@ -237,14 +373,16 @@ fn split_call(text: &str) -> Option<(&str, &str)> {
 ///
 /// When the text is not TOML.
 pub fn codex(path: impl AsRef<Path>, text: &str) -> Result<Imported, ConfigError> {
-    let root: toml::Value = text.parse().map_err(|e: toml::de::Error| ConfigError::Syntax {
-        // The file that was actually read, not the bare name `config.toml`:
-        // the caller has just opened one of several candidate paths, and
-        // telling somebody "config.toml:0" leaves them to guess which.
-        file: path.as_ref().to_path_buf(),
-        line: crate::layer::line_of_toml(text, &e),
-        message: e.to_string(),
-    })?;
+    let root: toml::Value = text
+        .parse()
+        .map_err(|e: toml::de::Error| ConfigError::Syntax {
+            // The file that was actually read, not the bare name `config.toml`:
+            // the caller has just opened one of several candidate paths, and
+            // telling somebody "config.toml:0" leaves them to guess which.
+            file: path.as_ref().to_path_buf(),
+            line: crate::layer::line_of_toml(text, &e),
+            message: e.to_string(),
+        })?;
 
     let mut out = Imported::default();
     if let Some(model) = root.get("model").and_then(toml::Value::as_str) {
@@ -369,7 +507,10 @@ fn json_to_toml(value: &serde_json::Value) -> Option<toml::Value> {
 }
 
 fn to_item(value: &toml::Value) -> Option<toml_edit::Item> {
-    let text = toml::to_string(&SingleKey { value: value.clone() }).ok()?;
+    let text = toml::to_string(&SingleKey {
+        value: value.clone(),
+    })
+    .ok()?;
     let doc: toml_edit::DocumentMut = text.parse().ok()?;
     doc.get("value").cloned()
 }

@@ -1,12 +1,13 @@
 //! The trait every runtime implements, and the one conversion the boundary
 //! needs.
 
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_ext_api::manifest::covers;
 use orrery_ext_api::{CallCtx, ExtensionManifest, HostError, RuntimeKind, ToolDef};
-use orrery_proto::{ExtId, Grant, LoadOutcome, Outcome};
+use orrery_proto::{ContributionKind, ExtId, Grant, LoadOutcome, Outcome};
 use serde_json::Value;
 
 /// One way of reaching extension code.
@@ -102,6 +103,83 @@ pub fn budget_of(ceiling: orrery_ext_api::ToolBudget) -> orrery_tools::ToolBudge
         wall_clock_ms: ceiling.wall_clock_ms,
         output_bytes: ceiling.output_bytes,
         memory_bytes: ceiling.memory_bytes,
+    }
+}
+
+/// The contribution kinds a host can actually **hold**, and therefore the only
+/// ones it may hold a manifest to.
+///
+/// # Why this is a list and not "all of them"
+///
+/// `[provides]` accepts sixteen kinds. For most of them nothing reads the
+/// declaration: `NativeExtension` grew `providers()` in plan 19 task A1 and had
+/// only `tools()` before that, so a manifest could promise a provider, a view
+/// or a command that no code path could ever ask for.
+///
+/// The obvious fix — check every declared contribution — reports eight
+/// first-party bundles as broken today, because `views`, `agents`, `graders`,
+/// `memory` and `session` are wired directly by `orrery-harness` rather than
+/// handed over through the seam. They work. Calling them broken would be a
+/// different lie in the other direction.
+///
+/// So a kind joins this list when **both** halves are true: the trait has a
+/// method for it, and every first-party bundle supplies it through that method.
+/// `Provider` joins at plan 19 task B3, when the three provider bundles do.
+pub const CHECKED: &[ContributionKind] = &[ContributionKind::Tool];
+
+/// What a manifest promised and the code did not hand over.
+///
+/// One function over `manifest.contributions()` rather than a loop per
+/// collection, so a kind added to [`CHECKED`] is covered without anyone
+/// remembering to write its check — the failure this replaces was precisely a
+/// kind nobody remembered.
+///
+/// `supplied` is what the bundle actually returned, by kind. Kinds outside
+/// [`CHECKED`] are ignored entirely: not reported missing, and not claimed.
+#[must_use]
+pub fn promised_but_absent(
+    manifest: &ExtensionManifest,
+    supplied: &HashMap<ContributionKind, BTreeSet<String>>,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    for contribution in manifest.contributions() {
+        if !CHECKED.contains(&contribution.kind) {
+            continue;
+        }
+        let held = supplied
+            .get(&contribution.kind)
+            .is_some_and(|names| names.contains(&contribution.name));
+        if !held {
+            problems.push(format!(
+                "the manifest promises {} `{}`, and the extension does not \
+                 contribute it",
+                kind_word(contribution.kind),
+                contribution.name
+            ));
+        }
+    }
+    problems
+}
+
+/// What a contribution is called in a sentence a person reads.
+fn kind_word(kind: ContributionKind) -> &'static str {
+    match kind {
+        ContributionKind::Tool => "tool",
+        ContributionKind::Provider => "provider",
+        ContributionKind::Renderer => "renderer",
+        ContributionKind::Command => "command",
+        ContributionKind::Skill => "skill",
+        ContributionKind::Memory => "memory store",
+        ContributionKind::Grader => "grader",
+        ContributionKind::Router => "router",
+        ContributionKind::SessionStore => "session store",
+        ContributionKind::Mode => "mode",
+        ContributionKind::View => "view",
+        ContributionKind::Agent => "agent",
+        ContributionKind::Workflow => "workflow",
+        // `ContributionKind` is `#[non_exhaustive]`, and a kind this build has
+        // no word for is still a kind: say so rather than refuse to compile.
+        _ => "contribution",
     }
 }
 

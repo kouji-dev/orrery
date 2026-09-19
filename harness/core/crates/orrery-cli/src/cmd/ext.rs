@@ -111,7 +111,7 @@ fn list(cli: &Cli) -> ! {
     let installed = installed(cli);
     for found in &installed {
         let skip = orrery_harness::plan::skip_for(
-            found.manifest.runtime,
+            &found.manifest.runtime,
             &found.root,
             managed.as_ref(),
         );
@@ -154,7 +154,7 @@ fn test(cli: &Cli, target: Option<&Path>) -> ! {
     // parses.
     let skip = origin.as_ref().filter(|_| !is_compiled_in).and_then(|origin| {
         orrery_harness::plan::skip_for(
-            manifest.runtime,
+            &manifest.runtime,
             &origin.root,
             orrery_harness::plan::managed_registry().as_ref(),
         )
@@ -226,7 +226,7 @@ fn activate(manifest: &ExtensionManifest, root: &Path) -> Option<LoadOutcome> {
     let broker: Arc<dyn orrery_ext_api::BrokerFacade> = Arc::new(
         orrery_ext_api::testing::MockBroker::new(manifest.capabilities()),
     );
-    let host = orrery_harness::features::host_for(manifest.runtime, &ext, root, broker)?;
+    let host = orrery_harness::features::host_for(&manifest.runtime, &ext, root, broker)?;
     let grant = Grant {
         capabilities: manifest.capabilities(),
         consent: Consent::Always,

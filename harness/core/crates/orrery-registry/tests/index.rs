@@ -3,15 +3,13 @@
 mod common;
 
 use orrery_registry::index::{Entry, EntrySource, Index, SCHEMA};
-use orrery_registry::{RegistryError, Timestamp};
+use orrery_registry::{PackageFetcher, RegistryError, Timestamp};
 
 fn one_entry() -> Entry {
     Entry {
         id: "buildgraph".to_owned(),
         version: "1.2.0".parse().unwrap(),
-        source: EntrySource::CratesIo {
-            name: "orrery-ext-buildgraph".to_owned(),
-        },
+        source: EntrySource::crates_io("orrery-ext-buildgraph"),
         sha256: "a".repeat(64),
         sig: "org-2026:".to_owned() + &"b".repeat(128),
         requires: vec!["read($WORKSPACE/**)".to_owned(), "spawn(java)".to_owned()],
@@ -44,9 +42,7 @@ requires = ["read($WORKSPACE/**)", "spawn(java)"]
     assert_eq!(parsed.extensions[0].id, "buildgraph");
     assert_eq!(
         parsed.extensions[0].source,
-        EntrySource::CratesIo {
-            name: "orrery-ext-buildgraph".to_owned()
-        }
+        EntrySource::crates_io("orrery-ext-buildgraph")
     );
 }
 
@@ -114,4 +110,70 @@ fn every_aspect_round_trips() {
         assert_eq!(cap.scope, vec!["x".to_owned()]);
     }
     assert!(aspect_from_str("nonsense").is_none());
+}
+
+/// The point of the open [`EntrySource`]: an index can pin a kind this build
+/// has never heard of, and everything the document layer does to it still works.
+///
+/// The organisation mirrors its extensions as OCI artefacts. Nothing in this
+/// crate knows what one is, and nothing has to: the pin is read, round-tripped
+/// and — the part that matters — **signed in full**, so neither the repository
+/// nor the digest can be changed without breaking the entry's signature.
+#[test]
+fn an_index_can_pin_an_oci_artifact() {
+    let literal = r#"
+schema  = 1
+issued  = "2026-09-18T00:00:00Z"
+expires = "2026-12-18T00:00:00Z"
+
+[[extension]]
+id      = "buildgraph"
+version = "1.2.0"
+source  = { kind = "oci", repository = "ghcr.example.invalid/corp/orrery-ext-buildgraph", digest = "sha256:cafe" }
+sha256  = "aaaa"
+sig     = "bbbb"
+"#;
+    let index = Index::parse(literal, "index.toml").expect("a kind nothing here knows still parses");
+    let source = &index.extensions[0].source;
+    assert_eq!(source.kind, "oci");
+    assert_eq!(
+        source.get("repository"),
+        Some("ghcr.example.invalid/corp/orrery-ext-buildgraph")
+    );
+    assert_eq!(source.get("digest"), Some("sha256:cafe"));
+    assert_eq!(source.name(), None, "an OCI artefact has no crate name");
+
+    // It survives being written back out, so a build that reads an index it
+    // does not fully understand does not quietly drop half of it.
+    let text = index.to_toml().expect("it renders");
+    assert_eq!(
+        Index::parse(&text, "index.toml").expect("and parses again"),
+        index
+    );
+
+    // And both locator keys are inside what the entry signature covers.
+    let signed = String::from_utf8(index.extensions[0].signed_bytes()).expect("utf-8");
+    assert!(
+        signed.contains("source=oci:digest=sha256:cafe,repository=ghcr.example.invalid/corp/orrery-ext-buildgraph"),
+        "a key outside the signed bytes is a key an attacker can swap: {signed}"
+    );
+}
+
+/// A mirror serves a kind it was never taught, because a directory of packages
+/// does not become unreadable when the index calls one of them something new.
+#[test]
+fn a_fetcher_serves_an_unknown_kind_from_its_locator() {
+    let tmp = tempfile::tempdir().expect("a tempdir");
+    let mirror = tmp.path().join("mirror");
+    common::write_package(&mirror, "orrery-ext-buildgraph", "1.2.0", "read = [\"./**\"]");
+
+    let into = tmp.path().join("staged");
+    orrery_registry::DirFetcher::new(&mirror)
+        .stage(
+            "buildgraph",
+            &EntrySource::of("oci", "artifact", "corp/orrery-ext-buildgraph"),
+            &into,
+        )
+        .expect("the last segment of the locator is the directory");
+    assert!(into.join("orrery.toml").exists());
 }

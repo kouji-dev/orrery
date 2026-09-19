@@ -371,7 +371,156 @@ name = "cross"
 "#,
     )
     .expect("the suite parses");
-    let err = unknown.adapter_specs().expect_err("no argv is knowable").to_string();
+    let err = unknown
+        .adapter_specs()
+        .expect_err("no argv is knowable")
+        .to_string();
     assert!(err.contains("nothing-like-this"), "{err}");
     assert!(err.contains("command"), "it says what to write: {err}");
+}
+
+// ── plan 19, task G-adapter: the catalog is the seam ─────────────────────────
+
+/// A catalog nobody compiled into `orrery-eval`.
+///
+/// It is written here, in a test, which is the whole point: core knows that
+/// *something* turns an id into an argv, not which ids exist.
+struct Bespoke {
+    program: PathBuf,
+}
+
+impl orrery_eval::AdapterCatalog for Bespoke {
+    fn spec(&self, id: &str) -> Option<AdapterSpec> {
+        (id == "bespoke").then(|| {
+            AdapterSpec::new(
+                "bespoke",
+                format!("{} --print", self.program.display()),
+                ParseMode::Json,
+            )
+        })
+    }
+
+    fn ids(&self) -> Vec<String> {
+        vec!["bespoke".to_owned()]
+    }
+}
+
+/// A suite names `bespoke`, writes no `command`, and it runs.
+///
+/// Before the catalog existed the only ids that could be written bare were the
+/// three `known_adapter` hardcoded, so this suite was unwritable without
+/// editing core.
+#[tokio::test]
+async fn an_adapter_nobody_hardcoded_runs() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let bin = tmp.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("mkdir");
+    let catalog = Bespoke {
+        program: fake_agent(&bin),
+    };
+
+    let suite = Suite::from_toml(
+        r#"
+name = "cross"
+
+[adapter.bespoke]
+
+[[case]]
+id = "write-a-file"
+prompt = "write out.txt"
+
+[case.workspace]
+kind = "empty"
+
+[case.grade]
+grader = "wrote-the-file"
+"#,
+    )
+    .expect("the suite parses");
+
+    // No `command` anywhere in the suite: the argv came from the catalog.
+    let specs = suite
+        .adapter_specs_with(&catalog)
+        .expect("the catalog knows it");
+    assert_eq!(specs.len(), 1);
+    assert_eq!(specs[0].id, "bespoke");
+    assert!(
+        specs[0].command.ends_with("--print"),
+        "{}",
+        specs[0].command
+    );
+
+    let store: Arc<dyn SessionStore> = Arc::new(MemoryStore::default());
+    let report = EvalRunner::new(Isolator::new(tmp.path().join("runs")))
+        .with_grader(Arc::new(WroteTheFile))
+        .with_adapters_from(&suite, Arc::clone(&store), &catalog)
+        .expect("the declared adapter resolves")
+        .run(
+            &EvalRun::new("cross", Matrix::new(["bespoke"], ["m"])),
+            &suite,
+        )
+        .await
+        .expect("the run");
+
+    assert_eq!(report.results.len(), 1);
+    let theirs = report
+        .result("write-a-file", "bespoke")
+        .expect("the competitor's result");
+    assert_eq!(theirs.outcome, orrery_eval::EvalOutcome::Pass);
+    assert_eq!(
+        theirs.cost_provenance,
+        CostProvenance::ReportedByTool {
+            tool: "bespoke".to_owned()
+        }
+    );
+}
+
+/// The "no such adapter" message lists what the catalog holds, not a list
+/// somebody typed into core.
+#[test]
+fn the_error_lists_what_is_registered() {
+    let entry = orrery_eval::AdapterEntry::default();
+
+    let bespoke = Bespoke {
+        program: PathBuf::from("nowhere"),
+    };
+    let err = entry
+        .resolve_with("mystery", &bespoke)
+        .expect_err("no argv is knowable")
+        .to_string();
+    assert!(err.contains("mystery"), "{err}");
+    assert!(err.contains("command"), "it says what to write: {err}");
+    assert!(
+        err.contains("`bespoke`"),
+        "it names the registered id: {err}"
+    );
+    assert!(
+        !err.contains("claude") && !err.contains("codex") && !err.contains("`pi`"),
+        "it recited a builtin list this catalog does not hold: {err}"
+    );
+
+    // And against the builtin catalog it names the builtins, still by asking.
+    let builtin = entry
+        .resolve("mystery")
+        .expect_err("no argv is knowable")
+        .to_string();
+    for id in ["claude", "claude-code", "codex", "pi"] {
+        assert!(builtin.contains(&format!("`{id}`")), "{builtin}");
+    }
+
+    // An empty catalog says so rather than printing an empty list.
+    struct Nothing;
+    impl orrery_eval::AdapterCatalog for Nothing {
+        fn spec(&self, _id: &str) -> Option<AdapterSpec> {
+            None
+        }
+        fn ids(&self) -> Vec<String> {
+            Vec::new()
+        }
+    }
+    let empty = entry
+        .resolve_with("mystery", &Nothing)
+        .expect_err("nothing is registered")
+        .to_string();
+    assert!(empty.contains("nothing at all is registered"), "{empty}");
 }

@@ -252,7 +252,9 @@ mod tests {
     use crate::layer::LayerFile;
 
     fn values(files: &[LayerFile]) -> Provenanced {
-        crate::merge::merge(files).expect("the fixture parses").values
+        crate::merge::merge(files)
+            .expect("the fixture parses")
+            .values
     }
 
     /// A file whose interesting line is line 14.
@@ -284,7 +286,8 @@ paramz = { maxIterations = 2 }
 
     #[test]
     fn unknown_budget_field_names_the_file_and_line() {
-        let text = "[agents.reviewer]\nprompt = \"review\"\nbudget = { maxTurns = 4, maxTokns = 60000 }\n";
+        let text =
+            "[agents.reviewer]\nprompt = \"review\"\nbudget = { maxTurns = 4, maxTokns = 60000 }\n";
         let vals = values(&[LayerFile::new(Layer::Workspace, "config.toml", text)]);
         let err = validate(&vals, &DiscoveryManifest::default()).expect_err("it fails at load");
         assert_eq!(err.line(), Some(3), "{err}");
@@ -306,7 +309,10 @@ paramz = { maxIterations = 2 }
         let err = validate(&vals, &DiscoveryManifest::default()).expect_err("it fails at load");
         assert_eq!(err.line(), Some(7), "{err}");
         assert!(err.to_string().contains("maxIteration"), "{err}");
-        assert!(err.to_string().contains("maxIterations"), "it says what was expected: {err}");
+        assert!(
+            err.to_string().contains("maxIterations"),
+            "it says what was expected: {err}"
+        );
     }
 
     #[test]

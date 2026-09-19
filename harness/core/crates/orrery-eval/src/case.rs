@@ -171,9 +171,23 @@ impl Suite {
     /// [`EvalError::Adapter`] when a block names an unknown id and carries no
     /// `command`.
     pub fn adapter_specs(&self) -> Result<Vec<AdapterSpec>, EvalError> {
+        self.adapter_specs_with(&crate::adapter::BuiltinAdapters)
+    }
+
+    /// Every competitor's full spec, with `catalog` supplying the argv for any
+    /// block that carries no `command`.
+    ///
+    /// # Errors
+    ///
+    /// [`EvalError::Adapter`] when a block names an id the catalog does not
+    /// register and carries no `command`.
+    pub fn adapter_specs_with(
+        &self,
+        catalog: &dyn crate::adapter::AdapterCatalog,
+    ) -> Result<Vec<AdapterSpec>, EvalError> {
         self.adapters
             .iter()
-            .map(|(id, entry)| entry.resolve(id))
+            .map(|(id, entry)| entry.resolve_with(id, catalog))
             .collect()
     }
 

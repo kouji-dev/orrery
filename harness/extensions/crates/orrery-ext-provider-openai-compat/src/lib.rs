@@ -60,10 +60,12 @@ pub const GRANT: &str = "openai-compat";
 
 /// The grant Gemini's key lives under.
 ///
-/// Named so that [`EnvCredStore::var`] resolves it to `GEMINI_API_KEY`, which
-/// is the variable Google's own tooling uses — nothing here has to map it.
+/// The grant name no longer decides which variable is read: [`GEMINI_VARS`]
+/// declares `GEMINI_API_KEY` and `GOOGLE_API_KEY`, and the store walks them.
+/// It is still spelled this way because it is what a person types after
+/// `orrery auth login`.
 ///
-/// [`EnvCredStore::var`]: orrery_ext_api::creds::EnvCredStore::var
+/// [`GEMINI_VARS`]: crate::auth::GEMINI_VARS
 pub const GEMINI_GRANT: &str = "gemini";
 
 /// Google's OpenAI-compatible endpoint.

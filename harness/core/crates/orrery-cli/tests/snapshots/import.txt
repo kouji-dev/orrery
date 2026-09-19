@@ -4,11 +4,7 @@ Usage: orrery import [OPTIONS]
 
 Options:
       --from <HARNESS>
-          The harness to import from
-
-          Possible values:
-          - claude-code: Claude Code
-          - codex:       Codex
+          The harness to import from, by registered id. An open string rather than a closed enum: what can be imported from is a registry lookup, and `orrery import` lists the ids it holds
 
       --profile <NAME>
           Which profile to resolve
@@ -17,12 +13,7 @@ Options:
           The workspace root. Defaults to the current directory
 
       --ui <UI>
-          Renderer. Defaults to ratatui on a tty, json otherwise
-
-          Possible values:
-          - ratatui: The default TUI, linked into this binary (`orrery-client-ratatui`)
-          - ink:     The React/Ink TUI, spawned as a Node process
-          - json:    Line-delimited AG-UI events on stdout
+          Which client renders. Drawing on a tty, events otherwise; `--ui <id>` names any client this build registered or a `[ui.<id>]` table describes
 
       --json
           Shorthand for `--ui json`

@@ -1,50 +1,101 @@
 //! Bare `orrery`: a kernel in this process, with a renderer on the hub.
 //!
-//! Which renderer is [`Ui::resolve`]'s answer — ratatui on a tty, json when
-//! stdout is a pipe, Ink when asked. All three are subscribers: the one linked
-//! into this binary attaches to the same [`Hub`](orrery_transport::Hub) the
-//! external ones reach over a transport, and submits through the same control
-//! RPC. That is what "no privileged client" means in code.
+//! Which renderer is [`ui::resolve`](crate::ui::resolve)'s answer — the build's
+//! drawing client on a tty, its machine-readable one down a pipe, and whatever
+//! `--ui <id>` names otherwise. **This file cannot tell them apart.** A linked
+//! renderer is handed frames off the hub and a control channel; a described one
+//! is handed an endpoint and started as a child. Neither is reached by a branch
+//! naming it, which is what "no privileged client" means in code — the claim
+//! this module doc used to make while a `match` two lines below it named two.
 //!
-//! Implementation plan: `harness/docs/plans/17-cli.md` tasks 1, 2 and 10.
+//! Implementation plan: `harness/docs/plans/17-cli.md` tasks 1, 2 and 10, and
+//! `harness/docs/plans/19-extension-seams.md` task C.
 
-use std::io::{BufRead, Write};
 use std::sync::Arc;
-use std::time::Duration;
 
-use orrery_client_json::JsonRenderer;
-use orrery_client_ratatui::{App, Outgoing};
+use orrery_client_host::{ClientKind, Control, RenderCtx, RendererFactory};
+use orrery_client_spec::ClientSpec;
 
 use crate::args::Cli;
 use crate::control::KernelControl;
 use crate::exit::{Exit, fail};
-use crate::render;
-use crate::ui::Ui;
+use crate::render::HubFrames;
+use crate::ui;
 
 /// Start an interactive session.
 pub fn dispatch(cli: &Cli) -> ! {
-    match Ui::resolve(cli.ui, cli.json, crate::ui::stdout_is_tty()) {
-        Ui::Ink => ink(cli),
-        Ui::Json => json(cli),
-        Ui::Ratatui => ratatui(cli),
+    let catalog = crate::cmd::layers::clients(cli);
+    let def = ui::resolve(cli.ui.as_deref(), cli.json, ui::stdout_is_tty(), &catalog)
+        .unwrap_or_else(|e| fail(Exit::Usage, e));
+    match &def.kind {
+        ClientKind::InProcess(factory) => linked(cli, Arc::clone(factory)),
+        ClientKind::External(spec) => external(cli, spec),
     }
 }
 
-/// `--ui ink`: serve the kernel over HTTP and hand the endpoint to Node.
+/// A renderer linked into this build, on the in-process transport.
 ///
-/// The Ink client is told where to attach in `ORRERY_ENDPOINT` and nothing
-/// else, because that is the entire contract a third-party client has to
-/// implement.
-fn ink(cli: &Cli) -> ! {
-    // Fail on the missing runtime *before* building a kernel: a person who
-    // typed `--ui ink` on a box with no Node should get one sentence, not a
-    // session that starts and then cannot be drawn.
-    if !crate::ui::node_on_path() {
-        fail(Exit::Usage, crate::ui::InkError::NoNode);
+/// It subscribes to the same [`Hub`](orrery_transport::Hub) an external client
+/// reaches over a pipe, and submits through the same control RPC. The only
+/// thing it is spared is the transport hop.
+fn linked(cli: &Cli, factory: Arc<dyn RendererFactory>) -> ! {
+    let ctx = RenderCtx {
+        tty: ui::stdout_is_tty(),
+        interactive: true,
+    };
+    let mut renderer = match factory.open(ctx) {
+        Ok(renderer) => renderer,
+        Err(e) => fail(
+            Exit::Kernel,
+            format!("could not start the renderer: {e}. Pipe the output for `--json`."),
+        ),
+    };
+
+    let session = crate::cmd::session(cli);
+    let control = Kernel(KernelControl::new(&session));
+    let hub = session.hub();
+
+    let outcome = session.harness().block_on(async move {
+        // Not `until_run_finished`: an interactive session outlives a turn, and
+        // the next prompt starts another.
+        let mut frames = HubFrames::new(hub.subscribe(crate::cmd::serve::TICK), false);
+        renderer.render(&mut frames, &control).await
+    });
+
+    match outcome {
+        Ok(()) => Exit::Ok.exit(),
+        Err(e) => fail(Exit::Kernel, e),
     }
-    let bundle = crate::ui::ink_bundle();
-    if !bundle.exists() {
-        fail(Exit::Usage, crate::ui::InkError::NotBuilt(bundle));
+}
+
+/// The kernel, as something a renderer may ask for things.
+///
+/// Everything a renderer can want is a control RPC, and this is the whole of
+/// what it can reach: no kernel handle, no session, no store. Cancel, consent
+/// and intent are accepted and not yet routed, exactly as they were when this
+/// loop lived in the binary — the seam does not pretend they work.
+struct Kernel(Arc<KernelControl>);
+
+impl Control for Kernel {
+    fn submit(&self, text: String) {
+        self.0.submit(text);
+    }
+}
+
+/// `--ui <id>`: serve the kernel over HTTP and hand the endpoint to the client
+/// the `[ui.<id>]` table describes.
+///
+/// The client is told where to attach in `ORRERY_ENDPOINT` and which session in
+/// `ORRERY_SESSION`, and nothing else, because that is the entire contract a
+/// third-party client has to implement. No interpreter, no bundle path and no
+/// environment variable is special-cased here: what runs is the argv the table
+/// wrote, expanded and spawned by `orrery-client-spec`.
+fn external(cli: &Cli, spec: &ClientSpec) -> ! {
+    // Fail on the missing program *before* building a kernel: a person who
+    // asked for a client this machine cannot run should get one sentence, not
+    // a session that starts and then has nothing to draw it.
+    if let Err(e) = ui::probe_client(spec) {
+        fail(Exit::Usage, e);
     }
 
     let session = crate::cmd::session(cli);
@@ -72,124 +123,16 @@ fn ink(cli: &Cli) -> ! {
         }
     });
 
-    let mut child = match crate::ui::spawn_ink(&url, &id.to_string()) {
+    let mut child = match ui::spawn_client(spec, &url, &id.to_string()) {
         Ok(child) => child,
         Err(e) => fail(Exit::Usage, e),
     };
     match child.wait() {
         Ok(status) if status.success() => Exit::Ok.exit(),
         Ok(_) => Exit::TaskFailed.exit(),
-        Err(e) => fail(Exit::Kernel, format!("the Ink client would not run: {e}")),
-    }
-}
-
-/// No terminal: one prompt per line of stdin, one stream of events on stdout.
-///
-/// The shape a CI job and an adapter want, and the reason the renderer default
-/// looks at the tty at all.
-fn json(cli: &Cli) -> ! {
-    let session = crate::cmd::session(cli);
-    let control = KernelControl::new(&session);
-    let hub = session.hub();
-    let mut code = Exit::Ok;
-
-    for line in std::io::stdin().lock().lines() {
-        let prompt = match line {
-            Ok(line) => line.trim().to_owned(),
-            Err(e) => fail(Exit::Kernel, format!("could not read stdin: {e}")),
-        };
-        if prompt.is_empty() {
-            continue;
-        }
-        let hub = hub.clone();
-        let control = Arc::clone(&control);
-        session.harness().block_on(async move {
-            let mut stream = hub.subscribe(Duration::ZERO);
-            control.submit(prompt);
-            let stdout = std::io::stdout();
-            let mut out = JsonRenderer::new(stdout.lock());
-            if let Err(e) = render::json_until_run_finished(&mut stream, &mut out).await {
-                fail(Exit::Kernel, format!("could not write events: {e}"));
-            }
-            let _ = out.into_inner().flush();
-        });
-        code = Exit::Ok;
-    }
-    code.exit()
-}
-
-/// The built-in TUI on the in-process transport.
-fn ratatui(cli: &Cli) -> ! {
-    let session = crate::cmd::session(cli);
-    let control = KernelControl::new(&session);
-    let hub = session.hub();
-
-    let mut terminal = match crate::term::setup() {
-        Ok(terminal) => terminal,
         Err(e) => fail(
             Exit::Kernel,
-            format!("could not set the terminal up: {e}. Pipe the output for `--ui json`."),
+            format!("the `{}` client would not run: {e}", spec.label()),
         ),
-    };
-    let _guard = crate::term::guard();
-    let width = terminal.size().map_or(80, |s| s.width);
-
-    let outcome = session.harness().block_on(async move {
-        let mut stream = hub.subscribe(crate::cmd::serve::TICK);
-        let mut keys = key_reader();
-        let mut app = App::new(width);
-        loop {
-            tokio::select! {
-                batch = stream.next_batch() => {
-                    let Some(batch) = batch else { break };
-                    for frame in &batch {
-                        app.apply(frame);
-                    }
-                }
-                key = keys.recv() => {
-                    let Some(key) = key else { break };
-                    for out in app.key(key) {
-                        match out {
-                            Outgoing::Submit(text) => {
-                                control.submit(text);
-                            }
-                            Outgoing::Exit => return Ok(()),
-                            // Cancel, consent and intent all ride the same
-                            // control RPC an external client uses.
-                            Outgoing::Cancel | Outgoing::Consent { .. }
-                            | Outgoing::Intent { .. } | Outgoing::Reattach { .. } => {}
-                        }
-                    }
-                }
-            }
-            {
-                let mut sink =
-                    orrery_client_ratatui::terminal::TerminalScrollback::new(&mut terminal, width);
-                app.flush_scrollback(&mut sink)?;
-            }
-            terminal.draw(|f| app.draw(f.buffer_mut()))?;
-        }
-        Ok::<(), std::io::Error>(())
-    });
-
-    crate::term::restore();
-    match outcome {
-        Ok(()) => Exit::Ok.exit(),
-        Err(e) => fail(Exit::Kernel, e),
     }
-}
-
-/// Key events, off the blocking reader `crossterm` gives and onto the loop.
-fn key_reader() -> tokio::sync::mpsc::UnboundedReceiver<crossterm::event::KeyEvent> {
-    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    std::thread::spawn(move || {
-        while let Ok(event) = crossterm::event::read() {
-            if let crossterm::event::Event::Key(key) = event
-                && tx.send(key).is_err()
-            {
-                return;
-            }
-        }
-    });
-    rx
 }

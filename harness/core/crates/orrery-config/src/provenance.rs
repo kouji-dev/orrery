@@ -181,7 +181,11 @@ impl Provenanced {
     pub fn strings(&self, key: &str) -> Vec<String> {
         self.winner(key)
             .and_then(|s| s.value.as_array())
-            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 

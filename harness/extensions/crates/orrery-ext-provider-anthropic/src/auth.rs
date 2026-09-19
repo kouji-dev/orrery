@@ -22,7 +22,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use orrery_ext_api::BrokerError;
 use orrery_proto::{Field, FieldKind, Surface, SurfaceKind};
-use orrery_provider::{AuthCtx, AuthMethod, AuthState, ProviderAuth, ProviderError};
+use orrery_provider::{AuthCtx, AuthMethod, AuthState, AuthVar, ProviderAuth, ProviderError};
 
 pub use orrery_ext_api::creds::{
     BrokerCredStore, CredStore, EnvCredStore, LayeredCredStore, MemoryCredStore,
@@ -64,11 +64,8 @@ impl std::fmt::Debug for ApiKeyAuth {
 /// which is a separate [`ProviderAuth`] rather than a branch inside this one:
 /// they store different things under different names and share nothing but the
 /// grant.
-const METHODS: &[AuthMethod] = &[AuthMethod::api_key(
-    "api-key",
-    "Anthropic API key",
-    &["ANTHROPIC_API_KEY"],
-)];
+const VARS: &[AuthVar] = &[AuthVar::secret("ANTHROPIC_API_KEY")];
+const METHODS: &[AuthMethod] = &[AuthMethod::api_key("api-key", "Anthropic API key", VARS)];
 
 impl ApiKeyAuth {
     /// Auth for one grant name.

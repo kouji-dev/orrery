@@ -120,9 +120,7 @@ pub fn entry_for(
     let mut entry = Entry {
         id: id.to_owned(),
         version: version.parse().expect("a semver"),
-        source: EntrySource::CratesIo {
-            name: format!("orrery-ext-{id}"),
-        },
+        source: EntrySource::crates_io(format!("orrery-ext-{id}")),
         sha256: tree_sha256(dir).expect("a readable tree"),
         sig: String::new(),
         requires: requires.iter().map(|s| (*s).to_owned()).collect(),

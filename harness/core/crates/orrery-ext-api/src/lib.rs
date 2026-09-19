@@ -35,11 +35,13 @@
 
 pub mod broker;
 pub mod creds;
+pub mod def;
 pub mod ctx;
 pub mod error;
 pub mod instance;
 pub mod ledger;
 pub mod manifest;
+pub mod runtime;
 pub mod sink;
 pub mod testing;
 pub mod tool;

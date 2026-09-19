@@ -133,7 +133,9 @@ impl TrustStore {
     /// answered, and therefore no way for a person to find out why a workspace
     /// they thought they had trusted was not loading its own configuration.
     pub fn answers(&self) -> impl Iterator<Item = (&str, bool)> {
-        self.answers.iter().map(|(path, trusted)| (path.as_str(), *trusted))
+        self.answers
+            .iter()
+            .map(|(path, trusted)| (path.as_str(), *trusted))
     }
 
     /// The key a workspace path is stored under: canonical, as a string.
@@ -151,7 +153,11 @@ impl TrustStore {
     /// # Errors
     ///
     /// When the store cannot be written.
-    pub fn record(&mut self, workspace: impl AsRef<Path>, trusted: bool) -> Result<(), ConfigError> {
+    pub fn record(
+        &mut self,
+        workspace: impl AsRef<Path>,
+        trusted: bool,
+    ) -> Result<(), ConfigError> {
         self.answers.insert(key(workspace.as_ref()), trusted);
         self.flush()
     }
@@ -187,13 +193,15 @@ impl TrustStore {
 }
 
 fn parse(text: &str, path: &Path) -> Result<BTreeMap<String, bool>, ConfigError> {
-    let doc: toml::Value = text.parse().map_err(|e: toml::de::Error| ConfigError::Syntax {
-        file: path.to_path_buf(),
-        // Not 0: the store is a file a person can open, and a parse error that
-        // will not say which line is a parse error nobody can act on.
-        line: crate::layer::line_of_toml(text, &e),
-        message: e.to_string(),
-    })?;
+    let doc: toml::Value = text
+        .parse()
+        .map_err(|e: toml::de::Error| ConfigError::Syntax {
+            file: path.to_path_buf(),
+            // Not 0: the store is a file a person can open, and a parse error that
+            // will not say which line is a parse error nobody can act on.
+            line: crate::layer::line_of_toml(text, &e),
+            message: e.to_string(),
+        })?;
     let mut out = BTreeMap::new();
     if let Some(paths) = doc.get("paths").and_then(toml::Value::as_table) {
         for (k, v) in paths {
@@ -254,8 +262,7 @@ pub fn decide(base: &Provenanced, store: Option<&TrustStore>, workspace: &Path) 
         };
     }
 
-    let auto = base.bool("trust.auto") == Some(true)
-        || base.str("trust.mode") == Some("always");
+    let auto = base.bool("trust.auto") == Some(true) || base.str("trust.mode") == Some("always");
     if auto {
         let origin = base
             .winner("trust.auto")

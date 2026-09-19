@@ -89,45 +89,90 @@ impl<'de> Deserialize<'de> for ApiVersion {
 /// behind a cargo feature takes the same manifest, the same dispatch and the
 /// same ledger as anything else. The only thing it is missing is the process
 /// boundary, and that is stated rather than hidden.
+///
+/// # Why [`Custom`](RuntimeKind::Custom), and why no version bump
+///
+/// The five named variants were the whole list, which meant a Deno, Ruby or
+/// JVM extension host could not exist without editing this file — and a person
+/// outside this repository cannot edit this file. `runtime = "deno"` now parses
+/// to `Custom("deno")` and the *registry* decides whether anything can run it,
+/// which is the only place that question has an honest answer.
+///
+/// The API major stays `orrery-ext/1`. Nothing an extension writes changes
+/// meaning: every string that parsed before parses to the same variant, and the
+/// strings that used to be a load error are now a lookup that may come up
+/// empty. Task D of `19-extension-seams.md`.
+///
+/// Serde is hand-written over [`Display`](std::fmt::Display) and
+/// [`FromStr`](std::str::FromStr), the same idiom [`ApiVersion`] uses, because
+/// a derive cannot express "these five names, or any other name" in one string.
 #[non_exhaustive]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RuntimeKind {
     /// Compiled into the harness behind a cargo feature.
     #[default]
     Native,
     /// A wasm component. Plan 14.
     Wasm,
-    /// `node`, JSON-RPC over stdio, the `@orrery/ext` SDK on the far side.
+    /// `node`, JSON-RPC over stdio, the SDK on the far side.
     Node,
     /// `python`, same RPC path.
     Python,
-    /// Any other child process that speaks the protocol.
+    /// Any other child process that speaks the protocol, started by the
+    /// manifest's `[process]` table.
     Process,
-}
-
-impl RuntimeKind {
-    /// Whether this runtime is served by a child process, and therefore needs a
-    /// `[process]` table when the manifest does not imply the argv itself.
-    #[must_use]
-    pub const fn is_child_process(self) -> bool {
-        matches!(
-            self,
-            RuntimeKind::Node | RuntimeKind::Python | RuntimeKind::Process
-        )
-    }
+    /// A runtime this build has never heard of, named by whoever registered it.
+    ///
+    /// Holding the name is all core does. Whether there is a
+    /// [`RuntimeDef`](crate::runtime::RuntimeDef) behind it is a question for
+    /// the registry, asked at load time, and answered in the ledger.
+    Custom(String),
 }
 
 impl std::fmt::Display for RuntimeKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let s = match self {
+        f.write_str(match self {
             RuntimeKind::Native => "native",
             RuntimeKind::Wasm => "wasm",
             RuntimeKind::Node => "node",
             RuntimeKind::Python => "python",
             RuntimeKind::Process => "process",
-        };
-        f.write_str(s)
+            RuntimeKind::Custom(name) => name.as_str(),
+        })
+    }
+}
+
+impl std::str::FromStr for RuntimeKind {
+    type Err = ();
+
+    /// Every non-empty name is a runtime. The five this build knows by heart
+    /// resolve to their variants; anything else is a [`Custom`](RuntimeKind::Custom)
+    /// the registry is asked about later.
+    fn from_str(s: &str) -> Result<Self, ()> {
+        Ok(match s {
+            "" => return Err(()),
+            "native" => RuntimeKind::Native,
+            "wasm" => RuntimeKind::Wasm,
+            "node" => RuntimeKind::Node,
+            "python" => RuntimeKind::Python,
+            "process" => RuntimeKind::Process,
+            other => RuntimeKind::Custom(other.to_owned()),
+        })
+    }
+}
+
+impl Serialize for RuntimeKind {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for RuntimeKind {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error as _;
+        let raw = String::deserialize(d)?;
+        raw.parse()
+            .map_err(|()| D::Error::custom("a runtime name may not be empty"))
     }
 }
 

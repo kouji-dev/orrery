@@ -252,3 +252,50 @@ fn an_unknown_profile_with_none_defined_says_where_to_define_one() {
         "it says what to write: {said}"
     );
 }
+
+/// Plan 19 task G-import: `--from` is a registry lookup, so an id nobody
+/// registered is answered with the ids that *are* registered.
+///
+/// Before the change clap rejected the value itself, against a closed enum;
+/// the list a person reads now comes out of the registry, which is what lets a
+/// contributed importer appear in it without editing this crate.
+#[test]
+fn an_unregistered_from_lists_what_is_registered() {
+    let home = home_with("");
+    let ws = tempfile::tempdir().expect("a workspace");
+
+    let out = orrery_in(
+        home.path(),
+        &args(&quiet(ws.path()), &["import", "--from", "nonsense"]),
+    );
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty(), "nothing was printed as if it parsed");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("nonsense"),
+        "it names what was asked for: {err}"
+    );
+    assert!(err.contains("claude-code"), "{err}");
+    assert!(err.contains("codex"), "{err}");
+}
+
+/// And the migration promise: the two spellings that worked before still do.
+#[test]
+fn the_old_from_spellings_still_resolve() {
+    let home = home_with("");
+    let ws = tempfile::tempdir().expect("a workspace");
+
+    for id in ["claude-code", "codex"] {
+        let out = orrery_in(
+            home.path(),
+            &args(&quiet(ws.path()), &["import", "--from", id]),
+        );
+        let err = String::from_utf8_lossy(&out.stderr);
+        // Nothing to import here, which is the *later* failure: the id itself
+        // resolved, so the message is about where it looked, not about `--from`.
+        assert!(
+            err.contains("nothing to import"),
+            "`--from {id}` stopped resolving: {err}"
+        );
+    }
+}

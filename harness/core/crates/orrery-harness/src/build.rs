@@ -594,7 +594,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         // both ask `plan::skip_for`. A skip that is only a log line is a skip
         // the listing cannot see, which is how `ext list` came to print `ok`
         // for extensions this loop had already passed over.
-        if let Some(skip) = crate::plan::skip_for(manifest.runtime, &source.root, managed.as_ref())
+        if let Some(skip) = crate::plan::skip_for(&manifest.runtime, &source.root, managed.as_ref())
         {
             tracing::warn!(
                 target: "orrery.harness.build",
@@ -620,7 +620,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         }
 
         let Some(host) = crate::features::host_for(
-            manifest.runtime,
+            &manifest.runtime,
             &ext,
             &source.root,
             facade.clone() as Arc<dyn orrery_ext_api::BrokerFacade>,

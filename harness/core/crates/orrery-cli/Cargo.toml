@@ -1,7 +1,7 @@
 [package]
 name = "orrery-cli"
 version = "0.0.0"
-description = "The orrery command tree. Links the ratatui and json clients."
+description = "The orrery command tree. Links no renderer: the facade registers them."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -53,7 +53,6 @@ clap = { workspace = true }
 crossterm = { workspace = true }
 futures-util = { workspace = true }
 interprocess = { workspace = true }
-ratatui = { workspace = true }
 orrery-audit = { workspace = true }
 orrery-provider = { workspace = true }
 orrery-proto = { workspace = true }
@@ -73,10 +72,10 @@ orrery-host = { path = "../orrery-host" }
 orrery-transport = { path = "../orrery-transport" }
 orrery-agui = { version = "0.1.0", path = "../orrery-agui" }
 orrery-ext-api = { workspace = true }
+orrery-client-spec = { workspace = true }
+orrery-client-host = { workspace = true }
 orrery-registry = { path = "../orrery-registry" }
 orrery-client = { version = "0.1.0", path = "../../../clients/sdk-rs" }
-orrery-client-json = { version = "0.1.0", path = "../../../clients/json" }
-orrery-client-ratatui = { path = "../../../clients/ratatui" }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }

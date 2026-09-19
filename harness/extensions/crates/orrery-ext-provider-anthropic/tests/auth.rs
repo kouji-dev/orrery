@@ -5,7 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use orrery_ext_provider_anthropic::auth::{ApiKeyAuth, CredStore, MemoryCredStore};
 use orrery_proto::{Surface, SurfaceKind};
-use orrery_provider::{AuthCtx, AuthKind, AuthState, ProviderAuth, ProviderError};
+use orrery_provider::{AuthCtx, AuthState, ProviderAuth, ProviderError};
 
 /// Answers whatever it is asked with a fixed value.
 struct Canned(serde_json::Value);
@@ -65,14 +65,18 @@ async fn a_present_key_is_ready() {
     let [only] = auth.methods() else {
         panic!("this half offers exactly one way in: {:?}", auth.methods())
     };
-    assert_eq!(only.kind, AuthKind::ApiKey);
+    assert_eq!(only.kind, "api-key");
     assert_eq!(only.id, "api-key");
     assert_eq!(only.label, "Anthropic API key");
-    assert_eq!(only.env, ["ANTHROPIC_API_KEY"]);
+    assert_eq!(only.vars.len(), 1);
+    assert_eq!(only.vars[0].name, "ANTHROPIC_API_KEY");
+    // A key is a secret and is stored under the grant itself, not beside it.
+    assert!(only.vars[0].secret);
+    assert_eq!(only.vars[0].grant_name("anthropic"), "anthropic");
     // OAuth is `oauth::DeviceCodeAuth`, a `ProviderAuth` of its own, and
     // `tests/oauth.rs` is where it is exercised. This half offers one method
     // and says so, rather than advertising a flow it does not run.
-    assert!(!auth.methods().iter().any(|m| m.kind == AuthKind::OAuth));
+    assert!(!auth.methods().iter().any(|m| m.kind == "oauth"));
 }
 
 #[tokio::test]

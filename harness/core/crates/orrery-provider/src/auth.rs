@@ -5,23 +5,9 @@
 //! `consent = "never"` fails rather than prompting.
 
 use async_trait::async_trait;
-use orrery_proto::Surface;
+use orrery_proto::{AuthVar, Surface};
 
 use crate::error::ProviderError;
-
-/// The shape of a way in.
-///
-/// Only the shape: what it is *called* and which variables it reads belong to
-/// the [`AuthMethod`] that carries it, because those differ per provider while
-/// the shape does not.
-#[non_exhaustive]
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub enum AuthKind {
-    /// A long-lived key held in the credential broker under a named grant.
-    ApiKey,
-    /// A browser or device-code flow ending in a token that expires.
-    OAuth,
-}
 
 /// One way in, as the provider describes it.
 ///
@@ -43,39 +29,79 @@ pub struct AuthMethod {
     pub id: &'static str,
     /// What a person is shown. The provider's own words.
     pub label: &'static str,
-    /// Which shape it is.
-    pub kind: AuthKind,
+    /// What kind of way in this is, **in the provider's own words**.
+    ///
+    /// # Why this is a string and not an enum
+    ///
+    /// It was `enum AuthKind { ApiKey, OAuth }`, and that enum was a taxonomy
+    /// of the two providers core happened to ship. A provider signing with
+    /// application-default credentials, a workload identity, a mutual-TLS
+    /// certificate or a signed JWT had no variant, and could not get one
+    /// without an edit to this crate — which is the precise thing an extension
+    /// seam exists to make unnecessary. So `"adc"` and `"workload-identity"`
+    /// need no core change, and core holds no opinion about what the set is.
+    ///
+    /// Core supplies the mechanism — carry this, show it, let `--method`
+    /// select on [`id`](Self::id) — and never matches on it. `"api-key"` and
+    /// `"oauth"` are what [`api_key`](Self::api_key) and [`oauth`](Self::oauth)
+    /// write, and are conventions rather than a closed set.
+    pub kind: &'static str,
     /// The environment variables this method reads, most preferred first.
     ///
     /// Empty is meaningful: a flow that ends in a stored token reads no
     /// variable, and `auth status` must not invent one.
-    pub env: &'static [&'static str],
+    ///
+    /// Each entry says more than a name: whether the provider can work without
+    /// it, and whether it may be shown to a person. See
+    /// [`AuthVar`](orrery_proto::AuthVar).
+    pub vars: &'static [AuthVar],
 }
 
 impl AuthMethod {
-    /// A key under a grant, read from `env`.
+    /// A long-lived key, read from `vars`. `kind` is `"api-key"`.
     #[must_use]
     pub const fn api_key(
         id: &'static str,
         label: &'static str,
-        env: &'static [&'static str],
+        vars: &'static [AuthVar],
     ) -> Self {
         Self {
             id,
             label,
-            kind: AuthKind::ApiKey,
-            env,
+            kind: "api-key",
+            vars,
         }
     }
 
-    /// A flow ending in a token this harness stores and refreshes.
+    /// A flow ending in a token this harness stores and refreshes. `kind` is
+    /// `"oauth"`, and it reads no variable.
     #[must_use]
     pub const fn oauth(id: &'static str, label: &'static str) -> Self {
         Self {
             id,
             label,
-            kind: AuthKind::OAuth,
-            env: &[],
+            kind: "oauth",
+            vars: &[],
+        }
+    }
+
+    /// A way in core has never heard of, named by whoever implements it.
+    ///
+    /// This is the constructor that makes the free-form `kind` usable: a
+    /// provider declaring `"adc"` or `"workload-identity"` writes it here and
+    /// touches nothing in this crate.
+    #[must_use]
+    pub const fn new(
+        id: &'static str,
+        label: &'static str,
+        kind: &'static str,
+        vars: &'static [AuthVar],
+    ) -> Self {
+        Self {
+            id,
+            label,
+            kind,
+            vars,
         }
     }
 }
@@ -215,7 +241,40 @@ pub trait ProviderAuth: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use super::AuthState;
+    use super::{AuthMethod, AuthState};
+    use orrery_proto::AuthVar;
+
+    /// The point of a free-form `kind`: a provider that signs with something
+    /// core has never heard of names it itself, in one `const`, without an
+    /// edit to this crate. Under the old `enum AuthKind` this method was
+    /// unspellable.
+    #[test]
+    fn a_method_declares_its_own_words() {
+        const ADC: &[AuthMethod] = &[AuthMethod::new(
+            "adc",
+            "Application default credentials",
+            "adc",
+            &[
+                AuthVar::public("GOOGLE_APPLICATION_CREDENTIALS", "credentials"),
+                AuthVar::public("GOOGLE_CLOUD_PROJECT", "project").optional(),
+            ],
+        )];
+
+        let [only] = ADC else { panic!("one way in") };
+        assert_eq!(only.kind, "adc");
+        assert_eq!(only.vars[0].name, "GOOGLE_APPLICATION_CREDENTIALS");
+        assert_eq!(only.vars[0].grant_name("some-cloud"), "some-cloud.credentials");
+        assert!(!only.vars[1].required);
+
+        // The two conventions core ships are just strings as well, so nothing
+        // here is privileged over `"adc"`.
+        const KEY: &[AuthVar] = &[AuthVar::secret("X_API_KEY")];
+        assert_eq!(AuthMethod::api_key("api-key", "A key", KEY).kind, "api-key");
+        assert_eq!(AuthMethod::oauth("device-code", "Sign in").kind, "oauth");
+        // A flow ending in a stored token reads no variable, and nothing may
+        // invent one for it.
+        assert!(AuthMethod::oauth("device-code", "Sign in").vars.is_empty());
+    }
 
     /// The wire shape the `auth.state` view binding reads. A rename here
     /// without a rename there would leave a client drawing "nothing to show"

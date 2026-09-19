@@ -359,3 +359,151 @@ async fn a_case_runs_in_its_own_workspace() {
         handle.workspace
     );
 }
+
+// ── plan 19, task G-isolate: git is one backend, not the definition ──────────
+
+/// A repository case isolated by something that is not git.
+///
+/// It copies the tree instead of forking a worktree, and counts its own
+/// releases. Nothing in `orrery-eval` knows this type exists — which is the
+/// assertion: before [`orrery_eval::CaseIsolator`], a `WorkspaceSpec::Repo`
+/// case *meant* `git worktree add`, and a checkout that is not a git worktree
+/// had nowhere to plug in.
+#[derive(Debug)]
+struct CopyTree {
+    released: Arc<AtomicUsize>,
+}
+
+impl orrery_eval::CaseIsolator for CopyTree {
+    fn id(&self) -> &str {
+        "copy-tree"
+    }
+
+    fn prepare(
+        &self,
+        case: &EvalCase,
+        _point: &MatrixPoint,
+        dir: &std::path::Path,
+    ) -> Result<orrery_eval::Prepared, EvalError> {
+        let WorkspaceSpec::Repo { repo, .. } = &case.workspace else {
+            unreachable!("only a repository case reaches a backend");
+        };
+        std::fs::create_dir_all(dir).expect("mkdir");
+        for entry in std::fs::read_dir(repo).expect("read the source") {
+            let entry = entry.expect("an entry");
+            if entry.file_type().expect("a type").is_file() {
+                std::fs::copy(entry.path(), dir.join(entry.file_name())).expect("copy");
+            }
+        }
+        Ok(orrery_eval::Prepared::from_source(dir, repo))
+    }
+
+    fn release(&self, _prepared: &orrery_eval::Prepared) {
+        self.released.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn a_repo_case_isolates_without_git() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    // A "repository" with no `.git` in it at all: this backend does not need one.
+    let source = tmp.path().join("source");
+    std::fs::create_dir_all(&source).expect("mkdir");
+    std::fs::write(source.join("file.txt"), "committed").expect("seed");
+
+    let released = Arc::new(AtomicUsize::new(0));
+    let isolator = Isolator::new(tmp.path().join("runs")).with_backend(Arc::new(CopyTree {
+        released: Arc::clone(&released),
+    }));
+    assert_eq!(isolator.backend().id(), "copy-tree");
+
+    let path = {
+        let workspace = isolator
+            .prepare(
+                &case("repo").in_workspace(WorkspaceSpec::Repo {
+                    repo: source.clone(),
+                    commit: None,
+                }),
+                &point("p"),
+            )
+            .expect("the copy-tree backend prepared it");
+
+        assert_eq!(
+            std::fs::read_to_string(workspace.path().join("file.txt")).expect("checked out"),
+            "committed"
+        );
+        assert_eq!(
+            workspace.prepared().source.as_deref(),
+            Some(source.as_path()),
+            "the backend said what it was made from"
+        );
+        assert_eq!(released.load(Ordering::SeqCst), 0, "not yet");
+        workspace.path().to_path_buf()
+    };
+
+    assert_eq!(
+        released.load(Ordering::SeqCst),
+        1,
+        "`Drop` released the backend's workspace"
+    );
+    assert!(!path.exists(), "and then removed the directory");
+    assert!(source.join("file.txt").is_file(), "the source is untouched");
+}
+
+/// A workspace that is kept is not released either: `keep` is for looking at a
+/// failure, and an isolator that tore its bookkeeping down would defeat that.
+#[test]
+fn a_kept_workspace_is_not_released() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let source = tmp.path().join("source");
+    std::fs::create_dir_all(&source).expect("mkdir");
+    std::fs::write(source.join("file.txt"), "committed").expect("seed");
+
+    let released = Arc::new(AtomicUsize::new(0));
+    let isolator = Isolator::new(tmp.path().join("runs"))
+        .keeping(true)
+        .with_backend(Arc::new(CopyTree {
+            released: Arc::clone(&released),
+        }));
+
+    let path = {
+        let workspace = isolator
+            .prepare(
+                &case("kept").in_workspace(WorkspaceSpec::Repo {
+                    repo: source.clone(),
+                    commit: None,
+                }),
+                &point("p"),
+            )
+            .expect("prepared");
+        workspace.path().to_path_buf()
+    };
+
+    assert_eq!(released.load(Ordering::SeqCst), 0);
+    assert!(path.exists(), "the workspace was kept for looking at");
+}
+
+/// The default backend is still git, and it still says so by name when it fails.
+#[test]
+fn the_default_backend_is_a_git_worktree() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let isolator = Isolator::new(tmp.path().join("runs"));
+    assert_eq!(isolator.backend().id(), "git-worktree");
+
+    // Pointed at a program that does not exist, the failure names the backend
+    // rather than a hardcoded "git".
+    let nowhere =
+        Isolator::new(tmp.path().join("runs2")).with_backend(Arc::new(orrery_eval::GitWorktree {
+            program: "no-such-vcs-anywhere".to_owned(),
+        }));
+    let err = nowhere
+        .prepare(
+            &case("repo").in_workspace(WorkspaceSpec::Repo {
+                repo: tmp.path().to_path_buf(),
+                commit: None,
+            }),
+            &point("p"),
+        )
+        .expect_err("there is no such program");
+    assert!(err.to_string().contains("git-worktree"), "{err}");
+}

@@ -208,7 +208,11 @@ pub fn select(values: &Provenanced, name: Option<&str>) -> Result<Profile, Confi
                 slot.origin.line,
                 format!(
                     "`{short}` is not a permission shorthand: expected one of {}, or write a real rule in `[permissions]`",
-                    SHORTHANDS.iter().map(|(k, _, _)| *k).collect::<Vec<_>>().join(", ")
+                    SHORTHANDS
+                        .iter()
+                        .map(|(k, _, _)| *k)
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ),
             ));
         }
@@ -308,7 +312,10 @@ fn advice_for(values: &Provenanced, name: &str) -> String {
             .winner(key)
             .map(|slot| format!("{profile} ({})", slot.origin))
             .unwrap_or_else(|| profile.to_owned());
-        if !defined.iter().any(|d| d.starts_with(&format!("{profile} ")) || d == profile) {
+        if !defined
+            .iter()
+            .any(|d| d.starts_with(&format!("{profile} ")) || d == profile)
+        {
             defined.push(at);
         }
     }
@@ -346,13 +353,16 @@ fn agents(values: &Provenanced) -> BTreeMap<String, AgentDef> {
                 def.tools = slot
                     .value
                     .as_array()
-                    .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_owned))
+                            .collect()
+                    })
                     .unwrap_or_default();
             }
             "params" => {
                 if let Some(param) = parts.get(3) {
-                    def.params
-                        .insert((*param).to_owned(), slot.value.clone());
+                    def.params.insert((*param).to_owned(), slot.value.clone());
                 }
             }
             "budget" => {

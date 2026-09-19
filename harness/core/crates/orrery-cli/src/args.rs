@@ -3,8 +3,6 @@
 
 use clap::{Parser, Subcommand, ValueEnum};
 
-use crate::ui::Ui;
-
 /// One binary that starts a kernel, attaches a renderer, and explains itself.
 #[derive(Debug, Parser)]
 #[command(name = "orrery", version, about, long_about = None)]
@@ -17,9 +15,14 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "PATH")]
     pub workspace: Option<std::path::PathBuf>,
 
-    /// Renderer. Defaults to ratatui on a tty, json otherwise.
+    /// Which client renders. Drawing on a tty, events otherwise; `--ui <id>`
+    /// names any client this build registered or a `[ui.<id>]` table describes
+    // Not a `ValueEnum`, on purpose: the set is open, and `--ui` no longer has
+    // a fixed list to print. A closed one is exactly how a third-party client
+    // came to be unselectable without editing core (`19-extension-seams.md`
+    // task C); an id nothing registered is answered by listing what is.
     #[arg(long, global = true, value_name = "UI")]
-    pub ui: Option<Ui>,
+    pub ui: Option<String>,
 
     /// Shorthand for `--ui json`.
     #[arg(long, global = true, conflicts_with = "ui")]
@@ -58,15 +61,6 @@ pub enum Consent {
     Once,
     /// Never ask: deny instead, so CI cannot hang.
     Never,
-}
-
-/// Which harness to import configuration from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum ImportFrom {
-    /// Claude Code.
-    ClaudeCode,
-    /// Codex.
-    Codex,
 }
 
 /// The top-level command tree.
@@ -206,9 +200,11 @@ pub enum Command {
     },
     /// Import configuration from another harness.
     Import {
-        /// The harness to import from.
+        /// The harness to import from, by registered id. An open string
+        /// rather than a closed enum: what can be imported from is a
+        /// registry lookup, and `orrery import` lists the ids it holds.
         #[arg(long = "from", value_name = "HARNESS")]
-        from: Option<ImportFrom>,
+        from: Option<String>,
     },
     /// Inspect the MCP servers this workspace declares.
     Mcp {

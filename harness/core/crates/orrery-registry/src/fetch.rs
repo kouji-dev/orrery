@@ -67,17 +67,29 @@ impl DirFetcher {
         Self { root: root.into() }
     }
 
+    /// Which directory under the root holds this source's package.
+    ///
+    /// The known kinds keep the layout they had. The tail is what makes the
+    /// open [`EntrySource`] worth anything here: a kind this build has never
+    /// heard of is served from the directory its locator names, rather than
+    /// refused for being unfamiliar. A mirror is a directory of packages; it
+    /// does not become unreadable because the index calls one of them an OCI
+    /// artefact.
     fn package_dir(&self, source: &EntrySource) -> PathBuf {
-        let leaf = match source {
-            EntrySource::CratesIo { name } | EntrySource::Npm { name } => name.clone(),
-            EntrySource::Url { url } => url
-                .trim_end_matches('/')
-                .rsplit('/')
+        let leaf = match source.kind.as_str() {
+            // A registry name is the directory name, scope and all.
+            "crates-io" | "npm" => source.name(),
+            // A URL's last segment is.
+            "url" => source.get("url").map(last_segment),
+            // Anything else: whatever single thing locates it, read the only
+            // way a directory name can be read.
+            _ => source
+                .locator
+                .values()
                 .next()
-                .unwrap_or("package")
-                .to_owned(),
+                .map(|v| last_segment(v.as_str())),
         };
-        self.root.join(leaf)
+        self.root.join(leaf.unwrap_or("package"))
     }
 }
 
@@ -93,6 +105,12 @@ impl PackageFetcher for DirFetcher {
         }
         copy_tree(&from, into)
     }
+}
+
+/// The last path-ish segment of a locator, which is all a directory name can be.
+fn last_segment(value: &str) -> &str {
+    let trimmed = value.trim_end_matches('/');
+    trimmed.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("package")
 }
 
 /// Something a package could ask to have run once it is installed.

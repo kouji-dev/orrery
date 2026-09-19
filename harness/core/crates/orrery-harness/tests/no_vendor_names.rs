@@ -105,16 +105,6 @@ const ALLOWED: &[Allowed] = &[
         reason: "StoreChoice::Sqlite - plan 19 Task B1",
     },
     Allowed {
-        file: "harness/core/crates/orrery-harness/src/build.rs",
-        vendor: "ollama",
-        reason: "doc prose on OpenAiCompat's base_url - goes with Task B1",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-harness/src/build.rs",
-        vendor: "vllm",
-        reason: "doc prose on OpenAiCompat's base_url - goes with Task B1",
-    },
-    Allowed {
         file: "harness/core/crates/orrery-harness/src/features.rs",
         vendor: "anthropic",
         reason: "anthropic_provider/anthropic_auth - plan 19 Task B3 moves them into the crate",
@@ -173,11 +163,6 @@ const ALLOWED: &[Allowed] = &[
         file: "harness/core/crates/orrery-harness/src/config.rs",
         vendor: "localhost:8000",
         reason: "vllm's port, hardcoded in core - plan 19 Task B4",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-harness/src/config.rs",
-        vendor: "sqlite",
-        reason: "the [session] table names the default backend - plan 19 Task B1",
     },
     Allowed {
         file: "harness/core/crates/orrery-harness/src/config.rs",
@@ -240,16 +225,6 @@ const ALLOWED: &[Allowed] = &[
         reason: "the feature named in the build hint - plan 19 Task B5",
     },
     Allowed {
-        file: "harness/core/crates/orrery-cli/src/args.rs",
-        vendor: "claude",
-        reason: "ImportFrom is a closed enum of known harnesses - plan 19 Task G-import",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/import.rs",
-        vendor: "claude",
-        reason: "literal dotfile paths and a match over ImportFrom - plan 19 Task G-import",
-    },
-    Allowed {
         file: "harness/core/crates/orrery-config/src/import.rs",
         vendor: "claude",
         reason: "claude_code()/codex() readers - plan 19 Task G-import moves them behind ImporterDef",
@@ -258,16 +233,6 @@ const ALLOWED: &[Allowed] = &[
         file: "harness/core/crates/orrery-eval/src/adapter.rs",
         vendor: "claude",
         reason: "known_adapter's hardcoded argv - plan 19 Task G-adapter",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/args.rs",
-        vendor: "codex",
-        reason: "ImportFrom is a closed enum of known harnesses - plan 19 Task G-import",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/import.rs",
-        vendor: "codex",
-        reason: "literal dotfile paths and a match over ImportFrom - plan 19 Task G-import",
     },
     Allowed {
         file: "harness/core/crates/orrery-config/src/import.rs",
@@ -337,16 +302,41 @@ fn no_core_crate_names_a_vendor() {
 /// The allowlist may not grow by accident.
 ///
 /// A number somebody has to edit deliberately, next to a plan that says which
-/// task removes which entry. When this reaches zero the rule needs no
+/// task removes which entry. It started at 41. When this reaches zero the rule needs no
 /// exceptions and [`ALLOWED`] can go.
 #[test]
 fn the_allowlist_only_shrinks() {
-    const AT_EF069B6: usize = 41;
+    const AT_EF069B6: usize = 34;
     assert!(
         ALLOWED.len() <= AT_EF069B6,
         "the allowlist grew from {AT_EF069B6} to {}. Every entry is core knowing \
          something it should not; plan 19 exists to empty it, not to extend it.",
         ALLOWED.len()
+    );
+}
+
+/// An exception that is no longer a hit must be **deleted**.
+///
+/// Without this the allowlist only ever grows stale: work removes a vendor
+/// name, the entry excusing it stays, and the count stops meaning anything.
+/// It also re-arms the sweep — a stale entry silently excuses the name coming
+/// back to that file later.
+#[test]
+fn a_stale_exception_is_deleted_rather_than_left() {
+    let root = workspace_root();
+    let mut stale = Vec::new();
+    for entry in ALLOWED {
+        let source = std::fs::read_to_string(root.join(entry.file)).expect("the source reads");
+        if !strip_comments(&source).to_lowercase().contains(entry.vendor) {
+            stale.push(format!("  {}: `{}`", entry.file, entry.vendor));
+        }
+    }
+    assert!(
+        stale.is_empty(),
+        "these files no longer name the vendor they are excused for. Delete the          entries - a stale exception makes the count meaningless and quietly          re-excuses the name if it comes back:
+{}",
+        stale.join("
+")
     );
 }
 

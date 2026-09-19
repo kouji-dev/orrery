@@ -30,11 +30,11 @@ pub mod provider;
 pub mod request;
 
 pub use accumulate::{AccumulateError, CompletedToolCall, ToolCallAccumulator};
-pub use auth::{AuthCtx, AuthKind, AuthMethod, AuthState, ProviderAuth};
+pub use auth::{AuthCtx, AuthMethod, AuthState, ProviderAuth};
 pub use choice::EitherAuth;
 pub use counter::{HeuristicCounter, TokenCounter};
 pub use error::ProviderError;
 pub use event::{ModelEvent, StopReason};
-pub use orrery_proto::ToolDescriptor;
+pub use orrery_proto::{AuthVar, ToolDescriptor};
 pub use provider::{Capabilities, Provider};
 pub use request::ModelRequest;

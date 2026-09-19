@@ -1,0 +1,18 @@
+[package]
+name = "orrery-ext-runtime-node"
+version = "0.0.0"
+description = "The node runtime: how a node extension is started, and the @orrery/ext SDK it imports."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Dependencies on core name BOTH halves: `version` makes this crate
+# publishable, `path` makes it build in-tree. At split time the path goes and
+# nothing else changes. See harness/extensions/README.md.
+[dependencies]
+orrery-ext-api = { version = "0.2", path = "../../../core/crates/orrery-ext-api" }
+
+[dev-dependencies]
+tempfile = { workspace = true }

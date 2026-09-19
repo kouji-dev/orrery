@@ -19,23 +19,18 @@
 //!
 //! Implementation plan: `harness/docs/plans/17-cli.md` task 4.
 
-use std::io::Write;
-
+use async_trait::async_trait;
 use orrery_agui::Frame;
 use orrery_client::{AguiSession, Endpoint};
-use orrery_client_json::JsonRenderer;
-use orrery_client_ratatui::{App, FrameSource};
+use orrery_client_host::{Frames, NoControl, RenderCtx};
 use orrery_proto::{ReqId, Request, Seq, SessionId, UserInput};
 use orrery_transport::frame::Hello;
 use orrery_transport::listener::pipe::{self, PipeClient};
 
 use crate::args::Cli;
 use crate::exit::{Exit, fail};
-use crate::render::{self, HeadlessScrollback};
-use crate::ui::Ui;
-
-/// How wide to draw when there is no terminal to ask.
-const HEADLESS_WIDTH: u16 = 80;
+use crate::render;
+use crate::ui;
 
 /// Attach the selected renderer to an endpoint, replaying from `since`.
 pub fn dispatch(cli: &Cli, endpoint: &str, since: Option<u64>, submit: Option<&str>) -> ! {
@@ -49,14 +44,34 @@ pub fn dispatch(cli: &Cli, endpoint: &str, since: Option<u64>, submit: Option<&s
         );
     }
 
-    let ui = Ui::resolve(cli.ui, cli.json, crate::ui::stdout_is_tty());
-    if matches!(ui, Ui::Ink) {
+    let catalog = crate::cmd::layers::clients(cli);
+    let def = ui::resolve(cli.ui.as_deref(), cli.json, ui::stdout_is_tty(), &catalog)
+        .unwrap_or_else(|e| fail(Exit::Usage, e));
+
+    // A described client attaches on its own, over the endpoint it is handed in
+    // ORRERY_ENDPOINT. There is nothing for `attach` to do on its behalf, and
+    // that is true of every spawned client rather than of one named here.
+    let Some(factory) = def.factory().cloned() else {
         fail(
             Exit::Usage,
-            "the Ink client attaches on its own: run it with `ORRERY_ENDPOINT` set to \
-             the `http://` endpoint `orrery serve` printed.",
+            format!(
+                "`{}` attaches on its own: run it with `ORRERY_ENDPOINT` set to \n                 the `http://` endpoint `orrery serve` printed.",
+                def.label()
+            ),
         );
-    }
+    };
+
+    // Not interactive: `attach` watches a session somebody else is driving, and
+    // a renderer that grabbed the keyboard here would take `^C` away from the
+    // shell for a session it cannot submit to.
+    let mut renderer = match factory.open(RenderCtx {
+        tty: ui::stdout_is_tty(),
+        interactive: false,
+    }) {
+        Ok(renderer) => renderer,
+        Err(e) => fail(Exit::Kernel, format!("could not start the renderer: {e}")),
+    };
+
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -67,15 +82,41 @@ pub fn dispatch(cli: &Cli, endpoint: &str, since: Option<u64>, submit: Option<&s
 
     let submit = submit.map(str::to_owned);
     let code = runtime.block_on(async move {
-        let mut source = connect(&endpoint, since, submit.as_deref()).await;
-        match ui {
-            Ui::Json => drain_json(&mut source).await,
-            Ui::Ratatui => drain_ratatui(&mut source).await,
-            // Refused above, before anything was connected.
-            Ui::Ink => Exit::Usage,
+        let source = connect(&endpoint, since, submit.as_deref()).await;
+        let mut frames = Attached {
+            source,
+            done: false,
+        };
+        match renderer.render(&mut frames, &NoControl).await {
+            Ok(()) => Exit::Ok,
+            Err(e) => fail(Exit::Kernel, e),
         }
     });
     code.exit()
+}
+
+/// A connected session, as frames a renderer can read.
+///
+/// The frames stop at the end of the run: `attach` watches one turn, and a
+/// renderer that kept waiting after it would hold a terminal open for a session
+/// that already said it was finished.
+struct Attached {
+    source: Source,
+    done: bool,
+}
+
+#[async_trait]
+impl Frames for Attached {
+    async fn next_frame(&mut self) -> Option<Frame> {
+        if self.done {
+            return None;
+        }
+        let frame = self.source.next().await?;
+        if render::is_run_finished(&frame) {
+            self.done = true;
+        }
+        Some(frame)
+    }
 }
 
 /// Connect, replay from `since`, and submit if there is something to submit.
@@ -157,16 +198,6 @@ enum Source {
     Http(Box<AguiSession>),
 }
 
-#[async_trait::async_trait]
-impl FrameSource for Source {
-    async fn next_frame(&mut self) -> Option<Result<Frame, orrery_client::ClientError>> {
-        match self {
-            Source::Pipe(client) => client.next_frame().await.map(Ok),
-            Source::Http(session) => session.next_frame().await,
-        }
-    }
-}
-
 impl Source {
     /// The next frame, or `None` when the stream ends.
     ///
@@ -174,71 +205,14 @@ impl Source {
     /// still good, and a renderer draws what arrives.
     async fn next(&mut self) -> Option<Frame> {
         loop {
-            match FrameSource::next_frame(self).await? {
+            let next = match self {
+                Source::Pipe(client) => client.next_frame().await.map(Ok),
+                Source::Http(session) => session.next_frame().await,
+            };
+            match next? {
                 Ok(frame) => return Some(frame),
                 Err(e) => eprintln!("orrery: {e}"),
             }
         }
     }
-}
-
-/// Every frame as a line of JSON, until the run ends.
-async fn drain_json(client: &mut Source) -> Exit {
-    let stdout = std::io::stdout();
-    let mut out = JsonRenderer::new(stdout.lock());
-    while let Some(frame) = client.next().await {
-        let done = render::is_run_finished(&frame);
-        if let Err(e) = out.emit(&frame) {
-            fail(Exit::Kernel, format!("could not write events: {e}"));
-        }
-        if done {
-            break;
-        }
-    }
-    let _ = out.into_inner().flush();
-    Exit::Ok
-}
-
-/// The built-in TUI, or its headless twin when there is no terminal.
-async fn drain_ratatui(client: &mut Source) -> Exit {
-    if crate::ui::stdout_is_tty() {
-        if let Ok(mut terminal) = crate::term::setup() {
-            let _guard = crate::term::guard();
-            let width = terminal.size().map_or(HEADLESS_WIDTH, |s| s.width);
-            let mut app = App::new(width);
-            let mut sink =
-                orrery_client_ratatui::terminal::TerminalScrollback::new(&mut terminal, width);
-            let drawn = app.run(client, &mut sink).await;
-            crate::term::restore();
-            if let Err(e) = drawn {
-                fail(Exit::Kernel, e);
-            }
-            return Exit::Ok;
-        }
-    }
-
-    // No terminal. Draw anyway, into a buffer, and print what the TUI would
-    // have shown — a piped `attach` is still meant to show the turn.
-    let mut app = App::new(HEADLESS_WIDTH);
-    let mut sink = HeadlessScrollback::new(HEADLESS_WIDTH);
-    while let Some(frame) = client.next().await {
-        let done = render::is_run_finished(&frame);
-        app.apply(&frame);
-        if let Err(e) = app.flush_scrollback(&mut sink) {
-            fail(Exit::Kernel, e);
-        }
-        if done {
-            break;
-        }
-    }
-    if let Err(e) = app.flush_scrollback(&mut sink) {
-        fail(Exit::Kernel, e);
-    }
-    let stdout = std::io::stdout();
-    let mut out = stdout.lock();
-    for line in &sink.lines {
-        let _ = writeln!(out, "{line}");
-    }
-    let _ = out.flush();
-    Exit::Ok
 }

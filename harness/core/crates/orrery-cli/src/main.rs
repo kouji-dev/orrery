@@ -1,4 +1,5 @@
-//! The `orrery` command tree. Links the ratatui and json clients.
+//! The `orrery` command tree. It links no renderer: the facade does that,
+//! behind features, and this binary reaches whichever ones registered.
 //!
 //! Implementation plan: `harness/docs/plans/17-cli.md`
 //!
@@ -28,7 +29,6 @@ mod control;
 mod exit;
 mod render;
 mod session;
-mod term;
 mod ui;
 
 use clap::Parser;
@@ -38,7 +38,6 @@ use args::{Cli, Command};
 fn main() {
     let cli = Cli::parse();
     install_logging(cli.verbose);
-    term::install_panic_hook();
 
     match &cli.command {
         // Bare `orrery` starts an interactive session: the kernel in-process,
@@ -80,7 +79,7 @@ fn main() {
         Some(Command::Config { command }) => cmd::config::dispatch(&cli, command),
         Some(Command::Trust { command }) => cmd::trust::dispatch(&cli, command),
         Some(Command::Init { profile }) => cmd::init::dispatch(&cli, profile.as_deref()),
-        Some(Command::Import { from }) => cmd::import::dispatch(&cli, *from),
+        Some(Command::Import { from }) => cmd::import::dispatch(&cli, from.clone()),
         Some(Command::Mcp { command }) => cmd::mcp::dispatch(&cli, command),
         Some(Command::Skills { command }) => cmd::skills::dispatch(&cli, command),
         Some(Command::Workflow { command }) => cmd::workflow::dispatch(&cli, command),
