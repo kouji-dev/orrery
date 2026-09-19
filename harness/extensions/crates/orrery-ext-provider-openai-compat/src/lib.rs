@@ -58,6 +58,30 @@ pub const MANIFEST: &str = include_str!("../orrery.toml");
 /// The grant this provider asks the broker for.
 pub const GRANT: &str = "openai-compat";
 
+/// The grant Gemini's key lives under.
+///
+/// Named so that [`EnvCredStore::var`] resolves it to `GEMINI_API_KEY`, which
+/// is the variable Google's own tooling uses — nothing here has to map it.
+///
+/// [`EnvCredStore::var`]: orrery_ext_api::creds::EnvCredStore::var
+pub const GEMINI_GRANT: &str = "gemini";
+
+/// Google's OpenAI-compatible endpoint.
+///
+/// # Why Gemini is served from here and is not a crate of its own
+///
+/// Google publishes an OpenAI-shaped surface over the same models the native
+/// `generateContent` API serves, and this crate already speaks that shape:
+/// the SSE parser, the event mapper and the tool-call assembly are the same
+/// bytes on the wire. A separate crate would be a copy of all three to gain
+/// nothing a key holder can observe.
+///
+/// What it does **not** reach is Gemini's native-only surface — safety
+/// settings, the thinking budget and grounding have no OpenAI equivalent, so
+/// they are unreachable here. A provider that needs them is the crate this is
+/// deliberately not.
+pub const GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta/openai";
+
 /// What a locally-served model is assumed to do until a profile says otherwise.
 ///
 /// Conservative on purpose: a 8k window and no images is what a small model on
@@ -129,6 +153,28 @@ impl OpenAiCompatProvider {
             Arc::new(transport::ReqwestTransport::new()),
             store,
         )
+    }
+
+    /// Google's Gemini, over its OpenAI-compatible endpoint.
+    ///
+    /// Unlike a local server, this one **cannot** work without a key, so its
+    /// auth reports [`AuthState::NeedsLogin`] rather than `Anonymous` when the
+    /// grant is empty — see [`OptionalKeyAuth::required`].
+    ///
+    /// [`AuthState::NeedsLogin`]: orrery_provider::AuthState::NeedsLogin
+    /// [`OptionalKeyAuth::required`]: crate::auth::OptionalKeyAuth::required
+    #[must_use]
+    pub fn gemini(store: Arc<dyn CredStore>) -> Self {
+        let auth = Arc::new(auth::OptionalKeyAuth::required(
+            GEMINI_GRANT,
+            Arc::clone(&store),
+            auth::GEMINI_METHODS,
+        ));
+        Self {
+            id: GEMINI_GRANT.to_owned(),
+            auth,
+            ..Self::over_http(GEMINI_BASE_URL, store)
+        }
     }
 
     /// Report a different provider id — `ollama`, `vllm`, whatever the profile

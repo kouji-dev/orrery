@@ -27,6 +27,18 @@ pub use orrery_ext_api::creds::{
 pub struct OptionalKeyAuth {
     grant: String,
     store: Arc<dyn CredStore>,
+    /// How this endpoint describes its way in, so a hosted one names its own
+    /// variable instead of everybody's being `OPENAI_API_KEY`.
+    methods: &'static [AuthMethod],
+    /// Whether a missing key is [`AuthState::NeedsLogin`] rather than
+    /// [`AuthState::Anonymous`].
+    ///
+    /// The difference is the whole reason this is a field: ollama on a laptop
+    /// wants no key and a turn must start anyway, while Gemini's endpoint
+    /// answers 401 without one. Reporting `Anonymous` for a hosted provider
+    /// would let the kernel start a turn that cannot possibly work, and the
+    /// person would read the 401 instead of "you are not signed in".
+    required: bool,
     /// The last value read, so [`key_if_present`](Self::key_if_present) can
     /// answer a *synchronous* caller.
     ///
@@ -56,6 +68,25 @@ impl OptionalKeyAuth {
             grant: grant.into(),
             store,
             cached: RwLock::new(None),
+            methods: METHODS,
+            required: false,
+        }
+    }
+
+    /// A key this endpoint cannot work without, described in its own words.
+    ///
+    /// `methods` is `&'static` because a provider's ways in are known when it
+    /// is written, and this keeps every provider declaring them as a `const`.
+    #[must_use]
+    pub fn required(
+        grant: impl Into<String>,
+        store: Arc<dyn CredStore>,
+        methods: &'static [AuthMethod],
+    ) -> Self {
+        Self {
+            methods,
+            required: true,
+            ..Self::new(grant, store)
         }
     }
 
@@ -88,14 +119,18 @@ impl OptionalKeyAuth {
         Surface::new(SurfaceKind::Form {
             fields: vec![Field {
                 name: "api_key".to_owned(),
-                label: format!(
-                    "API key for the `{}` grant (leave blank for a local server)",
-                    self.grant
-                ),
+                label: match self.required {
+                    true => format!("API key for the `{}` grant", self.grant),
+                    false => format!(
+                        "API key for the `{}` grant (leave blank for a local server)",
+                        self.grant
+                    ),
+                },
                 // Secret, so no client echoes it into a transcript.
                 kind: FieldKind::Secret {},
-                // Not required: blank is a legitimate answer here.
-                required: false,
+                // Blank is a legitimate answer for a local server, and no
+                // answer at all for a hosted one.
+                required: self.required,
                 default: None,
             }],
             submit: "Save".to_owned(),
@@ -111,10 +146,22 @@ const METHODS: &[AuthMethod] = &[AuthMethod::api_key(
     &["OPENAI_API_KEY"],
 )];
 
+/// Gemini's, in Google's own name for it.
+///
+/// Only `GEMINI_API_KEY` is listed, and deliberately: `EnvCredStore` derives
+/// the variable from the grant, so `GOOGLE_API_KEY` is not read however
+/// familiar it looks. Declaring a variable nothing reads would send somebody
+/// to export it and wonder why the turn still refuses.
+pub const GEMINI_METHODS: &[AuthMethod] = &[AuthMethod::api_key(
+    "api-key",
+    "Gemini API key",
+    &["GEMINI_API_KEY"],
+)];
+
 #[async_trait]
 impl ProviderAuth for OptionalKeyAuth {
     fn methods(&self) -> &[AuthMethod] {
-        METHODS
+        self.methods
     }
 
     async fn state(&self) -> Result<AuthState, ProviderError> {
@@ -126,8 +173,18 @@ impl ProviderAuth for OptionalKeyAuth {
                 account: None,
                 expires_at: None,
             },
-            // The normal case. **Not** `NeedsLogin`: the kernel refuses a turn
-            // that starts there, and a local model needs no sign-in.
+            // For a local server this is the normal case, and **not**
+            // `NeedsLogin`: the kernel refuses a turn that starts there, and a
+            // local model needs no sign-in. For a hosted one the reverse
+            // holds - a turn without a key is a 401 the person cannot read.
+            None if self.required => AuthState::NeedsLogin {
+                reason: format!(
+                    "no credential for the `{}` grant: run `orrery auth login {}`, or set {}",
+                    self.grant,
+                    self.grant,
+                    orrery_ext_api::creds::EnvCredStore::var(&self.grant)
+                ),
+            },
             None => AuthState::Anonymous,
         })
     }
@@ -140,6 +197,12 @@ impl ProviderAuth for OptionalKeyAuth {
             .unwrap_or_default()
             .trim()
             .to_owned();
+        if key.is_empty() && self.required {
+            return Err(ProviderError::Auth(format!(
+                "`{}` cannot be used without a key; nothing was stored",
+                self.grant
+            )));
+        }
         if key.is_empty() {
             // Blank means "this server wants no key", which is a decision, not
             // an error — and it clears any stale one rather than leaving a key

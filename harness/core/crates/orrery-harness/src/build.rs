@@ -799,7 +799,7 @@ pub fn provider_for(
             model,
             credential,
             base_url,
-        } => crate::features::openai_compat_provider(model, credential, base_url)?,
+        } => crate::features::openai_compat_provider(model, credential, base_url, state_dir)?,
     })
 }
 

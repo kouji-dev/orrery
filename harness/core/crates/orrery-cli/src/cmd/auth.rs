@@ -60,7 +60,7 @@ const DEFAULT_GRANT: &str = "anthropic";
 /// A short list, and it is checked rather than assumed: `orrery auth login
 /// nope` used to start an Anthropic login under a grant called `nope`, which is
 /// a command that appears to work and signs nobody in.
-const SIGNS_IN: &[&str] = &[DEFAULT_GRANT];
+const SIGNS_IN: &[&str] = &[DEFAULT_GRANT, orrery_harness::features::GEMINI_GRANT];
 
 fn grant_of(provider: Option<&str>) -> String {
     let grant = provider.unwrap_or(DEFAULT_GRANT);
@@ -141,15 +141,27 @@ fn auth_for(cli: &Cli, grant: &str, auth_url: Option<&str>) -> Arc<dyn ProviderA
         .state_dir
         .clone()
         .unwrap_or_else(|| workspace.join(".orrery"));
-    orrery_harness::features::anthropic_auth(grant, &state_dir, auth_url).unwrap_or_else(|e| {
+    // Each provider's own login, not one login with a provider argument: what
+    // a person is asked for is the provider's to decide.
+    let built = match grant {
+        g if g == orrery_harness::features::GEMINI_GRANT => {
+            orrery_harness::features::gemini_auth(&state_dir)
+        }
+        _ => orrery_harness::features::anthropic_auth(grant, &state_dir, auth_url),
+    };
+    let feature = match grant {
+        g if g == orrery_harness::features::GEMINI_GRANT => "openai-compat",
+        _ => "anthropic",
+    };
+    built.unwrap_or_else(|e| {
         // Naming the flag is the whole message: a build without the feature has
-        // no Anthropic login, and saying only "no provider" sends somebody
-        // looking for a configuration key that does not exist.
+        // no login for that provider, and saying only "no provider" sends
+        // somebody looking for a configuration key that does not exist.
         fail(
             Exit::Usage,
             format!(
                 "{e}
-  this build was made without it: `cargo build -p orrery-cli --features anthropic`"
+  this build was made without it: `cargo build -p orrery-cli --features {feature}`"
             ),
         )
     })

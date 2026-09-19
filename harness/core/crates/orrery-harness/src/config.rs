@@ -200,11 +200,17 @@ pub fn provider_choice(values: &Provenanced, profile: &str) -> Option<crate::Pro
         // Two spellings, one provider: `ollama` and `vllm` are what people
         // actually type, and making them aliases costs a line and saves an
         // issue.
-        "openai-compat" | "ollama" | "vllm" => Some(crate::ProviderChoice::OpenAiCompat {
+        "openai-compat" | "ollama" | "vllm" | "gemini" => {
+            Some(crate::ProviderChoice::OpenAiCompat {
             model: keys.str("provider.model").unwrap_or_default().to_owned(),
             credential: keys
                 .str("provider.credential")
-                .unwrap_or("openai-compat")
+                .unwrap_or(match keys.str("provider.kind") {
+                    // Gemini's key is its own grant, so a logout from one
+                    // endpoint cannot take another's with it.
+                    Some("gemini") => crate::features::GEMINI_GRANT,
+                    _ => "openai-compat",
+                })
                 .to_owned(),
             // A default only for the two servers that have a well-known port.
             // `openai-compat` with no `baseUrl` is a configuration mistake and
@@ -215,9 +221,11 @@ pub fn provider_choice(values: &Provenanced, profile: &str) -> Option<crate::Pro
                 .unwrap_or_else(|| match keys.str("provider.kind") {
                     Some("ollama") => "http://localhost:11434/v1".to_owned(),
                     Some("vllm") => "http://localhost:8000/v1".to_owned(),
+                    Some("gemini") => crate::features::GEMINI_BASE_URL.to_owned(),
                     _ => String::new(),
                 }),
-        }),
+            })
+        }
         "fixture" => {
             let passes: Vec<std::path::PathBuf> = keys
                 .candidates("provider.passes")

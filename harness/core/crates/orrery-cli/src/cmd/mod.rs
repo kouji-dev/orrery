@@ -93,10 +93,13 @@ fn provider_choice(cli: &Cli) -> Option<ProviderChoice> {
             credential: "anthropic".to_owned(),
             base_url,
         },
-        "openai-compat" | "ollama" | "vllm" => {
+        "openai-compat" | "ollama" | "vllm" | "gemini" => {
             let base_url = base_url.unwrap_or_else(|| match kind {
                 "ollama" => "http://localhost:11434/v1".to_owned(),
                 "vllm" => "http://localhost:8000/v1".to_owned(),
+                "gemini" => {
+                    orrery_harness::features::GEMINI_BASE_URL.to_owned()
+                }
                 // Guessing which local server somebody runs is worse than
                 // asking, so plain `openai-compat` with no url is a usage error.
                 _ => fail(
@@ -106,7 +109,14 @@ fn provider_choice(cli: &Cli) -> Option<ProviderChoice> {
             });
             ProviderChoice::OpenAiCompat {
                 model,
-                credential: "openai-compat".to_owned(),
+                // The credential names the grant, and Gemini's is its own:
+                // sharing `openai-compat` would have one key serve two
+                // endpoints and a logout from either take both.
+                credential: match kind {
+                    "gemini" => orrery_harness::features::GEMINI_GRANT,
+                    _ => "openai-compat",
+                }
+                .to_owned(),
                 base_url,
             }
         }

@@ -132,6 +132,7 @@ pub fn openai_compat_provider(
     model: &str,
     credential: &str,
     base_url: &str,
+    state_dir: &Path,
 ) -> Result<Arc<dyn Provider>, BuildError> {
     #[cfg(feature = "openai-compat")]
     {
@@ -141,7 +142,13 @@ pub fn openai_compat_provider(
         // reason: the broker's store applies a secret and never returns one, so
         // reading falls through to the documented development fallback until
         // plan 14's transport lets the broker sign the request itself.
-        let store: Arc<dyn CredStore> = if credential == orrery_ext_provider_openai_compat::GRANT {
+        let store: Arc<dyn CredStore> = if credential == GEMINI_GRANT {
+            // What `orrery auth login gemini` wrote, with the environment
+            // behind it. Without this the login would store a key into the
+            // `creds` grant that no turn ever opened - the same defect
+            // `anthropic_provider` was fixed for.
+            grant_store(state_dir)
+        } else if credential == orrery_ext_provider_openai_compat::GRANT {
             Arc::new(EnvCredStore)
         } else {
             Arc::new(LayeredCredStore::new(
@@ -149,8 +156,14 @@ pub fn openai_compat_provider(
                 Arc::new(EnvCredStore),
             ))
         };
-        let provider =
-            orrery_ext_provider_openai_compat::OpenAiCompatProvider::over_http(base_url, store);
+        // Gemini is the same wire shape over a hosted endpoint, and differs in
+        // the one way that matters here: its key is required, so a missing one
+        // is `NeedsLogin` rather than the `Anonymous` a local server reports.
+        let provider = if credential == GEMINI_GRANT {
+            orrery_ext_provider_openai_compat::OpenAiCompatProvider::gemini(store)
+        } else {
+            orrery_ext_provider_openai_compat::OpenAiCompatProvider::over_http(base_url, store)
+        };
         // The model id is the request's, not the provider's: one endpoint
         // serves whatever is loaded into it, and pinning it here would mean a
         // rebuild to switch models.
@@ -198,6 +211,55 @@ pub fn anthropic_provider(
     {
         Err(BuildError::NoProvider {
             which: "anthropic".to_owned(),
+        })
+    }
+}
+
+/// The grant Gemini's key lives under.
+///
+/// Declared here rather than only in the provider crate because the
+/// `--provider` parser and the `[provider]` table have to understand
+/// `gemini:` in a build where the `openai-compat` feature is **off** — the
+/// answer then is "this build has no such provider", which is a different
+/// message from "that is not a provider at all".
+///
+/// `openai_compat::GEMINI_GRANT` is the same string, and
+/// `tests/gemini.rs` holds the two to each other.
+pub const GEMINI_GRANT: &str = "gemini";
+
+/// Google's OpenAI-compatible endpoint. See [`GEMINI_GRANT`].
+pub const GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta/openai";
+
+/// The login for Gemini: a key, under the `gemini` grant.
+///
+/// There is no OAuth half to offer, so no choice is put in front of anybody —
+/// [`EitherAuth`](orrery_provider::EitherAuth) would ask a question with one
+/// answer. It is the provider's own [`OptionalKeyAuth`] in its required form,
+/// which is what makes a missing key `NeedsLogin` here and `Anonymous` for a
+/// local server.
+///
+/// [`OptionalKeyAuth`]: orrery_ext_provider_openai_compat::auth::OptionalKeyAuth
+///
+/// # Errors
+///
+/// [`BuildError::NoProvider`] when the `openai-compat` feature is off.
+#[allow(unused_variables)]
+pub fn gemini_auth(
+    state_dir: &Path,
+) -> Result<Arc<dyn orrery_provider::ProviderAuth>, BuildError> {
+    #[cfg(feature = "openai-compat")]
+    {
+        use orrery_ext_provider_openai_compat::auth::{GEMINI_METHODS, OptionalKeyAuth};
+        Ok(Arc::new(OptionalKeyAuth::required(
+            GEMINI_GRANT,
+            grant_store(state_dir),
+            GEMINI_METHODS,
+        )))
+    }
+    #[cfg(not(feature = "openai-compat"))]
+    {
+        Err(BuildError::NoProvider {
+            which: GEMINI_GRANT.to_owned(),
         })
     }
 }
