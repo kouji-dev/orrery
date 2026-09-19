@@ -240,12 +240,25 @@ fn a_sub_agent_leaves_its_own_branch_behind() {
         String::from_utf8_lossy(&out.stderr)
     );
 
-    let listed = orrery(&args(&base, &["session", "list"]));
+    // `--json`, because this wants the id rather than the listing. The human
+    // form grew a `SESSION TURNS PROFILE WORKSPACE` header when the tables
+    // landed, and `first token of the first line` read `SESSION` as an id -
+    // which is what a header does to anything parsing the prose form. The
+    // machine form is the one with a contract.
+    let listed = orrery(&args(&base, &["--json", "session", "list"]));
     let listed = String::from_utf8_lossy(&listed.stdout);
     let session = listed
         .lines()
-        .find_map(|l| l.split_whitespace().next())
+        .filter(|l| !l.trim().is_empty())
+        .find_map(|l| {
+            serde_json::from_str::<serde_json::Value>(l)
+                .ok()?
+                .get("session")?
+                .as_str()
+                .map(str::to_owned)
+        })
         .expect("the run opened a session");
+    let session = session.as_str();
 
     let shown = orrery(&args(&base, &["session", "show", session]));
     let shown = String::from_utf8_lossy(&shown.stdout);

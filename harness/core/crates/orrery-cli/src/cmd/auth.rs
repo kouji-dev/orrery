@@ -38,7 +38,8 @@ use orrery_ext_api::def::ProviderSettings;
 
 use crate::args::{AuthCommand, Cli};
 use crate::cmd::layers;
-use crate::exit::{Exit, fail};
+use crate::exit::{Exit, fail, fail_with};
+use crate::style::{self, Report};
 
 /// Dispatch an `auth` subcommand.
 pub fn dispatch(cli: &Cli, command: &AuthCommand) -> ! {
@@ -78,21 +79,35 @@ fn one_of(provider: Option<&str>) -> String {
     let known = signs_in();
     match provider {
         Some(id) if known.iter().any(|k| k == id) => id.to_owned(),
-        Some(id) => fail(
+        Some(id) => fail_with(
             Exit::Usage,
-            format!(
-                "`{id}` is not a provider this build can sign in to. What it can: {}",
-                list(&known)
+            &offering(
+                Report::failure(format!("`{id}` is not a provider this build can sign in to")),
+                &known,
             ),
         ),
         None => match known.as_slice() {
             [only] => only.clone(),
-            _ => fail(
+            _ => fail_with(
                 Exit::Usage,
-                format!("name a provider: {}", list(&known)),
+                &offering(Report::failure("name a provider"), &known),
             ),
         },
     }
+}
+
+/// Add one line per provider that can be signed in to — each one a command
+/// rather than a name in a comma-separated list, because the answer to "which
+/// of these do I want" is "the one I can paste".
+fn offering(report: Report, known: &[String]) -> Report {
+    if known.is_empty() {
+        return report
+            .note("this build links no provider with a login")
+            .note("a provider is compiled in behind a cargo feature");
+    }
+    known.iter().fold(report, |report, id| {
+        report.step(format!("sign in to {id}"), format!("orrery auth login {id}"))
+    })
 }
 
 /// What is registered, or a sentence saying nothing is.
@@ -136,7 +151,11 @@ fn logout(cli: &Cli, id: String) -> ! {
                     serde_json::json!({ "grant": id, "state": "signed-out" })
                 );
             } else {
-                println!("signed out of `{id}`");
+                println!(
+                    "{} {}",
+                    style::good("signed out of"),
+                    style::id(&format!("`{id}`"))
+                );
             }
             Exit::Ok.exit()
         }
@@ -194,11 +213,11 @@ fn auth_for(cli: &Cli, id: &str, auth_url: Option<&str>) -> Arc<dyn ProviderAuth
         settings = settings.with("auth_url", auth_url);
     }
     orrery_harness::features::named_auth(id, &settings, &state_dir).unwrap_or_else(|e| {
-        fail(
+        fail_with(
             Exit::Usage,
-            format!(
-                "{e}\n  a provider is compiled in behind a cargo feature: \
-                 `cargo build -p orrery-cli --features <provider>`"
+            &Report::failure(e.to_string()).step(
+                "a provider is compiled in behind a cargo feature",
+                "cargo build -p orrery-cli --features <provider>",
             ),
         )
     })
@@ -243,27 +262,121 @@ fn report(grant: &str, state: &AuthState, json: bool) {
         println!("{value}");
         return;
     }
+    // The status line, laid out the same way every time: **outcome, subject,
+    // detail**. A person running `orrery auth status` with four providers
+    // configured reads down the first column and stops at the one that is not
+    // green; the detail is there when they get to it, and quiet until then.
+    let name = style::id(&format!("`{grant}`"));
     match state {
         AuthState::Ready {
             account,
             expires_at,
         } => {
             let who = account.as_deref().unwrap_or("this machine");
-            match expires_at {
-                Some(at) => println!("signed in to `{grant}` as {who}, until unix {at}"),
-                None => println!("signed in to `{grant}` as {who}"),
-            }
+            let detail = match expires_at {
+                Some(at) => format!("as {who}, until unix {at}"),
+                None => format!("as {who}"),
+            };
+            println!(
+                "{} {name} {}",
+                style::good("signed in to"),
+                style::quiet(&detail)
+            );
         }
-        AuthState::Anonymous => println!("`{grant}` needs no credential"),
+        AuthState::Anonymous => println!("{name} {}", style::good("needs no credential")),
         AuthState::Expired => {
-            println!("the sign-in for `{grant}` has expired: run `orrery auth login {grant}`");
+            println!(
+                "{} {name} {}",
+                style::caution("the sign-in for"),
+                style::caution("has expired")
+            );
+            way_forward("sign in again", grant, &[]);
         }
-        AuthState::NeedsLogin { reason } => println!("not signed in to `{grant}`: {reason}"),
+        AuthState::NeedsLogin { reason } => {
+            let (why, ways) = split_advice(reason);
+            println!(
+                "{} {name}{}",
+                style::caution("not signed in to"),
+                style::quiet(&format!(": {why}"))
+            );
+            way_forward("sign in", grant, &ways);
+        }
         AuthState::Pending { user_code, .. } => {
-            println!("waiting for `{user_code}` to be entered");
+            println!(
+                "{} {}{}",
+                style::quiet("waiting for"),
+                style::id(&format!("`{user_code}`")),
+                style::quiet(" to be entered")
+            );
         }
-        other => println!("`{grant}`: {other:?}"),
+        other => println!("{name}{}", style::quiet(&format!(": {other:?}"))),
     }
+}
+
+/// The ways forward, one per line, under the status they answer.
+///
+/// The login is always one of them. Anything else a provider offered — an
+/// environment variable, say — follows it, because the provider knows things
+/// about its own endpoint that this module deliberately does not.
+///
+/// It used to be the tail of the sentence — `… grant: run \`orrery auth login
+/// gemini\`, or set GEMINI_API_KEY` — where the two things a person can do are
+/// the two hardest things to find. Indented and set in the command colour, they
+/// are the only things on their lines that look typeable.
+fn way_forward(what: &str, grant: &str, also: &[String]) {
+    let rows: Vec<(String, String)> = std::iter::once((
+        what.to_owned(),
+        format!("orrery auth login {grant}"),
+    ))
+    .chain(also.iter().map(|way| ("or set".to_owned(), way.clone())))
+    .collect();
+    let width = rows.iter().map(|(w, _)| w.len()).max().unwrap_or(0);
+    for (what, typed) in rows {
+        // Padded before it is painted: escape bytes have no width on screen and
+        // plenty in a `String`.
+        let label = format!("{what:<width$}");
+        println!("  {}  {}", style::quiet(&label), style::command(&typed));
+    }
+}
+
+/// Split a provider's reason into the part that explains and the parts that can
+/// be typed.
+///
+/// # Why this reads somebody else's sentence
+///
+/// A provider writes its own reason, and both of the ones this build links
+/// write it as prose with the answer buried at the end:
+///
+/// ```text
+/// no credential for the `gemini` grant: run `orrery auth login gemini`, or set GEMINI_API_KEY
+/// ```
+///
+/// Printing that *and* a way-forward line says `orrery auth login gemini`
+/// twice. Printing only that leaves the answer inside a sentence. So the
+/// trailing `: run \`…\`` clause is lifted out and becomes the lines it always
+/// was, and everything before it stays the explanation.
+///
+/// **It never fails loudly.** A reason written in some other shape has no
+/// `: run \`` in it, comes back whole, and gets the generic login line — which
+/// is what every reason got before this existed.
+fn split_advice(reason: &str) -> (String, Vec<String>) {
+    const OPEN: &str = ": run `";
+    let Some(at) = reason.find(OPEN) else {
+        return (reason.to_owned(), Vec::new());
+    };
+    let (why, rest) = reason.split_at(at);
+    let rest = &rest[OPEN.len()..];
+    let Some(end) = rest.find('`') else {
+        return (reason.to_owned(), Vec::new());
+    };
+    // The command itself is not returned: `way_forward` already prints the
+    // login, and this is the clause that was duplicating it.
+    let tail = rest[end + 1..].trim_start_matches(',').trim();
+    let also = tail
+        .strip_prefix("or set ")
+        .map(|what| vec![what.to_owned()])
+        .unwrap_or_default();
+    (why.to_owned(), also)
 }
 
 /// The terminal's side of a login: draw each step, and answer the ones that
@@ -296,7 +409,11 @@ impl Printing {
         use std::io::Write as _;
         match &surface.kind {
             SurfaceKind::Markdown { value, .. } if !self.json => print!("{value}"),
-            SurfaceKind::Progress { label, .. } if !self.json => println!("{label}"),
+            // The waiting, told quietly: it is not the answer, it is the sound
+            // of the answer being fetched.
+            SurfaceKind::Progress { label, .. } if !self.json => {
+                println!("{}", crate::style::quiet(label));
+            }
             // `--json` stdout stays parseable: the surface goes out as the
             // object a client would have been handed, not as prose.
             _ => println!(
@@ -350,14 +467,27 @@ impl AuthCtx for Printing {
 /// One of a fixed set, by number or by id.
 fn ask_choice(prompt: &str, choices: &[orrery_proto::Choice]) -> Result<String, ProviderError> {
     use std::io::Write as _;
-    println!("{prompt}");
+    // The first question a new person is ever asked by this binary. It reads as
+    // a menu — the prompt set apart from the options, and the number you type
+    // set apart from the words describing it — rather than as three sentences
+    // that happen to be on separate lines.
+    println!("{}", style::strong(prompt));
     for (at, choice) in choices.iter().enumerate() {
-        println!("  {}) {}", at + 1, choice.label);
+        println!(
+            "  {} {}",
+            style::command(&format!("{})", at + 1)),
+            choice.label
+        );
     }
     // The first is the default because that is the order the provider offered
     // them in, and a person pressing Enter means "the obvious one".
     let default = &choices[0];
-    print!("[1-{}, default 1]: ", choices.len());
+    // Nothing coloured is ever read back: this is written, and the answer comes
+    // off stdin as its own bytes.
+    print!(
+        "{}",
+        style::quiet(&format!("[1-{}, default 1]: ", choices.len()))
+    );
     let _ = std::io::stdout().flush();
 
     let line = read_line()?;
@@ -386,12 +516,21 @@ fn ask_form(fields: &[orrery_proto::Field]) -> Result<serde_json::Value, Provide
         // Which step of how many, so the reader knows the shape of what is
         // coming — the same courtesy the ratatui form widget extends.
         if fields.len() > 1 {
-            println!("({} of {})", at + 1, fields.len());
+            println!("{}", style::quiet(&format!("({} of {})", at + 1, fields.len())));
         }
         let secret = matches!(field.kind, orrery_proto::FieldKind::Secret {});
+        // Said before the cursor sits there, not after: a person pasting a key
+        // wants to know it will not appear *while* they decide to paste it.
+        if secret {
+            println!("{}", style::quiet("it is not echoed and not stored in the shell history"));
+        }
         match &field.default {
-            Some(default) if !secret => print!("{} [{default}]: ", field.label),
-            _ => print!("{}: ", field.label),
+            Some(default) if !secret => print!(
+                "{} {}",
+                style::strong(&field.label),
+                style::quiet(&format!("[{default}]: "))
+            ),
+            _ => print!("{}{}", style::strong(&field.label), style::quiet(": ")),
         }
         let _ = std::io::stdout().flush();
 
@@ -487,4 +626,36 @@ fn runtime() -> tokio::runtime::Runtime {
         .enable_all()
         .build()
         .unwrap_or_else(|e| fail(Exit::Kernel, format!("could not start the runtime: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_advice;
+
+    /// The two reasons this build can actually produce, split into the prose
+    /// and the things a person types.
+    #[test]
+    fn a_reason_gives_up_the_part_that_can_be_typed() {
+        let (why, also) =
+            split_advice("no credential for the `anthropic` grant: run `orrery auth login anthropic`");
+        assert_eq!(why, "no credential for the `anthropic` grant");
+        assert!(also.is_empty(), "{also:?}");
+
+        let (why, also) = split_advice(
+            "no credential for the `gemini` grant: run `orrery auth login gemini`, or set GEMINI_API_KEY",
+        );
+        assert_eq!(why, "no credential for the `gemini` grant");
+        assert_eq!(also, vec!["GEMINI_API_KEY".to_owned()]);
+    }
+
+    /// A reason in any other shape is left exactly as its provider wrote it.
+    #[test]
+    fn an_unfamiliar_reason_is_not_rewritten() {
+        let reason = "the token was revoked by the account owner";
+        assert_eq!(
+            split_advice(reason),
+            (reason.to_owned(), Vec::new()),
+            "reading somebody else's prose must never lose it"
+        );
+    }
 }

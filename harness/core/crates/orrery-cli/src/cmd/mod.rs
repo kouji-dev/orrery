@@ -240,7 +240,17 @@ pub fn setup(cli: &Cli) -> Setup {
 pub fn session(cli: &Cli) -> crate::session::Session {
     match crate::session::Session::build(&setup(cli)) {
         Ok(session) => session,
-        Err(e @ crate::session::SetupError::NoProvider) => fail(Exit::Usage, e),
+        // The one failure a person meets before they have got anything
+        // working, so it is the one that most needs to be a list rather than a
+        // paragraph.
+        Err(crate::session::SetupError::NoProvider) => crate::exit::fail_with(
+            Exit::Usage,
+            &crate::style::Report::failure("no model named")
+                .step("a local one, no key", "orrery --provider ollama:<model>")
+                .step("see what this build has", "orrery --provider ?")
+                .step("or set it once", "a [provider] table in orrery.toml")
+                .note("nothing is assumed: a default model would be somebody's money spent without being asked"),
+        ),
         Err(e) => fail(Exit::Kernel, e),
     }
 }

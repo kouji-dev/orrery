@@ -26,7 +26,8 @@ use orrery_config::{ConfigPaths, TrustStore};
 
 use crate::args::{Cli, TrustCommand};
 use crate::cmd::layers;
-use crate::exit::{Exit, fail};
+use crate::exit::{Exit, fail, fail_with};
+use crate::style::{self, Report};
 
 /// Dispatch a `trust` subcommand.
 pub fn dispatch(cli: &Cli, command: &TrustCommand) -> ! {
@@ -35,20 +36,23 @@ pub fn dispatch(cli: &Cli, command: &TrustCommand) -> ! {
     match command {
         TrustCommand::Grant { .. } => {
             set(&mut store, &workspace, true);
-            eprintln!(
-                "orrery: {} is trusted; its own configuration, extensions and interceptors load from now on",
-                workspace.display()
-            );
-            eprintln!("orrery: `orrery trust revoke` takes it back, and `orrery trust list` says what is stored");
-            println!("{}", workspace.display());
+            // Two semicolon-joined sentences carrying three facts and two
+            // commands. The commands are the part a person acts on, so they get
+            // a line each and the colour that means "typeable".
+            Report::success(format!("{} is trusted", workspace.display()))
+                .step("take it back", "orrery trust revoke")
+                .step("see what is stored", "orrery trust list")
+                .note("its own configuration, extensions and interceptors load from now on")
+                .eprint();
+            println!("{}", style::path(&workspace.display().to_string()));
         }
         TrustCommand::Revoke { .. } => {
             forget(&mut store, &workspace);
-            eprintln!(
-                "orrery: {} is no longer trusted; the session runs on the user layer alone",
-                workspace.display()
-            );
-            println!("{}", workspace.display());
+            Report::warning(format!("{} is no longer trusted", workspace.display()))
+                .step("vouch for it again", "orrery trust grant")
+                .note("the session runs on the user layer alone")
+                .eprint();
+            println!("{}", style::path(&workspace.display().to_string()));
         }
         TrustCommand::List => list(cli, &store, &workspace),
     }
@@ -76,9 +80,10 @@ fn open(cli: &Cli, path: Option<PathBuf>) -> (TrustStore, PathBuf) {
     let paths = ConfigPaths::for_workspace(&workspace);
     let workspace = paths.workspace_root.clone();
     let Some(dir) = paths.user_dir.clone() else {
-        fail(
+        fail_with(
             Exit::Usage,
-            "there is no user directory to keep the answer in: set HOME or USERPROFILE",
+            &Report::failure("there is no user directory to keep the answer in")
+                .step("name one", "set HOME or USERPROFILE"),
         );
     };
     let store = TrustStore::open(&dir, &workspace).unwrap_or_else(|e| fail(Exit::Usage, e));
@@ -128,15 +133,37 @@ fn list(cli: &Cli, store: &TrustStore, workspace: &Path) {
     if entries.is_empty() {
         // Not an error and not silence: an empty store is the normal state, and
         // the useful thing to say is what to do about it.
-        println!("no workspace has been answered for");
-        println!("  the answers would live in {}", store.path().display());
-        println!("  `orrery trust grant` vouches for {}", workspace.display());
+        println!("{}", style::strong("no workspace has been answered for"));
+        println!(
+            "  {}  {}",
+            style::quiet("the answers live in  "),
+            style::path(&store.path().display().to_string())
+        );
+        println!(
+            "  {}  {}",
+            style::quiet("vouch for this one   "),
+            style::command("orrery trust grant")
+        );
+        println!(
+            "  {}  {}",
+            style::quiet("which is             "),
+            style::path(&workspace.display().to_string())
+        );
         return;
     }
-    println!("{}", store.path().display());
+    println!("{}", style::path(&store.path().display().to_string()));
     for (path, trusted) in entries {
         let word = if trusted { "trusted" } else { "untrusted" };
+        // Padded before it is painted: escape bytes have no width on screen and
+        // plenty in a `String`, so padding the painted form indents by the
+        // length of the colour code.
+        let word = format!("{word:<9}");
+        let word = if trusted {
+            style::good(&word)
+        } else {
+            style::caution(&word)
+        };
         let mark = if path == here { " <- this workspace" } else { "" };
-        println!("  {word:<9} {path}{mark}");
+        println!("  {word} {}{}", style::path(&path), style::strong(mark));
     }
 }

@@ -59,6 +59,7 @@ use orrery_proto::Subject;
 use crate::args::{Cli, StreamName};
 use crate::cmd::layers;
 use crate::exit::{Exit, fail};
+use crate::style;
 
 /// Query the decision ledger.
 pub fn ledger(
@@ -97,7 +98,10 @@ fn report(cli: &Cli, session: Option<&str>, query: &Query) -> ! {
     let dir = crate::session::audit_dir(&crate::cmd::session::state_dir(cli));
     let files = files(&dir, session);
     if files.is_empty() {
-        eprintln!("orrery: nothing recorded in {}", dir.display());
+        style::Report::warning("nothing recorded")
+            .step("run a turn", "orrery run -p \"...\"")
+            .note(format!("looked in {}", dir.display()))
+            .eprint();
         Exit::Ok.exit();
     }
 
@@ -124,10 +128,16 @@ fn report(cli: &Cli, session: Option<&str>, query: &Query) -> ! {
     // Narration on stderr, so `--json` stdout stays parseable. A stream with an
     // unreadable line says so rather than quietly showing fewer records.
     if shown == 0 {
-        eprintln!("orrery: nothing matched");
+        style::Report::warning("nothing matched")
+            .step("drop the filters", "orrery ledger")
+            .step("widen the streams", "orrery ledger --stream audit")
+            .eprint();
     }
     if skipped > 0 {
-        eprintln!("orrery: {skipped} unreadable line(s) in the stream");
+        eprintln!(
+            "{} {skipped} unreadable line(s) in the stream",
+            style::caution("orrery:")
+        );
     }
     Exit::Ok.exit()
 }
@@ -160,7 +170,24 @@ fn files(dir: &std::path::Path, session: Option<&str>) -> Vec<PathBuf> {
     files
 }
 
+/// How wide the first column is.
+///
+/// Every line leads with one word saying what kind of record it is, or - for a
+/// decision - which way it went. `content` is the longest of them, and it used
+/// to be the one that broke the column: the others were hand-padded to 5 and it
+/// was not padded at all.
+const KIND_W: usize = 7;
+
+/// The kind of record, in the shared first column.
+fn kind(word: &str) -> String {
+    style::strong(&format!("{word:<w$}", w = KIND_W))
+}
+
 /// One record, as a line a person reads.
+///
+/// The shape is the same on every line: **what kind**, then **who**, then
+/// **what**, then the quiet part explaining it. A person scanning a ledger is
+/// looking down the first column, so nothing else may start a line.
 fn line(record: &AuditRecord) -> String {
     match &record.event {
         AuditEvent::CapabilityDecision {
@@ -171,12 +198,19 @@ fn line(record: &AuditRecord) -> String {
             layer,
             ..
         } => {
-            let mut out = format!("{:<5} {subject} {request}", word(*verdict));
+            let mut out = format!(
+                "{} {} {}",
+                verdict_cell(*verdict),
+                style::id(&subject.to_string()),
+                // The call in the rule grammar - the same spelling a person
+                // types back into `orrery permissions explain`.
+                style::command(request)
+            );
             if let Some(text) = rule_text {
-                out.push_str(&format!("  <- {text}"));
+                out.push_str(&format!("  {}", style::quiet(&format!("<- {text}"))));
             }
             if let Some(layer) = layer {
-                out.push_str(&format!(" [{layer:?}]"));
+                out.push_str(&format!(" {}", style::quiet(&format!("[{layer:?}]"))));
             }
             out
         }
@@ -185,22 +219,53 @@ fn line(record: &AuditRecord) -> String {
             outcome,
             call,
             ..
-        } => format!("call  {tool} {call} {outcome:?}"),
+        } => format!(
+            "{} {} {} {}",
+            kind("call"),
+            style::id(tool),
+            style::quiet(&call.to_string()),
+            style::quiet(&format!("{outcome:?}"))
+        ),
         AuditEvent::ToolName {
             name,
             candidates,
             chose,
-        } => format!("name  {name} -> {chose} (of {})", candidates.len()),
-        AuditEvent::ConsentAnswer { prompt, answer } => format!("ask   {prompt} {answer}"),
-        AuditEvent::SubAgentSpawn { parent, agent } => format!("spawn {parent} -> {agent}"),
+        } => format!(
+            "{} {} {} {}",
+            kind("name"),
+            style::id(name),
+            style::quiet(&format!("-> {chose}")),
+            style::quiet(&format!("(of {})", candidates.len()))
+        ),
+        AuditEvent::ConsentAnswer { prompt, answer } => format!(
+            "{} {} {}",
+            kind("ask"),
+            style::id(&prompt.to_string()),
+            style::id(&answer.to_string())
+        ),
+        AuditEvent::SubAgentSpawn { parent, agent } => format!(
+            "{} {} {} {}",
+            kind("spawn"),
+            style::id(&parent.to_string()),
+            style::quiet("->"),
+            style::id(&agent.to_string())
+        ),
         AuditEvent::ModelRequest {
             model,
             input_tokens,
             output_tokens,
-        } => format!("model {model} in={input_tokens} out={output_tokens}"),
-        AuditEvent::RoutingDecision { chose, signals } => {
-            format!("route {chose} ({} signals)", signals.len())
-        }
+        } => format!(
+            "{} {} {}",
+            kind("model"),
+            style::id(model),
+            style::quiet(&format!("in={input_tokens} out={output_tokens}"))
+        ),
+        AuditEvent::RoutingDecision { chose, signals } => format!(
+            "{} {} {}",
+            kind("route"),
+            style::id(&chose.to_string()),
+            style::quiet(&format!("({} signals)", signals.len()))
+        ),
         // The reason matters as much as the status: a `skipped` with nothing
         // after it is the listing saying a decision was made and refusing to
         // say why.
@@ -210,17 +275,57 @@ fn line(record: &AuditRecord) -> String {
             problems,
             ..
         } => {
-            let mut out = format!("load  {ext} {status}");
+            let status = status.to_string();
+            let mut out = format!(
+                "{} {} {}",
+                kind("load"),
+                style::id(&ext.to_string()),
+                load_status(&status)
+            );
+            // One problem per line, indented under the record it belongs to: a
+            // `skipped` with nothing after it is the listing saying a decision
+            // was made and refusing to say why.
             for problem in problems {
-                out.push_str(&format!("
-    {problem}"));
+                out.push_str(&format!("\n{:w$}{}", "", style::quiet(problem), w = KIND_W + 1));
             }
             out
         }
-        AuditEvent::Content { action, .. } => format!("content {action}"),
+        AuditEvent::Content { action, .. } => {
+            format!("{} {}", kind("content"), style::id(&action.to_string()))
+        }
         // `AuditEvent` is `#[non_exhaustive]`. A variant this build does not
         // know how to render is still evidence; print its tag.
-        other => format!("?     {:?}", other.stream()),
+        other => format!(
+            "{} {}",
+            kind("?"),
+            style::quiet(&format!("{:?}", other.stream()))
+        ),
+    }
+}
+
+/// The verdict, in the shared first column, coloured by which way it went.
+///
+/// Padded **before** it is painted: an escape byte has length in a `String` and
+/// no width on screen, so a word coloured first and padded after is indented by
+/// the size of its own colour codes.
+fn verdict_cell(verdict: orrery_audit::Verdict) -> String {
+    let cell = format!("{:<w$}", word(verdict), w = KIND_W);
+    match verdict {
+        orrery_audit::Verdict::Allow => style::good(&cell),
+        orrery_audit::Verdict::Deny => style::bad(&cell),
+        // An `ask` reached a person, and an unknown verdict is a decision this
+        // build cannot name. Neither is wrong, and both are worth looking at.
+        _ => style::caution(&cell),
+    }
+}
+
+/// A load status, coloured the same way a verdict is: `ok` worked, a refusal
+/// did not, and everything between is worth a look.
+fn load_status(status: &str) -> String {
+    match status {
+        "ok" | "loaded" => style::good(status),
+        "failed" | "refused" => style::bad(status),
+        _ => style::caution(status),
     }
 }
 

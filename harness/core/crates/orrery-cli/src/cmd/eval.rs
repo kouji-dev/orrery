@@ -43,7 +43,8 @@ use orrery_proto::{Role, Subject};
 
 use crate::args::{Cli, EvalCommand};
 use crate::cmd::layers;
-use crate::exit::{Exit, fail};
+use crate::exit::{Exit, fail, fail_with};
+use crate::style::{self, Report};
 
 /// Dispatch an `eval` subcommand.
 pub fn dispatch(cli: &Cli, command: &EvalCommand) -> ! {
@@ -76,9 +77,11 @@ fn report(cli: &Cli, which: &str) -> RunReport {
         reports_dir(cli).join(format!("{which}.json"))
     };
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-        fail(
+        fail_with(
             Exit::Usage,
-            format!("no run `{which}` ({}): {e}", path.display()),
+            &Report::failure(format!("no run `{which}` ({}): {e}", path.display()))
+                .step("run a suite first", "orrery eval run <suite>")
+                .note(format!("reports are filed under {}", reports_dir(cli).display())),
         )
     });
     serde_json::from_str(&text).unwrap_or_else(|e| {
@@ -192,7 +195,11 @@ fn save(cli: &Cli, report: &RunReport) {
     }
     // stdout is data: the report itself goes there, and where it was filed is
     // narration.
-    eprintln!("orrery: {} written to {}", report.run_id, path.display());
+    Report::success(format!("{} written", report.run_id))
+        .step("compare it with another", "orrery eval compare <run-a> <run-b>")
+        .step("re-open one case", "orrery eval replay <run> <case>")
+        .note(format!("filed at {}", path.display()))
+        .eprint();
 }
 
 /// The report, in the shape that was asked for.
@@ -212,28 +219,53 @@ fn emit(cli: &Cli, report: &RunReport, format: Option<&str>) {
         },
         "junit" => println!("{}", orrery_eval::junit_xml(report)),
         "text" => {
-            println!("{}  {}", report.run_id, report.suite);
-            println!("{}", report.reproducibility.describe());
+            println!(
+                "{}  {}",
+                style::id(&report.run_id.to_string()),
+                style::strong(&report.suite)
+            );
+            println!("{}", style::quiet(&report.reproducibility.describe()));
             for r in &report.results {
                 let score = r.score.map_or_else(String::new, |s| format!("  {s:.2}"));
-                // The provenance rides with the number, never behind a flag: a
-                // competitor's total and ours on adjacent lines without it
-                // would read as two measurements of the same kind.
+                // The outcome leads every line and is the only coloured thing
+                // on it, so a red suite is found by looking rather than by
+                // reading. The provenance rides with the number, never behind a
+                // flag: a competitor's total and ours on adjacent lines without
+                // it would read as two measurements of the same kind.
+                let outcome = format!("{:?}", r.outcome);
+                let outcome = if r.outcome.is_pass() {
+                    style::good(&outcome)
+                } else {
+                    style::bad(&outcome)
+                };
                 println!(
-                    "{:?}  {}  {} turns, {} tool calls{score}  [{} tokens, {}]",
-                    r.outcome,
-                    r.key(),
-                    r.turns,
-                    r.tool_calls,
-                    r.cost.total_tokens(),
-                    r.cost_provenance.label(),
+                    "{outcome}  {}  {}",
+                    style::id(&r.key()),
+                    style::quiet(&format!(
+                        "{} turns, {} tool calls{score}  [{} tokens, {}]",
+                        r.turns,
+                        r.tool_calls,
+                        r.cost.total_tokens(),
+                        r.cost_provenance.label(),
+                    ))
                 );
             }
-            println!("{}/{} passed", report.passed(), report.results.len());
+            let tally = format!("{}/{} passed", report.passed(), report.results.len());
+            println!(
+                "{}",
+                if report.passed() == report.results.len() {
+                    style::good(&tally)
+                } else {
+                    style::caution(&tally)
+                }
+            );
         }
-        other => fail(
+        other => fail_with(
             Exit::Usage,
-            format!("`{other}` is not a report format: expected `text`, `json` or `junit`"),
+            &Report::failure(format!("`{other}` is not a report format"))
+                .step("for a person", "orrery eval run <suite> --format text")
+                .step("for a pipeline", "orrery eval run <suite> --format json")
+                .step("for CI", "orrery eval run <suite> --format junit"),
         ),
     }
 }
@@ -254,6 +286,8 @@ fn compare(cli: &Cli, run_a: &str, run_b: &str) -> ! {
             Err(e) => fail(Exit::Kernel, format!("could not render: {e}")),
         }
     } else {
+        // The comparison renders itself, and what it renders is already a
+        // table. Nothing here re-colours somebody else's layout.
         println!("{}", comparison.render());
     }
     if comparison.has_regressions() {
@@ -266,12 +300,13 @@ fn compare(cli: &Cli, run_a: &str, run_b: &str) -> ! {
 fn replay(cli: &Cli, run: &str, case: &str) -> ! {
     let report = report(cli, run);
     let Some(store) = crate::cmd::session::store(cli) else {
-        fail(
+        fail_with(
             Exit::Usage,
-            format!(
+            &Report::failure(format!(
                 "no sessions in {}",
                 crate::cmd::session::state_dir(cli).display()
-            ),
+            ))
+            .step("a run makes one", "orrery eval run <suite>"),
         );
     };
     let replayed = crate::cmd::session::runtime()
@@ -291,17 +326,25 @@ fn replay(cli: &Cli, run: &str, case: &str) -> ! {
         Exit::Ok.exit();
     }
 
-    println!("case    {}", replayed.case);
-    println!("profile {}", replayed.profile);
-    println!("events  {}", replayed.len());
+    // A header of three labelled facts, then the transcript. The label is
+    // prose and the value is the thing being named, so they are not the same
+    // colour.
+    for (label, value) in [
+        ("case   ", replayed.case.clone()),
+        ("profile", replayed.profile.clone()),
+        ("events ", replayed.len().to_string()),
+    ] {
+        println!("{} {}", style::quiet(label), style::id(&value));
+    }
     println!();
     for message in &replayed.messages {
         let role = format!("{:?}", message.role).to_lowercase();
         for block in &message.content {
+            let speaker = style::strong(&format!("{role}:"));
             if let orrery_proto::ContentBlock::Text { text } = block {
-                println!("{role}: {text}");
+                println!("{speaker} {text}");
             } else {
-                println!("{role}: [block]");
+                println!("{speaker} {}", style::quiet("[block]"));
             }
         }
     }
@@ -321,9 +364,11 @@ fn load_suite(which: &str) -> Suite {
         PathBuf::from("evals").join(format!("{which}.toml"))
     };
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-        fail(
+        fail_with(
             Exit::Usage,
-            format!("no suite `{which}` ({}): {e}", path.display()),
+            &Report::failure(format!("no suite `{which}` ({}): {e}", path.display()))
+                .step("name a file directly", "orrery eval run ./path/to/suite.toml")
+                .note("a bare name is looked for under evals/<name>.toml"),
         )
     });
     Suite::from_toml(&text).unwrap_or_else(|e| fail(Exit::Usage, e))

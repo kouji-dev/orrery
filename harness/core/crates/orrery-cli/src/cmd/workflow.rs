@@ -22,7 +22,8 @@ use orrery_orchestrator::{Catalogue, Outcome, Workflow, WorkflowRun};
 use tokio_util::sync::CancellationToken;
 
 use crate::args::{Cli, WorkflowCommand};
-use crate::exit::{Exit, fail};
+use crate::exit::{Exit, fail, fail_with};
+use crate::style::{self, Report};
 
 /// Route the subcommand.
 pub fn dispatch(cli: &Cli, command: &WorkflowCommand) -> ! {
@@ -40,8 +41,13 @@ pub fn dispatch(cli: &Cli, command: &WorkflowCommand) -> ! {
 /// still catches is everything structural — a forward reference, a duplicate
 /// name, a loop with no `until`, a path into a shape that has no such key.
 fn load(file: &Path) -> orrery_orchestrator::Checked {
-    let text = std::fs::read_to_string(file)
-        .unwrap_or_else(|e| fail(Exit::Usage, format!("{}: {e}", file.display())));
+    let text = std::fs::read_to_string(file).unwrap_or_else(|e| {
+        fail_with(
+            Exit::Usage,
+            &Report::failure(format!("{}: {e}", file.display()))
+                .step("check one without running it", "orrery workflow check <file>"),
+        )
+    });
     Workflow::load(&text, &file.display().to_string(), &Catalogue::empty())
         .unwrap_or_else(|e| fail(Exit::Usage, e))
 }
@@ -58,13 +64,20 @@ fn check(cli: &Cli, file: &Path) -> ! {
         });
         println!("{report}");
     } else {
+        // Name, size, verdict - then one line per step, the name in the
+        // colour a name is in everywhere else and the kind quiet beside it.
         println!(
-            "{name}  {n} step(s)  ok",
-            name = workflow.name,
-            n = workflow.steps.len()
+            "{}  {}  {}",
+            style::strong(&workflow.name),
+            style::quiet(&format!("{} step(s)", workflow.steps.len())),
+            style::good("ok")
         );
         for step in &workflow.steps {
-            println!("  {}  {}", step.name, step.step.kind());
+            println!(
+                "  {}  {}",
+                style::id(&step.name),
+                style::quiet(step.step.kind())
+            );
         }
     }
     Exit::Ok.exit()
@@ -149,12 +162,26 @@ fn word(outcome: &Outcome) -> &'static str {
 }
 
 fn human(run: &WorkflowRun) {
-    println!("{}  {} step(s) run", word(&run.outcome), run.steps_run);
+    // The verdict is the first thing on the first line, and it is the only
+    // thing on it that is coloured by whether it went well.
+    let verdict = word(&run.outcome);
+    let verdict = match &run.outcome {
+        Outcome::Completed => style::good(verdict),
+        Outcome::Failed { .. } => style::bad(verdict),
+        _ => style::caution(verdict),
+    };
+    println!(
+        "{verdict}  {}",
+        style::quiet(&format!("{} step(s) run", run.steps_run))
+    );
     for cap in &run.caps {
         println!(
-            "  `{step}` stopped on its cap after {n} iteration(s)",
-            step = cap.step,
-            n = cap.iterations
+            "  {}  {}",
+            style::id(&format!("`{}`", cap.step)),
+            style::caution(&format!(
+                "stopped on its cap after {} iteration(s)",
+                cap.iterations
+            ))
         );
     }
     if let Outcome::Failed {
@@ -163,10 +190,17 @@ fn human(run: &WorkflowRun) {
         message,
     } = &run.outcome
     {
-        println!("  `{step}` failed — {code}: {message}");
+        println!(
+            "  {}  {}",
+            style::id(&format!("`{step}`")),
+            style::bad(&format!("failed — {code}: {message}"))
+        );
     }
     println!(
-        "  {} token(s)",
-        run.usage.input_tokens + run.usage.output_tokens
+        "  {}",
+        style::quiet(&format!(
+            "{} token(s)",
+            run.usage.input_tokens + run.usage.output_tokens
+        ))
     );
 }

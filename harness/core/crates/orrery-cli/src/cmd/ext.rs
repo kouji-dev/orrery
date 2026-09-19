@@ -81,6 +81,23 @@ use orrery_proto::{Capability, Consent, Grant, LoadOutcome};
 use crate::args::{Cli, ExtCommand};
 use crate::cmd::layers;
 use crate::exit::{Exit, fail};
+use crate::style;
+
+/// The column widths the listing and `ext test` share.
+///
+/// Shared rather than measured per-listing on purpose: one extension read on
+/// its own through `ext test` has to line up with the same extension read in a
+/// list, or the two commands look like two different reports of two different
+/// things. They were: `{}  {}  {status}{origin}  {contributions}` put every
+/// column wherever the previous field happened to end.
+const NAME_W: usize = 18;
+/// How wide a version gets before it pushes its row out of line.
+const VERSION_W: usize = 9;
+/// `unchecked` is the longest status word. The hedge that follows it is not in
+/// this column - see [`report`].
+const STATUS_W: usize = 10;
+/// `workspace` is the longest layer name, and `builtin` the commonest.
+const ORIGIN_W: usize = 9;
 
 /// Dispatch an `ext` subcommand.
 pub fn dispatch(cli: &Cli, command: &ExtCommand) -> ! {
@@ -99,6 +116,18 @@ fn list(cli: &Cli) -> ! {
     // command a person runs to find that out.
     let engine = engine(cli);
     let compiled = compiled_in();
+    let managed = orrery_harness::plan::managed_registry();
+    // Gathered before anything is printed, because a header is a promise of
+    // rows and this is the only place that knows whether there are any.
+    let installed = installed(cli);
+    if compiled.is_empty() && installed.is_empty() {
+        style::Report::warning("no extensions")
+            .step("install one", "orrery install <source>")
+            .note("this build has none compiled in, and none is installed")
+            .eprint();
+        Exit::Ok.exit();
+    }
+    header();
     for manifest in &compiled {
         // A compiled-in bundle is registered by `features::register_native`, so
         // there is no disk root to gate, no runtime to find a host for, and no
@@ -107,8 +136,6 @@ fn list(cli: &Cli) -> ! {
         report(manifest, "builtin", None, &Checked::CompiledIn, &engine);
     }
 
-    let managed = orrery_harness::plan::managed_registry();
-    let installed = installed(cli);
     for found in &installed {
         let skip = orrery_harness::plan::skip_for(
             &found.manifest.runtime,
@@ -127,10 +154,22 @@ fn list(cli: &Cli) -> ! {
         );
     }
 
-    if compiled.is_empty() && installed.is_empty() {
-        eprintln!("orrery: this build has no extensions compiled in, and none is installed");
-    }
     Exit::Ok.exit()
+}
+
+/// The column headers, printed once by the listing.
+///
+/// `ext test` prints none: one extension on its own is not a table, and a
+/// header over a single row is furniture.
+fn header() {
+    println!(
+        "{}  {}  {}  {}  {}",
+        style::strong(&format!("{:<w$}", "EXTENSION", w = NAME_W)),
+        style::strong(&format!("{:<w$}", "VERSION", w = VERSION_W)),
+        style::strong(&format!("{:<w$}", "STATUS", w = STATUS_W)),
+        style::strong(&format!("{:<w$}", "LAYER", w = ORIGIN_W)),
+        style::strong("CONTRIBUTES")
+    );
 }
 
 /// Run an extension's manifest through the same load a session would.
@@ -145,7 +184,10 @@ fn test(cli: &Cli, target: Option<&Path>) -> ! {
         .iter()
         .any(|m| m.name == manifest.name && m.version == manifest.version);
     if is_compiled_in {
-        println!("compiled in: this build registers it at startup, not from disk");
+        println!(
+            "{}",
+            style::quiet("compiled in: this build registers it at startup, not from disk")
+        );
     }
 
     // What the run path would decide, before anything is started: a runtime
@@ -198,8 +240,11 @@ fn test(cli: &Cli, target: Option<&Path>) -> ! {
     // `ext list`'s answer, and the author's own test to write.
     report(&manifest, "", skip.as_ref(), &checked, &SelfGranted);
     println!(
-        "no model, no network: {} broker call(s) recorded",
-        harness.recorded().len()
+        "{}",
+        style::quiet(&format!(
+            "no model, no network: {} broker call(s) recorded",
+            harness.recorded().len()
+        ))
     );
     if skip.is_some() {
         Exit::TaskFailed.exit();
@@ -397,7 +442,12 @@ fn installed(cli: &Cli) -> Vec<Installed> {
             found.source.clone()
         };
         let Ok(src) = std::fs::read_to_string(&file) else {
-            println!("{}  ?  unreadable  {layer}  {}", found.name, file.display());
+            // stdout is the listing and stderr is the narration about it: an
+            // extension whose manifest cannot even be opened has no row to put
+            // in a table, and a half-row with `?` in every column was one.
+            style::Report::warning(format!("`{}` could not be read", found.name))
+                .note(format!("{} , contributed by the {layer} layer", file.display()))
+                .eprint();
             continue;
         };
         let root = if found.source.is_dir() {
@@ -413,7 +463,10 @@ fn installed(cli: &Cli) -> Vec<Installed> {
                 file,
                 root,
             }),
-            Err(e) => println!("{}  ?  unloadable  {layer}  {e}", found.name),
+            Err(e) => style::Report::warning(format!("`{}` did not parse", found.name))
+                .note(e.to_string().lines().next().unwrap_or_default().to_owned())
+                .note(format!("{} , contributed by the {layer} layer", file.display()))
+                .eprint(),
         }
     }
     out
@@ -530,58 +583,90 @@ fn report(
     let grants = granting.granted(manifest);
     let problems = orrery_ext_api::testing::missing(manifest, &grants);
     let contributions = names(&manifest.contributions());
-    let origin = if origin.is_empty() {
-        String::new()
-    } else {
-        format!("  {origin}")
-    };
-    let say = |status: &str| {
-        println!(
-            "{}  {}  {status}{origin}  {contributions}",
-            manifest.name, manifest.version
+    // Every cell is padded **before** it is painted. An escape byte has length
+    // in a `String` and no width on screen, so a cell coloured first and padded
+    // after is indented by the size of its own colour codes and the column
+    // bends for exactly the rows that are coloured differently - which is every
+    // row that matters.
+    let say = |status: &str, hedge: &str| {
+        let mut out = format!(
+            "{}  {}  {}  {}  {}",
+            style::id(&format!("{:<w$}", manifest.name.to_string(), w = NAME_W)),
+            style::quiet(&format!("{:<w$}", manifest.version.to_string(), w = VERSION_W)),
+            status_cell(status),
+            style::quiet(&format!("{:<w$}", origin, w = ORIGIN_W)),
+            style::quiet(&contributions)
         );
+        // The hedge trails the row rather than sitting in the status column,
+        // so the column stays one word wide and still scans.
+        if !hedge.is_empty() {
+            out.push_str(&format!("  {}", style::quiet(hedge)));
+        }
+        println!("{out}");
     };
 
     // A skip outranks everything: an extension no turn can reach does not have
     // half its tools, it has none of them.
     if let Some(skip) = skip {
-        say("skipped");
-        println!("    {}", skip.why);
+        say("skipped", "");
+        because(&skip.why);
         return;
     }
     // A manifest asking for something no grant covers is a degrade whatever the
     // guest goes on to say.
     if !problems.is_empty() {
-        say("degraded");
+        say("degraded", "");
         for problem in problems {
-            println!("    {problem}");
+            because(&problem);
         }
         return;
     }
 
     match checked {
-        Checked::CompiledIn | Checked::Guest(LoadOutcome::Ok { .. }) => say("ok"),
+        Checked::CompiledIn | Checked::Guest(LoadOutcome::Ok { .. }) => say("ok", ""),
         Checked::ManifestOnly => {
             // NOT `ok (manifest only; …)`. The column is what a person scans,
             // and an extension `ext test` has just proved broken used to scan
             // identically to a working one. The word says how far this command
             // looked, and `ok` is not something it is in a position to say.
-            say("unchecked (manifest only; guest not started)");
+            say("unchecked", "(manifest only; guest not started)");
+            // What to type, set apart from the prose about it: a person
+            // scanning for something to paste finds it without reading.
             println!(
-                "    run `orrery ext test {}` to start the guest and see what it answers",
-                manifest.name
+                "    {} {}",
+                style::quiet("start the guest:"),
+                style::command(&format!("orrery ext test {}", manifest.name))
             );
         }
         Checked::Guest(LoadOutcome::Degraded { problems, .. }) => {
-            say("degraded");
+            say("degraded", "");
             for problem in problems {
-                println!("    {problem}");
+                because(problem);
             }
         }
         Checked::Guest(other) => {
-            say("failed");
-            println!("    {}", describe(other));
+            say("failed", "");
+            because(&describe(other));
         }
+    }
+}
+
+/// Why a row says what it says: one reason per line, indented under it.
+fn because(reason: &str) {
+    println!("    {}", style::quiet(reason));
+}
+
+/// The status word, coloured by what it means and padded before it is painted.
+///
+/// `unchecked` is [`style::caution`] rather than [`style::good`] deliberately:
+/// it is the word this command uses when it did not start the guest, and green
+/// would claim the very thing it is admitting it did not check.
+fn status_cell(status: &str) -> String {
+    let cell = format!("{status:<w$}", w = STATUS_W);
+    match status {
+        "ok" => style::good(&cell),
+        "degraded" | "skipped" | "unchecked" => style::caution(&cell),
+        _ => style::bad(&cell),
     }
 }
 

@@ -27,73 +27,78 @@ use std::path::{Path, PathBuf};
 use orrery_config::{Imported, ImporterDef, Importers};
 
 use crate::args::Cli;
-use crate::exit::{Exit, fail};
+use crate::exit::{Exit, fail_with};
+use crate::style::Report;
 
 /// Import configuration from another harness.
 pub fn dispatch(cli: &Cli, from: Option<String>) -> ! {
     let registry = Importers::builtin();
 
     let Some(from) = from else {
-        fail(
-            Exit::Usage,
-            format!("say what to import from: {}", one_of(&registry)),
-        );
+        fail_with(Exit::Usage, &offering(Report::failure("say what to import from"), &registry));
     };
     let Some(def) = registry.get(&from) else {
-        fail(
+        fail_with(
             Exit::Usage,
-            format!(
-                "`{from}` is not a harness this build can import from: {}",
-                one_of(&registry)
+            &offering(
+                Report::failure(format!("`{from}` is not a harness this build can import from")),
+                &registry,
             ),
         );
     };
 
     let workspace = cli.workspace.clone().unwrap_or_else(|| {
-        std::env::current_dir().unwrap_or_else(|e| fail(Exit::Usage, format!("no workspace: {e}")))
+        std::env::current_dir().unwrap_or_else(|e| {
+            fail_with(Exit::Usage, &Report::failure(format!("no workspace: {e}")))
+        })
     });
     let candidates = candidates(def, &workspace);
     let Some((path, text)) = first_readable(&candidates) else {
-        fail(
-            Exit::Usage,
-            format!(
-                "nothing to import: no {} in {}",
-                def.label,
-                candidates
-                    .iter()
-                    .map(|p| p.display().to_string())
-                    .collect::<Vec<_>>()
-                    .join(" or ")
-            ),
+        // Every place that was looked in, one per line. As a sentence it was a
+        // run of Windows paths joined by the word `or`, which on a narrow
+        // terminal wraps into something no reader can split back apart.
+        let report = candidates.iter().fold(
+            Report::failure(format!("nothing to import: no {} anywhere", def.label)),
+            |report, candidate| report.note(format!("looked in {}", candidate.display())),
         );
+        fail_with(Exit::Usage, &report);
     };
 
-    let imported: Imported = def
-        .read(&path, &text)
-        .unwrap_or_else(|e| fail(Exit::Usage, format!("{}: {e}", path.display())));
+    let imported: Imported = def.read(&path, &text).unwrap_or_else(|e| {
+        fail_with(
+            Exit::Usage,
+            &Report::failure(format!("{}: {e}", path.display())),
+        )
+    });
 
-    eprintln!("orrery: imported from {}", path.display());
-    for note in &imported.notes {
-        eprintln!("orrery: not imported — {note}");
-    }
-    eprintln!("orrery: review it before you use it");
+    // What came over, and then what did not — under one heading rather than as
+    // N lines each re-announcing the program's own name.
+    let report = imported.notes.iter().fold(
+        Report::success(format!("imported from {}", path.display())),
+        |report, note| report.note(format!("not imported — {note}")),
+    );
+    report
+        .note("review it before you use it")
+        .eprint();
 
     // `--json` has nothing extra to say here: the config *is* the data.
     print!("{}", imported.to_toml());
     Exit::Ok.exit()
 }
 
-/// The registered ids, as `--from` spellings, for a usage message.
+/// Add one line per harness this build can import from — each one a whole
+/// command, because `--from` alone is not a thing anybody can run.
 ///
 /// Read out of the registry rather than typed here: a list in prose is a list
 /// that goes stale the first time somebody registers a third importer.
-fn one_of(registry: &Importers) -> String {
+fn offering(report: Report, registry: &Importers) -> Report {
     let ids = registry.ids();
     if ids.is_empty() {
-        return "this build registers no importers".to_owned();
+        return report.note("this build registers no importers");
     }
-    let spelled: Vec<String> = ids.iter().map(|id| format!("`--from {id}`")).collect();
-    spelled.join(" or ")
+    ids.iter().fold(report, |report, id| {
+        report.step(format!("from {id}"), format!("orrery import --from {id}"))
+    })
 }
 
 /// Where the def says the file lives, closest first: under the workspace, then

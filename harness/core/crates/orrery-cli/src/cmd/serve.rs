@@ -30,7 +30,8 @@ use orrery_transport::listener::{ControlHandler, http, pipe};
 
 use crate::args::Cli;
 use crate::control::KernelControl;
-use crate::exit::{Exit, fail};
+use crate::exit::{Exit, fail, fail_with};
+use crate::style::{self, Report};
 
 /// How often a connected client's frames are merged. 33ms is a frame at 30Hz,
 /// which is what a terminal can actually show.
@@ -73,9 +74,11 @@ pub fn dispatch(cli: &Cli, listen: Option<&str>) -> ! {
             let addr: SocketAddr = match listen {
                 Some(l) => match l.trim_start_matches("http://").parse() {
                     Ok(addr) => addr,
-                    Err(_) => fail(
+                    Err(_) => fail_with(
                         Exit::Usage,
-                        format!("`{l}` is not an address: expected `host:port` or `pipe:<name>`"),
+                        &Report::failure(format!("`{l}` is not an address"))
+                            .step("listen over HTTP", "orrery serve --listen 127.0.0.1:0")
+                            .step("or over a named pipe", "orrery serve --listen pipe:<name>"),
                     ),
                 },
                 None => SocketAddr::from(([127, 0, 0, 1], 0)),
@@ -107,15 +110,22 @@ pub fn dispatch(cli: &Cli, listen: Option<&str>) -> ! {
         let stdout = std::io::stdout();
         let mut out = stdout.lock();
         for endpoint in &endpoints {
-            let _ = writeln!(out, "{endpoint}");
+            // Data, and therefore a candidate for `$(...)`: painted only when
+            // stdout is a terminal, which is exactly when nothing is capturing
+            // it.
+            let _ = writeln!(out, "{}", style::id(endpoint));
         }
         let _ = out.flush();
     }
     // The session id on stderr, in one stable shape, because a client that
     // speaks AG-UI names the session it attaches to and the endpoint does not
     // carry one.
-    eprintln!("orrery: session {id}");
-    eprintln!("orrery: ^C to stop");
+    // `orrery: session <id>` stays the first line and stays that exact shape:
+    // a client reads the id back off it.
+    Report::success(format!("session {id}"))
+        .step("attach a renderer", "orrery attach <endpoint>")
+        .note("^C to stop; sessions outlive clients")
+        .eprint();
 
     // Sessions outlive clients.
     session.harness().block_on(std::future::pending::<()>());

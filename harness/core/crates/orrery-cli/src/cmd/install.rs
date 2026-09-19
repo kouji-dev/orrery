@@ -64,7 +64,8 @@ use orrery_registry::{
 };
 
 use crate::args::{Cli, Layer};
-use crate::exit::{Exit, fail};
+use crate::exit::{Exit, fail, fail_with};
+use crate::style::{self, Report};
 
 /// `orrery install <source>`.
 pub fn install(
@@ -139,26 +140,37 @@ pub fn install(
     };
 
     print_diff(&record.diff, yes);
+    // What was installed, what version, and where it landed — in that order,
+    // with the name and the path in their own colours. It was one sentence with
+    // four facts buried in it.
     println!(
-        "installed {} {} into the {} layer at {}",
-        record.ext,
-        record.version,
-        record.target.as_str(),
-        record.path.display()
+        "{} {} {} {} {}",
+        style::good("installed"),
+        style::id(&record.ext.to_string()),
+        style::strong(&record.version.to_string()),
+        style::quiet(&format!("into the {} layer at", record.target.as_str())),
+        style::path(&record.path.display().to_string())
     );
-    println!("{}", record.record.line());
+    // The supply-chain receipt, verbatim: it is a record, and a record is read
+    // by whoever is auditing rather than by whoever is installing.
+    println!("{}", style::quiet(&record.record.line()));
     if let Some(warning) = &record.pin.warning {
-        eprintln!("orrery: {warning}");
+        Report::warning(warning.clone()).eprint();
     }
     if let Some(sha) = &record.resolved {
-        println!("resolved commit {sha}");
+        println!("{} {}", style::quiet("resolved commit"), style::id(sha));
     }
 
     match &record.outcome {
         LoadOutcome::Degraded { problems, .. } => {
-            for problem in problems {
-                eprintln!("orrery: {problem}");
-            }
+            // One heading and a line per problem, rather than N lines each
+            // re-announcing the program's own name. `degraded` is the fact;
+            // the problems are what it consists of.
+            let report = problems.iter().fold(
+                Report::warning(format!("{} loaded, with what it could not do", record.ext)),
+                |report, problem| report.note(problem.clone()),
+            );
+            report.eprint();
             // Degraded is not a failure: the rest of the extension works.
             Exit::Ok.exit()
         }
@@ -204,7 +216,13 @@ pub fn remove(cli: &Cli, name: &str, from: Option<Layer>) -> ! {
     });
     match orrery_registry::remove(&layout, name, target) {
         Ok(path) => {
-            println!("removed {name} from {}", path.display());
+            println!(
+                "{} {} {} {}",
+                style::good("removed"),
+                style::id(name),
+                style::quiet("from"),
+                style::path(&path.display().to_string())
+            );
             Exit::Ok.exit()
         }
         // Installed at two layers is a question, not a preference: it names
@@ -226,7 +244,8 @@ fn print_diff(diff: &GrantDiff, granted: bool) {
     for child in children {
         match &child.kind {
             SurfaceKind::Text { value, .. } => println!("{value}"),
-            SurfaceKind::Question { prompt, .. } => println!("{prompt}"),
+            // The one line in the diff that is a question rather than a fact.
+            SurfaceKind::Question { prompt, .. } => println!("{}", style::strong(prompt)),
             _ => {}
         }
     }
@@ -245,9 +264,12 @@ fn print_diff(diff: &GrantDiff, granted: bool) {
     };
     if denied > 0 && !std::io::stdin().is_terminal() {
         let _ = std::io::stdout().flush();
-        eprintln!(
-            "orrery: {denied} capability request(s) were denied by default; pass --yes to grant them"
-        );
+        Report::warning(format!(
+            "{denied} capability request(s) were denied by default"
+        ))
+        .step("grant them", "orrery install <source> --yes")
+        .note("the extension is installed either way; it can do less")
+        .eprint();
     }
 }
 
@@ -257,9 +279,10 @@ fn layout(cli: &Cli) -> Layout {
         .clone()
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|e| fail(Exit::Usage, e)));
     let user_dir = orrery_config::layer::user_dir().unwrap_or_else(|| {
-        fail(
+        fail_with(
             Exit::Usage,
-            "no home directory, so there is no user layer to install into; pass --to workspace",
+            &Report::failure("no home directory, so there is no user layer to install into")
+                .step("install into this workspace", "orrery install <source> --to workspace"),
         )
     });
     Layout::new(user_dir, workspace)

@@ -32,8 +32,17 @@ fn list_shows_the_stored_sessions() {
         String::from_utf8_lossy(&out.stderr)
     );
     let text = String::from_utf8_lossy(&out.stdout);
+    // The listing grew a header, because four fields in a row with nothing
+    // naming them is four things a person has to guess at. The rule this test
+    // was written for is unchanged and still checked: **one line per session**
+    // under it, and no narration mixed into stdout.
+    let mut lines = text.lines();
+    assert!(
+        lines.next().is_some_and(|l| l.starts_with("SESSION")),
+        "the columns are named: {text}"
+    );
     assert_eq!(
-        text.lines().count(),
+        lines.count(),
         2,
         "one line per session, and nothing else on stdout: {text}"
     );

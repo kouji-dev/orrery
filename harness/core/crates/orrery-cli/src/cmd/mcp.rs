@@ -33,7 +33,8 @@ use orrery_proto::Layer;
 
 use crate::args::{Cli, McpCommand};
 use crate::cmd::layers;
-use crate::exit::{Exit, fail};
+use crate::exit::{Exit, fail, fail_with};
+use crate::style;
 
 /// Dispatch an `mcp` subcommand.
 pub fn dispatch(cli: &Cli, command: &McpCommand) -> ! {
@@ -47,13 +48,20 @@ pub fn dispatch(cli: &Cli, command: &McpCommand) -> ! {
 fn list(cli: &Cli) -> ! {
     let specs = declared(cli);
     if specs.is_empty() {
-        eprintln!("orrery: no MCP servers declared. Add `[mcp_servers.<name>]` to a config layer.");
+        style::Report::warning("no MCP servers declared")
+            .step("declare one", "[mcp_servers.<name>] in a config layer")
+            .step(
+                "see which layers are in force",
+                "orrery config explain mcp_servers",
+            )
+            .eprint();
         Exit::Ok.exit();
     }
     // Discovery, and nothing more: `Servers::discover` starts no process, which
     // is the §4.11 rule this command has to respect to be worth reading.
     let servers = Servers::discover(specs);
     let json = layers::wants_json(cli);
+    let mut rows: Vec<[String; 4]> = Vec::new();
     for spec in servers.discovered() {
         // A name that is not a legal ext id is a config error, and it is the
         // one thing worth failing over here: everything downstream — the
@@ -74,17 +82,72 @@ fn list(cli: &Cli) -> ! {
                 })
             );
         } else {
-            println!(
-                "{:<20} {:<8} {:<10} {}",
-                spec.name,
-                transport_word(spec),
+            rows.push([
+                spec.name.clone(),
+                transport_word(spec).to_owned(),
                 health,
-                ext
-            );
+                ext.to_string(),
+            ]);
         }
     }
     debug_assert_eq!(servers.started(), 0, "listing starts no processes");
+    if !json {
+        table(&rows);
+    }
     Exit::Ok.exit()
+}
+
+/// The listing as columns under a header.
+///
+/// `{:<20} {:<8} {:<10}` was three guesses at how long a server name, a
+/// transport and a health word get, and a name of 21 characters pushed every
+/// column after it one place right for that row only. These are measured.
+///
+/// Measured on the **unpainted** text, and painted **after** padding: an escape
+/// byte has length in a `String` and no width on screen, so a cell padded once
+/// it is coloured is indented by the size of its own colour codes.
+fn table(rows: &[[String; 4]]) {
+    const HEADERS: [&str; 4] = ["SERVER", "TRANSPORT", "HEALTH", "EXT"];
+    let width = |i: usize| {
+        rows.iter()
+            .map(|r| r[i].len())
+            .chain([HEADERS[i].len()])
+            .max()
+            .unwrap_or(0)
+    };
+    let (server_w, transport_w, health_w) = (width(0), width(1), width(2));
+
+    println!(
+        "{}  {}  {}  {}",
+        style::strong(&format!("{:<w$}", HEADERS[0], w = server_w)),
+        style::strong(&format!("{:<w$}", HEADERS[1], w = transport_w)),
+        style::strong(&format!("{:<w$}", HEADERS[2], w = health_w)),
+        style::strong(HEADERS[3])
+    );
+    for row in rows {
+        println!(
+            "{}  {}  {}  {}",
+            style::id(&format!("{:<w$}", row[0], w = server_w)),
+            style::quiet(&format!("{:<w$}", row[1], w = transport_w)),
+            health_cell(&row[2], health_w),
+            style::id(&row[3])
+        );
+    }
+}
+
+/// The health word, coloured by what it means rather than by where it is.
+///
+/// `discovered` is quiet on purpose: it is the ordinary state of every server
+/// in this listing, because §4.11 says listing starts no process. Green here
+/// would read as "connected", which is exactly what this command did not do.
+fn health_cell(health: &str, width: usize) -> String {
+    let cell = format!("{health:<width$}");
+    match health {
+        "discovered" => style::quiet(&cell),
+        "unknown" => style::caution(&cell),
+        h if h.contains("fail") || h.contains("error") => style::bad(&cell),
+        _ => style::good(&cell),
+    }
 }
 
 /// Connect to one server and print what it offers.
@@ -92,9 +155,10 @@ fn tools(cli: &Cli, server: &str) -> ! {
     let specs = declared(cli);
     let servers = Servers::discover(specs);
     if servers.spec(server).is_none() {
-        fail(
+        fail_with(
             Exit::Usage,
-            format!("no MCP server `{server}` is declared. `orrery mcp list` shows what is."),
+            &style::Report::failure(format!("no MCP server `{server}` is declared"))
+                .step("see what is", "orrery mcp list"),
         );
     }
 
@@ -107,6 +171,7 @@ fn tools(cli: &Cli, server: &str) -> ! {
         .unwrap_or_else(|e| fail(Exit::Kernel, e));
 
     let json = layers::wants_json(cli);
+    let mut rows: Vec<(String, String)> = Vec::new();
     for tool in &tools {
         let r#ref =
             orrery_mcp::tool_ref(server, &tool.name).unwrap_or_else(|e| fail(Exit::Kernel, e));
@@ -124,15 +189,43 @@ fn tools(cli: &Cli, server: &str) -> ! {
                 })
             );
         } else {
-            println!(
-                "{:<40} {}",
-                r#ref,
-                tool.description.lines().next().unwrap_or_default()
-            );
+            rows.push((
+                r#ref.to_string(),
+                tool.description
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned(),
+            ));
         }
     }
     if tools.is_empty() {
-        eprintln!("orrery: `{server}` offers no tools");
+        style::Report::warning(format!("`{server}` offers no tools"))
+            .note("it started and answered; there is simply nothing in it")
+            .eprint();
+        Exit::Ok.exit();
+    }
+    if !json {
+        // The namespaced ref is what a policy rule and an audit record will
+        // both name, so it is the thing set apart to be copied.
+        let tool_w = rows
+            .iter()
+            .map(|(r, _)| r.len())
+            .chain(["TOOL".len()])
+            .max()
+            .unwrap_or(0);
+        println!(
+            "{}  {}",
+            style::strong(&format!("{:<w$}", "TOOL", w = tool_w)),
+            style::strong("DESCRIPTION")
+        );
+        for (r#ref, description) in &rows {
+            println!(
+                "{}  {}",
+                style::command(&format!("{:<w$}", r#ref, w = tool_w)),
+                style::quiet(description)
+            );
+        }
     }
     Exit::Ok.exit()
 }
@@ -169,7 +262,9 @@ pub(crate) fn declared_in(resolved: &orrery_config::ResolvedConfig) -> Vec<Serve
         let Some(command) = slot.and_then(|s| s.value.as_str()) else {
             // Declared without a command. Reported rather than skipped: a
             // server nobody can start is exactly what this command is for.
-            eprintln!("orrery: `{name}` declares no `command`");
+            style::Report::warning(format!("`{name}` declares no `command`"))
+                .step("give it one", format!("mcp_servers.{name}.command = \"...\""))
+                .eprint();
             continue;
         };
         let args: Vec<String> = resolved

@@ -27,7 +27,8 @@ use orrery_session::{SessionStore, SessionSummary};
 
 use crate::args::{Cli, SessionCommand};
 use crate::cmd::layers;
-use crate::exit::{Exit, fail};
+use crate::exit::{Exit, fail, fail_with};
+use crate::style;
 
 /// Dispatch a `session` subcommand.
 pub fn dispatch(cli: &Cli, command: &SessionCommand) -> ! {
@@ -72,31 +73,87 @@ pub(crate) fn runtime() -> tokio::runtime::Runtime {
         .unwrap_or_else(|e| fail(Exit::Kernel, format!("no runtime: {e}")))
 }
 
-/// One line per session, newest first.
+/// One session per line, newest first, in columns under a header.
+///
+/// The header is the change that matters: four fields in a row with nothing
+/// naming them is four things a person has to guess at, and `{:>4} turns` was a
+/// guess at how wide a turn count gets rather than a measurement.
+///
+/// Every width is measured on the **unpainted** text and the padding applied
+/// **before** the paint. An escape byte has length in a `String` and no width
+/// on screen, so a cell padded after painting is indented by the size of its
+/// own colour codes and the column bends.
 fn list(cli: &Cli) -> ! {
-    let Some(store) = store(cli) else {
-        eprintln!("orrery: no sessions in {}", state_dir(cli).display());
-        Exit::Ok.exit();
-    };
+    let Some(store) = store(cli) else { nothing_stored(cli) };
     let sessions = runtime()
         .block_on(store.list_sessions())
         .unwrap_or_else(|e| fail(Exit::Kernel, e));
 
     if sessions.is_empty() {
-        eprintln!("orrery: no sessions in {}", state_dir(cli).display());
+        nothing_stored(cli);
+    }
+    // `--json` first and alone: its stdout is somebody's parser, so it is never
+    // coloured, never given a header and never reordered.
+    if layers::wants_json(cli) {
+        for s in &sessions {
+            println!("{}", summary_json(s));
+        }
         Exit::Ok.exit();
     }
-    let json = layers::wants_json(cli);
-    for s in &sessions {
-        if json {
-            println!("{}", summary_json(s));
-        } else {
-            println!(
-                "{}  {:>4} turns  {}  {}",
-                s.session, s.turns, s.profile, s.workspace
-            );
-        }
+
+    let rows: Vec<[String; 4]> = sessions
+        .iter()
+        .map(|s| {
+            [
+                s.session.to_string(),
+                s.turns.to_string(),
+                s.profile.clone(),
+                s.workspace.clone(),
+            ]
+        })
+        .collect();
+    let session_w = column(&rows, 0, "SESSION");
+    let turns_w = column(&rows, 1, "TURNS");
+    let profile_w = column(&rows, 2, "PROFILE");
+
+    println!(
+        "{}  {}  {}  {}",
+        style::strong(&format!("{:<w$}", "SESSION", w = session_w)),
+        style::strong(&format!("{:>w$}", "TURNS", w = turns_w)),
+        style::strong(&format!("{:<w$}", "PROFILE", w = profile_w)),
+        style::strong("WORKSPACE")
+    );
+    for row in &rows {
+        println!(
+            "{}  {}  {}  {}",
+            style::id(&format!("{:<w$}", row[0], w = session_w)),
+            style::quiet(&format!("{:>w$}", row[1], w = turns_w)),
+            style::id(&format!("{:<w$}", row[2], w = profile_w)),
+            style::path(&row[3])
+        );
     }
+    Exit::Ok.exit()
+}
+
+/// How wide a column has to be: its widest cell, or its own header.
+fn column(rows: &[[String; 4]], index: usize, header: &str) -> usize {
+    rows.iter()
+        .map(|r| r[index].len())
+        .chain([header.len()])
+        .max()
+        .unwrap_or(0)
+}
+
+/// No store, or nothing in it.
+///
+/// An empty answer rather than a failure, so it exits 0 - but it says where it
+/// looked, because "no sessions" and "no sessions *here*" are different facts
+/// and only the second one is useful.
+fn nothing_stored(cli: &Cli) -> ! {
+    style::Report::warning("no sessions recorded")
+        .step("run a turn", "orrery run -p \"...\"")
+        .note(format!("looked in {}", state_dir(cli).display()))
+        .eprint();
     Exit::Ok.exit()
 }
 
@@ -152,24 +209,50 @@ fn show(cli: &Cli, id: &str) -> ! {
         Exit::Ok.exit();
     }
 
-    println!("session {}", handle.session);
-    println!("workspace {}", handle.workspace);
-    println!("profile   {}", handle.profile);
-    println!("branches  {}", handle.branches.len());
+    // One label column, so the values start in the same place. They did not:
+    // `session {}` and `profile   {}` were hand-spaced, and the block read as a
+    // ragged edge with a gutter down the middle of it.
+    let field = |label: &str| style::strong(&format!("{label:<9}"));
+    println!(
+        "{} {}",
+        field("session"),
+        style::id(&handle.session.to_string())
+    );
+    println!("{} {}", field("workspace"), style::path(&handle.workspace));
+    println!("{} {}", field("profile"), style::id(&handle.profile));
+    println!(
+        "{} {}",
+        field("branches"),
+        style::quiet(&handle.branches.len().to_string())
+    );
     if let Some(mark) = view.watermark {
-        println!("compacted up to {}", mark.0);
+        println!(
+            "{} {}",
+            field("compacted"),
+            style::quiet(&format!("up to {}", mark.0))
+        );
     }
     println!();
+    // The role is a column too, so a transcript reads down its left edge as who
+    // said what instead of as a wall with colons in it.
     for message in &view.messages {
         let role = format!("{:?}", message.role).to_lowercase();
+        let role = style::strong(&format!("{role:>9}"));
         for block in &message.content {
             match block {
-                ContentBlock::Text { text } => println!("{role}: {text}"),
-                ContentBlock::ToolUse { name, call, .. } => {
-                    println!("{role}: [tool {name} {call}]");
-                }
-                ContentBlock::ToolResult { call, .. } => println!("{role}: [result {call}]"),
-                other => println!("{role}: [{}]", block_word(other)),
+                ContentBlock::Text { text } => println!("{role}  {text}"),
+                ContentBlock::ToolUse { name, call, .. } => println!(
+                    "{role}  {} {} {}",
+                    style::quiet("tool"),
+                    style::id(name),
+                    style::quiet(&call.to_string())
+                ),
+                ContentBlock::ToolResult { call, .. } => println!(
+                    "{role}  {} {}",
+                    style::quiet("result"),
+                    style::quiet(&call.to_string())
+                ),
+                other => println!("{role}  {}", style::quiet(block_word(other))),
             }
         }
     }
@@ -198,11 +281,11 @@ fn rm(cli: &Cli, id: &str, yes: bool) -> ! {
         .parse()
         .unwrap_or_else(|e| fail(Exit::Usage, format!("`{id}` is not a session id: {e}")));
     if !yes {
-        fail(
+        fail_with(
             Exit::Usage,
-            format!(
-                "refusing to delete {session} without `--yes`: history cannot be reconstructed"
-            ),
+            &style::Report::failure(format!("refusing to delete {session}"))
+                .step("confirm it", format!("orrery session rm {session} --yes"))
+                .note("history cannot be reconstructed: it is the one thing the harness keeps and cannot rebuild"),
         );
     }
     let Some(store) = store(cli) else {
@@ -218,7 +301,11 @@ fn rm(cli: &Cli, id: &str, yes: bool) -> ! {
     if layers::wants_json(cli) {
         println!("{}", serde_json::json!({ "deleted": session.to_string() }));
     } else {
-        eprintln!("orrery: deleted {session}");
+        eprintln!(
+            "{} deleted {}",
+            style::good("orrery:"),
+            style::id(&session.to_string())
+        );
     }
     Exit::Ok.exit()
 }

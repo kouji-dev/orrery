@@ -28,7 +28,8 @@ use orrery_transport::frame::Hello;
 use orrery_transport::listener::pipe::{self, PipeClient};
 
 use crate::args::Cli;
-use crate::exit::{Exit, fail};
+use crate::exit::{Exit, fail, fail_with};
+use crate::style::Report;
 use crate::render;
 use crate::ui;
 
@@ -38,9 +39,11 @@ pub fn dispatch(cli: &Cli, endpoint: &str, since: Option<u64>, submit: Option<&s
         .parse::<Endpoint>()
         .unwrap_or_else(|e| fail(Exit::Usage, e));
     if matches!(endpoint, Endpoint::Inproc) {
-        fail(
+        fail_with(
             Exit::Usage,
-            "`inproc:` is this process's own kernel; run `orrery` with no subcommand instead.",
+            &Report::failure("`inproc:` is this process's own kernel, so there is nothing to attach to")
+                .step("run one here", "orrery")
+                .step("or attach to one somebody else started", "orrery serve"),
         );
     }
 
@@ -52,12 +55,13 @@ pub fn dispatch(cli: &Cli, endpoint: &str, since: Option<u64>, submit: Option<&s
     // ORRERY_ENDPOINT. There is nothing for `attach` to do on its behalf, and
     // that is true of every spawned client rather than of one named here.
     let Some(factory) = def.factory().cloned() else {
-        fail(
+        // The message here printed a literal newline and 17 spaces, from a
+        // wrapped string literal whose continuation was escaped.
+        fail_with(
             Exit::Usage,
-            format!(
-                "`{}` attaches on its own: run it with `ORRERY_ENDPOINT` set to \n                 the `http://` endpoint `orrery serve` printed.",
-                def.label()
-            ),
+            &Report::failure(format!("`{}` attaches on its own", def.label()))
+                .step("start a kernel", "orrery serve")
+                .step("then point the client at it", "ORRERY_ENDPOINT=http://... <client>"),
         );
     };
 
@@ -136,11 +140,11 @@ async fn connect(endpoint: &Endpoint, since: Option<u64>, submit: Option<&str>) 
             .await
             {
                 Ok(client) => client,
-                Err(e) => fail(
+                Err(e) => fail_with(
                     Exit::Kernel,
-                    format!(
-                        "could not reach `pipe:{name}` ({e}). Is `orrery serve` still running?"
-                    ),
+                    &Report::failure(format!("could not reach `pipe:{name}` ({e})"))
+                        .step("start one", "orrery serve")
+                        .note("a kernel that has stopped takes its pipe with it"),
                 ),
             };
             if let Some(prompt) = submit {
@@ -160,9 +164,11 @@ async fn connect(endpoint: &Endpoint, since: Option<u64>, submit: Option<&str>) 
         Endpoint::Http { .. } => {
             let mut session = match AguiSession::connect(endpoint).await {
                 Ok(session) => session,
-                Err(e) => fail(
+                Err(e) => fail_with(
                     Exit::Kernel,
-                    format!("could not reach `{endpoint}` ({e}). Is `orrery serve` still running?"),
+                    &Report::failure(format!("could not reach `{endpoint}` ({e})"))
+                        .step("start one", "orrery serve")
+                        .note("a kernel that has stopped stops answering on its port"),
                 ),
             };
             // Subscribe *before* submitting, so a turn started here is not
@@ -211,7 +217,8 @@ impl Source {
             };
             match next? {
                 Ok(frame) => return Some(frame),
-                Err(e) => eprintln!("orrery: {e}"),
+                // A gap is narration, not an ending: the stream carries on.
+                Err(e) => Report::warning(e.to_string()).eprint(),
             }
         }
     }

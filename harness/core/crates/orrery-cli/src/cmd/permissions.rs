@@ -14,12 +14,13 @@ use orrery_proto::{Aspect, Subject};
 
 use crate::args::{Cli, PermissionsCommand};
 use crate::cmd::layers;
-use crate::exit::{Exit, fail};
+use crate::exit::{Exit, fail, fail_with};
+use crate::style;
 
 /// Dispatch a `permissions` subcommand.
 pub fn dispatch(cli: &Cli, command: &PermissionsCommand) -> ! {
     let PermissionsCommand::Explain { call, subject } = command;
-    let pending = parse_call(call).unwrap_or_else(|e| fail(Exit::Usage, e));
+    let pending = parse_call(call).unwrap_or_else(|e| fail_with(Exit::Usage, &not_a_call(&e)));
     let subject = parse_subject(subject.as_deref()).unwrap_or_else(|e| fail(Exit::Usage, e));
 
     let resolved = layers::resolve(cli);
@@ -50,6 +51,26 @@ fn parse_subject(text: Option<&str>) -> Result<Subject, String> {
     text.trim().parse::<Subject>().map_err(|e| e.to_string())
 }
 
+/// What a call looks like, one example per line.
+///
+/// This was a sentence: "write one in the rule grammar, for example
+/// `read(./src/main.rs)` or `net(domain: docs.rs)`. The aspects are tool, mcp,
+/// skill, \u2026" - four clauses and a fourteen-item list, wrapped by the terminal
+/// wherever it ran out. Everything a person needs was in it and none of it was
+/// findable. Here each example is a line, and the part you type is set apart
+/// from the part explaining it.
+fn not_a_call(headline: &str) -> style::Report {
+    style::Report::failure(headline.to_owned())
+        .step("a file", "read(./src/main.rs)")
+        .step("a host", "net(domain: docs.rs)")
+        .step("a command", "spawn(cargo: cargo test)")
+        .note(format!("the aspects are {ASPECTS}"))
+}
+
+/// Every aspect the rule grammar knows, for the line that lists them.
+const ASPECTS: &str = "tool, mcp, skill, ext, mode, read, write, spawn, net, creds, ui, \
+                       render, mem.read, mem.write";
+
 /// The rule grammar, read as a *call*: `write(./src/main.rs)`,
 /// `net(domain: docs.rs)`, `spawn(cargo: cargo test)`.
 ///
@@ -57,9 +78,6 @@ fn parse_subject(text: Option<&str>) -> Result<Subject, String> {
 /// carries, so what a person types to ask about a call is what they read back
 /// afterwards.
 fn parse_call(text: &str) -> Result<PendingCall, String> {
-    const ASPECTS: &str = "tool, mcp, skill, ext, mode, read, write, spawn, net, creds, ui, \
-                           render, mem.read, mem.write";
-
     let trimmed = text.trim();
     let (word, inner) = match trimmed.split_once('(') {
         Some((word, rest)) => {
@@ -69,17 +87,14 @@ fn parse_call(text: &str) -> Result<PendingCall, String> {
                 .ok_or_else(|| format!("`{text}`: the closing `)` is missing"))?;
             (word.trim(), inner.trim())
         }
-        None => {
-            return Err(format!(
-                "`{text}` is not a call: write one in the rule grammar, \
-                 for example `read(./src/main.rs)` or `net(domain: docs.rs)`. \
-                 The aspects are {ASPECTS}"
-            ));
-        }
+        // One thought: what is wrong. The ways forward are `not_a_call`'s,
+        // because they are a list and a list written as a sentence stops being
+        // read.
+        None => return Err(format!("`{text}` is not a call")),
     };
 
     let aspect = orrery_policy::parse::aspect_of(word)
-        .ok_or_else(|| format!("`{word}` is not an aspect: expected one of {ASPECTS}"))?;
+        .ok_or_else(|| format!("`{word}` is not an aspect"))?;
     if inner.is_empty() {
         return Err(format!(
             "`{text}` names no target: a call is one thing, not a pattern"
@@ -187,10 +202,23 @@ mod tests {
         assert!(call.specifier.is_none(), "the drive letter is not an id");
     }
 
+    /// The advice moved out of the error string and into a [`Report`], so it
+    /// is asked for here where it is now written: one example per line, with
+    /// the part you type set apart from the part explaining it.
     #[test]
     fn what_is_not_a_call_says_what_one_looks_like() {
         let e = parse_call("rm -rf /").expect_err("not a call");
-        assert!(e.contains("read(./src/main.rs)"), "{e}");
+        assert!(e.contains("rm -rf /"), "the text is quoted back: {e}");
+        let advice = not_a_call(&e).render();
+        assert!(advice.contains("read(./src/main.rs)"), "{advice}");
+        assert!(advice.contains("net(domain: docs.rs)"), "{advice}");
+        assert!(advice.contains("mem.write"), "the aspects are named: {advice}");
+        assert_eq!(
+            advice.lines().count(),
+            5,
+            "headline, three examples, one note: {advice}"
+        );
+
         let e = parse_call("fly(./x)").expect_err("not an aspect");
         assert!(e.contains("not an aspect"), "{e}");
     }

@@ -87,8 +87,23 @@ pub fn not_implemented(plan: &str) -> ! {
 }
 
 /// Print a failure on stderr and exit with `code`.
+///
+/// Every diagnostic in the binary passes through here, which is why the prefix
+/// is coloured here and nowhere else: one edit changes how failure looks
+/// everywhere, and no call site has to remember `NO_COLOR` or a pipe.
 pub fn fail(code: Exit, message: impl std::fmt::Display) -> ! {
-    eprintln!("orrery: {message}");
+    eprintln!("{} {message}", crate::style::bad("orrery:"));
+    code.exit()
+}
+
+/// The same, for a diagnostic that has more to say than one line.
+///
+/// A [`Report`](crate::style::Report) lays the ways forward out one per line
+/// with the typed part set apart from the prose about it. Use it whenever the
+/// honest answer is "here are three things you could do" - that is a list, and
+/// writing a list as a sentence is how it stops being read.
+pub fn fail_with(code: Exit, report: &crate::style::Report) -> ! {
+    report.eprint();
     code.exit()
 }
 

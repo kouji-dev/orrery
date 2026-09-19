@@ -19,7 +19,8 @@ use orrery_proto::TurnId;
 use tokio_util::sync::CancellationToken;
 
 use crate::args::Cli;
-use crate::exit::{Exit, fail};
+use crate::exit::{Exit, fail, fail_with};
+use crate::style::Report;
 use crate::render::HubFrames;
 use crate::session::{Completed, Session};
 use crate::ui;
@@ -34,12 +35,17 @@ pub fn dispatch(cli: &Cli, prompt: &str) -> ! {
     let json = streaming.is_some();
     let mut renderer = streaming.map(|def| {
         let Some(factory) = def.factory() else {
-            fail(
+            // This message printed a literal newline followed by 21 spaces - a
+            // wrapped string literal whose continuation was escaped - so it
+            // came out with a gutter down the middle of it.
+            fail_with(
                 Exit::Usage,
-                format!(
-                    "`--ui {}` is a program that attaches to a running kernel; `run` has \n                     none. Use `--json`, or a renderer this build has linked in.",
+                &Report::failure(format!(
+                    "`--ui {}` is a program that attaches to a running kernel, and `run` has none",
                     def.id
-                ),
+                ))
+                .step("stream the events instead", "orrery run --json -p \"...\"")
+                .step("or start a kernel to attach to", "orrery serve"),
             );
         };
         factory
@@ -98,11 +104,30 @@ fn report(completed: &Completed) {
     match &completed.outcome {
         TurnOutcome::Completed { text, .. } => println!("{text}"),
         TurnOutcome::StoppedByBudget { kind, .. } => {
-            eprintln!("orrery: stopped by a ceiling ({kind:?})");
+            Report::warning(format!("stopped by a ceiling ({kind:?})"))
+                .step("raise it for one run", "orrery run --max-tokens <n>")
+                .step("or set it once", "a [budget] table in orrery.toml")
+                .eprint();
         }
-        TurnOutcome::Cancelled { reason, .. } => eprintln!("orrery: cancelled ({reason:?})"),
-        TurnOutcome::NeedsLogin { reason } => eprintln!("orrery: sign in first — {reason}"),
-        TurnOutcome::Failed { code, message, .. } => eprintln!("orrery: {code}: {message}"),
-        other => eprintln!("orrery: the turn ended in a way this build does not print: {other:?}"),
+        TurnOutcome::Cancelled { reason, .. } => {
+            Report::warning(format!("cancelled ({reason:?})")).eprint();
+        }
+        // The one ending a person can do something about without reading a
+        // stack trace, so it is the one that gets the list.
+        TurnOutcome::NeedsLogin { reason } => {
+            Report::failure(format!("sign in first — {reason}"))
+                .step("sign in", "orrery auth login <provider>")
+                .step("see where this machine stands", "orrery auth status")
+                .eprint();
+        }
+        TurnOutcome::Failed { code, message, .. } => {
+            Report::failure(format!("{code}: {message}")).eprint();
+        }
+        other => {
+            Report::failure(format!(
+                "the turn ended in a way this build does not print: {other:?}"
+            ))
+            .eprint();
+        }
     }
 }

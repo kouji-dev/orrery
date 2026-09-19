@@ -34,7 +34,8 @@ use orrery_config::{CONFIG_DIR, CONFIG_FILE, ResolvedConfig};
 
 use crate::args::Cli;
 use crate::cmd::layers;
-use crate::exit::{Exit, fail};
+use crate::exit::{Exit, fail, fail_with};
+use crate::style::{self, Report};
 
 /// Scaffold configuration for a profile.
 pub fn dispatch(cli: &Cli, profile: Option<&str>) -> ! {
@@ -45,12 +46,11 @@ pub fn dispatch(cli: &Cli, profile: Option<&str>) -> ! {
     let dir = resolved.root.join(CONFIG_DIR);
     let path = dir.join(CONFIG_FILE);
     if path.exists() {
-        fail(
+        fail_with(
             Exit::Usage,
-            format!(
-                "{} already exists. Edit it, or `orrery config explain <key>` to see what is in force",
-                path.display()
-            ),
+            &Report::failure(format!("{} already exists", path.display()))
+                .step("see what is in force", "orrery config explain <key>")
+                .note("nothing here overwrites a file a person wrote: edit it, or move it aside"),
         );
     }
 
@@ -59,14 +59,25 @@ pub fn dispatch(cli: &Cli, profile: Option<&str>) -> ! {
     let text = if resolved.profile.name.is_empty() {
         let defined = profiles(&resolved);
         if defined.is_empty() {
-            eprintln!(
-                "orrery: no profile named, and none is defined yet - writing a starter configuration"
-            );
+            Report::warning("no profile named, and none is defined yet")
+                .note("writing a starter configuration")
+                .eprint();
         } else {
-            eprintln!(
-                "orrery: no profile named, so this is a starter configuration; `orrery --profile <name> init` scaffolds one of: {}",
-                defined.into_iter().collect::<Vec<_>>().join(", ")
-            );
+            // One line per profile that exists, each spelled as the command
+            // that scaffolds it. It was a comma-separated list at the end of a
+            // sentence, which is the one place a reader stops looking.
+            defined
+                .into_iter()
+                .fold(
+                    Report::warning("no profile named, so this is a starter configuration"),
+                    |report, name| {
+                        report.step(
+                            format!("scaffold {name} instead"),
+                            format!("orrery --profile {name} init"),
+                        )
+                    },
+                )
+                .eprint();
         }
         starter()
     } else {
@@ -79,24 +90,26 @@ pub fn dispatch(cli: &Cli, profile: Option<&str>) -> ! {
         fail(Exit::Kernel, format!("{}: {e}", path.display()));
     }
 
-    eprintln!("orrery: review it before you use it");
+    Report::success(format!("wrote {}", path.display()))
+        .note("review it before you use it")
+        .eprint();
     // The file it just wrote is the **workspace** layer, and the workspace
     // layer does not load until somebody has vouched for the workspace. For
     // several rounds `init` said nothing about this and there was no command to
     // say it with, so the first thing a new user did was write a file that had
     // no effect and nothing told them why.
     if !resolved.trust.is_trusted() {
-        eprintln!(
-            "orrery: {} is not trusted yet, so nothing in that file is in force ({})",
-            resolved.root.display(),
-            resolved.trust_why.why
-        );
-        eprintln!(
-            "orrery: run `orrery trust grant` to make it take effect, then `orrery config explain permissions.allow` to see it win"
-        );
+        Report::warning(format!(
+            "{} is not trusted yet, so nothing in that file is in force",
+            resolved.root.display()
+        ))
+        .step("make it take effect", "orrery trust grant")
+        .step("then see it win", "orrery config explain permissions.allow")
+        .note(resolved.trust_why.why.clone())
+        .eprint();
     }
     // stdout is data: the path, so `orrery init` composes with an editor.
-    println!("{}", path.display());
+    println!("{}", style::path(&path.display().to_string()));
     Exit::Ok.exit()
 }
 

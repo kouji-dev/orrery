@@ -23,6 +23,7 @@
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
+mod style;
 mod args;
 mod cmd;
 mod control;
@@ -38,6 +39,17 @@ use args::{Cli, Command};
 fn main() {
     let cli = Cli::parse();
     install_logging(cli.verbose);
+    // Before anything writes. `--json` stdout is a stream somebody is parsing,
+    // and an escape sequence in the middle of a JSON line is a parse error
+    // rather than a nicety.
+    //
+    // Not "the json branches happen not to call `style`" - that was true and it
+    // is not a guarantee: it holds until the first person adds a coloured word
+    // to one, and then it holds for nobody. Latching the decision here makes it
+    // structural, so a slip is invisible instead of breaking a pipeline.
+    if cli.json || cli.ui.as_deref() == Some("json") {
+        style::suppress();
+    }
 
     match &cli.command {
         // Bare `orrery` starts an interactive session: the kernel in-process,

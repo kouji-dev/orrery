@@ -46,7 +46,8 @@ use orrery_registry::{Keyring, PublicKey, Timestamp, Version};
 
 use crate::args::{Cli, RegistryCommand};
 use crate::cmd::install::{mirror_dir, now, plus_days, state_dir};
-use crate::exit::{Exit, fail};
+use crate::exit::{Exit, fail, fail_with};
+use crate::style::{self, Report};
 
 /// How long a fresh index is valid for, when nobody says otherwise.
 ///
@@ -78,22 +79,22 @@ pub fn dispatch(cli: &Cli, command: &RegistryCommand) -> ! {
 /// `orrery registry init` — a signing key, and an empty index to fill.
 fn init(index: &Path, key: Option<&Path>, key_id: &str, expires: Option<&str>) -> ! {
     if index.exists() {
-        fail(
+        fail_with(
             Exit::Usage,
-            format!(
-                "{} already exists; `orrery registry add` extends an index rather than replacing it",
-                index.display()
-            ),
+            &Report::failure(format!("{} already exists", index.display()))
+                .step("extend it instead", "orrery registry add --index <path> ...")
+                .note("an index is never replaced: every signature over it would stop verifying"),
         );
     }
     let key_path = key.map_or_else(|| default_key_path(index), Path::to_path_buf);
     if key_path.exists() {
-        fail(
+        fail_with(
             Exit::Usage,
-            format!(
-                "{} already exists; a signing key is never overwritten - every index it signed would stop verifying",
-                key_path.display()
-            ),
+            &Report::failure(format!("{} already exists", key_path.display()))
+                .step("sign with it", "orrery registry sign --index <path> --key <path>")
+                .note(
+                    "a signing key is never overwritten: every index it signed would stop verifying",
+                ),
         );
     }
 
@@ -131,17 +132,32 @@ fn init(index: &Path, key: Option<&Path>, key_id: &str, expires: Option<&str>) -
         ),
     );
 
-    eprintln!("orrery: wrote {} (valid until {expires})", index.display());
+    Report::success(format!("wrote {}", index.display()))
+        .step("pin a version into it", "orrery registry add --index <path> ...")
+        .step("then sign it", "orrery registry sign --index <path> --key <path>")
+        .note(format!("valid until {expires}"))
+        .eprint();
+    Report::warning(format!("wrote {}", key_path.display()))
+        .note("this is a secret: anything holding it can sign an index this organisation accepts")
+        .eprint();
+    // The managed-layer block, as a block. It was one `eprintln!` carrying four
+    // lines of TOML behind escaped newlines, which is a file pretending to be a
+    // sentence.
     eprintln!(
-        "orrery: wrote {} - this is a secret; anything holding it can sign an index",
-        key_path.display()
+        "{} {}",
+        style::caution("orrery:"),
+        style::strong("distribute the public key through the managed layer")
     );
-    eprintln!(
-        "orrery: distribute the public key through the managed layer:\n  [registry]\n  index = \"{}\"\n  key = \"{public}\"\n  unpinned = \"refuse\"",
-        index.display()
-    );
+    for line in [
+        "[registry]".to_owned(),
+        format!("index = \"{}\"", index.display()),
+        format!("key = \"{public}\""),
+        "unpinned = \"refuse\"".to_owned(),
+    ] {
+        eprintln!("  {}", style::command(&line));
+    }
     // stdout is data: the public key, so `orrery registry init` composes.
-    println!("{public}");
+    println!("{}", style::id(&public));
     Exit::Ok.exit()
 }
 
@@ -156,12 +172,14 @@ fn add(cli: &Cli, index: &Path, id: &str, version: &str, source: &str) -> ! {
         .unwrap_or_else(|e| fail(Exit::Usage, e));
 
     if doc.entry(id, &version).is_some() {
-        fail(
+        fail_with(
             Exit::Usage,
-            format!(
-                "{id}@{version} is already pinned in {}; a pin is not edited in place - remove it or publish a new version",
+            &Report::failure(format!(
+                "{id}@{version} is already pinned in {}",
                 index.display()
-            ),
+            ))
+            .step("pin a different version", "orrery registry add --version <next>")
+            .note("a pin is not edited in place: remove it, or publish a new version"),
         );
     }
 
@@ -176,23 +194,30 @@ fn add(cli: &Cli, index: &Path, id: &str, version: &str, source: &str) -> ! {
     }
     let entry = author::entry_from_fetch(id, version.clone(), source, &fetcher, &staging)
         .unwrap_or_else(|e| {
-            fail(
+            fail_with(
                 Exit::Usage,
-                format!("{e}\n  the mirror this build reads is {}", mirror.display()),
+                &Report::failure(e.to_string())
+                    .note(format!("the mirror this build reads is {}", mirror.display())),
             )
         });
 
     println!(
-        "{id}  {version}  {}  sha256:{}",
-        entry.source, entry.sha256
+        "{}  {}  {}  {}",
+        style::id(id),
+        style::strong(&version.to_string()),
+        style::path(&entry.source.to_string()),
+        style::quiet(&format!("sha256:{}", entry.sha256))
     );
     println!(
-        "    requires: {}",
-        if entry.requires.is_empty() {
-            "nothing".to_owned()
-        } else {
-            entry.requires.join(", ")
-        }
+        "    {}",
+        style::quiet(&format!(
+            "requires: {}",
+            if entry.requires.is_empty() {
+                "nothing".to_owned()
+            } else {
+                entry.requires.join(", ")
+            }
+        ))
     );
 
     doc.extensions.push(entry);
@@ -207,12 +232,13 @@ fn add(cli: &Cli, index: &Path, id: &str, version: &str, source: &str) -> ! {
         if let Err(e) = std::fs::remove_file(&sig) {
             fail(Exit::Kernel, format!("{}: {e}", sig.display()));
         }
-        eprintln!(
-            "orrery: removed {} - the index changed and the old signature no longer covers it",
-            sig.display()
-        );
+        Report::warning(format!("removed {}", sig.display()))
+            .note("the index changed, so the old signature no longer covers it")
+            .eprint();
     }
-    eprintln!("orrery: pinned; sign it with `orrery registry sign`");
+    Report::success("pinned")
+        .step("sign it", "orrery registry sign --index <path> --key <path>")
+        .eprint();
     Exit::Ok.exit()
 }
 
@@ -226,12 +252,14 @@ fn sign(index: &Path, key: &Path) -> ! {
     // renders the document a second time.
     let sig = author::write_signed(index, &signed).unwrap_or_else(|e| fail(Exit::Kernel, e));
 
-    eprintln!(
-        "orrery: signed {} pin(s) and the document itself",
+    Report::success(format!(
+        "signed {} pin(s) and the document itself",
         doc.extensions.len()
-    );
-    eprintln!("orrery: wrote {}", sig.display());
-    println!("{}", index.display());
+    ))
+    .step("check it back", "orrery registry verify --index <path>")
+    .note(format!("wrote {}", sig.display()))
+    .eprint();
+    println!("{}", style::path(&index.display().to_string()));
     Exit::Ok.exit()
 }
 
@@ -246,12 +274,11 @@ fn verify(index: &Path, key: Option<&str>) -> ! {
 
     let sig_path = author::signature_path(index);
     let signature = std::fs::read_to_string(&sig_path).unwrap_or_else(|e| {
-        fail(
+        fail_with(
             Exit::Usage,
-            format!(
-                "{}: {e}; an index with no signature is not a signed index - `orrery registry sign` makes one",
-                sig_path.display()
-            ),
+            &Report::failure(format!("{}: {e}", sig_path.display()))
+                .step("make one", "orrery registry sign --index <path> --key <path>")
+                .note("an index with no signature is not a signed index"),
         )
     });
     let by = orrery_registry::verify::verify_index(
@@ -264,20 +291,28 @@ fn verify(index: &Path, key: Option<&str>) -> ! {
         &file,
     )
     .unwrap_or_else(|e| fail(Exit::Denied, e));
-    println!("index    {file}  signed by {by}  valid until {}", doc.expires);
+    // Two columns: what kind of thing, then the thing. The kind used to be
+    // padding inside a format string and nothing else.
+    println!(
+        "{} {}  {}",
+        style::strong("index   "),
+        style::path(&file),
+        style::quiet(&format!("signed by {by}  valid until {}", doc.expires))
+    );
 
     for entry in &doc.extensions {
         let by = orrery_registry::verify::verify_entry(entry, &keyring, &now)
             .unwrap_or_else(|e| fail(Exit::Denied, e));
         println!(
-            "pin      {}  {}  {}  signed by {by}",
-            entry.id, entry.version, entry.source
+            "{} {}  {}  {}  {}",
+            style::strong("pin     "),
+            style::id(&entry.id),
+            style::strong(&entry.version.to_string()),
+            style::path(&entry.source.to_string()),
+            style::quiet(&format!("signed by {by}"))
         );
     }
-    eprintln!(
-        "orrery: {} pin(s) verified at {now}",
-        doc.extensions.len()
-    );
+    Report::success(format!("{} pin(s) verified at {now}", doc.extensions.len())).eprint();
     Exit::Ok.exit()
 }
 
@@ -290,9 +325,11 @@ fn keyring_for(key: Option<&str>) -> Keyring {
     let Some(hex) = key else {
         let keyring = crate::cmd::install::managed_keyring();
         if keyring.keys().is_empty() {
-            fail(
+            fail_with(
                 Exit::Usage,
-                "no key to check against: pass `--key <hex>`, or set `[registry] key` in the managed layer",
+                &Report::failure("no key to check against")
+                    .step("pass one", "orrery registry verify --index <path> --key <hex>")
+                    .step("or distribute one", "a [registry] key in the managed layer"),
             );
         }
         return keyring;
@@ -322,9 +359,10 @@ fn read_index(path: &Path) -> Index {
 
 fn read_text(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| {
-        fail(
+        fail_with(
             Exit::Usage,
-            format!("{}: {e}; `orrery registry init` makes one", path.display()),
+            &Report::failure(format!("{}: {e}", path.display()))
+                .step("make one", "orrery registry init --index <path>"),
         )
     })
 }
