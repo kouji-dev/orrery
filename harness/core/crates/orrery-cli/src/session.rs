@@ -566,7 +566,7 @@ pub struct Session {
 pub enum SetupError {
     /// No provider was named, by either route.
     #[error(
-        "no model. Pass `--provider fixture:<path-to.jsonl>`, or put a          `[provider]` table in a config layer; this build has no provider          that needs no configuration"
+        "no model. Name one with `--provider <id>:<model>`, ask `--provider ?` what this build has, or put a `[provider]` table in a config layer. Nothing is assumed: a default model would be somebody's money spent without being asked"
     )]
     NoProvider,
     /// The harness would not assemble.

@@ -218,7 +218,7 @@ fn a_stale_exception_is_deleted_rather_than_left() {
     }
     assert!(
         stale.is_empty(),
-        "these files no longer name the vendor they are excused for. Delete the          entries - a stale exception makes the count meaningless and quietly          re-excuses the name if it comes back:
+        "these files no longer name the vendor they are excused for; delete the entries, because a stale exception quietly re-excuses the name if it comes back:
 {}",
         stale.join("
 ")

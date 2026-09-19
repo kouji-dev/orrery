@@ -275,7 +275,7 @@ fn describe(e: &wasmtime::Error) -> String {
                 // What an out-of-memory guest looks like: the allocator got a
                 // failure from `memory.grow`, Rust aborted, and abort is
                 // `unreachable`.
-                "the extension stopped abruptly: it ran past its memory ceiling,                  or it panicked"
+                "the extension stopped abruptly: it ran past its memory ceiling, or it panicked"
                     .to_owned()
             }
             other => format!("the extension trapped: {other}"),
