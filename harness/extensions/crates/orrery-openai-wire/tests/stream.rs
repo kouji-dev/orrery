@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use futures_util::StreamExt;
 use orrery_ext_api::{CredStore, MemoryCredStore};
-use orrery_ext_provider_openai_compat::transport::{ChatTransport, RecordedTransport};
-use orrery_ext_provider_openai_compat::{OpenAiCompatProvider, default_capabilities};
+use orrery_openai_wire::transport::{ChatTransport, RecordedTransport};
+use orrery_openai_wire::{OpenAiCompatProvider, default_capabilities};
 use orrery_proto::{Message, MessageRole};
 use orrery_provider::{
     ModelEvent, ModelRequest, Provider, ProviderError, StopReason, ToolCallAccumulator,
@@ -310,20 +310,4 @@ fn the_endpoint_is_built_from_the_base_url() {
     // server rejects.
     assert!(!p.capabilities().cache);
     assert_eq!(p.capabilities().max_context, 8_192);
-}
-
-#[test]
-fn the_manifest_is_the_same_shape_a_third_party_ships() {
-    let manifest = orrery_ext_api::ExtensionManifest::from_toml_str(
-        orrery_ext_provider_openai_compat::MANIFEST,
-        "orrery.toml",
-    )
-    .expect("the shipped manifest parses");
-    assert_eq!(manifest.name.as_str(), "openai-compat");
-    assert!(
-        manifest
-            .contributions()
-            .iter()
-            .any(|c| c.name == "openai-compat")
-    );
 }

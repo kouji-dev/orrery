@@ -1,27 +1,31 @@
 # orrery-ext-provider-openai-compat
 
-An OpenAI-compatible chat-completions provider, for local models behind ollama or vllm.
+Any OpenAI-compatible chat-completions endpoint you configure — a gateway, llama.cpp's server, LM Studio, a local server nobody wrote a crate for.
 
 **Manifest field.** `providers` — this crate is a first-party implementation of
-`ExtensionDefinition.providers`, and it loads through `orrery-host` like any third-party
-extension: the ledger shows it, a deny rule disables it, `orrery ext test` runs it.
-
-**Status.** Implemented. Implementation plan:
-[`harness/docs/plans/03-provider-layer.md`](../../../docs/plans/03-provider-layer.md),
-phase 5.
-
-See [`orrery.toml`](orrery.toml) for what it provides and what it requires.
+`ExtensionDefinition.providers`, and it loads through `orrery-host` like any
+third-party extension: the ledger shows it, a deny rule disables it,
+`orrery ext test` runs it. It contributes **one** provider id, and
+[`orrery.toml`](orrery.toml) declares exactly that one.
 
 ## What it asks for, and why
 
 | Capability | Why |
 |---|---|
-| `net = ["http://localhost/**", "https://**"]` | The whole point is a server you chose — ollama on localhost, vllm on your own host — so the endpoint cannot be pinned here the way the Anthropic provider's is. Pin it in policy, where the address is actually known. |
-| `creds = ["openai-compat"]` | Local servers usually want no key; hosted compatible ones do. Asking by name costs nothing when there is no key to hand over. |
+| `net = ["http://localhost/**", "https://**"]` | The one endpoint of the four that genuinely cannot be named here: this id exists for "whatever you are running", so the address is configuration. It is the honest cost of that, and it is now the cost of **this id alone**. There is also no default `base_url`, so the grant covers nothing until somebody types `--provider openai-compat:<model>@<url>`. Pin the host in policy, where the address is known. |
+| `creds = ["openai-compat"]` | A hosted gateway wants a bearer token. Optional: a local server that wants none is `Anonymous`, not a login prompt. |
 
-The wide `https://**` is the honest cost of "compatible with whatever you are
-running", and it is the one provider request in this tree that policy genuinely
-has to narrow.
+## Why four crates
+
+`openai-compat`, `ollama`, `vllm` and `gemini` used to be four ids inside one
+extension, and a manifest is granted whole. That one asked for
+`net = ["http://localhost/**", "https://**"]` and
+`creds = ["openai-compat", "gemini"]` — the union of what all four needed — so
+running a model on localhost granted blanket outbound HTTPS and a Gemini key
+you never use. Four manifests, four honest grants.
+
+The bytes are still one crate: [`orrery-openai-wire`](../orrery-openai-wire),
+which ships no `orrery.toml`, contributes nothing and is never loaded.
 
 ## Tests
 
@@ -29,11 +33,6 @@ has to narrow.
 cargo test -p orrery-ext-provider-openai-compat
 ```
 
-Every case replays a committed `.sse` file under `tests/fixtures/` through
-`RecordedTransport`, in seven-byte slices so a frame split across a chunk
-boundary is the default rather than a case somebody remembered to write. **No
-socket is opened.** That is why the HTTP side is the `ChatTransport` trait: no
-machine running this suite has ollama on it.
-
-Turn the `http` feature off and the crate is the parser, the mapper and
-`RecordedTransport` — which is all a fixture replay needs, and no TLS stack.
+The wire itself is covered in `orrery-openai-wire`, where every case replays a
+committed `.sse` file through `RecordedTransport` and opens no socket. What the
+grants say is covered in `orrery-harness/tests/gemini.rs`.

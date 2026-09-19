@@ -1,0 +1,16 @@
+api = "orrery-ext/1"
+runtime = "native"
+
+[extension]
+id = "vllm"
+version = "0.0.0"
+
+[provides]
+providers = ["vllm"]
+
+# vLLM's `--port` default, and nothing else. Same reasoning as ollama's: the
+# port is the endpoint, so the grant is the port.
+#
+# No `creds`. A server you started yourself wants no key.
+[requires]
+net = ["http://localhost:8000/**"]

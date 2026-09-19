@@ -93,6 +93,7 @@ fn main() {
         Some(Command::Init { profile }) => cmd::init::dispatch(&cli, profile.as_deref()),
         Some(Command::Import { from }) => cmd::import::dispatch(&cli, from.clone()),
         Some(Command::Mcp { command }) => cmd::mcp::dispatch(&cli, command),
+        Some(Command::Providers { .. }) => cmd::providers::dispatch(&cli),
         Some(Command::Skills { command }) => cmd::skills::dispatch(&cli, command),
         Some(Command::Workflow { command }) => cmd::workflow::dispatch(&cli, command),
         Some(Command::Eval { command }) => cmd::eval::dispatch(&cli, command),

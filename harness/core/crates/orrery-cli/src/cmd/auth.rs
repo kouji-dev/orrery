@@ -637,15 +637,15 @@ mod tests {
     #[test]
     fn a_reason_gives_up_the_part_that_can_be_typed() {
         let (why, also) =
-            split_advice("no credential for the `anthropic` grant: run `orrery auth login anthropic`");
-        assert_eq!(why, "no credential for the `anthropic` grant");
+            split_advice("no credential for the `acme` grant: run `orrery auth login acme`");
+        assert_eq!(why, "no credential for the `acme` grant");
         assert!(also.is_empty(), "{also:?}");
 
         let (why, also) = split_advice(
-            "no credential for the `gemini` grant: run `orrery auth login gemini`, or set GEMINI_API_KEY",
+            "no credential for the `acme` grant: run `orrery auth login acme`, or set ACME_API_KEY",
         );
-        assert_eq!(why, "no credential for the `gemini` grant");
-        assert_eq!(also, vec!["GEMINI_API_KEY".to_owned()]);
+        assert_eq!(why, "no credential for the `acme` grant");
+        assert_eq!(also, vec!["ACME_API_KEY".to_owned()]);
     }
 
     /// A reason in any other shape is left exactly as its provider wrote it.

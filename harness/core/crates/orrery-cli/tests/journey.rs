@@ -835,3 +835,71 @@ fn the_ink_client_is_selected_by_its_table_and_reaches_the_kernel() {
         "and none of this is a stack trace: {text}"
     );
 }
+
+// ── `orrery providers`: which models can this binary reach ──────────────────
+
+/// The question that cost time before there was a way to ask it.
+///
+/// Providers are behind cargo features and off by default, so two binaries that
+/// look identical differ in what they can reach, and the failure arrives hours
+/// later as `this build has no `gemini` provider`. The answer used to exist only
+/// as `--provider ? run -p x` — name something wrong on purpose and read the
+/// refusal — which works and which nobody discovers.
+#[test]
+fn providers_lists_what_this_build_can_reach() {
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let work = tempfile::tempdir().expect("a workspace");
+    std::fs::create_dir_all(home.path().join("ProgramData")).expect("a sandboxed ProgramData");
+
+    let out = orrery(home.path(), work.path(), &own(&["providers"]));
+    let listed = String::from_utf8_lossy(&out.stdout);
+
+    assert_eq!(out.status.code(), Some(0), "{listed}");
+    assert!(listed.contains("PROVIDER"), "a header: {listed}");
+    // `fixture` is in every build: it is the one provider that opens no socket,
+    // which is why the whole suite runs without a key.
+    assert!(listed.contains("fixture"), "{listed}");
+}
+
+/// The `KEY` column reads the environment, so it is the answer to "why is it
+/// refusing" rather than a restatement of the manifest.
+#[cfg_attr(
+    not(feature = "openai-compat"),
+    ignore = "needs: cargo test -p orrery-cli --features openai-compat"
+)]
+#[test]
+fn the_key_column_follows_the_environment() {
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let work = tempfile::tempdir().expect("a workspace");
+    std::fs::create_dir_all(home.path().join("ProgramData")).expect("a sandboxed ProgramData");
+
+    let without = String::from_utf8_lossy(
+        &orrery(home.path(), work.path(), &own(&["providers"])).stdout,
+    )
+    .to_string();
+
+    let with = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .arg("providers")
+        .current_dir(work.path())
+        .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
+        .env("ProgramData", home.path().join("ProgramData"))
+        .env("GEMINI_API_KEY", "a-key-that-is-present")
+        .env("NO_COLOR", "1")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("the orrery binary runs");
+    let with = String::from_utf8_lossy(&with.stdout).to_string();
+
+    let row = |text: &str| {
+        text.lines()
+            .find(|l| l.starts_with("gemini"))
+            .unwrap_or_else(|| panic!("gemini is listed: {text}"))
+            .to_owned()
+    };
+    assert!(row(&without).contains("missing"), "{without}");
+    assert!(
+        row(&with).contains("set"),
+        "the column reads the variable the provider declared: {with}"
+    );
+}

@@ -2,14 +2,13 @@
 
 ## Unreleased
 
-- Implemented. `OpenAiCompatProvider` speaks `POST /v1/chat/completions` to
-  ollama, vllm, llama.cpp's server, LM Studio and any hosted gateway with the
-  same shape, over an injectable `ChatTransport`.
-- Streaming chunks map to `ModelEvent`, including tool-call fragments keyed by
-  `index`, exposed reasoning under both spellings, and usage with cached
-  prompt tokens.
-- An unknown `finish_reason` is an error, never `EndTurn`.
-- A 400 whose message is a context overflow becomes `ContextTooLong`, so the
-  kernel compacts instead of failing the turn.
-- Tests replay committed `.sse` files through `RecordedTransport` and open no
-  socket.
+- **Split.** This crate used to contribute four provider ids — `openai-compat`,
+  `ollama`, `vllm`, `gemini` — under one manifest, and a manifest is granted
+  whole: it asked for `net = ["http://localhost/**", "https://**"]` and
+  `creds = ["openai-compat", "gemini"]` because some of its four needed each.
+  `ollama`, `vllm` and `gemini` are now `orrery-ext-provider-ollama`, `-vllm`
+  and `-gemini`, each with its own narrow `[requires]`; the shared wire moved to
+  `orrery-openai-wire`, which is a library and not an extension.
+- What is left here is the generic id: no default base URL, an optional
+  credential, and the only `net` grant in the family that still has to be
+  narrowed by policy.

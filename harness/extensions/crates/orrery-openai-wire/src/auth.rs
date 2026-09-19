@@ -11,6 +11,11 @@
 //! The store is `orrery_ext_api::creds`'s, shared with every other provider:
 //! the key lives behind the `creds` grant, not in this crate's idea of a config
 //! file.
+//!
+//! Which variables a grant is read from is the *extension's* to declare, not
+//! this crate's: `orrery-ext-provider-gemini` passes its own `GEMINI_METHODS`
+//! to [`OptionalKeyAuth::required`], and [`METHODS`] here is only the default
+//! for an endpoint that never said.
 
 use std::sync::Arc;
 
@@ -156,23 +161,12 @@ impl OptionalKeyAuth {
 
 /// One way in. There is no OAuth flow for "whatever you are running", because
 /// there is no authorization server to name.
-const OPENAI_VARS: &[AuthVar] = &[AuthVar::secret("OPENAI_API_KEY")];
-const METHODS: &[AuthMethod] = &[AuthMethod::api_key("api-key", "API key", OPENAI_VARS)];
-
-/// Gemini's, in Google's own names for it.
-///
-/// `GOOGLE_API_KEY` is listed second and is now genuinely read: the store walks
-/// this list in order rather than deriving one name from the grant, so the
-/// variable Google's own tooling exports is no longer a dead letter. It is
-/// declared second because `GEMINI_API_KEY` is the specific one, and somebody
-/// with both set meant the specific one.
-pub const GEMINI_VARS: &[AuthVar] = &[
-    AuthVar::secret("GEMINI_API_KEY"),
-    AuthVar::secret("GOOGLE_API_KEY").optional(),
-];
-/// Gemini's one way in, carrying [`GEMINI_VARS`].
-pub const GEMINI_METHODS: &[AuthMethod] =
-    &[AuthMethod::api_key("api-key", "Gemini API key", GEMINI_VARS)];
+pub const OPENAI_VARS: &[AuthVar] = &[AuthVar::secret("OPENAI_API_KEY")];
+/// The default ways in, carrying [`OPENAI_VARS`]. A hosted endpoint that reads
+/// some other variable declares its own and passes them to
+/// [`OptionalKeyAuth::required`] — which is what `orrery-ext-provider-gemini`
+/// does with `GEMINI_API_KEY` and `GOOGLE_API_KEY`.
+pub const METHODS: &[AuthMethod] = &[AuthMethod::api_key("api-key", "API key", OPENAI_VARS)];
 
 #[async_trait]
 impl ProviderAuth for OptionalKeyAuth {

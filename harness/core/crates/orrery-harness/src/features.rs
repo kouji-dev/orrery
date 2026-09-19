@@ -42,8 +42,15 @@ pub fn compiled_in() -> Vec<&'static str> {
     out.push("provider-fixture");
     #[cfg(feature = "anthropic")]
     out.push("provider-anthropic");
+    // One cargo feature, four extensions: each asks the broker for its own
+    // endpoint, which is why they are four manifests and not four ids in one.
     #[cfg(feature = "openai-compat")]
-    out.push("provider-openai-compat");
+    {
+        out.push("provider-openai-compat");
+        out.push("provider-ollama");
+        out.push("provider-vllm");
+        out.push("provider-gemini");
+    }
     #[cfg(feature = "git-tools")]
     out.push("git");
     #[cfg(feature = "lsp-tools")]
@@ -108,10 +115,18 @@ pub fn register_native(registry: &mut NativeRegistry) {
     registry.register(Arc::new(orrery_ext_provider_fixture::bundle::Fixtures));
     #[cfg(feature = "anthropic")]
     registry.register(Arc::new(orrery_ext_provider_anthropic::bundle::Anthropic));
+    // Four registrations behind one flag. They share `orrery-openai-wire` —
+    // the same request builder, SSE parser and transport — and share no grant:
+    // `ollama` asks for `http://localhost:11434/**` and no credential, while
+    // the `https://**` the four used to hold between them is now
+    // `openai-compat`'s alone.
     #[cfg(feature = "openai-compat")]
-    registry.register(Arc::new(
-        orrery_ext_provider_openai_compat::bundle::OpenAiCompat,
-    ));
+    {
+        registry.register(Arc::new(orrery_ext_provider_openai_compat::OpenAiCompat));
+        registry.register(Arc::new(orrery_ext_provider_ollama::Ollama));
+        registry.register(Arc::new(orrery_ext_provider_vllm::Vllm));
+        registry.register(Arc::new(orrery_ext_provider_gemini::Gemini));
+    }
     #[cfg(feature = "sqlite")]
     registry.register(Arc::new(orrery_ext_session_sqlite::SqliteSessions));
     #[cfg(feature = "graders")]
@@ -252,6 +267,33 @@ pub fn named_auth(
     let build = def.auth.clone().ok_or_else(missing)?;
     let ctx = ProviderCtx::new(grant_store_for(state_dir, &def.grant, def.vars));
     Ok(build(settings, &ctx))
+}
+
+/// The provider features this build was compiled with.
+///
+/// # Why the facade answers this and not `orrery-cli`
+///
+/// `--version` wants to say what a binary can reach, because the providers are
+/// off by default and two binaries that look identical differ in it. The
+/// obvious place to ask was `cfg!(feature = "anthropic")` in the CLI - and that
+/// is the CLI naming a vendor, which is the thing the rule forbids and which
+/// `no_vendor_names` duly caught.
+///
+/// Here it is not a violation for the reason the allowlist already records:
+/// this crate is the composition root, it names the crate it links behind the
+/// cargo feature that selects it, and somebody has to. Answering the question
+/// here costs nothing - `cfg!` is compile time - and keeps the vocabulary in
+/// the one crate entitled to it.
+#[must_use]
+pub fn compiled_providers() -> Vec<&'static str> {
+    [
+        cfg!(feature = "anthropic").then_some("anthropic"),
+        cfg!(feature = "openai-compat").then_some("openai-compat"),
+        cfg!(feature = "example-extensions").then_some("example-extensions"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// Every registered provider that has a login, by id.

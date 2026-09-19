@@ -90,6 +90,7 @@ Two things this already cost, both found by the sweep rather than by review:
 
 - `FORMS` in `orrery-cli/src/cmd/mod.rs` was never taught `gemini`, so the `--provider` help lies about what the build can do. The table exists twice (`cmd/mod.rs` and `harness/src/config.rs`) and the copies have drifted — which `build.rs:774` predicted in as many words: *"Two matches on this enum is how a flag comes to reach fewer providers than a config file."*
 - `orrery-ext-provider-openai-compat` registers `gemini` as a provider id its **manifest never declares** (`providers = ["openai-compat"]`). Nothing checks, because nothing can.
+  - Fixed twice. First by declaring all four and holding the code to them. Then by splitting: declaring four ids in one manifest fixed the lie and kept the real problem, because **a manifest is granted whole** — one `[requires]` for four endpoints is the union of what all four need, so an ollama user was granted `https://**` and a Gemini credential. It is now four extensions over one non-extension library, `orrery-openai-wire`, each declaring the one id it contributes and asking for the one endpoint it dials.
 
 ## The groups
 

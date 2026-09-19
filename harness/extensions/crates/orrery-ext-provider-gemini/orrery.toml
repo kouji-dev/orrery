@@ -1,0 +1,21 @@
+api = "orrery-ext/1"
+runtime = "native"
+
+[extension]
+id = "gemini"
+version = "0.0.0"
+
+[provides]
+providers = ["gemini"]
+
+# One host, because there is exactly one: Google publishes the
+# OpenAI-compatible surface at `generativelanguage.googleapis.com` and nowhere
+# else. This used to be covered by `https://**`, which is the same grant as
+# "every server on the internet".
+#
+# `creds` is asked for here and only here. The key is **required** — this
+# endpoint answers 401 without one, so a missing key is `NeedsLogin` rather
+# than the `Anonymous` a local server reports.
+[requires]
+net = ["https://generativelanguage.googleapis.com/**"]
+creds = ["gemini"]

@@ -13,6 +13,7 @@ pub mod interactive;
 pub mod layers;
 pub mod ledger;
 pub mod mcp;
+pub mod providers;
 pub mod permissions;
 pub mod registry;
 pub mod replay;
@@ -246,8 +247,8 @@ pub fn session(cli: &Cli) -> crate::session::Session {
         Err(crate::session::SetupError::NoProvider) => crate::exit::fail_with(
             Exit::Usage,
             &crate::style::Report::failure("no model named")
-                .step("a local one, no key", "orrery --provider ollama:<model>")
-                .step("see what this build has", "orrery --provider ?")
+                .step("see what this build has", "orrery providers")
+                .step("then name one", "orrery --provider <id>:<model>")
                 .step("or set it once", "a [provider] table in orrery.toml")
                 .note("nothing is assumed: a default model would be somebody's money spent without being asked"),
         ),

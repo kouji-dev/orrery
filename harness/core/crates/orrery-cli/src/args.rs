@@ -232,6 +232,18 @@ pub enum Command {
         #[command(subcommand)]
         command: McpCommand,
     },
+    /// List the model providers this build can talk to.
+    ///
+    /// The providers are behind cargo features and off by default, so two
+    /// binaries that look identical differ in what they can reach. This is how
+    /// you ask which one you have.
+    Providers {
+        /// Accepted and ignored: listing is all this command does, so bare
+        /// `orrery providers` already means it. Here because it is the
+        /// spelling people reach for.
+        #[arg(long)]
+        list: bool,
+    },
     /// Inspect the skills the discovery pass found.
     Skills {
         /// What to do with them.

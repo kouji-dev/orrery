@@ -4,7 +4,7 @@
 
 **Covers.** §4.5 in full.
 
-**Crates.** `core/crates/orrery-provider` (published, trait only) · `extensions/crates/orrery-ext-provider-fixture` · `extensions/crates/orrery-ext-provider-anthropic` · `extensions/crates/orrery-ext-provider-openai-compat` (phase 5).
+**Crates.** `core/crates/orrery-provider` (published, trait only) · `extensions/crates/orrery-ext-provider-fixture` · `extensions/crates/orrery-ext-provider-anthropic` · `extensions/crates/orrery-openai-wire` (the shared wire, not an extension) and the four extensions over it, `orrery-ext-provider-{openai-compat,ollama,vllm,gemini}` (phase 5).
 
 **Depends on.** [`01-proto-shared-types.md`](01-proto-shared-types.md). The `creds` grant it uses is plan 07, **which landed**: `orrery_ext_api::creds` holds the store, `BrokerCredStore` reads through the grant, and `EnvCredStore` is now a documented development fallback rather than the stand-in this line used to describe.
 
@@ -217,8 +217,9 @@ rather than one somebody remembered to write.
 - `harness/extensions/crates/orrery-ext-provider-anthropic/src/{lib,request,sse,map,auth}.rs`
 - `harness/extensions/crates/orrery-ext-provider-anthropic/tests/fixtures/*.sse` — recorded responses
 - `harness/extensions/crates/orrery-ext-provider-anthropic/src/oauth.rs`, `tests/oauth.rs` — the device-code flow and its fake authorization server
-- `harness/extensions/crates/orrery-ext-provider-openai-compat/src/{lib,request,sse,map,transport,auth}.rs`
-- `harness/extensions/crates/orrery-ext-provider-openai-compat/tests/{stream.rs,fixtures/*.sse}`
+- `harness/extensions/crates/orrery-openai-wire/src/{lib,request,sse,map,transport,auth}.rs`
+- `harness/extensions/crates/orrery-openai-wire/tests/{stream.rs,fixtures/*.sse}`
+- `harness/extensions/crates/orrery-ext-provider-{openai-compat,ollama,vllm,gemini}/src/lib.rs` + `orrery.toml`
 
 ---
 
@@ -348,7 +349,7 @@ Files: `orrery-ext-provider-anthropic/src/oauth.rs`, `tests/oauth.rs`,
 
 ### Task 11 · openai-compat (phase 5)
 
-Files: `orrery-ext-provider-openai-compat/src/{lib,request,map,sse,transport,auth}.rs`, `tests/stream.rs`, `tests/fixtures/*.sse`
+Files: `orrery-openai-wire/src/{lib,request,map,sse,transport,auth}.rs`, `tests/stream.rs`, `tests/fixtures/*.sse`
 
 - [x] **Failing test first.** `stream::a_text_turn_maps`, replaying a committed `.sse` file.
 - [x] `build_body`: system as a `role: "system"` message, tool results as their own `role: "tool"` messages keyed by `tool_call_id`, arguments as a **string** of JSON (sending the object is the commonest way a compatible server 400s), both `max_completion_tokens` and `max_tokens` because ollama and vllm still read the old one.
@@ -373,6 +374,7 @@ Files: `*/orrery.toml`
 - [x] Fixture: `runtime = "native"`, `[provides] providers = ["fixture"]`, `[requires] read = ["$WORKSPACE/**"]`.
 - [x] Anthropic: `[provides] providers = ["anthropic"]`, `[requires] net = ["api.anthropic.com"]`, `creds = ["anthropic"]`.
 - [x] openai-compat: `[provides] providers = ["openai-compat"]`, `[requires] net = ["http://localhost/**", "https://**"]`, `creds = ["openai-compat"]`. The wide `net` is the honest cost of "compatible with whatever you are running"; it is narrowed in policy, where the address is actually known.
+- [x] **Four extensions, not four ids in one.** `openai-compat` briefly contributed `ollama`, `vllm` and `gemini` as well — and a manifest is granted whole, so that one asked for `net = ["http://localhost/**", "https://**"]` and `creds = ["openai-compat", "gemini"]`, the union of what all four needed. Somebody running only ollama on localhost held blanket outbound HTTPS and a Gemini key. Split into `orrery-ext-provider-{openai-compat,ollama,vllm,gemini}`, each declaring one id and asking for one endpoint; the shared bytes live in `orrery-openai-wire`, which ships no manifest and is not an extension. `ollama` asks for `net = ["http://localhost:11434/**"]` and no `creds`; `vllm` for `:8000`; `gemini` for `generativelanguage.googleapis.com` and `creds = ["gemini"]`. One cargo feature still links all four, because the grant is per manifest. Proof: `orrery-harness/tests/gemini.rs`.
 - [x] Note in both READMEs that a community provider is exactly this shape.
 
 ---

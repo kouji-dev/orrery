@@ -192,14 +192,10 @@ pub fn long_version() -> &'static str {
         // Compile-time, so asking costs nothing and cannot disagree with what
         // was linked. A runtime registry walk would be more precise and would
         // parse every manifest to answer `--version`.
-        let features: Vec<&str> = [
-            cfg!(feature = "anthropic").then_some("anthropic"),
-            cfg!(feature = "openai-compat").then_some("openai-compat"),
-            cfg!(feature = "example-extensions").then_some("example-extensions"),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+        // Asked of the facade, which is the one crate entitled to name the
+        // crates it links. Asking here with `cfg!` would be this crate naming
+        // vendors, and `no_vendor_names` caught exactly that.
+        let features = orrery_harness::features::compiled_providers();
 
         // clap prints the binary name and the version itself, then this on the
         // lines below it. Repeating them here is how `orrery orrery 0.0.0`
@@ -211,10 +207,10 @@ pub fn long_version() -> &'static str {
                 false => good(&features.join(", ")),
             },
         )];
-        if !cfg!(feature = "anthropic") || !cfg!(feature = "openai-compat") {
+        if features.is_empty() {
             rows.push((
                 "add one",
-                command("cargo build -p orrery-cli --features anthropic,openai-compat"),
+                command("cargo build -p orrery-cli --features <provider>"),
             ));
         }
         rows.push(("what it can reach", command("orrery --provider ?")));
@@ -400,7 +396,7 @@ mod tests {
     fn nothing_is_painted_when_colour_is_off() {
         // `enabled()` latches, and tests share a process, so exercise `paint`'s
         // contract through the branch rather than the global.
-        let plain = "orrery auth login gemini";
+        let plain = "orrery auth login acme";
         if !enabled() {
             assert_eq!(command(plain), plain);
             assert_eq!(id(plain), plain);
@@ -412,14 +408,14 @@ mod tests {
     #[test]
     fn a_report_is_one_thought_per_line() {
         let text = Report::failure("no model")
-            .step("name one", "orrery --provider ollama:qwen3:4b")
+            .step("name one", "orrery --provider acme:small")
             .step("or ask", "orrery --provider ?")
             .note("nothing is assumed: a default model would be money spent unasked")
             .render();
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), 4, "headline, two steps, one note: {text}");
         assert!(lines[0].contains("no model"));
-        assert!(lines[1].contains("ollama:qwen3:4b"));
+        assert!(lines[1].contains("acme:small"));
         assert!(lines[3].contains("unasked"));
     }
 

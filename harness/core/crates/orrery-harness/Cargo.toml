@@ -66,7 +66,17 @@ lsp-tools = ["dep:orrery-ext-lsp"]
 # and "links no TLS" are different properties, and only the second is the rule
 # here. Turning it on is one flag, and `ProviderChoice::OpenAiCompat` exists in
 # every build so the error can say which flag.
-openai-compat = ["dep:orrery-ext-provider-openai-compat"]
+# **One feature, four extensions.** Grants are per-manifest, so the security
+# win of the split does not need four flags: turning this on links four crates
+# that each ask for their own endpoint, and a person who runs only ollama still
+# has ollama's grant rather than the union of all four.
+openai-compat = [
+  "dep:orrery-openai-wire",
+  "dep:orrery-ext-provider-openai-compat",
+  "dep:orrery-ext-provider-ollama",
+  "dep:orrery-ext-provider-vllm",
+  "dep:orrery-ext-provider-gemini",
+]
 views-default = ["dep:orrery-ext-views-default"]
 agents-default = ["dep:orrery-ext-agents-default"]
 # Compiled in, and **not switched on**: the reference memory provider is
@@ -162,7 +172,14 @@ orrery-client-json = { path = "../../../clients/json", optional = true }
 orrery-ext-session-sqlite = { path = "../../../extensions/crates/orrery-ext-session-sqlite", optional = true }
 orrery-ext-provider-fixture = { path = "../../../extensions/crates/orrery-ext-provider-fixture", optional = true }
 orrery-ext-provider-anthropic = { path = "../../../extensions/crates/orrery-ext-provider-anthropic", optional = true }
+# The wire the four provider extensions share. **Not an extension**: it ships
+# no `orrery.toml`, contributes nothing and is never loaded. Named here so
+# `tests/gemini.rs` can reach `OptionalKeyAuth` directly.
+orrery-openai-wire = { path = "../../../extensions/crates/orrery-openai-wire", optional = true }
 orrery-ext-provider-openai-compat = { path = "../../../extensions/crates/orrery-ext-provider-openai-compat", optional = true }
+orrery-ext-provider-ollama = { path = "../../../extensions/crates/orrery-ext-provider-ollama", optional = true }
+orrery-ext-provider-vllm = { path = "../../../extensions/crates/orrery-ext-provider-vllm", optional = true }
+orrery-ext-provider-gemini = { path = "../../../extensions/crates/orrery-ext-provider-gemini", optional = true }
 orrery-ext-git = { path = "../../../extensions/crates/orrery-ext-git", optional = true }
 orrery-ext-lsp = { path = "../../../extensions/crates/orrery-ext-lsp", optional = true }
 orrery-ext-graders ={ path = "../../../extensions/crates/orrery-ext-graders", optional = true }

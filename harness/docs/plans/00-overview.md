@@ -105,7 +105,11 @@ Each has an `orrery.toml` beside `Cargo.toml` — the same manifest a third part
 | `orrery-ext-agents-default` | `agents` | §4.6's shipped roles: planner, executor, verifier, compactor, summariser. | 6 | 11 |
 | `orrery-ext-memory-file` | `memory` (singleton) | Reference provider, file-backed, `global` + `session` only. | 6 | 12 |
 | `orrery-ext-graders` | `graders` | `command`, `assertion`, `model`. | 9 | 16 |
-| `orrery-ext-provider-openai-compat` | `providers` | OpenAI-compatible chat completions — local models via ollama/vllm. | 5 | 03 |
+| `orrery-openai-wire` | — (**not an extension**: no `orrery.toml`) | The OpenAI chat-completions wire the four below share: request builder, SSE parser, event mapper, transport, optional-key auth. | 5 | 03 |
+| `orrery-ext-provider-openai-compat` | `providers` | The generic id: any OpenAI-compatible endpoint you configure. No default base URL. | 5 | 03 |
+| `orrery-ext-provider-ollama` | `providers` | Ollama on `localhost:11434`. `net` is that one port; no `creds`. | 5 | 03 |
+| `orrery-ext-provider-vllm` | `providers` | vLLM on `localhost:8000`. `net` is that one port; no `creds`. | 5 | 03 |
+| `orrery-ext-provider-gemini` | `providers` | Google Gemini over its OpenAI-compatible endpoint. One host, `creds = ["gemini"]`, key required. | 5 | 03 |
 | `orrery-ext-git`, `orrery-ext-lsp` | `tools` | Named in §4.9's profile examples. `git.*` can reuse the gix knowledge in `ade/src-tauri/src/git/`. | 4+ | — |
 
 ### Table 3 — `harness/clients/`
@@ -134,7 +138,9 @@ core:    proto ─┬─> audit ─> policy ─> broker ─┐
                 ├─> surface / transport / agui / config / skills / grader
                 └──> kernel ─> orchestrator ─> mcp / registry / eval ──┐
                                                                        ├─> harness ─> cli
-ext:     provider ─> ext-provider-{fixture,anthropic,openai-compat} ───┤
+ext:     provider ─> ext-provider-{fixture,anthropic} ──────────────────┤
+                  └> openai-wire ─> ext-provider-{openai-compat,        │
+                                    ollama,vllm,gemini} ────────────────┤
          session  ─> ext-session-sqlite ──────────────────────────────┤
          ext-api  ─> ext-tools-builtin / ext-agents-default / ext-views-default
          memory   ─> ext-memory-file ;  grader ─> ext-graders
