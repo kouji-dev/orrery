@@ -5489,8 +5489,10 @@ version = "0.2.0"
 dependencies = [
  "async-trait",
  "globset",
+ "orrery-grader",
  "orrery-proto",
  "orrery-provider",
+ "orrery-session",
  "parking_lot",
  "semver",
  "serde",
@@ -5591,6 +5593,7 @@ dependencies = [
  "async-trait",
  "futures-core",
  "futures-util",
+ "orrery-ext-api",
  "orrery-proto",
  "orrery-provider",
  "serde",
@@ -5624,7 +5627,10 @@ dependencies = [
 name = "orrery-ext-runtime-node"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "orrery-ext-api",
+ "orrery-proto",
+ "serde_json",
  "tempfile",
 ]
 

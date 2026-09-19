@@ -15,7 +15,7 @@ members = [
   "harness/extensions/examples/release-train",
   # clients/ also holds TypeScript packages, so it is listed crate by crate
   # rather than globbed.
-  "harness/clients/sdk-rs", "harness/clients/ratatui", "harness/clients/json",
+  "harness/clients/ratatui", "harness/clients/json",
   "harness/clients/ported",
   "harness/xtask",
 ]
@@ -23,7 +23,7 @@ members = [
 default-members = [
   "harness/core/crates/*",
   "harness/extensions/crates/*",
-  "harness/clients/sdk-rs", "harness/clients/ratatui", "harness/clients/json",
+  "harness/clients/ratatui", "harness/clients/json",
   "harness/clients/ported",
 ]
 
@@ -104,6 +104,7 @@ tokio-test = "0.4"
 # --- harness crates, by path + version (both halves) ----------------------
 orrery-proto = { version = "0.1.0", path = "harness/core/crates/orrery-proto" }
 orrery-ext-api = { version = "0.2.0", path = "harness/core/crates/orrery-ext-api" }
+orrery-client = { version = "0.1.0", path = "harness/core/crates/orrery-client" }
 orrery-client-spec = { version = "0.1.0", path = "harness/core/crates/orrery-client-spec" }
 orrery-client-host = { version = "0.1.0", path = "harness/core/crates/orrery-client-host" }
 orrery-provider = { version = "0.1.0", path = "harness/core/crates/orrery-provider" }

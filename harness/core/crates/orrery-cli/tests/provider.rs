@@ -8,49 +8,70 @@
 //!
 //! **Nothing here reaches the network.** Both real providers are behind cargo
 //! features that are off by default, so what these tests assert is that the
-//! flag *parses* and *selects*: the failure a default build gives is "this
-//! build has no `anthropic` provider", which is the provider being chosen and
-//! then found absent — not the flag refusing to understand the word.
+//! flag and the table agree about what this build has — and that what they
+//! print is generated from the registry rather than from a constant somebody
+//! maintains.
 
 mod common;
 
 use common::{FINAL_TAIL, args, base, home_with, orrery, orrery_in, quiet, stream, workspace};
 
-/// Every kind `provider_choice` can name is a kind the flag can name.
+/// The flag and the `[provider]` table reach **the same** set, and it is the
+/// set this build registered.
 ///
-/// The assertion is deliberately about *which* refusal comes back. A default
-/// build has neither TLS-linking provider compiled in, so the honest answer is
-/// the one that names the cargo feature. The answer that must **not** come back
-/// is the old one, which said the word itself was not a provider.
+/// # What changed, and why the old assertion had to go
+///
+/// This used to walk five hardcoded spellings and assert each was "selected and
+/// then found absent", because `ProviderChoice` carried a variant per vendor in
+/// every build and the error could name the cargo feature. That variant list
+/// was the defect: a third party could not add one, so their provider was
+/// always the one the match had no arm for.
+///
+/// There is no list to be absent from now. A default build registers the
+/// fixture and nothing else, and both routes say so in the same words — which
+/// is the property that actually matters and that the five hardcoded strings
+/// were standing in for.
 #[test]
-fn the_flag_reaches_every_kind_the_config_route_reaches() {
+fn the_flag_and_the_table_reach_the_same_set() {
     let dir = workspace();
-    for (spec, feature) in [
-        ("anthropic:claude-sonnet-4-5", "anthropic"),
-        ("anthropic:claude-sonnet-4-5@http://127.0.0.1:1", "anthropic"),
-        ("openai-compat:llama3@http://127.0.0.1:1/v1", "openai-compat"),
-        ("ollama:llama3", "openai-compat"),
-        ("vllm:llama3", "openai-compat"),
-    ] {
-        let out = orrery(&args(
-            &["--workspace".to_owned(), dir.path().display().to_string()],
-            &["--provider", spec, "run", "-p", "hello"],
-        ));
-        let stderr = String::from_utf8_lossy(&out.stderr);
+
+    // The flag, with an id nothing registered.
+    let flag = orrery(&args(
+        &["--workspace".to_owned(), dir.path().display().to_string()],
+        &["--provider", "vendorco:big", "run", "-p", "hello"],
+    ));
+    assert_eq!(flag.status.code(), Some(2), "the person typed it");
+    let flagged = String::from_utf8_lossy(&flag.stderr).into_owned();
+
+    // The table, with the same id, through the user layer so no trust decision
+    // is involved.
+    let home = home_with("[provider]\nkind = \"vendorco\"\nmodel = \"big\"\n");
+    let table = orrery_in(
+        home.path(),
+        &args(&quiet(dir.path()), &["run", "-p", "hello"]),
+    );
+    let tabled = String::from_utf8_lossy(&table.stderr).into_owned();
+
+    for said in [&flagged, &tabled] {
         assert!(
-            !stderr.contains("is not a provider"),
-            "`{spec}` was refused by the parser rather than selected: {stderr}"
+            said.contains("vendorco"),
+            "the refusal names what was asked for: {said}"
         );
         assert!(
-            stderr.contains(feature),
-            "`{spec}` should fail naming the `{feature}` feature, not: {stderr}"
+            said.contains("fixture"),
+            "and lists what this build does have: {said}"
         );
     }
 }
 
-/// A word nothing answers to is a usage error that says what is understood.
+/// A word nothing answers to is a usage error listing **what is registered**.
+///
+/// The help is generated from the provider defs this build holds, so it cannot
+/// drift from the binary the way the hand-kept table did — that one never
+/// learned `gemini`, and told people about a provider it could not select and
+/// not about one it could.
 #[test]
-fn an_unknown_kind_lists_the_forms() {
+fn an_unknown_kind_lists_what_is_registered() {
     let dir = workspace();
     let out = orrery(&args(
         &["--workspace".to_owned(), dir.path().display().to_string()],
@@ -58,8 +79,23 @@ fn an_unknown_kind_lists_the_forms() {
     ));
     assert_eq!(out.status.code(), Some(2), "the person typed it");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    for form in ["fixture:", "anthropic:", "openai-compat:", "ollama:", "vllm:"] {
-        assert!(stderr.contains(form), "`{form}` missing from: {stderr}");
+    assert!(
+        stderr.contains("fixture:<path-to.jsonl>"),
+        "the form comes from the provider, not from a constant: {stderr}"
+    );
+    // And the providers a default build leaves out are absent rather than
+    // advertised, because advertising what the build cannot do is the lie this
+    // replaced. Turn the feature on and the same listing grows the four ids
+    // that crate contributes, `gemini` among them - which the hand-kept table
+    // never learned.
+    #[cfg(not(feature = "openai-compat"))]
+    assert!(
+        !stderr.contains("openai-compat:"),
+        "a build without it must not offer it: {stderr}"
+    );
+    #[cfg(feature = "openai-compat")]
+    for id in ["openai-compat:", "ollama:", "vllm:", "gemini:"] {
+        assert!(stderr.contains(id), "`{id}` missing from: {stderr}");
     }
 }
 
@@ -90,7 +126,7 @@ fn two_kinds_at_once_is_refused() {
             "--provider",
             &format!("fixture:{}", stream("text-turn.jsonl").display()),
             "--provider",
-            "anthropic:claude-sonnet-4-5",
+            "vendorco:big",
             "run",
             "-p",
             "hello",

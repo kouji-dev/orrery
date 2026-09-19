@@ -20,7 +20,7 @@ orrery-host = { path = "../../core/crates/orrery-host" }
 orrery-tools = { workspace = true }
 orrery-surface = { path = "../../core/crates/orrery-surface" }
 orrery-agui = { path = "../../core/crates/orrery-agui" }
-orrery-client = { path = "../sdk-rs" }
+orrery-client = { workspace = true }
 workspace-census = { path = "../../extensions/examples/workspace-census" }
 patch-review = { path = "../../extensions/examples/patch-review" }
 release-train = { path = "../../extensions/examples/release-train" }

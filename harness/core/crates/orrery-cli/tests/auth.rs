@@ -23,6 +23,39 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::{args, home_with, orrery_in};
 
+/// The binary, with an answer waiting on stdin.
+///
+/// A login offers a **choice** of sign-in method since `3ad4750` — paste a key,
+/// or a device code — and `common::orrery_in` closes stdin, so a driver using
+/// it cannot get past the first question. That is the right behaviour (an
+/// answerless prompt must fail rather than hang), and it means the test that
+/// walks the device-code flow has to answer like a person would.
+///
+/// `2` is the device-code method, which is the flow the fake server below
+/// speaks.
+fn orrery_answering(home: &std::path::Path, args: &[String], answer: &str) -> Output {
+    use std::io::Write as _;
+
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .args(args)
+        .env("COLUMNS", "100")
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("ProgramData", home.join("ProgramData"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("the orrery binary runs");
+    child
+        .stdin
+        .as_mut()
+        .expect("a pipe to answer on")
+        .write_all(answer.as_bytes())
+        .expect("the answer is written");
+    child.wait_with_output().expect("it finishes")
+}
+
 /// The code the person is shown, and the page they are shown it on.
 const USER_CODE: &str = "WDJB-MJHT";
 /// What the flow must print, and what it must poll.
@@ -170,7 +203,10 @@ fn login_then_status_then_logout() {
 
     // 1 · Before anything, the binary says so — and exits 5, the code a turn
     //     that needs a login exits with.
-    let before = orrery_in(home.path(), &args(&base_args(ws.path()), &["auth", "status"]));
+    let before = orrery_in(
+        home.path(),
+        &args(&base_args(ws.path()), &["auth", "status", "anthropic"]),
+    );
     assert_eq!(
         before.status.code(),
         Some(5),
@@ -184,12 +220,13 @@ fn login_then_status_then_logout() {
     );
 
     // 2 · The login prints the code and the page, polls, and finishes.
-    let login = orrery_in(
+    let login = orrery_answering(
         home.path(),
         &args(
             &base_args(ws.path()),
             &["auth", "login", "anthropic", "--auth-url", &server.base_url],
         ),
+        "2\n",
     );
     let printed = stdout(&login);
     assert!(
@@ -225,7 +262,7 @@ fn login_then_status_then_logout() {
     // 4 · A **second process** sees it: that is the whole point of storing it.
     let after = orrery_in(
         home.path(),
-        &args(&base_args(ws.path()), &["auth", "status", "--json"]),
+        &args(&base_args(ws.path()), &["auth", "status", "anthropic", "--json"]),
     );
     assert!(after.status.success(), "signed in is exit 0");
     let state = common::jsonl(&after.stdout);
@@ -233,7 +270,10 @@ fn login_then_status_then_logout() {
     assert_eq!(state[0]["grant"], "anthropic", "{state:?}");
 
     // 5 · And logging out takes all three parts back.
-    let out = orrery_in(home.path(), &args(&base_args(ws.path()), &["auth", "logout"]));
+    let out = orrery_in(
+        home.path(),
+        &args(&base_args(ws.path()), &["auth", "logout", "anthropic"]),
+    );
     assert!(out.status.success(), "{}", stdout(&out));
     let held = std::fs::read_to_string(&creds).unwrap_or_default();
     assert!(
@@ -241,7 +281,10 @@ fn login_then_status_then_logout() {
         "a refresh token left behind is a credential the person believes they \
          revoked: {held}"
     );
-    let last = orrery_in(home.path(), &args(&base_args(ws.path()), &["auth", "status"]));
+    let last = orrery_in(
+        home.path(),
+        &args(&base_args(ws.path()), &["auth", "status", "anthropic"]),
+    );
     assert_eq!(last.status.code(), Some(5), "signed out again: {}", stdout(&last));
 }
 

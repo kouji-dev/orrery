@@ -11,7 +11,7 @@ publish = false
 [dependencies]
 orrery-proto = { workspace = true }
 orrery-agui = { version = "0.1.0", path = "../../core/crates/orrery-agui" }
-orrery-client = { version = "0.1.0", path = "../sdk-rs" }
+orrery-client = { workspace = true }
 orrery-client-host = { workspace = true }
 async-trait = { workspace = true }
 tokio = { workspace = true }
@@ -22,5 +22,5 @@ serde_json = { workspace = true }
 # Phase 4: the three ported extensions, run for real.
 orrery-ported = { path = "../ported" }
 orrery-agui = { path = "../../core/crates/orrery-agui" }
-orrery-client = { path = "../sdk-rs" }
+orrery-client = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

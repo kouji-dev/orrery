@@ -25,6 +25,7 @@ use std::sync::Arc;
 use orrery_audit::Audit;
 use orrery_broker::{EngineGate, LocalBroker};
 use orrery_ext_api::ExtensionManifest;
+use orrery_ext_api::def::ProviderSettings;
 use orrery_host::{NativeHost, NativeRegistry};
 use orrery_kernel::{Kernel, KernelConfig};
 use orrery_policy::{PolicyBuilder, PolicyEngine};
@@ -41,74 +42,77 @@ use crate::broker::{LedgerRevoker, PolicyBroker};
 /// Where the model comes from.
 ///
 /// Profile config picks this: [`crate::config::provider_choice`] reads
-/// `[provider]` off the layers in force, and this is the one thing the facade
-/// matches on so that every feature is read in one place.
+/// `[provider]` off the layers in force, and `--provider` reaches the same two
+/// variants — one enum, so a flag can never reach fewer providers than a file.
+///
+/// # Why there is no variant per vendor any more
+///
+/// There were two, one per vendor, and each carried a model, a credential name
+/// and a base URL that core had opinions about. A third party adding a provider
+/// had to add a variant, which meant editing this file, which they cannot do.
+/// [`Named`](ProviderChoice::Named) is the whole replacement: an id the
+/// registry resolves and a table nobody in core reads.
 #[non_exhaustive]
 #[derive(Clone)]
 pub enum ProviderChoice {
     /// Replay committed streams, one per pass. No key, no network.
+    ///
+    /// **Kept on purpose.** The fixture is a testing facility: it opens no
+    /// socket, and it is how every test in this tree runs without a key, so the
+    /// suite must not depend on the extension host being up to reach it. It is
+    /// also the one form that takes a *sequence* — one stream per pass — which
+    /// the single-endpoint shape below cannot express.
     Fixture {
         /// The `.jsonl` files, one per pass, the last repeating.
         passes: Vec<PathBuf>,
     },
-    /// Anthropic's Messages API, behind the `anthropic` feature.
+    /// Whatever extension registered this id, built from this table.
     ///
-    /// The feature is **off by default** and off in CI: it links a TLS stack,
-    /// and nothing in this repository may reach the network. The code path
-    /// exists and compiles regardless, which is the difference between a
-    /// product that can be pointed at a model and one that structurally cannot
-    /// — `ProviderChoice` had no variant for a real model at all, so no
-    /// configuration, key or flag could have reached one.
-    ///
-    /// `base_url` is the injectable transport: a test points it at an
-    /// in-process loopback server and never leaves the machine.
-    Anthropic {
-        /// The model id, in the provider's own vocabulary.
-        model: String,
-        /// The credential name the broker holds the key under.
-        credential: String,
-        /// Where the API lives. `None` is the real origin.
-        base_url: Option<String>,
-    },
-    /// An OpenAI-compatible chat-completions endpoint, behind the
-    /// `openai-compat` feature.
-    ///
-    /// This is the one provider that needs no credential to exist: point
-    /// `base_url` at ollama or vllm on localhost and the binary is talking to a
-    /// real model with no key anywhere in the system.
-    ///
-    /// It is still **off by default**, like `anthropic`, because its `http`
-    /// feature links reqwest and rustls and the default build must pull no TLS
-    /// stack. "Needs no key" and "links no TLS" are different properties and
-    /// only the second decides the default set. The variant exists in every
-    /// build regardless, so configuration can name it and the error can say
-    /// which flag to turn on.
-    ///
-    /// `base_url` is also the seam a test uses - an in-process server, and
-    /// nothing leaves the machine.
-    OpenAiCompat {
-        /// The model id, in whatever vocabulary that server uses.
-        model: String,
-        /// The credential name, for a hosted endpoint that wants one. A local
-        /// server wants none and an unset grant is `Anonymous`, not a prompt.
-        credential: String,
-        /// The server root: `http://localhost:11434/v1` for ollama,
-        /// `http://localhost:8000/v1` for vllm. No default, because guessing
-        /// which local server somebody runs is worse than asking.
-        base_url: String,
+    /// The id is what `provider.kind` and `--provider <id>:…` name, and the
+    /// settings are the `[provider]` table handed over **unread**: core does
+    /// not know what `base_url` means, which port a local server listens on, or
+    /// what a missing model should become. A provider with no `base_url`
+    /// applies its own default, which is the one place that default belongs.
+    Named {
+        /// The registered provider id.
+        id: String,
+        /// Its configuration, opaque to everything between here and it.
+        settings: ProviderSettings,
     },
     /// Something the caller built.
     Custom(Arc<dyn Provider>),
 }
 
 /// Where the turn tree lives.
+///
+/// The same change one capability over: the variant that named a database
+/// engine is gone, and an id the registry resolves is in its place.
 #[non_exhaustive]
 #[derive(Clone)]
 pub enum StoreChoice {
-    /// The default backend, under the state directory.
-    Sqlite,
+    /// Whatever extension registered this id.
+    Named {
+        /// The registered store id. [`StoreChoice::default`] is whatever this
+        /// build registered, which is a default nobody had to write down.
+        id: String,
+        /// Its configuration, opaque to everything between here and it.
+        settings: ProviderSettings,
+    },
     /// Something the caller built.
     Custom(Arc<dyn SessionStore>),
+}
+
+impl Default for StoreChoice {
+    /// The store this build registered, with nothing configured.
+    ///
+    /// Asked of the registry rather than written down, because writing it down
+    /// is how core came to name a database engine in the first place.
+    fn default() -> Self {
+        Self::Named {
+            id: crate::features::default_store_id(),
+            settings: ProviderSettings::new(),
+        }
+    }
 }
 
 impl std::fmt::Debug for ProviderChoice {
@@ -117,25 +121,10 @@ impl std::fmt::Debug for ProviderChoice {
             ProviderChoice::Fixture { passes } => {
                 f.debug_struct("Fixture").field("passes", passes).finish()
             }
-            ProviderChoice::Anthropic {
-                model,
-                credential,
-                base_url,
-            } => f
-                .debug_struct("Anthropic")
-                .field("model", model)
-                .field("credential", credential)
-                .field("base_url", base_url)
-                .finish(),
-            ProviderChoice::OpenAiCompat {
-                model,
-                credential,
-                base_url,
-            } => f
-                .debug_struct("OpenAiCompat")
-                .field("model", model)
-                .field("credential", credential)
-                .field("base_url", base_url)
+            ProviderChoice::Named { id, settings } => f
+                .debug_struct("Named")
+                .field("id", id)
+                .field("settings", settings)
                 .finish(),
             ProviderChoice::Custom(p) => f.debug_tuple("Custom").field(&p.id()).finish(),
         }
@@ -145,7 +134,7 @@ impl std::fmt::Debug for ProviderChoice {
 impl std::fmt::Debug for StoreChoice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            StoreChoice::Sqlite => f.write_str("Sqlite"),
+            StoreChoice::Named { id, .. } => f.debug_tuple("Named").field(id).finish(),
             StoreChoice::Custom(_) => f.write_str("Custom"),
         }
     }
@@ -323,7 +312,7 @@ impl ResolvedConfig {
             workspace,
             profile: "default".to_owned(),
             provider: ProviderChoice::Fixture { passes },
-            store: StoreChoice::Sqlite,
+            store: StoreChoice::default(),
             extensions: Vec::new(),
             mcp_servers: Vec::new(),
             skills: Vec::new(),
@@ -359,17 +348,24 @@ pub enum BuildError {
     #[error(transparent)]
     Store(#[from] SessionError),
     /// No session backend is compiled in.
-    #[error("this build has no session store: enable the `sqlite` feature")]
+    #[error("this build registered no session store: check the cargo features")]
     NoStore,
     /// A `[[route]]` list that will not parse. A person wrote it, so it names
     /// the file and the rule.
     #[error(transparent)]
     Routing(#[from] orrery_router::RuleError),
-    /// The named provider is not compiled in.
-    #[error("this build has no `{which}` provider: check the cargo features")]
+    /// No extension in this build contributes that provider id.
+    ///
+    /// The message lists what **is** registered rather than what could be: a
+    /// hand-kept list of what exists elsewhere is how the `--provider` help came
+    /// to lie about `gemini`, and from here a vendor left out by a cargo feature
+    /// and a word nobody ever implemented are the same thing.
+    #[error("this build has no `{which}` provider. What it has: {known}")]
     NoProvider {
         /// Which one was asked for.
         which: String,
+        /// The ids that are registered, comma-separated.
+        known: String,
     },
     /// A provider would not load.
     #[error("the provider would not load: {message}")]
@@ -437,7 +433,9 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     //     be reconstructed, so this is the one failure that is fatal.
     let store: Arc<dyn SessionStore> = match &config.store {
         StoreChoice::Custom(store) => store.clone(),
-        StoreChoice::Sqlite => crate::features::open_store(&config.state_dir)?,
+        StoreChoice::Named { id, settings } => {
+            crate::features::named_store(id, settings, &config.state_dir)?
+        }
     };
     let session = store
         .create(&config.workspace.display().to_string(), &config.profile)
@@ -763,21 +761,21 @@ fn record_load(audit: &orrery_audit::Audit, outcome: &LoadOutcome) {
 
 /// Build the provider a [`ProviderChoice`] names.
 ///
-/// `state_dir` is where the `creds` grant lives: what `orrery auth login`
-/// wrote. It is a parameter rather than a constant because the state directory
-/// is `--state-dir`'s to name, and a provider reading a *different* store from
-/// the one the login wrote to is the shape of defect this whole round is about.
+/// `state_dir` is where the grant lives: what `orrery auth login` wrote. It is
+/// a parameter rather than a constant because the state directory belongs to
+/// `--state-dir`, and a provider reading a *different* store from the one the
+/// login wrote to is the shape of defect this whole round is about.
 ///
 /// The one place a choice becomes a `Provider`, so a composition root that
 /// assembles its own config — `orrery-cli` does, because it wraps the provider
-/// in a narrator before the kernel sees it — selects from exactly the same
-/// list [`assemble`] does. Two matches on this enum is how a flag comes to
-/// reach fewer providers than a config file.
+/// in a narrator before the kernel sees it — selects from exactly the same list
+/// [`assemble`] does. Two matches on this enum is how a flag comes to reach
+/// fewer providers than a config file.
 ///
 /// # Errors
 ///
-/// [`BuildError::NoProvider`] when the variant's cargo feature is off, and
-/// [`BuildError::Provider`] when it is on and the provider will not load.
+/// [`BuildError::NoProvider`] when nothing registered that id, and
+/// [`BuildError::Provider`] when the provider itself declines.
 pub fn provider_for(
     choice: &ProviderChoice,
     state_dir: &std::path::Path,
@@ -785,21 +783,9 @@ pub fn provider_for(
     Ok(match choice {
         ProviderChoice::Custom(provider) => provider.clone(),
         ProviderChoice::Fixture { passes } => crate::features::fixture_provider(passes)?,
-        ProviderChoice::Anthropic {
-            model,
-            credential,
-            base_url,
-        } => crate::features::anthropic_provider(
-            model,
-            credential,
-            base_url.as_deref(),
-            state_dir,
-        )?,
-        ProviderChoice::OpenAiCompat {
-            model,
-            credential,
-            base_url,
-        } => crate::features::openai_compat_provider(model, credential, base_url, state_dir)?,
+        ProviderChoice::Named { id, settings } => {
+            crate::features::named_provider(id, settings, state_dir)?
+        }
     })
 }
 

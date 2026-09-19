@@ -30,6 +30,7 @@
 #![forbid(unsafe_code)]
 
 pub mod auth;
+pub mod bundle;
 pub mod map;
 pub mod request;
 pub mod sse;
@@ -177,6 +178,18 @@ impl OpenAiCompatProvider {
             auth,
             ..Self::over_http(GEMINI_BASE_URL, store)
         }
+    }
+
+    /// Replace the login this endpoint reports and signs with.
+    ///
+    /// The difference between a local server and a hosted one is entirely in
+    /// here: [`OptionalKeyAuth::required`](crate::auth::OptionalKeyAuth::required)
+    /// makes a missing key `NeedsLogin`, and the plain constructor makes it
+    /// `Anonymous`. One endpoint kind, two honest answers.
+    #[must_use]
+    pub fn with_auth(mut self, auth: Arc<OptionalKeyAuth>) -> Self {
+        self.auth = auth;
+        self
     }
 
     /// Report a different provider id — `ollama`, `vllm`, whatever the profile

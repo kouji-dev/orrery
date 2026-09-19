@@ -11,6 +11,12 @@ publish = true
 [dependencies]
 orrery-proto = { workspace = true }
 orrery-provider = { workspace = true }
+# The two traits a contributed session store and a contributed grader are
+# handed back as. Both depend on `orrery-proto` and nothing else, so there
+# is no cycle and no weight: what they buy is a `StoreDef` and a `GraderDef`
+# beside `ProviderDef`, in the one crate that is the door.
+orrery-session = { workspace = true }
+orrery-grader = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

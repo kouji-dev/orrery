@@ -40,24 +40,75 @@ fn ext_list_names_every_default_bundle() {
     }
 }
 
-/// Every bundle the binary lists loads cleanly, rather than loading degraded
-/// with half its tools switched off.
+/// No bundle the binary lists is missing something its own manifest promised,
+/// and nothing is degraded except by a decision the operator made.
 ///
-/// `degraded` is a legitimate state — it is what a missing grant looks like —
-/// but a **first-party** bundle listed by its own build should not be in it:
-/// that would mean the manifest asks for something the build does not grant,
-/// which is a packaging mistake and not a policy decision.
+/// # Why this is two rules and not one
+///
+/// It used to be one: no first-party bundle may be `degraded`, because that
+/// would mean the manifest asks for something the build does not grant, which
+/// is a packaging mistake rather than a policy decision.
+///
+/// Plan 19 task B registered the provider bundles, and they ask for `net` and
+/// `creds` — which the **workspace default rules deliberately do not give**.
+/// That is a policy decision and it is the right one: a build that quietly
+/// granted outbound network to every compiled-in bundle would be the bug. So
+/// the two rules are separated:
+///
+/// 1. **Never** a contribution the manifest declared and the code does not
+///    hand over. That is the packaging mistake, and it is newly detectable at
+///    all — `ContributionKind::Provider` joined `orrery_host::host::CHECKED`
+///    with the bundles that supply it, which is what caught `openai-compat`
+///    registering a `gemini` its manifest never declared.
+/// 2. A degradation is allowed only when every problem behind it is a grant
+///    the operator withheld.
 #[test]
-fn every_listed_bundle_loads_clean() {
+fn nothing_listed_is_missing_a_contribution_it_promised() {
     let listed = stdout(&["ext", "list"]);
-    let degraded: Vec<&str> = listed
+    let problems: Vec<&str> = listed
         .lines()
-        .filter(|l| l.contains("  degraded  "))
+        .filter(|l| l.starts_with("    ") && !l.trim().is_empty())
+        .collect();
+
+    let unsupplied: Vec<&&str> = problems
+        .iter()
+        .filter(|p| p.contains("does not contribute"))
         .collect();
     assert!(
-        degraded.is_empty(),
-        "{degraded:?}\n\nfull listing:\n{listed}"
+        unsupplied.is_empty(),
+        "a manifest promised something nothing holds — that is a packaging \
+         mistake, not a policy decision:\n{unsupplied:?}\n\nfull listing:\n{listed}"
     );
+
+    let unexplained: Vec<&&str> = problems
+        .iter()
+        .filter(|p| !p.contains("grant"))
+        .collect();
+    assert!(
+        unexplained.is_empty(),
+        "a first-party bundle degraded for something other than a grant the \
+         operator withheld:\n{unexplained:?}\n\nfull listing:\n{listed}"
+    );
+}
+
+/// A bundle that asks for nothing outside the workspace loads clean.
+///
+/// The original form of the rule, kept for the bundles it still applies to:
+/// `builtin`, `git` and `lsp` ask only for what the workspace default rules
+/// already give, so any degradation of one of them is a packaging mistake.
+#[test]
+fn a_bundle_that_asks_for_nothing_unusual_loads_clean() {
+    let listed = stdout(&["ext", "list"]);
+    for ext in ["builtin", "git", "lsp", "views-default", "agents-default"] {
+        let line = listed
+            .lines()
+            .find(|l| l.starts_with(&format!("{ext}  ")))
+            .unwrap_or_else(|| panic!("no `{ext}` line:\n{listed}"));
+        assert!(
+            !line.contains("  degraded  "),
+            "`{ext}` asks only for what the workspace grants: {line}"
+        );
+    }
 }
 
 /// The git bundle's five verbs are reachable, named, and it is the read-only

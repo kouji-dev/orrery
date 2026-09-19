@@ -4,8 +4,8 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 
-# No `[lib]`: this crate is a binary, the composition root. It is allowed to
-# link a client, exactly as `orrery-harness` is allowed to link an extension.
+# No `[lib]`: this crate is a binary. That used to excuse it — a binary was
+# read as a composition root — and no longer does. Only `orrery-harness` is.
 [[bin]]
 name = "fixture-cli"
 path = "src/main.rs"

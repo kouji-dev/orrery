@@ -25,6 +25,7 @@ pub mod workflow;
 
 use std::path::PathBuf;
 
+use orrery_ext_api::def::ProviderSettings;
 use orrery_harness::ProviderChoice;
 use orrery_kernel::KernelConfig;
 
@@ -32,22 +33,40 @@ use crate::args::Cli;
 use crate::exit::{Exit, fail};
 use crate::session::Setup;
 
-/// The forms `--provider` understands, in the order the error lists them.
+/// The forms `--provider` understands, **generated from what is registered**.
 ///
-/// Kept beside [`provider_choice`] because the message a person reads when they
-/// get it wrong is the only documentation most people will see.
-const FORMS: &str = "  fixture:<path-to.jsonl>            replay a committed stream; repeat for one per pass
-  anthropic:<model>[@<base-url>]     the Messages API
-  openai-compat:<model>@<base-url>   any chat-completions endpoint
-  ollama:<model>[@<base-url>]        openai-compat, default http://localhost:11434/v1
-  vllm:<model>[@<base-url>]          openai-compat, default http://localhost:8000/v1";
+/// It used to be a `const &str` listing five forms by hand, beside a `match`
+/// listing six kinds by hand, beside a third copy of the same table in
+/// `orrery-harness::config`. The copies drifted exactly as the comment in
+/// `build.rs` predicted they would: the help never learned `gemini`, so the
+/// `--provider` message lied about what the build could do.
+///
+/// Now there is one source — the provider defs this build registered — and the
+/// help cannot disagree with the binary, because it is made out of it.
+fn forms() -> String {
+    orrery_harness::features::providers()
+        .into_iter()
+        .map(|def| {
+            let form = format!("{}:{}", def.id, def.form);
+            format!("  {form:<34} {}", def.label)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The one provider id this module reads rather than forwards.
+///
+/// Not a vendor and not a special case in the registry: it is the one form that
+/// repeats, because a fixture is a stream per pass and every other kind is a
+/// single endpoint. See `ProviderChoice::Fixture`.
+const FIXTURE: &str = "fixture";
 
 /// Turn the `--provider` flags into the choice they name.
 ///
 /// `None` when none was given: the caller falls back to a `[provider]` table,
-/// which is the other route to this same enum. The two must reach the same set
-/// of variants — a flag that parses fewer kinds than a config file is a flag
-/// that lies about what the build can do.
+/// which is the other route to this same enum. The two reach the same set of
+/// providers by construction now — both ask the registry — where before they
+/// were two hand-kept tables that had already come apart.
 fn provider_choice(cli: &Cli) -> Option<ProviderChoice> {
     if cli.provider.is_empty() {
         return None;
@@ -69,7 +88,8 @@ fn provider_choice(cli: &Cli) -> Option<ProviderChoice> {
         fail(
             Exit::Usage,
             format!(
-                "`--provider` was given {n} times with more than one kind;                  only `fixture:` repeats, one stream per pass",
+                "`--provider` was given {n} times with more than one kind; \
+                 only `fixture:` repeats, one stream per pass",
                 n = cli.provider.len()
             ),
         );
@@ -79,56 +99,35 @@ fn provider_choice(cli: &Cli) -> Option<ProviderChoice> {
     // `<model>@<base-url>` — split on the first `@`, because a model id never
     // has one and a URL after it may have anything.
     let (model, base_url) = match rest.split_once('@') {
-        Some((model, url)) => (model, Some(url.to_owned())),
+        Some((model, url)) => (model, Some(url)),
         None => (rest, None),
     };
-    let model = model.to_owned();
-    Some(match kind {
-        "anthropic" => ProviderChoice::Anthropic {
-            model: if model.is_empty() {
-                "claude-sonnet-4-5".to_owned()
-            } else {
-                model
-            },
-            credential: "anthropic".to_owned(),
-            base_url,
-        },
-        "openai-compat" | "ollama" | "vllm" | "gemini" => {
-            let base_url = base_url.unwrap_or_else(|| match kind {
-                "ollama" => "http://localhost:11434/v1".to_owned(),
-                "vllm" => "http://localhost:8000/v1".to_owned(),
-                "gemini" => {
-                    orrery_harness::features::GEMINI_BASE_URL.to_owned()
-                }
-                // Guessing which local server somebody runs is worse than
-                // asking, so plain `openai-compat` with no url is a usage error.
-                _ => fail(
-                    Exit::Usage,
-                    "`openai-compat:` needs the server root:                      `openai-compat:<model>@http://host:port/v1`",
-                ),
-            });
-            ProviderChoice::OpenAiCompat {
-                model,
-                // The credential names the grant, and Gemini's is its own:
-                // sharing `openai-compat` would have one key serve two
-                // endpoints and a logout from either take both.
-                credential: match kind {
-                    "gemini" => orrery_harness::features::GEMINI_GRANT,
-                    _ => "openai-compat",
-                }
-                .to_owned(),
-                base_url,
-            }
-        }
-        "fixture" => fail(
+    if kind == FIXTURE {
+        fail(
             Exit::Usage,
             "`fixture:` needs a path: `fixture:<path-to.jsonl>`",
-        ),
-        other => fail(
+        );
+    }
+    if orrery_harness::features::provider(kind).is_none() {
+        fail(
             Exit::Usage,
-            format!("`{other}` is not a provider. What is understood:
-{FORMS}"),
-        ),
+            format!("`{kind}` is not a provider. What this build has:\n{}", forms()),
+        );
+    }
+    // Everything after the id is the provider's, unread. No default model, no
+    // well-known port, no grant name: each of those was core knowing something
+    // about somebody else's endpoint, and each now lives in the crate that
+    // dials it.
+    let mut settings = ProviderSettings::new();
+    if !model.is_empty() {
+        settings = settings.with("model", model);
+    }
+    if let Some(base_url) = base_url {
+        settings = settings.with("base_url", base_url);
+    }
+    Some(ProviderChoice::Named {
+        id: kind.to_owned(),
+        settings,
     })
 }
 

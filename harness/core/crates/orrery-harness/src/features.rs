@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use orrery_ext_api::BrokerFacade;
+use orrery_ext_api::def::{GraderCtx, ProviderCtx, ProviderDef, ProviderSettings, StoreCtx};
 use orrery_host::NativeRegistry;
 use orrery_provider::Provider;
 use orrery_session::SessionStore;
@@ -17,11 +18,10 @@ use crate::build::BuildError;
 
 /// Which first-party extensions this build has.
 ///
-/// Every entry is **selectable**, not merely linked: the tool bundles register
-/// through [`register_native`], and both real providers have a
-/// [`ProviderChoice`](crate::ProviderChoice) variant that names them. This
-/// paragraph used to have to explain that `anthropic` compiled in with nothing
-/// able to pick it; that gap is closed.
+/// Every entry is **selectable**, not merely linked: everything here registers
+/// through [`register_native`], and a provider is picked by the id its own
+/// crate declared. This paragraph used to have to explain that a provider could
+/// compile in with nothing able to pick it; that gap is closed.
 ///
 /// `anthropic` and `openai-compat` are both off by default, because each links
 /// a TLS stack through its `http` feature and the default build must pull none.
@@ -98,6 +98,26 @@ pub fn register_native(registry: &mut NativeRegistry) {
     registry.register(Arc::new(orrery_ext_git::GitTools::new()));
     #[cfg(feature = "lsp-tools")]
     registry.register(Arc::new(orrery_ext_lsp::LspTools::new()));
+    // The providers, the session store, the graders and the node runtime. Each
+    // one used to be reached by a function in this module that named its crate
+    // and knew what it was — a base URL, a grant, a login, a database engine,
+    // three graders by name. They go through the same door the tool bundles go
+    // through now, and everything above resolves them by the id configuration
+    // wrote. That is the whole of plan 19 task B, in six lines.
+    #[cfg(feature = "fixture-provider")]
+    registry.register(Arc::new(orrery_ext_provider_fixture::bundle::Fixtures));
+    #[cfg(feature = "anthropic")]
+    registry.register(Arc::new(orrery_ext_provider_anthropic::bundle::Anthropic));
+    #[cfg(feature = "openai-compat")]
+    registry.register(Arc::new(
+        orrery_ext_provider_openai_compat::bundle::OpenAiCompat,
+    ));
+    #[cfg(feature = "sqlite")]
+    registry.register(Arc::new(orrery_ext_session_sqlite::SqliteSessions));
+    #[cfg(feature = "graders")]
+    registry.register(Arc::new(orrery_ext_graders::bundle::Graders));
+    #[cfg(feature = "rpc-extensions")]
+    registry.register(Arc::new(orrery_ext_runtime_node::NodeBundle));
     // Phase 4: three ported extensions that describe surfaces and draw none of
     // them. They go through the same door as everything else above - manifest
     // parse, policy check, ledger entry, deny rule - because the criterion is
@@ -138,177 +158,119 @@ pub fn register_clients(catalog: &mut orrery_client_host::ClientCatalog) {
     catalog.register(orrery_client_json::host::def());
 }
 
-/// Build the OpenAI-compatible provider a config asked for.
+/// Every compiled-in extension, parsed once.
 ///
-/// `base_url` is the whole configuration: ollama is
-/// `http://localhost:11434/v1`, vllm is `http://localhost:8000/v1`, and a
-/// gateway is whatever you were given. There is no default, because guessing
-/// which local server somebody runs is worse than asking.
+/// # Why this is a static and not a fresh registry per call
 ///
-/// # No credential is the normal case
-///
-/// A local server wants none, so the store is consulted and an empty answer is
-/// [`AuthState::Anonymous`](orrery_provider::AuthState::Anonymous) rather than a
-/// login prompt nobody can satisfy. A hosted compatible endpoint that does want
-/// a key reads it from the `openai-compat` grant.
-///
-/// # Errors
-///
-/// [`BuildError::NoProvider`] when the `openai-compat` feature is off. The
-/// variant exists in every build so configuration can name it and the error can
-/// say what to do about it.
-#[allow(unused_variables)]
-pub fn openai_compat_provider(
-    model: &str,
-    credential: &str,
-    base_url: &str,
-    state_dir: &Path,
-) -> Result<Arc<dyn Provider>, BuildError> {
-    #[cfg(feature = "openai-compat")]
-    {
-        use orrery_ext_api::creds::{CredStore, EnvCredStore, LayeredCredStore, MemoryCredStore};
-
-        // The same arrangement `anthropic_provider` uses, and for the same
-        // reason: the broker's store applies a secret and never returns one, so
-        // reading falls through to the documented development fallback until
-        // plan 14's transport lets the broker sign the request itself.
-        let store: Arc<dyn CredStore> = if credential == GEMINI_GRANT {
-            // What `orrery auth login gemini` wrote, with the variables the
-            // provider itself declared behind it. Without this the login would
-            // store a key into the `creds` grant that no turn ever opened -
-            // the same defect `anthropic_provider` was fixed for - and
-            // `GOOGLE_API_KEY` would go on being unreadable.
-            grant_store_for(
-                state_dir,
-                GEMINI_GRANT,
-                orrery_ext_provider_openai_compat::auth::GEMINI_METHODS,
-            )
-        } else if credential == orrery_ext_provider_openai_compat::GRANT {
-            Arc::new(EnvCredStore::derived())
-        } else {
-            Arc::new(LayeredCredStore::new(
-                Arc::new(MemoryCredStore::default()),
-                Arc::new(EnvCredStore::derived()),
-            ))
-        };
-        // Gemini is the same wire shape over a hosted endpoint, and differs in
-        // the one way that matters here: its key is required, so a missing one
-        // is `NeedsLogin` rather than the `Anonymous` a local server reports.
-        let provider = if credential == GEMINI_GRANT {
-            orrery_ext_provider_openai_compat::OpenAiCompatProvider::gemini(store)
-        } else {
-            orrery_ext_provider_openai_compat::OpenAiCompatProvider::over_http(base_url, store)
-        };
-        // The model id is the request's, not the provider's: one endpoint
-        // serves whatever is loaded into it, and pinning it here would mean a
-        // rebuild to switch models.
-        let _ = model;
-        Ok(Arc::new(provider))
-    }
-    #[cfg(not(feature = "openai-compat"))]
-    {
-        Err(BuildError::NoProvider {
-            which: "openai-compat".to_owned(),
-        })
-    }
+/// Because everything now resolves through it — the provider a turn dials, the
+/// session store, the graders an eval installs, the runtime a discovered
+/// extension needs — and each of those used to be a `match` that cost nothing.
+/// A registry parses every first-party manifest, and `orrery auth status` is a
+/// command a person runs in a prompt: doing that work three times per
+/// invocation would be a visible regression for no gain, since the set cannot
+/// change while the process runs.
+#[must_use]
+pub fn registry() -> &'static NativeRegistry {
+    static REGISTRY: std::sync::OnceLock<NativeRegistry> = std::sync::OnceLock::new();
+    REGISTRY.get_or_init(|| {
+        let mut registry = NativeRegistry::new();
+        register_native(&mut registry);
+        registry
+    })
 }
 
-/// Build the Anthropic provider a config asked for.
+/// Every provider this build registered, sorted by id.
 ///
-/// # Errors
-///
-/// [`BuildError::NoProvider`] when the `anthropic` feature is off. That is the
-/// honest answer: the variant exists in every build so that configuration can
-/// name it and the error can say what to do, rather than the enum pretending
-/// real models do not exist.
-#[allow(unused_variables)]
-pub fn anthropic_provider(
-    model: &str,
-    credential: &str,
-    base_url: Option<&str>,
-    state_dir: &Path,
-) -> Result<Arc<dyn Provider>, BuildError> {
-    #[cfg(feature = "anthropic")]
-    {
-        // What `orrery auth login` wrote, with the environment behind it. This
-        // is the line that stopped the login being a ceremony with no effect:
-        // before it, the provider read `ANTHROPIC_API_KEY` and nothing else, so
-        // a stored token was a file nothing opened.
-        let store = grant_store(state_dir);
-        let mut provider = orrery_ext_provider_anthropic::AnthropicProvider::new(store);
-        if let Some(base_url) = base_url {
-            provider = provider.with_base_url(base_url);
-        }
-        let _ = model;
-        Ok(Arc::new(provider))
-    }
-    #[cfg(not(feature = "anthropic"))]
-    {
-        Err(BuildError::NoProvider {
-            which: "anthropic".to_owned(),
-        })
-    }
+/// This is what `--provider`, the `[provider]` table and `orrery auth` all list
+/// when they are given a name nothing answers to — one list, derived from the
+/// build, so the help cannot drift from what the binary can do. It drifted
+/// twice before this existed: the `--provider` table and the `[provider]` match
+/// were two copies, and the help text never learned `gemini`.
+#[must_use]
+pub fn providers() -> Vec<ProviderDef> {
+    registry().providers()
 }
 
-/// The grant Gemini's key lives under.
-///
-/// Declared here rather than only in the provider crate because the
-/// `--provider` parser and the `[provider]` table have to understand
-/// `gemini:` in a build where the `openai-compat` feature is **off** — the
-/// answer then is "this build has no such provider", which is a different
-/// message from "that is not a provider at all".
-///
-/// `openai_compat::GEMINI_GRANT` is the same string, and
-/// `tests/gemini.rs` holds the two to each other.
-pub const GEMINI_GRANT: &str = "gemini";
+/// One provider, by the id configuration names.
+#[must_use]
+pub fn provider(id: &str) -> Option<ProviderDef> {
+    registry().provider(id)
+}
 
-/// Google's OpenAI-compatible endpoint. See [`GEMINI_GRANT`].
-pub const GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta/openai";
+/// What is registered, as a comma-separated list for a message.
+#[must_use]
+pub fn provider_ids() -> String {
+    providers()
+        .into_iter()
+        .map(|p| p.id)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
-/// The variable the pasted-key half reads, as the provider names it.
-///
-/// A `const` rather than a borrowed temporary: `&[AuthVar::secret(..)]` inline
-/// is not const-promotable and fails to live long enough (E0716).
-#[cfg(feature = "anthropic")]
-const PASTE_VARS: &[orrery_proto::AuthVar] =
-    &[orrery_proto::AuthVar::secret("ANTHROPIC_API_KEY")];
-
-/// The login for Gemini: a key, under the `gemini` grant.
-///
-/// There is no OAuth half to offer, so no choice is put in front of anybody —
-/// [`EitherAuth`](orrery_provider::EitherAuth) would ask a question with one
-/// answer. It is the provider's own [`OptionalKeyAuth`] in its required form,
-/// which is what makes a missing key `NeedsLogin` here and `Anonymous` for a
-/// local server.
-///
-/// [`OptionalKeyAuth`]: orrery_ext_provider_openai_compat::auth::OptionalKeyAuth
+/// Build a provider the registry knows, from settings nobody in core read.
 ///
 /// # Errors
 ///
-/// [`BuildError::NoProvider`] when the `openai-compat` feature is off.
-#[allow(unused_variables)]
-pub fn gemini_auth(
+/// [`BuildError::NoProvider`] when no extension in this build contributes that
+/// id — which is the same answer for a vendor left out by a cargo feature and
+/// for a word nobody has ever implemented, because from here they are the same
+/// thing. [`BuildError::Provider`] when the provider itself declines.
+pub fn named_provider(
+    id: &str,
+    settings: &ProviderSettings,
+    state_dir: &Path,
+) -> Result<Arc<dyn Provider>, BuildError> {
+    let def = registry()
+        .provider(id)
+        .ok_or_else(|| BuildError::NoProvider {
+            which: id.to_owned(),
+            known: provider_ids(),
+        })?;
+    let ctx = ProviderCtx::new(grant_store_for(state_dir, &def.grant, def.vars));
+    (def.build)(settings, &ctx).map_err(|e| BuildError::Provider {
+        message: e.to_string(),
+    })
+}
+
+/// One provider's login, over the store `orrery auth` and the provider share.
+///
+/// # Errors
+///
+/// [`BuildError::NoProvider`] when nothing contributes that id, or when what
+/// does has no login at all — a local model wants no credential, and offering a
+/// sign-in for it would be a ceremony with nothing behind it.
+pub fn named_auth(
+    id: &str,
+    settings: &ProviderSettings,
     state_dir: &Path,
 ) -> Result<Arc<dyn orrery_provider::ProviderAuth>, BuildError> {
-    #[cfg(feature = "openai-compat")]
-    {
-        use orrery_ext_provider_openai_compat::auth::{GEMINI_METHODS, OptionalKeyAuth};
-        Ok(Arc::new(OptionalKeyAuth::required(
-            GEMINI_GRANT,
-            grant_store(state_dir),
-            GEMINI_METHODS,
-        )))
-    }
-    #[cfg(not(feature = "openai-compat"))]
-    {
-        Err(BuildError::NoProvider {
-            which: GEMINI_GRANT.to_owned(),
-        })
-    }
+    let missing = || BuildError::NoProvider {
+        which: id.to_owned(),
+        known: signs_in().join(", "),
+    };
+    let def = registry().provider(id).ok_or_else(missing)?;
+    let build = def.auth.clone().ok_or_else(missing)?;
+    let ctx = ProviderCtx::new(grant_store_for(state_dir, &def.grant, def.vars));
+    Ok(build(settings, &ctx))
 }
 
-/// The store a provider and `orrery auth` share: the `creds` grant on disk,
-/// with the documented environment fallback behind it.
+/// Every registered provider that has a login, by id.
+///
+/// A hand-kept array of two names lived in `orrery-cli` before this. It is the
+/// same question asked of the build instead: a provider whose `auth` is `Some`
+/// can be signed in to, and one whose `auth` is `None` needs no credential —
+/// which is not the same as a login that always fails.
+#[must_use]
+pub fn signs_in() -> Vec<String> {
+    providers()
+        .into_iter()
+        .filter(|p| p.auth.is_some())
+        .map(|p| p.id)
+        .collect()
+}
+
+/// The store a provider and `orrery auth` share: the grant on disk, with the
+/// documented environment fallback behind it.
 ///
 /// One function, because "where does the token live" answered twice is how a
 /// login comes to write somewhere nothing reads — which is exactly what had
@@ -316,99 +278,39 @@ pub fn gemini_auth(
 /// only caller was a test.
 #[must_use]
 pub fn grant_store(state_dir: &Path) -> Arc<dyn orrery_ext_api::creds::CredStore> {
+    grant_store_for(state_dir, "", &[])
+}
+
+/// The same store, reading the variables **this provider declared**.
+///
+/// # Why the declaration matters
+///
+/// The fallback alone is `EnvCredStore::derived()`, which looks up
+/// `<GRANT>_API_KEY`. That is right for a provider whose vendor happened to
+/// follow the convention and silently wrong for every other one: a key in
+/// `GOOGLE_API_KEY` or `AZURE_OPENAI_KEY` was unreachable, and nothing anywhere
+/// could say so. `vars` is the provider's own answer to "where does my key come
+/// from", and this is the call that makes it load-bearing rather than
+/// documentation.
+#[must_use]
+pub fn grant_store_for(
+    state_dir: &Path,
+    grant: &str,
+    vars: &[orrery_proto::AuthVar],
+) -> Arc<dyn orrery_ext_api::creds::CredStore> {
     use orrery_ext_api::creds::{EnvCredStore, LayeredCredStore};
+    let mut env = EnvCredStore::derived();
+    if !grant.is_empty() && !vars.is_empty() {
+        env = env.with(grant, vars.iter().copied());
+    }
     Arc::new(LayeredCredStore::new(
         Arc::new(crate::creds::FileGrants::in_state_dir(state_dir)),
         // Read-only, and deliberately kept: a contributor with a key in their
         // shell, and a downstream CI that hands secrets in as variables.
         // `LayeredCredStore` writes to the primary only, so a login can never
         // land here.
-        Arc::new(EnvCredStore::derived()),
+        Arc::new(env),
     ))
-}
-
-/// The same store, but reading the variables **this provider declared**.
-///
-/// # Why there are two
-///
-/// [`grant_store`] falls back to `EnvCredStore::derived()`, which looks up
-/// `<GRANT>_API_KEY`. That is right for a provider whose vendor happened to
-/// follow the convention and silently wrong for every other one: a key in
-/// `GOOGLE_APPLICATION_CREDENTIALS` or `AZURE_OPENAI_KEY` was unreachable, and
-/// nothing anywhere could say so.
-///
-/// `methods` is the provider's own answer to "where does my key come from",
-/// and this is the call that makes it load-bearing rather than documentation.
-/// Without it the declaration is landed and unread — which is the state
-/// `AuthMethod.env` sat in between `3ad4750` and this change.
-#[must_use]
-pub fn grant_store_for(
-    state_dir: &Path,
-    grant: &str,
-    methods: &[orrery_provider::AuthMethod],
-) -> Arc<dyn orrery_ext_api::creds::CredStore> {
-    use orrery_ext_api::creds::{EnvCredStore, LayeredCredStore};
-    Arc::new(LayeredCredStore::new(
-        Arc::new(crate::creds::FileGrants::in_state_dir(state_dir)),
-        Arc::new(EnvCredStore::from_methods(grant, methods)),
-    ))
-}
-
-/// A device-code login for one provider, over a real authorization server.
-///
-/// `base_url` is the seam: `None` is the first-party origin, and a test points
-/// it at a loopback server in its own process. This is what `orrery auth login`
-/// calls, and the only reason the flow in
-/// `orrery_ext_provider_anthropic::oauth` is reachable from the product at all.
-///
-/// # Errors
-///
-/// [`BuildError::NoProvider`] when the `anthropic` feature is off, which is the
-/// honest answer: a build with no Anthropic provider has no Anthropic login.
-#[allow(unused_variables)]
-pub fn anthropic_auth(
-    grant: &str,
-    state_dir: &Path,
-    base_url: Option<&str>,
-) -> Result<Arc<dyn orrery_provider::ProviderAuth>, BuildError> {
-    #[cfg(feature = "anthropic")]
-    {
-        use orrery_ext_provider_anthropic::auth::ApiKeyAuth;
-        use orrery_ext_provider_anthropic::oauth::{
-            AUTH_BASE_URL, DeviceCodeAuth, HttpTransport, OAuthConfig,
-        };
-        use orrery_provider::{AuthMethod, EitherAuth};
-
-        let store = grant_store(state_dir);
-        let config = OAuthConfig {
-            grant: grant.to_owned(),
-            ..OAuthConfig::anthropic()
-        };
-        let transport = Arc::new(HttpTransport::new(base_url.unwrap_or(AUTH_BASE_URL)));
-
-        // Both halves, offered. This returned the device-code one alone, whose
-        // `client_id` is a placeholder until Anthropic publishes one — so the
-        // command the binary tells people to run reached the flow that cannot
-        // finish, while the key flow beside it, which works and is tested,
-        // could only be used by setting `ANTHROPIC_API_KEY` by hand.
-        Ok(Arc::new(
-            EitherAuth::new("How do you want to sign in to Anthropic?")
-                .or(
-                    AuthMethod::api_key("api-key", "Paste an API key", PASTE_VARS),
-                    Arc::new(ApiKeyAuth::new(grant, Arc::clone(&store))),
-                )
-                .or(
-                    AuthMethod::oauth("device-code", "Sign in with a device code"),
-                    Arc::new(DeviceCodeAuth::new(config, store, transport)),
-                ),
-        ))
-    }
-    #[cfg(not(feature = "anthropic"))]
-    {
-        Err(BuildError::NoProvider {
-            which: "anthropic".to_owned(),
-        })
-    }
 }
 
 /// A host for one extension's declared runtime.
@@ -436,10 +338,6 @@ pub fn host_for(
         RuntimeKind::Native => None,
         #[cfg(feature = "rpc-extensions")]
         other => {
-            // Resolved rather than matched. `Node | Python | Process` was the
-            // arm, and a `Custom("deno")` runtime had nowhere to go however
-            // completely it described itself - which is the same shape as
-            // `ProviderChoice` naming vendors, one layer down.
             let def = runtime_def(other)?;
             let host = orrery_host_rpc::RpcHost::with(def);
             host.install(ext, root);
@@ -453,48 +351,77 @@ pub fn host_for(
 
 /// The runtimes this build can start, by the name a manifest writes.
 ///
-/// First-party runtimes register here under the ids they have always used, so
-/// `runtime = "node"` resolves exactly as it did when this was a match arm.
-/// A runtime nobody registered answers `None`, and the caller reports a skip
-/// naming what *is* registered.
+/// Registered ones first, then the two this process can start with no
+/// extension behind them. There is no `match` here any more: `node` comes from
+/// `orrery-ext-runtime-node`, which is also what vendors the SDK beside an
+/// installed extension, and `runtime = "deno"` resolves the moment somebody
+/// registers one. A runtime nobody registered answers `None`, and the caller
+/// reports a skip naming what *is* registered.
 #[cfg(feature = "rpc-extensions")]
 #[must_use]
 pub fn runtime_def(
     runtime: &orrery_ext_api::RuntimeKind,
 ) -> Option<Arc<orrery_ext_api::runtime::RuntimeDef>> {
-    use orrery_ext_api::RuntimeKind;
-    match runtime {
-        // The node SDK is vendored by this def. Registering it here is what
-        // puts `@orrery/ext` back beside an installed extension: `orrery-host-rpc`
-        // may not depend on an `extensions/` crate (deps-check rule 1), and the
-        // facade is the one crate that may link both.
-        RuntimeKind::Node => Some(Arc::new(orrery_ext_runtime_node::def())),
-        RuntimeKind::Python => Some(Arc::new(orrery_host_rpc::first_party::python())),
-        RuntimeKind::Process => Some(Arc::new(orrery_host_rpc::first_party::process())),
-        _ => None,
+    if let Some(def) = registry().runtime(runtime) {
+        return Some(Arc::new(def));
     }
+    orrery_host_rpc::first_party::defs()
+        .into_iter()
+        .find(|def| &def.id == runtime)
+        .map(Arc::new)
+}
+
+/// Open the session store an id names.
+///
+/// # Errors
+///
+/// [`BuildError::NoStore`] when nothing in this build contributes that id, and
+/// [`BuildError::Store`] when the database will not open.
+pub fn named_store(
+    id: &str,
+    settings: &ProviderSettings,
+    state_dir: &Path,
+) -> Result<Arc<dyn SessionStore>, BuildError> {
+    let def = registry().store(id).ok_or(BuildError::NoStore)?;
+    (def.build)(&StoreCtx::new(state_dir), settings).map_err(BuildError::Store)
 }
 
 /// Open the default session store.
 ///
+/// The default is not a name core holds: it is the store this build registered.
+/// A build with exactly one has a default nobody had to write down, and a build
+/// with none has no session store, which is what `NoStore` says.
+///
 /// # Errors
 ///
-/// [`BuildError::NoStore`] when no store feature is enabled, and
-/// [`SessionError`] when the database will not open.
-#[allow(unused_variables)]
+/// [`BuildError::NoStore`] when no store is registered, and
+/// [`BuildError::Store`] when the database will not open.
 pub fn open_store(state_dir: &Path) -> Result<Arc<dyn SessionStore>, BuildError> {
-    #[cfg(feature = "sqlite")]
-    {
-        orrery_ext_session_sqlite::build(state_dir).map_err(BuildError::Store)
-    }
-    #[cfg(not(feature = "sqlite"))]
-    {
-        let _ = state_dir;
-        Err(BuildError::NoStore)
-    }
+    named_store(&default_store_id(), &ProviderSettings::new(), state_dir)
+}
+
+/// The id of the store a caller that named none gets.
+///
+/// The first registered store, by id. Empty when this build has none, which
+/// [`named_store`] turns into `NoStore`.
+#[must_use]
+pub fn default_store_id() -> String {
+    registry()
+        .stores()
+        .into_iter()
+        .next()
+        .map(|def| def.id)
+        .unwrap_or_default()
 }
 
 /// Load a fixture provider: one `.jsonl` per pass, the last one repeating.
+///
+/// Kept beside the registry rather than behind it, deliberately. The fixture
+/// replays a committed stream and opens no socket, and it is how every test in
+/// this tree runs without a key — so the suite must not depend on the extension
+/// host being up to reach it. The registered `fixture` provider answers a
+/// single stream through the seam; this answers a *sequence*, which is what a
+/// multi-pass turn needs.
 ///
 /// # Errors
 ///
@@ -510,33 +437,32 @@ pub fn fixture_provider(paths: &[std::path::PathBuf]) -> Result<Arc<dyn Provider
     {
         Err(BuildError::NoProvider {
             which: "fixture".to_owned(),
+            known: provider_ids(),
         })
     }
 }
 
-/// The built-in graders, for `orrery eval`.
+/// Every grader this build registered, ready to install.
 ///
-/// Behind the `graders` feature and **in the default set**: an eval runner with
-/// no grader can run a case and cannot score it, which is not a runner. The
-/// judge is optional because a judge costs money — a build with no provider
-/// bound for grading gets the two free graders rather than a failure.
+/// Found by `wires_not_encodes`: this used to call the grader crate's own
+/// installer directly, which is the facade knowing what a grader *is*. It asks
+/// the registry now, so a grader extension somebody installs is reached by the
+/// identical path — and a build with no grader extension gets an empty list
+/// rather than a runner that silently cannot score.
 ///
-/// This is here rather than in `orrery-eval` for the same reason everything
-/// else in this module is: `orrery-ext-graders` is an extension, and this is
-/// the one core crate allowed to name one.
-#[allow(unused_variables)]
+/// The judge is optional because a judge costs money: a build with no provider
+/// bound for grading gets the graders that need none, because the ones that do
+/// decline.
 #[must_use]
 pub fn graders(
     broker: Arc<dyn BrokerFacade>,
     store: Option<Arc<dyn SessionStore>>,
     judge: Option<(Arc<dyn Provider>, String)>,
 ) -> Vec<Arc<dyn orrery_grader::Grader>> {
-    #[cfg(feature = "graders")]
-    {
-        orrery_ext_graders::graders(broker, store, judge)
-    }
-    #[cfg(not(feature = "graders"))]
-    {
-        Vec::new()
-    }
+    let ctx = GraderCtx::new(broker).with_store(store).with_judge(judge);
+    registry()
+        .graders()
+        .into_iter()
+        .filter_map(|def| (def.build)(&ctx))
+        .collect()
 }

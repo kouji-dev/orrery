@@ -90,139 +90,19 @@ struct Allowed {
 /// **This list only shrinks.** Each entry names the plan task that removes it.
 const ALLOWED: &[Allowed] = &[
     Allowed {
-        file: "harness/core/crates/orrery-harness/src/build.rs",
-        vendor: "anthropic",
-        reason: "ProviderChoice::Anthropic - plan 19 Task B1 replaces it with Named { id }",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-harness/src/build.rs",
-        vendor: "openai",
-        reason: "ProviderChoice::OpenAiCompat - plan 19 Task B1",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-harness/src/build.rs",
-        vendor: "sqlite",
-        reason: "StoreChoice::Sqlite - plan 19 Task B1",
-    },
-    Allowed {
         file: "harness/core/crates/orrery-harness/src/features.rs",
         vendor: "anthropic",
-        reason: "anthropic_provider/anthropic_auth - plan 19 Task B3 moves them into the crate",
+        reason: "PERMANENT. The composition root names the crate it links, behind the cargo feature that selects it. A native extension in Rust must be linked at compile time and somebody has to do the linking; `wires_not_encodes` is the guard that matters here, and it passes because nothing above `register_native` knows this crate exists.",
     },
     Allowed {
         file: "harness/core/crates/orrery-harness/src/features.rs",
         vendor: "openai",
-        reason: "openai_compat_provider - plan 19 Task B3",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-harness/src/features.rs",
-        vendor: "gemini",
-        reason: "GEMINI_GRANT/GEMINI_BASE_URL and gemini_auth - plan 19 Task B3 deletes all three",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-harness/src/features.rs",
-        vendor: "googleapis.com",
-        reason: "GEMINI_BASE_URL's value - plan 19 Task B3",
+        reason: "PERMANENT. The same cargo feature and the same `register_native` line, one crate over. See the `anthropic` entry above.",
     },
     Allowed {
         file: "harness/core/crates/orrery-harness/src/features.rs",
         vendor: "sqlite",
-        reason: "the default session store is built here - plan 19 Task B1",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-harness/src/config.rs",
-        vendor: "anthropic",
-        reason: "the [provider] table's vendor match - plan 19 Task B4 replaces it with a lookup",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-harness/src/config.rs",
-        vendor: "openai",
-        reason: "the [provider] table's vendor match - plan 19 Task B4",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-harness/src/config.rs",
-        vendor: "gemini",
-        reason: "the [provider] table's vendor match - plan 19 Task B4",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-harness/src/config.rs",
-        vendor: "ollama",
-        reason: "a hardcoded localhost default - plan 19 Task B4",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-harness/src/config.rs",
-        vendor: "vllm",
-        reason: "a hardcoded localhost default - plan 19 Task B4",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-harness/src/config.rs",
-        vendor: "localhost:11434",
-        reason: "ollama's port, hardcoded in core - plan 19 Task B4",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-harness/src/config.rs",
-        vendor: "localhost:8000",
-        reason: "vllm's port, hardcoded in core - plan 19 Task B4",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-harness/src/config.rs",
-        vendor: "claude",
-        reason: "the default model `claude-sonnet-4-5` - plan 19 Task B4 moves it to the provider",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/mod.rs",
-        vendor: "anthropic",
-        reason: "FORMS help text and the --provider table - plan 19 Task B4 deletes this copy",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/mod.rs",
-        vendor: "openai",
-        reason: "FORMS help text and the --provider table - plan 19 Task B4",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/mod.rs",
-        vendor: "gemini",
-        reason: "the --provider table - plan 19 Task B4. NB: FORMS never learned `gemini`, so the help already lies",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/mod.rs",
-        vendor: "ollama",
-        reason: "FORMS help text and the --provider table - plan 19 Task B4",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/mod.rs",
-        vendor: "vllm",
-        reason: "FORMS help text and the --provider table - plan 19 Task B4",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/mod.rs",
-        vendor: "claude",
-        reason: "the default model `claude-sonnet-4-5` - plan 19 Task B4",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/mod.rs",
-        vendor: "localhost:11434",
-        reason: "ollama's port, second copy - plan 19 Task B4",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/mod.rs",
-        vendor: "localhost:8000",
-        reason: "vllm's port, second copy - plan 19 Task B4",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/auth.rs",
-        vendor: "anthropic",
-        reason: "DEFAULT_GRANT and SIGNS_IN - plan 19 Task B5 resolves them through the registry",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/auth.rs",
-        vendor: "gemini",
-        reason: "SIGNS_IN and the grant-name dispatch - plan 19 Task B5",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-cli/src/cmd/auth.rs",
-        vendor: "openai",
-        reason: "the feature named in the build hint - plan 19 Task B5",
+        reason: "PERMANENT. The same again for the session store: the feature that links it is named here and nowhere else. What it opens, and where, is `StoreDef`'s, and `open_store` no longer knows which store it got.",
     },
     Allowed {
         file: "harness/core/crates/orrery-config/src/import.rs",
@@ -302,14 +182,19 @@ fn no_core_crate_names_a_vendor() {
 /// The allowlist may not grow by accident.
 ///
 /// A number somebody has to edit deliberately, next to a plan that says which
-/// task removes which entry. It started at 41. When this reaches zero the rule needs no
-/// exceptions and [`ALLOWED`] can go.
+/// task removes which entry. It started at 41, and task B took it to 10.
+///
+/// Five of the ten are marked PERMANENT and say why in a sentence: three are
+/// the composition root naming the crate it links behind a cargo feature, and
+/// two are example prose and a test fixture. The other five name the plan task
+/// that removes them. When only the permanent ones are left, the rule is as
+/// enforced as a grep can make it.
 #[test]
 fn the_allowlist_only_shrinks() {
-    const AT_EF069B6: usize = 34;
+    const AT_TASK_B: usize = 10;
     assert!(
-        ALLOWED.len() <= AT_EF069B6,
-        "the allowlist grew from {AT_EF069B6} to {}. Every entry is core knowing \
+        ALLOWED.len() <= AT_TASK_B,
+        "the allowlist grew from {AT_TASK_B} to {}. Every entry is core knowing \
          something it should not; plan 19 exists to empty it, not to extend it.",
         ALLOWED.len()
     );

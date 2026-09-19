@@ -1,6 +1,6 @@
 # Client conformance fixtures
 
-Renderer tests are **data first, pixels second**. Every client — `sdk-rs`, `sdk-ts`,
+Renderer tests are **data first, pixels second**. Every client — `orrery-client`, `sdk-ts`,
 ratatui, Ink, json — replays these fixtures and asserts the same `SurfaceStore` state.
 
 [`../../docs/plans/08-protocol-transport.md`](../../docs/plans/08-protocol-transport.md)

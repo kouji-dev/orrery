@@ -164,6 +164,32 @@ Deep core is clean: `orrery-kernel`, `orrery-proto`, `orrery-policy`, `orrery-br
 2. **A `[runtime]` or `[ui.<id>]` table is argv built from configuration.** It must expand only `{root}`/`{entry}`/`{endpoint}`/`{session}`, never shell-interpolate, and inherit the trust tier of the layer it came from — otherwise "install an extension" becomes "run arbitrary argv". This is the one genuinely dangerous part of the plan.
 3. **Is G-agui worth doing at all?** A pinned schema URL for a protocol with exactly one dialect is speculation until a second exists. Recommended cut order if the diff grows: G-agui, G-isolate, the rest of G, then F-source. Never E.
 
+## Follow-on: a third-party client cannot speak AG-UI at all
+
+Found while relocating `orrery-client` out of `clients/` and into `core/crates`,
+which removed `deps-check`'s binary exception and left `FACADE` as the only one.
+
+`orrery-client` is `publish = false`, so a client outside this repository cannot
+depend on it — and it is the *only* way to hold an `AguiSession` or a
+`SurfaceStore`. Plan 19 makes a stranger's client **selectable**; this is what
+still stops one being **writable** in Rust.
+
+The crate's own comment proposes splitting the store from the session, and that
+is not sufficient: `store.rs` imports `orrery_agui::{AguiEvent, Frame, PatchOp}`
+and `orrery-agui` is `publish = false` too. The split only avoids publishing
+`orrery-transport`.
+
+Publishing both is mechanically smaller — every dependency already carries a
+`version` and neither reaches outside `orrery-proto`, which is already
+published, so it is two flag flips and no code movement. The cost is scope, not
+mechanics: `orrery-transport` is seq authority, the replay ring, the per-client
+coalescer and every listener, and publishing it commits that to a public API.
+
+**Sequencing:** publish `orrery-agui` first — it is a pure encoder with a small
+surface — then decide separately whether a third party gets the *session*
+(publish `orrery-transport`) or only the *projection* (do the split). Its own
+plan, not this one.
+
 ## Done when
 
 - [x] **H1.** The grep test is green and every allowlist entry has a written reason. *(41 entries at `ef069b6`; `the_allowlist_only_shrinks` pins the count so it cannot grow by accident.)*

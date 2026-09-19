@@ -16,7 +16,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use orrery_ext_api::def::ProviderDef;
+use orrery_ext_api::def::{GraderDef, ProviderDef, StoreDef};
+use orrery_ext_api::runtime::RuntimeDef;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -144,6 +145,57 @@ impl NativeRegistry {
             who.sort();
         }
         claims.into_iter().collect()
+    }
+
+    /// One contributed session store, by the id configuration names.
+    #[must_use]
+    pub fn store(&self, id: &str) -> Option<StoreDef> {
+        self.by_ext
+            .values()
+            .flat_map(|r| r.code.stores())
+            .find(|s| s.id == id)
+    }
+
+    /// Every contributed session store, sorted by id.
+    ///
+    /// A build with exactly one has a default nobody had to name; a build with
+    /// several has to be told which, and this is the list the message prints.
+    #[must_use]
+    pub fn stores(&self) -> Vec<StoreDef> {
+        let mut found: Vec<StoreDef> = self.by_ext.values().flat_map(|r| r.code.stores()).collect();
+        found.sort_by(|a, b| a.id.cmp(&b.id));
+        found
+    }
+
+    /// Every contributed grader, sorted by id.
+    ///
+    /// Not `grader(id)`: a runner installs the whole set and a suite file
+    /// selects by `kind`, so the useful question is "what does this build
+    /// have", not "give me this one".
+    #[must_use]
+    pub fn graders(&self) -> Vec<GraderDef> {
+        let mut found: Vec<GraderDef> =
+            self.by_ext.values().flat_map(|r| r.code.graders()).collect();
+        found.sort_by(|a, b| a.id.cmp(&b.id));
+        found
+    }
+
+    /// One contributed runtime, by the name a manifest writes.
+    #[must_use]
+    pub fn runtime(&self, id: &RuntimeKind) -> Option<RuntimeDef> {
+        self.by_ext
+            .values()
+            .flat_map(|r| r.code.runtimes())
+            .find(|d| &d.id == id)
+    }
+
+    /// Every contributed runtime, in registration order.
+    #[must_use]
+    pub fn runtimes(&self) -> Vec<RuntimeDef> {
+        self.by_ext
+            .values()
+            .flat_map(|r| r.code.runtimes())
+            .collect()
     }
 
     /// The manifests that did not parse, in registration order.

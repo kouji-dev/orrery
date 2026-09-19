@@ -411,6 +411,9 @@ pub struct SqliteSessions;
 /// The shipped manifest, compiled in so the binary and the source cannot drift.
 pub const MANIFEST: &str = include_str!("../orrery.toml");
 
+/// What configuration names this store, and what its `session` slot claims.
+pub const ID: &str = "sqlite";
+
 #[async_trait::async_trait]
 impl orrery_ext_api::NativeExtension for SqliteSessions {
     fn manifest(&self) -> &str {
@@ -427,6 +430,25 @@ impl orrery_ext_api::NativeExtension for SqliteSessions {
         Vec::new()
     }
 
+    /// The one store this crate contributes.
+    ///
+    /// `StoreChoice::Sqlite` used to be a variant of a core enum, which named a
+    /// database engine in a crate that has no business knowing one exists — and
+    /// left a third party's store with no variant to be. It is handed over here
+    /// instead, under the id the `session` slot already claimed, and the
+    /// facade resolves it by that id exactly as it resolves a provider.
+    fn stores(&self) -> Vec<orrery_ext_api::def::StoreDef> {
+        vec![orrery_ext_api::def::StoreDef::new(
+            ID,
+            "SQLite, in WAL mode, under the state directory",
+            std::sync::Arc::new(
+                |ctx: &orrery_ext_api::def::StoreCtx, _: &orrery_ext_api::def::Settings| {
+                    build(ctx.state_dir())
+                },
+            ),
+        )]
+    }
+
     async fn call(
         &self,
         tool: &str,
@@ -434,7 +456,7 @@ impl orrery_ext_api::NativeExtension for SqliteSessions {
         _ctx: &orrery_ext_api::CallCtx,
     ) -> Result<orrery_proto::Outcome, orrery_ext_api::HostError> {
         Err(orrery_ext_api::HostError::NoSuchTool {
-            ext: orrery_proto::ExtId::new("sqlite").expect("a literal ext id"),
+            ext: orrery_proto::ExtId::new(ID).expect("a literal ext id"),
             tool: tool.to_owned(),
         })
     }

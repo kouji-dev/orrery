@@ -26,7 +26,7 @@
 //! [budget]
 //! maxUsd = 2.50          # or maxMicroUsd = 2_500_000
 //!
-//! [prices."claude-sonnet-4-5"]
+//! [prices."vendorco-large"]
 //! inputPerMillion = 3_000_000    # micro-USD per million input tokens
 //! outputPerMillion = 15_000_000
 //! ```
@@ -170,75 +170,100 @@ pub fn kernel_config(values: &Provenanced, profile: &str, base: KernelConfig) ->
 ///
 /// ```toml
 /// [provider]
-/// kind = "anthropic"
-/// model = "claude-sonnet-4-5"
-/// credential = "anthropic"
-/// baseUrl = "http://127.0.0.1:9"   # a gateway, or a test's loopback server
+/// kind = "vendorco"                 # any registered provider id
+/// model = "vendorco-large"
+/// baseUrl = "http://127.0.0.1:9"    # a gateway, or a test loopback server
 /// ```
 ///
-/// `kind = "openai-compat"` (or `"ollama"` / `"vllm"`, which are aliases that
-/// carry a default `baseUrl`) points at any server speaking chat completions.
+/// Every key but `kind` is carried over **unread**, camelCase folded to
+/// snake_case, and handed to whichever extension registered that id. Core used
+/// to hold a `match` here over four vendor names, two well-known localhost
+/// ports and a default model — and a second copy of the same table lived in
+/// `orrery-cli`. The copies had already drifted.
 ///
-/// `kind = "fixture"` takes `passes`, one `.jsonl` per pass. An unknown kind is
-/// `None` rather than an error here: `Harness::build` is where a provider that
-/// cannot be built reports itself, with a message that names the feature.
+/// `kind = "fixture"` is the one shape read here, because it takes a *list*:
+/// one `.jsonl` per pass, which a flat table of strings cannot carry.
+///
+/// An id nothing registered still comes back as a choice. `Harness::build` is
+/// where it is reported, with a message listing what this build does have —
+/// one answer for the flag and the file, instead of a parser that refuses a
+/// word the config route would have accepted.
 #[must_use]
 pub fn provider_choice(values: &Provenanced, profile: &str) -> Option<crate::ProviderChoice> {
     let keys = Keys::new(values, profile);
-    match keys.str("provider.kind")? {
-        "anthropic" => Some(crate::ProviderChoice::Anthropic {
-            model: keys
-                .str("provider.model")
-                .unwrap_or("claude-sonnet-4-5")
-                .to_owned(),
-            credential: keys
-                .str("provider.credential")
-                .unwrap_or("anthropic")
-                .to_owned(),
-            base_url: keys.str("provider.baseUrl").map(str::to_owned),
-        }),
-        // Two spellings, one provider: `ollama` and `vllm` are what people
-        // actually type, and making them aliases costs a line and saves an
-        // issue.
-        "openai-compat" | "ollama" | "vllm" | "gemini" => {
-            Some(crate::ProviderChoice::OpenAiCompat {
-            model: keys.str("provider.model").unwrap_or_default().to_owned(),
-            credential: keys
-                .str("provider.credential")
-                .unwrap_or(match keys.str("provider.kind") {
-                    // Gemini's key is its own grant, so a logout from one
-                    // endpoint cannot take another's with it.
-                    Some("gemini") => crate::features::GEMINI_GRANT,
-                    _ => "openai-compat",
-                })
-                .to_owned(),
-            // A default only for the two servers that have a well-known port.
-            // `openai-compat` with no `baseUrl` is a configuration mistake and
-            // `Harness::build` says so, rather than dialling a guess.
-            base_url: keys
-                .str("provider.baseUrl")
-                .map(str::to_owned)
-                .unwrap_or_else(|| match keys.str("provider.kind") {
-                    Some("ollama") => "http://localhost:11434/v1".to_owned(),
-                    Some("vllm") => "http://localhost:8000/v1".to_owned(),
-                    Some("gemini") => crate::features::GEMINI_BASE_URL.to_owned(),
-                    _ => String::new(),
-                }),
-            })
-        }
-        "fixture" => {
-            let passes: Vec<std::path::PathBuf> = keys
-                .candidates("provider.passes")
-                .into_iter()
-                .map(|k| values.strings(&k))
-                .find(|v| !v.is_empty())?
-                .into_iter()
-                .map(std::path::PathBuf::from)
-                .collect();
-            Some(crate::ProviderChoice::Fixture { passes })
-        }
-        _ => None,
+    let kind = keys.str("provider.kind")?;
+    if kind == FIXTURE {
+        let passes: Vec<std::path::PathBuf> = keys
+            .candidates("provider.passes")
+            .into_iter()
+            .map(|k| values.strings(&k))
+            .find(|v| !v.is_empty())?
+            .into_iter()
+            .map(std::path::PathBuf::from)
+            .collect();
+        return Some(crate::ProviderChoice::Fixture { passes });
     }
+    Some(crate::ProviderChoice::Named {
+        id: kind.to_owned(),
+        settings: provider_settings(values, profile),
+    })
+}
+
+/// The one provider id this module reads rather than forwards.
+///
+/// Not a vendor: a fixture is a testing facility that replays a committed
+/// stream, and it is named here because its `passes` is a list and every other
+/// key in a `[provider]` table is a string.
+const FIXTURE: &str = "fixture";
+
+/// Every `[provider]` key but `kind`, as opaque data.
+///
+/// Read off the key list rather than deserialised, for the same reason
+/// [`price_table`] is: a struct with `model` and `base_url` fields would be
+/// core having an opinion about what a provider needs, and the next provider
+/// needs a different one.
+///
+/// `baseUrl` becomes `base_url`: a person writes camelCase in TOML, as every
+/// other key in this file does, and a provider reads the snake_case name the
+/// published `ProviderSettings` accessors use.
+fn provider_settings(values: &Provenanced, profile: &str) -> orrery_ext_api::def::ProviderSettings {
+    let mut settings = orrery_ext_api::def::ProviderSettings::new();
+    let mut roots = vec!["provider".to_owned()];
+    if !profile.is_empty() {
+        // The overlay is applied second so it wins, which is the same
+        // precedence `config explain` prints.
+        roots.push(format!("profile.{profile}.provider"));
+    }
+    for root in roots {
+        let dotted = format!("{root}.");
+        for key in values.keys_under(&root) {
+            let Some(rest) = key.strip_prefix(&dotted) else {
+                continue;
+            };
+            if rest == "kind" {
+                continue;
+            }
+            if let Some(value) = values.str(key) {
+                settings = settings.with(snake_case(rest), value);
+            }
+        }
+    }
+    settings
+}
+
+/// `baseUrl` → `base_url`. A dot in the key is left alone, so a nested table a
+/// provider declares for itself keeps its shape.
+fn snake_case(key: &str) -> String {
+    let mut out = String::with_capacity(key.len() + 2);
+    for c in key.chars() {
+        if c.is_ascii_uppercase() {
+            out.push('_');
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Every `[prices.<model>]` table in force, profile overlay included.
@@ -354,25 +379,28 @@ mod tests {
         assert_eq!(plain.budget.max_turns, 4);
     }
 
-    /// Round 5, item 2: the enum has a real-model variant, and configuration
-    /// can select it. The feature that links the provider is off here; the
-    /// *choice* is feature-independent on purpose, so the error a build without
-    /// it gives can name the feature instead of the variant not existing.
+    /// Round 5, item 2, as task B4 leaves it: configuration can select a real
+    /// provider, and core learns nothing about which one.
+    ///
+    /// The id here is deliberately one no build registers. That is the point:
+    /// this function no longer has a list to be absent from, so a stranger's
+    /// provider parses exactly as a first-party one does and the build is where
+    /// "nothing registered that" is reported.
     #[test]
     fn config_can_select_a_real_provider() {
         let vals = values(
-            "[provider]\nkind = \"anthropic\"\nmodel = \"claude-sonnet-4-5\"\n\
+            "[provider]\nkind = \"vendorco\"\nmodel = \"vendorco-large\"\n\
              credential = \"work-key\"\nbaseUrl = \"http://127.0.0.1:9\"\n",
         );
         match provider_choice(&vals, "").expect("a provider is named") {
-            crate::ProviderChoice::Anthropic {
-                model,
-                credential,
-                base_url,
-            } => {
-                assert_eq!(model, "claude-sonnet-4-5");
-                assert_eq!(credential, "work-key");
-                assert_eq!(base_url.as_deref(), Some("http://127.0.0.1:9"));
+            crate::ProviderChoice::Named { id, settings } => {
+                assert_eq!(id, "vendorco");
+                assert_eq!(settings.model(), Some("vendorco-large"));
+                // camelCase in the file, snake_case at the seam.
+                assert_eq!(settings.base_url(), Some("http://127.0.0.1:9"));
+                // A key core has never heard of is carried anyway, unread.
+                assert_eq!(settings.get("credential"), Some("work-key"));
+                assert_eq!(settings.get("kind"), None, "the id is not a setting");
             }
             other => panic!("wrong variant: {other:?}"),
         }
@@ -383,11 +411,11 @@ mod tests {
         // rest on fixtures.
         let split = values(
             "[provider]\nkind = \"fixture\"\npasses = [\"a.jsonl\"]\n\
-             [profile.live.provider]\nkind = \"anthropic\"\n",
+             [profile.live.provider]\nkind = \"vendorco\"\n",
         );
         assert!(matches!(
             provider_choice(&split, "live"),
-            Some(crate::ProviderChoice::Anthropic { .. })
+            Some(crate::ProviderChoice::Named { .. })
         ));
         assert!(matches!(
             provider_choice(&split, "other"),
@@ -395,11 +423,27 @@ mod tests {
         ));
     }
 
+    /// The `[provider]` table is handed over whole, and the profile overlay
+    /// wins key by key.
+    #[test]
+    fn the_provider_table_is_carried_over_unread() {
+        let vals = values(
+            "[provider]\nkind = \"vendorco\"\nbaseUrl = \"http://a\"\nseats = \"4\"\n\
+             [profile.live.provider]\nkind = \"vendorco\"\nbaseUrl = \"http://b\"\n",
+        );
+        let Some(crate::ProviderChoice::Named { settings, .. }) = provider_choice(&vals, "live")
+        else {
+            panic!("a provider is named")
+        };
+        assert_eq!(settings.base_url(), Some("http://b"), "the overlay wins");
+        assert_eq!(settings.get("seats"), Some("4"), "and the rest is kept");
+    }
+
     #[test]
     fn a_model_id_with_dots_in_it_still_prices() {
         let table = price_table(
             &values(
-                "[prices.\"claude-sonnet-4-5\"]\n\
+                "[prices.\"vendorco-large-4-5\"]\n\
                  inputPerMillion = 3000000\noutputPerMillion = 15000000\n",
             ),
             "",
@@ -410,7 +454,7 @@ mod tests {
             ..Usage::default()
         };
         assert_eq!(
-            table.micro_usd("claude-sonnet-4-5", &usage),
+            table.micro_usd("vendorco-large-4-5", &usage),
             Some(18_000_000)
         );
     }

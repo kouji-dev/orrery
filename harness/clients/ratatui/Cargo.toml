@@ -11,7 +11,7 @@ publish = false
 [dependencies]
 orrery-proto = { workspace = true }
 orrery-agui = { version = "0.1.0", path = "../../core/crates/orrery-agui" }
-orrery-client = { version = "0.1.0", path = "../sdk-rs" }
+orrery-client = { workspace = true }
 orrery-client-host = { workspace = true }
 ratatui = { workspace = true }
 crossterm = { workspace = true }

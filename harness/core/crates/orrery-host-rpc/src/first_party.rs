@@ -77,3 +77,18 @@ impl Launcher for NeedsProcessTable {
         ))
     }
 }
+
+/// The runtimes this crate registers for itself, as a list rather than a match.
+///
+/// **`node` is deliberately absent.** `orrery-ext-runtime-node` registers one
+/// whose [`Launcher::vendor`] writes `@orrery/ext` beside the extension, and a
+/// fallback here would silently shadow it in a build where that crate is
+/// linked — which is the regression wave 1 found: the node tests passed only
+/// because `node_modules` was already on disk. A build with no node runtime
+/// registered has no node runtime, and says so.
+///
+/// [`Launcher::vendor`]: orrery_ext_api::runtime::Launcher::vendor
+#[must_use]
+pub fn defs() -> Vec<RuntimeDef> {
+    vec![python(), process()]
+}

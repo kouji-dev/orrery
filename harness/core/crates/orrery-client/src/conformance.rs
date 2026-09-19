@@ -1,6 +1,6 @@
 //! The fixture runner, shared by every Rust client.
 //!
-//! `sdk-rs` runs these, and so do ratatui and `json` — a scenario that only the
+//! `orrery-client` runs these, and so do ratatui and `json` — a scenario that only the
 //! SDK checks is a scenario that stops describing the clients.
 
 use std::path::{Path, PathBuf};
@@ -79,7 +79,7 @@ pub const SCENARIO_COUNT: usize = 17;
 /// Where the fixtures live, relative to this crate.
 #[must_use]
 pub fn fixtures_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../clients/conformance")
 }
 
 /// Load one scenario file.

@@ -56,16 +56,34 @@ fn the_facade_may_link_an_extension_and_a_client() {
     assert_eq!(violations("harness-facade-exception"), Vec::<String>::new());
 }
 
-/// Rule 1's second allow-list entry: a **binary-only** `core/` crate is a
-/// composition root too. `orrery-cli` no longer links a renderer, but it does
-/// link `orrery-client` — the AG-UI SDK, filed under `clients/` though it draws
-/// nothing — so the exception is still load-bearing. A library may not.
+/// There is no second allow-list entry any more. A **binary-only** `core/`
+/// crate used to be excused as a composition root, but that exception only
+/// ever existed to cover `orrery-cli` naming `orrery-client` — the AG-UI SDK,
+/// which drew nothing and was merely *filed* under `clients/`. That crate now
+/// lives in `core/crates/orrery-client`, so the excuse has nothing left to
+/// excuse, and this fixture asserts the opposite of what it used to: a core
+/// binary linking a client is a violation, exactly as a core library is.
 #[test]
-fn a_core_binary_may_link_a_client() {
-    assert_eq!(violations("core-binary-links-client"), Vec::<String>::new());
+fn a_core_binary_may_not_link_a_client() {
+    let found = violations("core-binary-links-client");
+    assert_eq!(
+        found.len(),
+        1,
+        "expected exactly one violation, got {found:#?}"
+    );
+    let msg = &found[0];
+    assert!(msg.contains("fixture-cli"), "names the binary: {msg}");
+    assert!(
+        msg.contains("fixture-client-renderer"),
+        "names the client: {msg}"
+    );
+    assert!(
+        msg.contains("orrery-harness"),
+        "says the facade is the only exception: {msg}"
+    );
 }
 
-/// …and the same dependency from a core **library** is still a violation.
+/// …and the same dependency from a core **library** is a violation too.
 #[test]
 fn a_core_library_may_not_link_a_client() {
     let found = violations("core-lib-links-client");

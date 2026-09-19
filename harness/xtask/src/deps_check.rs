@@ -2,12 +2,11 @@
 //!
 //! Three rules, from `harness/docs/plans/00-overview.md`:
 //!
-//! 1. No `core/` crate depends on an `extensions/` or `clients/` crate. Two
-//!    exceptions, and both are composition roots rather than libraries:
-//!    [`FACADE`] and any **binary-only** core crate. A composition root is the
-//!    one place where the wiring is allowed to be concrete; a core *library*
-//!    that named a client would put a renderer underneath the kernel, which is
-//!    the thing the rule exists to stop.
+//! 1. No `core/` crate depends on an `extensions/` or `clients/` crate. **One**
+//!    exception: [`FACADE`], which is a composition root rather than a library.
+//!    A composition root is the one place where the wiring is allowed to be
+//!    concrete; a core *library* that named a client would put a renderer
+//!    underneath the kernel, which is the thing the rule exists to stop.
 //!
 //!    **[`FACADE`] may name a client as well as an extension.** It could only
 //!    name an extension until plan 19 task C, because the binary linked the two
@@ -23,10 +22,21 @@
 //!    same kind of thing: one crate, named by cargo features, holding every
 //!    first-party choice so that no library below it has to.
 //!
-//!    The binary exception stays only because `orrery-cli` still depends on
-//!    `orrery-client`, the AG-UI SDK, which is filed under `clients/` although
-//!    it is protocol infrastructure and links no renderer. Move that crate to
-//!    `core/` and this exception can go, leaving [`FACADE`] as the only one.
+//!    **There used to be a second exception: any binary-only core crate.** It
+//!    was never about binaries. It existed because `orrery-cli` depended on
+//!    `orrery-client` — the AG-UI SDK: an `AguiSession` and a `SurfaceStore`,
+//!    pure data, drawing nothing, depending on no client — which was *filed*
+//!    under `clients/` merely because clients are what consume it. The rule
+//!    reads a directory, so a misfiled crate read as a violation, and the
+//!    cheapest patch was to excuse the crate that named it. That patch was
+//!    wider than the problem: it excused every core binary from naming any
+//!    client, renderers included, on the strength of having no `[lib]`.
+//!
+//!    The crate now lives at `core/crates/orrery-client`, where it always
+//!    belonged, so nothing needs excusing and the exception is gone. Its
+//!    absence is the stronger statement: `core/` names a capability, never an
+//!    implementation, and the only crate permitted to name one — binary or
+//!    library — is the facade.
 //! 2. Every `extensions/` → `core/` dependency names a `publish = true` crate
 //!    **and** carries a `version`. `version` is what makes an extension
 //!    publishable; `path` is only what makes it build in-tree.
@@ -43,7 +53,7 @@ use std::process::Command;
 
 use serde::Deserialize;
 
-/// The one crate allowed to break rule 1: the facade an embedder names.
+/// The **only** crate allowed to break rule 1: the facade an embedder names.
 pub const FACADE: &str = "orrery-harness";
 
 /// Which half of the tree a workspace member lives in.
@@ -109,39 +119,14 @@ struct Package {
     #[serde(default)]
     publish: Option<Vec<String>>,
     dependencies: Vec<Dependency>,
-    #[serde(default)]
-    targets: Vec<Target>,
 }
 
 impl Package {
-    /// Whether this crate produces no library at all: a binary, and therefore a
-    /// composition root rather than something another crate can link.
-    fn is_binary_only(&self) -> bool {
-        !self.targets.iter().any(Target::is_library)
-    }
-
     fn is_published(&self) -> bool {
         match &self.publish {
             None => true,
             Some(registries) => !registries.is_empty(),
         }
-    }
-}
-
-#[derive(Debug, Deserialize)]
-struct Target {
-    /// `["lib"]`, `["bin"]`, `["test"]`, `["custom-build"]`, …
-    kind: Vec<String>,
-}
-
-impl Target {
-    fn is_library(&self) -> bool {
-        self.kind.iter().any(|k| {
-            matches!(
-                k.as_str(),
-                "lib" | "rlib" | "dylib" | "cdylib" | "staticlib" | "proc-macro"
-            )
-        })
     }
 }
 
@@ -221,14 +206,13 @@ fn check_metadata(metadata: &Metadata) -> Vec<String> {
             };
             let target_area = Area::of(&target.manifest_path, &metadata.workspace_root);
 
-            // Rule 1. Both exceptions are composition roots: the facade,
-            // which holds every first-party choice behind cargo features —
-            // extensions and renderers alike — and a binary-only core crate.
-            let excused = match target_area {
-                Area::Extension => package.name == FACADE,
-                Area::Client => package.name == FACADE || package.is_binary_only(),
-                _ => false,
-            };
+            // Rule 1. One exception, and it is a composition root rather
+            // than a library: the facade, which holds every first-party
+            // choice behind cargo features — extensions and renderers alike.
+            // Binaries are not excused; `orrery-client` moved into `core/`
+            // rather than being excused from there.
+            let excused =
+                matches!(target_area, Area::Extension | Area::Client) && package.name == FACADE;
             if area == Area::Core
                 && matches!(target_area, Area::Extension | Area::Client)
                 && !excused
@@ -236,7 +220,7 @@ fn check_metadata(metadata: &Metadata) -> Vec<String> {
                 violations.push(format!(
                     "rule 1: core crate `{}` depends on {} crate `{}` — \
                      no core library may depend on extensions/ or clients/ \
-                     (the exceptions are `{FACADE}` and a binary-only crate)",
+                     (the one exception is `{FACADE}`, the facade)",
                     package.name,
                     target_area.label(),
                     target.name,

@@ -13,6 +13,9 @@ publish = false
 # nothing else changes. See harness/extensions/README.md.
 [dependencies]
 orrery-ext-api = { version = "0.2", path = "../../../core/crates/orrery-ext-api" }
+orrery-proto = { version = "0.1", path = "../../../core/crates/orrery-proto" }
+async-trait = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

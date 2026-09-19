@@ -147,6 +147,26 @@ pub trait NativeExtension: Send + Sync {
         Vec::new()
     }
 
+    /// The session stores it contributes. Default: none.
+    ///
+    /// `session` is a singleton *slot* in a manifest — one store per extension
+    /// — but a build holds every registered one and configuration names which.
+    /// Core kept a `StoreChoice::Sqlite` variant before this, which named a
+    /// database engine in a crate that has no business knowing one exists.
+    fn stores(&self) -> Vec<crate::def::StoreDef> {
+        Vec::new()
+    }
+
+    /// The graders it contributes. Default: none.
+    ///
+    /// Found by `wires_not_encodes`: `graders` has been declarable since plan
+    /// 06 and nothing could hold one, so the three first-party graders were
+    /// reached by a function in the facade that named their crate outright —
+    /// exactly the shape `providers()` exists to remove, one capability over.
+    fn graders(&self) -> Vec<crate::def::GraderDef> {
+        Vec::new()
+    }
+
     /// Anything that has to happen before the first call. The default is
     /// nothing, which is what most bundles need.
     async fn activate(&self) -> Result<(), HostError> {

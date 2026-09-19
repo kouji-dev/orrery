@@ -4,9 +4,14 @@
 The one compiled into the `orrery` binary attaches over the in-process transport exactly as
 an external one attaches over a pipe.
 
+The Rust half of the SDK is **not** here. `orrery-client` — `AguiSession` +
+`SurfaceStore`, pure data, drawing nothing, depending on no client — lives at
+[`../core/crates/orrery-client`](../core/crates/orrery-client). It is protocol
+infrastructure every renderer links, not a renderer, and filing it here forced
+`deps_check` rule 1 to excuse a core binary for naming it.
+
 | Folder | Crate / package | What it owns |
 |---|---|---|
-| `sdk-rs/` | `orrery-client` | Rust `AguiSession` + `SurfaceStore`. Pure data, no drawing. |
 | `sdk-ts/` | `@orrery/client` | The same two things in TS, on stock `@ag-ui/client`. |
 | `ratatui/` | `orrery-client-ratatui` | Default TUI, linked into the `orrery` binary. |
 | `json/` | `orrery-client-json` | Line-delimited AG-UI events. Backs `run --json`, CI, evals. |

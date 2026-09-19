@@ -5,11 +5,14 @@ runtime = "native"
 id = "openai-compat"
 version = "0.0.0"
 
+# Four ids, one implementation. `gemini` used to be registered by the code and
+# declared by nothing, which nothing could catch while `providers` was
+# declarable and unreadable. See src/bundle.rs.
 [provides]
-providers = ["openai-compat"]
+providers = ["openai-compat", "ollama", "vllm", "gemini"]
 
 # The base URL is configuration, so the scope is broad here and narrowed by the
 # profile that binds a concrete endpoint.
 [requires]
 net = ["http://localhost/**", "https://**"]
-creds = ["openai-compat"]
+creds = ["openai-compat", "gemini"]

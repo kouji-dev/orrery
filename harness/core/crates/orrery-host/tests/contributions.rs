@@ -112,12 +112,12 @@ fn a_kind_with_no_seam_is_neither_claimed_nor_blamed() {
     );
 }
 
-/// Where the fix actually bites, once `Provider` joins `CHECKED` at task B3.
+/// Where the fix actually bites. `Provider` is in `CHECKED` as of task B3.
 ///
-/// Written now, ignored now, so the work that flips the gate has its assertion
-/// already waiting rather than having to remember to write one.
+/// This was written and `#[ignore]`d a wave early, so the work that flipped the
+/// gate had its assertion already waiting rather than having to remember to
+/// write one.
 #[test]
-#[ignore = "Provider joins CHECKED at plan 19 task B3, with the provider bundles"]
 fn a_promised_provider_nobody_supplies_is_reported() {
     let problems = promised_but_absent(&manifest(r#"providers = ["mistral"]"#), &supplied(&[]));
     let [only] = &problems[..] else {

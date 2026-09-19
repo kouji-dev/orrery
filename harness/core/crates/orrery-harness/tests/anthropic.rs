@@ -20,6 +20,7 @@
 
 #![cfg(feature = "anthropic")]
 
+use orrery_ext_api::def::ProviderSettings;
 use orrery_harness::{Harness, ProviderChoice, ResolvedConfig};
 use orrery_kernel::TurnOutcome;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -118,10 +119,13 @@ fn the_anthropic_variant_runs_a_turn_through_a_stub() {
     // before the turn finishes.
 
     let mut config = ResolvedConfig::fixture(dir.path(), Vec::new());
-    config.provider = ProviderChoice::Anthropic {
-        model: "claude-sonnet-4-5".to_owned(),
-        credential: "anthropic".to_owned(),
-        base_url: Some(base_url),
+    config.provider = ProviderChoice::Named {
+        id: "anthropic".to_owned(),
+        // The table, handed over unread. `base_url` is the seam a test points
+        // at a loopback server with; the grant is the provider's own.
+        settings: ProviderSettings::new()
+            .with("model", "claude-sonnet-4-5")
+            .with("base_url", base_url),
     };
     config.kernel.model = "claude-sonnet-4-5".to_owned();
 
@@ -183,10 +187,13 @@ fn a_token_in_the_creds_grant_is_what_signs_the_request() {
         })
         .expect("the grant is written");
 
-    config.provider = ProviderChoice::Anthropic {
-        model: "claude-sonnet-4-5".to_owned(),
-        credential: "anthropic".to_owned(),
-        base_url: Some(base_url),
+    config.provider = ProviderChoice::Named {
+        id: "anthropic".to_owned(),
+        // The table, handed over unread. `base_url` is the seam a test points
+        // at a loopback server with; the grant is the provider's own.
+        settings: ProviderSettings::new()
+            .with("model", "claude-sonnet-4-5")
+            .with("base_url", base_url),
     };
     config.kernel.model = "claude-sonnet-4-5".to_owned();
 

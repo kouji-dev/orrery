@@ -124,8 +124,15 @@ pub fn budget_of(ceiling: orrery_ext_api::ToolBudget) -> orrery_tools::ToolBudge
 ///
 /// So a kind joins this list when **both** halves are true: the trait has a
 /// method for it, and every first-party bundle supplies it through that method.
-/// `Provider` joins at plan 19 task B3, when the three provider bundles do.
-pub const CHECKED: &[ContributionKind] = &[ContributionKind::Tool];
+/// `Provider` joined at plan 19 task B3: `anthropic`, `openai-compat` (four
+/// ids from one crate) and `fixture` all hand their [`ProviderDef`]s over
+/// through `NativeExtension::providers()`, so a manifest promising a provider
+/// is now held to it — which is what caught `openai-compat` registering
+/// `gemini` under a manifest that declared only itself.
+///
+/// [`ProviderDef`]: orrery_ext_api::def::ProviderDef
+pub const CHECKED: &[ContributionKind] =
+    &[ContributionKind::Tool, ContributionKind::Provider];
 
 /// What a manifest promised and the code did not hand over.
 ///

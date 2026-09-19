@@ -35,9 +35,14 @@ use std::path::{Path, PathBuf};
 const COMPOSITION_ROOTS: &[&str] = &["register_native", "register_clients"];
 
 /// A function that names an extension crate, and why it is not yet through the
-/// seam. Each entry names the plan task that removes it.
+/// seam. Each entry named the plan task that removed it.
 ///
-/// **This list only shrinks.**
+/// **Empty, as of plan 19 task B.** The seven that were here — one provider
+/// builder per vendor, one login per vendor, the session store, the graders and
+/// a `runtime_def` with three hardcoded arms — all resolve through
+/// `NativeRegistry` now, by the id the contributing crate declared. The struct
+/// stays because the list only shrinks *from* something: an entry added here
+/// has to be argued for in a sentence, and the count below refuses one anyway.
 struct Encoded {
     /// The function, as `fn NAME(` is spelled in the source.
     function: &'static str,
@@ -45,40 +50,7 @@ struct Encoded {
     reason: &'static str,
 }
 
-const ENCODED: &[Encoded] = &[
-    Encoded {
-        function: "anthropic_provider",
-        reason: "one builder per vendor - plan 19 task B3 replaces it with ProviderDef",
-    },
-    Encoded {
-        function: "anthropic_auth",
-        reason: "one login per vendor - plan 19 task B3",
-    },
-    Encoded {
-        function: "gemini_auth",
-        reason: "one login per vendor - plan 19 task B3",
-    },
-    Encoded {
-        function: "openai_compat_provider",
-        reason: "one builder per vendor, and it branches on the gemini grant - plan 19 task B3",
-    },
-    Encoded {
-        function: "open_store",
-        reason: "the session store is named rather than resolved - plan 19 task B1 (StoreChoice)",
-    },
-    Encoded {
-        function: "graders",
-        reason: "FOUND BY THIS TEST. Graders are wired by hand exactly as providers are, and \
-                 ContributionKind::Grader is declarable and unread. Needs a GraderDef and a \
-                 seam of its own; not yet a plan 19 task.",
-    },
-    Encoded {
-        function: "runtime_def",
-        reason: "FOUND BY THIS TEST, and added the same day the rule was written: host_for's \
-                 match was replaced by a resolver that hardcodes three arms inside itself. The \
-                 match moved, it did not go. Plan 19 task D finishes it via runtimes().",
-    },
-];
+const ENCODED: &[Encoded] = &[];
 
 /// `fixture.rs` is not on the list on purpose.
 ///
@@ -118,11 +90,11 @@ fn only_the_composition_root_names_an_extension_crate() {
 /// exceptions went stale inside one wave.
 #[test]
 fn the_encoded_list_only_shrinks() {
-    const AT_WAVE_1: usize = 7;
+    const AT_TASK_B: usize = 0;
     assert!(
-        ENCODED.len() <= AT_WAVE_1,
-        "the list grew from {AT_WAVE_1} to {}. Every entry is the facade knowing \
-         what an extension IS; plan 19 exists to empty it.",
+        ENCODED.len() == AT_TASK_B,
+        "the list grew from {AT_TASK_B} to {}. Every entry is the facade knowing \
+         what an extension IS; plan 19 emptied it and it stays empty.",
         ENCODED.len()
     );
 

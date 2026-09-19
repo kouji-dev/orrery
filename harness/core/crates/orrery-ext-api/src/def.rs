@@ -147,11 +147,23 @@ impl ProviderCtx {
 }
 
 /// Build one provider from the settings configuration gave.
-pub type BuildProvider =
-    Arc<dyn Fn(&ProviderSettings, &ProviderCtx) -> Result<Arc<dyn Provider>, ProviderError> + Send + Sync>;
+pub type BuildProvider = Arc<
+    dyn Fn(&ProviderSettings, &ProviderCtx) -> Result<Arc<dyn Provider>, ProviderError>
+        + Send
+        + Sync,
+>;
 
 /// Build the login for one provider.
-pub type BuildAuth = Arc<dyn Fn(&ProviderCtx) -> Arc<dyn ProviderAuth> + Send + Sync>;
+///
+/// It takes the same settings the build does, because a login has
+/// configuration of its own: an authorization server on loopback is what
+/// `orrery auth login --auth-url` points a test at, and a `BuildAuth` that
+/// could not be told would have left that flag with nowhere to go.
+pub type BuildAuth =
+    Arc<dyn Fn(&ProviderSettings, &ProviderCtx) -> Arc<dyn ProviderAuth> + Send + Sync>;
+
+/// What follows the colon for a provider that takes a model and an endpoint.
+pub const DEFAULT_FORM: &str = "<model>[@<base-url>]";
 
 /// One provider an extension contributes.
 ///
@@ -185,6 +197,13 @@ pub struct ProviderDef {
     /// model on the same machine — and is not the same as "has a login that
     /// always fails".
     pub auth: Option<BuildAuth>,
+    /// What follows the colon in `--provider <id>:…`, for the help text.
+    ///
+    /// Generated help rather than a hand-kept table is the whole point of
+    /// task B4 — the two copies core held had already drifted, and one of them
+    /// never learned `gemini`. A provider whose argument is not a model says so
+    /// here, which is why the fixture's form is a path.
+    pub form: String,
 }
 
 impl std::fmt::Debug for ProviderDef {
@@ -210,7 +229,15 @@ impl ProviderDef {
             vars: &[],
             build,
             auth: None,
+            form: DEFAULT_FORM.to_owned(),
         }
+    }
+
+    /// Say what follows the colon, when it is not a model id.
+    #[must_use]
+    pub fn with_form(mut self, form: impl Into<String>) -> Self {
+        self.form = form.into();
+        self
     }
 
     /// Hold the credential under a name other than the id.
@@ -232,5 +259,197 @@ impl ProviderDef {
     pub fn with_auth(mut self, auth: BuildAuth) -> Self {
         self.auth = Some(auth);
         self
+    }
+}
+
+/// The same opaque table, under a name that does not say "provider".
+///
+/// A session store and a grader are configured exactly the way a provider is —
+/// a table core hands over without reading — so they share the type rather
+/// than each growing a near-copy of it.
+pub type Settings = ProviderSettings;
+
+/// What a session store is handed when it is opened.
+///
+/// A directory and nothing else: the store owns its own file layout under it,
+/// and core has no opinion about whether that is one database, three, or a
+/// socket to something already running.
+#[derive(Clone, Debug)]
+pub struct StoreCtx {
+    state_dir: std::path::PathBuf,
+}
+
+impl StoreCtx {
+    /// A context rooted at the state directory `--state-dir` named.
+    #[must_use]
+    pub fn new(state_dir: impl Into<std::path::PathBuf>) -> Self {
+        Self {
+            state_dir: state_dir.into(),
+        }
+    }
+
+    /// Where this store may keep its files.
+    #[must_use]
+    pub fn state_dir(&self) -> &std::path::Path {
+        &self.state_dir
+    }
+}
+
+/// Open one session store from the settings configuration gave.
+pub type BuildStore = Arc<
+    dyn Fn(
+            &StoreCtx,
+            &Settings,
+        ) -> Result<Arc<dyn orrery_session::SessionStore>, orrery_session::SessionError>
+        + Send
+        + Sync,
+>;
+
+/// One session store an extension contributes.
+///
+/// The `session` slot is a singleton in a manifest, so an extension declares at
+/// most one — but the *registry* holds every build's worth, and configuration
+/// names which by id. That is what replaces `StoreChoice::Sqlite`: core kept a
+/// variant naming a database engine, which is exactly the thing a third party
+/// could never add a variant to.
+#[derive(Clone)]
+pub struct StoreDef {
+    /// What configuration names.
+    pub id: String,
+    /// What a person is shown. The store's own words.
+    pub label: String,
+    /// Open one.
+    pub build: BuildStore,
+}
+
+impl std::fmt::Debug for StoreDef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoreDef")
+            .field("id", &self.id)
+            .field("label", &self.label)
+            .finish_non_exhaustive()
+    }
+}
+
+impl StoreDef {
+    /// A store under the id configuration names it by.
+    #[must_use]
+    pub fn new(id: impl Into<String>, label: impl Into<String>, build: BuildStore) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            build,
+        }
+    }
+}
+
+/// What a grader is handed when it is built.
+///
+/// Everything a grader could need from the running system, and nothing it
+/// could reach around: the broker is how it spawns and reads, the store is how
+/// it sees a transcript, and the judge is the provider an operator bound for
+/// scoring. Each is optional because a build that has none of them still has
+/// graders that work without them.
+#[derive(Clone)]
+pub struct GraderCtx {
+    broker: Arc<dyn crate::BrokerFacade>,
+    store: Option<Arc<dyn orrery_session::SessionStore>>,
+    judge: Option<(Arc<dyn Provider>, String)>,
+}
+
+impl std::fmt::Debug for GraderCtx {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GraderCtx")
+            .field("transcripts", &self.store.is_some())
+            .field("judge", &self.judge.as_ref().map(|(_, model)| model))
+            .finish_non_exhaustive()
+    }
+}
+
+impl GraderCtx {
+    /// A context over the one door out of an extension.
+    #[must_use]
+    pub fn new(broker: Arc<dyn crate::BrokerFacade>) -> Self {
+        Self {
+            broker,
+            store: None,
+            judge: None,
+        }
+    }
+
+    /// Where a transcript can be read back from.
+    #[must_use]
+    pub fn with_store(mut self, store: Option<Arc<dyn orrery_session::SessionStore>>) -> Self {
+        self.store = store;
+        self
+    }
+
+    /// The provider bound for scoring, and the model to score with.
+    #[must_use]
+    pub fn with_judge(mut self, judge: Option<(Arc<dyn Provider>, String)>) -> Self {
+        self.judge = judge;
+        self
+    }
+
+    /// The broker every effect goes through.
+    #[must_use]
+    pub fn broker(&self) -> Arc<dyn crate::BrokerFacade> {
+        Arc::clone(&self.broker)
+    }
+
+    /// The transcript store, when the caller had one.
+    #[must_use]
+    pub fn store(&self) -> Option<Arc<dyn orrery_session::SessionStore>> {
+        self.store.clone()
+    }
+
+    /// The judge, when one was bound.
+    #[must_use]
+    pub fn judge(&self) -> Option<(Arc<dyn Provider>, String)> {
+        self.judge.clone()
+    }
+}
+
+/// Build one grader, or decline.
+///
+/// `None` is not a failure: the model grader needs a judge, and a build with
+/// none of them is a build with two free graders rather than a broken one.
+pub type BuildGrader =
+    Arc<dyn Fn(&GraderCtx) -> Option<Arc<dyn orrery_grader::Grader>> + Send + Sync>;
+
+/// One grader an extension contributes.
+///
+/// The same shape as [`ProviderDef`], for the same reason: `graders` has been
+/// declarable in `[provides]` since plan 06 and nothing could hold one, so the
+/// three first-party graders were reached by a function in the facade that
+/// named their crate.
+#[derive(Clone)]
+pub struct GraderDef {
+    /// What a suite file names.
+    pub id: String,
+    /// What a person is shown.
+    pub label: String,
+    /// Make one, if this build can.
+    pub build: BuildGrader,
+}
+
+impl std::fmt::Debug for GraderDef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GraderDef")
+            .field("id", &self.id)
+            .field("label", &self.label)
+            .finish_non_exhaustive()
+    }
+}
+
+impl GraderDef {
+    /// A grader under the id a suite names it by.
+    #[must_use]
+    pub fn new(id: impl Into<String>, label: impl Into<String>, build: BuildGrader) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            build,
+        }
     }
 }

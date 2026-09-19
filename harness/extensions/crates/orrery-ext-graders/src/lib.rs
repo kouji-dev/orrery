@@ -27,6 +27,7 @@
 #![forbid(unsafe_code)]
 
 pub mod assertion;
+pub mod bundle;
 pub mod command;
 pub mod model;
 

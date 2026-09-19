@@ -34,6 +34,8 @@ use async_trait::async_trait;
 use orrery_proto::{Surface, SurfaceKind};
 use orrery_provider::{AuthCtx, AuthState, ProviderAuth, ProviderError};
 
+use orrery_ext_api::def::ProviderSettings;
+
 use crate::args::{AuthCommand, Cli};
 use crate::cmd::layers;
 use crate::exit::{Exit, fail};
@@ -42,48 +44,76 @@ use crate::exit::{Exit, fail};
 pub fn dispatch(cli: &Cli, command: &AuthCommand) -> ! {
     match command {
         AuthCommand::Login { provider, auth_url } => {
-            login(cli, grant_of(provider.as_deref()), auth_url.as_deref())
+            login(cli, one_of(provider.as_deref()), auth_url.as_deref())
         }
-        AuthCommand::Logout { provider } => logout(cli, grant_of(provider.as_deref())),
-        AuthCommand::Status { provider } => status(cli, grant_of(provider.as_deref())),
+        AuthCommand::Logout { provider } => logout(cli, one_of(provider.as_deref())),
+        AuthCommand::Status { provider } => match provider {
+            Some(named) => status(cli, vec![one_of(Some(named))]),
+            // With nothing named, every provider that signs in is reported.
+            // There is no default to pick: which provider a build has is the
+            // build's business, and a hardcoded favourite is how `DEFAULT_GRANT`
+            // came to name a vendor in a core crate.
+            None => status(cli, signs_in()),
+        },
     }
 }
 
-/// The grant a bare `orrery auth status` means.
+/// Every provider this build can sign in to, by id.
 ///
-/// One provider needs a login in this build, so defaulting is not a guess. A
-/// second one arriving is what turns this into a question.
-const DEFAULT_GRANT: &str = "anthropic";
+/// `SIGNS_IN` was a two-element array here, and one of its elements was a
+/// constant imported from the facade. It is the registry now: a provider whose
+/// `auth` is `Some` can be signed in to, and one whose `auth` is `None` needs
+/// no credential — which is not the same as a login that always fails, and is
+/// the honest answer for a model on the same machine.
+fn signs_in() -> Vec<String> {
+    orrery_harness::features::signs_in()
+}
 
-/// Every provider this binary knows how to sign in to.
+/// The provider a verb acts on.
 ///
-/// A short list, and it is checked rather than assumed: `orrery auth login
-/// nope` used to start an Anthropic login under a grant called `nope`, which is
-/// a command that appears to work and signs nobody in.
-const SIGNS_IN: &[&str] = &[DEFAULT_GRANT, orrery_harness::features::GEMINI_GRANT];
-
-fn grant_of(provider: Option<&str>) -> String {
-    let grant = provider.unwrap_or(DEFAULT_GRANT);
-    if !SIGNS_IN.contains(&grant) {
-        fail(
+/// `orrery auth login nope` used to start a login under a grant called `nope`,
+/// which is a command that appears to work and signs nobody in. It is checked
+/// against what is registered, and the refusal lists what is.
+fn one_of(provider: Option<&str>) -> String {
+    let known = signs_in();
+    match provider {
+        Some(id) if known.iter().any(|k| k == id) => id.to_owned(),
+        Some(id) => fail(
             Exit::Usage,
             format!(
-                "`{grant}` is not a provider this build can sign in to. What it can: {}",
-                SIGNS_IN.join(", ")
+                "`{id}` is not a provider this build can sign in to. What it can: {}",
+                list(&known)
             ),
-        );
+        ),
+        None => match known.as_slice() {
+            [only] => only.clone(),
+            _ => fail(
+                Exit::Usage,
+                format!("name a provider: {}", list(&known)),
+            ),
+        },
     }
-    grant.to_owned()
+}
+
+/// What is registered, or a sentence saying nothing is.
+fn list(known: &[String]) -> String {
+    if known.is_empty() {
+        "nothing — this build links no provider with a login; a provider is \
+         compiled in behind a cargo feature"
+            .to_owned()
+    } else {
+        known.join(", ")
+    }
 }
 
 /// Sign in, and wait for the person to finish.
-fn login(cli: &Cli, grant: String, auth_url: Option<&str>) -> ! {
-    let auth = auth_for(cli, &grant, auth_url);
+fn login(cli: &Cli, id: String, auth_url: Option<&str>) -> ! {
+    let auth = auth_for(cli, &id, auth_url);
     let json = layers::wants_json(cli);
     let ctx = Printing { json };
     match runtime().block_on(auth.login(&ctx)) {
         Ok(state) => {
-            report(&grant, &state, json);
+            report(&id, &state, json);
             match state {
                 AuthState::Ready { .. } | AuthState::Anonymous => Exit::Ok.exit(),
                 // A login that came back anything else did not sign anybody in,
@@ -95,18 +125,18 @@ fn login(cli: &Cli, grant: String, auth_url: Option<&str>) -> ! {
     }
 }
 
-/// Forget everything about one grant.
-fn logout(cli: &Cli, grant: String) -> ! {
-    let auth = auth_for(cli, &grant, None);
+/// Forget everything about one provider.
+fn logout(cli: &Cli, id: String) -> ! {
+    let auth = auth_for(cli, &id, None);
     match runtime().block_on(auth.logout()) {
         Ok(()) => {
             if layers::wants_json(cli) {
                 println!(
                     "{}",
-                    serde_json::json!({ "grant": grant, "state": "signed-out" })
+                    serde_json::json!({ "grant": id, "state": "signed-out" })
                 );
             } else {
-                println!("signed out of `{grant}`");
+                println!("signed out of `{id}`");
             }
             Exit::Ok.exit()
         }
@@ -115,25 +145,40 @@ fn logout(cli: &Cli, grant: String) -> ! {
 }
 
 /// Where this machine stands, without asking anyone anything.
-fn status(cli: &Cli, grant: String) -> ! {
-    let auth = auth_for(cli, &grant, None);
-    match runtime().block_on(auth.state()) {
-        Ok(state) => {
-            let code = match state {
-                AuthState::Ready { .. } | AuthState::Anonymous => Exit::Ok,
-                // 5, the same code a turn that needs a login exits with, so a
-                // script asking "can I run?" gets one answer from both.
-                _ => Exit::NeedsLogin,
-            };
-            report(&grant, &state, layers::wants_json(cli));
-            code.exit()
-        }
-        Err(e) => fail(Exit::Kernel, e),
+///
+/// Nothing here dials: [`ProviderAuth::state`] reads the grant on disk and the
+/// environment behind it, which is what keeps `orrery auth status` a command a
+/// person can put in a prompt.
+fn status(cli: &Cli, ids: Vec<String>) -> ! {
+    if ids.is_empty() {
+        fail(
+            Exit::Usage,
+            format!("nothing to report: {}", list(&ids)),
+        );
     }
+    let json = layers::wants_json(cli);
+    let runtime = runtime();
+    let mut code = Exit::Ok;
+    for id in &ids {
+        let auth = auth_for(cli, id, None);
+        match runtime.block_on(auth.state()) {
+            Ok(state) => {
+                if !matches!(state, AuthState::Ready { .. } | AuthState::Anonymous) {
+                    // 5, the same code a turn that needs a login exits with, so
+                    // a script asking "can I run?" gets one answer from both.
+                    code = Exit::NeedsLogin;
+                }
+                report(id, &state, json);
+            }
+            Err(e) => fail(Exit::Kernel, e),
+        }
+    }
+    code.exit()
 }
 
-/// The flow for one grant, over the store `orrery auth` and the provider share.
-fn auth_for(cli: &Cli, grant: &str, auth_url: Option<&str>) -> Arc<dyn ProviderAuth> {
+/// The flow for one provider, over the store `orrery auth` and the provider
+/// share.
+fn auth_for(cli: &Cli, id: &str, auth_url: Option<&str>) -> Arc<dyn ProviderAuth> {
     let workspace = cli.workspace.clone().unwrap_or_else(|| {
         std::env::current_dir().unwrap_or_else(|e| fail(Exit::Usage, format!("no workspace: {e}")))
     });
@@ -141,27 +186,19 @@ fn auth_for(cli: &Cli, grant: &str, auth_url: Option<&str>) -> Arc<dyn ProviderA
         .state_dir
         .clone()
         .unwrap_or_else(|| workspace.join(".orrery"));
-    // Each provider's own login, not one login with a provider argument: what
-    // a person is asked for is the provider's to decide.
-    let built = match grant {
-        g if g == orrery_harness::features::GEMINI_GRANT => {
-            orrery_harness::features::gemini_auth(&state_dir)
-        }
-        _ => orrery_harness::features::anthropic_auth(grant, &state_dir, auth_url),
-    };
-    let feature = match grant {
-        g if g == orrery_harness::features::GEMINI_GRANT => "openai-compat",
-        _ => "anthropic",
-    };
-    built.unwrap_or_else(|e| {
-        // Naming the flag is the whole message: a build without the feature has
-        // no login for that provider, and saying only "no provider" sends
-        // somebody looking for a configuration key that does not exist.
+    // Each provider builds its own login, and what a person is asked for is the
+    // provider's to decide. This used to be a `match` on the grant name with an
+    // arm per vendor, which is the same defect one verb over.
+    let mut settings = ProviderSettings::new();
+    if let Some(auth_url) = auth_url {
+        settings = settings.with("auth_url", auth_url);
+    }
+    orrery_harness::features::named_auth(id, &settings, &state_dir).unwrap_or_else(|e| {
         fail(
             Exit::Usage,
             format!(
-                "{e}
-  this build was made without it: `cargo build -p orrery-cli --features {feature}`"
+                "{e}\n  a provider is compiled in behind a cargo feature: \
+                 `cargo build -p orrery-cli --features <provider>`"
             ),
         )
     })
