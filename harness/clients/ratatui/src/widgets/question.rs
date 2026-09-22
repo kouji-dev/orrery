@@ -58,6 +58,12 @@ pub fn render_attributed(
         return;
     };
     let mut row = 0u16;
+    // An id that names somebody is shown; a generated one names nobody, and a
+    // line of hex tells a reader nothing. Its row is kept, as breathing room.
+    if asked_by.is_some_and(is_generated) {
+        row += 1;
+    }
+    let asked_by = asked_by.filter(|who| !is_generated(who));
     if let Some(who) = asked_by {
         super::put(
             buf,
@@ -76,7 +82,14 @@ pub fn render_attributed(
         theme.text(Some(orrery_proto::TextStyle::Emphasis)),
     );
     row += 1;
-    for (n, choice) in choices.iter().enumerate() {
+    // A list longer than the room scrolls, keeping the cursor on screen: a
+    // hosted provider lists dozens of models.
+    let room = usize::from(area.height.saturating_sub(row)).max(1);
+    let skip = selection
+        .at
+        .saturating_sub(room - 1)
+        .min(choices.len().saturating_sub(room));
+    for (n, choice) in choices.iter().enumerate().skip(skip) {
         if row >= area.height {
             break;
         }
@@ -107,6 +120,11 @@ pub fn render_attributed(
         );
         row += 1;
     }
+}
+
+/// Whether an id is one the system minted — a UUID — rather than a name.
+fn is_generated(id: &str) -> bool {
+    id.len() == 36 && id.chars().filter(|c| *c == '-').count() == 4
 }
 
 /// The attribution line, the prompt and one line per choice.

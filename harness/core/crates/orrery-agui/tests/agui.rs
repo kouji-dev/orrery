@@ -232,10 +232,12 @@ fn tool_args_are_emitted() {
             },
         });
         match out.as_slice() {
-            [AguiEvent::ToolCallArgs {
-                tool_call_id,
-                delta,
-            }] => {
+            [
+                AguiEvent::ToolCallArgs {
+                    tool_call_id,
+                    delta,
+                },
+            ] => {
                 assert_eq!(tool_call_id, &call.to_string(), "argued under its own call");
                 rebuilt.push_str(delta);
             }
@@ -321,4 +323,31 @@ fn interleaved_calls_keep_their_arguments() {
 
     assert_eq!(rebuilt[&one.to_string()], "{\"path\":\"a.txt\"}");
     assert_eq!(rebuilt[&two.to_string()], "{\"pattern\":\"TODO\"}");
+}
+
+/// A tool's markdown output, published while its call is open, stays a
+/// surface: it is not the model speaking, and must not read as an assistant
+/// message.
+#[test]
+fn markdown_while_a_call_is_open_is_the_tools_not_the_models() {
+    let mut enc = Encoder::new("s");
+    let call = orrery_proto::CallId::from_uuid(uuid::Uuid::from_u128(7));
+    enc.encode(&Event::ToolStarted {
+        seq: orrery_proto::Seq(1),
+        call,
+        r#ref: "builtin.read".parse::<ToolRef>().unwrap(),
+    });
+    let out = enc.encode(&Event::Delta {
+        seq: orrery_proto::Seq(2),
+        surface: sid(2),
+        patch: SurfacePatch::Replace {
+            id: sid(2),
+            value: orrery_proto::Surface::new(orrery_proto::SurfaceKind::Markdown {
+                value: "file contents".into(),
+                complete: true,
+            }),
+        },
+    });
+    let types: Vec<&str> = out.iter().map(AguiEvent::type_name).collect();
+    assert_eq!(types, ["STATE_DELTA"], "a surface, not a text message");
 }

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use orrery_proto::{CallId, Cell, ExtId, Surface, SurfaceKind, TextStyle};
+use orrery_proto::{CallId, Cell, ExtId, Surface, SurfaceId, SurfaceKind, TextStyle};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -75,6 +75,18 @@ impl Default for ToolBudget {
 pub trait SurfaceEmit: Send + Sync {
     /// Take one surface.
     fn emit(&self, surface: &Surface);
+
+    /// Take one surface, and say which id it went out under.
+    ///
+    /// A sink that keys what it publishes — the kernel's differ does — answers
+    /// with that key, and [`SurfaceSink::emit`] puts it on the surface it hands
+    /// back. That is what lets a tool's *result* name the surface it already
+    /// showed while it ran, so a client draws the two as one. The default says
+    /// nothing, which leaves the surface as it was.
+    fn emit_id(&self, surface: &Surface) -> Option<SurfaceId> {
+        self.emit(surface);
+        None
+    }
 }
 
 /// Every surface a sink was handed, in order.
@@ -204,10 +216,13 @@ impl SurfaceSink {
         Self { sink: Some(sink) }
     }
 
-    /// Emit a surface already built, and hand it back.
-    pub fn emit(&self, surface: Surface) -> Surface {
-        if let Some(sink) = &self.sink {
-            sink.emit(&surface);
+    /// Emit a surface already built, and hand it back — carrying the id it
+    /// went out under, when the sink keyed it.
+    pub fn emit(&self, mut surface: Surface) -> Surface {
+        if let Some(sink) = &self.sink
+            && let Some(id) = sink.emit_id(&surface)
+        {
+            surface.id.get_or_insert(id);
         }
         surface
     }

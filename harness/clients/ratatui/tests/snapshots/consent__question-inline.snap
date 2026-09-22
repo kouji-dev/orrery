@@ -12,9 +12,9 @@ Which crate?
 
 
 
-
-
-
-
->
-tokens — · — · execute · ^C cancel
+▄▀▄▄    Working… 0s
+▀ ▀▀    esc to interrupt
+╭──────────────────────────────────────────────────────────╮
+│ > type to queue a message · esc to interrupt             │
+╰──────────────────────────────────────────────────────────╯
+  esc to interrupt · ^C cancel            no model — /login

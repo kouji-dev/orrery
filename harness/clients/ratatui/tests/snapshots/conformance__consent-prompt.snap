@@ -3,7 +3,7 @@ source: harness/clients/ratatui/tests/conformance.rs
 expression: screen
 ---
 ── scrollback ──
-I will remove the build directory.
+⏺ I will remove the build directory.
 ▾ ✓ builtin.shell
 {"command":"rm -rf target","cwd":"."}
 ok
@@ -18,7 +18,7 @@ ok
 
 
 
-
-
->
-tokens — · — · execute · ^D exit
+╭──────────────────────────────────────────────────────────╮
+│ > Type a message, or / for commands                      │
+╰──────────────────────────────────────────────────────────╯
+  / for commands · ^D exit                no model — /login

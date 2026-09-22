@@ -311,6 +311,9 @@ pub mod host {
         /// it. **Started** runs, counted: with a flag instead of a count, the
         /// refusal of a second prompt ended the session with the first still
         /// running, and both were lost.
+        // `next = None` below is read by nobody and is not dead: it ends the borrow
+        // of `frames` so the next read can take it.
+        #[allow(unused_assignments)]
         async fn converse(
             &mut self,
             frames: &mut dyn Frames,
@@ -319,7 +322,11 @@ pub mod host {
             let mut lines = stdin_lines();
             let mut in_flight: usize = 0;
             let mut stdin_closed = false;
+            // One pending read of the frames, kept across iterations: a read
+            // dropped because a line arrived first can drop frames with it.
+            let mut next = Some(frames.next_frame());
             loop {
+                let mut arrived = None;
                 tokio::select! {
                     line = lines.recv(), if !stdin_closed => match line {
                         Some(line) => match read_line(&line) {
@@ -327,6 +334,13 @@ pub mod host {
                             Line::Prompt(prompt) => {
                                 control.submit(prompt);
                                 in_flight += 1;
+                            }
+                            // `/quit` is closing stdin, said out loud.
+                            Line::Command { name, .. } if name == "quit" || name == "exit" => {
+                                stdin_closed = true;
+                                if in_flight == 0 {
+                                    break;
+                                }
                             }
                             Line::Command { name, args } => {
                                 control.command(&name, args);
@@ -342,17 +356,22 @@ pub mod host {
                             }
                         }
                     },
-                    frame = frames.next_frame() => {
-                        let Some(frame) = frame else { break };
-                        let ended = matches!(frame.event, orrery_agui::AguiEvent::RunFinished { .. });
-                        self.inner.emit(&frame)?;
-                        if ended {
-                            in_flight = in_flight.saturating_sub(1);
-                            if stdin_closed && in_flight == 0 {
-                                break;
-                            }
+                    frame = next.as_mut().expect("a read is always pending") => {
+                        arrived = Some(frame);
+                    }
+                }
+                if let Some(frame) = arrived {
+                    next = None;
+                    let Some(frame) = frame else { break };
+                    let ended = matches!(frame.event, orrery_agui::AguiEvent::RunFinished { .. });
+                    self.inner.emit(&frame)?;
+                    if ended {
+                        in_flight = in_flight.saturating_sub(1);
+                        if stdin_closed && in_flight == 0 {
+                            break;
                         }
                     }
+                    next = Some(frames.next_frame());
                 }
             }
             Ok(())
@@ -378,6 +397,12 @@ pub mod host {
         let line = line.trim();
         if line.is_empty() {
             return Line::Nothing;
+        }
+        if let Some(shell) = line.strip_prefix('!') {
+            return Line::Command {
+                name: "shell".to_owned(),
+                args: Some(serde_json::Value::String(shell.trim().to_owned())),
+            };
         }
         if let Some(rest) = line.strip_prefix('/') {
             let (name, arg) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));

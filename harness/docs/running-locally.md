@@ -300,17 +300,38 @@ It always opens, and always shows a banner first: the version, the workspace
 
 | Type | What it does |
 |---|---|
-| `/model` | One list of every model across every provider you set up; the one in use is marked. Pick one and the **same conversation** carries on with it. |
-| `/login [id]` | Add a provider, or sign in to one again. |
-| `/help` | What you can type. |
-| Tab | Completes a `/command`. |
+| `/model [provider]` | One list of every model across every provider you set up; the one in use is marked. Pick one and the **same conversation** carries on with it. |
+| `/login [provider]` | Add a provider, or sign in to one again. A key it refuses is not kept. |
+| `/logout [provider]` | Forget a provider's stored key. |
+| `/providers` | Every provider this build has: set up, in use, key or none needed. |
+| `/mcp [add \| remove <name>]` | The MCP servers declared, and adding or removing one (saved to the user layer). A server connects when a session starts, so an added one is there after a restart. |
+| `/skills [add]` | The skills the model is given, and adding one (`~/.orrery/skills/<name>/SKILL.md`). The model sees it from the next message. |
+| `!<command>` | Run a shell command in the workspace. Its output is shown, and goes to the model with your next message. |
+| `/help` · `/quit` | What you can type · leave. |
+| Tab | Completes a command. Typing `/` lists them with their arguments; a whole name shows its own. |
 | ↑ ↓ Enter | Answer a question with choices. |
-| Esc | Close a question. |
+| Esc | Close a question, or stop the turn running. |
 | ^C · ^D | Stop a turn · quit. |
 
-A question with no choices, and a form, are answered by typing in the prompt
-line; a key is masked as you type or paste it and never enters history. A prompt
-sent with no model set up opens the picker instead of failing.
+The commands are a registry the host keeps (`orrery-cli/src/flows/commands.rs`,
+one `Command` implementation each): it dispatches through it, `/help` lists it,
+and it is published to the client with the banner — so what the input box
+suggests is exactly what the host will run.
+
+A question with no choices, and a form, are answered by typing in the input
+box; a key is masked as you type or paste it and never enters history. A prompt
+sent with no model set up opens the picker instead of failing. Something typed
+while a turn runs is **queued** and sent when it ends, shown as `⎿ queued: …`.
+
+While a turn runs, the line above the input shows what is happening — a small
+orrery, a planet orbiting its core, beside `Thinking… 3s` and how to stop it.
+The banner draws the ADE's icon (`ade/src-tauri/app-icon.svg`): its orbit and
+core, without the tile, rasterized from the SVG's own geometry and turned once
+as the session opens. `harness/clients/ratatui/tools/banner_icon.py`
+regenerates the geometry if the icon changes.
+
+Tool calls are drawn as they run — `▾ ✓ builtin.read`, the arguments, then what
+it produced — and a tool's output appears once, inside its call.
 
 `--provider ollama:qwen3:4b` still works, for this session only, and is not saved.
 

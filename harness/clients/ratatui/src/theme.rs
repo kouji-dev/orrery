@@ -80,6 +80,17 @@ impl Theme {
         self.paint(Style::default().fg(Color::DarkGray))
     }
 
+    /// What is happening right now: the spinner, the input box's border. The
+    /// violet of the app icon; bold where there is no colour.
+    #[must_use]
+    pub fn accent(self) -> Style {
+        if self.colour {
+            Style::default().fg(Color::Rgb(0xa8, 0x55, 0xf7))
+        } else {
+            Style::default().add_modifier(ratatui::style::Modifier::BOLD)
+        }
+    }
+
     /// The client's own chrome, which a surface may never borrow.
     #[must_use]
     pub fn chrome(self) -> Style {

@@ -257,6 +257,13 @@ export class SurfaceStore {
         const result: Surface = outcomeSurface(event.outcome) ?? {
           kind: { t: "text", value: event.content },
         };
+        // A tool that showed its output while it ran and returned the same
+        // surface as its result is drawn once, inside its call: the live copy
+        // is folded in rather than left beside it.
+        if (result.id !== undefined) {
+          const turn = this.target();
+          turn.surfaces = turn.surfaces.filter((s) => s.id !== result.id);
+        }
         return this.upsert(event.toolCallId, (s) => {
           s.status = status;
           if (s.kind.t === "stack") {

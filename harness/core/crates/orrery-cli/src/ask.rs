@@ -524,10 +524,15 @@ mod through_a_client {
                         }
                     }
                 }
-                if let (Some(id), Some(answer)) = (asked.as_deref(), self.answer.as_ref()) {
-                    control.intent(id, answer.clone());
-                    self.answer = None;
+                match (asked.as_deref(), self.answer.take()) {
+                    (Some(id), Some(answer)) => control.intent(id, answer),
+                    // Asked, and not answering: the person pressed `^C`. The
+                    // frames only end on an answer or a cancel, so a client
+                    // that merely stopped reading would wait forever.
+                    (Some(_), None) => control.cancel(),
+                    (None, answer) => self.answer = answer,
                 }
+                asked = None;
             }
             Ok(())
         }

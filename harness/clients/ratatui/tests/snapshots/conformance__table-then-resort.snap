@@ -17,7 +17,7 @@ orrery-proto  2358
 
 
 
-
-
->
-tokens — · — · execute · ^D exit
+╭──────────────────────────────────────────────────────────╮
+│ > Type a message, or / for commands                      │
+╰──────────────────────────────────────────────────────────╯
+  / for commands · ^D exit                no model — /login

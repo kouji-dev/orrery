@@ -7,6 +7,10 @@ pre-1.0 semver rather than a quiet addition.
 
 ### Added
 
+- `SurfaceEmit::emit_id`: emit and say which id the surface went out under,
+  with a default that says nothing. `SurfaceSink::emit` puts that id on the
+  surface it returns, so a tool's result names the surface it already showed
+  while it ran and a client draws the two as one.
 - `creds`: the `creds` grant as a store, shared by every provider extension.
   `CredStore` (async: `get`, `put`, `clear`, `has`), `BrokerCredStore`,
   `EnvCredStore`, `MemoryCredStore` and `LayeredCredStore`.

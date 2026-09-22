@@ -1,0 +1,348 @@
+//! Commands as contributions: a [`Command`] trait, and a [`CommandRegistry`]
+//! every command a person can type is registered in.
+//!
+//! # Why a registry
+//!
+//! Three things need the same list: dispatch (`/login` runs the login flow),
+//! `/help` (what can be typed), and the composer (completion as you type, and
+//! each command's arguments once you have typed its name). A `match` in one
+//! place and a constant in each client is three lists that drift; a registry
+//! is one. The host publishes its [`CommandRegistry::specs`] with the banner,
+//! so a client completes and hints from what the host will actually run —
+//! including a command registered later, which no client has to learn.
+//!
+//! Registering one is implementing [`Command`] and calling
+//! [`CommandRegistry::register`]; the flow machinery ([`Flows`]) is what a
+//! command's [`Command::run`] is handed to ask its questions with.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+
+use super::{FlowError, Flows};
+
+/// One thing a person can type.
+#[async_trait]
+pub trait Command: Send + Sync {
+    /// What is typed, with its sigil: `/model`, or `!` for the shell.
+    fn name(&self) -> &'static str;
+
+    /// Other spellings that run it.
+    fn aliases(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Its arguments, as a usage hint: `[provider]`, `<command>`, `add | remove`.
+    fn args(&self) -> &'static str {
+        ""
+    }
+
+    /// What it does, in one line.
+    fn summary(&self) -> &'static str;
+
+    /// Run it. `arg` is whatever followed the name, trimmed, if anything.
+    ///
+    /// # Errors
+    ///
+    /// [`FlowError`], said to the person as the run's error.
+    async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError>;
+}
+
+/// Every command, in the order `/help` and completion list them.
+#[derive(Clone, Default)]
+pub struct CommandRegistry {
+    commands: Vec<Arc<dyn Command>>,
+}
+
+impl std::fmt::Debug for CommandRegistry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list()
+            .entries(self.commands.iter().map(|c| c.name()))
+            .finish()
+    }
+}
+
+impl CommandRegistry {
+    /// The commands this build ships.
+    #[must_use]
+    pub fn builtin() -> Self {
+        let mut registry = Self::default();
+        registry.register(Arc::new(Model));
+        registry.register(Arc::new(Login));
+        registry.register(Arc::new(Logout));
+        registry.register(Arc::new(Providers));
+        registry.register(Arc::new(Mcp));
+        registry.register(Arc::new(Skills));
+        registry.register(Arc::new(Shell));
+        registry.register(Arc::new(Help));
+        registry.register(Arc::new(Quit));
+        registry
+    }
+
+    /// Add one. A command with a name already taken replaces the old one.
+    pub fn register(&mut self, command: Arc<dyn Command>) {
+        self.commands.retain(|c| c.name() != command.name());
+        self.commands.push(command);
+    }
+
+    /// The command a typed name runs, by name or alias, with or without its
+    /// sigil.
+    #[must_use]
+    pub fn find(&self, typed: &str) -> Option<Arc<dyn Command>> {
+        let bare = typed.trim_start_matches('/');
+        self.commands
+            .iter()
+            .find(|c| {
+                c.name().trim_start_matches('/') == bare
+                    || c.aliases().contains(&bare)
+                    // The shell is typed `!`, and asked for as `shell`.
+                    || (c.name() == "!" && bare == "shell")
+            })
+            .cloned()
+    }
+
+    /// Every command, in order.
+    pub fn iter(&self) -> impl Iterator<Item = &Arc<dyn Command>> {
+        self.commands.iter()
+    }
+
+    /// What a client needs to complete and hint: name, arguments, summary.
+    #[must_use]
+    pub fn specs(&self) -> serde_json::Value {
+        serde_json::Value::Array(
+            self.commands
+                .iter()
+                .map(|c| {
+                    serde_json::json!({
+                        "name": c.name(),
+                        "args": c.args(),
+                        "summary": c.summary(),
+                    })
+                })
+                .collect(),
+        )
+    }
+
+    /// `/help`: every command, its arguments and what it does.
+    #[must_use]
+    pub fn help(&self) -> String {
+        let mut out = String::from("Type a message to talk to the model, or:\n\n");
+        for c in &self.commands {
+            let usage = match (c.name(), c.args()) {
+                ("!", args) => format!("!{args}"),
+                (name, "") => name.to_owned(),
+                (name, args) => format!("{name} {args}"),
+            };
+            out.push_str(&format!("- `{usage}` — {}\n", c.summary()));
+        }
+        out.push_str("- `Esc` — close a question, or stop a turn · `^D` — quit\n");
+        out
+    }
+}
+
+struct Model;
+#[async_trait]
+impl Command for Model {
+    fn name(&self) -> &'static str {
+        "/model"
+    }
+    fn aliases(&self) -> &'static [&'static str] {
+        &["models"]
+    }
+    fn args(&self) -> &'static str {
+        "[provider]"
+    }
+    fn summary(&self) -> &'static str {
+        "switch the model, across every provider you set up"
+    }
+    async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
+        flows.model(arg).await
+    }
+}
+
+struct Login;
+#[async_trait]
+impl Command for Login {
+    fn name(&self) -> &'static str {
+        "/login"
+    }
+    fn args(&self) -> &'static str {
+        "[provider]"
+    }
+    fn summary(&self) -> &'static str {
+        "add a provider, or sign in to one again"
+    }
+    async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
+        flows.login(arg).await
+    }
+}
+
+struct Logout;
+#[async_trait]
+impl Command for Logout {
+    fn name(&self) -> &'static str {
+        "/logout"
+    }
+    fn args(&self) -> &'static str {
+        "[provider]"
+    }
+    fn summary(&self) -> &'static str {
+        "forget a provider's stored key"
+    }
+    async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
+        flows.logout(arg).await
+    }
+}
+
+struct Providers;
+#[async_trait]
+impl Command for Providers {
+    fn name(&self) -> &'static str {
+        "/providers"
+    }
+    fn summary(&self) -> &'static str {
+        "every provider, and which are set up"
+    }
+    async fn run(&self, flows: &Flows, _arg: Option<&str>) -> Result<String, FlowError> {
+        flows.providers().await
+    }
+}
+
+struct Mcp;
+#[async_trait]
+impl Command for Mcp {
+    fn name(&self) -> &'static str {
+        "/mcp"
+    }
+    fn args(&self) -> &'static str {
+        "[add | remove <name>]"
+    }
+    fn summary(&self) -> &'static str {
+        "the MCP servers, and adding or removing one"
+    }
+    async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
+        flows.mcp(arg).await
+    }
+}
+
+struct Skills;
+#[async_trait]
+impl Command for Skills {
+    fn name(&self) -> &'static str {
+        "/skills"
+    }
+    fn aliases(&self) -> &'static [&'static str] {
+        &["skill"]
+    }
+    fn args(&self) -> &'static str {
+        "[add]"
+    }
+    fn summary(&self) -> &'static str {
+        "the skills the model is given, and adding one"
+    }
+    async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
+        flows.skills(arg).await
+    }
+}
+
+struct Shell;
+#[async_trait]
+impl Command for Shell {
+    fn name(&self) -> &'static str {
+        "!"
+    }
+    fn args(&self) -> &'static str {
+        "<command>"
+    }
+    fn summary(&self) -> &'static str {
+        "run a shell command; its output goes with your next message"
+    }
+    async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
+        flows.shell(arg).await
+    }
+}
+
+struct Help;
+#[async_trait]
+impl Command for Help {
+    fn name(&self) -> &'static str {
+        "/help"
+    }
+    fn aliases(&self) -> &'static [&'static str] {
+        &["?"]
+    }
+    fn summary(&self) -> &'static str {
+        "what you can type"
+    }
+    async fn run(&self, flows: &Flows, _arg: Option<&str>) -> Result<String, FlowError> {
+        Ok(flows.commands.help())
+    }
+}
+
+struct Quit;
+#[async_trait]
+impl Command for Quit {
+    fn name(&self) -> &'static str {
+        "/quit"
+    }
+    fn aliases(&self) -> &'static [&'static str] {
+        &["exit"]
+    }
+    fn summary(&self) -> &'static str {
+        "leave"
+    }
+    /// A client leaves by itself; this is what one that did not gets told.
+    async fn run(&self, _flows: &Flows, _arg: Option<&str>) -> Result<String, FlowError> {
+        Ok("Close the client to leave: `^D`, or end its input.\n".to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_an_alias_and_the_shell_all_find_their_command() {
+        let registry = CommandRegistry::builtin();
+        assert_eq!(registry.find("/model").map(|c| c.name()), Some("/model"));
+        assert_eq!(registry.find("models").map(|c| c.name()), Some("/model"));
+        assert_eq!(registry.find("shell").map(|c| c.name()), Some("!"));
+        assert!(registry.find("/nope").is_none());
+    }
+
+    #[test]
+    fn specs_carry_what_a_composer_hints() {
+        let specs = CommandRegistry::builtin().specs();
+        let login = specs
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == "/login")
+            .expect("registered");
+        assert_eq!(login["args"], "[provider]");
+        assert!(login["summary"].as_str().unwrap().contains("provider"));
+    }
+
+    #[test]
+    fn registering_a_name_again_replaces_it() {
+        struct Mine;
+        #[async_trait]
+        impl Command for Mine {
+            fn name(&self) -> &'static str {
+                "/help"
+            }
+            fn summary(&self) -> &'static str {
+                "mine"
+            }
+            async fn run(&self, _: &Flows, _: Option<&str>) -> Result<String, FlowError> {
+                Ok(String::new())
+            }
+        }
+        let mut registry = CommandRegistry::builtin();
+        let before = registry.iter().count();
+        registry.register(Arc::new(Mine));
+        assert_eq!(registry.iter().count(), before);
+        assert_eq!(registry.find("/help").map(|c| c.summary()), Some("mine"));
+        assert!(registry.help().contains("mine"));
+    }
+}

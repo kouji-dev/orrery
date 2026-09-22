@@ -16,6 +16,7 @@ orrery-client-host = { workspace = true }
 ratatui = { workspace = true }
 crossterm = { workspace = true }
 serde_json = { workspace = true }
+serde = { workspace = true }
 thiserror = { workspace = true }
 async-trait = { workspace = true }
 tokio = { workspace = true }
@@ -27,4 +28,3 @@ insta = { workspace = true }
 orrery-ported = { path = "../ported" }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 schemars = { workspace = true }
-serde = { workspace = true }

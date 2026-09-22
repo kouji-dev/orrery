@@ -109,6 +109,10 @@ impl Renderer for Tui {
         } else {
             self.watch(frames).await
         };
+        // Everything settled is in scrollback already; what is left in the
+        // live region is chrome, and leaving it would sit under whatever
+        // prints next.
+        let _ = self.terminal.clear();
         terminal::restore();
         outcome
     }
@@ -116,23 +120,36 @@ impl Renderer for Tui {
 
 impl Tui {
     /// A person at the keyboard: frames in, intents out.
+    // `next = None` below is read by nobody and is not dead: it ends the borrow
+    // of `frames` so the next read can take it.
+    #[allow(unused_assignments)]
     async fn converse(
         &mut self,
         frames: &mut dyn Frames,
         control: &dyn Control,
     ) -> Result<(), RenderError> {
         let mut keys = key_reader();
+        // The clock the spinner and the consent countdown run on. A tick only
+        // redraws when something on screen moved.
+        let mut tick = tokio::time::interval(std::time::Duration::from_millis(50));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        // **One** pending read of the frames, kept across iterations. A fresh
+        // `next_batch()` per `select!` is dropped whenever the tick or a key
+        // wins, and a source that coalesces a burst drops the frames it had
+        // already taken with it: a run's `RUN_STARTED` went missing that way,
+        // and the question it put up took no keys.
+        let mut next = Some(frames.next_batch());
         loop {
+            let mut ended = None;
             tokio::select! {
-                batch = frames.next_batch() => {
-                    if batch.is_empty() {
-                        break;
+                _ = tick.tick() => {
+                    self.app.advance(50);
+                    if !self.app.is_dirty() {
+                        continue;
                     }
-                    for frame in &batch {
-                        for out in self.app.apply(frame) {
-                            send(control, out);
-                        }
-                    }
+                }
+                batch = next.as_mut().expect("a read is always pending") => {
+                    ended = Some(batch);
                 }
                 input = keys.recv() => {
                     let Some(input) = input else { break };
@@ -153,6 +170,19 @@ impl Tui {
                         send(control, out);
                     }
                 }
+            }
+            if let Some(batch) = ended {
+                // The read finished: take what it brought, then start the next.
+                next = None;
+                if batch.is_empty() {
+                    break;
+                }
+                for frame in &batch {
+                    for out in self.app.apply(frame) {
+                        send(control, out);
+                    }
+                }
+                next = Some(frames.next_batch());
             }
             self.flush()?;
             let app = &mut self.app;
@@ -239,9 +269,24 @@ enum Input {
 
 /// Keys and pastes, off the blocking reader `crossterm` gives and onto the loop.
 fn key_reader() -> tokio::sync::mpsc::UnboundedReceiver<Input> {
-    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Input>();
     std::thread::spawn(move || {
-        while let Ok(event) = crossterm::event::read() {
+        loop {
+            // Polled, and stopped as soon as nobody is listening. A reader
+            // blocked in `read` outlives the renderer that started it and
+            // swallows the next key: the trust prompt's reader took the first
+            // keystroke of the session that opened after it.
+            if tx.is_closed() {
+                return;
+            }
+            match crossterm::event::poll(std::time::Duration::from_millis(50)) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(_) => return,
+            }
+            let Ok(event) = crossterm::event::read() else {
+                return;
+            };
             let input = match event {
                 // Windows reports a press and a release for every key; only the
                 // press is a keystroke.

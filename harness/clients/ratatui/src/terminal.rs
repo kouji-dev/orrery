@@ -42,9 +42,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crossterm::ExecutableCommand;
 use crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
-use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::buffer::Buffer;
+use ratatui::{Terminal, TerminalOptions, Viewport};
 
 use crate::app::RestoreGuard;
 use crate::scrollback::Scrollback;
@@ -87,9 +87,27 @@ pub fn setup() -> std::io::Result<Terminal<CrosstermBackend<Stdout>>> {
     enable_raw_mode()?;
     let mut out = stdout();
     out.execute(EnableBracketedPaste)?;
-    let terminal = Terminal::new(CrosstermBackend::new(out))?;
+    // **Inline**, not fullscreen. `insert_before` — how a settled turn reaches
+    // scrollback — does nothing at all on any other viewport, so a fullscreen
+    // terminal dropped every finished turn off the screen the moment it
+    // settled: the answer streamed, then vanished. Two thirds of the screen is
+    // live; the rest is the transcript, scrolling up into the terminal's own
+    // history as turns settle.
+    let rows = crossterm::terminal::size().map_or(24, |(_, rows)| rows);
+    let terminal = Terminal::with_options(
+        CrosstermBackend::new(out),
+        TerminalOptions {
+            viewport: Viewport::Inline(live_rows(rows)),
+        },
+    )?;
     RAW.store(true, Ordering::SeqCst);
     Ok(terminal)
+}
+
+/// How many rows the live region gets on a terminal this tall.
+#[must_use]
+pub fn live_rows(rows: u16) -> u16 {
+    (rows.saturating_mul(2) / 3).max(10).min(rows)
 }
 
 /// Undo [`setup`]. Safe to call twice, and called from a `Drop` and from the
@@ -153,6 +171,11 @@ impl<W: Write> Scrollback for TerminalScrollback<'_, W> {
 mod tests {
     use super::*;
 
+    /// Both tests read and write the one process-wide raw flag, and the test
+    /// runner runs them on two threads at once: one set it while the other
+    /// asserted it clear. They take turns.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// A panic inside the TUI path leaves the terminal restored.
     ///
     /// The raw-mode *flag* is what is asserted rather than a real tty: a test
@@ -161,6 +184,9 @@ mod tests {
     /// that never installed. Both are exercised here for real.
     #[test]
     fn panic_restores_the_terminal() {
+        let _turn = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         install_panic_hook();
         RAW.store(true, Ordering::SeqCst);
 
@@ -177,6 +203,9 @@ mod tests {
     /// undoing it twice is still safe.
     #[test]
     fn restoring_twice_is_fine() {
+        let _turn = SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         restore();
         restore();
         assert!(!is_raw());

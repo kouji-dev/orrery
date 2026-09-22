@@ -28,7 +28,7 @@ Apply 2 changed lines to sink.rs?
 
 
 
-
-
->
-tokens — · — · execute · ^D exit
+╭──────────────────────────────────────────────────────────╮
+│ > Type a message, or / for commands                      │
+╰──────────────────────────────────────────────────────────╯
+  / for commands · ^D exit                no model — /login

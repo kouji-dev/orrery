@@ -361,6 +361,14 @@ impl SurfaceStore {
                             style: None,
                         })
                     });
+                // A tool that showed its output while it ran and returned the
+                // same surface as its result is drawn once, inside its call:
+                // the live copy is folded in rather than left beside it.
+                if let Some(id) = result.id {
+                    let at = self.target();
+                    let id = id.to_string();
+                    self.state.turns[at].surfaces.retain(|s| s.id != id);
+                }
                 self.upsert(tool_call_id, move |s| {
                     s.status = Some(status);
                     if let SurfaceKind::Stack { children, .. } = &mut s.kind {

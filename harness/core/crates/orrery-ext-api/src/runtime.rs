@@ -487,7 +487,10 @@ probe   = ["deno", "--version"]
             .args(["--home={home}"]);
         let message = launch_of(&declared, Path::new("/ext/root")).expect_err("it is refused");
         assert!(message.contains("{home}"), "{message}");
-        assert!(message.contains("{root}"), "it says what does expand: {message}");
+        assert!(
+            message.contains("{root}"),
+            "it says what does expand: {message}"
+        );
     }
 
     /// `{entry}` with no `entry` names the table's mistake rather than spawning
@@ -527,7 +530,10 @@ probe   = ["deno", "--version"]
         let declared = DeclaredRuntime::new(RuntimeKind::Custom("stub".to_owned()), "stub")
             .with_probe(["orrery-no-such-interpreter-9f3a", "--version"]);
         let message = Launcher::probe(&declared).expect_err("nothing by that name exists");
-        assert!(message.contains("orrery-no-such-interpreter-9f3a"), "{message}");
+        assert!(
+            message.contains("orrery-no-such-interpreter-9f3a"),
+            "{message}"
+        );
     }
 
     /// The builders and `into_def` are the API an extension author uses.

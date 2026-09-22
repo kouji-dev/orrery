@@ -23,6 +23,18 @@ fn parts(surface: &Surface) -> Option<Parts<'_>> {
 
 /// Draw it.
 pub fn render(surface: &Surface, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    render_live(surface, None, area, buf, theme);
+}
+
+/// Draw it with the live cursor on a question inside it, and the form field
+/// being answered: what the person is steering, where they can see it.
+pub fn render_live(
+    surface: &Surface,
+    live: Option<(&super::question::Selection, usize)>,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+) {
     let Some((dir, title, collapsed, children)) = parts(surface) else {
         return;
     };
@@ -84,17 +96,24 @@ pub fn render(surface: &Surface, area: Rect, buf: &mut Buffer, theme: &Theme) {
                     break;
                 }
                 let want = super::measure(child, rest.width).min(left);
-                super::render(
-                    child,
-                    Rect {
-                        x: rest.x,
-                        y,
-                        width: rest.width,
-                        height: want,
-                    },
-                    buf,
-                    theme,
-                );
+                let at = Rect {
+                    x: rest.x,
+                    y,
+                    width: rest.width,
+                    height: want,
+                };
+                match (&child.kind, live) {
+                    (SurfaceKind::Question { .. }, Some((selection, _))) => {
+                        super::question::render_attributed(child, None, selection, at, buf, theme);
+                    }
+                    (SurfaceKind::Form { .. }, Some((_, field))) => {
+                        super::form::render_at(child, field, at, buf, theme);
+                    }
+                    (SurfaceKind::Stack { .. }, Some(_)) => {
+                        render_live(child, live, at, buf, theme);
+                    }
+                    _ => super::render(child, at, buf, theme),
+                }
                 y += want;
             }
         }

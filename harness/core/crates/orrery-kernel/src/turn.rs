@@ -451,6 +451,9 @@ pub struct Kernel {
     /// The model a turn asks for. Starts as `config.model`; see
     /// [`Kernel::set_model`].
     model: parking_lot::RwLock<String>,
+    /// The rendered skills section. Starts as `config.skills`; see
+    /// [`Kernel::set_skills`].
+    skills: parking_lot::RwLock<Vec<String>>,
 }
 
 impl std::fmt::Debug for Kernel {
@@ -484,6 +487,7 @@ impl Kernel {
             revoker: Arc::new(NoRevoker),
             audit: orrery_audit::null(),
             model: parking_lot::RwLock::new(config.model.clone()),
+            skills: parking_lot::RwLock::new(config.skills.clone()),
             config,
         }
     }
@@ -555,6 +559,18 @@ impl Kernel {
     #[must_use]
     pub fn model(&self) -> String {
         self.model.read().clone()
+    }
+
+    /// The skills section the next turn's system prompt carries.
+    #[must_use]
+    pub fn skills(&self) -> Vec<String> {
+        self.skills.read().clone()
+    }
+
+    /// Replace the skills section from the next turn on: a skill added in an
+    /// interactive session is one the model sees on its next message.
+    pub fn set_skills(&self, skills: Vec<String>) {
+        *self.skills.write() = skills;
     }
 
     /// Ask for another model from the next turn on.
@@ -1112,8 +1128,8 @@ impl Kernel {
                 system.push(Section::new("agent", agent.clone()));
             }
             system.push(Section::new("tools", tools_section(&tools)));
-            if !self.config.skills.is_empty() {
-                system.push(Section::new("skills", self.config.skills.join("\n\n")));
+            if !self.skills().is_empty() {
+                system.push(Section::new("skills", self.skills().join("\n\n")));
             }
             // Everything above this is stable from pass to pass. The volatile
             // suffix — recalled, history, the newest message — begins after it.
@@ -1141,7 +1157,7 @@ impl Kernel {
                     .map(|t| t.name.clone())
                     .collect::<Vec<_>>()
                     .join(","),
-                skills = self.config.skills.len(),
+                skills = self.skills().len(),
                 "the system prompt this pass carries"
             );
 
@@ -1217,13 +1233,13 @@ impl Kernel {
             );
             out.push_str(&tools_section(&self.registry.visible(&input.scope)));
         }
-        if !self.config.skills.is_empty() {
+        if !self.skills().is_empty() {
             out.push_str(
                 "
 
 ",
             );
-            out.push_str(&self.config.skills.join(
+            out.push_str(&self.skills().join(
                 "
 
 ",

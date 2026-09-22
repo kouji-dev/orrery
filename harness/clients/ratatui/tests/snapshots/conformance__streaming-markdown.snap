@@ -3,13 +3,13 @@ source: harness/clients/ratatui/tests/conformance.rs
 expression: screen
 ---
 ── scrollback ──
-Here is the fix:
+⏺ Here is the fix:
 
-────────────
-  fn main() {
-      println!("hi");
-  }
-────────────
+  ────────────
+    fn main() {
+        println!("hi");
+    }
+  ────────────
 
 ── live ──
 
@@ -22,7 +22,7 @@ Here is the fix:
 
 
 
-
-
->
-tokens — · — · execute · ^D exit
+╭──────────────────────────────────────────────────────────╮
+│ > Type a message, or / for commands                      │
+╰──────────────────────────────────────────────────────────╯
+  / for commands · ^D exit                no model — /login

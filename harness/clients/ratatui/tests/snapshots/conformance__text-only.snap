@@ -3,7 +3,8 @@ source: harness/clients/ratatui/tests/conformance.rs
 expression: screen
 ---
 ── scrollback ──
-The workspace has three crates: proto, provider and kernel.
+⏺ The workspace has three crates: proto, provider and
+  kernel.
 ── live ──
 
 
@@ -15,7 +16,7 @@ The workspace has three crates: proto, provider and kernel.
 
 
 
-
-
->
-tokens — · — · execute · ^D exit
+╭──────────────────────────────────────────────────────────╮
+│ > Type a message, or / for commands                      │
+╰──────────────────────────────────────────────────────────╯
+  / for commands · ^D exit                no model — /login

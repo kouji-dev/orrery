@@ -23,7 +23,7 @@ use ratatui::layout::Rect;
 use orrery_agui::Frame;
 use orrery_client::{ClientError, PromptView, StoreChange, SurfaceStore, TurnView};
 
-use crate::composer::{Action, Composer};
+use crate::composer::{Action, CommandSpec, Composer};
 use crate::event::{FrameSource, Outgoing};
 use crate::footer::Footer;
 use crate::live::LiveRegion;
@@ -82,7 +82,35 @@ pub struct App {
     asked: Option<String>,
     /// A form being answered field by field in the composer.
     form: Option<FormState>,
+    /// What has been typed at a list of choices: it moves the cursor, and
+    /// never reaches the input box.
+    jump: String,
+    /// What was typed, waiting for the run it starts, oldest first.
+    typed: std::collections::VecDeque<String>,
+    /// The line each run was started by, by run id: echoed above the run.
+    prompts: HashMap<String, String>,
+    /// When the live run started, on this client's clock: what the spinner
+    /// counts from.
+    started_ms: u64,
+    /// The model the session talks to, as the host last said it.
+    model: Option<String>,
+    /// What was sent while a run was live, waiting for it to end: a prompt or a
+    /// command typed mid-turn is queued, never refused.
+    queued: std::collections::VecDeque<(Outgoing, String)>,
+    /// The banner while it spins, before it settles into scrollback: its run,
+    /// what it says, and when it started turning.
+    intro: Option<(String, serde_json::Value, u64)>,
+    /// The commands the host can run, as it published them.
+    commands: Vec<CommandSpec>,
+    /// Whether a banner has been seen: only the first one spins.
+    greeted: bool,
 }
+
+/// How long the banner's orbit turns as a session opens.
+const INTRO_MS: u64 = 1200;
+
+/// The spinner's frames, Claude Code's own.
+const SPINNER: &[&str] = &["·", "✢", "✳", "∗", "✻", "✽", "✻", "∗", "✳", "✢"];
 
 /// How far into a form the person is, and what they typed so far.
 #[derive(Clone, Debug, Default)]
@@ -111,6 +139,15 @@ impl App {
             draws: 0,
             asked: None,
             form: None,
+            jump: String::new(),
+            typed: std::collections::VecDeque::new(),
+            prompts: HashMap::new(),
+            started_ms: 0,
+            model: None,
+            queued: std::collections::VecDeque::new(),
+            intro: None,
+            commands: Vec::new(),
+            greeted: false,
         }
     }
 
@@ -166,12 +203,37 @@ impl App {
         &self.printed
     }
 
-    /// Move the clock. Deadlines are measured against it.
+    /// Move the clock. Deadlines are measured against it, and so is the spinner.
     pub fn advance(&mut self, ms: u64) {
         self.now_ms = self.now_ms.saturating_add(ms);
-        if self.prompt().is_some() {
+        if self.prompt().is_some() || self.footer.in_turn || self.intro.is_some() {
             self.dirty = true;
         }
+    }
+
+    /// Tell it which commands the host runs. The banner normally does.
+    pub fn set_commands(&mut self, commands: Vec<CommandSpec>) {
+        self.commands = commands;
+        self.dirty = true;
+    }
+
+    /// What the line typed so far suggests: commands it could be, or the one
+    /// it is and what that one takes.
+    #[must_use]
+    pub fn suggestions(&self) -> Vec<&CommandSpec> {
+        crate::composer::suggest(self.composer.text(), &self.commands)
+    }
+
+    /// Whether something changed since the last draw.
+    #[must_use]
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    /// The model the footer names, as the host last said it.
+    #[must_use]
+    pub fn model(&self) -> Option<&str> {
+        self.model.as_deref()
     }
 
     /// Re-wrap for a new width.
@@ -203,8 +265,26 @@ impl App {
                         since: expected.saturating_sub(1),
                     });
                 }
-                StoreChange::TurnStarted { .. } => self.footer.in_turn = true,
-                StoreChange::TurnSettled { .. } => self.footer.in_turn = false,
+                StoreChange::TurnStarted { turn } => {
+                    self.footer.in_turn = true;
+                    self.started_ms = self.now_ms;
+                    if let Some(line) = self.typed.pop_front() {
+                        self.prompts.insert(turn, line);
+                    }
+                }
+                StoreChange::TurnSettled { .. } => {
+                    self.footer.in_turn = false;
+                    // The next thing typed while it ran goes now, one at a time:
+                    // it starts a run of its own, and whatever is left waits
+                    // for that one.
+                    if let Some((next, line)) = self.queued.pop_front() {
+                        self.typed.push_back(line);
+                        out.push(next);
+                    }
+                }
+                StoreChange::SurfaceChanged { turn, surface } => {
+                    self.note_model(&turn, &surface);
+                }
                 StoreChange::PromptRaised { prompt } => {
                     self.raised.insert(prompt, self.now_ms);
                 }
@@ -216,8 +296,45 @@ impl App {
         out
     }
 
+    /// The host says which model is in use on the banner and whenever it
+    /// changes: both are custom surfaces whose payload carries `model`.
+    fn note_model(&mut self, turn: &str, surface: &str) {
+        let Some(view) = self
+            .store
+            .turn(turn)
+            .and_then(|t| t.surfaces.iter().find(|s| s.id == surface))
+        else {
+            return;
+        };
+        if let orrery_proto::SurfaceKind::Custom { kind, payload, .. } = &view.kind {
+            if kind == widgets::banner::KIND
+                && let Some(specs) = payload.get("commands")
+                && let Ok(specs) = serde_json::from_value::<Vec<CommandSpec>>(specs.clone())
+            {
+                self.commands = specs;
+            }
+            if kind == widgets::banner::KIND && !self.greeted {
+                self.greeted = true;
+                self.intro = Some((turn.to_owned(), payload.clone(), self.now_ms));
+            }
+            if (kind == widgets::banner::KIND || kind == widgets::banner::SESSION)
+                && let Some(model) = payload.get("model")
+            {
+                self.model = model.as_str().map(str::to_owned);
+            }
+        }
+    }
+
     /// Take a pasted block into the composer, whatever is being answered.
     pub fn paste(&mut self, text: &str) {
+        // A list of choices is answered with the cursor; a paste there would
+        // wait in the input box and become the answer to the next question.
+        if matches!(
+            self.asking().map(|(_, s)| s.kind),
+            Some(orrery_proto::SurfaceKind::Question { ref choices, .. }) if !choices.is_empty()
+        ) {
+            return;
+        }
         self.composer.paste(text);
         self.dirty = true;
     }
@@ -227,23 +344,30 @@ impl App {
     /// A surface that is done, failed or cancelled is no longer asking,
     /// whatever its kind: a flow closes its question the moment it is answered
     /// or dismissed, and keys must stop going to it then.
+    ///
+    /// A question may also sit **inside a stack** — the trust prompt is the
+    /// files it is about, then the question. The answer is addressed to the
+    /// surface that was put up, the stack, because that is the id whoever asked
+    /// is waiting on; the question inside it has none of its own.
     #[must_use]
     pub fn asking(&self) -> Option<(String, orrery_proto::Surface)> {
         let turn = self.store.live()?;
-        let view = turn.surfaces.iter().find(|s| {
-            matches!(
-                s.kind,
-                orrery_proto::SurfaceKind::Question { .. } | orrery_proto::SurfaceKind::Form { .. }
-            ) && !matches!(
-                s.status,
-                Some(
-                    orrery_proto::Status::Done
-                        | orrery_proto::Status::Failed
-                        | orrery_proto::Status::Cancelled
+        turn.surfaces
+            .iter()
+            .filter(|s| {
+                !matches!(
+                    s.status,
+                    Some(
+                        orrery_proto::Status::Done
+                            | orrery_proto::Status::Failed
+                            | orrery_proto::Status::Cancelled
+                    )
                 )
-            )
-        })?;
-        Some((view.id.clone(), crate::testing::as_surface(view)))
+            })
+            .find_map(|view| {
+                let surface = crate::testing::as_surface(view);
+                asked_in(&surface).map(|inner| (view.id.clone(), inner.clone()))
+            })
     }
 
     /// Put the cursor on a new question's default, and forget a form that is
@@ -259,6 +383,7 @@ impl App {
             return;
         }
         self.asked.clone_from(&id);
+        self.jump.clear();
         let at = match asking.as_ref().map(|(_, s)| &s.kind) {
             Some(orrery_proto::SurfaceKind::Question {
                 choices, default, ..
@@ -305,20 +430,34 @@ impl App {
     /// Whatever the terminal said.
     pub fn flush_scrollback(&mut self, sink: &mut dyn Scrollback) -> std::io::Result<()> {
         let width = sink.width().max(1);
+        // The banner stays live while its orbit turns, and goes to scrollback,
+        // still, when it has finished.
+        let spinning = self
+            .intro
+            .as_ref()
+            .filter(|(_, _, start)| self.now_ms.saturating_sub(*start) < INTRO_MS)
+            .map(|(turn, _, _)| turn.clone());
+        if spinning.is_none() {
+            self.intro = None;
+        }
         let pending: Vec<String> = self
             .store
             .settled()
             .map(|t| t.id.clone())
             .filter(|id| !self.printed.contains(id))
+            // Everything after the banner waits for it, so the transcript
+            // keeps its order.
+            .take_while(|id| spinning.as_ref() != Some(id))
             .collect();
         for id in pending {
             let Some(turn) = self.store.turn(&id).cloned() else {
                 continue;
             };
-            let height = Self::turn_height(&turn, width);
+            let prompt = self.prompts.remove(&id);
+            let height = Self::turn_height_with(&turn, prompt.as_deref(), width);
             let theme = self.theme;
             sink.insert_before(height, &mut |buf: &mut Buffer| {
-                Self::draw_turn(&turn, buf, &theme);
+                Self::draw_turn_with(&turn, prompt.as_deref(), buf, &theme);
             })?;
             self.printed.push(id);
         }
@@ -342,90 +481,185 @@ impl App {
         let area = buf.area;
         self.draws += 1;
         self.dirty = false;
-        let footer_h = 1u16;
-        let completions = self.composer.completions();
-        let hint_h = u16::from(!completions.is_empty());
+        let suggestions: Vec<CommandSpec> = self.suggestions().into_iter().cloned().collect();
+        // Suggestions take the footer's place, as many as fit in six rows.
+        let hint_h = u16::try_from(suggestions.len().min(6)).unwrap_or(6);
+        let footer_h = u16::from(hint_h == 0);
         let masked = self.answering_secret();
-        let composer_h = if masked { 1 } else { self.composer.height() };
+        let composer_h = self.composer.boxed_height(masked);
         let prompt = self.prompt().cloned();
         let consent_h = if prompt.is_some() {
             widgets::question::CONSENT_HEIGHT
         } else {
             0
         };
+        let asking = self.asking();
+        let status = self.status_line(asking.is_some());
+        let status_h = if status.is_some() { 2 } else { 0 };
+        let queued_h = u16::try_from(self.queued.len().min(3)).unwrap_or(3);
         let chrome = footer_h
             .saturating_add(composer_h)
             .saturating_add(consent_h)
-            .saturating_add(hint_h);
+            .saturating_add(hint_h)
+            .saturating_add(status_h)
+            .saturating_add(queued_h);
         let live_h = area.height.saturating_sub(chrome);
 
-        let live = self.store.live().cloned();
-        self.live.render(
-            live.as_ref(),
-            Rect {
-                x: area.x,
-                y: area.y,
-                width: area.width,
-                height: live_h,
-            },
-            buf,
-            &self.theme,
-        );
-
-        let mut y = area.y.saturating_add(live_h);
-        if let Some(prompt) = &prompt {
-            let remaining = self.remaining_ms(prompt);
-            widgets::question::consent_bar(
-                prompt,
-                remaining,
+        // The banner, while it spins, above whatever is live.
+        let mut live_top = area.y;
+        if let Some((_, payload, start)) = &self.intro {
+            let t = (self.now_ms.saturating_sub(*start) as f32 / INTRO_MS as f32).min(1.0);
+            // Fast, then settling: one whole turn, eased out.
+            let degrees = (1.0 - (1.0 - t).powi(3)) * 360.0;
+            let h = widgets::banner::measure(payload, area.width).min(live_h);
+            widgets::banner::render_turned(
+                payload,
+                degrees,
                 Rect {
                     x: area.x,
-                    y,
+                    y: area.y,
                     width: area.width,
-                    height: consent_h,
+                    height: h,
                 },
                 buf,
                 &self.theme,
             );
-            y = y.saturating_add(consent_h);
+            live_top = live_top.saturating_add(h);
         }
-        if hint_h > 0 {
+        let live = self.store.live().cloned();
+        let echo = live.as_ref().and_then(|t| self.prompts.get(&t.id).cloned());
+        self.live.render_with(
+            live.as_ref(),
+            echo.as_deref(),
+            Rect {
+                x: area.x,
+                y: live_top,
+                width: area.width,
+                height: live_h.saturating_sub(live_top - area.y),
+            },
+            buf,
+            &self.theme,
+        );
+
+        let row = |y: u16, h: u16| Rect {
+            x: area.x,
+            y,
+            width: area.width,
+            height: h,
+        };
+        let mut y = area.y.saturating_add(live_h);
+        for (_, line) in self.queued.iter().take(3) {
             widgets::put(
                 buf,
-                Rect {
-                    x: area.x,
-                    y,
-                    width: area.width,
-                    height: hint_h,
-                },
+                row(y, 1),
                 0,
-                &format!("  {}   tab completes", completions.join("  ")),
+                &widgets::elide(&format!("  ⎿ queued: {line}"), usize::from(area.width)),
                 self.theme.muted(),
             );
-            y = y.saturating_add(hint_h);
+            y = y.saturating_add(1);
         }
-        self.composer.render_as(
-            Rect {
-                x: area.x,
-                y,
-                width: area.width,
-                height: composer_h,
-            },
-            buf,
-            &self.theme,
-            masked,
-        );
+        if let Some((doing, hint)) = &status {
+            // The orrery on the left, what is running beside it.
+            let frame = self.now_ms / 90;
+            if self.theme.colour {
+                widgets::orbit::paint(&widgets::orbit::loader(frame), row(y, 2), buf);
+            }
+            let text = Rect {
+                x: area.x + 8,
+                width: area.width.saturating_sub(8),
+                ..row(y, 2)
+            };
+            widgets::put(buf, text, 0, doing, self.theme.accent());
+            widgets::put(buf, text, 1, hint, self.theme.muted());
+            y = y.saturating_add(2);
+        }
+        if let Some(prompt) = &prompt {
+            let remaining = self.remaining_ms(prompt);
+            widgets::question::consent_bar(prompt, remaining, row(y, consent_h), buf, &self.theme);
+            y = y.saturating_add(consent_h);
+        }
+        let placeholder = self.placeholder(asking.as_ref().map(|(_, s)| s));
+        self.composer
+            .render_boxed(row(y, composer_h), buf, &self.theme, masked, placeholder);
         y = y.saturating_add(composer_h);
-        self.footer.render(
-            Rect {
-                x: area.x,
-                y,
-                width: area.width,
-                height: footer_h,
-            },
-            buf,
-            &self.theme,
-        );
+        if hint_h > 0 {
+            let width = suggestions
+                .iter()
+                .map(|s| s.usage().chars().count())
+                .max()
+                .unwrap_or(0)
+                + 3;
+            let one = suggestions.len() == 1;
+            for (n, spec) in suggestions.iter().take(6).enumerate() {
+                let line = format!("  {:<width$}{}", spec.usage(), spec.summary);
+                let style = if n == 0 && !one {
+                    self.theme.accent()
+                } else if one {
+                    self.theme.text(None)
+                } else {
+                    self.theme.muted()
+                };
+                let n = u16::try_from(n).unwrap_or(0);
+                widgets::put(
+                    buf,
+                    row(y + n, 1),
+                    0,
+                    &widgets::elide(&line, usize::from(area.width)),
+                    style,
+                );
+            }
+        } else {
+            self.footer
+                .render_with(row(y, footer_h), buf, &self.theme, self.model.as_deref());
+        }
+    }
+
+    /// The line above the input while a run is live: a spinner, what it is
+    /// doing, for how long, and how to stop it. Nothing while a question waits
+    /// — the question is what is on screen then.
+    fn status_line(&self, asking: bool) -> Option<(String, String)> {
+        if !self.footer.in_turn || asking || self.prompt().is_some() {
+            return None;
+        }
+        let secs = self.now_ms.saturating_sub(self.started_ms) / 1000;
+        let doing = match self.store.live().and_then(|t| self.prompts.get(&t.id)) {
+            Some(line) if line.starts_with('/') => "Working…",
+            Some(_) => "Thinking…",
+            None => "Working…",
+        };
+        // With no colour there is no orrery to draw; a glyph stands in.
+        let lead = if self.theme.colour {
+            String::new()
+        } else {
+            format!(
+                "{} ",
+                SPINNER[usize::try_from(self.now_ms / 120).unwrap_or(0) % SPINNER.len()]
+            )
+        };
+        Some((
+            format!("{lead}{doing} {secs}s"),
+            "esc to interrupt".to_owned(),
+        ))
+    }
+
+    /// What the empty input box says, which is what the keys do right now.
+    fn placeholder(&self, asking: Option<&orrery_proto::Surface>) -> &'static str {
+        if self.prompt().is_some() {
+            return "answer above: a allow once · s always · d deny";
+        }
+        match asking.map(|s| &s.kind) {
+            Some(orrery_proto::SurfaceKind::Question { choices, .. }) if !choices.is_empty() => {
+                "↑↓ to choose · enter to select · esc to cancel"
+            }
+            Some(orrery_proto::SurfaceKind::Question { .. }) => {
+                "type your answer · enter to send · esc to cancel"
+            }
+            Some(orrery_proto::SurfaceKind::Form { .. }) => {
+                "type the value · enter for the next field · esc to cancel"
+            }
+            _ if self.footer.in_turn => "type to queue a message · esc to interrupt",
+            _ => "Type a message, or / for commands",
+        }
     }
 
     /// Feed one key.
@@ -450,6 +684,23 @@ impl App {
         if let Some(out) = self.answer_key(key) {
             return out;
         }
+        // Tab completes the command being typed, to the first that fits.
+        if key.code == crossterm::event::KeyCode::Tab {
+            let text = self.composer.text();
+            if text.starts_with('/') && !text.contains(char::is_whitespace) {
+                let first = self.suggestions().first().map(|s| s.name.clone());
+                if let Some(first) = first {
+                    self.composer.set_text(format!("{first} "));
+                }
+            }
+            return Vec::new();
+        }
+        // Esc stops what is running, the way it does in Claude Code; `^C` does
+        // too, and clears the line when nothing is.
+        if key.code == crossterm::event::KeyCode::Esc && self.footer.in_turn {
+            return vec![Outgoing::Cancel];
+        }
+        let before = self.composer.text().to_owned();
         match self.composer.key(key, self.footer.in_turn) {
             Action::None => Vec::new(),
             Action::Redraw => {
@@ -460,7 +711,35 @@ impl App {
                 self.running = false;
                 vec![Outgoing::Exit]
             }
-            Action::Send(out) => vec![out],
+            Action::Send(out) => {
+                if !matches!(out, Outgoing::Submit(_) | Outgoing::Command { .. }) {
+                    return vec![out];
+                }
+                let line = before.trim().to_owned();
+                // Typed while something runs: it waits its turn rather than
+                // opening a second run inside the first.
+                if self.footer.in_turn || !self.queued.is_empty() {
+                    self.queued.push_back((out, line));
+                    return Vec::new();
+                }
+                // The line becomes the echo above the run it starts.
+                self.typed.push_back(line);
+                vec![out]
+            }
+        }
+    }
+
+    /// Put the cursor on the first choice whose label or value starts with
+    /// what has been typed. Nothing matching leaves it where it is.
+    fn jump_to(&mut self, choices: &[orrery_proto::Choice]) {
+        if self.jump.is_empty() {
+            return;
+        }
+        if let Some(at) = choices.iter().position(|c| {
+            c.label.to_ascii_lowercase().starts_with(&self.jump)
+                || c.value.to_ascii_lowercase().starts_with(&self.jump)
+        }) {
+            self.live.selection.at = at;
         }
     }
 
@@ -516,6 +795,20 @@ impl App {
                     KeyCode::Enter => {
                         let value = widgets::question::answer(&surface, &self.live.selection)?;
                         Some(vec![Outgoing::Intent { surface: id, value }])
+                    }
+                    // Typing jumps to the first choice that starts with it.
+                    // It is not text for the input box: a word typed here used
+                    // to wait there and become the answer to the next
+                    // question — an endpoint of `hi`, a model called `hello`.
+                    KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        self.jump.push(c.to_ascii_lowercase());
+                        self.jump_to(choices);
+                        Some(Vec::new())
+                    }
+                    KeyCode::Backspace => {
+                        self.jump.pop();
+                        self.jump_to(choices);
+                        Some(Vec::new())
                     }
                     _ => None,
                 }
@@ -604,8 +897,14 @@ impl App {
     /// How many rows a settled turn needs in scrollback.
     #[must_use]
     pub fn turn_height(turn: &TurnView, width: u16) -> u16 {
-        LiveRegion::measure(Some(turn), width)
-            .saturating_add(u16::from(outcome_line(turn).is_some()))
+        Self::turn_height_with(turn, None, width)
+    }
+
+    /// The same, with the line that started it echoed above.
+    #[must_use]
+    pub fn turn_height_with(turn: &TurnView, prompt: Option<&str>, width: u16) -> u16 {
+        LiveRegion::measure_with(Some(turn), prompt, width)
+            .saturating_add(outcome_rows(turn, width))
             .max(1)
     }
 
@@ -616,10 +915,16 @@ impl App {
     /// worst thing a transcript can contain. So the outcome is spelled out
     /// underneath when there is one.
     pub fn draw_turn(turn: &TurnView, buf: &mut Buffer, theme: &Theme) {
+        Self::draw_turn_with(turn, None, buf, theme);
+    }
+
+    /// The same, with the line that started it echoed above.
+    pub fn draw_turn_with(turn: &TurnView, prompt: Option<&str>, buf: &mut Buffer, theme: &Theme) {
         let area = buf.area;
-        let tail = u16::from(outcome_line(turn).is_some());
-        LiveRegion::default().render(
+        let tail = outcome_rows(turn, area.width);
+        LiveRegion::default().render_with(
             Some(turn),
+            prompt,
             Rect {
                 height: area.height.saturating_sub(tail),
                 ..area
@@ -628,23 +933,46 @@ impl App {
             theme,
         );
         if let Some((text, style)) = outcome_line(turn) {
-            widgets::put(
-                buf,
-                area,
-                area.height.saturating_sub(1),
-                &text,
-                theme.text(Some(style)),
-            );
+            let top = area.height.saturating_sub(tail);
+            for (n, line) in widgets::wrap(&text, area.width.max(1)).iter().enumerate() {
+                let row = top + u16::try_from(n).unwrap_or(0);
+                widgets::put(buf, area, row, line, theme.text(Some(style)));
+            }
         }
     }
 }
 
+/// The question or form a surface is asking, looking inside stacks.
+fn asked_in(surface: &orrery_proto::Surface) -> Option<&orrery_proto::Surface> {
+    match &surface.kind {
+        orrery_proto::SurfaceKind::Question { .. } | orrery_proto::SurfaceKind::Form { .. } => {
+            Some(surface)
+        }
+        orrery_proto::SurfaceKind::Stack {
+            children,
+            collapsed: false,
+            ..
+        } => children.iter().find_map(asked_in),
+        _ => None,
+    }
+}
+
+/// Rows the outcome line takes, wrapped at this width.
+fn outcome_rows(turn: &TurnView, width: u16) -> u16 {
+    outcome_line(turn).map_or(0, |(text, _)| {
+        u16::try_from(widgets::wrap(&text, width.max(1)).len()).unwrap_or(1)
+    })
+}
+
 /// The line a turn ends on, when it ended badly.
+///
+/// The message, in words. The code (`turn:flow`, `provider.needs-login`) is
+/// for a script reading the event stream; a person reading a transcript needs
+/// what happened and what to do, which is what every message here says.
 fn outcome_line(turn: &TurnView) -> Option<(String, orrery_proto::TextStyle)> {
     if let Some(error) = &turn.error {
-        let code = error.code.as_deref().unwrap_or("error");
         return Some((
-            format!("✗ {code}: {}", error.message),
+            format!("✗ {}", error.message),
             orrery_proto::TextStyle::Error,
         ));
     }

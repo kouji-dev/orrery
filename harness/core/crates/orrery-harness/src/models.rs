@@ -33,6 +33,8 @@ pub enum Listed {
     CannotList,
     /// It was asked and could not answer, in words.
     Failed(String),
+    /// It answered, and refused the credential it was asked with.
+    Refused(String),
 }
 
 /// One configured provider's row.
@@ -64,7 +66,7 @@ impl Listing {
                 }
                 out
             }
-            Listed::CannotList | Listed::Failed(_) => self
+            Listed::CannotList | Listed::Failed(_) | Listed::Refused(_) => self
                 .configured
                 .iter()
                 .cloned()
@@ -99,6 +101,7 @@ pub async fn list_one(
             Ok(Err(orrery_provider::ProviderError::Connection(_))) => {
                 Listed::Failed("not reachable: is it running?".to_owned())
             }
+            Ok(Err(orrery_provider::ProviderError::Auth(why))) => Listed::Refused(why),
             Ok(Err(e)) => Listed::Failed(e.to_string()),
             Ok(Ok(None)) => Listed::CannotList,
             Ok(Ok(Some(models))) => Listed::Models(models),

@@ -92,16 +92,16 @@ impl Encoder {
             Event::ToolSettled { call, outcome, .. } => {
                 self.open_calls.remove(&call_surface(*call));
                 vec![
-                AguiEvent::ToolCallEnd {
-                    tool_call_id: call.to_string(),
-                },
-                AguiEvent::ToolCallResult {
-                    message_id: format!("{call}:result"),
-                    tool_call_id: call.to_string(),
-                    content: outcome_text(outcome),
-                    outcome: serde_json::to_value(outcome).ok(),
-                },
-            ]
+                    AguiEvent::ToolCallEnd {
+                        tool_call_id: call.to_string(),
+                    },
+                    AguiEvent::ToolCallResult {
+                        message_id: format!("{call}:result"),
+                        tool_call_id: call.to_string(),
+                        content: outcome_text(outcome),
+                        outcome: serde_json::to_value(outcome).ok(),
+                    },
+                ]
             }
             Event::ConsentRequest {
                 prompt,
@@ -161,7 +161,14 @@ impl Encoder {
                         delta: text.to_owned(),
                     }];
                 }
-                if is_message(value) && !self.open_messages.contains(id) {
+                // Markdown that *starts* while a call is open is the tool's
+                // output, not the model speaking: it stays a surface. Prose the
+                // model was already streaming is an open message and carries
+                // on as one.
+                if is_message(value)
+                    && self.open_calls.is_empty()
+                    && !self.open_messages.contains(id)
+                {
                     self.open_messages.insert(*id);
                     let mut out = vec![AguiEvent::TextMessageStart {
                         message_id: id.to_string(),

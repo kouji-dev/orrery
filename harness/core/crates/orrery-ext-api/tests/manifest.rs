@@ -262,7 +262,10 @@ fn the_named_runtimes_still_parse_to_their_variants() {
         ("node", RuntimeKind::Node),
         ("python", RuntimeKind::Python),
     ] {
-        let src = CANONICAL.replace(r#"runtime = "native""#, &format!(r#"runtime = "{spelling}""#));
+        let src = CANONICAL.replace(
+            r#"runtime = "native""#,
+            &format!(r#"runtime = "{spelling}""#),
+        );
         let m = ExtensionManifest::from_toml_str(&src, "buildgraph/orrery.toml")
             .unwrap_or_else(|e| panic!("`{spelling}`: {e}"));
         assert_eq!(m.runtime, expected, "`{spelling}`");

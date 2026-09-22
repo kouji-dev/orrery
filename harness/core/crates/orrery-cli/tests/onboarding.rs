@@ -155,10 +155,26 @@ mod live {
         say("/login");
         let mut runs = 0;
         let mut text = String::new();
+        // Which model the session switched to, as the host said it: the
+        // `orrery.session` surface's payload.
+        let mut switched: Vec<String> = Vec::new();
         let mut model_list = None;
         let mut lines = stdout.lines();
         while let Some(Ok(line)) = lines.next() {
             let event: serde_json::Value = serde_json::from_str(&line).expect("JSONL");
+            if event["type"] == "STATE_DELTA" {
+                for op in event["delta"].as_array().into_iter().flatten() {
+                    let kind = &op["value"]["kind"];
+                    if kind["t"] == "custom" && kind["kind"] == "orrery.session" {
+                        switched.push(
+                            kind["payload"]["model"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .to_owned(),
+                        );
+                    }
+                }
+            }
             if let Some((id, kind, prompt)) = pending(&event) {
                 match (kind.as_str(), prompt.as_str()) {
                     ("question", "Which provider?") => {
@@ -192,9 +208,15 @@ mod live {
         drop(stdin);
         let _ = child.wait();
 
-        assert!(
-            text.contains("vllm · small"),
-            "the login ended on a model: {text}"
+        assert_eq!(
+            switched.first().map(String::as_str),
+            Some("vllm · small"),
+            "the login ended on a model: {switched:?}"
+        );
+        assert_eq!(
+            switched.last().map(String::as_str),
+            Some("vllm · big"),
+            "and `/model` switched to another: {switched:?}"
         );
         assert!(
             text.contains("hello from the stub"),

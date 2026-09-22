@@ -69,6 +69,7 @@ pub fn dispatch(cli: &Cli) -> ! {
                 Listed::Models(_) => None,
                 Listed::CannotList => Some("cannot list its models".to_owned()),
                 Listed::Failed(why) => Some(why.clone()),
+                Listed::Refused(why) => Some(format!("refused the key: {why}")),
             };
             if let Some(note) = note {
                 println!(
@@ -118,6 +119,14 @@ pub fn dispatch(cli: &Cli) -> ! {
                 "{}  {}",
                 style::id(&format!("{:<id_width$}", row.id)),
                 style::caution(&format!("could not ask: {why}")),
+            ),
+            Listed::Refused(why) => println!(
+                "{}  {}",
+                style::id(&format!("{:<id_width$}", row.id)),
+                style::caution(&format!(
+                    "refused the key: {why} (`orrery auth login {}`)",
+                    row.id
+                )),
             ),
         }
     }

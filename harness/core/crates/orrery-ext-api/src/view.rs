@@ -588,7 +588,9 @@ fn auth_state(payload: &serde_json::Value) -> Surface {
             if let Some(complete) = complete {
                 children.push(styled(complete.to_owned(), TextStyle::Muted));
             }
-            if let Some(interval) = payload.get("intervalSecs").and_then(serde_json::Value::as_u64)
+            if let Some(interval) = payload
+                .get("intervalSecs")
+                .and_then(serde_json::Value::as_u64)
             {
                 // The interval the *server* stated, so a countdown a client
                 // draws and the polling the flow does cannot drift.

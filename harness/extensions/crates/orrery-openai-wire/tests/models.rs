@@ -105,3 +105,52 @@ fn a_body_of_the_wrong_shape_says_so() {
     let err = parse_models(r#"{"models":[]}"#).expect_err("not the shape");
     assert!(err.to_string().contains("`data`"), "{err}");
 }
+
+/// Records the headers of the one GET it is asked for.
+struct Headers {
+    seen: Mutex<Vec<(String, String)>>,
+}
+
+impl ChatTransport for Headers {
+    fn send(
+        &self,
+        req: HttpRequest,
+        cancel: CancellationToken,
+    ) -> BoxStream<'static, Result<HttpEvent, ProviderError>> {
+        *self.seen.lock().unwrap() = req.headers.clone();
+        RecordedTransport::ok(OLLAMA).send(req, cancel)
+    }
+}
+
+/// Listing happens outside any turn, so nothing has filled the key cache: the
+/// stored key is read for the request, or a hosted endpoint is asked unsigned.
+#[tokio::test]
+async fn the_list_is_signed_with_the_stored_key() {
+    let store: Arc<dyn CredStore> = Arc::new(MemoryCredStore::default());
+    store.put("openai-compat", "sk-listed").await.unwrap();
+    let seen = Arc::new(Headers {
+        seen: Mutex::new(Vec::new()),
+    });
+    OpenAiCompatProvider::new("http://h/v1", seen.clone(), store)
+        .models()
+        .await
+        .expect("a list");
+    let headers = seen.seen.lock().unwrap().clone();
+    assert!(
+        headers
+            .iter()
+            .any(|(k, v)| k == "authorization" && v == "Bearer sk-listed"),
+        "{headers:?}"
+    );
+}
+
+/// Gemini says a bad key with a 400. It is still a refused key.
+#[test]
+fn a_400_about_the_api_key_is_an_auth_failure() {
+    let err = orrery_openai_wire::classify(
+        400,
+        None,
+        r#"{"error":{"code":400,"message":"Please pass a valid API key","status":"INVALID_ARGUMENT"}}"#,
+    );
+    assert!(matches!(err, ProviderError::Auth(_)), "{err:?}");
+}

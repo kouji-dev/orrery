@@ -2,11 +2,9 @@
 source: harness/clients/ratatui/tests/consent.rs
 expression: expired
 ---
-I will remove the build directory.
+⏺ I will remove the build directory.
 ▾ ▸ builtin.shell
 {"command":"rm -rf target","cwd":"."}
-
-
 
 
 
@@ -16,5 +14,7 @@ I will remove the build directory.
 │ asked by the policy engine, not an extension             │
 │ the deadline passed; the kernel used the fallback        │
 └──────────────────────────────────────────────────────────┘
->
-tokens — · — · execute · ^C cancel
+╭──────────────────────────────────────────────────────────╮
+│ > answer above: a allow once · s always · d deny         │
+╰──────────────────────────────────────────────────────────╯
+  esc to interrupt · ^C cancel            no model — /login

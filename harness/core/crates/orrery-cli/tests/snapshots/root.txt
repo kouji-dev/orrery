@@ -20,6 +20,7 @@ Commands:
   import       Import configuration from another harness
   mcp          Inspect the MCP servers this workspace declares
   providers    List the model providers this build can talk to
+  models       List every model the providers you set up serve, in one list
   skills       Inspect the skills the discovery pass found
   workflow     Check and run declared workflows
   eval         Run, compare and replay evaluation suites

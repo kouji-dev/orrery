@@ -67,6 +67,58 @@ impl Footer {
 
     /// Draw it.
     pub fn render(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        crate::widgets::put(buf, area, 0, &self.line(), theme.muted());
+        self.render_with(area, buf, theme, None);
+    }
+
+    /// Draw it, with the model in use on the right, where Claude Code keeps it.
+    pub fn render_with(&self, area: Rect, buf: &mut Buffer, theme: &Theme, model: Option<&str>) {
+        let left = self.hints();
+        crate::widgets::put(buf, area, 0, &format!("  {left}"), theme.muted());
+        let right = match (model, self.spent()) {
+            (Some(model), Some(spent)) => format!("{model} · {spent}"),
+            (Some(model), None) => model.to_owned(),
+            (None, Some(spent)) => spent,
+            (None, None) => "no model — /login".to_owned(),
+        };
+        let width = usize::from(area.width);
+        let len = right.chars().count();
+        if len + left.chars().count() + 4 < width {
+            let x = area.x + u16::try_from(width - len - 1).unwrap_or(0);
+            crate::widgets::put(
+                buf,
+                Rect {
+                    x,
+                    width: u16::try_from(len + 1).unwrap_or(area.width),
+                    ..area
+                },
+                0,
+                &right,
+                theme.muted(),
+            );
+        }
+    }
+
+    /// The keys that matter right now.
+    #[must_use]
+    pub fn hints(&self) -> &'static str {
+        if self.in_turn {
+            "esc to interrupt · ^C cancel"
+        } else {
+            "/ for commands · ^D exit"
+        }
+    }
+
+    /// Tokens and cost, once somebody has said what they are.
+    fn spent(&self) -> Option<String> {
+        let tokens = self.tokens?;
+        let tokens = if tokens >= 1000 {
+            format!("{}.{}k tokens", tokens / 1000, (tokens % 1000) / 100)
+        } else {
+            format!("{tokens} tokens")
+        };
+        Some(match self.cost_millis {
+            Some(m) => format!("{tokens} · ${}.{:02}", m / 1000, (m % 1000) / 10),
+            None => tokens,
+        })
     }
 }

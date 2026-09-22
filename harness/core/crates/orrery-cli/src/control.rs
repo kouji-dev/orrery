@@ -160,6 +160,12 @@ impl KernelControl {
             flows.command("model", None);
             return turn;
         }
+        // What `!command` printed goes with this message: the model sees what
+        // the person saw.
+        let prompt = match self.flows.as_ref().map(|f| f.take_notes()) {
+            Some(notes) if !notes.is_empty() => format!("{}\n\n{prompt}", notes.join("\n\n")),
+            _ => prompt,
+        };
         let cancel = CancellationToken::new();
         self.running
             .lock()

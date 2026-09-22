@@ -142,6 +142,12 @@ struct CallSurfaces {
 
 impl SurfaceEmit for CallSurfaces {
     fn emit(&self, surface: &Surface) {
+        let _ = self.emit_id(surface);
+    }
+
+    /// The key the diff was published under: the surface's own id when it
+    /// named one, the call's otherwise.
+    fn emit_id(&self, surface: &Surface) -> Option<SurfaceId> {
         let turn = *self.inner.turn.lock();
         // An extension may name its own surface id — `SurfaceBuilders::with_id`
         // exists so it can re-emit under one — and when it has, that is the key.
@@ -164,5 +170,6 @@ impl SurfaceEmit for CallSurfaces {
                 "a surface was refused rather than sent"
             ),
         }
+        Some(id)
     }
 }

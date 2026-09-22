@@ -8,11 +8,26 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 
 fn orrery(args: &[&str]) -> Output {
+    // A home of its own. Without it every command here read the developer's
+    // `~/.orrery`: with a provider set up there, `orrery serve` started a real
+    // kernel and the sweep below waited on it forever.
+    static HOME: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    let home = HOME
+        .get_or_init(|| {
+            let dir = tempfile::tempdir().expect("a temporary home");
+            std::fs::create_dir_all(dir.path().join("ProgramData")).expect("ProgramData");
+            dir
+        })
+        .path();
     Command::new(env!("CARGO_BIN_EXE_orrery"))
         .args(args)
         // clap wraps help to the terminal width; pin it so the snapshots are
         // the same on every machine.
         .env("COLUMNS", "100")
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("ProgramData", home.join("ProgramData"))
+        .stdin(std::process::Stdio::null())
         .output()
         .expect("the orrery binary runs")
 }

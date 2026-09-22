@@ -25,8 +25,27 @@ fn parts(surface: &Surface) -> Option<(&String, &Surface)> {
     }
 }
 
-/// Draw the fallback.
+/// This client's own kinds, when it is one: the kind and the payload.
+fn own(surface: &Surface) -> Option<(&str, &serde_json::Value)> {
+    match &surface.kind {
+        SurfaceKind::Custom { kind, payload, .. }
+            if kind == super::banner::KIND || kind == super::banner::SESSION =>
+        {
+            Some((kind.as_str(), payload))
+        }
+        _ => None,
+    }
+}
+
+/// Draw the fallback — or, for the kinds this client ships, the real thing.
 pub fn render(surface: &Surface, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    match own(surface) {
+        Some((super::banner::KIND, payload)) => {
+            return super::banner::render(payload, area, buf, theme);
+        }
+        Some((_, payload)) => return super::banner::render_session(payload, area, buf, theme),
+        None => {}
+    }
     let Some((kind, fallback)) = parts(surface) else {
         return;
     };
@@ -55,6 +74,11 @@ pub fn render(surface: &Surface, area: Rect, buf: &mut Buffer, theme: &Theme) {
 /// The kind line plus whatever the fallback wants.
 #[must_use]
 pub fn measure(surface: &Surface, width: u16) -> u16 {
+    match own(surface) {
+        Some((super::banner::KIND, payload)) => return super::banner::measure(payload, width),
+        Some(_) => return 1,
+        None => {}
+    }
     let Some((_, fallback)) = parts(surface) else {
         return 0;
     };

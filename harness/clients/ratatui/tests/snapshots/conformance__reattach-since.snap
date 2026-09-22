@@ -3,7 +3,7 @@ source: harness/clients/ratatui/tests/conformance.rs
 expression: screen
 ---
 ── scrollback ──
-resumed
+⏺ resumed
 ── live ──
 
 
@@ -15,7 +15,7 @@ resumed
 
 
 
-
-
->
-tokens — · — · execute · ^D exit
+╭──────────────────────────────────────────────────────────╮
+│ > Type a message, or / for commands                      │
+╰──────────────────────────────────────────────────────────╯
+  / for commands · ^D exit                no model — /login

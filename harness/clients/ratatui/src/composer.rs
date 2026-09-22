@@ -19,17 +19,71 @@ use ratatui::layout::Rect;
 use crate::event::Outgoing;
 use crate::theme::Theme;
 
-/// The commands offered as completion when a line starts with `/`.
+/// One command the host can run, as it described it: what is typed, what it
+/// takes, and what it does.
 ///
-/// Completion only: the host decides what a command does, and a command not
-/// listed here is still sent, and answered in words if nothing knows it.
-pub const COMMANDS: &[&str] = &["/model", "/login", "/help"];
+/// The host publishes these from its command registry (with the banner), so
+/// what this client completes and hints is what the host will actually run.
+/// This client keeps no list of its own.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct CommandSpec {
+    /// `/model`, or `!` for the shell.
+    pub name: String,
+    /// A usage hint: `[provider]`, `<command>`.
+    #[serde(default)]
+    pub args: String,
+    /// One line.
+    #[serde(default)]
+    pub summary: String,
+}
+
+impl CommandSpec {
+    /// How it is typed, arguments and all: `/login [provider]`, `!<command>`.
+    #[must_use]
+    pub fn usage(&self) -> String {
+        match (self.name.as_str(), self.args.as_str()) {
+            ("!", args) => format!("!{args}"),
+            (name, "") => name.to_owned(),
+            (name, args) => format!("{name} {args}"),
+        }
+    }
+}
+
+/// What the line so far suggests, from `specs`.
+///
+/// - The start of a command name (`/lo`): every command it could be.
+/// - A whole name and a space, or more (`/login `, `/login oll`): that one
+///   command, for its arguments.
+/// - `!` and anything: the shell.
+#[must_use]
+pub fn suggest<'a>(line: &str, specs: &'a [CommandSpec]) -> Vec<&'a CommandSpec> {
+    if line.starts_with('!') {
+        return specs.iter().filter(|s| s.name == "!").collect();
+    }
+    if !line.starts_with('/') {
+        return Vec::new();
+    }
+    match line.split_once(char::is_whitespace) {
+        Some((name, _)) => specs.iter().filter(|s| s.name == name).collect(),
+        None => specs
+            .iter()
+            .filter(|s| s.name.starts_with(line) && s.name != "!")
+            .collect(),
+    }
+}
 
 /// A typed line as a command, when it is one: `/login ollama` is `login` with
 /// `"ollama"`.
 #[must_use]
 pub fn command(line: &str) -> Option<Outgoing> {
     let line = line.trim();
+    // `!git status`: a shell command, run by the host in the workspace.
+    if let Some(shell) = line.strip_prefix('!') {
+        return Some(Outgoing::Command {
+            name: "shell".to_owned(),
+            args: Some(serde_json::Value::String(shell.trim().to_owned())),
+        });
+    }
     let rest = line.strip_prefix('/')?;
     // `//` and `/ ` are text, not commands: a path, a comment, a slash.
     let (name, arg) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
@@ -91,19 +145,10 @@ impl Composer {
         std::mem::take(&mut self.text)
     }
 
-    /// The commands the line so far could complete to, when it is the start of
-    /// one.
-    #[must_use]
-    pub fn completions(&self) -> Vec<&'static str> {
-        let text = self.text.as_str();
-        if !text.starts_with('/') || text.contains(char::is_whitespace) {
-            return Vec::new();
-        }
-        COMMANDS
-            .iter()
-            .copied()
-            .filter(|c| c.starts_with(text) && *c != text)
-            .collect()
+    /// Replace what is typed: Tab completing a command name.
+    pub fn set_text(&mut self, text: impl Into<String>) {
+        self.text = text.into();
+        self.browsing = None;
     }
 
     /// Take a pasted block. One buffer, whatever newlines are in it.
@@ -161,17 +206,15 @@ impl Composer {
                 }
                 self.history.push(text.clone());
                 match command(&text) {
+                    // Leaving is this client's to do, not a request.
+                    Some(Outgoing::Command { name, .. }) if name == "quit" || name == "exit" => {
+                        Action::Send(Outgoing::Exit)
+                    }
                     Some(command) => Action::Send(command),
                     None => Action::Send(Outgoing::Submit(text)),
                 }
             }
-            // Complete the command being typed, to the first that fits.
-            KeyCode::Tab => {
-                if let Some(first) = self.completions().first() {
-                    self.text = format!("{first} ");
-                }
-                Action::None
-            }
+
             KeyCode::Up => {
                 self.walk(true);
                 Action::None
@@ -212,6 +255,57 @@ impl Composer {
         u16::try_from(self.text.split('\n').count())
             .unwrap_or(1)
             .max(1)
+    }
+
+    /// Rows the boxed input needs: its lines, or one when masked, plus the
+    /// border above and below.
+    #[must_use]
+    pub fn boxed_height(&self, masked: bool) -> u16 {
+        let inner = if masked { 1 } else { self.height() };
+        inner.saturating_add(2)
+    }
+
+    /// Draw it in a rounded box, with `placeholder` in it while it is empty.
+    pub fn render_boxed(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        masked: bool,
+        placeholder: &str,
+    ) {
+        if area.height < 3 || area.width < 4 {
+            self.render_as(area, buf, theme, masked);
+            return;
+        }
+        let border = theme.muted();
+        let inner = usize::from(area.width - 2);
+        crate::widgets::put(buf, area, 0, &format!("╭{}╮", "─".repeat(inner)), border);
+        let bottom = area.height - 1;
+        crate::widgets::put(
+            buf,
+            area,
+            bottom,
+            &format!("╰{}╯", "─".repeat(inner)),
+            border,
+        );
+        for row in 1..bottom {
+            crate::widgets::put(buf, area, row, "│", border);
+            if let Some(cell) = buf.cell_mut((area.x + area.width - 1, area.y + row)) {
+                cell.set_symbol("│").set_style(border);
+            }
+        }
+        let body = Rect {
+            x: area.x + 2,
+            y: area.y + 1,
+            width: area.width - 4,
+            height: area.height - 2,
+        };
+        if self.text.is_empty() {
+            crate::widgets::put(buf, body, 0, &format!("> {placeholder}"), theme.muted());
+            return;
+        }
+        self.render_as(body, buf, theme, masked);
     }
 
     /// Draw it.

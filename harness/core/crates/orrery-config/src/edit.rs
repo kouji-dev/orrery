@@ -50,6 +50,8 @@ use crate::error::ConfigError;
 pub const PROVIDERS: &str = "providers";
 /// The key, under [`PROVIDERS`], naming the provider in use.
 pub const DEFAULT: &str = "default";
+/// The table MCP servers are declared under.
+pub const MCP_SERVERS: &str = "mcp_servers";
 /// The older single-provider table, still read and migrated on first write.
 const LEGACY: &str = "provider";
 
@@ -192,6 +194,60 @@ impl UserConfig {
         if providers.get(DEFAULT).and_then(Item::as_str) == Some(id) {
             providers.remove(DEFAULT);
         }
+    }
+
+    /// The MCP servers declared here, by name, with their command line.
+    #[must_use]
+    pub fn mcp_servers(&self) -> Vec<(String, String, Vec<String>)> {
+        let Some(table) = self.doc.get(MCP_SERVERS).and_then(Item::as_table) else {
+            return Vec::new();
+        };
+        table
+            .iter()
+            .filter_map(|(name, item)| {
+                let command = item.get("command").and_then(Item::as_str)?.to_owned();
+                let args = item
+                    .get("args")
+                    .and_then(Item::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Some((name.to_owned(), command, args))
+            })
+            .collect()
+    }
+
+    /// Declare an MCP server started as `command args…`, replacing one of the
+    /// same name.
+    pub fn set_mcp_server(&mut self, name: &str, command: &str, args: &[String]) {
+        let servers = self
+            .doc
+            .entry(MCP_SERVERS)
+            .or_insert_with(|| Item::Table(Table::new()));
+        if !servers.is_table() {
+            *servers = Item::Table(Table::new());
+        }
+        let servers = servers.as_table_mut().expect("just made a table");
+        servers.set_implicit(true);
+        let mut server = Table::new();
+        server.insert("command", toml_edit::value(command));
+        let mut array = toml_edit::Array::new();
+        for arg in args {
+            array.push(arg.as_str());
+        }
+        server.insert("args", toml_edit::value(array));
+        servers.insert(name, Item::Table(server));
+    }
+
+    /// Forget an MCP server. False when there was none by that name here.
+    pub fn remove_mcp_server(&mut self, name: &str) -> bool {
+        self.doc
+            .get_mut(MCP_SERVERS)
+            .and_then(Item::as_table_mut)
+            .is_some_and(|t| t.remove(name).is_some())
     }
 
     /// Write it back: a sibling file first, then a rename over the original.
@@ -420,6 +476,30 @@ mod tests {
         cfg.remove_provider("a");
         assert_eq!(cfg.providers(), ["b"]);
         assert_eq!(cfg.active(), None);
+    }
+
+    #[test]
+    fn an_mcp_server_is_declared_and_forgotten() {
+        let (_dir, mut cfg) = open("# keep me\nsystemPrompt = \"x\"\n");
+        cfg.set_mcp_server(
+            "files",
+            "npx",
+            &["-y".to_owned(), "server-files".to_owned()],
+        );
+        let text = cfg.render();
+        assert!(text.starts_with("# keep me\nsystemPrompt"), "{text}");
+        assert!(text.contains("[mcp_servers.files]"), "{text}");
+        assert_eq!(
+            cfg.mcp_servers(),
+            [(
+                "files".to_owned(),
+                "npx".to_owned(),
+                vec!["-y".to_owned(), "server-files".to_owned()]
+            )]
+        );
+        assert!(cfg.remove_mcp_server("files"));
+        assert!(!cfg.remove_mcp_server("files"));
+        assert!(cfg.mcp_servers().is_empty());
     }
 
     #[test]

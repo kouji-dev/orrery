@@ -265,18 +265,24 @@ impl Provider for OpenAiCompatProvider {
     }
 
     fn models(&self) -> ModelList {
-        let mut headers = vec![("accept".to_owned(), "application/json".to_owned())];
-        if let Some(key) = self.auth.key_if_present() {
-            headers.push(("authorization".to_owned(), format!("Bearer {key}")));
-        }
-        let req = HttpRequest {
-            url: self.models_endpoint(),
-            headers,
-            body: Vec::new(),
-        };
+        let url = self.models_endpoint();
+        let auth = Arc::clone(&self.auth);
         let transport = Arc::clone(&self.transport);
         let prefix = self.model_prefix.clone();
         Box::pin(async move {
+            // Read the key now. The cache `key_if_present` answers from is
+            // filled when the kernel checks auth before a turn, and listing
+            // models happens outside any turn: going by the cache sent hosted
+            // endpoints an unsigned request, which Gemini answers with a 404.
+            let mut headers = vec![("accept".to_owned(), "application/json".to_owned())];
+            if let Some(key) = auth.resolve().await? {
+                headers.push(("authorization".to_owned(), format!("Bearer {key}")));
+            }
+            let req = HttpRequest {
+                url,
+                headers,
+                body: Vec::new(),
+            };
             let (status, body) = read_whole(transport.get(req, CancellationToken::new())).await?;
             let text = String::from_utf8_lossy(&body);
             if !(200..300).contains(&status) {
@@ -500,10 +506,18 @@ pub fn classify(status: u16, retry_after: Option<&str>, body: &str) -> ProviderE
         // turn instead of compacting, so the shape of the message is what
         // separates the two.
         400 if is_context_overflow(&message) => ProviderError::ContextTooLong { tokens: 0, max: 0 },
+        // Gemini's compatible surface says a bad key with a 400, not a 401.
+        400 if is_bad_key(&message) => ProviderError::Auth(message),
         400..=499 => ProviderError::BadRequest(message),
         500..=599 => ProviderError::ServerError { status },
         other => ProviderError::BadRequest(format!("unexpected status {other}: {message}")),
     }
+}
+
+/// Whether a 400 is really "your key is wrong", said in prose.
+fn is_bad_key(message: &str) -> bool {
+    let m = message.to_ascii_lowercase();
+    m.contains("api key") && (m.contains("valid") || m.contains("invalid"))
 }
 
 /// An error object inside a chunk, classified the same way a status is.

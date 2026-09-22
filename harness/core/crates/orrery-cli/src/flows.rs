@@ -53,16 +53,17 @@ use tokio_util::sync::CancellationToken;
 
 use crate::session::{Publisher, Switcher};
 
-/// The commands a person can type, with what each one does. `/help` prints
-/// this, and a client may offer it as completion.
-pub const COMMANDS: &[(&str, &str)] = &[
-    (
-        "/model",
-        "switch the model, across every provider you set up",
-    ),
-    ("/login", "add a provider, or sign in to one again"),
-    ("/help", "what you can type"),
-];
+mod commands;
+mod manage;
+
+pub use commands::{Command, CommandRegistry};
+
+/// The custom surface kind the banner is published as. A client that knows it
+/// draws the icon; every other one draws the fallback.
+pub const BANNER: &str = "orrery.banner";
+
+/// The custom surface kind a change of model is published as.
+pub const SESSION: &str = "orrery.session";
 
 /// A choice's value that means "set up another provider" in the model list.
 const ADD_PROVIDER: &str = "\u{0}login";
@@ -141,6 +142,13 @@ pub struct Flows {
     running: AtomicBool,
     /// How many model turns are in flight, kept by the control surface.
     turns: Arc<AtomicUsize>,
+    /// What `!command` printed, waiting to go with the next message.
+    notes: std::sync::Mutex<Vec<String>>,
+    /// The MCP servers declared when the session started: the ones it
+    /// connected. One declared later waits for the next session.
+    mcp_at_start: Vec<String>,
+    /// Every command a person can type.
+    commands: CommandRegistry,
 }
 
 impl std::fmt::Debug for Flows {
@@ -161,6 +169,20 @@ impl Flows {
         handle: tokio::runtime::Handle,
         turns: Arc<AtomicUsize>,
     ) -> Arc<Self> {
+        let mcp_at_start = config
+            .resolve()
+            .map(|resolved| {
+                let mut names: Vec<String> = Vec::new();
+                for key in resolved.values.keys_under("mcp_servers") {
+                    if let Some(name) = key.split('.').nth(1)
+                        && !names.iter().any(|n| n == name)
+                    {
+                        names.push(name.to_owned());
+                    }
+                }
+                names
+            })
+            .unwrap_or_default();
         Arc::new(Self {
             publisher,
             switcher,
@@ -170,7 +192,36 @@ impl Flows {
             cancel: std::sync::Mutex::new(CancellationToken::new()),
             running: AtomicBool::new(false),
             turns,
+            notes: std::sync::Mutex::new(Vec::new()),
+            mcp_at_start,
+            commands: CommandRegistry::builtin(),
         })
+    }
+
+    /// Keep something for the model to be told with the next message.
+    fn note(&self, note: String) {
+        self.notes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(note);
+    }
+
+    /// What is waiting to go with the next message, emptied.
+    pub fn take_notes(&self) -> Vec<String> {
+        std::mem::take(
+            &mut *self
+                .notes
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
+
+    /// The token the running flow stops on.
+    fn cancel_token(&self) -> CancellationToken {
+        self.cancel
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Whether nothing is set up to send a prompt to.
@@ -251,19 +302,45 @@ impl Flows {
         let turn = TurnId::new();
         self.publisher.turn_started(turn);
         let workspace = self.config.workspace.display().to_string();
+        let model = self
+            .switcher
+            .current()
+            .map(|(id, model)| format!("{id} · {model}"));
+        // The facts as data, for the client that draws the icon; the same
+        // facts as markdown, for every client that does not.
         let trust = if trusted {
             String::new()
         } else {
             " · untrusted: its own configuration is not in force (`orrery trust grant`)".to_owned()
         };
-        let model = match self.switcher.current() {
-            Some((id, model)) => format!("**{id} · {model}**"),
-            None => "no model yet".to_owned(),
-        };
-        self.publisher.text(&format!(
-            "**orrery** {version} · `{workspace}`{trust}\n\n\
-             model {model} — `/model` to switch · `/login` to add a provider · `/help`\n"
-        ));
+        let said = model
+            .as_ref()
+            .map_or_else(|| "no model yet".to_owned(), |m| format!("**{m}**"));
+        let fallback = Surface::new(SurfaceKind::Markdown {
+            value: format!(
+                "**Orrery** v{version} · `{workspace}`{trust}
+
+                 model {said} — `/model` to switch · `/login` to add a provider · `/help`
+"
+            ),
+            complete: true,
+        });
+        let mut banner = Surface::new(SurfaceKind::Custom {
+            kind: BANNER.to_owned(),
+            payload: serde_json::json!({
+                "version": version,
+                "workspace": workspace,
+                "trusted": trusted,
+                "model": model,
+                // What the composer completes and hints from: the registry
+                // this host dispatches through, not a list of the client's.
+                "commands": self.commands.specs(),
+            }),
+            fallback: Box::new(fallback),
+        });
+        banner.id = Some(SurfaceId::new());
+        banner.status = Some(Status::Done);
+        self.publisher.surface(banner);
         self.publisher.turn_settled(turn, Usage::default());
     }
 
@@ -299,20 +376,19 @@ impl Flows {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = CancellationToken::new();
 
         self.publisher.turn_started(turn);
-        let outcome = match name {
-            "model" | "models" => self.model(arg).await,
-            "login" => self.login(arg).await,
-            "help" | "?" => Ok(help()),
-            other => Err(FlowError::Said(format!(
-                "`/{other}` is not a command. {}",
-                COMMANDS
+        let outcome = match self.commands.find(name) {
+            Some(command) => command.run(self, arg).await,
+            None => Err(FlowError::Said(format!(
+                "`/{name}` is not a command. {}",
+                self.commands
                     .iter()
-                    .map(|(c, _)| format!("`{c}`"))
+                    .map(|c| format!("`{}`", c.name()))
                     .collect::<Vec<_>>()
                     .join(", ")
             ))),
         };
         match outcome {
+            Ok(said) if said.is_empty() => {}
             Ok(said) => self.publisher.text(&said),
             Err(FlowError::Cancelled) => self.say("cancelled", TextStyle::Muted),
             Err(FlowError::Said(why)) => self.publisher.error("flow", &why, false),
@@ -363,13 +439,20 @@ impl Flows {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&id);
         // Answered or not, it is no longer a question: a client must stop
-        // offering keys for it.
-        surface.status = Some(if answer.is_ok() {
-            Status::Done
-        } else {
-            Status::Cancelled
+        // offering keys for it. It becomes the one line a transcript needs -
+        // what was asked and what was said - instead of the whole menu, and a
+        // secret field is said as dots.
+        let (line, status) = match &answer {
+            Ok(value) => (format!("✓ {}", summary(&surface, value)), Status::Done),
+            Err(_) => (format!("✗ {}", asked(&surface)), Status::Cancelled),
+        };
+        let mut closed = Surface::new(SurfaceKind::Text {
+            value: line,
+            style: Some(TextStyle::Muted),
         });
-        self.publisher.surface(surface);
+        closed.id = Some(id);
+        closed.status = Some(status);
+        self.publisher.surface(closed);
         answer
     }
 
@@ -463,7 +546,7 @@ impl Flows {
                     value: format!("{TYPE_MODEL}{}", row.id),
                     label: format!("{} · type a model id…", row.id),
                 }),
-                Listed::Failed(why) => {
+                Listed::Failed(why) | Listed::Refused(why) => {
                     self.say(&format!("{}: {why}", row.id), TextStyle::Warning);
                     choices.push(Choice {
                         value: format!("{TYPE_MODEL}{}", row.id),
@@ -516,10 +599,24 @@ impl Flows {
         self.switcher
             .switch(&choice, model)
             .map_err(|e| FlowError::Said(e.to_string()))?;
-        Ok(format!(
-            "Using **{id} · {model}** from the next message. Saved to `{}`.\n",
-            user.path().display()
-        ))
+        // Said as a surface a client can read the model out of - the footer
+        // names it - with the same sentence as markdown for any other client.
+        let model_line = format!("{id} · {model}");
+        let saved = user.path().display().to_string();
+        let mut said = Surface::new(SurfaceKind::Custom {
+            kind: SESSION.to_owned(),
+            payload: serde_json::json!({ "model": model_line, "saved": saved }),
+            fallback: Box::new(Surface::new(SurfaceKind::Markdown {
+                value: format!(
+                    "Using **{model_line}** from the next message. Saved to `{saved}`.\n"
+                ),
+                complete: true,
+            })),
+        });
+        said.id = Some(SurfaceId::new());
+        said.status = Some(Status::Done);
+        self.publisher.surface(said);
+        Ok(String::new())
     }
 
     /// `/login`: pick a provider from everything this build has, set it up,
@@ -576,24 +673,35 @@ impl Flows {
 
         // The endpoint. Empty keeps the provider's own default, which is the
         // one place that default is known; core does not guess it.
-        let answer = self
-            .ask(Surface::new(SurfaceKind::Form {
-                fields: vec![Field {
-                    name: "baseUrl".to_owned(),
-                    label: "Endpoint (empty: its default)".to_owned(),
-                    kind: FieldKind::Text {},
-                    required: false,
-                    default: settings.base_url().map(str::to_owned),
-                }],
-                submit: "Next".to_owned(),
-            }))
-            .await?;
-        let base_url = answer
-            .get("baseUrl")
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .unwrap_or_default()
-            .to_owned();
+        // Anything else is asked again: a word typed into this field was
+        // saved as the endpoint once, and every request after it went nowhere.
+        let base_url = loop {
+            let answer = self
+                .ask(Surface::new(SurfaceKind::Form {
+                    fields: vec![Field {
+                        name: "baseUrl".to_owned(),
+                        label: "Endpoint (Enter keeps its default)".to_owned(),
+                        kind: FieldKind::Text {},
+                        required: false,
+                        default: settings.base_url().filter(|u| is_url(u)).map(str::to_owned),
+                    }],
+                    submit: "Next".to_owned(),
+                }))
+                .await?;
+            let typed = answer
+                .get("baseUrl")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .unwrap_or_default()
+                .to_owned();
+            if typed.is_empty() || is_url(&typed) {
+                break typed;
+            }
+            self.say(
+                &format!("`{typed}` is not an endpoint: it starts with http:// or https://, e.g. http://localhost:11434/v1"),
+                TextStyle::Warning,
+            );
+        };
         settings = rebuild(&settings, "base_url", &base_url);
 
         // The key, when this provider takes one: its own login, answered
@@ -641,10 +749,6 @@ impl Flows {
             }
         }
 
-        let mut user = self.config.user_config()?;
-        user.upsert_provider(&id, &[("baseUrl", base_url.as_str())]);
-        user.save()?;
-
         // And one of its models, which is what makes it usable.
         let row = models::list_one(
             &id,
@@ -653,11 +757,35 @@ impl Flows {
             models::DEFAULT_TIMEOUT,
         )
         .await;
+        // A key that was just typed and is refused is not a key to keep: take
+        // it back and say so, rather than go on to a model nothing can reach.
+        if let Listed::Refused(why) = &row.listed {
+            if let Ok(auth) =
+                orrery_harness::features::named_auth(&id, &settings, self.switcher.state_dir())
+            {
+                let _ = auth.logout().await;
+            }
+            return Err(FlowError::Said(format!(
+                "{id} refused the key ({why}); nothing was saved. `/login {id}` to try again"
+            )));
+        }
+        // Nothing answering at that endpoint is not a provider to save: say
+        // where it looked, and what to do.
+        if let Listed::Failed(why) = &row.listed {
+            let at = if base_url.is_empty() {
+                "its default endpoint".to_owned()
+            } else {
+                format!("`{base_url}`")
+            };
+            return Err(FlowError::Said(format!(
+                "{id} did not answer at {at} ({why}); nothing was saved. Start it, or `/login {id}` with the endpoint it listens on"
+            )));
+        }
+        let mut user = self.config.user_config()?;
+        user.upsert_provider(&id, &[("baseUrl", base_url.as_str())]);
+        user.save()?;
         let offered = row.offered();
         let model = if offered.is_empty() {
-            if let Listed::Failed(why) = &row.listed {
-                self.say(&format!("{id}: {why}"), TextStyle::Warning);
-            }
             self.type_in(&format!("Model id for {id}")).await?
         } else {
             let mut choices: Vec<Choice> = offered
@@ -691,14 +819,58 @@ impl Flows {
     }
 }
 
-/// `/help`.
-fn help() -> String {
-    let mut out = String::from("Type a message to talk to the model, or:\n\n");
-    for (command, what) in COMMANDS {
-        out.push_str(&format!("- `{command}` — {what}\n"));
+/// What a surface asked, in a few words.
+fn asked(surface: &Surface) -> String {
+    match &surface.kind {
+        SurfaceKind::Question { prompt, .. } => prompt.clone(),
+        SurfaceKind::Form { fields, .. } => fields
+            .iter()
+            .map(|f| f.label.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
+        _ => String::new(),
     }
-    out.push_str("- `Esc` — close a question · `^C` — stop a turn · `^D` — quit\n");
-    out
+}
+
+/// A question and its answer, as one line. Choices are said by their label;
+/// a secret field is said as dots and nothing else.
+fn summary(surface: &Surface, answer: &serde_json::Value) -> String {
+    match &surface.kind {
+        SurfaceKind::Question {
+            prompt, choices, ..
+        } => {
+            let picked = text_of(answer).unwrap_or_default();
+            let said = choices
+                .iter()
+                .find(|c| c.value == picked)
+                .map_or(picked.clone(), |c| c.label.clone());
+            format!("{prompt} {said}")
+        }
+        SurfaceKind::Form { fields, .. } => fields
+            .iter()
+            .map(|f| {
+                let value = answer.get(&f.name).and_then(serde_json::Value::as_str);
+                let shown = match (&f.kind, value) {
+                    (FieldKind::Secret {}, Some(v)) if !v.is_empty() => "••••••".to_owned(),
+                    (_, Some(v)) if !v.is_empty() => v.to_owned(),
+                    _ => "its default".to_owned(),
+                };
+                // The label up to its hint: "Endpoint", not the instructions.
+                let name = f.label.split(" (").next().unwrap_or(&f.label);
+                format!("{name}: {shown}")
+            })
+            .collect::<Vec<_>>()
+            .join(" · "),
+        _ => String::new(),
+    }
+}
+
+/// Whether a string can be an endpoint: an `http` or `https` URL with a host.
+fn is_url(text: &str) -> bool {
+    ["http://", "https://"].iter().any(|scheme| {
+        text.strip_prefix(scheme)
+            .is_some_and(|rest| !rest.is_empty())
+    })
 }
 
 /// The text an answer carries, whichever way the client spelled it.
@@ -772,6 +944,15 @@ mod tests {
     }
 
     #[test]
+    fn only_a_url_is_an_endpoint() {
+        assert!(is_url("http://localhost:11434/v1"));
+        assert!(is_url("https://api.example.com"));
+        assert!(!is_url("hi"));
+        assert!(!is_url("http://"));
+        assert!(!is_url("localhost:11434"));
+    }
+
+    #[test]
     fn an_empty_endpoint_removes_the_key() {
         let s = ProviderSettings::new()
             .with("model", "m")
@@ -783,13 +964,5 @@ mod tests {
             rebuild(&s, "base_url", "http://y").base_url(),
             Some("http://y")
         );
-    }
-
-    #[test]
-    fn help_lists_every_command() {
-        let text = help();
-        for (command, _) in COMMANDS {
-            assert!(text.contains(command), "{text}");
-        }
     }
 }

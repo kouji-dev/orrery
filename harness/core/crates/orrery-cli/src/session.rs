@@ -70,7 +70,12 @@ pub struct Publisher {
     hub: Hub,
     seq: AtomicU64,
     state: std::sync::Mutex<Live>,
+    /// Turns the name a model called a tool by into the tool it means.
+    resolve: std::sync::OnceLock<Resolver>,
 }
+
+/// A model's name for a tool, to the tool: the registry's own resolution.
+pub type Resolver = Arc<dyn Fn(&str) -> Option<orrery_proto::ToolRef> + Send + Sync>;
 
 #[derive(Default)]
 struct Live {
@@ -96,6 +101,7 @@ impl Publisher {
             hub,
             seq: AtomicU64::new(0),
             state: std::sync::Mutex::new(Live::default()),
+            resolve: std::sync::OnceLock::new(),
         }
     }
 
@@ -155,12 +161,34 @@ impl Publisher {
         });
     }
 
+    /// How a model's tool names are resolved, once the registry exists.
+    pub fn resolve_with(&self, resolver: Resolver) {
+        let _ = self.resolve.set(resolver);
+    }
+
     /// The model asked for a tool.
+    ///
+    /// Models call tools by the short name they were offered — `read`,
+    /// `echo` — so the name is resolved the way the kernel will resolve it.
+    /// This used to require `<ext>.<name>` and **return** on anything else,
+    /// which was every real call: no `tool.started` went out, so a client
+    /// never saw a tool run, only its result arriving from nowhere.
     pub fn tool_started(&self, call: orrery_proto::CallId, name: &str) {
-        let Ok(r#ref) = name.parse() else {
-            // An unresolvable name is still a real call the person should see;
-            // it settles as `no-such-tool` and `tool.settled` carries that.
-            return;
+        let resolved = name
+            .parse()
+            .ok()
+            .or_else(|| self.resolve.get().and_then(|resolve| resolve(name)));
+        // An unresolvable name is still a real call the person should see; it
+        // settles as `no-such-tool`, and `tool.settled` carries that.
+        let r#ref = match resolved {
+            Some(r#ref) => r#ref,
+            None => match orrery_proto::ExtId::new("unknown") {
+                Ok(ext) => orrery_proto::ToolRef {
+                    ext,
+                    name: name.to_owned(),
+                },
+                Err(_) => return,
+            },
         };
         self.publish(Event::ToolStarted {
             seq: self.next(),
@@ -790,6 +818,11 @@ impl Switcher {
     pub fn state_dir(&self) -> &std::path::Path {
         &self.state_dir
     }
+
+    /// Replace the skills the model is told about, from the next turn on.
+    pub fn set_skills(&self, skills: Vec<String>) {
+        self.harness.kernel().set_skills(skills);
+    }
 }
 
 /// A built kernel with a hub in front of it./// A built kernel with a hub in front of it.
@@ -886,8 +919,16 @@ impl Session {
         // for every round before this one.
         config.surfaces = Some(publisher.clone());
 
+        let harness = Arc::new(Harness::build(config)?);
+        // Tool calls are narrated with the tool they resolve to, by the same
+        // registry and scope the kernel dispatches through.
+        let registry = harness.registry();
+        let scope = harness.scope().clone();
+        publisher.resolve_with(Arc::new(move |name| {
+            registry.resolve(name, &scope).r#ref().cloned()
+        }));
         Ok(Self {
-            harness: Arc::new(Harness::build(config)?),
+            harness,
             publisher,
             slot,
             state_dir: setup.state_dir.clone(),
