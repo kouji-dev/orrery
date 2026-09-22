@@ -228,11 +228,15 @@ fn a_gemini_key_is_stored_reported_by_the_next_process_and_taken_back() {
         said(&login)
     );
 
-    // 3 · It landed in the `creds` grant under the state directory, which is
-    //     the whole difference between a login and a print statement.
-    let creds = work.path().join(".orrery/credentials");
+    // 3 · It landed in the `creds` grant beside the user layer, which is the
+    //     whole difference between a login and a print statement - and the
+    //     reason one login works in every workspace.
+    let creds = home.path().join(".orrery/credentials");
     let held = std::fs::read_to_string(&creds).expect("the grant was written");
-    assert!(held.contains(KEY), "the key is held where the next run looks");
+    assert!(
+        held.contains(KEY),
+        "the key is held where the next run looks"
+    );
 
     // 4 · A **second process** agrees, and says it in machine-readable form.
     let after = orrery(
@@ -326,7 +330,8 @@ fn the_environment_alone_satisfies_the_gemini_status() {
     );
     // Nothing was written: an environment key is read, never adopted.
     assert!(
-        !work.path().join(".orrery/credentials").exists(),
+        !work.path().join(".orrery/credentials").exists()
+            && !home.path().join(".orrery/credentials").exists(),
         "reading a variable must not leave a credential file behind"
     );
 }
@@ -447,7 +452,10 @@ fn the_same_turn_as_json_is_parseable_and_carries_the_turn() {
     assert!(!frames.is_empty(), "something was emitted");
     for frame in &frames {
         assert!(
-            frame.get("seq").and_then(serde_json::Value::as_u64).is_some()
+            frame
+                .get("seq")
+                .and_then(serde_json::Value::as_u64)
+                .is_some()
                 && frame
                     .get("type")
                     .and_then(serde_json::Value::as_str)
@@ -873,10 +881,9 @@ fn the_key_column_follows_the_environment() {
     let work = tempfile::tempdir().expect("a workspace");
     std::fs::create_dir_all(home.path().join("ProgramData")).expect("a sandboxed ProgramData");
 
-    let without = String::from_utf8_lossy(
-        &orrery(home.path(), work.path(), &own(&["providers"])).stdout,
-    )
-    .to_string();
+    let without =
+        String::from_utf8_lossy(&orrery(home.path(), work.path(), &own(&["providers"])).stdout)
+            .to_string();
 
     let with = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
         .arg("providers")

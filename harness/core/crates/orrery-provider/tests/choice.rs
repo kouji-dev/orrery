@@ -183,12 +183,18 @@ async fn ready_by_any_way_is_ready() {
 async fn an_answer_outside_the_set_says_what_the_set_was() {
     let either = EitherAuth::new("How?")
         .or(key(), Spy::new("api-key", false) as Arc<dyn ProviderAuth>)
-        .or(device(), Spy::new("device-code", false) as Arc<dyn ProviderAuth>);
+        .or(
+            device(),
+            Spy::new("device-code", false) as Arc<dyn ProviderAuth>,
+        );
 
     let ctx = Answers::new(serde_json::json!("carrier-pigeon"));
     let error = either.login(&ctx).await.expect_err("it refuses");
     let said = error.to_string();
-    assert!(said.contains("carrier-pigeon"), "it quotes the answer: {said}");
+    assert!(
+        said.contains("carrier-pigeon"),
+        "it quotes the answer: {said}"
+    );
     assert!(said.contains("api-key"), "and names the ways: {said}");
     assert!(said.contains("device-code"), "both of them: {said}");
 }
@@ -209,7 +215,10 @@ async fn the_question_offers_the_providers_own_words() {
 
     let either = EitherAuth::new("How do you want to sign in to Anthropic?")
         .or(key(), Spy::new("api-key", false) as Arc<dyn ProviderAuth>)
-        .or(device(), Spy::new("device-code", false) as Arc<dyn ProviderAuth>);
+        .or(
+            device(),
+            Spy::new("device-code", false) as Arc<dyn ProviderAuth>,
+        );
     either
         .login(&Capture(Arc::clone(&seen)))
         .await

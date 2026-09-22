@@ -31,6 +31,26 @@ use crate::style;
 pub fn dispatch(cli: &Cli) -> ! {
     let defs = orrery_harness::features::providers();
 
+    // What is set up and what is in use: the half of the answer that lives in
+    // configuration rather than in the build.
+    let resolved = crate::cmd::layers::resolve_quietly(cli, cli.profile.as_deref());
+    let profile = resolved.profile.name.clone();
+    let set_up: Vec<String> = orrery_harness::configured_providers(&resolved.values, &profile)
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    let in_use = crate::cmd::active_choice(&resolved.values, &profile).map(|(id, _)| id);
+    let state_dir = crate::cmd::session::state_dir(cli);
+    let standing = |def: &orrery_ext_api::def::ProviderDef| {
+        if in_use.as_deref() == Some(def.id.as_str()) {
+            "in use"
+        } else if set_up.contains(&def.id) {
+            "set up"
+        } else {
+            ""
+        }
+    };
+
     if crate::cmd::layers::wants_json(cli) {
         for def in &defs {
             println!(
@@ -41,6 +61,8 @@ pub fn dispatch(cli: &Cli) -> ! {
                     "grant": def.grant,
                     "signs_in": def.auth.is_some(),
                     "reads": def.vars.iter().map(|v| v.name).collect::<Vec<_>>(),
+                    "set_up": set_up.contains(&def.id),
+                    "in_use": in_use.as_deref() == Some(def.id.as_str()),
                 })
             );
         }
@@ -62,18 +84,14 @@ pub fn dispatch(cli: &Cli) -> ! {
     // no width on screen, so padding the painted form indents every row by the
     // length of its own colour codes.
     let id_width = defs.iter().map(|d| d.id.len()).max().unwrap_or(0).max(8);
-    let grant_width = defs
-        .iter()
-        .map(|d| d.grant.len())
-        .max()
-        .unwrap_or(0)
-        .max(5);
+    let grant_width = defs.iter().map(|d| d.grant.len()).max().unwrap_or(0).max(5);
 
     println!(
-        "{}  {}  {}  {}",
+        "{}  {}  {}  {}  {}",
         style::strong(&format!("{:<id_width$}", "PROVIDER")),
         style::strong(&format!("{:<grant_width$}", "GRANT")),
         style::strong(&format!("{:<9}", "KEY")),
+        style::strong(&format!("{:<6}", "SET UP")),
         style::strong("WHAT IT IS")
     );
 
@@ -82,13 +100,17 @@ pub fn dispatch(cli: &Cli) -> ! {
         // none" are the difference between a turn that runs and a turn that
         // refuses, and "wants none" is neither of those — it is a model on this
         // machine that never asked.
-        let key = match (def.auth.is_some(), holds_a_key(def)) {
+        let key = match (def.auth.is_some(), holds_a_key(def, &state_dir)) {
             (false, _) => style::quiet(&format!("{:<9}", "none")),
             (true, true) => style::good(&format!("{:<9}", "set")),
             (true, false) => style::caution(&format!("{:<9}", "missing")),
         };
+        let standing = match standing(def) {
+            "in use" => style::good(&format!("{:<6}", "in use")),
+            other => style::quiet(&format!("{other:<6}")),
+        };
         println!(
-            "{}  {}  {key}  {}",
+            "{}  {}  {key}  {standing}  {}",
             style::id(&format!("{:<id_width$}", def.id)),
             style::quiet(&format!("{:<grant_width$}", def.grant)),
             style::quiet(&def.label)
@@ -121,9 +143,18 @@ pub fn dispatch(cli: &Cli) -> ! {
 /// Answered without a network call and without a login: the question is "is
 /// there a key", not "is the key good". Saying `set` for something that will be
 /// rejected is still more honest than saying nothing, and finding out for real
-/// costs a request somebody pays for.
-fn holds_a_key(def: &orrery_ext_api::def::ProviderDef) -> bool {
-    def.vars
+/// costs a request somebody pays for. A key `orrery auth login` or `/login`
+/// stored counts as much as one in the environment.
+fn holds_a_key(def: &orrery_ext_api::def::ProviderDef, state_dir: &std::path::Path) -> bool {
+    if def
+        .vars
         .iter()
         .any(|v| std::env::var(v.name).is_ok_and(|value| !value.trim().is_empty()))
+    {
+        return true;
+    }
+    let store = orrery_harness::features::grant_store_for(state_dir, &def.grant, def.vars);
+    crate::cmd::session::runtime()
+        .block_on(store.has(&def.grant))
+        .unwrap_or(false)
 }

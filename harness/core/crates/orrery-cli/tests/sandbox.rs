@@ -54,7 +54,12 @@ fn the_shared_helper_answers_from_its_own_home() {
     {
         let out = orrery(&args(
             &quiet(ws.path()),
-            &["--json", "permissions", "explain", "net(domain: evil.example)"],
+            &[
+                "--json",
+                "permissions",
+                "explain",
+                "net(domain: evil.example)",
+            ],
         ));
         assert!(out.status.success());
         let v = &jsonl(&out.stdout)[0];

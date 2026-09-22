@@ -31,8 +31,8 @@ use std::sync::Arc;
 use futures_core::stream::BoxStream;
 use futures_util::StreamExt;
 use orrery_provider::{
-    Capabilities, HeuristicCounter, ModelEvent, ModelRequest, Provider, ProviderAuth,
-    ProviderError, TokenCounter,
+    Capabilities, HeuristicCounter, ModelEvent, ModelInfo, ModelList, ModelRequest, Provider,
+    ProviderAuth, ProviderError, TokenCounter,
 };
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -169,6 +169,61 @@ impl Provider for AnthropicProvider {
     fn auth(&self) -> Arc<dyn ProviderAuth> {
         Arc::clone(&self.auth) as Arc<dyn ProviderAuth>
     }
+
+    /// `GET /v1/models`, the first page — which is every model the API
+    /// currently serves; it pages at a size no model list has reached.
+    fn models(&self) -> ModelList {
+        let client = self.client.clone();
+        let url = format!("{}/v1/models?limit=1000", self.base_url);
+        let auth = Arc::clone(&self.auth);
+        Box::pin(async move {
+            let key = auth.key().await?;
+            let response = client
+                .get(&url)
+                .header("x-api-key", key)
+                .header("anthropic-version", API_VERSION)
+                .header("accept", "application/json")
+                .send()
+                .await
+                .map_err(|e| from_reqwest(&e))?;
+            let status = response.status().as_u16();
+            let text = response.text().await.map_err(|e| from_reqwest(&e))?;
+            if !(200..300).contains(&status) {
+                return Err(classify(status, None, &text));
+            }
+            parse_models(&text).map(Some)
+        })
+    }
+}
+
+/// `{"data": [{"id": …, "display_name": …}]}` into models, in the order the
+/// API gave them — newest first, which is the order a picker wants.
+///
+/// # Errors
+///
+/// [`ProviderError::BadRequest`] when the body is not that shape.
+pub fn parse_models(body: &str) -> Result<Vec<ModelInfo>, ProviderError> {
+    let value: serde_json::Value = serde_json::from_str(body)
+        .map_err(|e| ProviderError::BadRequest(format!("the model list is not JSON: {e}")))?;
+    let data = value
+        .get("data")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| {
+            ProviderError::BadRequest("the model list has no `data` array".to_owned())
+        })?;
+    Ok(data
+        .iter()
+        .filter_map(|m| {
+            let id = m.get("id").and_then(serde_json::Value::as_str)?;
+            Some(ModelInfo {
+                id: id.to_owned(),
+                label: m
+                    .get("display_name")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
+            })
+        })
+        .collect())
 }
 
 /// Runs one request to completion, cancellation or failure.

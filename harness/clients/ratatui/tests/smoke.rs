@@ -66,5 +66,8 @@ async fn one_turn_end_to_end() {
         !live.contains("builtin.read"),
         "nothing settled is redrawn: {live}"
     );
-    assert!(live.contains("^D exit"), "the footer is still there: {live}");
+    assert!(
+        live.contains("^D exit"),
+        "the footer is still there: {live}"
+    );
 }

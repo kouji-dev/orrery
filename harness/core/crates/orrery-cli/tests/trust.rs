@@ -103,10 +103,7 @@ fn list_shows_the_answers_and_revoke_takes_one_back() {
     let _ = orrery_in(home.path(), &args(&quiet(ws.path()), &["trust", "grant"]));
     let listed = orrery_in(home.path(), &args(&quiet(ws.path()), &["trust", "list"]));
     let text = String::from_utf8_lossy(&listed.stdout);
-    assert!(
-        text.contains("trusted"),
-        "the grant is listed: {text}"
-    );
+    assert!(text.contains("trusted"), "the grant is listed: {text}");
 
     let revoked = orrery_in(home.path(), &args(&quiet(ws.path()), &["trust", "revoke"]));
     assert!(
@@ -136,9 +133,80 @@ fn trust_list_speaks_json() {
     );
     let value: serde_json::Value =
         serde_json::from_slice(&out.stdout).expect("stdout is one JSON object");
-    let entries = value["entries"]
-        .as_array()
-        .expect("it carries the answers");
+    let entries = value["entries"].as_array().expect("it carries the answers");
     assert_eq!(entries.len(), 1, "{value}");
-    assert_eq!(entries[0]["trusted"], serde_json::Value::Bool(true), "{value}");
+    assert_eq!(
+        entries[0]["trusted"],
+        serde_json::Value::Bool(true),
+        "{value}"
+    );
+}
+
+/// DEFECT: `orrery` started from the home directory refused to start at all —
+/// "the trust store must live outside every project-writable path, and
+/// `C:\Users\<me>\.orrery` does not". The root was `~`, which of course holds
+/// `~/.orrery`, so the check meant to stop a project rewriting its own trust
+/// fired on the one directory that is not a project. Nothing was wrong; the
+/// session simply died.
+#[test]
+fn a_session_started_from_the_home_directory_still_starts() {
+    let home = home_with("model = \"user-model\"\n");
+
+    let out = orrery_in(
+        home.path(),
+        &args(&quiet(home.path()), &["config", "explain", "model"]),
+    );
+    assert!(
+        out.status.success(),
+        "it starts: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("user-model"),
+        "and answers from the user layer: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert!(
+        !String::from_utf8_lossy(&out.stderr).contains("not trusted"),
+        "and says nothing about trust, because there is no project to trust: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// The answers are still readable from there — `trust list` is about every
+/// path, not about where it was run.
+#[test]
+fn trust_list_works_from_the_home_directory() {
+    let home = home_with("");
+    let ws = tempfile::tempdir().expect("a workspace");
+    let _ = orrery_in(home.path(), &args(&quiet(ws.path()), &["trust", "grant"]));
+
+    let out = orrery_in(
+        home.path(),
+        &args(&quiet(home.path()), &["--json", "trust", "list"]),
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let value: serde_json::Value =
+        serde_json::from_slice(&out.stdout).expect("stdout is one JSON object");
+    assert_eq!(
+        value["entries"].as_array().expect("entries").len(),
+        1,
+        "{value}"
+    );
+}
+
+/// Granting is another matter: it answers about one path, and a path holding
+/// your user directory has no workspace layer the answer could apply to.
+#[test]
+fn trust_grant_on_the_home_directory_says_there_is_no_project() {
+    let home = home_with("");
+
+    let out = orrery_in(home.path(), &args(&quiet(home.path()), &["trust", "grant"]));
+    assert!(!out.status.success(), "it refuses");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("no project"), "and says why: {said}");
 }

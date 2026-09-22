@@ -44,7 +44,7 @@ use async_trait::async_trait;
 use orrery_kernel::{Kernel, TurnInput, TurnOutcome};
 use orrery_orchestrator::{StepExecutor, StepFailure, StepOutput};
 use orrery_proto::{
-    AgentScope, BranchId, Budget, CallId, SessionId, Subject, ToolRef, TurnId, UserInput, Usage,
+    AgentScope, BranchId, Budget, CallId, SessionId, Subject, ToolRef, TurnId, Usage, UserInput,
 };
 use orrery_router::{Proposal, RouteDecision, Router, Rung, Signals};
 use orrery_session::{BranchOutcome, NewTurn, SessionStore, TurnKind};
@@ -269,11 +269,7 @@ impl StepExecutor for KernelSteps {
         })
     }
 
-    async fn tool(
-        &self,
-        r#ref: &str,
-        input: serde_json::Value,
-    ) -> Result<StepOutput, StepFailure> {
+    async fn tool(&self, r#ref: &str, input: serde_json::Value) -> Result<StepOutput, StepFailure> {
         let parsed: ToolRef = r#ref
             .parse()
             .map_err(|e| StepFailure::new("no-such-tool", format!("`{ref}`: {e}", ref = r#ref)))?;
@@ -301,9 +297,7 @@ impl StepExecutor for KernelSteps {
                     .and_then(|s| serde_json::to_value(s).ok())
                     .unwrap_or(serde_json::Value::Null),
             )),
-            orrery_proto::Outcome::Denied { reason, .. } => {
-                Err(StepFailure::new("denied", reason))
-            }
+            orrery_proto::Outcome::Denied { reason, .. } => Err(StepFailure::new("denied", reason)),
             orrery_proto::Outcome::Cancelled { .. } => {
                 Err(StepFailure::new("cancelled", "the call was cancelled"))
             }
@@ -311,9 +305,7 @@ impl StepExecutor for KernelSteps {
                 "unloaded",
                 format!("`{ext}` is no longer loaded"),
             )),
-            orrery_proto::Outcome::Failed { code, message } => {
-                Err(StepFailure::new(code, message))
-            }
+            orrery_proto::Outcome::Failed { code, message } => Err(StepFailure::new(code, message)),
             other => Err(StepFailure::new(
                 "unknown-outcome",
                 format!("this build does not know how to report {other:?}"),

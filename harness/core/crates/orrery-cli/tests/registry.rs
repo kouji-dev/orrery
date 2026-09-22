@@ -107,10 +107,7 @@ fn an_admin_can_produce_the_pin_set_they_are_meant_to_pin() {
 
     // 2. The package, in the mirror the installer fetches from.
     let pkg = package(work.path(), "buildgraph", "1.2.0");
-    copy_tree(
-        &pkg,
-        &state.join("registry/mirror/orrery-ext-buildgraph"),
-    );
+    copy_tree(&pkg, &state.join("registry/mirror/orrery-ext-buildgraph"));
 
     // 3. Pin it. The hash comes from staging the package exactly as an install
     //    will, not from a walk of its own.

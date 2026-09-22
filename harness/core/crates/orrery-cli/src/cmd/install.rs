@@ -281,8 +281,10 @@ fn layout(cli: &Cli) -> Layout {
     let user_dir = orrery_config::layer::user_dir().unwrap_or_else(|| {
         fail_with(
             Exit::Usage,
-            &Report::failure("no home directory, so there is no user layer to install into")
-                .step("install into this workspace", "orrery install <source> --to workspace"),
+            &Report::failure("no home directory, so there is no user layer to install into").step(
+                "install into this workspace",
+                "orrery install <source> --to workspace",
+            ),
         )
     });
     Layout::new(user_dir, workspace)

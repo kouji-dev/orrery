@@ -244,6 +244,12 @@ pub enum Command {
         #[arg(long)]
         list: bool,
     },
+    /// List every model the providers you set up serve, in one list.
+    ///
+    /// Each provider is asked at once, under a timeout; one that is down is a
+    /// row that says why. `/model` in the interactive client shows the same
+    /// list.
+    Models,
     /// Inspect the skills the discovery pass found.
     Skills {
         /// What to do with them.

@@ -346,7 +346,7 @@ pub fn grant_store_for(
         env = env.with(grant, vars.iter().copied());
     }
     Arc::new(LayeredCredStore::new(
-        Arc::new(crate::creds::FileGrants::in_state_dir(state_dir)),
+        Arc::new(crate::creds::UserGrants::for_state_dir(state_dir)),
         // Read-only, and deliberately kept: a contributor with a key in their
         // shell, and a downstream CI that hands secrets in as variables.
         // `LayeredCredStore` writes to the primary only, so a login can never

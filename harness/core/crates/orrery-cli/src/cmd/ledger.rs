@@ -286,7 +286,12 @@ fn line(record: &AuditRecord) -> String {
             // `skipped` with nothing after it is the listing saying a decision
             // was made and refusing to say why.
             for problem in problems {
-                out.push_str(&format!("\n{:w$}{}", "", style::quiet(problem), w = KIND_W + 1));
+                out.push_str(&format!(
+                    "\n{:w$}{}",
+                    "",
+                    style::quiet(problem),
+                    w = KIND_W + 1
+                ));
             }
             out
         }

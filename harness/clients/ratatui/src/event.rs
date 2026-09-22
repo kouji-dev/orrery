@@ -77,6 +77,14 @@ pub enum Outgoing {
         /// What it produced.
         value: serde_json::Value,
     },
+    /// Run a command: `/model`, `/login`, `/help`. The host decides what it
+    /// does; this client only knows it was typed.
+    Command {
+        /// The command, without its slash.
+        name: String,
+        /// Whatever followed it on the line, if anything.
+        args: Option<serde_json::Value>,
+    },
     /// A frame was lost; re-attach from here.
     Reattach {
         /// The last `seq` this client is sure of.

@@ -36,5 +36,5 @@ pub use counter::{HeuristicCounter, TokenCounter};
 pub use error::ProviderError;
 pub use event::{ModelEvent, StopReason};
 pub use orrery_proto::{AuthVar, ToolDescriptor};
-pub use provider::{Capabilities, Provider};
+pub use provider::{Capabilities, ModelInfo, ModelList, Provider};
 pub use request::ModelRequest;

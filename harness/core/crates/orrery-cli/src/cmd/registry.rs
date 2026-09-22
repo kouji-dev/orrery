@@ -82,7 +82,10 @@ fn init(index: &Path, key: Option<&Path>, key_id: &str, expires: Option<&str>) -
         fail_with(
             Exit::Usage,
             &Report::failure(format!("{} already exists", index.display()))
-                .step("extend it instead", "orrery registry add --index <path> ...")
+                .step(
+                    "extend it instead",
+                    "orrery registry add --index <path> ...",
+                )
                 .note("an index is never replaced: every signature over it would stop verifying"),
         );
     }
@@ -110,8 +113,7 @@ fn init(index: &Path, key: Option<&Path>, key_id: &str, expires: Option<&str>) -
             .to_owned(),
         None => plus_days(DEFAULT_VALID_DAYS),
     };
-    let doc = author::new_index(issued.as_str(), &expires)
-        .unwrap_or_else(|e| fail(Exit::Usage, e));
+    let doc = author::new_index(issued.as_str(), &expires).unwrap_or_else(|e| fail(Exit::Usage, e));
     let text = doc.to_toml().unwrap_or_else(|e| fail(Exit::Kernel, e));
     write(index, &text);
     write(
@@ -133,8 +135,14 @@ fn init(index: &Path, key: Option<&Path>, key_id: &str, expires: Option<&str>) -
     );
 
     Report::success(format!("wrote {}", index.display()))
-        .step("pin a version into it", "orrery registry add --index <path> ...")
-        .step("then sign it", "orrery registry sign --index <path> --key <path>")
+        .step(
+            "pin a version into it",
+            "orrery registry add --index <path> ...",
+        )
+        .step(
+            "then sign it",
+            "orrery registry sign --index <path> --key <path>",
+        )
         .note(format!("valid until {expires}"))
         .eprint();
     Report::warning(format!("wrote {}", key_path.display()))
@@ -167,9 +175,7 @@ fn add(cli: &Cli, index: &Path, id: &str, version: &str, source: &str) -> ! {
     let version: Version = version
         .parse()
         .unwrap_or_else(|e| fail(Exit::Usage, format!("`{version}` is not a version: {e}")));
-    let source: EntrySource = source
-        .parse()
-        .unwrap_or_else(|e| fail(Exit::Usage, e));
+    let source: EntrySource = source.parse().unwrap_or_else(|e| fail(Exit::Usage, e));
 
     if doc.entry(id, &version).is_some() {
         fail_with(
@@ -178,7 +184,10 @@ fn add(cli: &Cli, index: &Path, id: &str, version: &str, source: &str) -> ! {
                 "{id}@{version} is already pinned in {}",
                 index.display()
             ))
-            .step("pin a different version", "orrery registry add --version <next>")
+            .step(
+                "pin a different version",
+                "orrery registry add --version <next>",
+            )
             .note("a pin is not edited in place: remove it, or publish a new version"),
         );
     }
@@ -196,8 +205,10 @@ fn add(cli: &Cli, index: &Path, id: &str, version: &str, source: &str) -> ! {
         .unwrap_or_else(|e| {
             fail_with(
                 Exit::Usage,
-                &Report::failure(e.to_string())
-                    .note(format!("the mirror this build reads is {}", mirror.display())),
+                &Report::failure(e.to_string()).note(format!(
+                    "the mirror this build reads is {}",
+                    mirror.display()
+                )),
             )
         });
 
@@ -237,7 +248,10 @@ fn add(cli: &Cli, index: &Path, id: &str, version: &str, source: &str) -> ! {
             .eprint();
     }
     Report::success("pinned")
-        .step("sign it", "orrery registry sign --index <path> --key <path>")
+        .step(
+            "sign it",
+            "orrery registry sign --index <path> --key <path>",
+        )
         .eprint();
     Exit::Ok.exit()
 }
@@ -266,8 +280,8 @@ fn sign(index: &Path, key: &Path) -> ! {
 /// `orrery registry verify` — check an index back, the way an install will.
 fn verify(index: &Path, key: Option<&str>) -> ! {
     let text = read_text(index);
-    let doc = Index::parse(&text, index.display().to_string())
-        .unwrap_or_else(|e| fail(Exit::Usage, e));
+    let doc =
+        Index::parse(&text, index.display().to_string()).unwrap_or_else(|e| fail(Exit::Usage, e));
     let keyring = keyring_for(key);
     let now = now();
     let file = index.display().to_string();
@@ -277,7 +291,10 @@ fn verify(index: &Path, key: Option<&str>) -> ! {
         fail_with(
             Exit::Usage,
             &Report::failure(format!("{}: {e}", sig_path.display()))
-                .step("make one", "orrery registry sign --index <path> --key <path>")
+                .step(
+                    "make one",
+                    "orrery registry sign --index <path> --key <path>",
+                )
                 .note("an index with no signature is not a signed index"),
         )
     });
@@ -328,13 +345,21 @@ fn keyring_for(key: Option<&str>) -> Keyring {
             fail_with(
                 Exit::Usage,
                 &Report::failure("no key to check against")
-                    .step("pass one", "orrery registry verify --index <path> --key <hex>")
+                    .step(
+                        "pass one",
+                        "orrery registry verify --index <path> --key <hex>",
+                    )
                     .step("or distribute one", "a [registry] key in the managed layer"),
             );
         }
         return keyring;
     };
-    match PublicKey::new("managed", hex, "1970-01-01T00:00:00Z", "9999-12-31T23:59:59Z") {
+    match PublicKey::new(
+        "managed",
+        hex,
+        "1970-01-01T00:00:00Z",
+        "9999-12-31T23:59:59Z",
+    ) {
         Ok(key) => Keyring::new(vec![key]),
         Err(e) => fail(Exit::Usage, e),
     }
@@ -382,8 +407,12 @@ fn read_key(path: &Path) -> SigningKey {
         .get("seed")
         .and_then(toml::Value::as_str)
         .unwrap_or_else(|| fail(Exit::Usage, format!("{}: no `seed`", path.display())));
-    let bytes = bytes_of(seed)
-        .unwrap_or_else(|| fail(Exit::Usage, format!("{}: `seed` is not 32 bytes of hex", path.display())));
+    let bytes = bytes_of(seed).unwrap_or_else(|| {
+        fail(
+            Exit::Usage,
+            format!("{}: `seed` is not 32 bytes of hex", path.display()),
+        )
+    });
     SigningKey::from_seed(id, &bytes).unwrap_or_else(|e| fail(Exit::Usage, e))
 }
 

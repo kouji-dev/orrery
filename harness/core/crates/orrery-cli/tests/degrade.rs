@@ -48,7 +48,10 @@ fn run(home: &Path, ws: &Path, rest: &[&str]) -> Output {
 /// it had.
 fn offered(home: &Path, ws: &Path) -> String {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
-        .args(args(&base(ws, &["text-turn.jsonl"]), &["run", "-p", "hello"]))
+        .args(args(
+            &base(ws, &["text-turn.jsonl"]),
+            &["run", "-p", "hello"],
+        ))
         .env("COLUMNS", "400")
         .env("HOME", home)
         .env("USERPROFILE", home)

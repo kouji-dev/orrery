@@ -222,9 +222,15 @@ fn a_tool_name_that_resolved_to_nothing_is_still_logged() {
     flags.push("--provider".to_owned());
     flags.push(format!("fixture:{}", invented.display()));
     flags.push("--provider".to_owned());
-    flags.push(format!("fixture:{}", common::stream("text-turn.jsonl").display()));
+    flags.push(format!(
+        "fixture:{}",
+        common::stream("text-turn.jsonl").display()
+    ));
 
-    let run = orrery(&args(&flags, &["run", "-p", "call something that is not there"]));
+    let run = orrery(&args(
+        &flags,
+        &["run", "-p", "call something that is not there"],
+    ));
     assert!(
         run.status.success(),
         "the turn completes — an invented name is the model's mistake, not a crash: {}",

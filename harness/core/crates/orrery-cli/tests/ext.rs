@@ -622,7 +622,11 @@ fn ext_test_answers_the_same_from_any_directory() {
     // only the directory the shell is sitting in differs — and `buildgraph/`
     // exists in one of them.
     let here = sandboxed(home.path(), work.path(), &["ext", "test", "buildgraph"]);
-    let there = sandboxed(home.path(), elsewhere.path(), &["ext", "test", "buildgraph"]);
+    let there = sandboxed(
+        home.path(),
+        elsewhere.path(),
+        &["ext", "test", "buildgraph"],
+    );
 
     assert_eq!(
         String::from_utf8_lossy(&here.stdout),

@@ -232,7 +232,9 @@ mod tests {
     fn explicit_beats_the_default() {
         let catalog = built();
         assert_eq!(
-            resolve(None, true, true, &catalog).expect("a machine client").id,
+            resolve(None, true, true, &catalog)
+                .expect("a machine client")
+                .id,
             "events"
         );
 

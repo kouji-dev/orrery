@@ -48,8 +48,8 @@ use std::sync::Arc;
 use futures_core::stream::BoxStream;
 use futures_util::StreamExt;
 use orrery_provider::{
-    Capabilities, HeuristicCounter, ModelEvent, ModelRequest, Provider, ProviderAuth,
-    ProviderError, TokenCounter,
+    Capabilities, HeuristicCounter, ModelEvent, ModelInfo, ModelList, ModelRequest, Provider,
+    ProviderAuth, ProviderError, TokenCounter,
 };
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -183,6 +183,16 @@ impl OpenAiCompatProvider {
         format!("{}/chat/completions", self.base_url)
     }
 
+    /// Where the model list is read from: `GET {base_url}/models`.
+    ///
+    /// The one listing endpoint every server this crate speaks to has —
+    /// ollama, vllm, llama.cpp, LM Studio and Gemini's compatible surface all
+    /// answer it in the same `{"data": [{"id": …}]}` shape.
+    #[must_use]
+    pub fn models_endpoint(&self) -> String {
+        format!("{}/models", self.base_url)
+    }
+
     fn http_request(&self, body: &serde_json::Value) -> HttpRequest {
         let mut headers = vec![
             ("content-type".to_owned(), "application/json".to_owned()),
@@ -253,6 +263,75 @@ impl Provider for OpenAiCompatProvider {
     fn auth(&self) -> Arc<dyn ProviderAuth> {
         Arc::clone(&self.auth) as Arc<dyn ProviderAuth>
     }
+
+    fn models(&self) -> ModelList {
+        let mut headers = vec![("accept".to_owned(), "application/json".to_owned())];
+        if let Some(key) = self.auth.key_if_present() {
+            headers.push(("authorization".to_owned(), format!("Bearer {key}")));
+        }
+        let req = HttpRequest {
+            url: self.models_endpoint(),
+            headers,
+            body: Vec::new(),
+        };
+        let transport = Arc::clone(&self.transport);
+        let prefix = self.model_prefix.clone();
+        Box::pin(async move {
+            let (status, body) = read_whole(transport.get(req, CancellationToken::new())).await?;
+            let text = String::from_utf8_lossy(&body);
+            if !(200..300).contains(&status) {
+                return Err(classify(status, None, &text));
+            }
+            let mut models = parse_models(&text)?;
+            if let Some(prefix) = prefix {
+                models.retain(|m| m.id.starts_with(prefix.as_str()));
+            }
+            Ok(Some(models))
+        })
+    }
+}
+
+/// Drain a response: its status and every byte of its body.
+async fn read_whole(
+    mut events: BoxStream<'static, Result<HttpEvent, ProviderError>>,
+) -> Result<(u16, Vec<u8>), ProviderError> {
+    // A body with no head is a recorded one, which is a 200 by construction.
+    let mut status = 200;
+    let mut body = Vec::new();
+    while let Some(event) = events.next().await {
+        match event? {
+            HttpEvent::Head { status: code, .. } => status = code,
+            HttpEvent::Chunk(bytes) => body.extend_from_slice(&bytes),
+        }
+    }
+    Ok((status, body))
+}
+
+/// `{"data": [{"id": "qwen3:4b"}, …]}` into models, sorted by id.
+///
+/// # Errors
+///
+/// [`ProviderError::BadRequest`] when the body is not that shape: a server that
+/// answered something else is not one this crate knows how to list.
+pub fn parse_models(body: &str) -> Result<Vec<ModelInfo>, ProviderError> {
+    let value: serde_json::Value = serde_json::from_str(body)
+        .map_err(|e| ProviderError::BadRequest(format!("the model list is not JSON: {e}")))?;
+    let data = value
+        .get("data")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| {
+            ProviderError::BadRequest("the model list has no `data` array".to_owned())
+        })?;
+    let mut models: Vec<ModelInfo> = data
+        .iter()
+        .filter_map(|m| m.get("id").and_then(serde_json::Value::as_str))
+        // Gemini's compatible surface prefixes every id with `models/`, and a
+        // chat request wants the id without it.
+        .map(|id| ModelInfo::new(id.strip_prefix("models/").unwrap_or(id)))
+        .collect();
+    models.sort_by(|a, b| a.id.cmp(&b.id));
+    models.dedup();
+    Ok(models)
 }
 
 /// Dial `base_url`, or say which feature was compiled out.

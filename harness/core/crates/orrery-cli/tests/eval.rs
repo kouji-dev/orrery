@@ -317,7 +317,8 @@ checks = [{{ kind = "file-exists", path = "out.txt" }}]
 /// The two profiles of ours the cross suite is run over. They differ in nothing
 /// but their name in this build, which the command says out loud: the fixture
 /// provider is the only selectable one, so a second profile is a second label.
-const TWO_PROFILES: &str = "[profile.fast]\nmodel = \"small\"\n\n[profile.careful]\nmodel = \"big\"\n";
+const TWO_PROFILES: &str =
+    "[profile.fast]\nmodel = \"small\"\n\n[profile.careful]\nmodel = \"big\"\n";
 
 /// Run the cross suite over two of our profiles and the declared competitor.
 fn run_cross(home: &std::path::Path, dir: &std::path::Path) -> serde_json::Value {
@@ -356,7 +357,11 @@ fn a_suite_puts_a_competing_harness_beside_ours() {
     let report = run_cross(home.path(), dir.path());
 
     let results = report["results"].as_array().expect("results");
-    assert_eq!(results.len(), 3, "two profiles and one competitor: {report}");
+    assert_eq!(
+        results.len(),
+        3,
+        "two profiles and one competitor: {report}"
+    );
 
     let profiles: Vec<&str> = results
         .iter()

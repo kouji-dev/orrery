@@ -80,10 +80,7 @@ fn nothing_listed_is_missing_a_contribution_it_promised() {
          mistake, not a policy decision:\n{unsupplied:?}\n\nfull listing:\n{listed}"
     );
 
-    let unexplained: Vec<&&str> = problems
-        .iter()
-        .filter(|p| !p.contains("grant"))
-        .collect();
+    let unexplained: Vec<&&str> = problems.iter().filter(|p| !p.contains("grant")).collect();
     assert!(
         unexplained.is_empty(),
         "a first-party bundle degraded for something other than a grant the \

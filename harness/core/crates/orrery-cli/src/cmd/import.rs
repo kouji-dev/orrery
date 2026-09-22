@@ -35,13 +35,18 @@ pub fn dispatch(cli: &Cli, from: Option<String>) -> ! {
     let registry = Importers::builtin();
 
     let Some(from) = from else {
-        fail_with(Exit::Usage, &offering(Report::failure("say what to import from"), &registry));
+        fail_with(
+            Exit::Usage,
+            &offering(Report::failure("say what to import from"), &registry),
+        );
     };
     let Some(def) = registry.get(&from) else {
         fail_with(
             Exit::Usage,
             &offering(
-                Report::failure(format!("`{from}` is not a harness this build can import from")),
+                Report::failure(format!(
+                    "`{from}` is not a harness this build can import from"
+                )),
                 &registry,
             ),
         );
@@ -77,9 +82,7 @@ pub fn dispatch(cli: &Cli, from: Option<String>) -> ! {
         Report::success(format!("imported from {}", path.display())),
         |report, note| report.note(format!("not imported — {note}")),
     );
-    report
-        .note("review it before you use it")
-        .eprint();
+    report.note("review it before you use it").eprint();
 
     // `--json` has nothing extra to say here: the config *is* the data.
     print!("{}", imported.to_toml());

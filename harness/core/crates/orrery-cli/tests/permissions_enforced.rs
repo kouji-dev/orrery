@@ -115,7 +115,9 @@ fn they_agree(home: &Path, ws: &Path, profile: &[&str], expected: &str) {
                      and the ledger says so: {text}"
                 );
                 assert!(
-                    !text.lines().any(|l| l.starts_with("allow") && l.contains("read(")),
+                    !text
+                        .lines()
+                        .any(|l| l.starts_with("allow") && l.contains("read(")),
                     "and nothing was allowed to read: {text}"
                 );
             } else {

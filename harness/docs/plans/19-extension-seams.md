@@ -194,11 +194,11 @@ plan, not this one.
 ## Done when
 
 - [x] **H1.** The grep test is green and every allowlist entry has a written reason. *(41 entries at `ef069b6`; `the_allowlist_only_shrinks` pins the count so it cannot grow by accident.)*
-- [ ] **A.** `NativeExtension` has the contribution methods; a declared contribution nothing holds is reported rather than claimed; `NativeRegistry` resolves by id.
-- [ ] **B.** `ProviderChoice`/`StoreChoice` name no vendor; one lookup serves both the flag and the table; `orrery auth login <id>` works for a provider core has never heard of.
-- [ ] **C.** `--ui <stranger>` selects a third-party client; `orrery-cli` has no direct `ratatui` dependency.
-- [ ] **D.** A non-node, non-python runtime loads and answers a tool call with no core edit.
-- [ ] **E.** A provider whose key is not `<GRANT>_API_KEY` is reachable from the environment.
-- [ ] **F.** An index signed before the change still verifies; a scheme core never heard of resolves.
-- [ ] **G.** Eval adapters and config importers are contributed, not listed.
+- [x] **A.** `NativeExtension` has the contribution methods; a declared contribution nothing holds is reported rather than claimed; `NativeRegistry` resolves by id. *(`NativeExtension::{providers,runtimes,stores,graders}`; the generic honesty check with `ContributionKind::Provider` in `CHECKED`; `NativeRegistry::{provider,store,grader,runtime}` + `clashing_providers`.)*
+- [x] **B.** `ProviderChoice`/`StoreChoice` name no vendor; one lookup serves both the flag and the table; `orrery auth login <id>` works for a provider core has never heard of. *(`ProviderChoice::Named`/`StoreChoice::Named`; the duplicate parser table deleted and `--provider` help generated; `auth` resolves through the registry. `wires_not_encodes` is at 0.)*
+- [x] **C.** `--ui <stranger>` selects a third-party client; `orrery-cli` has no direct `ratatui` dependency. *(`orrery-client-host`; ratatui and json are contributions the facade registers; `cargo tree -p orrery-cli -i ratatui` reaches it only through `orrery-harness`.)*
+- [x] **D.** A non-node, non-python runtime loads and answers a tool call with no core edit. *(`RuntimeKind::Custom`, `Launcher`, `DeclaredRuntime`; `host-rpc/tests/declared_runtime.rs` loads a `runtime = "stub"` extension and calls its tool.)*
+- [x] **E.** A provider whose key is not `<GRANT>_API_KEY` is reachable from the environment. *(`AuthVar`; `EnvCredStore` reads the declared list; `a_key_that_is_not_grant_api_key_is_reachable`.)*
+- [x] **F.** An index signed before the change still verifies; a scheme core never heard of resolves. *(`EntrySource` open and byte-identical, `tests/golden.rs`; `Source::Scheme` + `SourceResolver`, `tests/resolver.rs`.)*
+- [x] **G.** Eval adapters and config importers are contributed, not listed. *(`AdapterCatalog` and `ImporterDef`. G4, the agui dialect, is deliberately skipped - see open question 3.)*
 - [ ] **H2.** The allowlist is empty, and plan 18's walkthrough adds a working provider without editing anything under `core/`.

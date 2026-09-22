@@ -71,7 +71,10 @@ fn no_color_wins_over_a_forced_colour() {
 fn a_diagnostic_is_painted_when_nothing_forbids_it() {
     // An unknown provider fails before any session is built, so this needs no
     // workspace, no model and no network.
-    let out = orrery(&["--provider", "definitely-not-a-provider", "run", "-p", "x"], &[]);
+    let out = orrery(
+        &["--provider", "definitely-not-a-provider", "run", "-p", "x"],
+        &[],
+    );
     assert!(
         out.stderr.contains(&ESC),
         "colour was forced and the failure came out plain, so the styling is \

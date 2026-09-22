@@ -448,13 +448,16 @@ pub struct Kernel {
     revoker: Arc<dyn CallRevoker>,
     audit: Audit,
     config: KernelConfig,
+    /// The model a turn asks for. Starts as `config.model`; see
+    /// [`Kernel::set_model`].
+    model: parking_lot::RwLock<String>,
 }
 
 impl std::fmt::Debug for Kernel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Kernel")
             .field("provider", &self.provider.id())
-            .field("model", &self.config.model)
+            .field("model", &*self.model.read())
             .field("tools", &self.registry.len())
             .field("interceptors", &self.interceptors)
             .finish_non_exhaustive()
@@ -480,6 +483,7 @@ impl Kernel {
             memory: Arc::new(NoMemory),
             revoker: Arc::new(NoRevoker),
             audit: orrery_audit::null(),
+            model: parking_lot::RwLock::new(config.model.clone()),
             config,
         }
     }
@@ -539,9 +543,28 @@ impl Kernel {
     }
 
     /// The configuration this kernel was built with.
+    ///
+    /// Its `model` is the one it was built with; [`model`](Self::model) is the
+    /// one the next turn asks for.
     #[must_use]
     pub fn config(&self) -> &KernelConfig {
         &self.config
+    }
+
+    /// The model the next turn asks for.
+    #[must_use]
+    pub fn model(&self) -> String {
+        self.model.read().clone()
+    }
+
+    /// Ask for another model from the next turn on.
+    ///
+    /// What `/model` in an interactive session does. The turn in flight keeps
+    /// the model it started with — the request is already built — and pricing,
+    /// the request and the audit record all read this, so the three cannot
+    /// disagree about which model a turn ran on.
+    pub fn set_model(&self, model: impl Into<String>) {
+        *self.model.write() = model.into();
     }
 
     /// Run one turn to its end.
@@ -569,8 +592,8 @@ impl Kernel {
             return Ok(TurnOutcome::NeedsLogin { reason });
         }
 
-        let mut budget = TurnBudget::new(self.config.budget)
-            .priced(self.config.model.clone(), self.config.prices.clone());
+        let mut budget =
+            TurnBudget::new(self.config.budget).priced(self.model(), self.config.prices.clone());
 
         // 1 · turn.start.
         let pass = PassId { turn, index: 0 };
@@ -773,7 +796,7 @@ impl Kernel {
             };
             budget.charge(&result.usage);
             self.audit.append(AuditEvent::ModelRequest {
-                model: self.config.model.clone(),
+                model: self.model(),
                 input_tokens: result.usage.input_tokens,
                 output_tokens: result.usage.output_tokens,
             });
@@ -1295,7 +1318,7 @@ impl Kernel {
     fn request_from(&self, draft: &ContextDraft) -> ModelRequest {
         let system = draft.system_text();
         ModelRequest {
-            model: self.config.model.clone(),
+            model: self.model(),
             system: (!system.is_empty()).then(|| Arc::from(system.as_str())),
             messages: Arc::from(draft.messages()),
             tools: Arc::from(draft.tools.clone()),

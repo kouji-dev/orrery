@@ -86,6 +86,11 @@ pub trait Control: Send + Sync {
     fn consent(&self, _prompt: &str, _answer: ConsentAnswerKind) {}
     /// What a surface produced: a question's choice, a form's values.
     fn intent(&self, _surface: &str, _value: serde_json::Value) {}
+    /// Run a command: `/model`, `/login`, `/help`.
+    ///
+    /// Named rather than parsed here: the host owns what a command does, so
+    /// every renderer that can type a slash gets the same set.
+    fn command(&self, _name: &str, _args: Option<serde_json::Value>) {}
     /// A frame was lost; re-attach from here.
     fn reattach(&self, _since: u64) {}
 }
@@ -363,8 +368,14 @@ mod tests {
         catalog.register(def("drawing", Role::Human));
         catalog.register(def("events", Role::Machine));
 
-        assert_eq!(catalog.default_for(true).expect("a tty default").id, "drawing");
-        assert_eq!(catalog.default_for(false).expect("a pipe default").id, "events");
+        assert_eq!(
+            catalog.default_for(true).expect("a tty default").id,
+            "drawing"
+        );
+        assert_eq!(
+            catalog.default_for(false).expect("a pipe default").id,
+            "events"
+        );
     }
 
     /// With no human renderer linked in, a terminal falls back to the machine
@@ -390,7 +401,10 @@ mod tests {
         assert_eq!(catalog.ids(), vec!["acme", "events"]);
         let acme = catalog.get("acme").expect("acme is registered");
         assert_eq!(acme.role, Role::Named);
-        assert_eq!(acme.spec().expect("a described client").command, "acme-client");
+        assert_eq!(
+            acme.spec().expect("a described client").command,
+            "acme-client"
+        );
         assert_eq!(catalog.default_for(true).expect("a default").id, "events");
     }
 

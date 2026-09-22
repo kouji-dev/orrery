@@ -34,6 +34,37 @@ pub struct Capabilities {
     pub max_output: u64,
 }
 
+/// One model a provider can be asked for.
+///
+/// What a picker shows. `id` is exactly what goes in
+/// [`ModelRequest::model`](crate::ModelRequest::model); `label` is the
+/// provider's own words for it, when it has any.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelInfo {
+    /// What a request names.
+    pub id: String,
+    /// A human name, when the server gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+impl ModelInfo {
+    /// A model known only by its id.
+    #[must_use]
+    pub fn new(id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: None,
+        }
+    }
+}
+
+/// What [`Provider::models`] returns: a future, boxed, so the trait stays
+/// object-safe without `async_trait`.
+pub type ModelList = std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<Option<Vec<ModelInfo>>, ProviderError>> + Send>,
+>;
+
 /// Model I/O, and nothing else.
 ///
 /// Object-safe without `async_trait`: `stream` is a plain fn returning a
@@ -65,4 +96,17 @@ pub trait Provider: Send + Sync + 'static {
 
     /// How to sign in.
     fn auth(&self) -> Arc<dyn ProviderAuth>;
+
+    /// The models this endpoint serves, when it can say.
+    ///
+    /// `Ok(None)` — the default — means "this provider cannot list", and a
+    /// picker asks for an id instead. It is not the same as `Ok(Some(vec![]))`,
+    /// which is a server that answered and serves nothing.
+    ///
+    /// **One request, no retry**, like everything here. A picker lists several
+    /// providers at once and puts its own timeout around each; a server that is
+    /// not running is a [`ProviderError::Connection`], shown beside its name.
+    fn models(&self) -> ModelList {
+        Box::pin(async { Ok(None) })
+    }
 }

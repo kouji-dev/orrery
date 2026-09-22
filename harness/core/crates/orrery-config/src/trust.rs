@@ -18,6 +18,14 @@
 //! is not in `config.toml`, so a `config explain` dump, a shared dotfile repo or
 //! a config-writing command cannot flip it by accident, and it is never
 //! somewhere a hostile project can write.
+//!
+//! The one place that refusal used to fire was the one place it was wrong:
+//! `orrery` run from the home directory made the "workspace" `~`, which of
+//! course holds `~/.orrery`, and the session died before it started. A root
+//! that encloses the user directory is not a project —
+//! [`crate::ConfigPaths::is_project`] is what says so — and there being no
+//! project means there are no local layers to gate, so there is nothing to
+//! refuse. [`TrustStore::open_outside_project`] opens the store for that case.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -56,6 +64,8 @@ pub enum TrustSource {
     Stored,
     /// A managed, organisation or user `trust.auto`.
     Auto,
+    /// There is no project here to trust — see [`crate::ConfigPaths::is_project`].
+    NoProject,
     /// Nobody has answered, and the default is not to trust.
     Unanswered,
 }
@@ -93,13 +103,32 @@ impl TrustStore {
         workspace_root: impl AsRef<Path>,
     ) -> Result<Self, ConfigError> {
         let user_dir = user_dir.as_ref();
-        let root = workspace_root.as_ref();
-        let resolved = dunce::canonicalize(user_dir).unwrap_or_else(|_| user_dir.to_path_buf());
-        let root = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-        if resolved == root || resolved.starts_with(&root) {
-            return Err(ConfigError::TrustStoreInsideProject { path: resolved });
+        if crate::layer::encloses(workspace_root.as_ref(), user_dir) {
+            return Err(ConfigError::TrustStoreInsideProject {
+                path: dunce::canonicalize(user_dir).unwrap_or_else(|_| user_dir.to_path_buf()),
+            });
         }
+        Self::at(user_dir)
+    }
 
+    /// Open, or start, the store in a user directory, with no workspace to
+    /// answer about.
+    ///
+    /// For the case [`crate::ConfigPaths::is_project`] describes: the session
+    /// was started from the home directory or above it, so there is no project
+    /// whose trust could be rewritten and nothing for [`open`](Self::open) to
+    /// compare against. The stored answers for *other* paths still have to be
+    /// readable — `orrery trust list` run from home must still list them.
+    ///
+    /// # Errors
+    ///
+    /// When the file exists and cannot be read or parsed.
+    pub fn open_outside_project(user_dir: impl AsRef<Path>) -> Result<Self, ConfigError> {
+        Self::at(user_dir.as_ref())
+    }
+
+    fn at(user_dir: &Path) -> Result<Self, ConfigError> {
+        let resolved = dunce::canonicalize(user_dir).unwrap_or_else(|_| user_dir.to_path_buf());
         let path = resolved.join(TRUST_FILE);
         let answers = match std::fs::read_to_string(&path) {
             Ok(text) => parse(&text, &path)?,

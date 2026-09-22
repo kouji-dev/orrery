@@ -45,7 +45,9 @@ fn stream() -> String {
     let train = r#"{"release":"v0.25.0","stages":[{"id":"schema","label":"surface schema","status":"done"},{"id":"differ","label":"kernel differ","status":"done"},{"id":"ratatui","label":"ratatui client","status":"running"},{"id":"ink","label":"ink client","status":"pending"},{"id":"ade","label":"ade client","status":"pending"}]}"#;
 
     let mut out = String::from("{\"t\":\"started\",\"id\":\"msg_ported\"}\n");
-    out.push_str("{\"t\":\"text-delta\",\"text\":\"Three ported extensions, described not drawn.\"}\n");
+    out.push_str(
+        "{\"t\":\"text-delta\",\"text\":\"Three ported extensions, described not drawn.\"}\n",
+    );
     for (n, (tool, input)) in [
         ("example-workspace-census.census", census),
         ("example-patch-review.review", review),
@@ -62,9 +64,7 @@ fn stream() -> String {
             "{{\"t\":\"tool-use-delta\",\"call\":\"{call}\",\"json_fragment\":{}}}\n",
             serde_json::Value::String(input.to_owned())
         ));
-        out.push_str(&format!(
-            "{{\"t\":\"tool-use-end\",\"call\":\"{call}\"}}\n"
-        ));
+        out.push_str(&format!("{{\"t\":\"tool-use-end\",\"call\":\"{call}\"}}\n"));
     }
     out.push_str(
         "{\"t\":\"usage\",\"usage\":{\"input_tokens\":50,\"output_tokens\":20,\"cache_hits\":0}}\n",

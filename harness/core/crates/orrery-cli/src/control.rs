@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use orrery_harness::Harness;
 use orrery_proto::{Request, TurnId};
@@ -16,6 +17,7 @@ use orrery_transport::listener::ControlHandler;
 use orrery_transport::{Hub, TransportError};
 use tokio_util::sync::CancellationToken;
 
+use crate::flows::{ConfigSource, Flows};
 use crate::session::{Publisher, Session};
 
 /// One session's control surface.
@@ -24,7 +26,11 @@ pub struct KernelControl {
     publisher: Arc<Publisher>,
     hub: Hub,
     handle: tokio::runtime::Handle,
-    running: std::sync::Mutex<HashMap<TurnId, CancellationToken>>,
+    running: Arc<std::sync::Mutex<HashMap<TurnId, CancellationToken>>>,
+    /// How many turns are in flight. A flow will not start beside one.
+    turns: Arc<AtomicUsize>,
+    /// `/model`, `/login`, `/help`, when this session can run them.
+    flows: Option<Arc<Flows>>,
 }
 
 impl std::fmt::Debug for KernelControl {
@@ -37,13 +43,90 @@ impl KernelControl {
     /// A control surface over a built session.
     #[must_use]
     pub fn new(session: &Session) -> Arc<Self> {
+        Self::build(session, None)
+    }
+
+    /// The same, able to run commands: `/model`, `/login`, `/help`.
+    ///
+    /// `config` is where those read and write settings: the workspace and
+    /// profile the session was opened with.
+    #[must_use]
+    pub fn with_flows(session: &Session, config: ConfigSource) -> Arc<Self> {
+        Self::build(session, Some(config))
+    }
+
+    fn build(session: &Session, config: Option<ConfigSource>) -> Arc<Self> {
+        let turns = Arc::new(AtomicUsize::new(0));
+        let flows = config.map(|config| {
+            Flows::new(
+                session.publisher(),
+                session.switcher(),
+                config,
+                session.handle(),
+                turns.clone(),
+            )
+        });
         Arc::new(Self {
             harness: session.harness(),
             publisher: session.publisher(),
             hub: session.hub(),
             handle: session.handle(),
-            running: std::sync::Mutex::new(HashMap::new()),
+            running: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            turns,
+            flows,
         })
+    }
+
+    /// The flows, for the command that opens the session to start them.
+    #[must_use]
+    pub fn flows(&self) -> Option<&Arc<Flows>> {
+        self.flows.as_ref()
+    }
+
+    /// Run a command. Refused in words when this session has no flows.
+    pub fn command(&self, name: &str, args: Option<serde_json::Value>) {
+        match &self.flows {
+            Some(flows) => flows.command(name, args),
+            None => {
+                let turn = TurnId::new();
+                self.publisher.turn_started(turn);
+                self.publisher.error(
+                    "command",
+                    &format!(
+                        "`{name}` needs an interactive session: run `orrery` and type it there"
+                    ),
+                    false,
+                );
+                self.publisher
+                    .turn_settled(turn, orrery_proto::Usage::default());
+            }
+        }
+    }
+
+    /// An answer to a surface. False when nothing was waiting for it.
+    pub fn intent(&self, surface: &str, value: serde_json::Value) -> bool {
+        let (Some(flows), Ok(surface)) = (&self.flows, surface.parse()) else {
+            return false;
+        };
+        flows.intent(surface, value)
+    }
+
+    /// Answer a consent prompt. False when the id does not parse or nothing
+    /// was waiting on it.
+    pub fn consent(&self, prompt: &str, answer: orrery_proto::ConsentAnswerKind) -> bool {
+        prompt
+            .parse()
+            .is_ok_and(|prompt| self.hub.answer(prompt, answer))
+    }
+
+    /// Stop everything in flight: every turn, and the flow if one is up.
+    pub fn cancel_all(&self) {
+        for cancel in self.running.lock().expect("running turns").values() {
+            cancel.cancel();
+        }
+        if let Some(flows) = &self.flows {
+            flows.cancel();
+        }
     }
 
     /// Start a turn and return at once with the run id.
@@ -53,6 +136,30 @@ impl KernelControl {
     /// stall the very connection that is meant to be watching.
     pub fn submit(&self, prompt: String) -> TurnId {
         let turn = TurnId::new();
+        // A prompt typed while a flow waits on an answer would open a second
+        // run inside the first, and a client settles whichever is live.
+        if self.flows.as_ref().is_some_and(|f| f.busy()) {
+            // A run of its own, like any refused turn, so a client counting
+            // runs sees this one end.
+            self.publisher.turn_started(turn);
+            self.publisher.error(
+                "flow.busy",
+                "answer the question on screen first, or press Esc to close it",
+                false,
+            );
+            self.publisher
+                .turn_settled(turn, orrery_proto::Usage::default());
+            return turn;
+        }
+        // Nothing to send it to yet: pick something instead of refusing. The
+        // prompt is not lost to a model that does not exist; it is simply not
+        // sent, and the picker says why.
+        if let Some(flows) = &self.flows
+            && flows.needs_setup()
+        {
+            flows.command("model", None);
+            return turn;
+        }
         let cancel = CancellationToken::new();
         self.running
             .lock()
@@ -60,8 +167,13 @@ impl KernelControl {
             .insert(turn, cancel.clone());
         let harness = self.harness.clone();
         let publisher = self.publisher.clone();
+        let turns = self.turns.clone();
+        let running = Arc::clone(&self.running);
+        turns.fetch_add(1, Ordering::SeqCst);
         self.handle.spawn(async move {
             let _ = Session::submit(harness, publisher, turn, prompt, cancel).await;
+            turns.fetch_sub(1, Ordering::SeqCst);
+            running.lock().expect("running turns").remove(&turn);
         });
         turn
     }
@@ -95,10 +207,16 @@ impl ControlHandler for KernelControl {
             Request::ConsentAnswer { prompt, answer, .. } => {
                 Ok(serde_json::json!({ "accepted": self.hub.answer(prompt, answer) }))
             }
-            // `intent`, `command` and `query` are real vocabulary with no
-            // implementation in this build. They are refused by name rather
-            // than silently accepted, so a client learns it asked for
-            // something that will not happen.
+            Request::Intent { surface, value, .. } => Ok(serde_json::json!({
+                "accepted": self.intent(&surface.to_string(), value)
+            })),
+            Request::Command { name, args, .. } => {
+                self.command(&name, args);
+                Ok(serde_json::Value::Null)
+            }
+            // `query` is real vocabulary with no implementation in this build.
+            // It is refused by name rather than silently accepted, so a client
+            // learns it asked for something that will not happen.
             other => Err(TransportError::Codec(format!(
                 "`{}` is not implemented in this build — see harness/docs/plans/17-cli.md",
                 tag(&other)

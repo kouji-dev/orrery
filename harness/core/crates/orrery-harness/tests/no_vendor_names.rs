@@ -243,7 +243,10 @@ fn a_stale_exception_is_deleted_rather_than_left() {
     let mut stale = Vec::new();
     for entry in ALLOWED {
         let source = std::fs::read_to_string(root.join(entry.file)).expect("the source reads");
-        if !strip_comments(&source).to_lowercase().contains(entry.vendor) {
+        if !strip_comments(&source)
+            .to_lowercase()
+            .contains(entry.vendor)
+        {
             stale.push(format!("  {}: `{}`", entry.file, entry.vendor));
         }
     }

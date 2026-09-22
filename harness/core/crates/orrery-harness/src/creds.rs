@@ -130,6 +130,105 @@ impl CredStore for FileGrants {
     }
 }
 
+/// The user's credential file, with the per-workspace one behind it.
+///
+/// # Why the user directory
+///
+/// A login used to land under the state directory, which defaults to
+/// `<workspace>/.orrery`, so signing in once meant signing in once **per
+/// project**, and the interactive client's `/login` would have taught people
+/// that a login does not stick. The file now lives beside the user layer,
+/// `~/.orrery/credentials`, which applies in every workspace. It is still the
+/// broker's file and not configuration: `config explain` never reads it.
+///
+/// The old per-workspace file is still **read**, so a login made before this
+/// moved keeps working; it is never written again. `clear` empties both, so
+/// `logout` means logged out wherever the token was.
+pub struct UserGrants {
+    user: Option<FileGrants>,
+    legacy: FileGrants,
+}
+
+impl std::fmt::Debug for UserGrants {
+    /// Paths, never values.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UserGrants")
+            .field(
+                "user",
+                &self.user.as_ref().map(|g| g.path().display().to_string()),
+            )
+            .field("legacy", &self.legacy.path().display().to_string())
+            .finish()
+    }
+}
+
+impl UserGrants {
+    /// The user directory's file first, the state directory's behind it.
+    ///
+    /// With no user directory known there is only the state directory's, which
+    /// is what every login did before.
+    #[must_use]
+    pub fn new(user_dir: Option<&Path>, state_dir: &Path) -> Self {
+        let legacy = FileGrants::in_state_dir(state_dir);
+        let user = user_dir
+            .map(FileGrants::in_state_dir)
+            // The same file twice — `orrery` run from the home directory — is
+            // one file, read once.
+            .filter(|user| user.path() != legacy.path());
+        Self { user, legacy }
+    }
+
+    /// For the real user directory, `~/.orrery`.
+    #[must_use]
+    pub fn for_state_dir(state_dir: &Path) -> Self {
+        Self::new(orrery_config::layer::user_dir().as_deref(), state_dir)
+    }
+
+    /// Where a login is written, so a message can name it.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        self.user
+            .as_ref()
+            .map_or(self.legacy.path(), FileGrants::path)
+    }
+
+    fn primary(&self) -> &FileGrants {
+        self.user.as_ref().unwrap_or(&self.legacy)
+    }
+}
+
+#[async_trait]
+impl CredStore for UserGrants {
+    async fn get(&self, grant: &str) -> BrokerResult<Option<String>> {
+        if let Some(user) = &self.user
+            && let Some(value) = user.get(grant).await?
+        {
+            return Ok(Some(value));
+        }
+        self.legacy.get(grant).await
+    }
+
+    async fn put(&self, grant: &str, secret: &str) -> BrokerResult<()> {
+        self.primary().put(grant, secret).await
+    }
+
+    async fn clear(&self, grant: &str) -> BrokerResult<()> {
+        if let Some(user) = &self.user {
+            user.clear(grant).await?;
+        }
+        self.legacy.clear(grant).await
+    }
+
+    async fn has(&self, grant: &str) -> BrokerResult<bool> {
+        if let Some(user) = &self.user
+            && user.has(grant).await?
+        {
+            return Ok(true);
+        }
+        self.legacy.has(grant).await
+    }
+}
+
 fn io(path: &Path, e: &std::io::Error) -> BrokerError {
     BrokerError::Io {
         message: format!("{}: {e}", path.display()),
@@ -139,8 +238,7 @@ fn io(path: &Path, e: &std::io::Error) -> BrokerError {
 #[cfg(unix)]
 fn restrict(path: &Path) -> BrokerResult<()> {
     use std::os::unix::fs::PermissionsExt as _;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-        .map_err(|e| io(path, &e))
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(|e| io(path, &e))
 }
 
 #[cfg(not(unix))]
@@ -183,7 +281,9 @@ mod tests {
 
         next.clear("anthropic").await.expect("a logout");
         assert!(!store.has("anthropic").await.expect("a read"));
-        next.clear("anthropic").await.expect("logging out twice is not an error");
+        next.clear("anthropic")
+            .await
+            .expect("logging out twice is not an error");
     }
 
     #[tokio::test]
@@ -203,6 +303,55 @@ mod tests {
                 .expect("a read")
                 .as_deref(),
             Some("refresh")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_login_lands_in_the_user_directory_and_works_in_every_workspace() {
+        let home = tempfile::tempdir().expect("a home");
+        let one = tempfile::tempdir().expect("a workspace");
+        let two = tempfile::tempdir().expect("another");
+        UserGrants::new(Some(home.path()), one.path())
+            .put("gemini", "k-1")
+            .await
+            .expect("a write");
+        assert!(home.path().join(FILE).exists());
+        assert!(!one.path().join(FILE).exists(), "not the workspace");
+
+        let elsewhere = UserGrants::new(Some(home.path()), two.path());
+        assert_eq!(
+            elsewhere.get("gemini").await.expect("a read").as_deref(),
+            Some("k-1")
+        );
+    }
+
+    #[tokio::test]
+    async fn an_old_workspace_login_is_still_read_and_logout_clears_it() {
+        let home = tempfile::tempdir().expect("a home");
+        let ws = tempfile::tempdir().expect("a workspace");
+        FileGrants::in_state_dir(ws.path())
+            .put("gemini", "old")
+            .await
+            .expect("a login from before");
+
+        let store = UserGrants::new(Some(home.path()), ws.path());
+        assert_eq!(
+            store.get("gemini").await.expect("a read").as_deref(),
+            Some("old")
+        );
+        assert!(store.has("gemini").await.expect("a read"));
+
+        store.put("gemini", "new").await.expect("a new login");
+        assert_eq!(
+            store.get("gemini").await.expect("a read").as_deref(),
+            Some("new"),
+            "the user file wins"
+        );
+
+        store.clear("gemini").await.expect("a logout");
+        assert!(
+            !store.has("gemini").await.expect("a read"),
+            "gone from both"
         );
     }
 

@@ -32,14 +32,23 @@ wants none — but because each links a TLS stack, and the default build pulls n
 TLS. `openai-compat` is the one that talks to Ollama, vLLM, llama.cpp, LM Studio
 or any gateway. Add `anthropic` too if you want a hosted model.
 
-The binary lands in the shared target directory, not under the checkout:
+The binary lands in cargo's target directory — `target\debug\orrery.exe` at the
+repo root, or under `$env:CARGO_TARGET_DIR` when that is set:
 
 ```powershell
-$orrery = "<worktrees>\.cache\cargo\<repo-id>\target\debug\orrery.exe"
+$orrery = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\debug\orrery.exe" } else { ".\target\debug\orrery.exe" }
 & $orrery --version
 ```
 
-`node ~/.claude/scripts/cargo-shared-target.mjs` prints the exact path.
+```
+orrery 0.0.0
+  features           openai-compat
+  what it can reach  orrery --provider ?
+```
+
+**Check the `features` line.** A checkout that has been built more than once can
+hold an old binary built without them, and it answers `ollama` with *"is not a
+provider"*. It is the fastest way to tell which binary you are holding.
 
 > **`cargo test` silently un-features your binary.** `cargo test -p orrery-cli`
 > rebuilds `orrery.exe` **without** your `--features`. If `ollama:` suddenly
@@ -70,6 +79,8 @@ trust        Decide whether a workspace's own configuration and code may load
 init         Write a starter configuration into the workspace
 import       Import configuration from another harness
 mcp          Inspect the MCP servers this workspace declares
+providers    List the model providers this build can talk to
+models       List every model the providers you set up serve, in one list
 skills       Inspect the skills the discovery pass found
 workflow     Check and run declared workflows
 eval         Run, compare and replay evaluation suites
@@ -77,27 +88,28 @@ ledger       Query the decision ledger: what was asked, what was decided, and wh
 telemetry    Query the telemetry stream: model requests and routing decisions
 ```
 
-Five global flags are on **every** subcommand: `--workspace`, `--state-dir`,
-`--profile`, `--provider` and `--ui` / `--json`.
+These global flags are on **every** subcommand: `--workspace`, `--state-dir`,
+`--profile`, `--provider`, `--consent`, `--ui` / `--json` and `-v`.
 
 **Which providers does *this* build have?** Ask it — the list is generated from
 what is registered, so it cannot lie:
 
 ```powershell
-& $orrery --provider ? run -p x
+& $orrery providers
 ```
 
 ```
-orrery: `?` is not a provider. What this build has:
-  fixture:<path-to.jsonl>            A recorded stream, replayed
-  gemini:<model>[@<base-url>]        Google Gemini (OpenAI-compatible endpoint)
-  ollama:<model>[@<base-url>]        Ollama, on its own machine
-  openai-compat:<model>[@<base-url>] Any OpenAI-compatible endpoint
-  vllm:<model>[@<base-url>]          vLLM, on its own machine
+PROVIDER       GRANT          KEY        SET UP  WHAT IT IS
+fixture        fixture        none               A recorded stream, replayed
+gemini         gemini         missing            Google Gemini (OpenAI-compatible endpoint)
+ollama         ollama         none       in use  Ollama, on its own machine
+openai-compat  openai-compat  none               Any OpenAI-compatible endpoint
+vllm           vllm           none               vLLM, on its own machine
 ```
 
-Without `--features openai-compat` that list is one line long. This is the
-fastest way to tell which binary you are holding.
+Without `--features openai-compat` that list is one line long. `KEY` says whether
+a provider that takes one has it — in the environment or from a login — and
+`SET UP` whether your configuration names it (§5).
 
 ## 3 · Trust the workspace
 
@@ -123,28 +135,34 @@ None of these starts a model.
 ```
 
 ```
-builtin         0.0.0  ok        builtin  read, write, edit, bash, grep, glob
-git             0.1.0  ok        builtin  status, log, show, diff, blame
-lsp             0.1.0  ok        builtin  hover, definition, references, diagnostics
-openai-compat   0.0.0  degraded  builtin  openai-compat, ollama, vllm, gemini
+EXTENSION           VERSION    STATUS      LAYER      CONTRIBUTES
+ollama              0.0.0      degraded    builtin    ollama
+    no `net` grant: anything needing it is disabled
+vllm                0.0.0      degraded    builtin    vllm
+    no `net` grant: anything needing it is disabled
+gemini              0.0.0      degraded    builtin    gemini
     no `net` grant: anything needing it is disabled
     no `creds` grant: anything needing it is disabled
-sqlite          0.0.0  ok        builtin  sqlite
-graders         0.0.0  ok        builtin  command, assertion, model
+openai-compat       0.0.0      degraded    builtin    openai-compat
+    …
+builtin             0.0.0      ok          builtin    read, write, edit, bash, grep, glob
+git                 0.1.0      ok          builtin    status, log, show, diff, blame
+…
 ```
 
-`degraded` there is **not** a failure: the provider bundle asks for `net` and
-`creds`, and the workspace default rules deliberately grant neither. It is a
+Each provider is its own extension and asks for only what it needs — `ollama`
+for `http://localhost:11434/**` and no credential at all. `degraded` is **not** a
+failure: the workspace default rules deliberately grant no `net`, so it is a
 policy statement, and Ollama works anyway — the provider dials directly today.
 `ext list` reads manifests and does not start guests, so anything with a guest
 reports `unchecked`; `ext test <id>` is what actually boots one.
 
 ```powershell
-& $orrery config explain model
+& $orrery config explain providers.ollama.model
 ```
 
 ```
-model = "qwen3:4b" — user, C:\Users\you\.orrery\config.toml:1 — in force
+providers.ollama.model = "qwen3:4b" — user, C:\Users\you\.orrery\config.toml:5 — in force
 ```
 
 Every key, the layer that set it, the file, the line, and whether it won. Run it
@@ -174,7 +192,10 @@ extension.
 
 `auth status` names only providers that **have** a login. `ollama` never
 appears, because a local model needs no credential — that is the honest answer,
-not an oversight.
+not an oversight. It exits `5` while any of them is signed out.
+
+A login is stored once for every workspace, in `~/.orrery/credentials` — the
+broker's file, not configuration, and never printed by `config explain`.
 
 ## 5 · Ollama, non-interactive
 
@@ -201,22 +222,42 @@ one port over (`8000`); `openai-compat:<model>@<url>` covers llama.cpp, LM Studi
 and any gateway — it has no default endpoint, on purpose, because guessing which
 local server you run is worse than asking.
 
-**Or put it in configuration** and drop the flag. The user layer needs no trust
-decision, so this works in any directory — `~/.orrery/config.toml`:
+**Or set it once** and drop the flag. The easy way is from inside the client:
+run bare `orrery` and type `/login` (§6) — it writes this for you. By hand, the
+user layer needs no trust decision, so this works in any directory —
+`~/.orrery/config.toml`:
 
 ```toml
-model = "qwen3:4b"
+[providers]
+default = "ollama"            # the one in use
 
-[provider]
-kind = "ollama"
+[providers.ollama]
+model = "qwen3:4b"
+# baseUrl = "http://host:11434/v1"   only when not the provider's default
+
+[providers.vllm]              # set up, not in use: /model can switch to it
+model = "qwen2.5-coder"
 ```
 
 ```powershell
 & $orrery run -p "summarise README.md"
+& $orrery models              # every model those providers serve, in one list
 ```
 
-Precedence for the model, closest first: `--provider ollama:<model>`, then a
-top-level `model =` key, then `[provider] model`.
+```
+PROVIDER  MODEL
+ollama    qwen3:4b  in use
+vllm      qwen2.5-coder
+vllm      could not ask: not reachable: is it running?
+```
+
+Precedence for the provider, closest first: `--provider`, then a single
+`[provider]` table (the older spelling, still read), then `[providers].default`.
+For the model: `--provider ollama:<model>`, then a top-level `model =` key, then
+the provider table's own `model`.
+
+**No key goes in this file.** A provider that takes one gets it from `/login`,
+`orrery auth login`, or its environment variable.
 
 **For scripts**, `--json` gives the raw AG-UI event stream on stdout, one JSON
 object per line, and never mixes log output into it:
@@ -240,11 +281,38 @@ provider needs a login.
 
 ### In a terminal
 
-Bare `orrery`, with no subcommand, is the conversation:
+Bare `orrery`, with no subcommand, is the conversation — **whatever is set up**:
 
 ```powershell
-& $orrery --provider ollama:qwen3:4b
+& $orrery
 ```
+
+It always opens, and always shows a banner first: the version, the workspace
+(and whether it is trusted), and the model in use. Then:
+
+- **Nothing set up yet** — it walks you through `/login`: pick a provider from
+  everything this build has, confirm its endpoint (Enter keeps the provider's
+  own default, `http://localhost:11434/v1` for Ollama), sign in if it takes a
+  key, then pick one of the models it lists. The choice is saved to
+  `~/.orrery/config.toml` (§5), so the next start goes straight to the prompt.
+- **Providers set up, none in use** — it opens `/model`.
+- **A model in use** — you are at the prompt.
+
+| Type | What it does |
+|---|---|
+| `/model` | One list of every model across every provider you set up; the one in use is marked. Pick one and the **same conversation** carries on with it. |
+| `/login [id]` | Add a provider, or sign in to one again. |
+| `/help` | What you can type. |
+| Tab | Completes a `/command`. |
+| ↑ ↓ Enter | Answer a question with choices. |
+| Esc | Close a question. |
+| ^C · ^D | Stop a turn · quit. |
+
+A question with no choices, and a form, are answered by typing in the prompt
+line; a key is masked as you type or paste it and never enters history. A prompt
+sent with no model set up opens the picker instead of failing.
+
+`--provider ollama:qwen3:4b` still works, for this session only, and is not saved.
 
 The renderer is chosen by **where output goes** — the TUI on a tty, the
 line-delimited JSON client down a pipe — so there are no flags to juggle.
@@ -252,12 +320,24 @@ line-delimited JSON client down a pipe — so there are no flags to juggle.
 
 The session outlives a turn: the next prompt continues the same branch, so the
 model sees what came before. That is the difference from `run -p`, which opens a
-session, takes one turn and exits.
+session, takes one turn and exits — and which, with nothing set up, still refuses:
+a one-shot has nobody to ask.
 
 ### Down a pipe, for scripts
 
-The same interactive loop, machine-readable: **one prompt per line of stdin**,
-events on stdout.
+The same interactive loop, machine-readable: **one line of stdin at a time**,
+events on stdout. A line is a prompt, a `/command`, or the answer to a question
+a command put up:
+
+```
+/model
+{"intent":{"surface":"<the question's id>","value":{"choice":"ollama qwen3:4b"}}}
+```
+
+The question arrives as a `STATE_DELTA` whose surface has `"status":"pending"`;
+its path is `/surfaces/<id>`. Every command runs as a run of its own, so it ends
+in `RUN_FINISHED` like a turn. No banner and no onboarding down a pipe: that
+stdout is somebody's parser.
 
 ```powershell
 "Reply with exactly: one" | & $orrery --provider ollama:qwen3:4b
@@ -279,10 +359,12 @@ turn 2:
 > the moment its line is read, and a branch takes one turn at a time. Piping two
 > lines at once gets you
 > `RUN_ERROR … branch … is busy: one turn at a time per branch`
-> and the second prompt is lost. This is correct behaviour, not a race — but it
-> does mean `printf 'a\nb\n' | orrery` is not a two-turn conversation.
+> for the second, and it is lost; the first still runs to its end. This is
+> correct behaviour, not a race — but it does mean `printf 'a\nb\n' | orrery` is
+> not a two-turn conversation.
 
-Closing stdin ends the session cleanly (exit `0`).
+Closing stdin ends the session cleanly (exit `0`), once every run already
+started has finished.
 
 ### Afterwards
 
@@ -361,14 +443,16 @@ several it reports them all, and `login` / `logout` want the name.
 | Symptom | Cause |
 |---|---|
 | `` `ollama` is not a provider `` | Built without `--features openai-compat`, or a `cargo test` rebuilt over it. The message lists what the build *does* have. |
-| `no_such_model: model 'fixture' not found` | Nothing named a model. Use `--provider ollama:<model>`, or a `model =` key. |
+| `no model named`, from `run -p` | Nothing is set up. Run bare `orrery` and type `/login`, or pass `--provider ollama:<model>`. |
+| `no_such_model: model 'fixture' not found` | A provider is named with no model. `/model` picks one, or add `model =` to its `[providers.<id>]` table. |
+| `/model` says `could not ask: not reachable` | That provider's server is not running. Its configured model is still listed. |
 | `connection` / refused, on a local model | Ollama is not running, or is not on `11434`. `curl http://localhost:11434/api/tags`. |
 | `is not trusted, so its own configuration is not in force` | `orrery trust grant <path>` — or put the setting in `~/.orrery/config.toml`. |
 | `not signed in to <x>` | Set the variable it names, or `orrery auth login <x>`. Never needed for `ollama`. |
 | `branch … is busy: one turn at a time per branch` | Two prompts submitted at once down a pipe. Wait for `RUN_FINISHED`. |
 | `unrecognized subcommand` | Stale binary — rebuild. |
 | It hangs on a prompt | `--json` refuses to prompt on purpose; run without it to answer interactively. |
-| `degraded` beside a provider in `ext list` | Expected. The bundle asks for `net`/`creds` and the default rules grant neither; a local model works regardless. |
+| `degraded` beside a provider in `ext list` | Expected. Each provider asks for `net` (and a hosted one for `creds`) and the default rules grant neither; a local model works regardless. |
 
 **Also known:** `orrery telemetry` reports `in=0 out=0` for Ollama. The turn and
 its text are right; the token counts are not read back from that endpoint yet.

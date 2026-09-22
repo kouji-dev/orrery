@@ -78,6 +78,18 @@ pub struct App {
     running: bool,
     dirty: bool,
     draws: u64,
+    /// The question the cursor belongs to, so a new one starts at its default.
+    asked: Option<String>,
+    /// A form being answered field by field in the composer.
+    form: Option<FormState>,
+}
+
+/// How far into a form the person is, and what they typed so far.
+#[derive(Clone, Debug, Default)]
+struct FormState {
+    id: String,
+    at: usize,
+    values: serde_json::Map<String, serde_json::Value>,
 }
 
 impl App {
@@ -97,6 +109,8 @@ impl App {
             running: true,
             dirty: false,
             draws: 0,
+            asked: None,
+            form: None,
         }
     }
 
@@ -197,8 +211,67 @@ impl App {
                 _ => {}
             }
         }
+        self.sync_asking();
         self.dirty = true;
         out
+    }
+
+    /// Take a pasted block into the composer, whatever is being answered.
+    pub fn paste(&mut self, text: &str) {
+        self.composer.paste(text);
+        self.dirty = true;
+    }
+
+    /// The question or form the live run is waiting on, if any.
+    ///
+    /// A surface that is done, failed or cancelled is no longer asking,
+    /// whatever its kind: a flow closes its question the moment it is answered
+    /// or dismissed, and keys must stop going to it then.
+    #[must_use]
+    pub fn asking(&self) -> Option<(String, orrery_proto::Surface)> {
+        let turn = self.store.live()?;
+        let view = turn.surfaces.iter().find(|s| {
+            matches!(
+                s.kind,
+                orrery_proto::SurfaceKind::Question { .. } | orrery_proto::SurfaceKind::Form { .. }
+            ) && !matches!(
+                s.status,
+                Some(
+                    orrery_proto::Status::Done
+                        | orrery_proto::Status::Failed
+                        | orrery_proto::Status::Cancelled
+                )
+            )
+        })?;
+        Some((view.id.clone(), crate::testing::as_surface(view)))
+    }
+
+    /// Put the cursor on a new question's default, and forget a form that is
+    /// no longer on screen.
+    fn sync_asking(&mut self) {
+        let asking = self.asking();
+        let id = asking.as_ref().map(|(id, _)| id.clone());
+        if self.form.as_ref().map(|f| &f.id) != id.as_ref() {
+            self.form = None;
+            self.live.field = 0;
+        }
+        if self.asked == id {
+            return;
+        }
+        self.asked.clone_from(&id);
+        let at = match asking.as_ref().map(|(_, s)| &s.kind) {
+            Some(orrery_proto::SurfaceKind::Question {
+                choices, default, ..
+            }) => default
+                .as_ref()
+                .and_then(|d| choices.iter().position(|c| &c.value == d))
+                .unwrap_or(0),
+            _ => 0,
+        };
+        self.live.selection = widgets::question::Selection {
+            at,
+            picked: Vec::new(),
+        };
     }
 
     /// The consent prompt awaiting an answer, if there is one.
@@ -270,7 +343,10 @@ impl App {
         self.draws += 1;
         self.dirty = false;
         let footer_h = 1u16;
-        let composer_h = self.composer.height();
+        let completions = self.composer.completions();
+        let hint_h = u16::from(!completions.is_empty());
+        let masked = self.answering_secret();
+        let composer_h = if masked { 1 } else { self.composer.height() };
         let prompt = self.prompt().cloned();
         let consent_h = if prompt.is_some() {
             widgets::question::CONSENT_HEIGHT
@@ -279,7 +355,8 @@ impl App {
         };
         let chrome = footer_h
             .saturating_add(composer_h)
-            .saturating_add(consent_h);
+            .saturating_add(consent_h)
+            .saturating_add(hint_h);
         let live_h = area.height.saturating_sub(chrome);
 
         let live = self.store.live().cloned();
@@ -312,7 +389,22 @@ impl App {
             );
             y = y.saturating_add(consent_h);
         }
-        self.composer.render(
+        if hint_h > 0 {
+            widgets::put(
+                buf,
+                Rect {
+                    x: area.x,
+                    y,
+                    width: area.width,
+                    height: hint_h,
+                },
+                0,
+                &format!("  {}   tab completes", completions.join("  ")),
+                self.theme.muted(),
+            );
+            y = y.saturating_add(hint_h);
+        }
+        self.composer.render_as(
             Rect {
                 x: area.x,
                 y,
@@ -321,6 +413,7 @@ impl App {
             },
             buf,
             &self.theme,
+            masked,
         );
         y = y.saturating_add(composer_h);
         self.footer.render(
@@ -354,7 +447,7 @@ impl App {
                 return Vec::new();
             }
         }
-        if let Some(out) = self.question_key(key) {
+        if let Some(out) = self.answer_key(key) {
             return out;
         }
         match self.composer.key(key, self.footer.in_turn) {
@@ -371,31 +464,107 @@ impl App {
         }
     }
 
-    /// Arrow keys and Enter, when the live turn is asking something.
-    fn question_key(&mut self, key: KeyEvent) -> Option<Vec<Outgoing>> {
-        let turn = self.store.live()?;
-        let view = turn.surfaces.iter().find(|s| {
-            matches!(s.kind, orrery_proto::SurfaceKind::Question { .. })
-                && s.status != Some(orrery_proto::Status::Done)
-        })?;
-        let id = view.id.clone();
-        let surface = crate::testing::as_surface(view);
-        let orrery_proto::SurfaceKind::Question { choices, .. } = &surface.kind else {
-            return None;
+    /// Whether the composer is taking a secret: the form field being answered
+    /// is one, so nothing typed may be drawn.
+    fn answering_secret(&self) -> bool {
+        let Some((_, surface)) = self.asking() else {
+            return false;
         };
-        let last = choices.len().saturating_sub(1);
-        match key.code {
-            crossterm::event::KeyCode::Up => {
-                self.live.selection.at = self.live.selection.at.saturating_sub(1);
-                Some(Vec::new())
+        let orrery_proto::SurfaceKind::Form { fields, .. } = &surface.kind else {
+            return false;
+        };
+        let at = self.form.as_ref().map_or(0, |f| f.at);
+        fields
+            .get(at)
+            .is_some_and(|f| matches!(f.kind, orrery_proto::FieldKind::Secret {}))
+    }
+
+    /// Keys, when the live run is asking something.
+    ///
+    /// - A question with choices: arrows move, Enter picks.
+    /// - A question with none: the composer is the answer, and Enter sends it.
+    /// - A form: the composer answers one field at a time; Enter moves on, and
+    ///   the last field sends them all. A secret field is typed masked and never
+    ///   enters history.
+    ///
+    /// Esc dismisses any of them. Everything else falls through to the
+    /// composer, which is where free answers are typed.
+    fn answer_key(&mut self, key: KeyEvent) -> Option<Vec<Outgoing>> {
+        use crossterm::event::{KeyCode, KeyModifiers};
+        self.sync_asking();
+        let (id, surface) = self.asking()?;
+        if key.code == KeyCode::Esc {
+            self.composer.take();
+            return Some(vec![Outgoing::Cancel]);
+        }
+        let plain_enter = key.code == KeyCode::Enter
+            && !key
+                .modifiers
+                .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
+        match &surface.kind {
+            orrery_proto::SurfaceKind::Question { choices, .. } if !choices.is_empty() => {
+                let last = choices.len().saturating_sub(1);
+                match key.code {
+                    KeyCode::Up => {
+                        self.live.selection.at = self.live.selection.at.saturating_sub(1);
+                        Some(Vec::new())
+                    }
+                    KeyCode::Down => {
+                        self.live.selection.at = (self.live.selection.at + 1).min(last);
+                        Some(Vec::new())
+                    }
+                    KeyCode::Enter => {
+                        let value = widgets::question::answer(&surface, &self.live.selection)?;
+                        Some(vec![Outgoing::Intent { surface: id, value }])
+                    }
+                    _ => None,
+                }
             }
-            crossterm::event::KeyCode::Down => {
-                self.live.selection.at = (self.live.selection.at + 1).min(last);
-                Some(Vec::new())
+            orrery_proto::SurfaceKind::Question { .. } if plain_enter => {
+                let text = self.composer.take();
+                if text.trim().is_empty() {
+                    return Some(Vec::new());
+                }
+                Some(vec![Outgoing::Intent {
+                    surface: id,
+                    value: serde_json::json!({ "text": text.trim() }),
+                }])
             }
-            crossterm::event::KeyCode::Enter => {
-                let value = widgets::question::answer(&surface, &self.live.selection)?;
-                Some(vec![Outgoing::Intent { surface: id, value }])
+            orrery_proto::SurfaceKind::Form { fields, .. } if plain_enter => {
+                let mut state =
+                    self.form
+                        .take()
+                        .filter(|f| f.id == id)
+                        .unwrap_or_else(|| FormState {
+                            id: id.clone(),
+                            ..FormState::default()
+                        });
+                let Some(field) = fields.get(state.at) else {
+                    return Some(Vec::new());
+                };
+                let typed = self.composer.take();
+                let value = match typed.trim() {
+                    "" => field.default.clone().unwrap_or_default(),
+                    typed => typed.to_owned(),
+                };
+                if field.required && value.is_empty() {
+                    self.form = Some(state);
+                    return Some(Vec::new());
+                }
+                state
+                    .values
+                    .insert(field.name.clone(), serde_json::Value::String(value));
+                state.at += 1;
+                if state.at < fields.len() {
+                    self.live.field = state.at;
+                    self.form = Some(state);
+                    return Some(Vec::new());
+                }
+                self.live.field = 0;
+                Some(vec![Outgoing::Intent {
+                    surface: id,
+                    value: serde_json::Value::Object(state.values),
+                }])
             }
             _ => None,
         }

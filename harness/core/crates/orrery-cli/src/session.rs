@@ -42,7 +42,8 @@ use orrery_proto::{
     TokenBudget, TurnId, Usage,
 };
 use orrery_provider::{
-    Capabilities, ModelEvent, ModelRequest, Provider, ProviderAuth, ProviderError, TokenCounter,
+    Capabilities, ModelEvent, ModelList, ModelRequest, Provider, ProviderAuth, ProviderError,
+    TokenCounter,
 };
 use orrery_session::{
     BranchLease, BranchOutcome, CompactResult, Materialised, NewTurn, SessionError, SessionHandle,
@@ -298,7 +299,6 @@ fn patch_id(patch: &SurfacePatch) -> SurfaceId {
 struct Narrating {
     inner: Arc<dyn Provider>,
     publisher: Arc<Publisher>,
-    capabilities: Capabilities,
 }
 
 impl Provider for Narrating {
@@ -307,7 +307,7 @@ impl Provider for Narrating {
     }
 
     fn capabilities(&self) -> &Capabilities {
-        &self.capabilities
+        self.inner.capabilities()
     }
 
     fn stream(
@@ -343,6 +343,188 @@ impl Provider for Narrating {
 
     fn auth(&self) -> Arc<dyn ProviderAuth> {
         self.inner.auth()
+    }
+
+    fn models(&self) -> ModelList {
+        self.inner.models()
+    }
+}
+
+/// The provider slot an interactive session can re-point.
+///
+/// # Why a slot
+///
+/// The kernel holds one `Arc<dyn Provider>` for its whole life, and an
+/// interactive session outlives any one choice of model: `/model` switches,
+/// and the conversation carries on with its history. So the kernel is handed
+/// this, and this is what changes.
+///
+/// It may also be **empty**. Bare `orrery` with nothing set up opens the
+/// client anyway, so a person can set something up from inside it; a turn
+/// submitted before they do is refused the way a signed-out provider's is,
+/// with words that say what to type.
+///
+/// # Why interned
+///
+/// `Provider::id` and `Provider::capabilities` return borrows, and a borrow
+/// cannot outlive the lock around a swappable value. Each distinct id and
+/// capability set is leaked once and reused, so the leak is bounded by how
+/// many different providers a process ever switches to: a handful.
+pub struct Switchable {
+    slot: std::sync::RwLock<Option<Arc<dyn Provider>>>,
+}
+
+/// What an empty slot reports as its id.
+pub const NO_PROVIDER: &str = "none";
+
+/// What an empty slot says when a turn is submitted to it.
+pub const NO_MODEL: &str =
+    "no model is set up. Type /login to add a provider, or /model to pick a model";
+
+impl Switchable {
+    /// A slot holding `provider`, or nothing.
+    #[must_use]
+    pub fn new(provider: Option<Arc<dyn Provider>>) -> Self {
+        Self {
+            slot: std::sync::RwLock::new(provider),
+        }
+    }
+
+    /// Point it somewhere else, from the next turn on.
+    pub fn set(&self, provider: Arc<dyn Provider>) {
+        *self
+            .slot
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(provider);
+    }
+
+    /// Whether anything is in it.
+    #[must_use]
+    pub fn is_set(&self) -> bool {
+        self.current().is_some()
+    }
+
+    fn current(&self) -> Option<Arc<dyn Provider>> {
+        self.slot
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
+fn intern_str(value: &str) -> &'static str {
+    static SEEN: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut seen = SEEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(hit) = seen.iter().find(|s| **s == value) {
+        return hit;
+    }
+    let leaked: &'static str = Box::leak(value.to_owned().into_boxed_str());
+    seen.push(leaked);
+    leaked
+}
+
+fn intern_caps(value: Capabilities) -> &'static Capabilities {
+    static SEEN: std::sync::Mutex<Vec<&'static Capabilities>> = std::sync::Mutex::new(Vec::new());
+    let mut seen = SEEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(hit) = seen.iter().find(|c| ***c == value) {
+        return hit;
+    }
+    let leaked: &'static Capabilities = Box::leak(Box::new(value));
+    seen.push(leaked);
+    leaked
+}
+
+/// What an empty slot claims to be able to do. Nothing is ever sent to it.
+const NO_CAPABILITIES: Capabilities = Capabilities {
+    tools: true,
+    images: false,
+    cache: false,
+    max_context: 8_192,
+    max_output: 4_096,
+};
+
+impl Provider for Switchable {
+    fn id(&self) -> &str {
+        self.current().map_or(NO_PROVIDER, |p| intern_str(p.id()))
+    }
+
+    fn capabilities(&self) -> &Capabilities {
+        self.current()
+            .map_or(&NO_CAPABILITIES, |p| intern_caps(*p.capabilities()))
+    }
+
+    fn stream(
+        &self,
+        req: ModelRequest,
+        cancel: CancellationToken,
+    ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
+        match self.current() {
+            Some(p) => p.stream(req, cancel),
+            None => futures_util::stream::once(async {
+                Err(ProviderError::BadRequest(NO_MODEL.to_owned()))
+            })
+            .boxed(),
+        }
+    }
+
+    fn counter(&self) -> Arc<dyn TokenCounter> {
+        match self.current() {
+            Some(p) => p.counter(),
+            None => Arc::new(orrery_provider::HeuristicCounter::new()),
+        }
+    }
+
+    fn auth(&self) -> Arc<dyn ProviderAuth> {
+        match self.current() {
+            Some(p) => p.auth(),
+            None => Arc::new(NoModel),
+        }
+    }
+
+    fn models(&self) -> ModelList {
+        match self.current() {
+            Some(p) => p.models(),
+            None => Box::pin(async { Ok(None) }),
+        }
+    }
+}
+
+/// The login an empty slot reports: not signed out, just nothing to sign in to.
+///
+/// The kernel asks every provider's auth state before a turn, so this is where
+/// "there is no model" becomes a refusal with words in it, through the same
+/// path a signed-out provider's does.
+struct NoModel;
+
+#[async_trait]
+impl ProviderAuth for NoModel {
+    fn methods(&self) -> &[orrery_provider::AuthMethod] {
+        &[]
+    }
+
+    async fn state(&self) -> Result<orrery_provider::AuthState, ProviderError> {
+        Ok(orrery_provider::AuthState::NeedsLogin {
+            reason: NO_MODEL.to_owned(),
+        })
+    }
+
+    async fn login(
+        &self,
+        _ctx: &dyn orrery_provider::AuthCtx,
+    ) -> Result<orrery_provider::AuthState, ProviderError> {
+        Err(ProviderError::Auth(NO_MODEL.to_owned()))
+    }
+
+    async fn refresh(&self) -> Result<orrery_provider::AuthState, ProviderError> {
+        self.state().await
+    }
+
+    async fn logout(&self) -> Result<(), ProviderError> {
+        Ok(())
     }
 }
 
@@ -555,10 +737,67 @@ pub struct Setup {
     pub kernel: KernelConfig,
 }
 
-/// A built kernel with a hub in front of it.
+/// Which provider and model a session talks to, and the one way to change it.
+///
+/// A handle rather than a method on [`Session`] because the thing that switches
+/// — a `/model` flow — runs on the kernel's runtime while the session is owned
+/// by the command that opened it.
+#[derive(Clone)]
+pub struct Switcher {
+    harness: Arc<Harness>,
+    slot: Arc<Switchable>,
+    state_dir: PathBuf,
+}
+
+impl std::fmt::Debug for Switcher {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Switcher")
+            .field("current", &self.current())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Switcher {
+    /// Point the session at another provider and model, from the next turn on.
+    ///
+    /// The conversation carries on: the session, its branch and its history
+    /// are the kernel's and none of them changes. Only what the next request
+    /// is sent to, and which model it names.
+    ///
+    /// # Errors
+    ///
+    /// [`SetupError::Build`] when the provider will not build: an id this
+    /// build does not have.
+    pub fn switch(&self, choice: &ProviderChoice, model: &str) -> Result<(), SetupError> {
+        let provider = orrery_harness::provider_for(choice, &self.state_dir)?;
+        self.slot.set(provider);
+        self.harness.kernel().set_model(model);
+        Ok(())
+    }
+
+    /// The provider and model the next turn goes to, or `None` when nothing
+    /// is set up yet.
+    #[must_use]
+    pub fn current(&self) -> Option<(String, String)> {
+        if !self.slot.is_set() {
+            return None;
+        }
+        Some((self.slot.id().to_owned(), self.harness.kernel().model()))
+    }
+
+    /// Where the session database, and the old credential file, live.
+    #[must_use]
+    pub fn state_dir(&self) -> &std::path::Path {
+        &self.state_dir
+    }
+}
+
+/// A built kernel with a hub in front of it./// A built kernel with a hub in front of it.
 pub struct Session {
     harness: Arc<Harness>,
     publisher: Arc<Publisher>,
+    slot: Arc<Switchable>,
+    state_dir: PathBuf,
 }
 
 /// A session that could not be built.
@@ -582,20 +821,36 @@ impl Session {
     /// [`SetupError`] when no provider was named or the harness would not
     /// build — a fixture that will not parse, a database that will not open.
     pub fn build(setup: &Setup) -> Result<Self, SetupError> {
-        let Some(choice) = setup.provider.clone() else {
+        if setup.provider.is_none() {
             return Err(SetupError::NoProvider);
-        };
+        }
+        Self::open(setup)
+    }
+
+    /// The same, but with nothing set up it builds anyway, with an empty slot.
+    ///
+    /// For the interactive client, which is where a person sets a provider
+    /// up. A turn submitted before they do is refused with [`NO_MODEL`].
+    ///
+    /// # Errors
+    ///
+    /// [`SetupError::Build`] when the harness would not build.
+    pub fn open(setup: &Setup) -> Result<Self, SetupError> {
         let publisher = Arc::new(Publisher::new(Hub::new(&setup.profile)));
 
         // One selector, shared with `Harness::build`'s own. The narrator wraps
-        // whatever comes back, so every provider the enum names is narrated the
-        // same way and none of them is a special case here.
-        let provider = orrery_harness::provider_for(&choice, &setup.state_dir)?;
-        let capabilities = *provider.capabilities();
+        // the slot, so every provider the enum names is narrated the same way
+        // and none of them is a special case here - including one switched to
+        // half-way through.
+        let chosen = setup
+            .provider
+            .as_ref()
+            .map(|choice| orrery_harness::provider_for(choice, &setup.state_dir))
+            .transpose()?;
+        let slot = Arc::new(Switchable::new(chosen));
         let provider: Arc<dyn Provider> = Arc::new(Narrating {
-            inner: provider,
+            inner: slot.clone(),
             publisher: publisher.clone(),
-            capabilities,
         });
 
         let audit = Arc::new(SessionAudit::new(audit_dir(&setup.state_dir)));
@@ -634,7 +889,19 @@ impl Session {
         Ok(Self {
             harness: Arc::new(Harness::build(config)?),
             publisher,
+            slot,
+            state_dir: setup.state_dir.clone(),
         })
+    }
+
+    /// What changes which model this session talks to.
+    #[must_use]
+    pub fn switcher(&self) -> Switcher {
+        Switcher {
+            harness: self.harness.clone(),
+            slot: self.slot.clone(),
+            state_dir: self.state_dir.clone(),
+        }
     }
 
     /// The hub every renderer attaches to.

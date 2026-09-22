@@ -13,8 +13,9 @@ pub mod interactive;
 pub mod layers;
 pub mod ledger;
 pub mod mcp;
-pub mod providers;
+pub mod models;
 pub mod permissions;
+pub mod providers;
 pub mod registry;
 pub mod replay;
 pub mod run;
@@ -112,7 +113,10 @@ fn provider_choice(cli: &Cli) -> Option<ProviderChoice> {
     if orrery_harness::features::provider(kind).is_none() {
         fail(
             Exit::Usage,
-            format!("`{kind}` is not a provider. What this build has:\n{}", forms()),
+            format!(
+                "`{kind}` is not a provider. What this build has:\n{}",
+                forms()
+            ),
         );
     }
     // Everything after the id is the provider's, unread. No default model, no
@@ -145,6 +149,28 @@ fn model_named_by(choice: Option<&ProviderChoice>) -> Option<String> {
         // embedder that never went through a flag.
         _ => None,
     }
+}
+
+/// The provider in use and the model it will be asked for, as the layers say.
+///
+/// The same precedence [`setup`] runs on, minus the flag: `[provider]` or
+/// `[providers].default` picks the provider, and a top-level `model =` beats
+/// the provider table's own `model`. What `orrery models` marks "in use" and
+/// what a turn runs on have to be the one answer.
+pub fn active_choice(
+    values: &orrery_config::provenance::Provenanced,
+    profile: &str,
+) -> Option<(String, Option<String>)> {
+    let ProviderChoice::Named { id, settings } =
+        orrery_harness::config::provider_choice(values, profile)?
+    else {
+        return None;
+    };
+    let top = [format!("profile.{profile}.model"), "model".to_owned()]
+        .into_iter()
+        .find_map(|k| values.str(&k).map(str::to_owned));
+    let model = top.or_else(|| settings.model().map(str::to_owned));
+    Some((id, model))
 }
 
 /// Turn the global flags into something [`Session::build`] can use.
@@ -234,6 +260,18 @@ pub fn setup(cli: &Cli) -> Setup {
         // and what a turn is allowed to do have to be the one rule set, or a
         // denial the operator was shown is a denial nothing enforces.
         policy: std::sync::Arc::new(layers::rules(cli, &resolved)),
+    }
+}
+
+/// Build a session for the interactive client, which opens with nothing set up.
+///
+/// Where [`session`] refuses "no model named", this builds anyway with an
+/// empty provider slot: the client is where a person sets one up, so refusing
+/// to open it is refusing the one place the fix is.
+pub fn open_session(cli: &Cli) -> crate::session::Session {
+    match crate::session::Session::open(&setup(cli)) {
+        Ok(session) => session,
+        Err(e) => fail(Exit::Kernel, e),
     }
 }
 

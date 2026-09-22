@@ -65,7 +65,10 @@ fn list(cli: &Cli, agent: Option<&str>) -> ! {
 
     if skills.is_empty() {
         style::Report::warning("no skills found in the layers in force")
-            .step("see which layers are in force", "orrery config explain skills")
+            .step(
+                "see which layers are in force",
+                "orrery config explain skills",
+            )
             .note("a skill is a `SKILL.md` under `<layer>/skills/<name>/`")
             .eprint();
         problems(&found);
@@ -183,7 +186,11 @@ fn show(cli: &Cli, name: &str) -> ! {
     // One label column, so every value starts in the same place.
     let field = |label: &str| style::strong(&format!("{label:<11}"));
     println!("{} {}", field("name"), style::id(&doc.name));
-    println!("{} {}", field("description"), style::quiet(&doc.description));
+    println!(
+        "{} {}",
+        field("description"),
+        style::quiet(&doc.description)
+    );
     println!(
         "{} {}",
         field("layer"),
@@ -283,13 +290,7 @@ fn settings(resolved: &orrery_config::ResolvedConfig) -> Settings {
                     "see where it is written",
                     format!("orrery config explain skills.{name}"),
                 )
-                .note(
-                    e.to_string()
-                        .lines()
-                        .next()
-                        .unwrap_or_default()
-                        .to_owned(),
-                )
+                .note(e.to_string().lines().next().unwrap_or_default().to_owned())
                 .eprint(),
         }
     }

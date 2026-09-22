@@ -74,7 +74,10 @@ fn two_profiles_differ_measurably() {
     // `review` cannot write.
     let write = PendingCall::write("./src/main.rs");
     assert_eq!(
-        review.engine.check(&write, &Subject::Agent, &scope()).verdict(),
+        review
+            .engine
+            .check(&write, &Subject::Agent, &scope())
+            .verdict(),
         Verdict::Deny,
         "review denies writing"
     );
@@ -87,7 +90,10 @@ fn two_profiles_differ_measurably() {
     // `ci` never prompts: an ask resolves to its fallback with nobody present.
     let spawn = PendingCall::spawn("cargo test");
     assert_eq!(
-        review.engine.check(&spawn, &Subject::Agent, &scope()).verdict(),
+        review
+            .engine
+            .check(&spawn, &Subject::Agent, &scope())
+            .verdict(),
         Verdict::Ask,
         "review asks a human"
     );
@@ -101,7 +107,10 @@ fn two_profiles_differ_measurably() {
     assert_eq!(review.profile.interceptors, vec!["no-write-outside-diff"]);
     assert_eq!(review.profile.subagents, vec!["critic"]);
     assert_eq!(review.profile.skills, vec!["review-checklist"]);
-    assert_eq!(ci.profile.audit_sink.as_deref(), Some("otlp://collector.internal"));
+    assert_eq!(
+        ci.profile.audit_sink.as_deref(),
+        Some("otlp://collector.internal")
+    );
 }
 
 #[test]
@@ -115,7 +124,11 @@ fn consent_never_denies_instead_of_prompting() {
 fn agent_bindings_and_budgets_parse() {
     let fx = fixture();
     let cfg = resolve(&StartupCtx::new(fx.paths())).expect("resolve");
-    let reviewer = cfg.profile.agents.get("reviewer").expect("the agent is bound");
+    let reviewer = cfg
+        .profile
+        .agents
+        .get("reviewer")
+        .expect("the agent is bound");
     assert_eq!(reviewer.model.as_deref(), Some("local/qwen-coder"));
     assert_eq!(reviewer.tools, vec!["git.*", "lsp.*"]);
     let budget = reviewer.budget.expect("a budget");

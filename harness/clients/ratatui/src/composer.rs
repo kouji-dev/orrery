@@ -19,6 +19,30 @@ use ratatui::layout::Rect;
 use crate::event::Outgoing;
 use crate::theme::Theme;
 
+/// The commands offered as completion when a line starts with `/`.
+///
+/// Completion only: the host decides what a command does, and a command not
+/// listed here is still sent, and answered in words if nothing knows it.
+pub const COMMANDS: &[&str] = &["/model", "/login", "/help"];
+
+/// A typed line as a command, when it is one: `/login ollama` is `login` with
+/// `"ollama"`.
+#[must_use]
+pub fn command(line: &str) -> Option<Outgoing> {
+    let line = line.trim();
+    let rest = line.strip_prefix('/')?;
+    // `//` and `/ ` are text, not commands: a path, a comment, a slash.
+    let (name, arg) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    let arg = arg.trim();
+    Some(Outgoing::Command {
+        name: name.to_owned(),
+        args: (!arg.is_empty()).then(|| serde_json::Value::String(arg.to_owned())),
+    })
+}
+
 /// How the composer is drawn and what it holds.
 #[derive(Clone, Debug, Default)]
 pub struct Composer {
@@ -58,6 +82,28 @@ impl Composer {
     #[must_use]
     pub fn history(&self) -> &[String] {
         &self.history
+    }
+
+    /// Empty it and hand back what was in it, **without** keeping it in
+    /// history: an answer typed into a question, which may be a key.
+    pub fn take(&mut self) -> String {
+        self.browsing = None;
+        std::mem::take(&mut self.text)
+    }
+
+    /// The commands the line so far could complete to, when it is the start of
+    /// one.
+    #[must_use]
+    pub fn completions(&self) -> Vec<&'static str> {
+        let text = self.text.as_str();
+        if !text.starts_with('/') || text.contains(char::is_whitespace) {
+            return Vec::new();
+        }
+        COMMANDS
+            .iter()
+            .copied()
+            .filter(|c| c.starts_with(text) && *c != text)
+            .collect()
     }
 
     /// Take a pasted block. One buffer, whatever newlines are in it.
@@ -114,7 +160,17 @@ impl Composer {
                     return Action::None;
                 }
                 self.history.push(text.clone());
-                Action::Send(Outgoing::Submit(text))
+                match command(&text) {
+                    Some(command) => Action::Send(command),
+                    None => Action::Send(Outgoing::Submit(text)),
+                }
+            }
+            // Complete the command being typed, to the first that fits.
+            KeyCode::Tab => {
+                if let Some(first) = self.completions().first() {
+                    self.text = format!("{first} ");
+                }
+                Action::None
             }
             KeyCode::Up => {
                 self.walk(true);
@@ -160,6 +216,17 @@ impl Composer {
 
     /// Draw it.
     pub fn render(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+        self.render_as(area, buf, theme, false);
+    }
+
+    /// Draw it, with every character hidden when `masked`: the composer is
+    /// where a form's secret field is typed.
+    pub fn render_as(&self, area: Rect, buf: &mut Buffer, theme: &Theme, masked: bool) {
+        if masked {
+            let dots = "•".repeat(self.text.chars().count());
+            crate::widgets::put(buf, area, 0, &format!("> {dots}"), theme.text(None));
+            return;
+        }
         for (row, line) in self.text.split('\n').enumerate() {
             let Ok(row) = u16::try_from(row) else { break };
             if row >= area.height {

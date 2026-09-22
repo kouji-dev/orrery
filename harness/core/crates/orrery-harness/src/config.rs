@@ -191,7 +191,14 @@ pub fn kernel_config(values: &Provenanced, profile: &str, base: KernelConfig) ->
 #[must_use]
 pub fn provider_choice(values: &Provenanced, profile: &str) -> Option<crate::ProviderChoice> {
     let keys = Keys::new(values, profile);
-    let kind = keys.str("provider.kind")?;
+    let Some(kind) = keys.str("provider.kind") else {
+        // No single `[provider]` table: the one `[providers]` says is in use.
+        let id = keys.str(&format!("{PROVIDERS}.default"))?;
+        return Some(crate::ProviderChoice::Named {
+            id: id.to_owned(),
+            settings: settings_under(values, profile, &format!("{PROVIDERS}.{id}"), &[]),
+        });
+    };
     if kind == FIXTURE {
         let passes: Vec<std::path::PathBuf> = keys
             .candidates("provider.passes")
@@ -207,6 +214,71 @@ pub fn provider_choice(values: &Provenanced, profile: &str) -> Option<crate::Pro
         id: kind.to_owned(),
         settings: provider_settings(values, profile),
     })
+}
+
+/// The table many providers are set up under, one in use.
+///
+/// ```toml
+/// [providers]
+/// default = "vendorco"          # the one in use
+///
+/// [providers.vendorco]
+/// model = "vendorco-large"
+///
+/// [providers.otherco]
+/// baseUrl = "http://127.0.0.1:9"
+/// ```
+///
+/// Read after the single `[provider]` table, which still wins where both are
+/// written: it is the older spelling and a file that has it meant it. The
+/// interactive client writes this one, to the user layer — see
+/// `orrery_config::edit`.
+pub const PROVIDERS: &str = "providers";
+
+/// Every provider a config has set up, with its settings, in the order written.
+///
+/// What the model picker offers and `orrery models` lists: one row per
+/// provider somebody configured, not per provider the build links. A single
+/// `[provider]` table counts as one.
+#[must_use]
+pub fn configured_providers(
+    values: &Provenanced,
+    profile: &str,
+) -> Vec<(String, orrery_ext_api::def::ProviderSettings)> {
+    let mut ids: Vec<String> = Vec::new();
+    let mut roots = vec![PROVIDERS.to_owned()];
+    if !profile.is_empty() {
+        roots.push(format!("profile.{profile}.{PROVIDERS}"));
+    }
+    for root in &roots {
+        let dotted = format!("{root}.");
+        for key in values.keys_under(root) {
+            let Some((id, _field)) = key
+                .strip_prefix(&dotted)
+                .and_then(|rest| rest.split_once('.'))
+            else {
+                continue;
+            };
+            let id = id.trim_matches('"').to_owned();
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    let mut out: Vec<(String, orrery_ext_api::def::ProviderSettings)> = ids
+        .into_iter()
+        .map(|id| {
+            let settings = settings_under(values, profile, &format!("{PROVIDERS}.{id}"), &[]);
+            (id, settings)
+        })
+        .collect();
+    if let Some(kind) = Keys::new(values, profile).str("provider.kind")
+        && kind != FIXTURE
+        && !out.iter().any(|(id, _)| id == kind)
+    {
+        out.push((kind.to_owned(), provider_settings(values, profile)));
+    }
+    out
 }
 
 /// The one provider id this module reads rather than forwards.
@@ -227,12 +299,22 @@ const FIXTURE: &str = "fixture";
 /// other key in this file does, and a provider reads the snake_case name the
 /// published `ProviderSettings` accessors use.
 fn provider_settings(values: &Provenanced, profile: &str) -> orrery_ext_api::def::ProviderSettings {
+    settings_under(values, profile, "provider", &["kind"])
+}
+
+/// Every key under one table, the profile overlay second so it wins.
+fn settings_under(
+    values: &Provenanced,
+    profile: &str,
+    root: &str,
+    skip: &[&str],
+) -> orrery_ext_api::def::ProviderSettings {
     let mut settings = orrery_ext_api::def::ProviderSettings::new();
-    let mut roots = vec!["provider".to_owned()];
+    let mut roots = vec![root.to_owned()];
     if !profile.is_empty() {
         // The overlay is applied second so it wins, which is the same
         // precedence `config explain` prints.
-        roots.push(format!("profile.{profile}.provider"));
+        roots.push(format!("profile.{profile}.{root}"));
     }
     for root in roots {
         let dotted = format!("{root}.");
@@ -240,7 +322,7 @@ fn provider_settings(values: &Provenanced, profile: &str) -> orrery_ext_api::def
             let Some(rest) = key.strip_prefix(&dotted) else {
                 continue;
             };
-            if rest == "kind" {
+            if skip.contains(&rest) {
                 continue;
             }
             if let Some(value) = values.str(key) {
@@ -437,6 +519,96 @@ mod tests {
         };
         assert_eq!(settings.base_url(), Some("http://b"), "the overlay wins");
         assert_eq!(settings.get("seats"), Some("4"), "and the rest is kept");
+    }
+
+    /// Many providers set up, one in use: `[providers].default` picks, and
+    /// the picked table's keys are its settings.
+    #[test]
+    fn the_providers_table_names_the_one_in_use() {
+        let vals = values(
+            "[providers]
+default = \"otherco\"
+             [providers.vendorco]
+model = \"large\"
+             [providers.otherco]
+model = \"small\"
+baseUrl = \"http://h:1/v1\"
+",
+        );
+        let Some(crate::ProviderChoice::Named { id, settings }) = provider_choice(&vals, "") else {
+            panic!("a provider is named")
+        };
+        assert_eq!(id, "otherco");
+        assert_eq!(settings.model(), Some("small"));
+        assert_eq!(settings.base_url(), Some("http://h:1/v1"));
+
+        let set_up: Vec<String> = configured_providers(&vals, "")
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(
+            set_up,
+            ["vendorco", "otherco"],
+            "in the order they were written"
+        );
+    }
+
+    /// Set up but none in use is not a choice: the caller asks.
+    #[test]
+    fn providers_with_none_in_use_choose_nothing() {
+        let vals = values(
+            "[providers.vendorco]
+model = \"large\"
+",
+        );
+        assert!(provider_choice(&vals, "").is_none());
+        assert_eq!(configured_providers(&vals, "").len(), 1);
+    }
+
+    /// The older single table still wins where both are written, and still
+    /// counts as set up.
+    #[test]
+    fn the_single_provider_table_still_wins() {
+        let vals = values(
+            "[provider]
+kind = \"vendorco\"
+             [providers]
+default = \"otherco\"
+[providers.otherco]
+model = \"m\"
+",
+        );
+        assert!(matches!(
+            provider_choice(&vals, ""),
+            Some(crate::ProviderChoice::Named { ref id, .. }) if id == "vendorco"
+        ));
+        let set_up: Vec<String> = configured_providers(&vals, "")
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(set_up, ["otherco", "vendorco"]);
+    }
+
+    /// The model precedence the kernel runs on: a top-level `model =` beats
+    /// the provider table's own key.
+    #[test]
+    fn a_top_level_model_beats_the_providers_own() {
+        let vals = values(
+            "model = \"override\"
+[providers]
+default = \"v\"
+[providers.v]
+model = \"own\"
+",
+        );
+        let Some(crate::ProviderChoice::Named { settings, .. }) = provider_choice(&vals, "") else {
+            panic!("a provider is named")
+        };
+        let base = KernelConfig {
+            model: settings.model().unwrap().to_owned(),
+            ..KernelConfig::default()
+        };
+        assert_eq!(kernel_config(&vals, "", base).model, "override");
     }
 
     #[test]

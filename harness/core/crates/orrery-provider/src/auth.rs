@@ -60,11 +60,7 @@ pub struct AuthMethod {
 impl AuthMethod {
     /// A long-lived key, read from `vars`. `kind` is `"api-key"`.
     #[must_use]
-    pub const fn api_key(
-        id: &'static str,
-        label: &'static str,
-        vars: &'static [AuthVar],
-    ) -> Self {
+    pub const fn api_key(id: &'static str, label: &'static str, vars: &'static [AuthVar]) -> Self {
         Self {
             id,
             label,
@@ -118,7 +114,11 @@ impl AuthMethod {
 /// person as prose somebody had scraped.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "state", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "state",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
 pub enum AuthState {
     /// No credential is configured, and none is needed.
     Anonymous,
@@ -263,7 +263,10 @@ mod tests {
         let [only] = ADC else { panic!("one way in") };
         assert_eq!(only.kind, "adc");
         assert_eq!(only.vars[0].name, "GOOGLE_APPLICATION_CREDENTIALS");
-        assert_eq!(only.vars[0].grant_name("some-cloud"), "some-cloud.credentials");
+        assert_eq!(
+            only.vars[0].grant_name("some-cloud"),
+            "some-cloud.credentials"
+        );
         assert!(!only.vars[1].required);
 
         // The two conventions core ships are just strings as well, so nothing

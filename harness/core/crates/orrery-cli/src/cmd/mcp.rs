@@ -263,7 +263,10 @@ pub(crate) fn declared_in(resolved: &orrery_config::ResolvedConfig) -> Vec<Serve
             // Declared without a command. Reported rather than skipped: a
             // server nobody can start is exactly what this command is for.
             style::Report::warning(format!("`{name}` declares no `command`"))
-                .step("give it one", format!("mcp_servers.{name}.command = \"...\""))
+                .step(
+                    "give it one",
+                    format!("mcp_servers.{name}.command = \"...\""),
+                )
                 .eprint();
             continue;
         };

@@ -239,7 +239,8 @@ fn config_explain_surfaces_a_profiles_permission_shorthands() {
             "the shorthand `{profile}` enforces is the one it reports: {v}"
         );
         assert_eq!(
-            winner["from"], "profile.{profile}.permissions.read".replace("{profile}", profile),
+            winner["from"],
+            "profile.{profile}.permissions.read".replace("{profile}", profile),
             "and it names the key it read, which is not the one that was typed: {v}"
         );
         assert!(
@@ -259,7 +260,10 @@ fn config_explain_surfaces_a_permissions_table() {
 
     let out = orrery_in(
         home.path(),
-        &args(&quiet(ws.path()), &["--json", "config", "explain", "permissions"]),
+        &args(
+            &quiet(ws.path()),
+            &["--json", "config", "explain", "permissions"],
+        ),
     );
     assert!(out.status.success());
     let v = &jsonl(&out.stdout)[0];
@@ -328,7 +332,11 @@ fn a_sub_agent_can_be_asked_about() {
             ],
         ),
     );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let v = &jsonl(&out.stdout)[0];
     assert_eq!(v["subject"], "agent:main");
     assert_eq!(
@@ -336,7 +344,9 @@ fn a_sub_agent_can_be_asked_about() {
         "a sub-agent nobody wrote a rule about inherits the agent's: {v}"
     );
     assert!(
-        v["reason"].as_str().is_some_and(|r| r.contains("inherited")),
+        v["reason"]
+            .as_str()
+            .is_some_and(|r| r.contains("inherited")),
         "and the explanation says so: {v}"
     );
 }
@@ -388,7 +398,11 @@ fn a_profile_shorthand_names_where_it_was_written() {
             ],
         ),
     );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let v = &jsonl(&out.stdout)[0];
     assert_eq!(v["verdict"], "deny");
     assert_eq!(v["rule"]["text"], "read(./**)");

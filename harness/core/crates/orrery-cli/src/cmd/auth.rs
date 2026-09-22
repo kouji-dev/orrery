@@ -82,7 +82,9 @@ fn one_of(provider: Option<&str>) -> String {
         Some(id) => fail_with(
             Exit::Usage,
             &offering(
-                Report::failure(format!("`{id}` is not a provider this build can sign in to")),
+                Report::failure(format!(
+                    "`{id}` is not a provider this build can sign in to"
+                )),
                 &known,
             ),
         ),
@@ -106,7 +108,10 @@ fn offering(report: Report, known: &[String]) -> Report {
             .note("a provider is compiled in behind a cargo feature");
     }
     known.iter().fold(report, |report, id| {
-        report.step(format!("sign in to {id}"), format!("orrery auth login {id}"))
+        report.step(
+            format!("sign in to {id}"),
+            format!("orrery auth login {id}"),
+        )
     })
 }
 
@@ -170,10 +175,7 @@ fn logout(cli: &Cli, id: String) -> ! {
 /// person can put in a prompt.
 fn status(cli: &Cli, ids: Vec<String>) -> ! {
     if ids.is_empty() {
-        fail(
-            Exit::Usage,
-            format!("nothing to report: {}", list(&ids)),
-        );
+        fail(Exit::Usage, format!("nothing to report: {}", list(&ids)));
     }
     let json = layers::wants_json(cli);
     let runtime = runtime();
@@ -324,12 +326,10 @@ fn report(grant: &str, state: &AuthState, json: bool) {
 /// the two hardest things to find. Indented and set in the command colour, they
 /// are the only things on their lines that look typeable.
 fn way_forward(what: &str, grant: &str, also: &[String]) {
-    let rows: Vec<(String, String)> = std::iter::once((
-        what.to_owned(),
-        format!("orrery auth login {grant}"),
-    ))
-    .chain(also.iter().map(|way| ("or set".to_owned(), way.clone())))
-    .collect();
+    let rows: Vec<(String, String)> =
+        std::iter::once((what.to_owned(), format!("orrery auth login {grant}")))
+            .chain(also.iter().map(|way| ("or set".to_owned(), way.clone())))
+            .collect();
     let width = rows.iter().map(|(w, _)| w.len()).max().unwrap_or(0);
     for (what, typed) in rows {
         // Padded before it is painted: escape bytes have no width on screen and
@@ -437,7 +437,9 @@ impl Printing {
 impl AuthCtx for Printing {
     async fn ask(&self, surface: Surface) -> Result<serde_json::Value, ProviderError> {
         match &surface.kind {
-            SurfaceKind::Question { prompt, choices, .. } if !choices.is_empty() => {
+            SurfaceKind::Question {
+                prompt, choices, ..
+            } if !choices.is_empty() => {
                 if self.json {
                     self.draw(&surface);
                     return Err(Self::cannot_ask("a choice of sign-in method"));
@@ -465,47 +467,27 @@ impl AuthCtx for Printing {
 }
 
 /// One of a fixed set, by number or by id.
+///
+/// The drawing and the reading are [`crate::ask::question`]'s, so the menu a
+/// person sees here is the one the trust prompt shows and the one the ratatui
+/// and Ink clients lay out — a [`SurfaceKind::Question`], rendered once, in one
+/// place. It used to be a `println!` loop of its own that happened to agree
+/// with theirs.
+///
+/// Unlike the trust prompt, this one asks even when stdin is a pipe: a login
+/// answered by a script is a login, and the tests drive it that way.
 fn ask_choice(prompt: &str, choices: &[orrery_proto::Choice]) -> Result<String, ProviderError> {
-    use std::io::Write as _;
-    // The first question a new person is ever asked by this binary. It reads as
-    // a menu — the prompt set apart from the options, and the number you type
-    // set apart from the words describing it — rather than as three sentences
-    // that happen to be on separate lines.
-    println!("{}", style::strong(prompt));
-    for (at, choice) in choices.iter().enumerate() {
-        println!(
-            "  {} {}",
-            style::command(&format!("{})", at + 1)),
-            choice.label
-        );
-    }
-    // The first is the default because that is the order the provider offered
-    // them in, and a person pressing Enter means "the obvious one".
-    let default = &choices[0];
-    // Nothing coloured is ever read back: this is written, and the answer comes
-    // off stdin as its own bytes.
-    print!(
-        "{}",
-        style::quiet(&format!("[1-{}, default 1]: ", choices.len()))
-    );
-    let _ = std::io::stdout().flush();
-
-    let line = read_line()?;
-    let line = line.trim();
-    if line.is_empty() {
-        return Ok(default.value.clone());
-    }
-    if let Ok(n) = line.parse::<usize>() {
-        if let Some(choice) = n.checked_sub(1).and_then(|at| choices.get(at)) {
-            return Ok(choice.value.clone());
-        }
-    }
-    // A person who typed the id rather than its number meant the id.
-    choices
-        .iter()
-        .find(|c| c.value.eq_ignore_ascii_case(line) || c.label.eq_ignore_ascii_case(line))
-        .map(|c| c.value.clone())
-        .ok_or_else(|| ProviderError::Auth(format!("`{line}` is not one of the offered answers")))
+    let surface = Surface::new(SurfaceKind::Question {
+        prompt: prompt.to_owned(),
+        choices: choices.to_vec(),
+        multi: false,
+        free: false,
+        // The first, because that is the order the provider offered them in and
+        // a person pressing Enter means "the obvious one".
+        default: choices.first().map(|c| c.value.clone()),
+        deadline_ms: None,
+    });
+    crate::ask::question(&surface).map_err(|e| ProviderError::Auth(e.to_string()))
 }
 
 /// Every field of a form, in order, secrets without an echo.
@@ -516,13 +498,19 @@ fn ask_form(fields: &[orrery_proto::Field]) -> Result<serde_json::Value, Provide
         // Which step of how many, so the reader knows the shape of what is
         // coming — the same courtesy the ratatui form widget extends.
         if fields.len() > 1 {
-            println!("{}", style::quiet(&format!("({} of {})", at + 1, fields.len())));
+            println!(
+                "{}",
+                style::quiet(&format!("({} of {})", at + 1, fields.len()))
+            );
         }
         let secret = matches!(field.kind, orrery_proto::FieldKind::Secret {});
         // Said before the cursor sits there, not after: a person pasting a key
         // wants to know it will not appear *while* they decide to paste it.
         if secret {
-            println!("{}", style::quiet("it is not echoed and not stored in the shell history"));
+            println!(
+                "{}",
+                style::quiet("it is not echoed and not stored in the shell history")
+            );
         }
         match &field.default {
             Some(default) if !secret => print!(

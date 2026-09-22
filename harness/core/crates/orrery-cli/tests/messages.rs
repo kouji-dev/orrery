@@ -134,10 +134,7 @@ fn claims() -> BTreeMap<String, Vec<String>> {
 /// Whether a word is something a person types, rather than a placeholder or a
 /// flag.
 fn is_literal(word: &str) -> bool {
-    !word.starts_with('-')
-        && !word.starts_with('<')
-        && !word.starts_with('[')
-        && word != "..."
+    !word.starts_with('-') && !word.starts_with('<') && !word.starts_with('[') && word != "..."
 }
 
 /// **The check.** Every message that tells a person to run something names a
@@ -168,9 +165,7 @@ fn every_message_names_a_command_that_exists() {
         let Some(second) = words.get(1).copied().filter(|w| is_literal(w)) else {
             continue;
         };
-        let known = sub
-            .entry(verb.to_owned())
-            .or_insert_with(|| verbs(&[verb]));
+        let known = sub.entry(verb.to_owned()).or_insert_with(|| verbs(&[verb]));
         // A verb with no subcommands of its own takes arguments instead, and
         // this claim's second word is one of them.
         if known.is_empty() {

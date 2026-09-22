@@ -507,8 +507,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     } else {
         let watch = Arc::new(orrery_mcp::ListChangedWatch::new());
         let servers = Arc::new(
-            orrery_mcp::Servers::discover(config.mcp_servers.clone())
-                .with_handler(watch.clone()),
+            orrery_mcp::Servers::discover(config.mcp_servers.clone()).with_handler(watch.clone()),
         );
         Some((servers, watch))
     };
@@ -608,12 +607,14 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             // `audit/*.jsonl` holding two `model.request` lines and nothing
             // about the extension it had just refused, so `orrery ledger` was
             // empty about the one thing that had happened.
-            config.audit.append(orrery_audit::AuditEvent::ExtensionLoad {
-                ext: ext.clone(),
-                status: "skipped".to_owned(),
-                contributions: Vec::new(),
-                problems: vec![skip.why.clone()],
-            });
+            config
+                .audit
+                .append(orrery_audit::AuditEvent::ExtensionLoad {
+                    ext: ext.clone(),
+                    status: "skipped".to_owned(),
+                    contributions: Vec::new(),
+                    problems: vec![skip.why.clone()],
+                });
             continue;
         }
 
@@ -698,8 +699,8 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         .skills
         .extend(crate::skills::render(&config.skills));
     let kernel = Kernel::new(store.clone(), provider, registry.clone(), kernel_config)
-    .with_audit(config.audit.clone())
-    .with_revoker(LedgerRevoker::new(engine.ledger().clone()));
+        .with_audit(config.audit.clone())
+        .with_revoker(LedgerRevoker::new(engine.ledger().clone()));
 
     Ok(Assembled {
         kernel: Arc::new(kernel),
@@ -744,17 +745,21 @@ fn extension_grant(
 fn record_load(audit: &orrery_audit::Audit, outcome: &LoadOutcome) {
     let (ext, status, problems) = match outcome {
         LoadOutcome::Ok { ext, .. } => (ext.clone(), "ok", Vec::new()),
-        LoadOutcome::Degraded { ext, problems, .. } => {
-            (ext.clone(), "degraded", problems.clone())
+        LoadOutcome::Degraded { ext, problems, .. } => (ext.clone(), "degraded", problems.clone()),
+        LoadOutcome::Skipped { ext, reason } => {
+            (ext.clone(), "skipped", vec![format!("{reason:?}")])
         }
-        LoadOutcome::Skipped { ext, reason } => (ext.clone(), "skipped", vec![format!("{reason:?}")]),
         LoadOutcome::Failed { ext, message, .. } => (ext.clone(), "failed", vec![message.clone()]),
         _ => return,
     };
     audit.append(orrery_audit::AuditEvent::ExtensionLoad {
         ext,
         status: status.to_owned(),
-        contributions: outcome.contributions().iter().map(|c| c.name.clone()).collect(),
+        contributions: outcome
+            .contributions()
+            .iter()
+            .map(|c| c.name.clone())
+            .collect(),
         problems,
     });
 }

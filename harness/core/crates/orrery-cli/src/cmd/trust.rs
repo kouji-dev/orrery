@@ -31,7 +31,22 @@ use crate::style::{self, Report};
 
 /// Dispatch a `trust` subcommand.
 pub fn dispatch(cli: &Cli, command: &TrustCommand) -> ! {
-    let (mut store, workspace) = open(cli, target(cli, command));
+    let (mut store, workspace, is_project) = open(cli, target(cli, command));
+
+    // `trust list` answers about every path in the store, so it works from
+    // anywhere. Granting or revoking answers about *one* path, and a path that
+    // holds your user directory is not a project that could have asked.
+    if !is_project && !matches!(command, TrustCommand::List) {
+        fail_with(
+            Exit::Usage,
+            &Report::failure(format!(
+                "there is no project at {}",
+                style::path(&workspace.display().to_string())
+            ))
+            .step("name the project", "orrery trust grant <path>")
+            .note("it holds your user directory, so it has no workspace layer to trust"),
+        );
+    }
 
     match command {
         TrustCommand::Grant { .. } => {
@@ -73,7 +88,7 @@ fn target(cli: &Cli, command: &TrustCommand) -> Option<PathBuf> {
 ///
 /// `ConfigPaths::for_workspace` is what `resolve` uses, so the directory this
 /// writes to is the directory the next run reads — the two cannot drift.
-fn open(cli: &Cli, path: Option<PathBuf>) -> (TrustStore, PathBuf) {
+fn open(cli: &Cli, path: Option<PathBuf>) -> (TrustStore, PathBuf, bool) {
     let workspace = path.unwrap_or_else(|| {
         std::env::current_dir().unwrap_or_else(|e| fail(Exit::Usage, format!("no workspace: {e}")))
     });
@@ -86,9 +101,15 @@ fn open(cli: &Cli, path: Option<PathBuf>) -> (TrustStore, PathBuf) {
                 .step("name one", "set HOME or USERPROFILE"),
         );
     };
-    let store = TrustStore::open(&dir, &workspace).unwrap_or_else(|e| fail(Exit::Usage, e));
+    let is_project = paths.is_project();
+    let store = if is_project {
+        TrustStore::open(&dir, &workspace)
+    } else {
+        TrustStore::open_outside_project(&dir)
+    }
+    .unwrap_or_else(|e| fail(Exit::Usage, e));
     let _ = cli;
-    (store, workspace)
+    (store, workspace, is_project)
 }
 
 fn set(store: &mut TrustStore, workspace: &Path, trusted: bool) {
@@ -163,7 +184,11 @@ fn list(cli: &Cli, store: &TrustStore, workspace: &Path) {
         } else {
             style::caution(&word)
         };
-        let mark = if path == here { " <- this workspace" } else { "" };
+        let mark = if path == here {
+            " <- this workspace"
+        } else {
+            ""
+        };
         println!("  {word} {}{}", style::path(&path), style::strong(mark));
     }
 }

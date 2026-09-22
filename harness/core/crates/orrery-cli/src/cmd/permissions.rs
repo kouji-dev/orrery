@@ -212,7 +212,10 @@ mod tests {
         let advice = not_a_call(&e).render();
         assert!(advice.contains("read(./src/main.rs)"), "{advice}");
         assert!(advice.contains("net(domain: docs.rs)"), "{advice}");
-        assert!(advice.contains("mem.write"), "the aspects are named: {advice}");
+        assert!(
+            advice.contains("mem.write"),
+            "the aspects are named: {advice}"
+        );
         assert_eq!(
             advice.lines().count(),
             5,

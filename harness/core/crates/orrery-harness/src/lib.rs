@@ -37,6 +37,7 @@ pub mod features;
 pub mod fixture;
 pub mod mcp;
 pub mod memory;
+pub mod models;
 pub mod plan;
 pub mod skills;
 pub mod steps;
@@ -56,8 +57,8 @@ pub use build::{
     BuildError, DEFAULT_RULES, ExtensionSource, ProviderChoice, ResolvedConfig, StoreChoice,
     default_tool_budget, extension_sources, provider_for,
 };
-pub use config::{kernel_config, price_table};
-pub use creds::FileGrants;
+pub use config::{configured_providers, kernel_config, price_table};
+pub use creds::{FileGrants, UserGrants};
 pub use memory::KernelMemory;
 pub use plan::{Skip, skip_for};
 pub use steps::KernelSteps;

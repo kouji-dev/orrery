@@ -24,6 +24,7 @@
 #![forbid(unsafe_code)]
 
 pub mod discover;
+pub mod edit;
 pub mod error;
 pub mod explain;
 pub mod import;
@@ -43,6 +44,7 @@ pub use discover::{
     Discovered, DiscoveryManifest, FsWalk, ItemKind, LayerRoot, LedgerEntry, LoadLedger, Skipped,
     Status, Walk,
 };
+pub use edit::UserConfig;
 pub use error::ConfigError;
 pub use explain::Explanation;
 pub use import::{ImportFn, Imported, ImporterDef, Importers};
@@ -256,14 +258,30 @@ pub fn resolve(ctx: &StartupCtx) -> Result<ResolvedConfig, ConfigError> {
 
     // 2 · trust, from those layers alone plus the stored answer.
     steps.push(Step::Trust);
+    let is_project = ctx.paths.is_project();
     let mut store = match &ctx.paths.user_dir {
-        Some(dir) => Some(TrustStore::open(dir, &ctx.paths.workspace_root)?),
+        Some(dir) if is_project => Some(TrustStore::open(dir, &ctx.paths.workspace_root)?),
+        Some(dir) => Some(TrustStore::open_outside_project(dir)?),
         None => None,
     };
-    if let (Some(store), Some(answer)) = (store.as_mut(), ctx.answer) {
+    if let (Some(store), Some(answer)) = (store.as_mut(), ctx.answer.filter(|_| is_project)) {
         store.record(&ctx.paths.workspace_root, answer)?;
     }
-    let decision = trust::decide(&base.values, store.as_ref(), &ctx.paths.workspace_root);
+    let decision = if is_project {
+        trust::decide(&base.values, store.as_ref(), &ctx.paths.workspace_root)
+    } else {
+        // Not a refusal to start. There is no project here, so there are no
+        // local layers, and a decision about loading them has nothing to
+        // decide: withholding nothing is what being trusted looks like.
+        TrustDecision {
+            state: TrustState::Trusted,
+            source: TrustSource::NoProject,
+            why: format!(
+                "`{}` holds your user directory, so there is no project here and no workspace layers to load",
+                ctx.paths.workspace_root.display()
+            ),
+        }
+    };
 
     let mut ledger = LoadLedger::default();
     let mut layers = base_files;
@@ -329,7 +347,7 @@ fn layer_roots(ctx: &StartupCtx, trust: TrustState) -> Vec<LayerRoot> {
             dir: dir.clone(),
         });
     }
-    if trust.is_trusted() {
+    if trust.is_trusted() && ctx.paths.is_project() {
         roots.push(LayerRoot {
             layer: Layer::Workspace,
             dir: ctx.paths.workspace_root.join(CONFIG_DIR),

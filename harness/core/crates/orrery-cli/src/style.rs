@@ -221,11 +221,17 @@ pub fn long_version() -> &'static str {
         let width = rows.iter().map(|(l, _)| l.len()).max().unwrap_or(0);
         // clap renders `{bin name} {long_version}`, so this starts with the
         // number and the name is already on the line.
-        let mut out = format!("{}
-", env!("CARGO_PKG_VERSION"));
+        let mut out = format!(
+            "{}
+",
+            env!("CARGO_PKG_VERSION")
+        );
         for (label, value) in rows {
-            out.push_str(&format!("  {}  {value}
-", quiet(&format!("{label:<width$}"))));
+            out.push_str(&format!(
+                "  {}  {value}
+",
+                quiet(&format!("{label:<width$}"))
+            ));
         }
         out
     })
@@ -400,7 +406,12 @@ mod tests {
         if !enabled() {
             assert_eq!(command(plain), plain);
             assert_eq!(id(plain), plain);
-            assert!(!Report::failure("no model").step("ask", plain).render().contains('\x1b'));
+            assert!(
+                !Report::failure("no model")
+                    .step("ask", plain)
+                    .render()
+                    .contains('\x1b')
+            );
         }
     }
 
@@ -426,11 +437,7 @@ mod tests {
             .step("a", "one")
             .step("longer label", "two")
             .render();
-        let plain: Vec<String> = text
-            .lines()
-            .skip(1)
-            .map(strip_ansi)
-            .collect();
+        let plain: Vec<String> = text.lines().skip(1).map(strip_ansi).collect();
         let starts: Vec<usize> = plain
             .iter()
             .filter_map(|l| l.rfind("  ").map(|i| i + 2))

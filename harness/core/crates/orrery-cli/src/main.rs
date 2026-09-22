@@ -23,13 +23,15 @@
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
-mod style;
 mod args;
+mod ask;
 mod cmd;
 mod control;
 mod exit;
+mod flows;
 mod render;
 mod session;
+mod style;
 mod ui;
 
 use clap::Parser;
@@ -94,6 +96,7 @@ fn main() {
         Some(Command::Import { from }) => cmd::import::dispatch(&cli, from.clone()),
         Some(Command::Mcp { command }) => cmd::mcp::dispatch(&cli, command),
         Some(Command::Providers { .. }) => cmd::providers::dispatch(&cli),
+        Some(Command::Models) => cmd::models::dispatch(&cli),
         Some(Command::Skills { command }) => cmd::skills::dispatch(&cli, command),
         Some(Command::Workflow { command }) => cmd::workflow::dispatch(&cli, command),
         Some(Command::Eval { command }) => cmd::eval::dispatch(&cli, command),

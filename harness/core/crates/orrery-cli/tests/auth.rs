@@ -252,9 +252,9 @@ fn login_then_status_then_logout() {
         server.polls()
     );
 
-    // 3 · The token went to the `creds` grant under the state directory, and
-    //     nowhere a person manages.
-    let creds = ws.path().join(".orrery/credentials");
+    // 3 · The token went to the `creds` grant beside the user layer, which
+    //     every workspace reads, and nowhere a person manages.
+    let creds = home.path().join(".orrery/credentials");
     let held = std::fs::read_to_string(&creds).expect("the grant was written");
     assert!(held.contains(ACCESS_TOKEN), "the access token is held");
     assert!(held.contains("rt-1"), "and the refresh token with it");
@@ -262,7 +262,10 @@ fn login_then_status_then_logout() {
     // 4 · A **second process** sees it: that is the whole point of storing it.
     let after = orrery_in(
         home.path(),
-        &args(&base_args(ws.path()), &["auth", "status", "anthropic", "--json"]),
+        &args(
+            &base_args(ws.path()),
+            &["auth", "status", "anthropic", "--json"],
+        ),
     );
     assert!(after.status.success(), "signed in is exit 0");
     let state = common::jsonl(&after.stdout);
@@ -285,7 +288,12 @@ fn login_then_status_then_logout() {
         home.path(),
         &args(&base_args(ws.path()), &["auth", "status", "anthropic"]),
     );
-    assert_eq!(last.status.code(), Some(5), "signed out again: {}", stdout(&last));
+    assert_eq!(
+        last.status.code(),
+        Some(5),
+        "signed out again: {}",
+        stdout(&last)
+    );
 }
 
 /// The verb exists in every build. Without the feature it says which flag is
@@ -294,7 +302,10 @@ fn login_then_status_then_logout() {
 fn the_verb_exists_whatever_this_build_has() {
     let home = home_with("");
     let ws = tempfile::tempdir().expect("a workspace");
-    let out = orrery_in(home.path(), &args(&base_args(ws.path()), &["auth", "status"]));
+    let out = orrery_in(
+        home.path(),
+        &args(&base_args(ws.path()), &["auth", "status"]),
+    );
     let said = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
     assert!(
         !said.contains("unrecognized subcommand"),

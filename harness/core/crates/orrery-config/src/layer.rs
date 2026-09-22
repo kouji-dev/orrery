@@ -171,6 +171,22 @@ impl ConfigPaths {
         self.workspace_root.join(CONFIG_DIR).join(CONFIG_FILE)
     }
 
+    /// Whether the workspace root is a project at all.
+    ///
+    /// It is not, when it encloses the user directory. Run `orrery` from the
+    /// home directory — or anywhere above it — and the "workspace" root is
+    /// `~`, whose `.orrery` *is* `~/.orrery`: the workspace layer would be the
+    /// user layer under another name, and the trust store would be a file the
+    /// workspace could rewrite. Neither is a project asking to be trusted, so
+    /// there is nothing there to gate: the local layers are absent, and
+    /// [`crate::resolve`] says so rather than refusing to start.
+    #[must_use]
+    pub fn is_project(&self) -> bool {
+        self.user_dir
+            .as_deref()
+            .is_none_or(|dir| !encloses(&self.workspace_root, dir))
+    }
+
     /// Every nested project config between the workspace root — exclusive — and
     /// the working directory, **farthest first**, so the closest is merged last.
     #[must_use]
@@ -222,6 +238,9 @@ impl ConfigPaths {
     /// When a file exists and cannot be read.
     pub fn collect_local(&self) -> Result<Vec<LayerFile>, ConfigError> {
         let mut out = Vec::new();
+        if !self.is_project() {
+            return Ok(out);
+        }
         if let Some(file) = LayerFile::read(Layer::Workspace, self.workspace_file())? {
             out.push(file);
         }
@@ -274,6 +293,17 @@ pub fn user_dir() -> Option<PathBuf> {
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)?;
     Some(home.join(CONFIG_DIR))
+}
+
+/// Whether `root` is `path`, or holds it at any depth.
+///
+/// Both sides are canonicalised first, so a symlinked home directory or a
+/// Windows short path does not read as somewhere else.
+#[must_use]
+pub fn encloses(root: &Path, path: &Path) -> bool {
+    let root = canonical(root);
+    let path = canonical(path);
+    path == root || path.starts_with(&root)
 }
 
 fn canonical(path: &Path) -> PathBuf {

@@ -20,9 +20,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::args::Cli;
 use crate::exit::{Exit, fail, fail_with};
-use crate::style::Report;
 use crate::render::HubFrames;
 use crate::session::{Completed, Session};
+use crate::style::Report;
 use crate::ui;
 
 /// Run one turn against the resolved profile.
@@ -30,8 +30,12 @@ pub fn dispatch(cli: &Cli, prompt: &str) -> ! {
     let session = crate::cmd::session(cli);
     // `None` means "print the final text": the person did not ask for events,
     // so no renderer is opened at all and `report` below does the talking.
-    let streaming = ui::for_run(cli.ui.as_deref(), cli.json, &crate::cmd::layers::clients(cli))
-        .unwrap_or_else(|e| fail(Exit::Usage, e));
+    let streaming = ui::for_run(
+        cli.ui.as_deref(),
+        cli.json,
+        &crate::cmd::layers::clients(cli),
+    )
+    .unwrap_or_else(|e| fail(Exit::Usage, e));
     let json = streaming.is_some();
     let mut renderer = streaming.map(|def| {
         let Some(factory) = def.factory() else {
@@ -130,7 +134,9 @@ fn report(completed: &Completed) {
             report = match code.as_str() {
                 "connection" => report
                     .step("is it running?", "curl <base-url>/v1/models")
-                    .note("a local server answers on its own port; nothing was reached on this one"),
+                    .note(
+                        "a local server answers on its own port; nothing was reached on this one",
+                    ),
                 "no_such_model" => report.step("what it serves", "curl <base-url>/v1/models"),
                 "auth" => report.step("sign in", "orrery auth login <provider>"),
                 _ => report,

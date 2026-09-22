@@ -608,7 +608,11 @@ impl HttpTransport {
     }
 
     /// Post a form and read the body back, whatever the status.
-    async fn post(&self, path: &str, form: &[(&str, String)]) -> Result<(u16, Value), ProviderError> {
+    async fn post(
+        &self,
+        path: &str,
+        form: &[(&str, String)],
+    ) -> Result<(u16, Value), ProviderError> {
         let response = self
             .client
             .post(format!("{}{path}", self.base_url))
@@ -617,14 +621,15 @@ impl HttpTransport {
             .body(urlencode(form))
             .send()
             .await
-            .map_err(|e| ProviderError::Auth(format!("the authorization server is unreachable: {e}")))?;
+            .map_err(|e| {
+                ProviderError::Auth(format!("the authorization server is unreachable: {e}"))
+            })?;
         let status = response.status().as_u16();
         let text = response.text().await.unwrap_or_default();
         // A body that is not JSON is still an answer: report the status and the
         // first of what it said, rather than "the login failed".
-        let body = serde_json::from_str::<Value>(&text).unwrap_or_else(|_| {
-            Value::String(text.chars().take(200).collect::<String>())
-        });
+        let body = serde_json::from_str::<Value>(&text)
+            .unwrap_or_else(|_| Value::String(text.chars().take(200).collect::<String>()));
         Ok((status, body))
     }
 }

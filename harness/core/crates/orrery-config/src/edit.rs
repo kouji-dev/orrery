@@ -1,0 +1,433 @@
+//! Writing the user layer: the providers a person has set up, and which one is
+//! in use.
+//!
+//! # Why a writer exists at all
+//!
+//! Every other module here *reads*. A person wrote the files and the harness
+//! explains them. The interactive client is the first thing that has to write
+//! one back: `/login` adds a provider, `/model` picks one, and both have to
+//! still be true the next time `orrery` starts. Asking a person to paste a
+//! table into a file they have never opened is not onboarding.
+//!
+//! # The shape
+//!
+//! ```toml
+//! [providers]
+//! default = "ollama"            # the one in use
+//!
+//! [providers.ollama]
+//! model = "qwen3:4b"            # that provider's model
+//!
+//! [providers.gemini]
+//! model = "gemini-2.5-flash"
+//! ```
+//!
+//! Many set up, one in use. Every `[providers.<id>]` key is the provider's own
+//! and is passed through unread, exactly as the older single `[provider]`
+//! table's keys are. **No credential is ever written here**: a key lives in
+//! the credential file beside this one, which `config explain` never prints.
+//!
+//! # Only the user layer
+//!
+//! It needs no trust decision and applies in every workspace, so a choice made
+//! once is a choice made. A workspace layer is a file in somebody's repository,
+//! and a client quietly editing it is a diff nobody asked for.
+//!
+//! # What it keeps
+//!
+//! Comments, ordering and every key it was not asked about. The document is
+//! edited through `toml_edit`, not re-serialised from a struct, and written to
+//! a sibling file first and renamed over the original, so a crash half-way
+//! leaves the old file rather than half of a new one.
+
+use std::path::{Path, PathBuf};
+
+use toml_edit::{DocumentMut, Item, Table};
+
+use crate::error::ConfigError;
+
+/// The table the providers live under.
+pub const PROVIDERS: &str = "providers";
+/// The key, under [`PROVIDERS`], naming the provider in use.
+pub const DEFAULT: &str = "default";
+/// The older single-provider table, still read and migrated on first write.
+const LEGACY: &str = "provider";
+
+/// One user config file, open for editing.
+#[derive(Debug)]
+pub struct UserConfig {
+    path: PathBuf,
+    doc: DocumentMut,
+}
+
+impl UserConfig {
+    /// Open the file, or start an empty document when it is not there yet.
+    ///
+    /// # Errors
+    ///
+    /// When the file exists and cannot be read, or is not valid TOML. The
+    /// error names the line: a file that will not parse is not one to
+    /// overwrite.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, ConfigError> {
+        let path = path.as_ref().to_path_buf();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(source) => return Err(ConfigError::Io { file: path, source }),
+        };
+        let doc = text
+            .parse::<DocumentMut>()
+            .map_err(|e| ConfigError::Syntax {
+                line: e
+                    .span()
+                    .map_or(0, |s| crate::layer::line_at(&text, s.start)),
+                message: e.message().to_owned(),
+                file: path.clone(),
+            })?;
+        Ok(Self { path, doc })
+    }
+
+    /// Where it will be written.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The providers set up here, in the order they appear.
+    ///
+    /// Includes the provider a legacy `[provider]` table names, so a file
+    /// written before this module existed still answers.
+    #[must_use]
+    pub fn providers(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .providers_table()
+            .map(|t| {
+                t.iter()
+                    .filter(|(_, item)| item.is_table_like())
+                    .map(|(id, _)| id.to_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Some(kind) = self.legacy_kind()
+            && !out.contains(&kind)
+        {
+            out.push(kind);
+        }
+        out
+    }
+
+    /// The provider in use, and its model when one is set.
+    #[must_use]
+    pub fn active(&self) -> Option<(String, Option<String>)> {
+        let id = self
+            .providers_table()
+            .and_then(|t| t.get(DEFAULT))
+            .and_then(Item::as_str)
+            .map(str::to_owned)
+            .or_else(|| self.legacy_kind())?;
+        let model = self.setting(&id, "model");
+        Some((id, model))
+    }
+
+    /// One key of one provider's table.
+    #[must_use]
+    pub fn setting(&self, id: &str, key: &str) -> Option<String> {
+        if let Some(value) = self
+            .providers_table()
+            .and_then(|t| t.get(id))
+            .and_then(|item| item.get(key))
+            .and_then(Item::as_str)
+        {
+            return Some(value.to_owned());
+        }
+        // The legacy table answers for its own kind only.
+        let legacy = self.doc.get(LEGACY)?;
+        if legacy.get("kind").and_then(Item::as_str) != Some(id) {
+            return None;
+        }
+        legacy.get(key).and_then(Item::as_str).map(str::to_owned)
+    }
+
+    /// Add a provider, or change the keys given on one already here.
+    ///
+    /// Keys not named are left alone, and a key given an empty value is
+    /// removed — which is how "use the provider's own default endpoint again"
+    /// is said. Keys are written as given; callers pass the camelCase a person
+    /// would type (`baseUrl`).
+    pub fn upsert_provider(&mut self, id: &str, settings: &[(&str, &str)]) {
+        self.migrate_legacy();
+        let table = self.provider_table_mut(id);
+        for (key, value) in settings {
+            if value.is_empty() {
+                table.remove(key);
+            } else {
+                table.insert(key, toml_edit::value(*value));
+            }
+        }
+    }
+
+    /// Make a provider the one in use, with this model when one is given.
+    ///
+    /// A top-level `model =` in this file is removed: it outranks the
+    /// provider's own `model` key, so leaving it would make the choice just
+    /// made not the one in force on the next start.
+    pub fn set_active(&mut self, id: &str, model: Option<&str>) {
+        self.migrate_legacy();
+        if let Some(model) = model {
+            self.provider_table_mut(id)
+                .insert("model", toml_edit::value(model));
+        } else {
+            self.provider_table_mut(id);
+        }
+        self.providers_table_mut()
+            .insert(DEFAULT, toml_edit::value(id));
+        self.doc.remove("model");
+    }
+
+    /// Forget a provider. When it was the one in use, nothing is in use.
+    pub fn remove_provider(&mut self, id: &str) {
+        self.migrate_legacy();
+        let providers = self.providers_table_mut();
+        providers.remove(id);
+        if providers.get(DEFAULT).and_then(Item::as_str) == Some(id) {
+            providers.remove(DEFAULT);
+        }
+    }
+
+    /// Write it back: a sibling file first, then a rename over the original.
+    ///
+    /// # Errors
+    ///
+    /// When the directory cannot be created or the file cannot be written.
+    pub fn save(&self) -> Result<(), ConfigError> {
+        let io = |file: &Path, source| ConfigError::Io {
+            file: file.to_path_buf(),
+            source,
+        };
+        if let Some(parent) = self.path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent).map_err(|e| io(parent, e))?;
+        }
+        let mut tmp = self.path.clone().into_os_string();
+        tmp.push(".tmp");
+        let tmp = PathBuf::from(tmp);
+        std::fs::write(&tmp, self.doc.to_string()).map_err(|e| io(&tmp, e))?;
+        std::fs::rename(&tmp, &self.path).map_err(|e| io(&self.path, e))
+    }
+
+    /// The document as it would be written.
+    #[must_use]
+    pub fn render(&self) -> String {
+        self.doc.to_string()
+    }
+
+    fn legacy_kind(&self) -> Option<String> {
+        self.doc
+            .get(LEGACY)
+            .and_then(|t| t.get("kind"))
+            .and_then(Item::as_str)
+            .map(str::to_owned)
+    }
+
+    fn providers_table(&self) -> Option<&Table> {
+        self.doc.get(PROVIDERS).and_then(Item::as_table)
+    }
+
+    fn providers_table_mut(&mut self) -> &mut Table {
+        let item = self
+            .doc
+            .entry(PROVIDERS)
+            .or_insert_with(|| Item::Table(Table::new()));
+        if !item.is_table() {
+            // A `providers = "…"` somebody wrote by hand is not a shape this
+            // module can add to without guessing, so it is replaced.
+            *item = Item::Table(Table::new());
+        }
+        let table = item.as_table_mut().expect("just made a table");
+        table.set_implicit(false);
+        table
+    }
+
+    fn provider_table_mut(&mut self, id: &str) -> &mut Table {
+        let providers = self.providers_table_mut();
+        let item = providers
+            .entry(id)
+            .or_insert_with(|| Item::Table(Table::new()));
+        if !item.is_table() {
+            *item = Item::Table(Table::new());
+        }
+        item.as_table_mut().expect("just made a table")
+    }
+
+    /// Fold a `[provider]` table into `[providers.<kind>]`, once.
+    ///
+    /// Its keys move over except `kind`, which becomes the table's name; it
+    /// becomes the provider in use unless one already is. A top-level `model`
+    /// moves into it when it has no model of its own, because that is what the
+    /// top-level key was selecting.
+    fn migrate_legacy(&mut self) {
+        let Some(Item::Table(legacy)) = self.doc.remove(LEGACY) else {
+            return;
+        };
+        let Some(kind) = legacy.get("kind").and_then(Item::as_str).map(str::to_owned) else {
+            // A `[provider]` with no kind named nothing; put it back untouched.
+            self.doc.insert(LEGACY, Item::Table(legacy));
+            return;
+        };
+        let top_model = self
+            .doc
+            .get("model")
+            .and_then(Item::as_str)
+            .map(str::to_owned);
+        let table = self.provider_table_mut(&kind);
+        for (key, value) in legacy.iter() {
+            if key != "kind" && !table.contains_key(key) {
+                table.insert(key, value.clone());
+            }
+        }
+        if !table.contains_key("model")
+            && let Some(model) = top_model
+        {
+            table.insert("model", toml_edit::value(model));
+        }
+        let providers = self.providers_table_mut();
+        if !providers.contains_key(DEFAULT) {
+            providers.insert(DEFAULT, toml_edit::value(kind));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn open(text: &str) -> (tempfile::TempDir, UserConfig) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, text).unwrap();
+        let cfg = UserConfig::open(&path).unwrap();
+        (dir, cfg)
+    }
+
+    #[test]
+    fn a_missing_file_is_an_empty_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = UserConfig::open(dir.path().join("nope/config.toml")).unwrap();
+        assert!(cfg.providers().is_empty());
+        assert_eq!(cfg.active(), None);
+    }
+
+    #[test]
+    fn choosing_a_model_writes_the_provider_and_makes_it_the_one_in_use() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".orrery/config.toml");
+        let mut cfg = UserConfig::open(&path).unwrap();
+        cfg.set_active("ollama", Some("qwen3:4b"));
+        cfg.save().unwrap();
+
+        let again = UserConfig::open(&path).unwrap();
+        assert_eq!(again.providers(), ["ollama"]);
+        assert_eq!(
+            again.active(),
+            Some(("ollama".to_owned(), Some("qwen3:4b".to_owned())))
+        );
+        assert!(!dir.path().join(".orrery/config.toml.tmp").exists());
+    }
+
+    #[test]
+    fn comments_and_unrelated_keys_survive_a_write() {
+        let (_dir, mut cfg) =
+            open("# my settings\nsystemPrompt = \"be brief\" # keep\n\n[budget]\nmaxUsd = 2.5\n");
+        cfg.upsert_provider("gemini", &[("model", "gemini-2.5-flash")]);
+        let text = cfg.render();
+        assert!(text.starts_with("# my settings\n"), "{text}");
+        assert!(
+            text.contains("systemPrompt = \"be brief\" # keep"),
+            "{text}"
+        );
+        assert!(text.contains("maxUsd = 2.5"), "{text}");
+        assert!(text.contains("[providers.gemini]"), "{text}");
+    }
+
+    #[test]
+    fn many_providers_one_in_use() {
+        let (_dir, mut cfg) = open("");
+        cfg.upsert_provider("ollama", &[("model", "qwen3:4b")]);
+        cfg.upsert_provider("gemini", &[("model", "gemini-2.5-flash")]);
+        cfg.set_active("gemini", None);
+        assert_eq!(cfg.providers(), ["ollama", "gemini"]);
+        assert_eq!(
+            cfg.active(),
+            Some(("gemini".to_owned(), Some("gemini-2.5-flash".to_owned())))
+        );
+
+        cfg.set_active("ollama", Some("llama3"));
+        assert_eq!(
+            cfg.active(),
+            Some(("ollama".to_owned(), Some("llama3".to_owned())))
+        );
+        assert_eq!(
+            cfg.setting("gemini", "model").as_deref(),
+            Some("gemini-2.5-flash"),
+            "switching away does not touch the other provider"
+        );
+    }
+
+    #[test]
+    fn an_empty_value_removes_the_key() {
+        let (_dir, mut cfg) = open("[providers.ollama]\nbaseUrl = \"http://x\"\nmodel = \"m\"\n");
+        cfg.upsert_provider("ollama", &[("baseUrl", "")]);
+        assert_eq!(cfg.setting("ollama", "baseUrl"), None);
+        assert_eq!(cfg.setting("ollama", "model").as_deref(), Some("m"));
+    }
+
+    #[test]
+    fn a_top_level_model_is_removed_when_a_choice_is_made() {
+        let (_dir, mut cfg) = open("model = \"old\"\n[providers.ollama]\nmodel = \"m\"\n");
+        cfg.set_active("ollama", Some("new"));
+        let text = cfg.render();
+        assert!(!text.contains("\"old\""), "{text}");
+        assert_eq!(cfg.setting("ollama", "model").as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn the_legacy_table_is_read_and_folded_in_on_the_first_write() {
+        let (_dir, mut cfg) = open(
+            "model = \"qwen3:4b\"\n\n[provider]\nkind = \"ollama\"\nbaseUrl = \"http://h:1/v1\"\n",
+        );
+        assert_eq!(cfg.providers(), ["ollama"]);
+        assert_eq!(
+            cfg.active(),
+            Some(("ollama".to_owned(), None)),
+            "the legacy table names a provider; its model was the top-level key"
+        );
+
+        cfg.upsert_provider("gemini", &[("model", "g")]);
+        let text = cfg.render();
+        assert!(!text.contains("[provider]\n"), "{text}");
+        assert_eq!(
+            cfg.setting("ollama", "baseUrl").as_deref(),
+            Some("http://h:1/v1")
+        );
+        assert_eq!(cfg.setting("ollama", "model").as_deref(), Some("qwen3:4b"));
+        assert_eq!(cfg.active().map(|(id, _)| id).as_deref(), Some("ollama"));
+    }
+
+    #[test]
+    fn removing_the_provider_in_use_leaves_nothing_in_use() {
+        let (_dir, mut cfg) = open("[providers]\ndefault = \"a\"\n[providers.a]\n[providers.b]\n");
+        cfg.remove_provider("a");
+        assert_eq!(cfg.providers(), ["b"]);
+        assert_eq!(cfg.active(), None);
+    }
+
+    #[test]
+    fn a_file_that_will_not_parse_is_refused_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "model = \n").unwrap();
+        let err = UserConfig::open(&path).unwrap_err();
+        assert_eq!(err.line(), Some(1), "{err}");
+    }
+}

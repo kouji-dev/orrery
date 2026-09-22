@@ -29,8 +29,8 @@ use orrery_transport::listener::pipe::{self, PipeClient};
 
 use crate::args::Cli;
 use crate::exit::{Exit, fail, fail_with};
-use crate::style::Report;
 use crate::render;
+use crate::style::Report;
 use crate::ui;
 
 /// Attach the selected renderer to an endpoint, replaying from `since`.
@@ -41,9 +41,11 @@ pub fn dispatch(cli: &Cli, endpoint: &str, since: Option<u64>, submit: Option<&s
     if matches!(endpoint, Endpoint::Inproc) {
         fail_with(
             Exit::Usage,
-            &Report::failure("`inproc:` is this process's own kernel, so there is nothing to attach to")
-                .step("run one here", "orrery")
-                .step("or attach to one somebody else started", "orrery serve"),
+            &Report::failure(
+                "`inproc:` is this process's own kernel, so there is nothing to attach to",
+            )
+            .step("run one here", "orrery")
+            .step("or attach to one somebody else started", "orrery serve"),
         );
     }
 
@@ -61,7 +63,10 @@ pub fn dispatch(cli: &Cli, endpoint: &str, since: Option<u64>, submit: Option<&s
             Exit::Usage,
             &Report::failure(format!("`{}` attaches on its own", def.label()))
                 .step("start a kernel", "orrery serve")
-                .step("then point the client at it", "ORRERY_ENDPOINT=http://... <client>"),
+                .step(
+                    "then point the client at it",
+                    "ORRERY_ENDPOINT=http://... <client>",
+                ),
         );
     };
 

@@ -304,10 +304,7 @@ fn passing_yes_does_not_then_ask_for_yes() {
         String::from_utf8_lossy(&out.stderr)
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        !stderr.contains("pass --yes"),
-        "--yes was passed: {stderr}"
-    );
+    assert!(!stderr.contains("pass --yes"), "--yes was passed: {stderr}");
     assert!(
         !stderr.contains("denied by default"),
         "and nothing was denied by default: {stderr}"

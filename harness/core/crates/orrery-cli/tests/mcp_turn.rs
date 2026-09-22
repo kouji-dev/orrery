@@ -34,8 +34,10 @@ fn server_exe() -> PathBuf {
     if dir.ends_with("deps") {
         dir.pop();
     }
-    dir.join("examples")
-        .join(format!("mcp_fixture_server{}", std::env::consts::EXE_SUFFIX))
+    dir.join("examples").join(format!(
+        "mcp_fixture_server{}",
+        std::env::consts::EXE_SUFFIX
+    ))
 }
 
 /// A home declaring that server, with an optional skill beside it.
@@ -148,7 +150,10 @@ fn a_real_turn_calls_a_declared_mcp_tool() {
 fn the_admitted_tools_are_recorded_as_an_extension_load() {
     let home = home(None);
     let ws = calling("mcp.fixture.echo", r#"{"text":"hello"}"#);
-    let out = orrery_in(home.path(), &args(&flags(ws.path()), &["run", "-p", "echo"]));
+    let out = orrery_in(
+        home.path(),
+        &args(&flags(ws.path()), &["run", "-p", "echo"]),
+    );
     assert!(
         out.status.success(),
         "{}",

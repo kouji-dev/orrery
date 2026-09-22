@@ -28,7 +28,7 @@ pub fn dispatch(cli: &Cli) -> ! {
     let def = ui::resolve(cli.ui.as_deref(), cli.json, ui::stdout_is_tty(), &catalog)
         .unwrap_or_else(|e| fail(Exit::Usage, e));
     match &def.kind {
-        ClientKind::InProcess(factory) => linked(cli, Arc::clone(factory)),
+        ClientKind::InProcess(factory) => linked(cli, Arc::clone(factory), def.role),
         ClientKind::External(spec) => external(cli, spec),
     }
 }
@@ -38,7 +38,14 @@ pub fn dispatch(cli: &Cli) -> ! {
 /// It subscribes to the same [`Hub`](orrery_transport::Hub) an external client
 /// reaches over a pipe, and submits through the same control RPC. The only
 /// thing it is spared is the transport hop.
-fn linked(cli: &Cli, factory: Arc<dyn RendererFactory>) -> ! {
+fn linked(cli: &Cli, factory: Arc<dyn RendererFactory>, def_role: orrery_client_host::Role) -> ! {
+    // The session first, the renderer second. Opening a drawing client puts
+    // the terminal in raw mode, and every way out of building a session is a
+    // `process::exit` that never restores it: the shell was left unusable by
+    // the one failure a first run is most likely to hit. Nothing here draws
+    // until the kernel exists.
+    let session = crate::cmd::open_session(cli);
+
     let ctx = RenderCtx {
         tty: ui::stdout_is_tty(),
         interactive: true,
@@ -50,15 +57,24 @@ fn linked(cli: &Cli, factory: Arc<dyn RendererFactory>) -> ! {
             format!("could not start the renderer: {e}. Pipe the output for `--json`."),
         ),
     };
-
-    let session = crate::cmd::session(cli);
-    let control = Kernel(KernelControl::new(&session));
+    let control = Kernel(KernelControl::with_flows(&session, config_source(cli)));
     let hub = session.hub();
+    // A person gets the banner, and onboarding when nothing is set up. A
+    // script down a pipe gets neither: its stdout is a stream somebody is
+    // parsing, and a run it did not ask for is a run it has to skip.
+    let greet = matches!(def_role, orrery_client_host::Role::Human);
+    let trusted = crate::cmd::layers::resolve_quietly(cli, cli.profile.as_deref())
+        .trust
+        .is_trusted();
 
     let outcome = session.harness().block_on(async move {
         // Not `until_run_finished`: an interactive session outlives a turn, and
         // the next prompt starts another.
         let mut frames = HubFrames::new(hub.subscribe(crate::cmd::serve::TICK), false);
+        // Subscribed first, so nothing the banner publishes is missed.
+        if greet && let Some(flows) = control.0.flows() {
+            flows.start(env!("CARGO_PKG_VERSION"), trusted);
+        }
         renderer.render(&mut frames, &control).await
     });
 
@@ -71,14 +87,43 @@ fn linked(cli: &Cli, factory: Arc<dyn RendererFactory>) -> ! {
 /// The kernel, as something a renderer may ask for things.
 ///
 /// Everything a renderer can want is a control RPC, and this is the whole of
-/// what it can reach: no kernel handle, no session, no store. Cancel, consent
-/// and intent are accepted and not yet routed, exactly as they were when this
-/// loop lived in the binary — the seam does not pretend they work.
+/// what it can reach: no kernel handle, no session, no store. Each method is
+/// the same call an external client makes over `POST /control`.
 struct Kernel(Arc<KernelControl>);
 
 impl Control for Kernel {
     fn submit(&self, text: String) {
         self.0.submit(text);
+    }
+
+    fn cancel(&self) {
+        self.0.cancel_all();
+    }
+
+    fn consent(&self, prompt: &str, answer: orrery_proto::ConsentAnswerKind) {
+        self.0.consent(prompt, answer);
+    }
+
+    fn intent(&self, surface: &str, value: serde_json::Value) {
+        self.0.intent(surface, value);
+    }
+
+    fn command(&self, name: &str, args: Option<serde_json::Value>) {
+        self.0.command(name, args);
+    }
+}
+
+/// Where `/model` and `/login` read and save settings: this session's
+/// workspace and profile, and the user layer.
+fn config_source(cli: &Cli) -> crate::flows::ConfigSource {
+    crate::flows::ConfigSource {
+        workspace: cli
+            .workspace
+            .clone()
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_default(),
+        profile: cli.profile.clone(),
+        user_dir: orrery_config::layer::user_dir(),
     }
 }
 
@@ -98,8 +143,8 @@ fn external(cli: &Cli, spec: &ClientSpec) -> ! {
         fail(Exit::Usage, e);
     }
 
-    let session = crate::cmd::session(cli);
-    let control = KernelControl::new(&session);
+    let session = crate::cmd::open_session(cli);
+    let control = KernelControl::with_flows(&session, config_source(cli));
     let hub = session.hub();
     let id = session.id();
     let url = session.harness().block_on(async {

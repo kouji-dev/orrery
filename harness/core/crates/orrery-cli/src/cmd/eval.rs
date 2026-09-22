@@ -81,7 +81,10 @@ fn report(cli: &Cli, which: &str) -> RunReport {
             Exit::Usage,
             &Report::failure(format!("no run `{which}` ({}): {e}", path.display()))
                 .step("run a suite first", "orrery eval run <suite>")
-                .note(format!("reports are filed under {}", reports_dir(cli).display())),
+                .note(format!(
+                    "reports are filed under {}",
+                    reports_dir(cli).display()
+                )),
         )
     });
     serde_json::from_str(&text).unwrap_or_else(|e| {
@@ -196,7 +199,10 @@ fn save(cli: &Cli, report: &RunReport) {
     // stdout is data: the report itself goes there, and where it was filed is
     // narration.
     Report::success(format!("{} written", report.run_id))
-        .step("compare it with another", "orrery eval compare <run-a> <run-b>")
+        .step(
+            "compare it with another",
+            "orrery eval compare <run-a> <run-b>",
+        )
         .step("re-open one case", "orrery eval replay <run> <case>")
         .note(format!("filed at {}", path.display()))
         .eprint();
@@ -367,7 +373,10 @@ fn load_suite(which: &str) -> Suite {
         fail_with(
             Exit::Usage,
             &Report::failure(format!("no suite `{which}` ({}): {e}", path.display()))
-                .step("name a file directly", "orrery eval run ./path/to/suite.toml")
+                .step(
+                    "name a file directly",
+                    "orrery eval run ./path/to/suite.toml",
+                )
                 .note("a bare name is looked for under evals/<name>.toml"),
         )
     });

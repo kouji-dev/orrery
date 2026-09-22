@@ -294,33 +294,50 @@ pub mod host {
     }
 
     impl Emitter {
-        /// One prompt per line of stdin, one stream of events on stdout.
+        /// One line of stdin at a time, one stream of events on stdout.
+        ///
+        /// A line is one of three things, in this order:
+        ///
+        /// - `/name [arg]`: a command, the same `/model`, `/login` and `/help`
+        ///   the drawing client's composer sends;
+        /// - `{"intent": {"surface": "<id>", "value": …}}`: the answer to a
+        ///   question or form a command put up;
+        /// - anything else: a prompt.
         ///
         /// The shape a CI job and an adapter want, and it goes through the same
         /// control channel the drawing client's composer does. Stdin closing is
-        /// not an abort: a turn already in flight is drawn to its end first, so
-        /// `echo hi | orrery --json` prints the answer rather than half of it.
+        /// not an abort: every run already started is drawn to its end first,
+        /// so `echo hi | orrery --json` prints the answer rather than half of
+        /// it. **Started** runs, counted: with a flag instead of a count, the
+        /// refusal of a second prompt ended the session with the first still
+        /// running, and both were lost.
         async fn converse(
             &mut self,
             frames: &mut dyn Frames,
             control: &dyn Control,
         ) -> Result<(), RenderError> {
             let mut lines = stdin_lines();
-            let mut in_flight = false;
+            let mut in_flight: usize = 0;
             let mut stdin_closed = false;
             loop {
                 tokio::select! {
                     line = lines.recv(), if !stdin_closed => match line {
-                        Some(line) => {
-                            let prompt = line.trim().to_owned();
-                            if !prompt.is_empty() {
+                        Some(line) => match read_line(&line) {
+                            Line::Nothing => {}
+                            Line::Prompt(prompt) => {
                                 control.submit(prompt);
-                                in_flight = true;
+                                in_flight += 1;
                             }
-                        }
+                            Line::Command { name, args } => {
+                                control.command(&name, args);
+                                in_flight += 1;
+                            }
+                            // An answer continues a run already counted.
+                            Line::Intent { surface, value } => control.intent(&surface, value),
+                        },
                         None => {
                             stdin_closed = true;
-                            if !in_flight {
+                            if in_flight == 0 {
                                 break;
                             }
                         }
@@ -330,8 +347,8 @@ pub mod host {
                         let ended = matches!(frame.event, orrery_agui::AguiEvent::RunFinished { .. });
                         self.inner.emit(&frame)?;
                         if ended {
-                            in_flight = false;
-                            if stdin_closed {
+                            in_flight = in_flight.saturating_sub(1);
+                            if stdin_closed && in_flight == 0 {
                                 break;
                             }
                         }
@@ -339,6 +356,91 @@ pub mod host {
                 }
             }
             Ok(())
+        }
+    }
+
+    /// What one line of stdin asks for.
+    #[derive(Debug, PartialEq)]
+    enum Line {
+        Nothing,
+        Prompt(String),
+        Command {
+            name: String,
+            args: Option<serde_json::Value>,
+        },
+        Intent {
+            surface: String,
+            value: serde_json::Value,
+        },
+    }
+
+    fn read_line(line: &str) -> Line {
+        let line = line.trim();
+        if line.is_empty() {
+            return Line::Nothing;
+        }
+        if let Some(rest) = line.strip_prefix('/') {
+            let (name, arg) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+            if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+                let arg = arg.trim();
+                return Line::Command {
+                    name: name.to_owned(),
+                    args: (!arg.is_empty()).then(|| serde_json::Value::String(arg.to_owned())),
+                };
+            }
+        }
+        if line.starts_with('{')
+            && let Ok(value) = serde_json::from_str::<serde_json::Value>(line)
+            && let Some(intent) = value.get("intent")
+            && let Some(surface) = intent.get("surface").and_then(serde_json::Value::as_str)
+        {
+            return Line::Intent {
+                surface: surface.to_owned(),
+                value: intent
+                    .get("value")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null),
+            };
+        }
+        Line::Prompt(line.to_owned())
+    }
+
+    #[cfg(test)]
+    mod lines {
+        use super::{Line, read_line};
+
+        #[test]
+        fn a_line_is_a_command_an_answer_or_a_prompt() {
+            assert_eq!(read_line("   "), Line::Nothing);
+            assert_eq!(
+                read_line("/login ollama"),
+                Line::Command {
+                    name: "login".to_owned(),
+                    args: Some(serde_json::json!("ollama"))
+                }
+            );
+            assert_eq!(
+                read_line("/model"),
+                Line::Command {
+                    name: "model".to_owned(),
+                    args: None
+                }
+            );
+            assert_eq!(
+                read_line(r#"{"intent":{"surface":"s-1","value":{"choice":"a"}}}"#),
+                Line::Intent {
+                    surface: "s-1".to_owned(),
+                    value: serde_json::json!({ "choice": "a" })
+                }
+            );
+            // A path is not a command, and JSON that is not an intent is a
+            // prompt like any other.
+            assert_eq!(read_line("/usr/bin"), Line::Prompt("/usr/bin".to_owned()));
+            assert_eq!(
+                read_line(r#"{"a":1}"#),
+                Line::Prompt(r#"{"a":1}"#.to_owned())
+            );
+            assert_eq!(read_line("hello"), Line::Prompt("hello".to_owned()));
         }
     }
 

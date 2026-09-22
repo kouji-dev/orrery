@@ -57,7 +57,9 @@ pub enum ConfigError {
     Policy(#[from] orrery_policy::PolicyError),
 
     /// The trust store would live somewhere a project could write to.
-    #[error("the trust store must live outside every project-writable path, and `{path}` does not")]
+    #[error(
+        "the trust store `{path}` sits inside the workspace it answers about, so the workspace could rewrite its own trust. Run from a project directory, or name one with `--workspace <path>`"
+    )]
     TrustStoreInsideProject {
         /// Where it was going to be written.
         path: PathBuf,

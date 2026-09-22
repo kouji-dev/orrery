@@ -19,7 +19,10 @@ fn scope() -> AgentScope {
 #[test]
 fn closest_layer_wins_for_values() {
     let fx = Fixture::new();
-    fx.write("home/.orrery/config.toml", "model = \"user-model\"\ntheme = \"dark\"\n");
+    fx.write(
+        "home/.orrery/config.toml",
+        "model = \"user-model\"\ntheme = \"dark\"\n",
+    );
     fx.write_in_root(".orrery/config.toml", "model = \"project-model\"\n");
 
     let files = fx.paths().collect().expect("layers load");
@@ -49,8 +52,16 @@ fn closest_layer_wins_for_values() {
 #[test]
 fn deny_is_a_union() {
     let files = vec![
-        LayerFile::new(Layer::Managed, "managed.toml", "[permissions]\ndeny = [\"creds(*)\"]\n"),
-        LayerFile::new(Layer::User, "user.toml", "[permissions]\ndeny = [\"net(domain: *)\"]\n"),
+        LayerFile::new(
+            Layer::Managed,
+            "managed.toml",
+            "[permissions]\ndeny = [\"creds(*)\"]\n",
+        ),
+        LayerFile::new(
+            Layer::User,
+            "user.toml",
+            "[permissions]\ndeny = [\"net(domain: *)\"]\n",
+        ),
         LayerFile::new(
             Layer::Project,
             "project.toml",
@@ -84,7 +95,11 @@ fn deny_is_a_union() {
 fn managed_deny_cannot_be_relaxed() {
     let fx = Fixture::new();
     let files = vec![
-        LayerFile::new(Layer::Managed, "managed.toml", "[permissions]\ndeny = [\"net(domain: *)\"]\n"),
+        LayerFile::new(
+            Layer::Managed,
+            "managed.toml",
+            "[permissions]\ndeny = [\"net(domain: *)\"]\n",
+        ),
         LayerFile::new(
             Layer::User,
             "user.toml",
@@ -104,7 +119,10 @@ fn managed_deny_cannot_be_relaxed() {
     let rules = merge::policy(fx.root(), &files).expect("rules compile");
     let engine = PolicyEngine::new(rules);
     let decision = engine.check(&PendingCall::net("example.com"), &Subject::Agent, &scope());
-    assert!(decision.verdict() == orrery_policy::Verdict::Deny, "{decision:?}");
+    assert!(
+        decision.verdict() == orrery_policy::Verdict::Deny,
+        "{decision:?}"
+    );
 }
 
 #[test]

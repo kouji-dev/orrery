@@ -44,8 +44,10 @@ fn load(file: &Path) -> orrery_orchestrator::Checked {
     let text = std::fs::read_to_string(file).unwrap_or_else(|e| {
         fail_with(
             Exit::Usage,
-            &Report::failure(format!("{}: {e}", file.display()))
-                .step("check one without running it", "orrery workflow check <file>"),
+            &Report::failure(format!("{}: {e}", file.display())).step(
+                "check one without running it",
+                "orrery workflow check <file>",
+            ),
         )
     });
     Workflow::load(&text, &file.display().to_string(), &Catalogue::empty())

@@ -134,9 +134,18 @@ impl Tui {
                         }
                     }
                 }
-                key = keys.recv() => {
-                    let Some(key) = key else { break };
-                    for out in self.app.key(key) {
+                input = keys.recv() => {
+                    let Some(input) = input else { break };
+                    let outs = match input {
+                        Input::Key(key) => self.app.key(key),
+                        // Bracketed paste arrives whole. Dropping it is how a
+                        // pasted API key never reached the form asking for it.
+                        Input::Paste(text) => {
+                            self.app.paste(&text);
+                            Vec::new()
+                        }
+                    };
+                    for out in outs {
                         if matches!(out, Outgoing::Exit) {
                             self.flush()?;
                             return Ok(());
@@ -214,19 +223,37 @@ fn send(control: &dyn Control, out: Outgoing) {
         Outgoing::Cancel => control.cancel(),
         Outgoing::Consent { prompt, answer } => control.consent(&prompt, answer),
         Outgoing::Intent { surface, value } => control.intent(&surface, value),
+        Outgoing::Command { name, args } => control.command(&name, args),
         Outgoing::Reattach { since } => control.reattach(since),
         Outgoing::Exit => {}
     }
 }
 
-/// Key events, off the blocking reader `crossterm` gives and onto the loop.
-fn key_reader() -> tokio::sync::mpsc::UnboundedReceiver<crossterm::event::KeyEvent> {
+/// What the keyboard produced.
+enum Input {
+    /// One key.
+    Key(crossterm::event::KeyEvent),
+    /// A pasted block, whole.
+    Paste(String),
+}
+
+/// Keys and pastes, off the blocking reader `crossterm` gives and onto the loop.
+fn key_reader() -> tokio::sync::mpsc::UnboundedReceiver<Input> {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     std::thread::spawn(move || {
         while let Ok(event) = crossterm::event::read() {
-            if let crossterm::event::Event::Key(key) = event
-                && tx.send(key).is_err()
-            {
+            let input = match event {
+                // Windows reports a press and a release for every key; only the
+                // press is a keystroke.
+                crossterm::event::Event::Key(key)
+                    if key.kind != crossterm::event::KeyEventKind::Release =>
+                {
+                    Input::Key(key)
+                }
+                crossterm::event::Event::Paste(text) => Input::Paste(text),
+                _ => continue,
+            };
+            if tx.send(input).is_err() {
                 return;
             }
         }

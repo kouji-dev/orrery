@@ -137,11 +137,8 @@ fn list(cli: &Cli) -> ! {
     }
 
     for found in &installed {
-        let skip = orrery_harness::plan::skip_for(
-            &found.manifest.runtime,
-            &found.root,
-            managed.as_ref(),
-        );
+        let skip =
+            orrery_harness::plan::skip_for(&found.manifest.runtime, &found.root, managed.as_ref());
         // A listing does not start processes. Saying so is the whole point:
         // what this checked is the manifest, the skip test and the policy gate,
         // and the word it prints may not claim more than that.
@@ -194,13 +191,16 @@ fn test(cli: &Cli, target: Option<&Path>) -> ! {
     // with no host in this build, or a managed pin that refuses the load, is a
     // skip — and a skipped extension is not a pass, however well its manifest
     // parses.
-    let skip = origin.as_ref().filter(|_| !is_compiled_in).and_then(|origin| {
-        orrery_harness::plan::skip_for(
-            &manifest.runtime,
-            &origin.root,
-            orrery_harness::plan::managed_registry().as_ref(),
-        )
-    });
+    let skip = origin
+        .as_ref()
+        .filter(|_| !is_compiled_in)
+        .and_then(|origin| {
+            orrery_harness::plan::skip_for(
+                &manifest.runtime,
+                &origin.root,
+                orrery_harness::plan::managed_registry().as_ref(),
+            )
+        });
 
     // The grants are what the manifest itself asks for. `ext test` answers
     // "does this load, and what does it contribute" - not "what happens when
@@ -208,9 +208,7 @@ fn test(cli: &Cli, target: Option<&Path>) -> ! {
     let grants = grant_strings(&manifest.capabilities());
     let refs: Vec<&str> = grants.iter().map(String::as_str).collect();
     let harness = match origin.as_ref() {
-        Some(origin) => {
-            load_for_test(&origin.src, &refs).unwrap_or_else(|e| fail(Exit::Usage, e))
-        }
+        Some(origin) => load_for_test(&origin.src, &refs).unwrap_or_else(|e| fail(Exit::Usage, e)),
         None => orrery_ext_api::testing::load_parsed_for_test(manifest.clone(), &refs),
     };
     let outcome = harness.load_outcome();
@@ -279,7 +277,12 @@ fn activate(manifest: &ExtensionManifest, root: &Path) -> Option<LoadOutcome> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
-        .unwrap_or_else(|e| fail(Exit::Kernel, format!("no runtime to start the guest in: {e}")));
+        .unwrap_or_else(|e| {
+            fail(
+                Exit::Kernel,
+                format!("no runtime to start the guest in: {e}"),
+            )
+        });
     Some(runtime.block_on(host.load(Arc::new(manifest.clone()), grant)))
 }
 
@@ -311,9 +314,10 @@ fn resolve(cli: &Cli, target: Option<&Path>) -> (ExtensionManifest, Option<Origi
         // read the process cwd, so `orrery --workspace X ext test` tested
         // whatever directory the shell happened to be in — which meant the
         // command only worked after a `cd`, and said nothing about why.
-        let dir = cli.workspace.clone().unwrap_or_else(|| {
-            std::env::current_dir().unwrap_or_else(|e| fail(Exit::Usage, e))
-        });
+        let dir = cli
+            .workspace
+            .clone()
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|e| fail(Exit::Usage, e)));
         return from_dir(&dir);
     };
     if is_written_as_a_path(target) {
@@ -331,12 +335,10 @@ fn resolve(cli: &Cli, target: Option<&Path>) -> (ExtensionManifest, Option<Origi
         .into_iter()
         .find(|found| found.manifest.name.as_str() == name)
     {
-        let origin = std::fs::read_to_string(&found.file)
-            .ok()
-            .map(|src| Origin {
-                root: found.root.clone(),
-                src,
-            });
+        let origin = std::fs::read_to_string(&found.file).ok().map(|src| Origin {
+            root: found.root.clone(),
+            src,
+        });
         return (found.manifest, origin);
     }
 
@@ -345,9 +347,7 @@ fn resolve(cli: &Cli, target: Option<&Path>) -> (ExtensionManifest, Option<Origi
     // that is the defect this replaced, where one command gave two answers
     // depending on where the shell was sitting.
     let beside = if target.exists() {
-        format!(
-            " — there is a `{name}` here; write `./{name}` if you meant the directory"
-        )
+        format!(" — there is a `{name}` here; write `./{name}` if you meant the directory")
     } else {
         String::new()
     };
@@ -446,7 +446,10 @@ fn installed(cli: &Cli) -> Vec<Installed> {
             // extension whose manifest cannot even be opened has no row to put
             // in a table, and a half-row with `?` in every column was one.
             style::Report::warning(format!("`{}` could not be read", found.name))
-                .note(format!("{} , contributed by the {layer} layer", file.display()))
+                .note(format!(
+                    "{} , contributed by the {layer} layer",
+                    file.display()
+                ))
                 .eprint();
             continue;
         };
@@ -465,7 +468,10 @@ fn installed(cli: &Cli) -> Vec<Installed> {
             }),
             Err(e) => style::Report::warning(format!("`{}` did not parse", found.name))
                 .note(e.to_string().lines().next().unwrap_or_default().to_owned())
-                .note(format!("{} , contributed by the {layer} layer", file.display()))
+                .note(format!(
+                    "{} , contributed by the {layer} layer",
+                    file.display()
+                ))
                 .eprint(),
         }
     }
@@ -592,7 +598,11 @@ fn report(
         let mut out = format!(
             "{}  {}  {}  {}  {}",
             style::id(&format!("{:<w$}", manifest.name.to_string(), w = NAME_W)),
-            style::quiet(&format!("{:<w$}", manifest.version.to_string(), w = VERSION_W)),
+            style::quiet(&format!(
+                "{:<w$}",
+                manifest.version.to_string(),
+                w = VERSION_W
+            )),
             status_cell(status),
             style::quiet(&format!("{:<w$}", origin, w = ORIGIN_W)),
             style::quiet(&contributions)

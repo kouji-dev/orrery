@@ -84,7 +84,9 @@ pub(crate) fn runtime() -> tokio::runtime::Runtime {
 /// on screen, so a cell padded after painting is indented by the size of its
 /// own colour codes and the column bends.
 fn list(cli: &Cli) -> ! {
-    let Some(store) = store(cli) else { nothing_stored(cli) };
+    let Some(store) = store(cli) else {
+        nothing_stored(cli)
+    };
     let sessions = runtime()
         .block_on(store.list_sessions())
         .unwrap_or_else(|e| fail(Exit::Kernel, e));

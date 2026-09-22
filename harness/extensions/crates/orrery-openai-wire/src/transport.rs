@@ -57,6 +57,19 @@ pub trait ChatTransport: Send + Sync + 'static {
         req: HttpRequest,
         cancel: CancellationToken,
     ) -> BoxStream<'static, Result<HttpEvent, ProviderError>>;
+
+    /// Make one `GET`. The body of `req` is ignored.
+    ///
+    /// Defaults to [`send`](Self::send), which is right for a transport that
+    /// replays bytes whatever it is asked — [`RecordedTransport`] — and wrong
+    /// for one that dials, which is why the real transport overrides it.
+    fn get(
+        &self,
+        req: HttpRequest,
+        cancel: CancellationToken,
+    ) -> BoxStream<'static, Result<HttpEvent, ProviderError>> {
+        self.send(req, cancel)
+    }
 }
 
 /// A transport that replays committed bytes and never opens a socket.
@@ -194,7 +207,23 @@ mod real {
             // is what turns "the consumer went away" into "the socket closed".
             let child = cancel.child_token();
             let guard = child.clone().drop_guard();
-            tokio::spawn(async move { pump(client, req, child, tx).await });
+            tokio::spawn(async move { pump(client, req, false, child, tx).await });
+            Box::pin(futures_util::stream::unfold(
+                (rx, guard),
+                |(mut rx, guard)| async move { rx.recv().await.map(|i| (i, (rx, guard))) },
+            ))
+        }
+
+        fn get(
+            &self,
+            req: HttpRequest,
+            cancel: CancellationToken,
+        ) -> BoxStream<'static, Result<HttpEvent, ProviderError>> {
+            let client = self.client.clone();
+            let (tx, rx) = tokio::sync::mpsc::channel(32);
+            let child = cancel.child_token();
+            let guard = child.clone().drop_guard();
+            tokio::spawn(async move { pump(client, req, true, child, tx).await });
             Box::pin(futures_util::stream::unfold(
                 (rx, guard),
                 |(mut rx, guard)| async move { rx.recv().await.map(|i| (i, (rx, guard))) },
@@ -208,10 +237,15 @@ mod real {
     async fn pump(
         client: reqwest::Client,
         req: HttpRequest,
+        get: bool,
         cancel: CancellationToken,
         tx: tokio::sync::mpsc::Sender<Result<HttpEvent, ProviderError>>,
     ) {
-        let mut builder = client.post(&req.url).body(req.body);
+        let mut builder = if get {
+            client.get(&req.url)
+        } else {
+            client.post(&req.url).body(req.body)
+        };
         for (k, v) in req.headers {
             builder = builder.header(k, v);
         }

@@ -1,0 +1,88 @@
+# 21 · Onboarding and model switching — bare `orrery` always opens
+
+**Goal.** Bare `orrery` opens the interactive client **whatever is configured**, shows a banner first, and — when nothing is set up — walks the person through setting a provider up. `/model` switches between every model of every configured provider in one list; `/login` adds a provider or signs in to one again. Every choice is saved, so the next start is the one they left.
+
+**Covers.** First run, and the everyday "which model am I on / put me on another one".
+
+**Crates.** `orrery-config` (writing the user layer), `orrery-harness` (`[providers]` resolution, user-level credentials, model listing), `orrery-provider` (`Provider::models`), `orrery-openai-wire` and `orrery-ext-provider-anthropic` (listing), `orrery-kernel` (a swappable model), `orrery-client-host` (`Control::command`), `orrery-cli` (the flows), `clients/ratatui` and `clients/json` (answering them).
+
+**Depends on.** [`03`](03-provider-layer.md), [`08`](08-protocol-transport.md), [`10`](10-config-layers.md), [`17`](17-cli.md), [`19`](19-extension-seams.md).
+
+---
+
+## What was wrong
+
+- `orrery` with no `--provider` and no `[provider]` table exited `no model named` **before any UI** — after the TUI had already put the terminal in raw mode, which `process::exit` never undid.
+- One provider per configuration. Switching meant editing a file.
+- A login landed in `<workspace>/.orrery/credentials`: signed in once **per project**.
+- Nothing could list a provider's models.
+- The interactive client could send `intent`, but nothing routed it; `cancel` and `consent` were dropped too.
+
+## The shape
+
+### Settings — the user layer, `~/.orrery/config.toml`
+
+```toml
+[providers]
+default = "ollama"                 # the one in use
+
+[providers.ollama]
+model = "qwen3:4b"                 # that provider's model
+# baseUrl = "http://host:11434/v1" # only when not the provider's default
+
+[providers.gemini]
+model = "gemini-2.5-flash"
+```
+
+- Many set up, one in use. Each `[providers.<id>]` table is `ProviderSettings`, handed over unread.
+- Precedence for the provider: `--provider` → a legacy `[provider]` table → `[providers].default`. For the model: `--provider <id>:<model>` → top-level `model =` → the provider table's `model`.
+- `orrery_config::UserConfig` writes it: `toml_edit`, comments kept, sibling file then rename. A legacy `[provider]` table is folded into `[providers.<kind>]` on the first write; a top-level `model =` is removed when a choice is made, because it would outrank it.
+- **No key is ever written here.**
+
+### Keys — `~/.orrery/credentials`
+
+`UserGrants` reads the user-level file first and the old per-workspace one behind it, writes only the user-level one, and clears both on logout. One login, every workspace. The file is the broker's, not configuration: `config explain` never reads it.
+
+### Model discovery — `Provider::models`
+
+A default method returning `Ok(None)` ("cannot list"). The OpenAI wire implements it once as `GET {base_url}/models`, so ollama, vllm, gemini and openai-compat all list; Anthropic uses `/v1/models`. `orrery_harness::models::list` asks every configured provider **concurrently, each under a timeout**; a provider that is down is a row saying so, and its configured model stays pickable.
+
+### Switching — a slot, not a rebuild
+
+The kernel is handed a `Switchable` provider (a slot, possibly empty) and gains `set_model`. `/model` swaps both; the session, its branch and its history carry on. An empty slot refuses a turn through the same path a signed-out provider does, with words that say what to type.
+
+### Flows — the host's, over surfaces
+
+A command (`command` on the control channel) runs a flow **in the host**, never in a renderer. Each step it needs an answer for is a `Question` or `Form` surface on the hub; the answer comes back as an `intent`. Every renderer gets the flows for free:
+
+| | TUI | json client |
+|---|---|---|
+| command | `/model` in the composer (Tab completes) | a `/model` line on stdin |
+| question with choices | arrows, Enter | `{"intent":{"surface":…,"value":{"choice":…}}}` |
+| free text | type in the composer, Enter | `…"value":{"text":…}` |
+| form | one field at a time in the composer; a secret is masked and never enters history | `…"value":{"<field>":…}` |
+| dismiss | Esc | — |
+
+A flow is wrapped in a `RUN_STARTED`/`RUN_FINISHED` envelope so every client knows where its surfaces live and when it is over. **One at a time, never beside a turn**: a client settles "the live run", so interleaving would close the wrong one. Both refusals are runs of their own, so a client counting runs sees them end.
+
+- **Banner** (drawing clients only): version, workspace and trust, the model in use.
+- **Onboarding** (drawing clients only): nothing set up → `/login`; set up but none in use → `/model`.
+- **A prompt with no model** opens the picker instead of failing.
+- `/login` → provider (every one in the build, set-up ones marked) → endpoint (empty keeps the provider's own default) → the provider's own `ProviderAuth::login`, answered through the hub, if it takes a key → one of its models.
+
+`run -p` is unchanged: with nothing set up it is still a usage error. A one-shot has nobody to ask.
+
+### CLI
+
+- `orrery models` — the same flat list, `--json` supported.
+- `orrery providers` — gains a `SET UP` column (`in use` / `set up`), and `KEY` counts a stored key, not only an environment variable.
+
+## Status
+
+Done: everything above.
+
+**Known, not done:**
+
+- A question's attribution line shows the surface id, which for a flow is a UUID. Dropping attribution for the host's questions is not safe without a provenance field a surface cannot forge; left as it is.
+- The Ink client does not send `command` yet.
+- A provider configured only in a workspace layer is listed by `/model`; choosing it writes `[providers].default` and its `model` to the user layer. In another workspace it is then in use with the user layer's settings alone — the workspace's `baseUrl`, say, does not follow it.
