@@ -12,6 +12,13 @@ document, and conformance enforces all of it. Decision
 **Covers.** `architecture.md` §5.6 (AG-UI state), §6.2–§6.4 and §6.7, as
 amended by decision 0002.
 
+**Amended by [0004](../decisions/0004-prompt-dock-and-caret.md).** The layout
+gains a Tier 1 `dock` between the thread and the input — `layout(fullscreen) →
+banner, thread, dock, input, footer` — where a flow's active question, form or
+list waits under its title, instead of in the thread; answered, it closes into
+one `✓` line in the thread. `Input` gains `label` and `hint`, and every client
+shows a caret. Built in plan 23, step 4; conformance fixture `ui-dock`.
+
 **Crates.** `orrery-proto` (`ui` module), `orrery-agui` (snapshot and pointers),
 `orrery-client` (store), `orrery-cli` (the `View`), `clients/ratatui`,
 `clients/json`, `clients/sdk-ts`, `clients/ink`, `clients/conformance`.

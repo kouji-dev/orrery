@@ -37,7 +37,7 @@ fixed.
 | Level | Customizable today | Target |
 | --- | --- | --- |
 | **Loop / flow** | **Fixed.** The shape (`turn.start` → `context.build` → provider → tools → `turn.end`) is the kernel's; the user sets caps, budgets and what runs at each phase (§4.6) | **User-definable.** How is the open question [Q1](#q1--how-does-the-flow-become-user-definable) |
-| Providers | Any, as an extension; which model per profile ([`plans/03`](plans/03-provider-layer.md), [`plans/21`](plans/21-onboarding-and-model-switching.md)) | Same |
+| Providers | Any, as an extension, one per vendor on its native wire; named instances with a `kind`; each declares its own setup steps ([`plans/03`](plans/03-provider-layer.md), [`plans/23`](plans/23-provider-setup.md), [decision 0003](decisions/0003-config-is-the-setup.md)) | Same |
 | Tools | Which exist, aliases, visible set per agent ([`plans/04`](plans/04-tool-registry.md)) | Same |
 | Context · memory | The whole memory provider, interceptors at `context.build`, compaction strategy ([`plans/12`](plans/12-memory.md)) | Same, and context assembly as a stage of a user's flow |
 | Permissions | Grants, consent mode, scope — under the managed clamp ([`plans/07`](plans/07-policy-broker-audit.md)) | Same: this is the boundary every harness sits behind |
@@ -66,6 +66,10 @@ fixed.
    keys, loading, failure, empty, narrow, no colour, flicker) and its DX check
    (discoverable, obvious names, loud mistakes, an example and a fixture)
    before it is built — the rules are in the root `CLAUDE.md`.
+7. **Configuration is the setup.** Whatever a command, a flow or the UI
+   configures is a `config.toml` key, and editing it by hand does the same
+   thing; neither route can do what the other cannot
+   ([decision 0003](decisions/0003-config-is-the-setup.md)).
 
 ## 4 · Invariants
 
@@ -122,6 +126,8 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | --- | --- | --- | --- |
 | [0001](decisions/0001-harness-creator-target.md) | Orrery is a harness creator; the loop's flow is user-definable | accepted · 2026-09-23 | `architecture.md` §1, §4.6, §7 |
 | [0002](decisions/0002-declarative-ui-tree.md) | The UI is a declarative tree the host owns; two tiers; fullscreen first | accepted · 2026-09-24 | `architecture.md` §6.2, §6.4, §6.7; `plans/09`, `plans/09b` |
+| [0003](decisions/0003-config-is-the-setup.md) | Configuration is the setup; keys in config (literal or `$VAR`); named provider instances; providers declare their setup; `/providers` replaces `/login` | accepted · 2026-09-24 | `plans/21`, `plans/03` |
+| [0004](decisions/0004-prompt-dock-and-caret.md) | Prompts dock above the input; the input has a caret, a label and a hint | accepted · 2026-09-24 | decision 0002 |
 
 ## 6 · Open questions
 

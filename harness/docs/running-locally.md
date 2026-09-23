@@ -99,17 +99,19 @@ what is registered, so it cannot lie:
 ```
 
 ```
-PROVIDER       GRANT          KEY        SET UP  WHAT IT IS
-fixture        fixture        none               A recorded stream, replayed
-gemini         gemini         missing            Google Gemini (OpenAI-compatible endpoint)
-ollama         ollama         none       in use  Ollama, on its own machine
-openai-compat  openai-compat  none               Any OpenAI-compatible endpoint
-vllm           vllm           none               vLLM, on its own machine
+PROVIDER       KIND           KEY          SET UP  MODELS  WHAT IT IS
+fixture        fixture        none needed                  A recorded stream, replayed
+gemini         gemini         missing                      Google Gemini
+ollama         ollama         none needed  in use  1       Ollama, on its own machine
+openai-compat  openai-compat  none needed                  Any OpenAI-compatible endpoint
+vllm           vllm           none needed                  vLLM, on its own machine
 ```
 
-Without `--features openai-compat` that list is one line long. `KEY` says whether
-a provider that takes one has it — in the environment or from a login — and
-`SET UP` whether your configuration names it (§5).
+Without `--features openai-compat` that list is one line long. One row per
+provider kind and one per setup you configured (§5): `KIND` is the provider that
+serves it, `KEY` where its key comes from (`in config.toml`, `$VAR`,
+`from GEMINI_API_KEY`, `signed in`, `missing`, `none needed`), `SET UP` whether
+your configuration names it, `MODELS` how many models it has.
 
 ## 3 · Trust the workspace
 
@@ -185,17 +187,15 @@ A call, not a pattern. `--subject ext:<id>` asks the same question for an
 extension.
 
 ```powershell
-& $orrery auth status        # every provider in this build that can sign in
+& $orrery providers          # every provider kind and every setup, with its key
+& $orrery providers status   # can each setup run? exits 5 while one has no key
 & $orrery init               # write a starter profile into the workspace
 & $orrery session list
 ```
 
-`auth status` names only providers that **have** a login. `ollama` never
-appears, because a local model needs no credential — that is the honest answer,
-not an oversight. It exits `5` while any of them is signed out.
-
-A login is stored once for every workspace, in `~/.orrery/credentials` — the
-broker's file, not configuration, and never printed by `config explain`.
+`providers status` says where each setup's key comes from — `in config.toml`,
+`$VAR`, `from GEMINI_API_KEY`, `signed in`, `missing` — and never the key. A
+local model needs none, and says `needs no key`.
 
 ## 5 · Ollama, non-interactive
 
@@ -222,10 +222,14 @@ one port over (`8000`); `openai-compat:<model>@<url>` covers llama.cpp, LM Studi
 and any gateway — it has no default endpoint, on purpose, because guessing which
 local server you run is worse than asking.
 
-**Or set it once** and drop the flag. The easy way is from inside the client:
-run bare `orrery` and type `/login` (§6) — it writes this for you. By hand, the
-user layer needs no trust decision, so this works in any directory —
-`~/.orrery/config.toml`:
+**Or set it once** and drop the flag. Three routes, one result — whichever you
+take, what is saved is these keys in `~/.orrery/config.toml`, and writing them
+by hand does exactly the same (decision 0003, "configuration is the setup"):
+
+- inside the client: bare `orrery`, then `/providers` (§6);
+- from a script: `orrery providers add ollama --model qwen3:4b --use`;
+- by hand — the user layer needs no trust decision, so this works in any
+  directory:
 
 ```toml
 [providers]
@@ -262,8 +266,61 @@ Precedence for the provider, closest first: `--provider`, then a single
 For the model: `--provider ollama:<model>`, then a top-level `model =` key, then
 the provider table's own `model`.
 
-**No key goes in this file.** A provider that takes one gets it from `/login`,
-`orrery auth login`, or its environment variable.
+### Providers, instances and keys
+
+A `[providers.<name>]` table is one **setup**. Its `kind` is the provider that
+serves it, and defaults to the table name — so `[providers.gemini]` needs none.
+A provider that may be set up more than once (a generic OpenAI-compatible
+endpoint) gets a table per setup, each with its own name, endpoint and key:
+
+```toml
+[providers]
+default = "groq"
+
+[providers.gemini]
+apiKey = "$GEMINI_API_KEY"         # a variable's name: the file never holds the key
+model = "gemini-2.5-flash"
+
+[providers.groq]
+kind = "openai-compat"             # a second setup of a provider
+baseUrl = "https://api.groq.com/openai/v1"
+apiKey = "gsk_…"                   # or the key itself — user layer only
+model = "llama-3.3-70b"
+
+[providers.ollama]
+contextLength = "16384"            # a setting the provider declares
+```
+
+- **`apiKey`** is the key itself or `"$VAR"`. A literal key is accepted in the
+  user layer only; a workspace `orrery.toml` gets committed, so it may only
+  name a variable, and a literal there is refused with the fix in the message.
+  `config explain` shows a literal as `••••`.
+- **Where a key comes from**, first match wins: the table's `apiKey`, then a
+  sign-in stored in `~/.orrery/credentials` (OAuth tokens), then the variables
+  the provider declares (`GEMINI_API_KEY`, …) — the last only for the
+  provider's own table, not a named setup.
+- `/model`, `--provider <name>:<model>` and `[providers].default` name setups.
+
+From the command line — the same keys, checked the same way (the provider is
+asked for its models before anything is saved; a refused key saves nothing):
+
+```powershell
+& $orrery providers add gemini --api-key '$GEMINI_API_KEY' --model gemini-2.5-flash --use
+& $orrery providers add openai-compat --name local --base-url http://localhost:11434/v1 --model qwen3:4b
+& $orrery providers add ollama --set contextLength=16384    # a declared setting
+& $orrery providers remove local                            # the table, and any stored sign-in
+& $orrery providers status gemini --json
+```
+
+`--no-verify` saves without asking the provider (no network, or a key for
+later). `orrery providers` lists every kind and setup:
+
+```
+PROVIDER       KIND           KEY                  SET UP  MODELS  WHAT IT IS
+gemini         gemini         $GEMINI_API_KEY      in use  1       Google Gemini
+local          openai-compat  none needed          set up  1       Any OpenAI-compatible endpoint
+ollama         ollama         none needed                          Ollama, on its own machine
+```
 
 **For scripts**, `--json` gives the raw AG-UI event stream on stdout, one JSON
 object per line, and never mixes log output into it:
@@ -281,7 +338,7 @@ object per line, and never mixes log output into it:
 ```
 
 Exit code `0` on a completed turn, `2` on anything you typed wrong, `5` when a
-provider needs a login.
+provider has no key.
 
 ## 6 · Ollama, interactive
 
@@ -296,10 +353,8 @@ Bare `orrery`, with no subcommand, is the conversation — **whatever is set up*
 It always opens, and always shows a banner first: the version, the workspace
 (and whether it is trusted), and the model in use. Then:
 
-- **Nothing set up yet** — it walks you through `/login`: pick a provider from
-  everything this build has, confirm its endpoint (Enter keeps the provider's
-  own default, `http://localhost:11434/v1` for Ollama), sign in if it takes a
-  key, then pick one of the models it lists. The choice is saved to
+- **Nothing set up yet** — it opens `/providers`: pick a provider, answer its
+  steps, pick one of the models it lists. The setup is saved to
   `~/.orrery/config.toml` (§5), so the next start goes straight to the prompt.
 - **Providers set up, none in use** — it opens `/model`.
 - **A model in use** — you are at the prompt.
@@ -307,9 +362,7 @@ It always opens, and always shows a banner first: the version, the workspace
 | Type | What it does |
 |---|---|
 | `/model [provider]` | One list of every model across every provider you set up; the one in use is marked. Pick one and the **same conversation** carries on with it. Each provider also offers **`+ add a model…`**: type the id as the provider names it, and it is saved to that provider's `models` and used. |
-| `/login [provider]` | Add a provider, or sign in to one again. A key it refuses is not kept. |
-| `/logout [provider]` | Forget a provider's stored key. |
-| `/providers` | Every provider this build has: set up, in use, key or none needed. |
+| `/providers [name]` | The one place providers are set up. Lists every kind and setup — `gemini ✓ set up · 3 models`, `ollama · not set up`, `openai-compat · 2 setups` — and opens one's page: set up, use it, change key, change endpoint, models (add), advanced settings, sign in again, sign out, remove. `/providers gemini` goes straight to that page. |
 | `/mcp [add \| remove <name>]` | The MCP servers declared, and adding or removing one (saved to the user layer). A server connects when a session starts, so an added one is there after a restart. |
 | `/skills [add]` | The skills the model is given, and adding one (`~/.orrery/skills/<name>/SKILL.md`). The model sees it from the next message. |
 | `!<command>` | Run a shell command in the workspace. Its output is shown, and goes to the model with your next message. |
@@ -319,10 +372,43 @@ It always opens, and always shows a banner first: the version, the workspace
 | Esc | Close a question, or stop the turn running. |
 | ^C · ^D | Stop a turn · quit. |
 
+**Setting a provider up** asks only what that provider declares, one step at a
+time, each titled `Set up <provider> · step N of M`:
+
+1. **name** — only for a provider that may be set up more than once (Enter keeps
+   the suggestion);
+2. **endpoint** — only when it has none of its own; one with a default offers a
+   different one on its page, under "change endpoint";
+3. **how to sign in** — only when it has more than one way;
+4. **key** — the field says `<Provider> API key`, with where to get one. Paste
+   the key, or type `$NAME` to keep only the variable's name in the file. It is
+   checked by listing the provider's models; a refused key says why and asks
+   again, and nothing is saved until it passes;
+5. **model** — one it lists, or one typed by id.
+
+Esc goes back out; nothing is written until the last step. Everything lands in
+`[providers.<name>]` — `kind` (only when the name is not the provider),
+`baseUrl`, `apiKey`, `model`, `models` and any declared setting — so the file
+alone reproduces it. Only an OAuth sign-in goes elsewhere: its tokens are
+runtime state in `~/.orrery/credentials`.
+
 The commands are a registry the host keeps (`orrery-cli/src/flows/commands.rs`,
 one `Command` implementation each): it dispatches through it, `/help` lists it,
 and it is published to the client with the banner — so what the input box
 suggests is exactly what the host will run.
+
+**Where a question waits.** Whatever a step asks — a list of choices, a
+question, a form — is drawn in the **dock**, directly above the input box,
+under a rule carrying its title (`── Set up gemini · step 2 of 3 ──`), not in
+the conversation. Once answered it closes into one `✓` line in the thread
+(`✗` when dismissed). The input box says what it wants: a **label** before the
+value (`Gemini API key › ••••`), and a **hint** on the line under the box —
+what to type or paste and what the keys do (`paste the key · enter to save ·
+esc cancel`). Esc cancels the whole setup, and nothing is saved until its last
+step. A blinking bar caret sits where typing goes; it is hidden while
+the keys answer a list or a consent prompt instead. The consent bar stays
+directly above the input, the dock above it. Decision
+[0004](decisions/0004-prompt-dock-and-caret.md).
 
 A question with no choices, and a form, are answered by typing in the input
 box; a key is masked as you type or paste it and never enters history. A prompt
@@ -458,18 +544,14 @@ ran rather than the fixture just talking.
 ```powershell
 cargo build -p orrery-cli --features anthropic,openai-compat
 $env:ANTHROPIC_API_KEY = "sk-ant-…"        # or GEMINI_API_KEY
-& $orrery auth login anthropic             # choose "Paste an API key"
-& $orrery --provider anthropic:claude-sonnet-4-5 run -p "summarise README.md"
+& $orrery providers add anthropic --api-key '$ANTHROPIC_API_KEY' --model claude-sonnet-4-5 --use
+& $orrery run -p "summarise README.md"
 ```
 
-`auth status` says where you stand; `auth logout <provider>` forgets it. With
-one signing-in provider in the build, bare `auth status` means that one; with
-several it reports them all, and `login` / `logout` want the name.
-
-> **Known limitation.** `auth login anthropic` also offers a device-code flow.
-> It reaches `console.anthropic.com` and fails, because the `client_id` is a
-> placeholder until Anthropic publishes one. Choose the API-key option. The
-> failure is honest — the flow itself is tested.
+`providers status` says where you stand; `providers remove <name>` forgets a
+setup and any sign-in stored for it. In a session, `/providers anthropic` does
+the same, and its page offers "sign in again" / "sign out" for a provider with
+an OAuth method (whose client id is configuration: `oauthClientId`).
 
 ---
 
@@ -478,14 +560,15 @@ several it reports them all, and `login` / `logout` want the name.
 | Symptom | Cause |
 |---|---|
 | `` `ollama` is not a provider `` | Built without `--features openai-compat`, or a `cargo test` rebuilt over it. The message lists what the build *does* have. |
-| `no model named`, from `run -p` | Nothing is set up. Run bare `orrery` and type `/login`, or pass `--provider ollama:<model>`. |
+| `no model named`, from `run -p` | Nothing is set up. `orrery providers add <kind> …`, or bare `orrery` and `/providers`, or pass `--provider ollama:<model>`. |
 | `no_such_model: model 'fixture' not found` | A provider is named with no model. `/model` picks one, or add `model =` to its `[providers.<id>]` table. |
 | `/model` says `could not ask: not reachable` | That provider's server is not running. Its configured model is still listed. |
 | `connection` / refused, on a local model | Ollama is not running, or is not on `11434`. `curl http://localhost:11434/api/tags`. |
 | `is not trusted, so its own configuration is not in force` | `orrery trust grant <path>` — or put the setting in `~/.orrery/config.toml`. |
-| `not signed in to <x>` | Set the variable it names, or `orrery auth login <x>`. Never needed for `ollama`. |
+| `no key for <x>` | `/providers <x>` → change key, or `orrery providers add <kind> --api-key <KEY\|$VAR>`, or set the variable it names. Never needed for `ollama`. |
+| `$VAR (not set)` in `providers status` | The table names a variable this shell does not have. Set it, or write the key itself (user layer only). |
 | `branch … is busy: one turn at a time per branch` | Two prompts submitted at once down a pipe. Wait for `RUN_FINISHED`. |
-| `unrecognized subcommand` | Stale binary — rebuild. |
+| `unrecognized subcommand` | Stale binary — rebuild. `orrery auth` is gone: it is `orrery providers` now. |
 | It hangs on a prompt | `--json` refuses to prompt on purpose; run without it to answer interactively. |
 | `degraded` beside a provider in `ext list` | Expected. Each provider asks for `net` (and a hosted one for `creds`) and the default rules grant neither; a local model works regardless. |
 

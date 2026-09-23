@@ -1,5 +1,10 @@
 # 21 · Onboarding and model switching — bare `orrery` always opens
 
+> **Amended by [decision 0003](../decisions/0003-config-is-the-setup.md).**
+> Keys may now live in `config.toml` (literal or `$VAR`); `/login`, `/logout`
+> and `orrery auth` are replaced by `/providers` and `orrery providers`;
+> providers are named instances. See [`23`](23-provider-setup.md).
+
 **Goal.** Bare `orrery` opens the interactive client **whatever is configured**, shows a banner first, and — when nothing is set up — walks the person through setting a provider up. `/model` switches between every model of every configured provider in one list; `/login` adds a provider or signs in to one again. Every choice is saved, so the next start is the one they left.
 
 **Covers.** First run, and the everyday "which model am I on / put me on another one".

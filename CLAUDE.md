@@ -58,6 +58,22 @@ built, not after.
 4. **Verify it in the real thing.** A UI change is checked in the running TUI
    (or the client it touches), not only in snapshots, before it is called done.
 
+# Configuration is the setup — always
+
+Whatever a command, a flow or the UI configures is a key in `config.toml`,
+and writing that key by hand does exactly the same thing
+([decision 0003](harness/docs/decisions/0003-config-is-the-setup.md)).
+
+- No hidden state: a flow saves config keys, nothing else. The only state
+  outside configuration is runtime state (OAuth tokens, sessions, trust).
+- Both routes, always: a setting reachable from a flow is documented as a key
+  and settable by hand; a key someone can write by hand is reachable from a
+  command or a flow. A feature shows both and tests both — including that the
+  file alone reproduces what the flow did.
+- Secrets follow the same rule: `apiKey = "…"` or `apiKey = "$VAR"` (the file
+  then holds only the variable's name). Literal secrets only in the user
+  layer, never in a workspace layer.
+
 # Every feature is tested interactive and non-interactive — always
 
 A feature is not done until it works in **both** modes of the `orrery` binary,
