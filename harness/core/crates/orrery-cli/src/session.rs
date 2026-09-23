@@ -72,6 +72,10 @@ pub struct Publisher {
     state: std::sync::Mutex<Live>,
     /// Turns the name a model called a tool by into the tool it means.
     resolve: std::sync::OnceLock<Resolver>,
+    /// The screen, once the host has declared one (decision 0002). A run with
+    /// nobody drawing — `run -p` — never declares it, and every UI call is a
+    /// no-op then.
+    view: std::sync::Mutex<Option<crate::view::View>>,
 }
 
 /// A model's name for a tool, to the tool: the registry's own resolution.
@@ -83,6 +87,8 @@ struct Live {
     surface: Option<SurfaceId>,
     /// Every tool outcome this turn has settled.
     tools: Vec<Outcome>,
+    /// What went wrong in this turn, if anything did: it ends as `error`.
+    failed: Option<String>,
 }
 
 impl std::fmt::Debug for Publisher {
@@ -102,6 +108,7 @@ impl Publisher {
             seq: AtomicU64::new(0),
             state: std::sync::Mutex::new(Live::default()),
             resolve: std::sync::OnceLock::new(),
+            view: std::sync::Mutex::new(None),
         }
     }
 
@@ -119,16 +126,74 @@ impl Publisher {
         self.hub.publish(&event);
     }
 
+    /// Declare the screen: the whole document goes out as a snapshot, and
+    /// every change after it as ops.
+    pub fn declare(&self, view: crate::view::View) {
+        let doc = view.doc().clone();
+        *self.view.lock().expect("view") = Some(view);
+        self.publish(Event::UiSnapshot {
+            seq: self.next(),
+            doc,
+        });
+    }
+
+    /// Change the screen, if one is declared; nothing goes out when nothing
+    /// changed.
+    fn ui(&self, change: impl FnOnce(&mut crate::view::View) -> Vec<orrery_proto::UiOp>) {
+        let ops = match self.view.lock().expect("view").as_mut() {
+            Some(view) => change(view),
+            None => return,
+        };
+        if !ops.is_empty() {
+            self.publish(Event::Ui {
+                seq: self.next(),
+                ops,
+            });
+        }
+    }
+
+    /// What the agent is doing, in the design's words.
+    pub fn ui_status(&self, state: orrery_proto::AgentState, title: &str, detail: Option<&str>) {
+        let now = self.hub.clock().now_ms();
+        self.ui(|v| v.status(state, title, detail, now));
+    }
+
+    /// The model the banner names.
+    pub fn ui_model(&self, model: Option<String>) {
+        self.ui(|v| v.model(model));
+    }
+
+    /// What the input box is for right now.
+    pub fn ui_input(&self, mode: orrery_proto::InputMode, placeholder: &str) {
+        self.ui(|v| v.input(mode, placeholder));
+    }
+
+    /// The input box, back to taking a message.
+    pub fn ui_input_prompt(&self) {
+        self.ui(crate::view::View::input_prompt);
+    }
+
+    /// The line a turn was started by.
+    pub fn ui_echo(&self, turn: TurnId, line: &str) {
+        self.ui(|v| v.echo(&turn.to_string(), line));
+    }
+
     /// A turn began.
     pub fn turn_started(&self, turn: TurnId) {
         let mut live = self.state.lock().expect("publisher");
         live.surface = None;
         live.tools.clear();
+        live.failed = None;
         drop(live);
         self.publish(Event::TurnStarted {
             seq: self.next(),
             turn,
         });
+        self.ui_status(
+            orrery_proto::AgentState::Thinking,
+            "thinking",
+            Some("esc to interrupt"),
+        );
     }
 
     /// A run of assistant prose, as the provider produced it.
@@ -190,11 +255,17 @@ impl Publisher {
                 Err(_) => return,
             },
         };
+        let title = format!("running  {}", r#ref.name);
         self.publish(Event::ToolStarted {
             seq: self.next(),
             call,
             r#ref,
         });
+        self.ui_status(
+            orrery_proto::AgentState::Executing,
+            &title,
+            Some("esc to interrupt"),
+        );
     }
 
     /// A fragment of a tool call's arguments, as the model produced it.
@@ -247,6 +318,11 @@ impl Publisher {
             call,
             outcome,
         });
+        self.ui_status(
+            orrery_proto::AgentState::Thinking,
+            "thinking",
+            Some("esc to interrupt"),
+        );
     }
 
     /// The turn is over. Closes any open message first, so no client is left
@@ -255,6 +331,7 @@ impl Publisher {
         let mut live = self.state.lock().expect("publisher");
         let open = live.surface.take();
         let tools = live.tools.clone();
+        let failed = live.failed.take();
         drop(live);
         if let Some(id) = open {
             let patch = SurfacePatch::Set {
@@ -273,6 +350,11 @@ impl Publisher {
             turn,
             usage,
         });
+        match failed {
+            Some(why) => self.ui_status(orrery_proto::AgentState::Error, "error", Some(&why)),
+            None => self.ui_status(orrery_proto::AgentState::Done, "done", None),
+        }
+        self.ui_input_prompt();
         tools
     }
 
@@ -289,6 +371,7 @@ impl Publisher {
 
     /// Something went wrong, at whatever scope.
     pub fn error(&self, code: &str, message: &str, retryable: bool) {
+        self.state.lock().expect("publisher").failed = Some(message.to_owned());
         self.publish(Event::Error {
             seq: self.next(),
             scope: orrery_proto::ErrorScope::Turn,

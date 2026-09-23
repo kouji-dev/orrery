@@ -21,6 +21,9 @@ use orrery_provider::ModelInfo;
 
 use crate::ProviderChoice;
 
+/// What a model the server does not list says about itself.
+const NOT_LISTED: &str = "not on the server yet";
+
 /// How long one provider gets to answer before its row says so.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(4);
 
@@ -46,6 +49,8 @@ pub struct Listing {
     pub label: String,
     /// The model its settings name, if they name one.
     pub configured: Option<String>,
+    /// The models a person added to it by hand (`models = [...]`).
+    pub saved: Vec<String>,
     /// What it said.
     pub listed: Listed,
 }
@@ -53,16 +58,22 @@ pub struct Listing {
 impl Listing {
     /// Every model id worth offering for this provider: what it listed, or the
     /// configured one when it could not list, so a server that is down still
-    /// leaves its last choice pickable.
+    /// leaves its last choice pickable — then the ones added by hand.
+    ///
+    /// An added model the provider listed is simply one of its rows. One it
+    /// did **not** list says so, because a model the server does not have is
+    /// a turn that fails: it may need fetching on the server first.
     #[must_use]
     pub fn offered(&self) -> Vec<ModelInfo> {
-        match &self.listed {
+        let mut out = match &self.listed {
             Listed::Models(models) => {
                 let mut out = models.clone();
                 if let Some(configured) = &self.configured
                     && !out.iter().any(|m| &m.id == configured)
                 {
-                    out.insert(0, ModelInfo::new(configured.clone()));
+                    let mut info = ModelInfo::new(configured.clone());
+                    info.label = Some(NOT_LISTED.to_owned());
+                    out.insert(0, info);
                 }
                 out
             }
@@ -72,7 +83,19 @@ impl Listing {
                 .cloned()
                 .map(ModelInfo::new)
                 .collect(),
+        };
+        let listed = matches!(self.listed, Listed::Models(_));
+        for model in &self.saved {
+            if out.iter().any(|m| &m.id == model) {
+                continue;
+            }
+            let mut info = ModelInfo::new(model.clone());
+            if listed {
+                info.label = Some(NOT_LISTED.to_owned());
+            }
+            out.push(info);
         }
+        out
     }
 }
 
@@ -83,6 +106,7 @@ impl Listing {
 pub async fn list_one(
     id: &str,
     settings: &ProviderSettings,
+    saved: &[String],
     state_dir: &Path,
     timeout: Duration,
 ) -> Listing {
@@ -111,6 +135,7 @@ pub async fn list_one(
         id: id.to_owned(),
         label,
         configured,
+        saved: saved.to_vec(),
         listed,
     }
 }
@@ -118,14 +143,14 @@ pub async fn list_one(
 /// Ask every configured provider at once. Rows come back in the order given.
 pub async fn list(
     configured: &[(String, ProviderSettings)],
+    saved: &std::collections::BTreeMap<String, Vec<String>>,
     state_dir: &Path,
     timeout: Duration,
 ) -> Vec<Listing> {
-    futures_util::future::join_all(
-        configured
-            .iter()
-            .map(|(id, settings)| list_one(id, settings, state_dir, timeout)),
-    )
+    futures_util::future::join_all(configured.iter().map(|(id, settings)| {
+        let added = saved.get(id).map_or(&[][..], Vec::as_slice);
+        list_one(id, settings, added, state_dir, timeout)
+    }))
     .await
 }
 
@@ -141,6 +166,10 @@ mod tests {
                 "no-such-provider".to_owned(),
                 ProviderSettings::new().with("model", "m"),
             )],
+            &std::collections::BTreeMap::from([(
+                "no-such-provider".to_owned(),
+                vec!["added-1".to_owned()],
+            )]),
             dir.path(),
             DEFAULT_TIMEOUT,
         )
@@ -149,8 +178,8 @@ mod tests {
         assert!(matches!(rows[0].listed, Listed::Failed(_)), "{rows:?}");
         assert_eq!(
             rows[0].offered(),
-            [ModelInfo::new("m")],
-            "the configured model stays pickable"
+            [ModelInfo::new("m"), ModelInfo::new("added-1")],
+            "the configured model and the added one stay pickable"
         );
     }
 
@@ -160,9 +189,29 @@ mod tests {
             id: "p".to_owned(),
             label: "P".to_owned(),
             configured: Some("custom".to_owned()),
+            saved: Vec::new(),
             listed: Listed::Models(vec![ModelInfo::new("a"), ModelInfo::new("b")]),
         };
         let ids: Vec<String> = row.offered().into_iter().map(|m| m.id).collect();
         assert_eq!(ids, ["custom", "a", "b"]);
+    }
+
+    #[test]
+    fn an_added_model_the_server_does_not_list_says_so() {
+        let row = Listing {
+            id: "p".to_owned(),
+            label: "P".to_owned(),
+            configured: None,
+            saved: vec!["a".to_owned(), "new-1".to_owned()],
+            listed: Listed::Models(vec![ModelInfo::new("a"), ModelInfo::new("b")]),
+        };
+        let offered = row.offered();
+        let ids: Vec<&str> = offered.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "new-1"], "listed first, added after, no twice");
+        assert_eq!(offered[0].label, None, "added and listed is just a listed model");
+        assert!(
+            offered[2].label.as_deref().is_some_and(|l| l.contains("not on the server")),
+            "{offered:?}"
+        );
     }
 }

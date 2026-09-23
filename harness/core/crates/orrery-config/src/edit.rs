@@ -186,6 +186,38 @@ impl UserConfig {
         self.doc.remove("model");
     }
 
+    /// The models added to a provider by hand, in the order they were added:
+    /// `models = [...]` in its table. What `/model` offers beside whatever the
+    /// provider lists itself.
+    #[must_use]
+    pub fn models(&self, id: &str) -> Vec<String> {
+        self.providers_table()
+            .and_then(|t| t.get(id))
+            .and_then(|item| item.get("models"))
+            .and_then(Item::as_array)
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+            .unwrap_or_default()
+    }
+
+    /// Add a model id to a provider's `models`. False when it was already
+    /// there; the list is not touched then.
+    pub fn add_model(&mut self, id: &str, model: &str) -> bool {
+        self.migrate_legacy();
+        let table = self.provider_table_mut(id);
+        let item = table
+            .entry("models")
+            .or_insert_with(|| toml_edit::value(toml_edit::Array::new()));
+        if item.as_array().is_none() {
+            *item = toml_edit::value(toml_edit::Array::new());
+        }
+        let list = item.as_array_mut().expect("just made an array");
+        if list.iter().any(|v| v.as_str() == Some(model)) {
+            return false;
+        }
+        list.push(model);
+        true
+    }
+
     /// Forget a provider. When it was the one in use, nothing is in use.
     pub fn remove_provider(&mut self, id: &str) {
         self.migrate_legacy();
@@ -428,6 +460,20 @@ mod tests {
             Some("large-1"),
             "switching away does not touch the other provider"
         );
+    }
+
+    #[test]
+    fn a_model_is_added_once_and_kept_in_order() {
+        let (_dir, mut cfg) = open("[providers.localco]\nmodel = \"small-1\"\n");
+        assert!(cfg.models("localco").is_empty());
+        assert!(cfg.add_model("localco", "big-2"));
+        assert!(cfg.add_model("localco", "tiny-3"));
+        assert!(!cfg.add_model("localco", "big-2"), "already there");
+        assert_eq!(cfg.models("localco"), ["big-2", "tiny-3"]);
+        cfg.save().expect("saves");
+        let text = cfg.render();
+        assert!(text.contains("models = [\"big-2\", \"tiny-3\"]"), "{text}");
+        assert_eq!(cfg.setting("localco", "model").as_deref(), Some("small-1"));
     }
 
     #[test]

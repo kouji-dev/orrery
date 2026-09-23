@@ -26,10 +26,12 @@ pub mod drift;
 pub mod encode;
 pub mod event;
 pub mod map;
+pub mod patch;
 
 pub use drift::{AGUI_PROTOCOL_VERSION, AGUI_SCHEMA_URL};
 pub use encode::Encoder;
 pub use event::{AguiEvent, Frame, PatchOp};
+pub use patch::apply_patch;
 pub use map::{
     CONSENT_REQUEST, CONSENT_RESOLVED, SURFACES_ROOT, TURN_CANCELLED, UI_KEY, UI_ROOT, field_pointer,
     surface_pointer,

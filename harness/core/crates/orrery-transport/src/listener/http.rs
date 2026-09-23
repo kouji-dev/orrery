@@ -294,6 +294,9 @@ async fn events(
         Err(err) => return (StatusCode::GONE, err.to_string()).into_response(),
     };
     let last = replay.last().map(|f| f.seq);
+    // The screen as it is now, whatever the ring still held: it reaches this
+    // client through the subscription, after the replay.
+    state.hub.resync_ui();
     // The replay and the subscription overlap by however many frames landed
     // between the two calls. Numbers a client already has are dropped here
     // rather than deduplicated there.

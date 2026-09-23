@@ -486,7 +486,7 @@ mod tests {
                 logo: Some("orrery".into()),
                 workspace: "~/w".into(),
                 trusted: true,
-                model: Some("ollama · qwen3:4b".into()),
+                model: Some("localco · small-1".into()),
             }),
         );
         nodes.insert(id("thread"), Node::new(NodeKind::Thread {}));

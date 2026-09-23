@@ -167,6 +167,10 @@ struct Inner {
     consent: Mutex<ConsentLedger>,
     clock: MonoClock,
     next_client: AtomicU64,
+    /// The UI document as the frames so far leave it (decision 0002), so a
+    /// client that attaches after the ring has moved on can still be given
+    /// the whole screen.
+    ui: Mutex<Option<serde_json::Value>>,
 }
 
 /// One session's fan-out: the encoder, the seq authority, the replay ring and
@@ -197,6 +201,7 @@ impl Hub {
                 consent: Mutex::new(ConsentLedger::default()),
                 clock: MonoClock::new(),
                 next_client: AtomicU64::new(1),
+                ui: Mutex::new(None),
             }),
         }
     }
@@ -225,12 +230,59 @@ impl Hub {
         let now = self.inner.clock.now_ms();
         let mut frames = Vec::with_capacity(encoded.len());
         for ev in encoded {
+            self.track_ui(&ev);
             let frame = self.inner.seq.stamp(self.stamp_consent(ev, now));
             self.inner.ring.lock().expect("ring").push(frame.clone());
             frames.push(frame);
         }
         self.fan_out(&frames);
         frames
+    }
+
+    /// Keep the UI document current as its frames go by.
+    fn track_ui(&self, ev: &AguiEvent) {
+        let mut ui = self.inner.ui.lock().expect("ui");
+        match ev {
+            AguiEvent::StateSnapshot { snapshot } => {
+                if let Some(doc) = snapshot.get(orrery_agui::UI_KEY) {
+                    *ui = Some(doc.clone());
+                }
+            }
+            AguiEvent::StateDelta { delta } => {
+                let Some(doc) = ui.as_mut() else { return };
+                for op in delta {
+                    if let Some(rel) = op.path().strip_prefix(orrery_agui::UI_ROOT)
+                        && (rel.is_empty() || rel.starts_with('/'))
+                        && let Err(why) = orrery_agui::apply_patch(doc, op, rel)
+                    {
+                        tracing::warn!(path = op.path(), %why, "ui op did not apply to the hub's copy");
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Send the whole UI document again, as a `STATE_SNAPSHOT`, to everyone.
+    ///
+    /// Called when a client attaches: whatever the ring still holds, the
+    /// client leaves the handshake with the screen as it is now. Clients that
+    /// already had it replace it with the same thing.
+    pub fn resync_ui(&self) -> Option<Frame> {
+        let doc = self.inner.ui.lock().expect("ui").clone()?;
+        let ev = AguiEvent::StateSnapshot {
+            snapshot: serde_json::json!({ orrery_agui::UI_KEY: doc }),
+        };
+        let frame = self.inner.seq.stamp(ev);
+        self.inner.ring.lock().expect("ring").push(frame.clone());
+        self.fan_out(std::slice::from_ref(&frame));
+        Some(frame)
+    }
+
+    /// The UI document as it stands, if the host has declared one.
+    #[must_use]
+    pub fn ui(&self) -> Option<serde_json::Value> {
+        self.inner.ui.lock().expect("ui").clone()
     }
 
     /// Put the absolute deadline on a consent prompt, and remember it.

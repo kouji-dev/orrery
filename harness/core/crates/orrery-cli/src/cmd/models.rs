@@ -14,16 +14,25 @@
 //! means asking each one, concurrently, under a timeout. A provider that is
 //! down is a row that says so, never a failure of the whole command.
 
-use crate::args::Cli;
+use crate::args::{Cli, ModelsCommand};
 use crate::exit::Exit;
 use crate::style;
 use orrery_harness::models::{self, Listed, Listing};
 
-/// List them.
-pub fn dispatch(cli: &Cli) -> ! {
+/// List them, or add one.
+pub fn dispatch(cli: &Cli, command: Option<&ModelsCommand>) -> ! {
     let resolved = crate::cmd::layers::resolve(cli);
     let profile = resolved.profile.name.clone();
     let configured = orrery_harness::configured_providers(&resolved.values, &profile);
+    if let Some(ModelsCommand::Add {
+        provider,
+        model,
+        use_it,
+    }) = command
+    {
+        add(provider, model, *use_it, &configured);
+    }
+    let saved = orrery_harness::saved_models(&resolved.values, &profile);
     let active = crate::cmd::active_choice(&resolved.values, &profile);
     let json = crate::cmd::layers::wants_json(cli);
 
@@ -42,6 +51,7 @@ pub fn dispatch(cli: &Cli) -> ! {
     let state_dir = crate::cmd::session::state_dir(cli);
     let rows = crate::cmd::session::runtime().block_on(models::list(
         &configured,
+        &saved,
         &state_dir,
         models::DEFAULT_TIMEOUT,
     ));
@@ -132,3 +142,56 @@ pub fn dispatch(cli: &Cli) -> ! {
     }
     Exit::Ok.exit()
 }
+
+/// `orrery models add`: the model id goes into the provider's `models` in the
+/// user's config, the same list `/model`'s "add a model" writes.
+fn add(
+    provider: &str,
+    model: &str,
+    use_it: bool,
+    configured: &[(String, orrery_ext_api::def::ProviderSettings)],
+) -> ! {
+    if !configured.iter().any(|(id, _)| id == provider) {
+        style::Report::failure(format!("`{provider}` is not set up"))
+            .step("set it up", format!("orrery   then type /login {provider}"))
+            .step("see what is set up", "orrery models")
+            .eprint();
+        Exit::Usage.exit();
+    }
+    let model = model.trim();
+    if model.is_empty() || model.contains(char::is_whitespace) {
+        style::Report::failure(format!("`{model}` is not a model id"))
+            .step("name it as the provider does", format!("orrery models add {provider} <model>"))
+            .eprint();
+        Exit::Usage.exit();
+    }
+    let path = orrery_config::layer::user_dir().map(|d| d.join(orrery_config::CONFIG_FILE));
+    let Some(path) = path else {
+        style::Report::failure("no home directory to keep the user config in").eprint();
+        Exit::Kernel.exit();
+    };
+    let mut user = match orrery_config::UserConfig::open(&path) {
+        Ok(user) => user,
+        Err(e) => {
+            style::Report::failure(e.to_string()).eprint();
+            Exit::Kernel.exit();
+        }
+    };
+    let added = user.add_model(provider, model);
+    if use_it {
+        user.set_active(provider, Some(model));
+    }
+    if let Err(e) = user.save() {
+        style::Report::failure(e.to_string()).eprint();
+        Exit::Kernel.exit();
+    }
+    let what = if added { "added" } else { "already there" };
+    let using = if use_it { " · in use" } else { "" };
+    println!(
+        "{} {provider} · {model}{using}  {}",
+        style::good(what),
+        style::quiet(&format!("saved to {}", path.display()))
+    );
+    Exit::Ok.exit()
+}
+

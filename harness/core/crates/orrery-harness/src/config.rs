@@ -281,6 +281,30 @@ pub fn configured_providers(
     out
 }
 
+/// The models added to each configured provider by hand (`models = [...]`
+/// in its table), the profile's overlay included.
+#[must_use]
+pub fn saved_models(
+    values: &Provenanced,
+    profile: &str,
+) -> std::collections::BTreeMap<String, Vec<String>> {
+    configured_providers(values, profile)
+        .into_iter()
+        .map(|(id, _)| {
+            let mut models = values.strings(&format!("{PROVIDERS}.{id}.models"));
+            if !profile.is_empty() {
+                for model in values.strings(&format!("profile.{profile}.{PROVIDERS}.{id}.models")) {
+                    if !models.contains(&model) {
+                        models.push(model);
+                    }
+                }
+            }
+            (id, models)
+        })
+        .filter(|(_, models)| !models.is_empty())
+        .collect()
+}
+
 /// The one provider id this module reads rather than forwards.
 ///
 /// Not a vendor: a fixture is a testing facility that replays a committed

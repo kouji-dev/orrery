@@ -108,20 +108,17 @@ impl CommandRegistry {
     }
 
     /// What a client needs to complete and hint: name, arguments, summary.
+    /// The input node carries it (decision 0002).
     #[must_use]
-    pub fn specs(&self) -> serde_json::Value {
-        serde_json::Value::Array(
-            self.commands
-                .iter()
-                .map(|c| {
-                    serde_json::json!({
-                        "name": c.name(),
-                        "args": c.args(),
-                        "summary": c.summary(),
-                    })
-                })
-                .collect(),
-        )
+    pub fn specs(&self) -> Vec<orrery_proto::CommandSpec> {
+        self.commands
+            .iter()
+            .map(|c| orrery_proto::CommandSpec {
+                name: c.name().to_owned(),
+                args: c.args().to_owned(),
+                summary: c.summary().to_owned(),
+            })
+            .collect()
     }
 
     /// `/help`: every command, its arguments and what it does.
@@ -332,13 +329,11 @@ mod tests {
     fn specs_carry_what_a_composer_hints() {
         let specs = CommandRegistry::builtin().specs();
         let login = specs
-            .as_array()
-            .unwrap()
             .iter()
-            .find(|s| s["name"] == "/login")
+            .find(|s| s.name == "/login")
             .expect("registered");
-        assert_eq!(login["args"], "[provider]");
-        assert!(login["summary"].as_str().unwrap().contains("provider"));
+        assert_eq!(login.args, "[provider]");
+        assert!(login.summary.contains("provider"));
     }
 
     #[test]

@@ -58,10 +58,6 @@ mod manage;
 
 pub use commands::{Command, CommandRegistry};
 
-/// The custom surface kind the banner is published as. A client that knows it
-/// draws the icon; every other one draws the fallback.
-pub const BANNER: &str = "orrery.banner";
-
 /// The custom surface kind a change of model is published as.
 pub const SESSION: &str = "orrery.session";
 
@@ -69,6 +65,8 @@ pub const SESSION: &str = "orrery.session";
 const ADD_PROVIDER: &str = "\u{0}login";
 /// A choice's value prefix that means "type this provider's model id".
 const TYPE_MODEL: &str = "\u{0}type ";
+/// The choice that adds a model id to a provider and saves it.
+const ADD_MODEL: &str = "\u{0}add ";
 
 /// Why a flow stopped before it finished.
 #[derive(Debug, thiserror::Error)]
@@ -248,8 +246,18 @@ impl Flows {
         });
         let this = Arc::clone(self);
         self.handle.spawn(async move {
-            this.run(&name, arg.as_deref().filter(|a| !a.is_empty()))
+            this.run(&name, arg.as_deref().filter(|a| !a.is_empty()), true)
                 .await;
+        });
+    }
+
+    /// Open a flow the person did not type: the picker a prompt with no model
+    /// opens. Nothing is echoed, because nothing was said.
+    pub fn open(self: &Arc<Self>, name: &str) {
+        let name = name.to_owned();
+        let this = Arc::clone(self);
+        self.handle.spawn(async move {
+            this.run(&name, None, false).await;
         });
     }
 
@@ -280,7 +288,8 @@ impl Flows {
         let this = Arc::clone(self);
         let version = version.to_owned();
         self.handle.spawn(async move {
-            this.banner(&version, trusted);
+            // The banner is the document's now (decision 0002), not a run.
+            this.declare(&version, trusted);
             let next = match (this.switcher.current(), this.config.resolve()) {
                 (Some(_), _) | (None, Err(_)) => None,
                 (None, Ok(resolved)) => {
@@ -292,60 +301,33 @@ impl Flows {
                 }
             };
             if let Some(name) = next {
-                this.run(name, None).await;
+                this.run(name, None, false).await;
             }
         });
     }
 
-    /// The banner: which binary, which workspace, which model.
-    fn banner(&self, version: &str, trusted: bool) {
-        let turn = TurnId::new();
-        self.publisher.turn_started(turn);
-        let workspace = self.config.workspace.display().to_string();
-        let model = self
-            .switcher
-            .current()
-            .map(|(id, model)| format!("{id} · {model}"));
-        // The facts as data, for the client that draws the icon; the same
-        // facts as markdown, for every client that does not.
-        let trust = if trusted {
-            String::new()
-        } else {
-            " · untrusted: its own configuration is not in force (`orrery trust grant`)".to_owned()
-        };
-        let said = model
-            .as_ref()
-            .map_or_else(|| "no model yet".to_owned(), |m| format!("**{m}**"));
-        let fallback = Surface::new(SurfaceKind::Markdown {
-            value: format!(
-                "**Orrery** v{version} · `{workspace}`{trust}
-
-                 model {said} — `/model` to switch · `/login` to add a provider · `/help`
-"
-            ),
-            complete: true,
-        });
-        let mut banner = Surface::new(SurfaceKind::Custom {
-            kind: BANNER.to_owned(),
-            payload: serde_json::json!({
-                "version": version,
-                "workspace": workspace,
-                "trusted": trusted,
-                "model": model,
-                // What the composer completes and hints from: the registry
-                // this host dispatches through, not a list of the client's.
-                "commands": self.commands.specs(),
-            }),
-            fallback: Box::new(fallback),
-        });
-        banner.id = Some(SurfaceId::new());
-        banner.status = Some(Status::Done);
-        self.publisher.surface(banner);
-        self.publisher.turn_settled(turn, Usage::default());
+    /// The screen (decision 0002): the layout, the banner, an empty thread,
+    /// the input and the footer, declared before anything is asked.
+    fn declare(&self, version: &str, trusted: bool) {
+        let commands = self.commands.specs();
+        self.publisher.declare(crate::view::View::new(
+            crate::view::Banner {
+                name: "Orrery".to_owned(),
+                version: version.to_owned(),
+                workspace: self.config.workspace.display().to_string(),
+                trusted,
+                model: self
+                    .switcher
+                    .current()
+                    .map(|(id, model)| format!("{id} · {model}")),
+            },
+            commands,
+        ));
     }
 
-    /// One flow, in its run envelope, to its end.
-    async fn run(self: &Arc<Self>, name: &str, arg: Option<&str>) {
+    /// One flow, in its run envelope, to its end. `echo` when the person typed
+    /// it: the line goes above the run, as a message's does.
+    async fn run(self: &Arc<Self>, name: &str, arg: Option<&str>, echo: bool) {
         let turn = TurnId::new();
         if self.turns.load(Ordering::SeqCst) > 0 {
             self.publisher.turn_started(turn);
@@ -376,6 +358,16 @@ impl Flows {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = CancellationToken::new();
 
         self.publisher.turn_started(turn);
+        if echo {
+            let line = match (name, arg) {
+                ("shell", Some(arg)) => format!("!{arg}"),
+                (name, Some(arg)) => format!("/{name} {arg}"),
+                (name, None) => format!("/{name}"),
+            };
+            self.publisher.ui_echo(turn, &line);
+        }
+        self.publisher
+            .ui_status(orrery_proto::AgentState::Loading, "working", Some("esc to cancel"));
         let outcome = match self.commands.find(name) {
             Some(command) => command.run(self, arg).await,
             None => Err(FlowError::Said(format!(
@@ -425,6 +417,12 @@ impl Flows {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(id, tx);
         self.publisher.surface(surface.clone());
+        // Waiting on a person: the state says so, and the input box says what
+        // the keys do for *this* question.
+        self.publisher
+            .ui_status(orrery_proto::AgentState::Waiting, "needs your answer", None);
+        let (mode, placeholder) = input_for(&surface);
+        self.publisher.ui_input(mode, placeholder);
         let cancel = self
             .cancel
             .lock()
@@ -453,6 +451,9 @@ impl Flows {
         closed.id = Some(id);
         closed.status = Some(status);
         self.publisher.surface(closed);
+        self.publisher.ui_input_prompt();
+        self.publisher
+            .ui_status(orrery_proto::AgentState::Loading, "working", Some("esc to cancel"));
         answer
     }
 
@@ -516,8 +517,10 @@ impl Flows {
             return Box::pin(self.login(None)).await;
         }
 
+        let saved = orrery_harness::saved_models(&resolved.values, &resolved.profile.name);
         let rows = models::list(
             &configured,
+            &saved,
             self.switcher.state_dir(),
             models::DEFAULT_TIMEOUT,
         )
@@ -540,20 +543,15 @@ impl Flows {
                     label,
                 });
             }
-            match &row.listed {
-                Listed::Models(_) => {}
-                Listed::CannotList => choices.push(Choice {
-                    value: format!("{TYPE_MODEL}{}", row.id),
-                    label: format!("{} · type a model id…", row.id),
-                }),
-                Listed::Failed(why) | Listed::Refused(why) => {
-                    self.say(&format!("{}: {why}", row.id), TextStyle::Warning);
-                    choices.push(Choice {
-                        value: format!("{TYPE_MODEL}{}", row.id),
-                        label: format!("{} · type a model id…", row.id),
-                    });
-                }
+            if let Listed::Failed(why) | Listed::Refused(why) = &row.listed {
+                self.say(&format!("{}: {why}", row.id), TextStyle::Warning);
             }
+            // Every provider, listing or not: a model it does not list yet,
+            // or one it cannot list at all, is added by its id and saved.
+            choices.push(Choice {
+                value: format!("{ADD_MODEL}{}", row.id),
+                label: format!("{} · + add a model…", row.id),
+            });
         }
         choices.push(Choice {
             value: ADD_PROVIDER.to_owned(),
@@ -565,8 +563,8 @@ impl Flows {
         if picked == ADD_PROVIDER {
             return Box::pin(self.login(None)).await;
         }
-        let (id, model) = if let Some(id) = picked.strip_prefix(TYPE_MODEL) {
-            let model = self.type_in(&format!("Model id for {id}")).await?;
+        let (id, model) = if let Some(id) = picked.strip_prefix(ADD_MODEL) {
+            let model = self.add_model(id, &rows).await?;
             (id.to_owned(), model)
         } else {
             let (id, model) = picked
@@ -580,6 +578,36 @@ impl Flows {
             .map(|(_, s)| s)
             .unwrap_or_default();
         self.use_model(&id, &model, settings)
+    }
+
+    /// Ask for a model id for `id`, add it to that provider's `models` in the
+    /// user's config, and say whether the provider already has it.
+    async fn add_model(&self, id: &str, rows: &[models::Listing]) -> Result<String, FlowError> {
+        let model = self
+            .type_in(&format!("Model id to add to {id}, as {id} names it"))
+            .await?;
+        let model = model.trim().to_owned();
+        if model.is_empty() || model.contains(char::is_whitespace) {
+            return Err(FlowError::Said(format!(
+                "`{model}` is not a model id: one word, as {id} names it. `/model` to try again"
+            )));
+        }
+        let mut user = self.config.user_config()?;
+        user.add_model(id, &model);
+        user.save()?;
+        let listed = rows.iter().find(|r| r.id == id).and_then(|r| match &r.listed {
+            Listed::Models(models) => Some(models.iter().any(|m| m.id == model)),
+            _ => None,
+        });
+        if listed == Some(false) {
+            self.say(
+                &format!(
+                    "{id} does not list `{model}` yet: it may need downloading on the server before a message can use it"
+                ),
+                TextStyle::Warning,
+            );
+        }
+        Ok(model)
     }
 
     /// Save the choice and point the session at it.
@@ -616,6 +644,7 @@ impl Flows {
         said.id = Some(SurfaceId::new());
         said.status = Some(Status::Done);
         self.publisher.surface(said);
+        self.publisher.ui_model(Some(model_line));
         Ok(String::new())
     }
 
@@ -753,6 +782,7 @@ impl Flows {
         let row = models::list_one(
             &id,
             &settings,
+            &[],
             self.switcher.state_dir(),
             models::DEFAULT_TIMEOUT,
         )
@@ -922,6 +952,40 @@ impl AuthCtx for HubCtx<'_> {
     async fn notify(&self, mut surface: Surface) {
         surface.id.get_or_insert_with(SurfaceId::new);
         self.flows.publisher.surface(surface);
+    }
+}
+
+/// What the input box is for while `surface` waits, and what it says.
+fn input_for(surface: &Surface) -> (orrery_proto::InputMode, &'static str) {
+    use orrery_proto::InputMode;
+    match &surface.kind {
+        SurfaceKind::Question { choices, .. } if !choices.is_empty() => (
+            InputMode::Answer,
+            "↑↓ to choose · enter to select · esc to cancel",
+        ),
+        SurfaceKind::Question { .. } => (
+            InputMode::Answer,
+            "type your answer · enter to send · esc to cancel",
+        ),
+        SurfaceKind::Form { fields, .. }
+            if fields.iter().any(|f| matches!(f.kind, FieldKind::Secret {})) =>
+        {
+            (
+                InputMode::Secret,
+                "type the value · it is masked and never kept · esc to cancel",
+            )
+        }
+        SurfaceKind::Form { .. } => (
+            InputMode::Answer,
+            "type the value · enter for the next field · esc to cancel",
+        ),
+        SurfaceKind::Stack { children, .. } => children
+            .iter()
+            .rev()
+            .map(input_for)
+            .find(|(mode, _)| *mode != InputMode::Prompt)
+            .unwrap_or((InputMode::Answer, "esc to cancel")),
+        _ => (InputMode::Answer, "esc to cancel"),
     }
 }
 

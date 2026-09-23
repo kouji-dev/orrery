@@ -125,6 +125,9 @@ where
     // Subscribe before replaying, so nothing published in between is lost.
     let mut stream: ClientStream = hub.subscribe(tick);
     let replay = hub.attach(hello.since);
+    // The screen as it is now, whatever the ring still held: it reaches this
+    // client through the subscription, after the replay.
+    hub.resync_ui();
     let ack = HelloAck {
         format: hello.format,
         protocol: orrery_agui::AGUI_PROTOCOL_VERSION.to_owned(),

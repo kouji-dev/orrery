@@ -57,7 +57,7 @@ pub use build::{
     BuildError, DEFAULT_RULES, ExtensionSource, ProviderChoice, ResolvedConfig, StoreChoice,
     default_tool_budget, extension_sources, provider_for,
 };
-pub use config::{configured_providers, kernel_config, price_table};
+pub use config::{configured_providers, kernel_config, price_table, saved_models};
 pub use creds::{FileGrants, UserGrants};
 pub use memory::KernelMemory;
 pub use plan::{Skip, skip_for};

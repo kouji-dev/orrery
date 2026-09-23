@@ -75,6 +75,11 @@ A flow is wrapped in a `RUN_STARTED`/`RUN_FINISHED` envelope so every client kno
 ### CLI
 
 - `orrery models` — the same flat list, `--json` supported.
+- `orrery models add <provider> <model> [--use]` — add a model by id to a
+  provider that is set up: `models = [...]` in its table, the same list
+  `/model`'s `+ add a model…` writes. The listing offers added models beside
+  what the provider lists, and one the provider does not list says
+  `not on the server yet`.
 - `orrery providers` — gains a `SET UP` column (`in use` / `set up`), and `KEY` counts a stored key, not only an environment variable.
 
 ## Commands are a registry

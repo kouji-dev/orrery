@@ -157,9 +157,11 @@ impl KernelControl {
         if let Some(flows) = &self.flows
             && flows.needs_setup()
         {
-            flows.command("model", None);
+            flows.open("model");
             return turn;
         }
+        // The line as typed goes above the turn, before any notes join it.
+        self.publisher.ui_echo(turn, &prompt);
         // What `!command` printed goes with this message: the model sees what
         // the person saw.
         let prompt = match self.flows.as_ref().map(|f| f.take_notes()) {

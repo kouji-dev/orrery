@@ -204,7 +204,6 @@ mod live {
                 }
             }
         }
-        drop(say);
         drop(stdin);
         let _ = child.wait();
 
@@ -244,4 +243,86 @@ mod live {
             "the workspace layer is somebody's repository, and is not touched"
         );
     }
+
+    /// `/model` → `vllm · + add a model…` → the id: saved to the provider's
+    /// `models`, switched to, and said to be a model the server does not list
+    /// yet — the interactive twin of `orrery models add --use`.
+    #[test]
+    fn model_adds_a_model_by_id_and_saves_it() {
+        let base_url = stub();
+        let dir = workspace();
+        let home = home_with(&format!(
+            "[providers]\ndefault = \"vllm\"\n\n[providers.vllm]\nmodel = \"small\"\nbaseUrl = \"{base_url}\"\n"
+        ));
+        let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+            .args(quiet(dir.path()))
+            .arg("--json")
+            .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
+            .env("ProgramData", home.path().join("ProgramData"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("the binary runs");
+        let mut stdin = child.stdin.take().expect("stdin");
+        let stdout = BufReader::new(child.stdout.take().expect("stdout"));
+        let mut say = |line: &str| {
+            stdin.write_all(line.as_bytes()).expect("a line");
+            stdin.write_all(b"\n").expect("a newline");
+            stdin.flush().expect("flushed");
+        };
+        let answer = |id: &str, value: serde_json::Value| {
+            serde_json::json!({ "intent": { "surface": id, "value": value } }).to_string()
+        };
+
+        say("/model");
+        let mut offered = None;
+        let mut warned = false;
+        let mut switched = Vec::new();
+        for line in stdout.lines() {
+            let Ok(line) = line else { break };
+            let event: serde_json::Value = serde_json::from_str(&line).expect("JSONL");
+            if event["type"] == "STATE_DELTA" {
+                for op in event["delta"].as_array().into_iter().flatten() {
+                    let kind = &op["value"]["kind"];
+                    if kind["t"] == "custom" && kind["kind"] == "orrery.session" {
+                        switched.push(kind["payload"]["model"].as_str().unwrap_or_default().to_owned());
+                    }
+                    if kind["t"] == "text"
+                        && kind["value"].as_str().is_some_and(|v| v.contains("does not list `huge-1`"))
+                    {
+                        warned = true;
+                    }
+                }
+            }
+            if let Some((id, kind, prompt)) = pending(&event) {
+                match (kind.as_str(), prompt.as_str()) {
+                    ("question", "Which model?") => {
+                        offered = Some(event.to_string());
+                        say(&answer(&id, serde_json::json!({ "choice": "\u{0}add vllm" })));
+                    }
+                    ("question", p) if p.starts_with("Model id to add to vllm") => {
+                        say(&answer(&id, serde_json::json!({ "text": "huge-1" })));
+                    }
+                    other => panic!("an unexpected question: {other:?}"),
+                }
+            }
+            assert_ne!(event["type"], "RUN_ERROR", "{event}");
+            if event["type"] == "RUN_FINISHED" {
+                break;
+            }
+        }
+        drop(stdin);
+        let _ = child.wait();
+
+        let offered = offered.expect("`/model` put up the list");
+        assert!(offered.contains("vllm · + add a model…"), "{offered}");
+        assert_eq!(switched, ["vllm · huge-1"], "it switched to the added model");
+        assert!(warned, "and said the server does not list it yet");
+        let saved = std::fs::read_to_string(home.path().join(".orrery/config.toml")).unwrap();
+        assert!(saved.contains("models = [\"huge-1\"]"), "{saved}");
+        assert!(saved.contains("model = \"huge-1\""), "{saved}");
+    }
 }
+

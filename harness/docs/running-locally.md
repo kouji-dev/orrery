@@ -233,6 +233,7 @@ default = "ollama"            # the one in use
 
 [providers.ollama]
 model = "qwen3:4b"
+models = ["qwen3:8b"]         # added by hand: /model offers them beside what it lists
 # baseUrl = "http://host:11434/v1"   only when not the provider's default
 
 [providers.vllm]              # set up, not in use: /model can switch to it
@@ -242,7 +243,12 @@ model = "qwen2.5-coder"
 ```powershell
 & $orrery run -p "summarise README.md"
 & $orrery models              # every model those providers serve, in one list
+& $orrery models add ollama qwen3:8b --use   # add one by id, save it, use it
 ```
+
+A model the server does not list yet — added before it was downloaded there —
+is offered as `not on the server yet`: fetch it on the server before a message
+uses it.
 
 ```
 PROVIDER  MODEL
@@ -300,7 +306,7 @@ It always opens, and always shows a banner first: the version, the workspace
 
 | Type | What it does |
 |---|---|
-| `/model [provider]` | One list of every model across every provider you set up; the one in use is marked. Pick one and the **same conversation** carries on with it. |
+| `/model [provider]` | One list of every model across every provider you set up; the one in use is marked. Pick one and the **same conversation** carries on with it. Each provider also offers **`+ add a model…`**: type the id as the provider names it, and it is saved to that provider's `models` and used. |
 | `/login [provider]` | Add a provider, or sign in to one again. A key it refuses is not kept. |
 | `/logout [provider]` | Forget a provider's stored key. |
 | `/providers` | Every provider this build has: set up, in use, key or none needed. |

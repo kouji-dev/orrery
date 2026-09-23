@@ -24,6 +24,28 @@ fn with_nothing_set_up_it_says_how() {
     assert!(said.contains("/login"), "{said}");
 }
 
+/// A model can only be added to a provider that is set up; anything else is a
+/// usage answer that says how to set it up, and nothing is written.
+#[test]
+fn adding_to_a_provider_that_is_not_set_up_says_how() {
+    let dir = workspace();
+    let home = home_with("");
+    let out = orrery_in(
+        home.path(),
+        &args(&quiet(dir.path()), &["models", "add", "vllm", "big-1"]),
+    );
+    assert_eq!(out.status.code(), Some(2));
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("/login vllm"), "{said}");
+    assert!(
+        !home.path().join(".orrery/config.toml").exists()
+            || !std::fs::read_to_string(home.path().join(".orrery/config.toml"))
+                .unwrap_or_default()
+                .contains("big-1"),
+        "nothing was written"
+    );
+}
+
 #[cfg(feature = "openai-compat")]
 mod live {
     use std::io::{Read, Write};
@@ -116,6 +138,49 @@ mod live {
         assert!(
             down["note"].as_str().unwrap().contains("not reachable"),
             "{down:?}"
+        );
+    }
+
+    /// `orrery models add <provider> <model> --use`: saved to the provider's
+    /// `models` and made the one in use; the list then offers it, marked as a
+    /// model the server does not list yet.
+    #[test]
+    fn a_model_added_by_id_is_saved_listed_and_in_use() {
+        let dir = workspace();
+        let home = home_with(&format!(
+            "[providers]\ndefault = \"vllm\"\n\n[providers.vllm]\nmodel = \"big\"\nbaseUrl = \"{}\"\n",
+            stub()
+        ));
+        let out = orrery_in(
+            home.path(),
+            &args(&quiet(dir.path()), &["models", "add", "vllm", "huge-1", "--use"]),
+        );
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(said.contains("vllm · huge-1") && said.contains("in use"), "{said}");
+
+        let saved = std::fs::read_to_string(home.path().join(".orrery/config.toml")).unwrap();
+        assert!(saved.contains("models = [\"huge-1\"]"), "{saved}");
+        assert!(saved.contains("model = \"huge-1\""), "{saved}");
+
+        // Adding it again is not an error, and not a second entry.
+        let again = orrery_in(
+            home.path(),
+            &args(&quiet(dir.path()), &["models", "add", "vllm", "huge-1"]),
+        );
+        assert!(again.status.success());
+        assert!(String::from_utf8_lossy(&again.stdout).contains("already there"));
+
+        let out = orrery_in(home.path(), &args(&quiet(dir.path()), &["models", "--json"]));
+        let rows = jsonl(&out.stdout);
+        let huge = rows
+            .iter()
+            .find(|r| r["model"] == "huge-1")
+            .expect("the added model is listed");
+        assert_eq!(huge["active"], true);
+        assert!(
+            huge["label"].as_str().unwrap_or_default().contains("not on the server"),
+            "{huge}"
         );
     }
 }

@@ -249,7 +249,11 @@ pub enum Command {
     /// Each provider is asked at once, under a timeout; one that is down is a
     /// row that says why. `/model` in the interactive client shows the same
     /// list.
-    Models,
+    Models {
+        /// What to do; bare `orrery models` lists.
+        #[command(subcommand)]
+        command: Option<ModelsCommand>,
+    },
     /// Inspect the skills the discovery pass found.
     Skills {
         /// What to do with them.
@@ -595,6 +599,25 @@ pub enum McpCommand {
         /// The server name, without the `mcp.` prefix.
         #[arg(value_name = "SERVER")]
         server: String,
+    },
+}
+
+/// `orrery skills ...`
+#[derive(Debug, Subcommand)]
+pub enum ModelsCommand {
+    /// Add a model id to a provider you set up, and save it to your config
+    /// (`models = [...]` in `[providers.<provider>]`). `/model` then offers
+    /// it; `--use` also makes it the one in use.
+    Add {
+        /// The provider, as `orrery models` names it: `ollama`.
+        #[arg(value_name = "PROVIDER")]
+        provider: String,
+        /// The model id, as that provider names it: `qwen3:8b`.
+        #[arg(value_name = "MODEL")]
+        model: String,
+        /// Also make it the model in use.
+        #[arg(long = "use")]
+        use_it: bool,
     },
 }
 
