@@ -1196,6 +1196,8 @@ The kernel diffs, not the client. An extension re-emits its whole surface; the k
 
 ### 6.2 · Surface vocabulary
 
+> **Amended by [decision 0002](decisions/0002-declarative-ui-tree.md):** the vocabulary has two tiers — Tier 1 structure (layout, banner, thread, message, input, footer, status) declared only by the host, Tier 2 content (this library plus list, button, command, collapsible) — and every renderer draws both. "Compose rather than extend" still binds extensions.
+
 **Two tiers.** The core surfaces are a standard library: typed, shipped, and implemented by every renderer — which is what makes them usable as a fallback. Most extensions need nothing else.
 
 ```ts
@@ -1262,6 +1264,8 @@ Within the core set there is nothing to negotiate, so `capabilities` at attach i
 
 ### 6.4 · Who owns the screen
 
+> **Amended by [decision 0002](decisions/0002-declarative-ui-tree.md):** the first layout is **fullscreen**, declared by the host as a `layout` node: the client owns the alternate screen, scrolls a virtualized thread (keys and wheel), and selection moves to Shift+drag. The hybrid decision below is superseded; inline may return as a second declared mode.
+
 The TUI has to pick one of two models, and they are different programs:
 
 |  | Full-screen | Append-only |
@@ -1285,6 +1289,8 @@ Partial markdown is unparseable — an unclosed fence or half a table renders as
 Child processes get pipes, never the frame. Output is read incrementally, truncated at the declared ceiling, and rendered as a `stream` surface — a subprocess writing straight to the terminal would corrupt it.
 
 ### 6.7 · Every loop event is a view
+
+> **Amended by [decision 0002](decisions/0002-declarative-ui-tree.md):** chrome is no longer the client's. The banner, input, footer and the agent's state are Tier 1 nodes the host declares and keeps in sync; view bindings still decide which loop events appear.
 
 **The catalogue already exists.** The `Event` frames in §5.2 and the three streams in §4.12 are the full list of what happens in a loop: a tool settled, a skill loaded, a command ran, policy denied a call, the router escalated, a sub-agent returned, compaction fired. Making the loop legible is not a matter of inventing a surface per concept — it is binding what already exists to the nine primitives already defined.
 

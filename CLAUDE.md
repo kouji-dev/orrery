@@ -32,6 +32,32 @@ one client of the harness.
    something, write it into `decisions/` (and `vision.md`'s index), not only in
    chat.
 
+# UX and DX are assessed before anything new — always
+
+The UI is dynamic and abstract; the experience is not optional. UX (the person
+using a harness) and DX (the person building one, or an extension, or a client)
+are a selling point of the product, so they are checked **before** a feature is
+built, not after.
+
+1. **UX check, in the impact check.** For anything a person sees or does: what
+   they see first, what the keys do right now, how it looks while it waits
+   (loading), when it fails (the message says what to do), when it is empty, at
+   80 columns and at 40, without colour, and whether it flickers, jumps or
+   loses scroll position. Match the bar set by the best agent CLIs; say where
+   we differ and why.
+2. **DX check, in the same place.** For anything someone builds against — a
+   component, a manifest field, a trait, a command: can they discover it, is
+   the name the obvious one, does a mistake fail loudly with a fix in the
+   message, is there a working example and a test fixture, and does it stay
+   declarative rather than asking them to reimplement our logic.
+3. **The UI contract enforces the experience.** A component, a layout or an
+   interaction the harness declares is implemented by **every** client, with a
+   conformance fixture; a client that cannot draw it is not a client. Abstract
+   never means "each client does what it likes": the layout, the order, the
+   keys and the states are ours to declare and theirs to honour.
+4. **Verify it in the real thing.** A UI change is checked in the running TUI
+   (or the client it touches), not only in snapshots, before it is called done.
+
 <!-- rtk-instructions v2 -->
 # RTK (Rust Token Killer) - Token-Optimized Commands
 

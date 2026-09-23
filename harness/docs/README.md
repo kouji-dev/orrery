@@ -36,6 +36,7 @@ Then, by build phase (see §8 of the architecture and the milestone table in `00
 | 7 | `13-skills-mcp` |
 | 8 | `15-registry-supply-chain` |
 | 9 | `16-eval-runner` |
+| after | `19-extension-seams`, `20-every-kind-on-the-wire`, `21-onboarding-and-model-switching`, `22-declarative-ui-tree` (decision 0002) |
 
 ## How to use a plan file
 

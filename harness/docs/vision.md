@@ -42,7 +42,7 @@ fixed.
 | Context · memory | The whole memory provider, interceptors at `context.build`, compaction strategy ([`plans/12`](plans/12-memory.md)) | Same, and context assembly as a stage of a user's flow |
 | Permissions | Grants, consent mode, scope — under the managed clamp ([`plans/07`](plans/07-policy-broker-audit.md)) | Same: this is the boundary every harness sits behind |
 | Commands · host flows | Slash commands through a `Command` registry ([`plans/21`](plans/21-onboarding-and-model-switching.md)) | Contributed by a harness or an extension |
-| UI | Which surfaces, which loop events have a view, how each client draws them ([`plans/09`](plans/09-surfaces.md)) | Same |
+| UI | Content only: which surfaces, which loop events have a view; each client invents its own chrome and layout ([`plans/09`](plans/09-surfaces.md)) | **The host declares the whole UI** as one node tree over AG-UI — layout, banner, thread, input, footer, status — and every client renders it ([decision 0002](decisions/0002-declarative-ui-tree.md), [`plans/22`](plans/22-declarative-ui-tree.md)) |
 | Extensions | Which load, in which language, at which scope ([`plans/06`](plans/06-extension-host.md), [`plans/20`](plans/20-every-kind-on-the-wire.md)) | A harness is itself something you install |
 | Config · profiles | Everything above the managed layer; a profile is a named bundle ([`plans/10`](plans/10-config-layers.md)) | A profile can name the harness (flow) it runs |
 | Orchestration | Sub-agents, workflow steps, join and gate strategy ([`plans/11`](plans/11-router-roles-orchestrator.md)) | Same, composable inside a user's flow |
@@ -61,6 +61,11 @@ fixed.
    client gets it for free ([`plans/21`](plans/21-onboarding-and-model-switching.md)).
 5. **Everything is observable.** What loaded, what was decided and why, what the
    model saw — recorded, never inferred.
+6. **UX and DX are assessed before anything new.** The UI is abstract; the
+   experience is not optional. Every feature states its UX check (first frame,
+   keys, loading, failure, empty, narrow, no colour, flicker) and its DX check
+   (discoverable, obvious names, loud mistakes, an example and a fixture)
+   before it is built — the rules are in the root `CLAUDE.md`.
 
 ## 4 · Invariants
 
@@ -104,6 +109,10 @@ decision that says so (see the rules in [`decisions/`](decisions/README.md)).
 11. **Denial is a value.** Denial, budget stop and cancellation are values, not
     errors; per-crate `thiserror` enums with a stable `code`, no `anyhow` in a
     library crate. (`plans/00-overview.md`, "Errors — denial is a value")
+12. **Chrome is the host's.** Tier 1 UI nodes — layout, banner, thread, input,
+    footer, status — and consent prompts are declared only by the host; an
+    extension emits Tier 2 content only, so it can never fake the chrome.
+    (decision [0002](decisions/0002-declarative-ui-tree.md))
 
 ## 5 · Decisions
 
@@ -112,6 +121,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | # | Decision | Status | Amends |
 | --- | --- | --- | --- |
 | [0001](decisions/0001-harness-creator-target.md) | Orrery is a harness creator; the loop's flow is user-definable | accepted · 2026-09-23 | `architecture.md` §1, §4.6, §7 |
+| [0002](decisions/0002-declarative-ui-tree.md) | The UI is a declarative tree the host owns; two tiers; fullscreen first | accepted · 2026-09-24 | `architecture.md` §6.2, §6.4, §6.7; `plans/09`, `plans/09b` |
 
 ## 6 · Open questions
 
