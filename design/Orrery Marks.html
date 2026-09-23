@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Orrery — Marks</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#121315;--panel:#17181a;--panel-2:#1d1e20;--panel-3:#232426;--hair:#2a2b2e;--hair-2:#36373a;--ink:#e6e6e7;--ink-2:#b4b5b6;--ink-3:#8a8b8c;--ink-4:#68696b;--brand-1:#ff5d9e;--brand-2:#a855f7;--brand-3:#22d3ee;--plate:#090a0f;--mono:'JetBrains Mono',monospace;--ui:'Inter',system-ui,sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--ui);font-size:14px;-webkit-font-smoothing:antialiased}
+a{color:var(--ink-2)}a:hover{color:var(--ink)}
+.wrap{max-width:1180px;margin:0 auto;padding:56px 32px 96px;display:flex;flex-direction:column;gap:64px}
+header{display:flex;flex-direction:column;gap:10px}
+h1{font-size:22px;font-weight:600;margin:0;letter-spacing:-.01em}
+.lede{color:var(--ink-3);margin:0;max-width:640px;line-height:1.55;text-wrap:pretty}
+section{display:flex;flex-direction:column;gap:18px}
+.sh{display:flex;align-items:baseline;gap:14px;border-bottom:1px solid var(--hair);padding-bottom:10px}
+.sh .n{font-family:var(--mono);font-size:11px;color:var(--ink-4)}
+.sh h2{font-size:15px;font-weight:600;margin:0}
+.sh p{margin:0 0 0 auto;font-size:12px;color:var(--ink-3)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--hair);border-radius:8px;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.card.wide{grid-column:span 2}
+.stage{height:210px;display:flex;align-items:center;justify-content:center;gap:22px;padding:20px;flex-wrap:wrap}
+.stage.plate{background:var(--plate)}
+.cap{border-top:1px solid var(--hair);padding:10px 14px;display:flex;flex-direction:column;gap:3px}
+.cap b{font-weight:500;font-size:13px}
+.cap span{font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+.sizes{display:flex;align-items:flex-end;gap:20px}
+.sizes figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:8px}
+.sizes figcaption{font-family:var(--mono);font-size:10px;color:var(--ink-4)}
+.wm{font-family:'Space Grotesk',sans-serif;font-weight:600;letter-spacing:.01em;color:#e8ebf2;line-height:1}.wm .o{color:var(--brand-2)}
+.lock{display:flex;align-items:center;gap:12px}
+canvas{image-rendering:pixelated;display:block}
+.pxrow{display:flex;align-items:flex-end;gap:28px;flex-wrap:wrap;padding:28px;background:var(--panel);border:1px solid var(--hair);border-radius:8px}
+.pxrow figure{margin:0;display:flex;flex-direction:column;gap:10px}
+.pxrow figcaption{font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+.native{display:flex;align-items:flex-end;gap:14px;margin-left:auto;padding:14px 16px;border:1px solid var(--hair);border-radius:6px;background:var(--bg)}
+.pal{display:flex;flex-wrap:wrap;gap:6px}
+.sw{display:flex;align-items:center;gap:7px;height:26px;padding:0 9px 0 5px;border:1px solid var(--hair);border-radius:5px;background:var(--panel);font-family:var(--mono);font-size:11px;color:var(--ink-2)}
+.sw i{width:14px;height:14px;border-radius:2px;display:block}
+.sw em{font-style:normal;color:var(--ink-4)}
+.states{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.st .stage{height:auto;padding:26px 20px 18px;flex-direction:column;gap:18px}
+.st .mini{display:flex;align-items:flex-end;justify-content:center;flex-wrap:wrap;gap:10px}
+.st .mini figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:6px}
+.st .mini figcaption{font-family:var(--mono);font-size:10px;color:var(--ink-4)}
+.st .cap{flex-direction:row;align-items:flex-start;gap:12px}
+.st .cap>div{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.st .cap p{margin:0;font-size:12px;color:var(--ink-3);line-height:1.45;text-wrap:pretty}
+.st .tag{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px;font-weight:500;color:var(--ink)}
+.st .tag i{width:7px;height:7px;border-radius:50%}
+.btn{font-family:var(--mono);font-size:11px;color:var(--ink-2);background:var(--panel-2);border:1px solid var(--hair-2);border-radius:5px;height:24px;padding:0 9px;cursor:pointer;white-space:nowrap;flex:none}
+.btn:hover{color:var(--ink);background:var(--panel-3)}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg button{white-space:nowrap;font-family:var(--mono);font-size:12px;height:28px;padding:0 11px;border-radius:5px;border:1px solid var(--hair);background:var(--panel);color:var(--ink-3);cursor:pointer}
+.seg button:hover{color:var(--ink)}.seg button.on{color:var(--ink);border-color:var(--hair-2);background:var(--panel-3)}
+.term{background:#0d0e10;border:1px solid var(--hair);border-radius:8px;overflow:hidden}
+.term-top{height:30px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--hair);font-family:var(--mono);font-size:11px;color:var(--ink-4)}
+.term-top i{width:9px;height:9px;border-radius:50%;background:var(--hair-2)}
+.term-body{font-family:var(--mono);font-size:13.333px;line-height:16px;color:#c9cacc;padding:16px 16px 12px;display:flex;flex-direction:column;gap:16px;overflow-x:auto}
+.turn{display:grid;grid-template-columns:var(--hbw,120px) minmax(0,1fr);column-gap:16px;align-items:start}
+.turn.user{grid-template-columns:var(--hbw,120px) minmax(0,1fr)}
+.turn .who{color:var(--ink-4);text-align:right;white-space:pre}
+.tx{display:flex;flex-direction:column;min-width:0}
+.tx .l{white-space:pre-wrap}
+.dim{color:#707173}.hl{color:#e6e6e7}
+.term-status{display:flex;gap:16px;padding:0 16px;height:24px;align-items:center;border-top:1px solid var(--hair);font-family:var(--mono);font-size:12px;color:var(--ink-4);background:#111214}
+.term-status .r{margin-left:auto}
+.note{font-size:12px;color:var(--ink-3);margin:0;line-height:1.55;max-width:760px;text-wrap:pretty}
+.note code{font-family:var(--mono);font-size:11.5px;color:var(--ink-2)}
+@media (max-width:640px){.card.wide{grid-column:auto}.native{margin-left:0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>Orrery — Marks</h1>
+<p class="lede">Every version of the epicycle mark used so far in the app and landing page, followed by a pixel-art set built from the same curve for chat threads and terminal UIs. Large sizes are traced from the curve with hand-style anti-aliasing; 17 and 13 are drawn by hand.</p>
+</header>
+
+<section>
+<div class="sh"><span class="n">01</span><h2>Vector marks</h2><p>The curve: deferent r22, epicycle r13, frequency −4</p></div>
+<div class="grid" id="vec"></div>
+</section>
+
+<section>
+<div class="sh"><span class="n">02</span><h2>Pixel mark</h2><p>Traced at 33 and 25, hand-drawn at 17 and 13</p></div>
+<div class="pxrow" id="pxrow"></div>
+<div class="pal" id="pal"></div>
+</section>
+
+<section>
+<div class="sh"><span class="n">03</span><h2>Pixel wordmark</h2><p>Hand-drawn after Space Grotesk 600 · lg cap 9 px, sm cap 5 px</p></div>
+<div class="pxrow">
+<figure><orrery-pixel-wordmark size="lg" scale="7" grid></orrery-pixel-wordmark><figcaption data-wm="lg"></figcaption></figure>
+<figure><orrery-pixel-wordmark size="sm" scale="7" grid></orrery-pixel-wordmark><figcaption data-wm="sm"></figcaption></figure>
+</div>
+<div class="grid">
+<div class="card wide"><div class="stage" style="flex-direction:column;align-items:flex-start;gap:26px"><div class="lock" style="gap:14px"><orrery-pixel size="25" scale="2" paused></orrery-pixel><orrery-pixel-wordmark size="lg" scale="2"></orrery-pixel-wordmark></div><div class="lock" style="gap:8px"><orrery-pixel size="13" scale="2" paused></orrery-pixel><orrery-pixel-wordmark size="sm" scale="2"></orrery-pixel-wordmark></div><div class="lock" style="gap:6px"><orrery-pixel size="13" scale="1" paused></orrery-pixel><orrery-pixel-wordmark size="sm" scale="1"></orrery-pixel-wordmark></div></div><div class="cap"><b>Pixel lockups</b><span>25 + lg · 13 + sm @2x · 13 + sm @1x</span></div></div>
+<div class="card"><div class="stage" style="flex-direction:column;gap:22px"><span class="wm" style="font-size:30px"><span class="o">O</span>rrery</span><orrery-pixel-wordmark size="lg" scale="3"></orrery-pixel-wordmark></div><div class="cap"><b>Vector vs pixel</b><span>Space Grotesk 600 · lg @3x</span></div></div>
+</div>
+</section>
+
+<section>
+<div class="sh"><span class="n">04</span><h2>Agent states</h2><p><button class="btn" id="dlall">Download all frames (.json)</button></p></div>
+<div class="states" id="states"></div>
+</section>
+
+<section>
+<div class="sh"><span class="n">05</span><h2>In a terminal</h2><p id="tuiDims"></p></div>
+<div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between"><div class="seg" id="seg"></div><div class="seg" id="sizeSeg"></div></div>
+<div class="term">
+<div class="term-top"><i></i><i></i><i></i><span>orrery chat — stripe-retry · claude</span></div>
+<div class="term-body" id="tbody"></div>
+<div class="term-status"><span id="tsState">thinking</span><span>northwind/payments</span><span class="r">$0.42 · 18.2k tok</span></div>
+</div>
+<p class="note">Each terminal cell draws two vertical pixels with <code>▀</code>: foreground is the top pixel, background the bottom. Requires 24-bit colour. With a 1:2 cell the pixels come out square. The frames in the JSON map 1:1 to this layout.</p>
+</section>
+</div>
+
+<script src="orrery-pixel.js"></script>
+<script>
+(function(){
+const A=22,B=13,K=-4,TAU=Math.PI*2;
+const epiAbs=t=>[50+A*Math.cos(t)+B*Math.cos(K*t),50+A*Math.sin(t)+B*Math.sin(K*t)];
+function path(N){let d="";for(let i=0;i<=N;i++){const p=epiAbs(i/N*TAU);d+=(i?"L":"M")+p[0].toFixed(2)+" "+p[1].toFixed(2)+" ";}return d+"Z";}
+const P=path(260);let uid=0;
+const grad=(id)=>`<linearGradient id="g${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff5d9e"/><stop offset=".5" stop-color="#a855f7"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>`;
+const core=(id,mid,endOp,startOp=1)=>`<radialGradient id="c${id}"><stop offset="0" stop-color="#fff" stop-opacity="${startOp}"/><stop offset="${mid}" stop-color="#a855f7"/><stop offset="1" stop-color="#a855f7" stop-opacity="${endOp}"/></radialGradient>`;
+const M={
+ primary:s=>{const i=++uid;return `<svg width="${s}" height="${s}" viewBox="0 0 100 100" fill="none"><defs>${grad(i)}${core(i,.4,.2,.95)}</defs><path d="${P}" stroke="url(#g${i})" stroke-width="4.6" stroke-linejoin="round"/><circle cx="50" cy="50" r="12" fill="url(#c${i})"/></svg>`},
+ mini:s=>{const i=++uid;return `<svg width="${s}" height="${s}" viewBox="0 0 100 100" fill="none"><defs>${grad(i)}${core(i,.45,0)}</defs><path d="${P}" stroke="url(#g${i})" stroke-width="6" stroke-linejoin="round"/><circle cx="50" cy="50" r="13" fill="url(#c${i})"/></svg>`},
+ icon:s=>{const i=++uid;return `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><defs>${grad(i)}${core(i,.45,0)}</defs><rect width="100" height="100" rx="22" fill="#090a0f"/><path d="${P}" fill="none" stroke="url(#g${i})" stroke-width="5" stroke-linejoin="round"/><circle cx="50" cy="50" r="13" fill="url(#c${i})"/></svg>`},
+ epi:(s,sw,cls)=>{const i=++uid,p0=epiAbs(0);return `<svg class="${cls||""}" width="${s}" height="${s}" viewBox="0 0 100 100" fill="none" style="filter:drop-shadow(0 0 ${s*.22}px rgba(168,85,247,.42));overflow:visible"><defs>${grad(i)}${core(i,.42,0)}</defs><circle cx="50" cy="50" r="22" stroke="#6b7488" stroke-width=".7" stroke-opacity=".3"/><path class="p" d="${P}" stroke="url(#g${i})" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"/><circle class="e" r="13" stroke="#6b7488" stroke-width=".7" stroke-opacity=".4" style="opacity:0"/><line class="a" stroke="#22d3ee" stroke-width="1.2" stroke-opacity=".6" style="opacity:0"/><circle cx="50" cy="50" r="8.5" fill="url(#c${i})"/><circle class="n" r="4.2" fill="#22d3ee" cx="${p0[0]}" cy="${p0[1]}"/></svg>`}
+};
+const wm=s=>`<span class="wm" style="font-size:${s}px"><span class="o">O</span>rrery</span>`;
+const sizes=(fn,arr)=>`<div class="sizes">${arr.map(s=>`<figure>${fn(s)}<figcaption>${s}</figcaption></figure>`).join("")}</div>`;
+const cards=[
+ {n:"Primary mark",src:"appV4 · titlebar <Logo> · stroke 4.6, core r12",html:sizes(M.primary,[96,48,24,16]),wide:1},
+ {n:"Boot mark",src:"appV4 · boot splash · draws itself, 2.2s",html:M.epi(150,2.4,"boot"),id:"boot"},
+ {n:"Landing mark",src:"landing · EpicycleLogo · ring + pen + glow",html:M.epi(130,3)},
+ {n:"Mini mark",src:"landing · MiniMark · stroke 6, core r13",html:sizes(M.mini,[64,32,20,14])},
+ {n:"App icon / favicon",src:"appV4 · favicon · plate #090a0f, rx 22",html:sizes(M.icon,[96,48,32,16]),plate:0},
+ {n:"Wordmark",src:"Space Grotesk 600 · boot splash only",html:wm(48)},
+ {n:"Lockup",src:"landing nav · MiniMark + wordmark",html:`<div style="display:flex;flex-direction:column;gap:26px;align-items:flex-start"><div class="lock">${M.mini(40)}${wm(30)}</div><div class="lock" style="gap:8px">${M.mini(20)}${wm(15)}</div></div>`}
+];
+document.getElementById("vec").innerHTML=cards.map(c=>`<div class="card${c.wide?" wide":""}"><div class="stage"${c.id?` id="${c.id}" style="cursor:pointer" title="Click to replay"`:""}>${c.html}</div><div class="cap"><b>${c.n}</b><span>${c.src.replace(/</g,"&lt;")}</span></div></div>`).join("");
+
+// boot draw loop
+(function(){const svg=document.querySelector("#boot svg");const path=svg.querySelector(".p"),epc=svg.querySelector(".e"),arm=svg.querySelector(".a"),pen=svg.querySelector(".n");const L=path.getTotalLength();let raf,t1;const ease=x=>1-Math.pow(1-x,3);
+function loop(){cancelAnimationFrame(raf);clearTimeout(t1);const DUR=2200,start=performance.now();path.style.strokeDasharray=L;path.style.strokeDashoffset=L;epc.style.transition=arm.style.transition="none";epc.style.opacity=1;arm.style.opacity=1;
+function f(now){const p=Math.min(1,(now-start)/DUR),e=ease(p);path.style.strokeDashoffset=L*(1-e);const t=e*TAU,d=[50+A*Math.cos(t),50+A*Math.sin(t)],q=epiAbs(t);epc.setAttribute("cx",d[0]);epc.setAttribute("cy",d[1]);pen.setAttribute("cx",q[0]);pen.setAttribute("cy",q[1]);arm.setAttribute("x1",d[0]);arm.setAttribute("y1",d[1]);arm.setAttribute("x2",q[0]);arm.setAttribute("y2",q[1]);
+if(p<1)raf=requestAnimationFrame(f);else{epc.style.transition=arm.style.transition="opacity .35s";epc.style.opacity=0;arm.style.opacity=0;t1=setTimeout(loop,1600);}}raf=requestAnimationFrame(f);}
+document.getElementById("boot").addEventListener("click",loop);loop();})();
+
+// 02 static pixel mark
+const OP=window.OrreryPixel;
+document.querySelectorAll("[data-wm]").forEach(f=>{const g=OP.wordmark(f.dataset.wm);f.textContent=f.dataset.wm+" · "+g[0].length+" × "+g.length});
+const pr=document.getElementById("pxrow");
+pr.innerHTML=[[33,7],[25,7],[17,8],[13,8]].map(([N,px])=>'<figure><orrery-pixel size="'+N+'" scale="'+px+'" grid paused></orrery-pixel><figcaption>'+N+' × '+N+(OP.handDrawn.includes(N)?' · hand-drawn':' · traced + AA')+'</figcaption></figure>').join("")+
+ '<div class="native" style="margin-left:0;width:100%;flex-wrap:wrap;align-items:center;gap:28px"><div style="font-family:var(--mono);font-size:10px;color:var(--ink-4);line-height:1.6">vector<br>pixel @2x<br>pixel @1x</div>'+
+ [33,25,17,13].map(N=>'<div style="display:flex;align-items:center;gap:10px"><span style="display:block;padding:2px">'+M.primary(N*2)+'</span><orrery-pixel size="'+N+'" scale="2" paused></orrery-pixel><orrery-pixel size="'+N+'" scale="1" paused></orrery-pixel></div>').join("")+'</div>';
+const P2=OP.palette;
+document.getElementById("pal").innerHTML=[["brand-1",P2.PAL[0]],["",P2.PAL[1]],["brand-2",P2.PAL[2]],["",P2.PAL[3]],["brand-3",P2.PAL[4]],["core",P2.WHITE],["core-2",P2.LIGHT],["halo",P2.HALO],["live",P2.SEM.live],["attn",P2.SEM.attn],["add",P2.SEM.add],["del",P2.SEM.del]].map(([n,c])=>'<span class="sw"><i style="background:'+c+'"></i>'+c+(n?' <em>'+n+'</em>':'')+'</span>').join("");
+
+// 03 states
+const sg=document.getElementById("states");
+sg.innerHTML=OP.states.map(s=>'<div class="card st"><div class="stage"><orrery-pixel state="'+s.k+'" size="25" scale="6" grid></orrery-pixel><div class="mini">'+
+ [[33,2],[25,2],[17,2],[13,2],[17,1]].map(([N,px])=>'<figure><orrery-pixel state="'+s.k+'" size="'+N+'" scale="'+px+'"></orrery-pixel><figcaption>'+N+'@'+px+'x</figcaption></figure>').join("")+
+ '</div></div><div class="cap"><div><span class="tag"><i style="background:'+s.dot+'"></i>'+s.k+'</span><p>'+s.desc+'</p><span>'+s.n+' frames · '+s.fps+' fps</span></div><button class="btn" data-k="'+s.k+'">Copy JSON</button></div></div>').join("");
+sg.addEventListener("click",e=>{const b=e.target.closest(".btn");if(!b)return;const txt=JSON.stringify(OP.toJSON(b.dataset.k,13));(navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>{b.textContent="Copied";setTimeout(()=>b.textContent="Copy JSON",1200)}).catch(()=>{b.textContent="Copy failed"})});
+document.getElementById("dlall").onclick=()=>{const out={curve:OP.curve,empty:".",sizes:{}};OP.sizes.forEach(N=>{out.sizes[N]=OP.states.map(s=>OP.toJSON(s.k,N))});const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(out)],{type:"application/json"}));a.download="orrery-pixel-states.json";a.click()};
+
+// 04 terminal
+const LINES={
+ idle:[["hl","ready"]],
+ loading:[["hl","connecting to claude-sonnet…"]],
+ thinking:[["hl","thinking · 12s"],["dim","reading src/webhooks/stripe.ts"]],
+ executing:[["hl","running  pnpm test src/webhooks"],["dim","✓ retries 429 with backoff"],["dim","✓ honors Retry-After"],["dim","· caps at 5 attempts"]],
+ waiting:[["hl","needs approval"],["dim","write src/webhooks/retry.ts  (+48 −0)"],["hl","[y] allow  [n] deny  [a] always"]],
+ done:[["hl","done · 42s"],["dim","6/6 tests passing · committed a3f19c2"]],
+ error:[["hl","error · 529 overloaded"],["dim","retrying in 8s  ·  [r] retry now"]]
+};
+const tb=document.getElementById("tbody");
+tb.innerHTML='<div style="display:flex;align-items:center;gap:16px"><orrery-pixel size="13" render="tui" paused></orrery-pixel><div style="display:flex;flex-direction:column;gap:16px"><orrery-pixel-wordmark size="sm" render="tui"></orrery-pixel-wordmark><span class="dim" style="white-space:nowrap">v4.1 · 3 agents · northwind/payments</span></div></div><div class="turn user"><div class="who">you ›</div><div class="tx"><span class="l hl">Add retry with exponential backoff to the Stripe webhook handler. Cap at 5 attempts.</span></div></div>'+
+ '<div class="turn"><orrery-pixel id="hbPast" render="tui" state="idle" paused></orrery-pixel><div class="tx"><span class="l hl">claude</span><span class="l">On it. I\'ll add a withRetry helper with a 1→16s schedule and honor Retry-After.</span></div></div>'+
+ '<div class="turn"><orrery-pixel id="hbLive" render="tui"></orrery-pixel><div class="tx"><span class="l hl">claude</span><span id="tLines" style="display:flex;flex-direction:column"></span></div></div>';
+const hbPast=document.getElementById("hbPast"),hbLive=document.getElementById("hbLive");
+const sizeSeg=document.getElementById("sizeSeg");sizeSeg.innerHTML=[25,17,13].map(n=>'<button data-n="'+n+'">'+n+' px</button>').join("");
+function setSize(n){hbPast.size=n;hbLive.size=n;tb.style.setProperty("--hbw",(n+2)*8+"px");document.getElementById("tuiDims").textContent=n+" px sprite as ▀ half-blocks · "+(n+2)+" cols × "+Math.ceil((n+2)/2)+" rows incl. 1px margin";[...sizeSeg.children].forEach(b=>b.classList.toggle("on",+b.dataset.n===n));try{localStorage.setItem("orrery-marks-tui-size",n)}catch(e){}}
+const seg=document.getElementById("seg");seg.innerHTML=OP.states.map(s=>'<button data-k="'+s.k+'">'+s.k+'</button>').join("");
+function setState(k){hbLive.state=k;document.getElementById("tLines").innerHTML=LINES[k].map(([c,t])=>'<span class="l '+c+'">'+t+'</span>').join("");document.getElementById("tsState").textContent=k;[...seg.children].forEach(b=>b.classList.toggle("on",b.dataset.k===k));try{localStorage.setItem("orrery-marks-tui",k)}catch(e){}}
+sizeSeg.addEventListener("click",e=>{const b=e.target.closest("button");if(b)setSize(+b.dataset.n)});
+seg.addEventListener("click",e=>{const b=e.target.closest("button");if(b)setState(b.dataset.k)});
+let sv=null,sz=25;try{sv=localStorage.getItem("orrery-marks-tui");const v=+localStorage.getItem("orrery-marks-tui-size");if(OP.sizes.includes(v))sz=v}catch(e){}
+setSize(sz);setState(LINES[sv]?sv:"thinking");
+})();
+</script>
+</body>
+</html>
