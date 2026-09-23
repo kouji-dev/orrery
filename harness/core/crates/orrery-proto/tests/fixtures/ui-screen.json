@@ -1,0 +1,57 @@
+{
+  "root": "root",
+  "nodes": {
+    "banner": {
+      "type": "banner",
+      "name": "Orrery",
+      "version": "0.1.0",
+      "logo": "orrery",
+      "workspace": "~/projects/app",
+      "trusted": true,
+      "model": "ollama · qwen3:4b"
+    },
+    "choose": {
+      "type": "list",
+      "items": [
+        { "value": "ollama", "label": "ollama", "detail": "on this machine" },
+        { "value": "gemini", "label": "gemini", "disabled": true }
+      ],
+      "selected": "ollama",
+      "action": "select"
+    },
+    "footer": { "type": "footer", "children": ["status"] },
+    "input": {
+      "type": "input",
+      "placeholder": "Type a message, or / for commands",
+      "mode": "prompt",
+      "commands": [{ "name": "/model", "args": "", "summary": "pick a model" }]
+    },
+    "retry": { "type": "button", "label": "Retry", "action": "press" },
+    "root": {
+      "type": "layout",
+      "mode": "fullscreen",
+      "children": ["banner", "thread", "input", "footer"]
+    },
+    "run": {
+      "type": "command",
+      "line": "cargo test",
+      "output": "ok",
+      "exit": 0,
+      "status": "done"
+    },
+    "details": { "type": "collapsible", "title": "details", "open": false, "children": ["run"] },
+    "note": {
+      "type": "surface",
+      "surface": { "kind": { "t": "text", "value": "trust this folder?" } }
+    },
+    "status": {
+      "type": "status",
+      "state": "thinking",
+      "title": "thinking",
+      "detail": "esc to interrupt",
+      "since_ms": 1200
+    },
+    "thread": { "type": "thread", "children": ["note", "choose", "retry", "details"] }
+  },
+  "turns": { "run-1": { "echo": "hello" } }
+}

@@ -13,7 +13,7 @@
  */
 
 import { EventType } from "@ag-ui/core";
-import type { Status, Surface, SurfaceKind } from "@orrery/protocol";
+import type { Status, Surface, SurfaceKind, UiDoc } from "@orrery/protocol";
 
 import {
   CONSENT_REQUEST,
@@ -77,6 +77,8 @@ export interface StoreState {
   live: string | null;
   gaps: Gap[];
   turns: TurnView[];
+  /** The UI document the host declared (decision 0002), once it has. */
+  ui?: UiDoc;
 }
 
 /** What changed, so a renderer can redraw a part rather than everything. */
@@ -87,6 +89,8 @@ export type StoreChange =
   | { kind: "surface-removed"; turn: string; surface: string }
   | { kind: "prompt-raised"; prompt: string }
   | { kind: "prompt-resolved"; prompt: string }
+  /** The UI document changed; `path` is relative to `/ui`, `""` for all of it. */
+  | { kind: "ui-changed"; path: string }
   /** A renderer's cue to re-attach with `since = <the last seq it saw>`. */
   | { kind: "gap-detected"; expected: number; got: number }
   /** An event this client has no handler for. Ignored, not rejected. */
@@ -158,6 +162,11 @@ export class SurfaceStore {
   live(): TurnView | undefined {
     const id = this.data.live;
     return id === null ? undefined : this.turn(id);
+  }
+
+  /** The UI document, as the host last declared it. */
+  ui(): UiDoc | undefined {
+    return this.data.ui;
   }
 
   /** Every gap detected so far. */
@@ -271,10 +280,18 @@ export class SurfaceStore {
           }
         });
       }
-      case EventType.STATE_SNAPSHOT:
-        return this.snapshot(event.snapshot);
+      case EventType.STATE_SNAPSHOT: {
+        const changes = this.uiSnapshot(event.snapshot);
+        const hasSurfaces =
+          (event.snapshot as { surfaces?: unknown } | null)?.surfaces !== undefined;
+        return hasSurfaces || changes.length === 0
+          ? [...changes, ...this.snapshot(event.snapshot)]
+          : changes;
+      }
       case EventType.STATE_DELTA:
-        return event.delta.flatMap((op) => this.patch(op));
+        return event.delta.flatMap((op) =>
+          uiRelative(op.path) !== undefined ? this.uiPatch(op) : this.patch(op),
+        );
       case EventType.CUSTOM:
         return this.custom(event.name, event.value);
       default:
@@ -323,6 +340,28 @@ export class SurfaceStore {
     }
     this.data.live = null;
     return [{ kind: "turn-settled", turn: turn.id }];
+  }
+
+  /** A snapshot's `ui` replaces the document whole. It touches no turn. */
+  private uiSnapshot(snapshot: unknown): StoreChange[] {
+    const ui = (snapshot as { ui?: unknown } | null)?.ui;
+    if (ui === undefined) return [];
+    if (ui === null || typeof ui !== "object") {
+      return [{ kind: "ignored", what: "unreadable ui snapshot" }];
+    }
+    this.data.ui = structuredClone(ui) as UiDoc;
+    return [{ kind: "ui-changed", path: "" }];
+  }
+
+  /** One op under `/ui`, with the RFC 6902 rules. Session-wide. */
+  private uiPatch(op: PatchOp): StoreChange[] {
+    const rel = uiRelative(op.path)!;
+    if (!this.data.ui) {
+      return [{ kind: "ignored", what: `ui patch before any ui snapshot: ${op.path}` }];
+    }
+    const why = jsonPatch(this.data.ui as unknown as Record<string, unknown>, op, rel);
+    if (why) return [{ kind: "ignored", what: `ui patch ${op.path}: ${why}` }];
+    return [{ kind: "ui-changed", path: rel }];
   }
 
   private snapshot(snapshot: unknown): StoreChange[] {
@@ -453,4 +492,52 @@ function promptFromJson(value: Record<string, unknown>): PromptView | null {
       typeof value["deadline_ms"] === "number" ? (value["deadline_ms"] as number) : 0,
     resolved: null,
   };
+}
+
+/** The part of a pointer under `/ui`, or `undefined` for any other root. */
+function uiRelative(path: string): string | undefined {
+  if (!path.startsWith("/ui")) return undefined;
+  const rest = path.slice(3);
+  return rest === "" || rest.startsWith("/") ? rest : undefined;
+}
+
+/** Apply one op at `rel` with the RFC 6902 rules; a reason when it cannot. */
+function jsonPatch(doc: Record<string, unknown>, op: PatchOp, rel: string): string | undefined {
+  const tokens = rel.split("/").slice(1).map(unescape);
+  const last = tokens.pop();
+  if (last === undefined) return "cannot replace the whole document with a patch";
+  let parent: unknown = doc;
+  for (const token of tokens) {
+    if (Array.isArray(parent)) parent = parent[Number(token)];
+    else if (parent !== null && typeof parent === "object") {
+      parent = (parent as Record<string, unknown>)[token];
+    } else parent = undefined;
+    if (parent === undefined) return `no parent at ${tokens.join("/")}`;
+  }
+  if (Array.isArray(parent)) {
+    const at = last === "-" ? parent.length : Number(last);
+    if (!Number.isInteger(at)) return `bad index ${last}`;
+    if (op.op === "add") {
+      if (at > parent.length) return `index ${at} past the end`;
+      parent.splice(at, 0, structuredClone(op.value));
+    } else if (op.op === "replace") {
+      if (at >= parent.length) return `no element ${at}`;
+      parent[at] = structuredClone(op.value);
+    } else if (op.op === "remove") {
+      if (at >= parent.length) return `no element ${at}`;
+      parent.splice(at, 1);
+    } else return "append to an array element";
+    return undefined;
+  }
+  if (parent === null || typeof parent !== "object") return "parent is not an object or an array";
+  const map = parent as Record<string, unknown>;
+  if (op.op === "add" || op.op === "replace") map[last] = structuredClone(op.value);
+  else if (op.op === "remove") {
+    if (!(last in map)) return `no key ${last}`;
+    delete map[last];
+  } else {
+    const current = map[last];
+    map[last] = typeof current === "string" ? current + op.value : op.value;
+  }
+  return undefined;
 }

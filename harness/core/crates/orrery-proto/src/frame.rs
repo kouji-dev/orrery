@@ -11,6 +11,7 @@ use crate::ids::{
 use crate::message::ContentBlock;
 use crate::scope::Subject;
 use crate::surface::{Surface, SurfacePatch};
+use crate::ui::{UiDoc, UiOp};
 
 /// Why something stopped early.
 #[non_exhaustive]
@@ -508,6 +509,23 @@ pub enum Event {
         /// What went wrong.
         detail: ErrorDetail,
     },
+    /// The whole UI document (decision 0002). Sent when a client attaches,
+    /// and whenever a patch could not be trusted to land on what it has.
+    #[serde(rename = "ui.snapshot")]
+    UiSnapshot {
+        /// Where this sits in the session's order.
+        seq: Seq,
+        /// The document.
+        doc: UiDoc,
+    },
+    /// A change to the UI document, as ops under `/ui`, applied in order.
+    #[serde(rename = "ui")]
+    Ui {
+        /// Where this sits in the session's order.
+        seq: Seq,
+        /// The ops.
+        ops: Vec<UiOp>,
+    },
 }
 
 impl Event {
@@ -521,7 +539,9 @@ impl Event {
             | Event::ToolSettled { seq, .. }
             | Event::ConsentRequest { seq, .. }
             | Event::TurnSettled { seq, .. }
-            | Event::Error { seq, .. } => *seq,
+            | Event::Error { seq, .. }
+            | Event::UiSnapshot { seq, .. }
+            | Event::Ui { seq, .. } => *seq,
         }
     }
 }

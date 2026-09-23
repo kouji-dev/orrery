@@ -10,7 +10,7 @@
 //! travels the other way, as an `intent` the kernel validates.
 
 use orrery_agui::{AguiEvent, Frame, PatchOp};
-use orrery_proto::{Outcome, StackDir, Status, Surface, SurfaceKind, TextStyle};
+use orrery_proto::{Outcome, StackDir, Status, Surface, SurfaceKind, TextStyle, UiDoc};
 use serde::{Deserialize, Serialize};
 
 /// The turn surfaces land in when replay picks up mid-turn.
@@ -127,6 +127,9 @@ pub struct StoreState {
     pub gaps: Vec<Gap>,
     /// In arrival order.
     pub turns: Vec<TurnView>,
+    /// The UI document the host declared (decision 0002), once it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui: Option<UiDoc>,
 }
 
 /// What changed, so a renderer can redraw a part rather than everything.
@@ -166,6 +169,11 @@ pub enum StoreChange {
     PromptResolved {
         /// Which prompt.
         prompt: String,
+    },
+    /// The UI document changed: a node, the root, or a turn's metadata.
+    UiChanged {
+        /// What changed, relative to `/ui`: `/nodes/banner/model`.
+        path: String,
     },
     /// A frame was lost.
     ///
@@ -376,8 +384,23 @@ impl SurfaceStore {
                     }
                 })
             }
-            AguiEvent::StateSnapshot { snapshot } => self.snapshot(snapshot),
-            AguiEvent::StateDelta { delta } => delta.iter().flat_map(|op| self.patch(op)).collect(),
+            AguiEvent::StateSnapshot { snapshot } => {
+                let mut changes = self.ui_snapshot(snapshot);
+                if snapshot.get("surfaces").is_some() || changes.is_empty() {
+                    changes.extend(self.snapshot(snapshot));
+                }
+                changes
+            }
+            AguiEvent::StateDelta { delta } => delta
+                .iter()
+                .flat_map(|op| {
+                    if ui_relative(op.path()).is_some() {
+                        self.ui_patch(op)
+                    } else {
+                        self.patch(op)
+                    }
+                })
+                .collect(),
             AguiEvent::Custom { name, value } => self.custom(name, value),
             other => vec![StoreChange::Ignored {
                 what: other.type_name().to_owned(),
@@ -443,6 +466,65 @@ impl SurfaceStore {
         let id = turn.id.clone();
         self.state.live = None;
         vec![StoreChange::TurnSettled { turn: id }]
+    }
+
+    /// The UI document, as the host last declared it.
+    #[must_use]
+    pub fn ui(&self) -> Option<&UiDoc> {
+        self.state.ui.as_ref()
+    }
+
+    /// A snapshot's `ui`, which replaces the document whole. Session-wide:
+    /// it touches no turn.
+    fn ui_snapshot(&mut self, snapshot: &serde_json::Value) -> Vec<StoreChange> {
+        let Some(value) = snapshot.get(orrery_agui::UI_KEY) else {
+            return Vec::new();
+        };
+        match serde_json::from_value::<UiDoc>(value.clone()) {
+            Ok(doc) => {
+                self.state.ui = Some(doc);
+                vec![StoreChange::UiChanged { path: String::new() }]
+            }
+            Err(e) => vec![StoreChange::Ignored {
+                what: format!("unreadable ui snapshot: {e}"),
+            }],
+        }
+    }
+
+    /// One op under `/ui`. Session-wide, applied whether or not a run is live.
+    ///
+    /// Through JSON, with the RFC 6902 rules — `add` inserts (and `/-`
+    /// appends to an array), `remove` takes the key or the element away — so
+    /// the document a client holds is exactly the host's after the same ops.
+    fn ui_patch(&mut self, op: &PatchOp) -> Vec<StoreChange> {
+        let Some(rel) = ui_relative(op.path()) else {
+            return Vec::new();
+        };
+        let rel = rel.to_owned();
+        let Some(doc) = self.state.ui.as_ref() else {
+            return vec![StoreChange::Ignored {
+                what: format!("ui patch before any ui snapshot: {}", op.path()),
+            }];
+        };
+        let Ok(mut json) = serde_json::to_value(doc) else {
+            return vec![StoreChange::Ignored {
+                what: "unserialisable ui document".into(),
+            }];
+        };
+        if let Err(why) = json_patch(&mut json, op, &rel) {
+            return vec![StoreChange::Ignored {
+                what: format!("ui patch {}: {why}", op.path()),
+            }];
+        }
+        match serde_json::from_value::<UiDoc>(json) {
+            Ok(updated) => {
+                self.state.ui = Some(updated);
+                vec![StoreChange::UiChanged { path: rel }]
+            }
+            Err(e) => vec![StoreChange::Ignored {
+                what: format!("ui patch {} left the document ill-formed: {e}", op.path()),
+            }],
+        }
     }
 
     fn snapshot(&mut self, snapshot: &serde_json::Value) -> Vec<StoreChange> {
@@ -684,4 +766,66 @@ fn outcome_surface(outcome: &Outcome) -> Option<Surface> {
         Outcome::Ok { surface, .. } | Outcome::Truncated { surface, .. } => surface.clone(),
         _ => None,
     }
+}
+
+/// The part of a pointer under `/ui`, or `None` for any other root.
+fn ui_relative(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix(orrery_agui::UI_ROOT)?;
+    (rest.is_empty() || rest.starts_with('/')).then_some(rest)
+}
+
+/// Apply one op at `rel` (a JSON Pointer) with the RFC 6902 rules.
+fn json_patch(doc: &mut serde_json::Value, op: &PatchOp, rel: &str) -> Result<(), String> {
+    use serde_json::Value;
+    let unescape = |t: &str| t.replace("~1", "/").replace("~0", "~");
+    let (parent, last) = match rel.rfind('/') {
+        Some(i) => (&rel[..i], unescape(&rel[i + 1..])),
+        None => return Err("cannot replace the whole document with a patch".into()),
+    };
+    let slot = doc
+        .pointer_mut(parent)
+        .ok_or_else(|| format!("no parent at `{parent}`"))?;
+    match (op, slot) {
+        (PatchOp::Add { value, .. }, Value::Array(items)) => {
+            if last == "-" {
+                items.push(value.clone());
+            } else {
+                let at: usize = last.parse().map_err(|_| format!("bad index `{last}`"))?;
+                if at > items.len() {
+                    return Err(format!("index {at} past the end"));
+                }
+                items.insert(at, value.clone());
+            }
+        }
+        (PatchOp::Add { value, .. }, Value::Object(map)) => {
+            map.insert(last, value.clone());
+        }
+        (PatchOp::Replace { value, .. }, Value::Array(items)) => {
+            let at: usize = last.parse().map_err(|_| format!("bad index `{last}`"))?;
+            *items.get_mut(at).ok_or_else(|| format!("no element {at}"))? = value.clone();
+        }
+        (PatchOp::Replace { value, .. }, Value::Object(map)) => {
+            // A replace that creates is lenient on purpose, like the surface
+            // path: the host sends one op whatever a client already holds.
+            map.insert(last, value.clone());
+        }
+        (PatchOp::Remove { .. }, Value::Array(items)) => {
+            let at: usize = last.parse().map_err(|_| format!("bad index `{last}`"))?;
+            if at >= items.len() {
+                return Err(format!("no element {at}"));
+            }
+            items.remove(at);
+        }
+        (PatchOp::Remove { .. }, Value::Object(map)) => {
+            map.remove(&last).ok_or_else(|| format!("no key `{last}`"))?;
+        }
+        (PatchOp::Append { value, .. }, Value::Object(map)) => match map.get_mut(&last) {
+            Some(Value::String(s)) => s.push_str(value),
+            _ => {
+                map.insert(last, Value::String(value.clone()));
+            }
+        },
+        (_, _) => return Err(format!("`{parent}` is not an object or an array")),
+    }
+    Ok(())
 }

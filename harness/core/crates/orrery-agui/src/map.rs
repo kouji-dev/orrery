@@ -22,6 +22,13 @@ pub const TURN_CANCELLED: &str = "orrery.turn.cancelled";
 /// The root the shared state's surfaces hang off.
 pub const SURFACES_ROOT: &str = "/surfaces";
 
+/// The root the UI document hangs off (decision 0002). Its ops are written
+/// relative to it, and put under it on the wire.
+pub const UI_ROOT: &str = "/ui";
+
+/// The key the UI document is under in a `STATE_SNAPSHOT`.
+pub const UI_KEY: &str = "ui";
+
 /// Escape one JSON Pointer reference token (RFC 6901 §3).
 #[must_use]
 pub fn escape(token: &str) -> String {

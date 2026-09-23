@@ -31,6 +31,6 @@ pub use drift::{AGUI_PROTOCOL_VERSION, AGUI_SCHEMA_URL};
 pub use encode::Encoder;
 pub use event::{AguiEvent, Frame, PatchOp};
 pub use map::{
-    CONSENT_REQUEST, CONSENT_RESOLVED, SURFACES_ROOT, TURN_CANCELLED, field_pointer,
+    CONSENT_REQUEST, CONSENT_RESOLVED, SURFACES_ROOT, TURN_CANCELLED, UI_KEY, UI_ROOT, field_pointer,
     surface_pointer,
 };

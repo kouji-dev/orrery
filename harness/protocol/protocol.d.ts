@@ -112,6 +112,30 @@ export type Event =
       seq: Seq;
       t: "error";
       [k: string]: unknown;
+    }
+  | {
+      /**
+       * The document.
+       */
+      doc: UiDoc;
+      /**
+       * Where this sits in the session's order.
+       */
+      seq: Seq;
+      t: "ui.snapshot";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The ops.
+       */
+      ops: UiOp[];
+      /**
+       * Where this sits in the session's order.
+       */
+      seq: Seq;
+      t: "ui";
+      [k: string]: unknown;
     };
 export type Seq = number;
 export type TurnId = string;
@@ -499,6 +523,219 @@ export type Subject = string;
  */
 export type ErrorScope = "transport" | "session" | "turn" | "tool" | "ext";
 /**
+ * A node: what it is, and its children by id.
+ */
+export type Node = {
+  /**
+   * Its children, in order.
+   */
+  children?: string[];
+  [k: string]: unknown;
+} & Node1;
+export type Node1 =
+  | {
+      /**
+       * Which arrangement.
+       */
+      mode: LayoutMode;
+      type: "layout";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * A logo, by URL or a client-known name (`orrery`).
+       */
+      logo?: string | null;
+      /**
+       * The model in use, when there is one.
+       */
+      model?: string | null;
+      /**
+       * The product's name.
+       */
+      name: string;
+      /**
+       * Whether that workspace's own configuration is in force.
+       */
+      trusted: boolean;
+      type: "banner";
+      /**
+       * Its version.
+       */
+      version: string;
+      /**
+       * The workspace the session runs in.
+       */
+      workspace: string;
+      [k: string]: unknown;
+    }
+  | {
+      type: "thread";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What `/` completes.
+       */
+      commands?: CommandSpec[];
+      /**
+       * What it is for.
+       */
+      mode: InputMode;
+      /**
+       * What the empty box says: what the keys do right now.
+       */
+      placeholder: string;
+      type: "input";
+      [k: string]: unknown;
+    }
+  | {
+      type: "footer";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * A dimmer line under it.
+       */
+      detail?: string | null;
+      /**
+       * When the state began, in milliseconds on the host's session clock, so a client can count the seconds without a patch per second.
+       */
+      since_ms?: number;
+      /**
+       * Which state.
+       */
+      state: AgentState;
+      /**
+       * What it is doing: `thinking · 3s` is drawn from this and `since_ms`.
+       */
+      title: string;
+      type: "status";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The surface.
+       */
+      surface: Surface;
+      type: "surface";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What choosing sends. `None` is a list to read, not to choose from.
+       */
+      action?: string | null;
+      /**
+       * The entries.
+       */
+      items: ListItem[];
+      /**
+       * The value the cursor starts on.
+       */
+      selected?: string | null;
+      type: "list";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What pressing it sends.
+       */
+      action: string;
+      /**
+       * What it says.
+       */
+      label: string;
+      type: "button";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Its exit code, once it has one.
+       */
+      exit?: number | null;
+      /**
+       * What was run.
+       */
+      line: string;
+      /**
+       * What it printed so far.
+       */
+      output?: string;
+      /**
+       * How far along it is.
+       */
+      status: Status;
+      type: "command";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Whether its children are shown.
+       */
+      open: boolean;
+      /**
+       * Its title.
+       */
+      title: string;
+      type: "collapsible";
+      [k: string]: unknown;
+    };
+/**
+ * How the screen is laid out. Declared by the host; every client implements every mode.
+ */
+export type LayoutMode = "fullscreen";
+/**
+ * What the input box is for right now.
+ */
+export type InputMode = "prompt" | "secret" | "answer" | "disabled";
+/**
+ * What the agent is doing, as the design's states name it.
+ */
+export type AgentState = "idle" | "loading" | "thinking" | "executing" | "waiting" | "done" | "error";
+/**
+ * One change to the UI document: RFC 6902, with paths relative to `/ui`.
+ *
+ * `/nodes/<id>` adds, swaps or removes a node; `/nodes/<id>/<field>` changes one prop; `/nodes/<id>/children` swaps the child list, and `/nodes/<id>/children/-` appends one child.
+ */
+export type UiOp =
+  | {
+      op: "add";
+      /**
+       * A JSON Pointer, relative to `/ui`.
+       */
+      path: string;
+      /**
+       * What to add.
+       */
+      value: {
+        [k: string]: unknown;
+      };
+      [k: string]: unknown;
+    }
+  | {
+      op: "replace";
+      /**
+       * A JSON Pointer, relative to `/ui`.
+       */
+      path: string;
+      /**
+       * What it becomes.
+       */
+      value: {
+        [k: string]: unknown;
+      };
+      [k: string]: unknown;
+    }
+  | {
+      op: "remove";
+      /**
+       * A JSON Pointer, relative to `/ui`.
+       */
+      path: string;
+      [k: string]: unknown;
+    };
+/**
  * How often the user has to be asked.
  *
  * Ordered `Never < Once < Always`, and narrowing takes the minimum: a child that asks every time cannot be promoted to a child that never asks.
@@ -870,6 +1107,7 @@ export interface Protocol {
   surface: Surface;
   surface_patch: SurfacePatch;
   tool_descriptor: ToolDescriptor;
+  ui: UiDoc;
   usage: Usage;
   [k: string]: unknown;
 }
@@ -1137,6 +1375,78 @@ export interface ErrorDetail {
    * Whether the same thing, tried again, might work.
    */
   retryable: boolean;
+  [k: string]: unknown;
+}
+/**
+ * The whole screen.
+ */
+export interface UiDoc {
+  /**
+   * Every node, by id.
+   */
+  nodes: {
+    [k: string]: Node;
+  };
+  /**
+   * The root node, a [`NodeKind::Layout`].
+   */
+  root: string;
+  /**
+   * What the host adds to each turn, by run id.
+   */
+  turns?: {
+    [k: string]: TurnMeta;
+  };
+  [k: string]: unknown;
+}
+/**
+ * A command the input box can complete and hint.
+ */
+export interface CommandSpec {
+  /**
+   * A usage hint: `[provider]`, `<command>`.
+   */
+  args?: string;
+  /**
+   * `/model`, or `!` for the shell.
+   */
+  name: string;
+  /**
+   * One line.
+   */
+  summary?: string;
+  [k: string]: unknown;
+}
+/**
+ * One entry of a [`NodeKind::List`].
+ */
+export interface ListItem {
+  /**
+   * A second, dimmer line.
+   */
+  detail?: string | null;
+  /**
+   * Shown, but cannot be chosen.
+   */
+  disabled?: boolean;
+  /**
+   * What is shown.
+   */
+  label: string;
+  /**
+   * What comes back when it is chosen.
+   */
+  value: string;
+  [k: string]: unknown;
+}
+/**
+ * What the host knows about one turn that its events do not say.
+ */
+export interface TurnMeta {
+  /**
+   * The line that started it, echoed above it.
+   */
+  echo?: string | null;
   [k: string]: unknown;
 }
 /**

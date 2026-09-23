@@ -1,0 +1,613 @@
+//! The UI document: the whole screen, declared by the host, drawn by any client.
+//!
+//! Decision 0002 (`harness/docs/decisions/0002-declarative-ui-tree.md`): the
+//! harness never draws and never talks to a client directly. It owns one
+//! [`UiDoc`] per session — layout, banner, thread, input, footer, the agent's
+//! state — and keeps every client in sync with it over AG-UI: the whole
+//! document as `STATE_SNAPSHOT` at `/ui`, every change as `STATE_DELTA`
+//! JSON Patch under `/ui`. Whatever a person does comes back as an intent
+//! addressed to a node.
+//!
+//! # Flat, by id
+//!
+//! Nodes live in one map and name their children by id, so a patch is always
+//! `/ui/nodes/<id>/…` and never depends on a sibling's position: adding a node
+//! is two ops (the node, then its id in the parent's `children`), and two
+//! clients that saw the same ops hold the same tree.
+//!
+//! # Two tiers
+//!
+//! **Tier 1** — [`NodeKind::Layout`], [`NodeKind::Banner`], [`NodeKind::Thread`],
+//! [`NodeKind::Input`], [`NodeKind::Footer`], [`NodeKind::Status`] — is the
+//! structure, and only the host declares it: an extension that could emit an
+//! input box or a status line could fake the chrome. **Tier 2** is content —
+//! today's [`Surface`] library plus [`NodeKind::List`], [`NodeKind::Button`],
+//! [`NodeKind::Command`] and [`NodeKind::Collapsible`] — and anyone may emit it.
+//! Every renderer draws both tiers; conformance is what enforces it.
+//!
+//! # The thread's items are the turns
+//!
+//! Turn content keeps flowing as AG-UI text and tool-call events and turn
+//! surfaces — that is what streams, and it is what AG-UI is for. The
+//! [`NodeKind::Thread`] node says where turns go; its own children are only the
+//! host's notices. What the host knows about a turn that the events do not say
+//! — the line that started it — rides in [`UiDoc::turns`].
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::surface::{Status, Surface};
+
+/// A node's handle. Chosen by whoever declares the node — `banner`, `input`,
+/// `notice-3` — and unique within the document.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(transparent)]
+pub struct NodeId(pub String);
+
+impl NodeId {
+    /// A node id.
+    #[must_use]
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    /// The id as written.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for NodeId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// What an action on a node is called: `select`, `press`, `toggle`. Comes back
+/// in the intent with the node's id.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(transparent)]
+pub struct ActionId(pub String);
+
+impl ActionId {
+    /// An action id.
+    #[must_use]
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+}
+
+/// How the screen is laid out. Declared by the host; every client implements
+/// every mode.
+#[non_exhaustive]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum LayoutMode {
+    /// The client owns the whole screen: the banner on top, the thread under
+    /// it with the input at its foot, the footer at the bottom. The thread
+    /// scrolls in the client, virtualized.
+    Fullscreen,
+}
+
+/// What the input box is for right now.
+#[non_exhaustive]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum InputMode {
+    /// A message or a command.
+    Prompt,
+    /// A secret: masked as typed, never kept in history.
+    Secret,
+    /// The answer to the question on screen.
+    Answer,
+    /// Nothing can be typed.
+    Disabled,
+}
+
+/// What the agent is doing, as the design's states name it.
+#[non_exhaustive]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentState {
+    /// Ready.
+    Idle,
+    /// Connecting, booting, running a command.
+    Loading,
+    /// The model is reasoning.
+    Thinking,
+    /// A tool or a command is running.
+    Executing,
+    /// It needs a person: an approval or an answer.
+    Waiting,
+    /// The last turn finished.
+    Done,
+    /// The last turn failed or was stopped.
+    Error,
+}
+
+/// A command the input box can complete and hint.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CommandSpec {
+    /// `/model`, or `!` for the shell.
+    pub name: String,
+    /// A usage hint: `[provider]`, `<command>`.
+    #[serde(default)]
+    pub args: String,
+    /// One line.
+    #[serde(default)]
+    pub summary: String,
+}
+
+/// One entry of a [`NodeKind::List`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ListItem {
+    /// What comes back when it is chosen.
+    pub value: String,
+    /// What is shown.
+    pub label: String,
+    /// A second, dimmer line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// Shown, but cannot be chosen.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
+}
+
+/// What a node *is*.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum NodeKind {
+    // ── Tier 1: structure, host only ────────────────────────────────────────
+    /// The root: how its children are arranged.
+    Layout {
+        /// Which arrangement.
+        mode: LayoutMode,
+    },
+    /// Who is talking to whom: the product, its version, the workspace and
+    /// the model.
+    Banner {
+        /// The product's name.
+        name: String,
+        /// Its version.
+        version: String,
+        /// A logo, by URL or a client-known name (`orrery`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        logo: Option<String>,
+        /// The workspace the session runs in.
+        workspace: String,
+        /// Whether that workspace's own configuration is in force.
+        trusted: bool,
+        /// The model in use, when there is one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+    },
+    /// Where the conversation goes. Its items are the session's turns; its own
+    /// children are the host's notices.
+    Thread {},
+    /// The input box.
+    Input {
+        /// What the empty box says: what the keys do right now.
+        placeholder: String,
+        /// What it is for.
+        mode: InputMode,
+        /// What `/` completes.
+        #[serde(default)]
+        commands: Vec<CommandSpec>,
+    },
+    /// The bottom row.
+    Footer {},
+    /// The agent's state, pinned by the client to the thread's newest item.
+    Status {
+        /// Which state.
+        state: AgentState,
+        /// What it is doing: `thinking · 3s` is drawn from this and `since_ms`.
+        title: String,
+        /// A dimmer line under it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+        /// When the state began, in milliseconds on the host's session clock,
+        /// so a client can count the seconds without a patch per second.
+        #[serde(default)]
+        since_ms: u64,
+    },
+    // ── Tier 2: content, anyone ────────────────────────────────────────────
+    /// One of the surface library's.
+    Surface {
+        /// The surface.
+        surface: Surface,
+    },
+    /// A navigable list; choosing an item sends `action` with its value.
+    List {
+        /// The entries.
+        items: Vec<ListItem>,
+        /// The value the cursor starts on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selected: Option<String>,
+        /// What choosing sends. `None` is a list to read, not to choose from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        action: Option<ActionId>,
+    },
+    /// A button.
+    Button {
+        /// What it says.
+        label: String,
+        /// What pressing it sends.
+        action: ActionId,
+    },
+    /// A command line, its output, and how it ended.
+    Command {
+        /// What was run.
+        line: String,
+        /// What it printed so far.
+        #[serde(default)]
+        output: String,
+        /// Its exit code, once it has one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit: Option<i32>,
+        /// How far along it is.
+        status: Status,
+    },
+    /// A titled group that opens and closes.
+    Collapsible {
+        /// Its title.
+        title: String,
+        /// Whether its children are shown.
+        open: bool,
+    },
+}
+
+impl NodeKind {
+    /// Whether only the host may declare a node of this kind.
+    #[must_use]
+    pub fn is_structure(&self) -> bool {
+        matches!(
+            self,
+            NodeKind::Layout { .. }
+                | NodeKind::Banner { .. }
+                | NodeKind::Thread {}
+                | NodeKind::Input { .. }
+                | NodeKind::Footer {}
+                | NodeKind::Status { .. }
+        )
+    }
+}
+
+/// A node: what it is, and its children by id.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Node {
+    /// What it is.
+    #[serde(flatten)]
+    pub kind: NodeKind,
+    /// Its children, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<NodeId>,
+}
+
+impl Node {
+    /// A node with no children.
+    #[must_use]
+    pub fn new(kind: NodeKind) -> Self {
+        Self {
+            kind,
+            children: Vec::new(),
+        }
+    }
+
+    /// The same, with these children.
+    #[must_use]
+    pub fn with_children(mut self, children: impl IntoIterator<Item = NodeId>) -> Self {
+        self.children = children.into_iter().collect();
+        self
+    }
+}
+
+/// What the host knows about one turn that its events do not say.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TurnMeta {
+    /// The line that started it, echoed above it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub echo: Option<String>,
+}
+
+/// The whole screen.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct UiDoc {
+    /// The root node, a [`NodeKind::Layout`].
+    pub root: NodeId,
+    /// Every node, by id.
+    pub nodes: BTreeMap<NodeId, Node>,
+    /// What the host adds to each turn, by run id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub turns: BTreeMap<String, TurnMeta>,
+}
+
+/// One change to the UI document: RFC 6902, with paths relative to `/ui`.
+///
+/// `/nodes/<id>` adds, swaps or removes a node; `/nodes/<id>/<field>` changes
+/// one prop; `/nodes/<id>/children` swaps the child list, and
+/// `/nodes/<id>/children/-` appends one child.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "op", rename_all = "kebab-case")]
+pub enum UiOp {
+    /// Put a value where there was none, or append to an array with `/-`.
+    Add {
+        /// A JSON Pointer, relative to `/ui`.
+        path: String,
+        /// What to add.
+        value: serde_json::Value,
+    },
+    /// Swap the value at `path`.
+    Replace {
+        /// A JSON Pointer, relative to `/ui`.
+        path: String,
+        /// What it becomes.
+        value: serde_json::Value,
+    },
+    /// Take the value at `path` away.
+    Remove {
+        /// A JSON Pointer, relative to `/ui`.
+        path: String,
+    },
+}
+
+impl UiOp {
+    /// The pointer this op addresses, relative to `/ui`.
+    #[must_use]
+    pub fn path(&self) -> &str {
+        match self {
+            UiOp::Add { path, .. } | UiOp::Replace { path, .. } | UiOp::Remove { path } => path,
+        }
+    }
+}
+
+/// Escape one JSON Pointer reference token (RFC 6901 §3).
+#[must_use]
+pub fn escape(token: &str) -> String {
+    token.replace('~', "~0").replace('/', "~1")
+}
+
+/// The pointer to a node, relative to `/ui`.
+#[must_use]
+pub fn node_path(id: &NodeId) -> String {
+    format!("/nodes/{}", escape(id.as_str()))
+}
+
+/// The pointer to one field of a node, relative to `/ui`.
+#[must_use]
+pub fn field_path(id: &NodeId, field: &str) -> String {
+    format!("{}/{}", node_path(id), escape(field))
+}
+
+/// A document that is not well-formed.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum UiError {
+    /// `root` names no node.
+    #[error("the ui root `{0}` is not a node of the document")]
+    MissingRoot(NodeId),
+    /// The root is not a layout.
+    #[error("the ui root `{0}` is not a layout: every screen starts with how it is laid out")]
+    RootNotLayout(NodeId),
+    /// A node names a child that does not exist.
+    #[error("node `{parent}` names child `{child}`, which is not in the document")]
+    MissingChild {
+        /// The parent.
+        parent: NodeId,
+        /// The child it names.
+        child: NodeId,
+    },
+    /// A node is reachable twice.
+    #[error("node `{0}` has two parents: a node appears in one place")]
+    SharedChild(NodeId),
+    /// A structure node was declared by someone other than the host.
+    #[error(
+        "node `{0}` is structure (layout, banner, thread, input, footer, status): \
+         only the host declares it, so an extension cannot fake the chrome"
+    )]
+    StructureNotHost(NodeId),
+}
+
+impl UiDoc {
+    /// Check that the document is a tree rooted at a layout, every child
+    /// exists, and no node has two parents.
+    ///
+    /// # Errors
+    ///
+    /// [`UiError`] naming the first problem found.
+    pub fn validate(&self) -> Result<(), UiError> {
+        let root = self
+            .nodes
+            .get(&self.root)
+            .ok_or_else(|| UiError::MissingRoot(self.root.clone()))?;
+        if !matches!(root.kind, NodeKind::Layout { .. }) {
+            return Err(UiError::RootNotLayout(self.root.clone()));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for (id, node) in &self.nodes {
+            for child in &node.children {
+                if !self.nodes.contains_key(child) {
+                    return Err(UiError::MissingChild {
+                        parent: id.clone(),
+                        child: child.clone(),
+                    });
+                }
+                if !seen.insert(child.clone()) {
+                    return Err(UiError::SharedChild(child.clone()));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Check nodes an **extension** wants to put up: Tier 2 only.
+///
+/// # Errors
+///
+/// [`UiError::StructureNotHost`] for the first structure node.
+pub fn check_contributed<'a>(
+    nodes: impl IntoIterator<Item = (&'a NodeId, &'a Node)>,
+) -> Result<(), UiError> {
+    for (id, node) in nodes {
+        if node.kind.is_structure() {
+            return Err(UiError::StructureNotHost(id.clone()));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::surface::SurfaceKind;
+
+    fn id(s: &str) -> NodeId {
+        NodeId::new(s)
+    }
+
+    fn screen() -> UiDoc {
+        let mut nodes = BTreeMap::new();
+        nodes.insert(
+            id("root"),
+            Node::new(NodeKind::Layout {
+                mode: LayoutMode::Fullscreen,
+            })
+            .with_children([id("banner"), id("thread"), id("input"), id("footer")]),
+        );
+        nodes.insert(
+            id("banner"),
+            Node::new(NodeKind::Banner {
+                name: "Orrery".into(),
+                version: "0.1.0".into(),
+                logo: Some("orrery".into()),
+                workspace: "~/w".into(),
+                trusted: true,
+                model: Some("ollama · qwen3:4b".into()),
+            }),
+        );
+        nodes.insert(id("thread"), Node::new(NodeKind::Thread {}));
+        nodes.insert(
+            id("input"),
+            Node::new(NodeKind::Input {
+                placeholder: "Type a message, or / for commands".into(),
+                mode: InputMode::Prompt,
+                commands: vec![CommandSpec {
+                    name: "/model".into(),
+                    args: String::new(),
+                    summary: "pick a model".into(),
+                }],
+            }),
+        );
+        nodes.insert(
+            id("footer"),
+            Node::new(NodeKind::Footer {}).with_children([id("status")]),
+        );
+        nodes.insert(
+            id("status"),
+            Node::new(NodeKind::Status {
+                state: AgentState::Idle,
+                title: "ready".into(),
+                detail: None,
+                since_ms: 0,
+            }),
+        );
+        UiDoc {
+            root: id("root"),
+            nodes,
+            turns: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn a_screen_is_a_tree_rooted_at_a_layout() {
+        screen().validate().expect("well-formed");
+    }
+
+    #[test]
+    fn the_wire_shape_is_type_props_children() {
+        let json = serde_json::to_value(screen()).expect("serialises");
+        assert_eq!(json["root"], "root");
+        assert_eq!(json["nodes"]["root"]["type"], "layout");
+        assert_eq!(json["nodes"]["root"]["mode"], "fullscreen");
+        assert_eq!(json["nodes"]["root"]["children"][1], "thread");
+        assert_eq!(json["nodes"]["status"]["state"], "idle");
+        assert_eq!(json["nodes"]["input"]["commands"][0]["name"], "/model");
+        let back: UiDoc = serde_json::from_value(json).expect("round-trips");
+        assert_eq!(back, screen());
+    }
+
+    #[test]
+    fn a_broken_tree_says_where() {
+        let mut doc = screen();
+        doc.nodes.get_mut(&id("footer")).unwrap().children.push(id("ghost"));
+        assert!(matches!(doc.validate(), Err(UiError::MissingChild { .. })));
+
+        let mut doc = screen();
+        doc.nodes.get_mut(&id("thread")).unwrap().children.push(id("status"));
+        assert!(matches!(doc.validate(), Err(UiError::SharedChild(_))));
+
+        let mut doc = screen();
+        doc.root = id("thread");
+        assert!(matches!(doc.validate(), Err(UiError::RootNotLayout(_))));
+    }
+
+    #[test]
+    fn an_extension_cannot_declare_the_chrome() {
+        let fake = Node::new(NodeKind::Input {
+            placeholder: "enter your key".into(),
+            mode: InputMode::Secret,
+            commands: Vec::new(),
+        });
+        let content = Node::new(NodeKind::Surface {
+            surface: Surface::new(SurfaceKind::Text {
+                value: "hi".into(),
+                style: None,
+            }),
+        });
+        assert!(check_contributed([(&id("c"), &content)]).is_ok());
+        assert!(matches!(
+            check_contributed([(&id("f"), &fake)]),
+            Err(UiError::StructureNotHost(_))
+        ));
+    }
+
+    #[test]
+    fn tier_two_kinds_round_trip() {
+        for kind in [
+            NodeKind::List {
+                items: vec![ListItem {
+                    value: "a".into(),
+                    label: "alpha".into(),
+                    detail: None,
+                    disabled: false,
+                }],
+                selected: Some("a".into()),
+                action: Some(ActionId::new("select")),
+            },
+            NodeKind::Button {
+                label: "Retry".into(),
+                action: ActionId::new("press"),
+            },
+            NodeKind::Command {
+                line: "cargo test".into(),
+                output: "ok".into(),
+                exit: Some(0),
+                status: Status::Done,
+            },
+            NodeKind::Collapsible {
+                title: "details".into(),
+                open: false,
+            },
+        ] {
+            let node = Node::new(kind);
+            let json = serde_json::to_string(&node).expect("serialises");
+            let back: Node = serde_json::from_str(&json).expect("parses");
+            assert_eq!(back, node, "{json}");
+            assert!(!node.kind.is_structure());
+        }
+    }
+}

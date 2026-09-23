@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use orrery_proto::{Event, Outcome, Surface, SurfaceId, SurfaceKind, SurfacePatch};
+use orrery_proto::{Event, Outcome, Surface, SurfaceId, SurfaceKind, SurfacePatch, UiOp};
 
 use crate::event::{AguiEvent, PatchOp};
 use crate::map;
@@ -124,6 +124,12 @@ impl Encoder {
                         .unwrap_or_else(|| "turn".into()),
                     detail.code
                 )),
+            }],
+            Event::UiSnapshot { doc, .. } => vec![AguiEvent::StateSnapshot {
+                snapshot: serde_json::json!({ map::UI_KEY: doc }),
+            }],
+            Event::Ui { ops, .. } => vec![AguiEvent::StateDelta {
+                delta: ops.iter().filter_map(ui_op).collect(),
             }],
             // `Event` is `#[non_exhaustive]`: an unmapped variant becomes a
             // `Custom` rather than nothing, so it is visible instead of lost.
@@ -251,6 +257,24 @@ impl Encoder {
             }],
         }
     }
+}
+
+/// One UI op, moved under `/ui`.
+fn ui_op(op: &UiOp) -> Option<PatchOp> {
+    let at = |path: &str| format!("{}{path}", map::UI_ROOT);
+    Some(match op {
+        UiOp::Add { path, value } => PatchOp::Add {
+            path: at(path),
+            value: value.clone(),
+        },
+        UiOp::Replace { path, value } => PatchOp::Replace {
+            path: at(path),
+            value: value.clone(),
+        },
+        UiOp::Remove { path } => PatchOp::Remove { path: at(path) },
+        // `UiOp` is `#[non_exhaustive]`.
+        _ => return None,
+    })
 }
 
 fn state_delta(op: PatchOp) -> AguiEvent {

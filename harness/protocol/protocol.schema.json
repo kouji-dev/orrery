@@ -13,6 +13,7 @@
     "surface",
     "surface_patch",
     "tool_descriptor",
+    "ui",
     "usage"
   ],
   "properties": {
@@ -43,11 +44,68 @@
     "tool_descriptor": {
       "$ref": "#/definitions/ToolDescriptor"
     },
+    "ui": {
+      "$ref": "#/definitions/UiDoc"
+    },
     "usage": {
       "$ref": "#/definitions/Usage"
     }
   },
   "definitions": {
+    "AgentState": {
+      "description": "What the agent is doing, as the design's states name it.",
+      "oneOf": [
+        {
+          "description": "Ready.",
+          "type": "string",
+          "enum": [
+            "idle"
+          ]
+        },
+        {
+          "description": "Connecting, booting, running a command.",
+          "type": "string",
+          "enum": [
+            "loading"
+          ]
+        },
+        {
+          "description": "The model is reasoning.",
+          "type": "string",
+          "enum": [
+            "thinking"
+          ]
+        },
+        {
+          "description": "A tool or a command is running.",
+          "type": "string",
+          "enum": [
+            "executing"
+          ]
+        },
+        {
+          "description": "It needs a person: an approval or an answer.",
+          "type": "string",
+          "enum": [
+            "waiting"
+          ]
+        },
+        {
+          "description": "The last turn finished.",
+          "type": "string",
+          "enum": [
+            "done"
+          ]
+        },
+        {
+          "description": "The last turn failed or was stopped.",
+          "type": "string",
+          "enum": [
+            "error"
+          ]
+        }
+      ]
+    },
     "Aspect": {
       "description": "What a capability is *about*.\n\nThe wire names are pinned per variant rather than derived, because two of them (`mem.read`, `mem.write`) are dotted and no `rename_all` rule produces a dot.",
       "oneOf": [
@@ -299,6 +357,29 @@
         },
         "value": {
           "description": "What is sent back on selection.",
+          "type": "string"
+        }
+      }
+    },
+    "CommandSpec": {
+      "description": "A command the input box can complete and hint.",
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "args": {
+          "description": "A usage hint: `[provider]`, `<command>`.",
+          "default": "",
+          "type": "string"
+        },
+        "name": {
+          "description": "`/model`, or `!` for the shell.",
+          "type": "string"
+        },
+        "summary": {
+          "description": "One line.",
+          "default": "",
           "type": "string"
         }
       }
@@ -1104,6 +1185,71 @@
               ]
             }
           }
+        },
+        {
+          "description": "The whole UI document (decision 0002). Sent when a client attaches, and whenever a patch could not be trusted to land on what it has.",
+          "type": "object",
+          "required": [
+            "doc",
+            "seq",
+            "t"
+          ],
+          "properties": {
+            "doc": {
+              "description": "The document.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/UiDoc"
+                }
+              ]
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "ui.snapshot"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A change to the UI document, as ops under `/ui`, applied in order.",
+          "type": "object",
+          "required": [
+            "ops",
+            "seq",
+            "t"
+          ],
+          "properties": {
+            "ops": {
+              "description": "The ops.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/UiOp"
+              }
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "ui"
+              ]
+            }
+          }
         }
       ]
     },
@@ -1304,6 +1450,80 @@
           "type": "integer",
           "format": "uint64",
           "minimum": 0.0
+        }
+      }
+    },
+    "InputMode": {
+      "description": "What the input box is for right now.",
+      "oneOf": [
+        {
+          "description": "A message or a command.",
+          "type": "string",
+          "enum": [
+            "prompt"
+          ]
+        },
+        {
+          "description": "A secret: masked as typed, never kept in history.",
+          "type": "string",
+          "enum": [
+            "secret"
+          ]
+        },
+        {
+          "description": "The answer to the question on screen.",
+          "type": "string",
+          "enum": [
+            "answer"
+          ]
+        },
+        {
+          "description": "Nothing can be typed.",
+          "type": "string",
+          "enum": [
+            "disabled"
+          ]
+        }
+      ]
+    },
+    "LayoutMode": {
+      "description": "How the screen is laid out. Declared by the host; every client implements every mode.",
+      "oneOf": [
+        {
+          "description": "The client owns the whole screen: the banner on top, the thread under it with the input at its foot, the footer at the bottom. The thread scrolls in the client, virtualized.",
+          "type": "string",
+          "enum": [
+            "fullscreen"
+          ]
+        }
+      ]
+    },
+    "ListItem": {
+      "description": "One entry of a [`NodeKind::List`].",
+      "type": "object",
+      "required": [
+        "label",
+        "value"
+      ],
+      "properties": {
+        "detail": {
+          "description": "A second, dimmer line.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "disabled": {
+          "description": "Shown, but cannot be chosen.",
+          "type": "boolean"
+        },
+        "label": {
+          "description": "What is shown.",
+          "type": "string"
+        },
+        "value": {
+          "description": "What comes back when it is chosen.",
+          "type": "string"
         }
       }
     },
@@ -1559,6 +1779,357 @@
           ]
         }
       ]
+    },
+    "Node": {
+      "description": "A node: what it is, and its children by id.",
+      "type": "object",
+      "oneOf": [
+        {
+          "description": "The root: how its children are arranged.",
+          "type": "object",
+          "required": [
+            "mode",
+            "type"
+          ],
+          "properties": {
+            "mode": {
+              "description": "Which arrangement.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/LayoutMode"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "layout"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Who is talking to whom: the product, its version, the workspace and the model.",
+          "type": "object",
+          "required": [
+            "name",
+            "trusted",
+            "type",
+            "version",
+            "workspace"
+          ],
+          "properties": {
+            "logo": {
+              "description": "A logo, by URL or a client-known name (`orrery`).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "model": {
+              "description": "The model in use, when there is one.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "The product's name.",
+              "type": "string"
+            },
+            "trusted": {
+              "description": "Whether that workspace's own configuration is in force.",
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "banner"
+              ]
+            },
+            "version": {
+              "description": "Its version.",
+              "type": "string"
+            },
+            "workspace": {
+              "description": "The workspace the session runs in.",
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Where the conversation goes. Its items are the session's turns; its own children are the host's notices.",
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "thread"
+              ]
+            }
+          }
+        },
+        {
+          "description": "The input box.",
+          "type": "object",
+          "required": [
+            "mode",
+            "placeholder",
+            "type"
+          ],
+          "properties": {
+            "commands": {
+              "description": "What `/` completes.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/CommandSpec"
+              }
+            },
+            "mode": {
+              "description": "What it is for.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/InputMode"
+                }
+              ]
+            },
+            "placeholder": {
+              "description": "What the empty box says: what the keys do right now.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "input"
+              ]
+            }
+          }
+        },
+        {
+          "description": "The bottom row.",
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "footer"
+              ]
+            }
+          }
+        },
+        {
+          "description": "The agent's state, pinned by the client to the thread's newest item.",
+          "type": "object",
+          "required": [
+            "state",
+            "title",
+            "type"
+          ],
+          "properties": {
+            "detail": {
+              "description": "A dimmer line under it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "since_ms": {
+              "description": "When the state began, in milliseconds on the host's session clock, so a client can count the seconds without a patch per second.",
+              "default": 0,
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "state": {
+              "description": "Which state.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/AgentState"
+                }
+              ]
+            },
+            "title": {
+              "description": "What it is doing: `thinking · 3s` is drawn from this and `since_ms`.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "status"
+              ]
+            }
+          }
+        },
+        {
+          "description": "One of the surface library's.",
+          "type": "object",
+          "required": [
+            "surface",
+            "type"
+          ],
+          "properties": {
+            "surface": {
+              "description": "The surface.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Surface"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "surface"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A navigable list; choosing an item sends `action` with its value.",
+          "type": "object",
+          "required": [
+            "items",
+            "type"
+          ],
+          "properties": {
+            "action": {
+              "description": "What choosing sends. `None` is a list to read, not to choose from.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "items": {
+              "description": "The entries.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/ListItem"
+              }
+            },
+            "selected": {
+              "description": "The value the cursor starts on.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "list"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A button.",
+          "type": "object",
+          "required": [
+            "action",
+            "label",
+            "type"
+          ],
+          "properties": {
+            "action": {
+              "description": "What pressing it sends.",
+              "type": "string"
+            },
+            "label": {
+              "description": "What it says.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "button"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A command line, its output, and how it ended.",
+          "type": "object",
+          "required": [
+            "line",
+            "status",
+            "type"
+          ],
+          "properties": {
+            "exit": {
+              "description": "Its exit code, once it has one.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32"
+            },
+            "line": {
+              "description": "What was run.",
+              "type": "string"
+            },
+            "output": {
+              "description": "What it printed so far.",
+              "default": "",
+              "type": "string"
+            },
+            "status": {
+              "description": "How far along it is.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Status"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "command"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A titled group that opens and closes.",
+          "type": "object",
+          "required": [
+            "open",
+            "title",
+            "type"
+          ],
+          "properties": {
+            "open": {
+              "description": "Whether its children are shown.",
+              "type": "boolean"
+            },
+            "title": {
+              "description": "Its title.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "collapsible"
+              ]
+            }
+          }
+        }
+      ],
+      "properties": {
+        "children": {
+          "description": "Its children, in order.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
     },
     "Outcome": {
       "description": "How something turned out.\n\nThe type that makes \"a denial is a value\" real at every layer: the tool registry returns it, the transcript stores it, the wire carries it, the renderer draws it. Nothing anywhere raises a denial as an error, because an error would have to be rendered by whoever caught it, and then two layers would be describing the same refusal in two different ways.",
@@ -2990,6 +3561,120 @@
     "TurnId": {
       "type": "string",
       "format": "uuid"
+    },
+    "TurnMeta": {
+      "description": "What the host knows about one turn that its events do not say.",
+      "type": "object",
+      "properties": {
+        "echo": {
+          "description": "The line that started it, echoed above it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "UiDoc": {
+      "description": "The whole screen.",
+      "type": "object",
+      "required": [
+        "nodes",
+        "root"
+      ],
+      "properties": {
+        "nodes": {
+          "description": "Every node, by id.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/Node"
+          }
+        },
+        "root": {
+          "description": "The root node, a [`NodeKind::Layout`].",
+          "type": "string"
+        },
+        "turns": {
+          "description": "What the host adds to each turn, by run id.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/TurnMeta"
+          }
+        }
+      }
+    },
+    "UiOp": {
+      "description": "One change to the UI document: RFC 6902, with paths relative to `/ui`.\n\n`/nodes/<id>` adds, swaps or removes a node; `/nodes/<id>/<field>` changes one prop; `/nodes/<id>/children` swaps the child list, and `/nodes/<id>/children/-` appends one child.",
+      "oneOf": [
+        {
+          "description": "Put a value where there was none, or append to an array with `/-`.",
+          "type": "object",
+          "required": [
+            "op",
+            "path",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "add"
+              ]
+            },
+            "path": {
+              "description": "A JSON Pointer, relative to `/ui`.",
+              "type": "string"
+            },
+            "value": {
+              "description": "What to add."
+            }
+          }
+        },
+        {
+          "description": "Swap the value at `path`.",
+          "type": "object",
+          "required": [
+            "op",
+            "path",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "replace"
+              ]
+            },
+            "path": {
+              "description": "A JSON Pointer, relative to `/ui`.",
+              "type": "string"
+            },
+            "value": {
+              "description": "What it becomes."
+            }
+          }
+        },
+        {
+          "description": "Take the value at `path` away.",
+          "type": "object",
+          "required": [
+            "op",
+            "path"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "remove"
+              ]
+            },
+            "path": {
+              "description": "A JSON Pointer, relative to `/ui`.",
+              "type": "string"
+            }
+          }
+        }
+      ]
     },
     "Usage": {
       "description": "What was actually spent.",

@@ -35,6 +35,7 @@ pub mod message;
 pub mod scope;
 pub mod surface;
 pub mod tool;
+pub mod ui;
 pub mod verdict;
 
 pub use authvar::AuthVar;
@@ -57,4 +58,8 @@ pub use surface::{
     SurfaceError, SurfaceKind, SurfacePatch, TaskItem, TextStyle, TreeNode,
 };
 pub use tool::ToolDescriptor;
+pub use ui::{
+    ActionId, AgentState, CommandSpec, InputMode, LayoutMode, ListItem, Node, NodeId, NodeKind,
+    TurnMeta, UiDoc, UiError, UiOp,
+};
 pub use verdict::Verdict;

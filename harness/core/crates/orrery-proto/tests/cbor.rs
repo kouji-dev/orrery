@@ -10,7 +10,7 @@
 
 use std::path::Path;
 
-use orrery_proto::{Event, Request, Surface};
+use orrery_proto::{Event, Request, Surface, UiDoc};
 
 fn fixtures(prefix: &str) -> Vec<(String, serde_json::Value)> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -53,7 +53,7 @@ where
 }
 
 mod cbor {
-    use super::{Event, Request, Surface, fixtures, round_trip};
+    use super::{Event, Request, Surface, UiDoc, fixtures, round_trip};
 
     #[test]
     fn frames_round_trip() {
@@ -69,6 +69,16 @@ mod cbor {
     fn surfaces_round_trip() {
         for (name, json) in fixtures("surface-") {
             round_trip::<Surface>(&name, &json);
+        }
+    }
+
+    #[test]
+    fn ui_documents_round_trip() {
+        for (name, json) in fixtures("ui-") {
+            round_trip::<UiDoc>(&name, &json);
+            let doc: UiDoc = serde_json::from_value(json).unwrap();
+            doc.validate()
+                .unwrap_or_else(|e| panic!("{name}: not a well-formed screen: {e}"));
         }
     }
 }

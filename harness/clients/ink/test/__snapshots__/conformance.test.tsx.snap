@@ -132,6 +132,14 @@ exports[`the conformance fixtures > tool-call: the store agrees at every checkpo
 "
 `;
 
+exports[`the conformance fixtures > tool-output-folded: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-9
+✓ builtin.read
+  {"path":"notes.txt"}
+  The secret word is marmalade.
+"
+`;
+
 exports[`the conformance fixtures > tree-surface: the store agrees at every checkpoint, then draws 1`] = `
 "── turn-20
 ✓ └▾ harness
@@ -139,3 +147,13 @@ exports[`the conformance fixtures > tree-surface: the store agrees at every chec
     └· clients
 "
 `;
+
+exports[`the conformance fixtures > ui-reattach: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-1 …
+▸ Hi.
+"
+`;
+
+exports[`the conformance fixtures > ui-screen: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > ui-tier2: the store agrees at every checkpoint, then draws 1`] = `""`;
