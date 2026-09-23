@@ -214,6 +214,65 @@ impl View {
         }
     }
 
+    /// Put a node in the thread, after what is there: the node, then its id
+    /// among the thread's children. A node already there is swapped in place.
+    pub fn notice(&mut self, node: &str, value: Node) -> Vec<UiOp> {
+        let key = id(node);
+        let json = serde_json::to_value(&value).unwrap_or(serde_json::Value::Null);
+        let known = self.doc.nodes.insert(key.clone(), value).is_some();
+        let mut ops = vec![UiOp::Add {
+            path: node_path(&key),
+            value: json,
+        }];
+        if known {
+            return ops;
+        }
+        let thread = self
+            .doc
+            .nodes
+            .get_mut(&id(THREAD))
+            .expect("every screen has a thread");
+        // An empty child list is not on the wire at all, so the first child
+        // brings the list with it.
+        ops.push(if thread.children.is_empty() {
+            UiOp::Add {
+                path: format!("{}/children", node_path(&id(THREAD))),
+                value: serde_json::json!([node]),
+            }
+        } else {
+            UiOp::Add {
+                path: format!("{}/children/-", node_path(&id(THREAD))),
+                value: serde_json::json!(node),
+            }
+        });
+        thread.children.push(key);
+        ops
+    }
+
+    /// Take a notice out of the thread: out of the children, then the node.
+    pub fn drop_notice(&mut self, node: &str) -> Vec<UiOp> {
+        let key = id(node);
+        if self.doc.nodes.remove(&key).is_none() {
+            return Vec::new();
+        }
+        let thread = self
+            .doc
+            .nodes
+            .get_mut(&id(THREAD))
+            .expect("every screen has a thread");
+        let mut ops = Vec::new();
+        if let Some(at) = thread.children.iter().position(|c| c == &key) {
+            thread.children.remove(at);
+            ops.push(UiOp::Remove {
+                path: format!("{}/children/{at}", node_path(&id(THREAD))),
+            });
+        }
+        ops.push(UiOp::Remove {
+            path: node_path(&key),
+        });
+        ops
+    }
+
     /// Back to taking a message.
     pub fn input_prompt(&mut self) -> Vec<UiOp> {
         self.input(InputMode::Prompt, PROMPT_PLACEHOLDER)
@@ -314,6 +373,27 @@ mod tests {
         let mut ops = v.echo("run-1", "hello");
         ops.extend(v.echo("run-2", "again"));
         client_copy(&v, &ops, base);
+    }
+
+    #[test]
+    fn a_notice_goes_into_the_thread_and_out_again() {
+        let mut v = view();
+        let base = serde_json::to_value(v.doc()).unwrap();
+        let pick = Node::new(NodeKind::List {
+            items: Vec::new(),
+            selected: None,
+            action: Some(orrery_proto::ActionId::new("select")),
+        });
+        let ops = v.notice("pick", pick.clone());
+        let base = client_copy(&v, &ops, base);
+        let ops = v.notice("pick-2", pick);
+        let base = client_copy(&v, &ops, base);
+        assert_eq!(v.doc().nodes[&id(THREAD)].children, [id("pick"), id("pick-2")]);
+        v.doc().validate().expect("still a tree");
+        let ops = v.drop_notice("pick");
+        client_copy(&v, &ops, base);
+        assert_eq!(v.doc().nodes[&id(THREAD)].children, [id("pick-2")]);
+        assert!(v.drop_notice("pick").is_empty(), "gone is gone");
     }
 
     #[test]

@@ -29,7 +29,7 @@ pub fn dispatch(cli: &Cli) -> ! {
         .unwrap_or_else(|e| fail(Exit::Usage, e));
     match &def.kind {
         ClientKind::InProcess(factory) => linked(cli, Arc::clone(factory), def.role),
-        ClientKind::External(spec) => external(cli, spec),
+        ClientKind::External(spec) => external(cli, spec, def.role),
     }
 }
 
@@ -111,11 +111,15 @@ impl Control for Kernel {
     fn command(&self, name: &str, args: Option<serde_json::Value>) {
         self.0.command(name, args);
     }
+
+    fn ui_intent(&self, node: &str, action: &str, value: serde_json::Value) {
+        self.0.ui_intent(node, action, value);
+    }
 }
 
 /// Where `/model` and `/login` read and save settings: this session's
 /// workspace and profile, and the user layer.
-fn config_source(cli: &Cli) -> crate::flows::ConfigSource {
+pub(crate) fn config_source(cli: &Cli) -> crate::flows::ConfigSource {
     crate::flows::ConfigSource {
         workspace: cli
             .workspace
@@ -135,7 +139,7 @@ fn config_source(cli: &Cli) -> crate::flows::ConfigSource {
 /// third-party client has to implement. No interpreter, no bundle path and no
 /// environment variable is special-cased here: what runs is the argv the table
 /// wrote, expanded and spawned by `orrery-client-spec`.
-fn external(cli: &Cli, spec: &ClientSpec) -> ! {
+fn external(cli: &Cli, spec: &ClientSpec, role: orrery_client_host::Role) -> ! {
     // Fail on the missing program *before* building a kernel: a person who
     // asked for a client this machine cannot run should get one sentence, not
     // a session that starts and then has nothing to draw it.
@@ -145,6 +149,17 @@ fn external(cli: &Cli, spec: &ClientSpec) -> ! {
 
     let session = crate::cmd::open_session(cli);
     let control = KernelControl::with_flows(&session, config_source(cli));
+    // The same start the linked client gets (decision 0002): the screen, and
+    // onboarding when nothing is set up. Published before the client
+    // connects; it is on the hub, and the hub re-sends the screen on attach.
+    if matches!(role, orrery_client_host::Role::Human)
+        && let Some(flows) = control.flows()
+    {
+        let trusted = crate::cmd::layers::resolve_quietly(cli, cli.profile.as_deref())
+            .trust
+            .is_trusted();
+        flows.start(env!("CARGO_PKG_VERSION"), trusted);
+    }
     let hub = session.hub();
     let id = session.id();
     let url = session.harness().block_on(async {

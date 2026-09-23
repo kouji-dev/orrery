@@ -32,12 +32,16 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use orrery_agui::{AguiEvent, Frame, PatchOp};
+use orrery_agui::{AguiEvent, Frame};
 use orrery_client_host::{ClientDef, Control, Frames, RenderCtx};
-use orrery_proto::{Choice, SessionId, Status, Surface, SurfaceId, SurfaceKind, TextStyle, TurnId};
+use orrery_proto::{Choice, Surface, SurfaceId, SurfaceKind, TextStyle};
 use tokio::sync::Notify;
 
 use crate::style;
+
+/// The node the question is put up as: the list a client moves a cursor over
+/// and answers with a node intent (decision 0002).
+const ASK_NODE: &str = "ask";
 
 /// Why nothing was answered.
 #[derive(Debug, PartialEq, Eq)]
@@ -173,6 +177,19 @@ struct AskControl {
 }
 
 impl Control for AskControl {
+    /// The answer as the declared screen asks for it: an action on the list.
+    fn ui_intent(&self, node: &str, _action: &str, value: serde_json::Value) {
+        if node != ASK_NODE {
+            return;
+        }
+        if let Ok(mut held) = self.answer.lock() {
+            *held = Some(value);
+        }
+        self.answered.notify_one();
+    }
+
+    /// The answer as a surface intent: a client that has not moved to the
+    /// declared screen yet still answers the question it was sent.
     fn intent(&self, surface: &str, value: serde_json::Value) {
         // One question is open. An intent about anything else is about a
         // surface this ask did not put up.
@@ -219,59 +236,24 @@ struct AskFrames {
 }
 
 impl AskFrames {
-    fn new(surface: &Surface, id: SurfaceId, answered: Arc<Notify>) -> Self {
-        let thread_id = SessionId::new().to_string();
-        let run_id = TurnId::new().to_string();
-        let pointer = orrery_agui::surface_pointer(id);
-
-        // The id is what makes an answer addressable: a client's `intent` names
-        // the surface it is about, and a surface with no id can be drawn but
-        // never answered.
-        let mut open = surface.clone();
-        open.id = Some(id);
-        open.status = Some(Status::Running);
-
-        let opening = vec![
-            frame(
+    /// The question as a screen of its own (decision 0002): the facts it is
+    /// about as surface nodes in the thread, the question as a list the client
+    /// moves a cursor over, the input saying what the keys do, and the agent
+    /// waiting. No run: nothing is running, somebody is being asked.
+    fn new(surface: &Surface, _id: SurfaceId, answered: Arc<Notify>) -> Self {
+        let opening = match screen(surface) {
+            Some(doc) => vec![frame(
                 1,
-                AguiEvent::RunStarted {
-                    thread_id: thread_id.clone(),
-                    run_id: run_id.clone(),
+                AguiEvent::StateSnapshot {
+                    snapshot: serde_json::json!({ orrery_agui::UI_KEY: doc }),
                 },
-            ),
-            frame(
-                2,
-                AguiEvent::StateDelta {
-                    delta: vec![PatchOp::Replace {
-                        path: pointer.clone(),
-                        value: serde_json::to_value(&open).unwrap_or(serde_json::Value::Null),
-                    }],
-                },
-            ),
-        ];
-        let closing = vec![
-            frame(
-                3,
-                AguiEvent::StateDelta {
-                    delta: vec![PatchOp::Replace {
-                        path: format!("{pointer}/status"),
-                        value: serde_json::json!("done"),
-                    }],
-                },
-            ),
-            frame(
-                4,
-                AguiEvent::RunFinished {
-                    thread_id,
-                    run_id,
-                    result: None,
-                },
-            ),
-        ];
+            )],
+            None => Vec::new(),
+        };
         Self {
             pending: VecDeque::new(),
             opening,
-            closing,
+            closing: Vec::new(),
             answered,
             phase: Phase::Opening,
         }
@@ -318,6 +300,92 @@ impl Frames for AskFrames {
         }
         self.pull().await
     }
+}
+
+/// The one-question screen: layout, thread, input, footer. No banner — the
+/// session has not started; it opens with its own.
+fn screen(surface: &Surface) -> Option<orrery_proto::UiDoc> {
+    use orrery_proto::{
+        ActionId, AgentState, InputMode, LayoutMode, ListItem, Node, NodeId, NodeKind, UiDoc,
+    };
+    let (above, prompt, choices, default) = match &surface.kind {
+        SurfaceKind::Question { .. } => {
+            let (prompt, choices, default) = question_parts(&surface.kind)?;
+            (Vec::new(), prompt, choices, default)
+        }
+        SurfaceKind::Stack { children, .. } => {
+            let (last, above) = children.split_last()?;
+            let (prompt, choices, default) = question_parts(&last.kind)?;
+            (above.to_vec(), prompt, choices, default)
+        }
+        _ => return None,
+    };
+    let id = |s: &str| NodeId::new(s);
+    let mut nodes = std::collections::BTreeMap::new();
+    let mut thread = Vec::new();
+    for (n, child) in above.into_iter().enumerate() {
+        let key = format!("ask-fact-{n}");
+        nodes.insert(id(&key), Node::new(NodeKind::Surface { surface: child }));
+        thread.push(id(&key));
+    }
+    nodes.insert(
+        id("ask-prompt"),
+        Node::new(NodeKind::Surface {
+            surface: Surface::new(SurfaceKind::Text {
+                value: prompt.to_owned(),
+                style: Some(TextStyle::Emphasis),
+            }),
+        }),
+    );
+    thread.push(id("ask-prompt"));
+    nodes.insert(
+        id(ASK_NODE),
+        Node::new(NodeKind::List {
+            items: choices
+                .iter()
+                .map(|c| ListItem {
+                    value: c.value.clone(),
+                    label: c.label.clone(),
+                    detail: None,
+                    disabled: false,
+                })
+                .collect(),
+            selected: default.cloned(),
+            action: Some(ActionId::new("select")),
+        }),
+    );
+    thread.push(id(ASK_NODE));
+    nodes.insert(
+        id("root"),
+        Node::new(NodeKind::Layout {
+            mode: LayoutMode::Fullscreen,
+        })
+        .with_children([id("thread"), id("input"), id("footer")]),
+    );
+    nodes.insert(id("thread"), Node::new(NodeKind::Thread {}).with_children(thread));
+    nodes.insert(
+        id("input"),
+        Node::new(NodeKind::Input {
+            placeholder: "↑↓ to choose · enter to select · esc to cancel".to_owned(),
+            mode: InputMode::Answer,
+            commands: Vec::new(),
+        }),
+    );
+    nodes.insert(id("footer"), Node::new(NodeKind::Footer {}).with_children([id("status")]));
+    nodes.insert(
+        id("status"),
+        Node::new(NodeKind::Status {
+            state: AgentState::Waiting,
+            title: "needs your answer".to_owned(),
+            detail: None,
+            since_ms: 0,
+        }),
+    );
+    Some(UiDoc {
+        root: id("root"),
+        nodes,
+        turns: std::collections::BTreeMap::new(),
+    })
 }
 
 fn frame(seq: u64, event: AguiEvent) -> Frame {
@@ -484,7 +552,7 @@ mod through_a_client {
     use std::sync::Arc;
 
     use async_trait::async_trait;
-    use orrery_agui::{AguiEvent, PatchOp};
+    use orrery_agui::AguiEvent;
     use orrery_client_host::{
         ClientDef, Control, Frames, RenderCtx, RenderError, Renderer, RendererFactory, Role,
     };
@@ -509,23 +577,20 @@ mod through_a_client {
         ) -> Result<(), RenderError> {
             let mut asked: Option<String> = None;
             while let Some(frame) = frames.next_frame().await {
-                // The surface arrives as a replace at `/surfaces/<id>`, which
-                // is how every client learns of one.
-                if let AguiEvent::StateDelta { delta } = &frame.event {
-                    for op in delta {
-                        if let PatchOp::Replace { path, value } = op {
-                            if let Some(id) = path.strip_prefix("/surfaces/") {
-                                if value.get("kind").and_then(|k| k.get("t"))
-                                    == Some(&serde_json::json!("question"))
-                                {
-                                    asked = Some(id.to_owned());
-                                }
+                // The question arrives as a list node of the declared screen,
+                // which is how every client learns of one now.
+                if let AguiEvent::StateSnapshot { snapshot } = &frame.event {
+                    let nodes = &snapshot["ui"]["nodes"];
+                    if let Some(map) = nodes.as_object() {
+                        for (id, node) in map {
+                            if node["type"] == "list" && !node["action"].is_null() {
+                                asked = Some(id.clone());
                             }
                         }
                     }
                 }
                 match (asked.as_deref(), self.answer.take()) {
-                    (Some(id), Some(answer)) => control.intent(id, answer),
+                    (Some(id), Some(answer)) => control.ui_intent(id, "select", answer),
                     // Asked, and not answering: the person pressed `^C`. The
                     // frames only end on an answer or a cancel, so a client
                     // that merely stopped reading would wait forever.

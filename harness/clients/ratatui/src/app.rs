@@ -125,6 +125,12 @@ pub struct App {
     ui_at: Option<u64>,
     /// Fullscreen: the thread's height at the last draw, for paging.
     thread_rows: u16,
+    /// Fullscreen: where this client has moved a list's cursor, by node id.
+    node_cursor: HashMap<String, String>,
+    /// Whether this client may take the whole screen when the host declares
+    /// it. Not when it is watching a session or has no terminal: those write
+    /// the transcript out, whatever layout a person at a keyboard would get.
+    may_fill: bool,
 }
 
 /// What the input box says when a message can be typed.
@@ -196,7 +202,17 @@ impl App {
             status_at: 0,
             ui_at: None,
             thread_rows: 0,
+            node_cursor: HashMap::new(),
+            may_fill: true,
         }
+    }
+
+    /// Never take the whole screen: write settled turns out as scrollback,
+    /// whatever layout the host declares. For watching and for no terminal.
+    #[must_use]
+    pub fn inline_only(mut self) -> Self {
+        self.may_fill = false;
+        self
     }
 
     /// Use this palette. Monochrome is the degraded terminal.
@@ -909,6 +925,12 @@ impl App {
             }
         }
         if let Some(out) = self.answer_key(key) {
+            return out;
+        }
+        // A list or a button the host is waiting on takes ↑↓ and Enter.
+        if self.fullscreen()
+            && let Some(out) = self.node_key(key)
+        {
             return out;
         }
         // Tab completes the command being typed, to the first that fits.

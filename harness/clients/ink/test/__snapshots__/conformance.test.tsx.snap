@@ -156,4 +156,6 @@ exports[`the conformance fixtures > ui-reattach: the store agrees at every check
 
 exports[`the conformance fixtures > ui-screen: the store agrees at every checkpoint, then draws 1`] = `""`;
 
+exports[`the conformance fixtures > ui-status-states: the store agrees at every checkpoint, then draws 1`] = `""`;
+
 exports[`the conformance fixtures > ui-tier2: the store agrees at every checkpoint, then draws 1`] = `""`;

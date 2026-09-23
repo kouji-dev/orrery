@@ -320,3 +320,37 @@ fn the_ink_client_reaches_the_kernel() {
         "the only thing left in its way is the missing terminal: {stderr}"
     );
 }
+
+/// A client that attaches after `serve` started still gets the screen the host
+/// declared (decision 0002): the handshake re-sends the UI document as a
+/// `STATE_SNAPSHOT`, whatever the replay ring still holds. Over the pipe and
+/// over HTTP alike.
+#[test]
+fn a_late_client_gets_the_declared_screen() {
+    let dir = common::workspace();
+    let served = serve(dir.path(), &["text-turn.jsonl"]);
+
+    let watcher = attach(dir.path(), &[&served.http, "--ui", "json", "--since", "0"]);
+    let submitter = attach(
+        dir.path(),
+        &[&served.pipe, "--ui", "json", "-p", "what is in Cargo.toml?"],
+    );
+    let submitter = submitter.wait_with_output().expect("the submitter finishes");
+    let watcher = watcher.wait_with_output().expect("the watcher finishes");
+
+    for (who, out) in [("pipe", &submitter.stdout), ("http", &watcher.stdout)] {
+        let seen = String::from_utf8_lossy(out);
+        let screen = seen
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .find(|e| e["type"] == "STATE_SNAPSHOT" && !e["snapshot"]["ui"].is_null())
+            .unwrap_or_else(|| panic!("the {who} client was sent the screen: {seen}"));
+        let ui = &screen["snapshot"]["ui"];
+        assert_eq!(ui["nodes"][ui["root"].as_str().unwrap()]["mode"], "fullscreen", "{ui}");
+        assert!(
+            ui["nodes"].as_object().unwrap().values().any(|n| n["type"] == "banner"),
+            "{ui}"
+        );
+        assert!(seen.contains("RUN_FINISHED"), "and the turn: {seen}");
+    }
+}

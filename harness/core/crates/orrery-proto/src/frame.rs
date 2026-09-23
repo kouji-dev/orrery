@@ -382,6 +382,22 @@ pub enum Request {
         /// What the surface produced.
         value: serde_json::Value,
     },
+    /// Act on a node of the UI document (decision 0002): a list item chosen,
+    /// a button pressed. Addressed to the node and the action it declared.
+    #[serde(rename = "ui.intent")]
+    UiIntent {
+        /// The request id.
+        id: ReqId,
+        /// Which session.
+        session: SessionId,
+        /// Which node.
+        node: crate::ui::NodeId,
+        /// Which of its actions.
+        action: crate::ui::ActionId,
+        /// What it carries: the chosen item's value, or null.
+        #[serde(default)]
+        value: serde_json::Value,
+    },
     /// Answer a consent prompt.
     #[serde(rename = "consent.answer")]
     ConsentAnswer {
@@ -425,6 +441,7 @@ impl Request {
             | Request::TurnSubmit { id, .. }
             | Request::TurnCancel { id, .. }
             | Request::Intent { id, .. }
+            | Request::UiIntent { id, .. }
             | Request::ConsentAnswer { id, .. }
             | Request::Command { id, .. }
             | Request::Query { id, .. } => *id,

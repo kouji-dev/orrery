@@ -1,0 +1,8 @@
+{
+  "t": "ui.intent",
+  "id": "0190f1c2-7a2b-7c3d-8e4f-5a6b7c8d9e0f",
+  "session": "0190f1c2-7a2b-7c3d-8e4f-5a6b7c8d9e10",
+  "node": "trust",
+  "action": "select",
+  "value": "yes"
+}

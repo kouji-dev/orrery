@@ -135,6 +135,9 @@ pub struct Flows {
     config: ConfigSource,
     handle: tokio::runtime::Handle,
     waiting: std::sync::Mutex<HashMap<SurfaceId, oneshot::Sender<serde_json::Value>>>,
+    /// Nodes of the UI document a flow is waiting on, by node id: the
+    /// action taken and what it carried.
+    waiting_nodes: std::sync::Mutex<HashMap<String, oneshot::Sender<(String, serde_json::Value)>>>,
     cancel: std::sync::Mutex<CancellationToken>,
     /// A flow is running.
     running: AtomicBool,
@@ -187,6 +190,7 @@ impl Flows {
             config,
             handle,
             waiting: std::sync::Mutex::new(HashMap::new()),
+            waiting_nodes: std::sync::Mutex::new(HashMap::new()),
             cancel: std::sync::Mutex::new(CancellationToken::new()),
             running: AtomicBool::new(false),
             turns,
@@ -272,6 +276,57 @@ impl Flows {
         sender.is_some_and(|tx| tx.send(value).is_ok())
     }
 
+    /// An action on a node a flow put up (decision 0002). False when nothing
+    /// was waiting on it — a stale key, or a node that was never a flow's.
+    pub fn ui_intent(&self, node: &str, action: &str, value: serde_json::Value) -> bool {
+        let sender = self
+            .waiting_nodes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(node);
+        sender.is_some_and(|tx| tx.send((action.to_owned(), value)).is_ok())
+    }
+
+    /// Put a node in the thread and wait for an action on it, or for Esc.
+    /// The node is taken away either way: it was a question, and is over.
+    #[allow(dead_code, reason = "the flows still ask with question surfaces; moving them to nodes changes what scripts send, and waits on a decision")]
+    async fn ask_node(
+        &self,
+        id: &str,
+        node: orrery_proto::Node,
+    ) -> Result<(String, serde_json::Value), FlowError> {
+        let (tx, rx) = oneshot::channel();
+        self.waiting_nodes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id.to_owned(), tx);
+        self.publisher.ui_notice(id, node);
+        self.publisher
+            .ui_status(orrery_proto::AgentState::Waiting, "needs your answer", None);
+        self.publisher.ui_input(
+            orrery_proto::InputMode::Answer,
+            "↑↓ to choose · enter to select · esc to cancel",
+        );
+        let cancel = self
+            .cancel
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let answer = tokio::select! {
+            answer = rx => answer.map_err(|_| FlowError::Cancelled),
+            () = cancel.cancelled() => Err(FlowError::Cancelled),
+        };
+        self.waiting_nodes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(id);
+        self.publisher.ui_drop(id);
+        self.publisher.ui_input_prompt();
+        self.publisher
+            .ui_status(orrery_proto::AgentState::Loading, "working", Some("esc to cancel"));
+        answer
+    }
+
     /// Stop the flow in flight, if there is one.
     pub fn cancel(&self) {
         self.cancel
@@ -308,7 +363,7 @@ impl Flows {
 
     /// The screen (decision 0002): the layout, the banner, an empty thread,
     /// the input and the footer, declared before anything is asked.
-    fn declare(&self, version: &str, trusted: bool) {
+    pub fn declare(&self, version: &str, trusted: bool) {
         let commands = self.commands.specs();
         self.publisher.declare(crate::view::View::new(
             crate::view::Banner {
@@ -388,6 +443,10 @@ impl Flows {
         // Nothing may still be waiting once the run is over: a late answer to a
         // closed question is dropped rather than answered into the next flow.
         self.waiting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        self.waiting_nodes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();

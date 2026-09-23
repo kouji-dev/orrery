@@ -70,9 +70,14 @@ impl RendererFactory for Factory {
             };
             if let Ok(terminal) = opened {
                 let width = terminal.size().map_or(HEADLESS_WIDTH, |s| s.width);
+                let app = if ctx.interactive {
+                    App::new(width)
+                } else {
+                    App::new(width).inline_only()
+                };
                 return Ok(Box::new(Tui {
                     terminal,
-                    app: App::new(width),
+                    app,
                     width,
                     interactive: ctx.interactive,
                     _guard: terminal::guard(),
@@ -80,7 +85,7 @@ impl RendererFactory for Factory {
             }
         }
         Ok(Box::new(Headless {
-            app: App::new(HEADLESS_WIDTH),
+            app: App::new(HEADLESS_WIDTH).inline_only(),
             sink: HeadlessScrollback::new(HEADLESS_WIDTH),
         }))
     }
@@ -265,6 +270,11 @@ fn send(control: &dyn Control, out: Outgoing) {
         Outgoing::Cancel => control.cancel(),
         Outgoing::Consent { prompt, answer } => control.consent(&prompt, answer),
         Outgoing::Intent { surface, value } => control.intent(&surface, value),
+        Outgoing::UiIntent {
+            node,
+            action,
+            value,
+        } => control.ui_intent(&node, &action, value),
         Outgoing::Command { name, args } => control.command(&name, args),
         Outgoing::Reattach { since } => control.reattach(since),
         Outgoing::Exit => {}

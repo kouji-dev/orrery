@@ -348,6 +348,11 @@ pub mod host {
                             }
                             // An answer continues a run already counted.
                             Line::Intent { surface, value } => control.intent(&surface, value),
+                            Line::UiIntent {
+                                node,
+                                action,
+                                value,
+                            } => control.ui_intent(&node, &action, value),
                         },
                         None => {
                             stdin_closed = true;
@@ -391,6 +396,11 @@ pub mod host {
             surface: String,
             value: serde_json::Value,
         },
+        UiIntent {
+            node: String,
+            action: String,
+            value: serde_json::Value,
+        },
     }
 
     fn read_line(line: &str) -> Line {
@@ -414,6 +424,22 @@ pub mod host {
                 };
             }
         }
+        // An action on a node of the UI document (decision 0002):
+        // `{"ui_intent":{"node":…,"action":…,"value":…}}`.
+        if line.starts_with('{')
+            && let Ok(value) = serde_json::from_str::<serde_json::Value>(line)
+            && let Some(act) = value.get("ui_intent")
+            && let (Some(node), Some(action)) = (
+                act.get("node").and_then(serde_json::Value::as_str),
+                act.get("action").and_then(serde_json::Value::as_str),
+            )
+        {
+            return Line::UiIntent {
+                node: node.to_owned(),
+                action: action.to_owned(),
+                value: act.get("value").cloned().unwrap_or(serde_json::Value::Null),
+            };
+        }
         if line.starts_with('{')
             && let Ok(value) = serde_json::from_str::<serde_json::Value>(line)
             && let Some(intent) = value.get("intent")
@@ -428,6 +454,21 @@ pub mod host {
             };
         }
         Line::Prompt(line.to_owned())
+    }
+
+    /// Lines of stdin, off the blocking reader and onto the loop.
+    fn stdin_lines() -> tokio::sync::mpsc::UnboundedReceiver<String> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::stdin().lock().lines() {
+                let Ok(line) = line else { return };
+                if tx.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        rx
     }
 
     #[cfg(test)]
@@ -458,6 +499,14 @@ pub mod host {
                     value: serde_json::json!({ "choice": "a" })
                 }
             );
+            assert_eq!(
+                read_line(r#"{"ui_intent":{"node":"trust","action":"select","value":"yes"}}"#),
+                Line::UiIntent {
+                    node: "trust".to_owned(),
+                    action: "select".to_owned(),
+                    value: serde_json::json!("yes")
+                }
+            );
             // A path is not a command, and JSON that is not an intent is a
             // prompt like any other.
             assert_eq!(read_line("/usr/bin"), Line::Prompt("/usr/bin".to_owned()));
@@ -467,20 +516,5 @@ pub mod host {
             );
             assert_eq!(read_line("hello"), Line::Prompt("hello".to_owned()));
         }
-    }
-
-    /// Lines of stdin, off the blocking reader and onto the loop.
-    fn stdin_lines() -> tokio::sync::mpsc::UnboundedReceiver<String> {
-        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-        std::thread::spawn(move || {
-            use std::io::BufRead;
-            for line in std::io::stdin().lock().lines() {
-                let Ok(line) = line else { return };
-                if tx.send(line).is_err() {
-                    return;
-                }
-            }
-        });
-        rx
     }
 }

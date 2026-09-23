@@ -173,6 +173,18 @@ impl Publisher {
         self.ui(crate::view::View::input_prompt);
     }
 
+    /// Put a node in the thread.
+    #[allow(dead_code, reason = "used by Flows::ask_node, whose first caller waits on a decision")]
+    pub fn ui_notice(&self, node: &str, value: orrery_proto::Node) {
+        self.ui(|v| v.notice(node, value));
+    }
+
+    /// Take a node out of the thread.
+    #[allow(dead_code, reason = "used by Flows::ask_node, whose first caller waits on a decision")]
+    pub fn ui_drop(&self, node: &str) {
+        self.ui(|v| v.drop_notice(node));
+    }
+
     /// The line a turn was started by.
     pub fn ui_echo(&self, turn: TurnId, line: &str) {
         self.ui(|v| v.echo(&turn.to_string(), line));

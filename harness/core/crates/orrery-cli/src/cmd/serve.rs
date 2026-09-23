@@ -40,7 +40,16 @@ pub const TICK: Duration = Duration::from_millis(33);
 /// Start a kernel with no client attached.
 pub fn dispatch(cli: &Cli, listen: Option<&str>) -> ! {
     let session = crate::cmd::session(cli);
-    let control = KernelControl::new(&session);
+    // Flows and a declared screen, so a client that attaches gets the same
+    // commands and the same screen a local one does (decision 0002). No
+    // onboarding: nobody is attached yet to be asked anything.
+    let control = KernelControl::with_flows(&session, crate::cmd::interactive::config_source(cli));
+    if let Some(flows) = control.flows() {
+        let trusted = crate::cmd::layers::resolve_quietly(cli, cli.profile.as_deref())
+            .trust
+            .is_trusted();
+        flows.declare(env!("CARGO_PKG_VERSION"), trusted);
+    }
     let hub = session.hub();
     let id = session.id();
 

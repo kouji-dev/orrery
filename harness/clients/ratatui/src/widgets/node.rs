@@ -19,7 +19,13 @@ pub const HANDLED: &[&str] = &["surface", "list", "button", "command", "collapsi
 
 /// The lines a node draws, each with its style. One place that knows each
 /// kind, so measuring and drawing cannot disagree.
-fn lines(doc: &UiDoc, id: &NodeId, width: u16, depth: usize) -> Vec<(String, Option<TextStyle>)> {
+fn lines(
+    doc: &UiDoc,
+    id: &NodeId,
+    cursor: Option<&str>,
+    width: u16,
+    depth: usize,
+) -> Vec<(String, Option<TextStyle>)> {
     let Some(node) = doc.nodes.get(id) else {
         return Vec::new();
     };
@@ -34,8 +40,9 @@ fn lines(doc: &UiDoc, id: &NodeId, width: u16, depth: usize) -> Vec<(String, Opt
         NodeKind::List {
             items, selected, ..
         } => {
+            let at = cursor.or(selected.as_deref());
             for item in items {
-                let cursor = if selected.as_deref() == Some(item.value.as_str()) {
+                let cursor = if at == Some(item.value.as_str()) {
                     "› "
                 } else {
                     "  "
@@ -86,7 +93,7 @@ fn lines(doc: &UiDoc, id: &NodeId, width: u16, depth: usize) -> Vec<(String, Opt
             push(format!("{mark} {title}"), Some(TextStyle::Emphasis));
             if *open {
                 for child in &node.children {
-                    out.extend(lines(doc, child, width, depth + 1));
+                    out.extend(lines(doc, child, None, width, depth + 1));
                 }
                 return out;
             }
@@ -111,17 +118,30 @@ fn lines(doc: &UiDoc, id: &NodeId, width: u16, depth: usize) -> Vec<(String, Opt
 pub fn measure(doc: &UiDoc, id: &NodeId, width: u16) -> u16 {
     match doc.nodes.get(id).map(|n| &n.kind) {
         Some(NodeKind::Surface { surface }) => super::measure(surface, width),
-        Some(_) => u16::try_from(lines(doc, id, width, 0).len()).unwrap_or(u16::MAX),
+        Some(_) => u16::try_from(lines(doc, id, None, width, 0).len()).unwrap_or(u16::MAX),
         None => 0,
     }
 }
 
 /// Draw a node into `area`.
 pub fn render(doc: &UiDoc, id: &NodeId, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    render_at(doc, id, None, area, buf, theme);
+}
+
+/// The same, with a list's cursor where this client has moved it rather than
+/// where the host declared it.
+pub fn render_at(
+    doc: &UiDoc,
+    id: &NodeId,
+    cursor: Option<&str>,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+) {
     match doc.nodes.get(id).map(|n| &n.kind) {
         Some(NodeKind::Surface { surface }) => super::render(surface, area, buf, theme),
         Some(_) => {
-            for (row, (text, style)) in lines(doc, id, area.width, 0).iter().enumerate() {
+            for (row, (text, style)) in lines(doc, id, cursor, area.width, 0).iter().enumerate() {
                 let row = u16::try_from(row).unwrap_or(u16::MAX);
                 if row >= area.height {
                     break;

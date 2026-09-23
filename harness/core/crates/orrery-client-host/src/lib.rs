@@ -86,6 +86,9 @@ pub trait Control: Send + Sync {
     fn consent(&self, _prompt: &str, _answer: ConsentAnswerKind) {}
     /// What a surface produced: a question's choice, a form's values.
     fn intent(&self, _surface: &str, _value: serde_json::Value) {}
+    /// An action on a node of the UI document: a list item chosen, a button
+    /// pressed (decision 0002).
+    fn ui_intent(&self, _node: &str, _action: &str, _value: serde_json::Value) {}
     /// Run a command: `/model`, `/login`, `/help`.
     ///
     /// Named rather than parsed here: the host owns what a command does, so

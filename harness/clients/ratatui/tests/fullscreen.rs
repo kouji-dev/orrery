@@ -150,3 +150,62 @@ fn a_secret_input_is_masked_as_typed() {
     let lines = draw(&mut app);
     assert!(!has(&lines, "sk-abc"), "a secret never reaches the screen:\n{}", lines.join("\n"));
 }
+
+/// A list the host waits on takes the keys: arrows skip what cannot be
+/// chosen, Enter sends the node's action with the chosen value. A button
+/// under it, newer, takes them instead.
+#[test]
+fn a_list_and_a_button_the_host_waits_on_answer_with_node_intents() {
+    use orrery_client_ratatui::event::Outgoing;
+    let (mut app, seq) = session(0);
+    app.apply(&frame(
+        seq + 1,
+        serde_json::json!({ "type": "STATE_DELTA", "delta": [
+            { "op": "add", "path": "/ui/nodes/trust", "value": {
+                "type": "list", "action": "select", "selected": "no", "items": [
+                    { "value": "yes", "label": "Trust this folder" },
+                    { "value": "later", "label": "Ask me later", "disabled": true },
+                    { "value": "no", "label": "Not now" }
+                ]
+            }},
+            { "op": "add", "path": "/ui/nodes/thread/children", "value": ["trust"] }
+        ]}),
+    ));
+    let lines = draw(&mut app);
+    assert!(has(&lines, "› Not now"), "the declared cursor:\n{}", lines.join("\n"));
+
+    // Down from the last wraps to the first; the disabled one is skipped.
+    key(&mut app, KeyCode::Down, KeyModifiers::NONE);
+    let lines = draw(&mut app);
+    assert!(has(&lines, "› Trust this folder"), "{}", lines.join("\n"));
+    key(&mut app, KeyCode::Down, KeyModifiers::NONE);
+    assert!(has(&draw(&mut app), "› Not now"), "the disabled item is skipped");
+    key(&mut app, KeyCode::Up, KeyModifiers::NONE);
+    let out = app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(
+        out,
+        [Outgoing::UiIntent {
+            node: "trust".into(),
+            action: "select".into(),
+            value: serde_json::json!("yes"),
+        }]
+    );
+
+    app.apply(&frame(
+        seq + 2,
+        serde_json::json!({ "type": "STATE_DELTA", "delta": [
+            { "op": "add", "path": "/ui/nodes/retry", "value": { "type": "button", "label": "Retry", "action": "press" } },
+            { "op": "add", "path": "/ui/nodes/thread/children/-", "value": "retry" }
+        ]}),
+    ));
+    let out = app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(
+        out,
+        [Outgoing::UiIntent {
+            node: "retry".into(),
+            action: "press".into(),
+            value: serde_json::Value::Null,
+        }],
+        "the newest node takes the keys"
+    );
+}

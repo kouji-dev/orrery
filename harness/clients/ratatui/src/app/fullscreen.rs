@@ -59,7 +59,8 @@ fn state_of(state: HostState) -> AgentState {
 impl App {
     /// Whether the host declared a fullscreen layout.
     pub(super) fn fullscreen(&self) -> bool {
-        self.store.ui().is_some_and(|doc| {
+        self.may_fill
+            && self.store.ui().is_some_and(|doc| {
             matches!(
                 doc.nodes.get(&doc.root).map(|n| &n.kind),
                 Some(NodeKind::Layout { .. })
@@ -295,7 +296,14 @@ impl App {
                     buf.merge(&own);
                 }
             }
-            Item::Notice(id) => widgets::node::render(doc, id, area, &mut buf, &self.theme),
+            Item::Notice(id) => widgets::node::render_at(
+                doc,
+                id,
+                self.node_cursor.get(id.as_str()).map(String::as_str),
+                area,
+                &mut buf,
+                &self.theme,
+            ),
         }
         buf
     }
@@ -388,6 +396,96 @@ impl App {
                 hint,
                 self.theme.muted(),
             );
+        }
+    }
+
+    /// The node that takes the keys: the newest list with an action, or
+    /// button, in the thread — the question the host is waiting on.
+    fn active_node(&self) -> Option<(NodeId, NodeKind)> {
+        let doc = self.store.ui()?;
+        let thread = doc
+            .nodes
+            .values()
+            .find(|n| matches!(n.kind, NodeKind::Thread {}))?;
+        thread.children.iter().rev().find_map(|id| {
+            let node = doc.nodes.get(id)?;
+            match &node.kind {
+                NodeKind::List {
+                    action: Some(_), ..
+                }
+                | NodeKind::Button { .. } => Some((id.clone(), node.kind.clone())),
+                _ => None,
+            }
+        })
+    }
+
+    /// Keys for the active node: ↑↓ move a list's cursor over what can be
+    /// chosen, Enter chooses or presses. `None` when there is no such node or
+    /// the key is not one of those, so it falls through.
+    pub(super) fn node_key(
+        &mut self,
+        key: crossterm::event::KeyEvent,
+    ) -> Option<Vec<crate::event::Outgoing>> {
+        use crossterm::event::KeyCode;
+        let (id, kind) = self.active_node()?;
+        if key.code == KeyCode::Esc {
+            return Some(vec![crate::event::Outgoing::Cancel]);
+        }
+        match (&kind, key.code) {
+            (
+                NodeKind::List {
+                    items,
+                    selected,
+                    action: Some(action),
+                },
+                code,
+            ) => {
+                let enabled: Vec<&str> = items
+                    .iter()
+                    .filter(|i| !i.disabled)
+                    .map(|i| i.value.as_str())
+                    .collect();
+                let first = enabled.first().copied()?;
+                let at = self
+                    .node_cursor
+                    .get(id.as_str())
+                    .map(String::as_str)
+                    .or(selected.as_deref())
+                    .filter(|v| enabled.contains(v))
+                    .unwrap_or(first)
+                    .to_owned();
+                let pos = enabled.iter().position(|v| *v == at).unwrap_or(0);
+                match code {
+                    KeyCode::Up | KeyCode::Down => {
+                        let next = if code == KeyCode::Up {
+                            pos.checked_sub(1).unwrap_or(enabled.len() - 1)
+                        } else {
+                            (pos + 1) % enabled.len()
+                        };
+                        self.node_cursor
+                            .insert(id.as_str().to_owned(), enabled[next].to_owned());
+                        self.dirty = true;
+                        Some(Vec::new())
+                    }
+                    KeyCode::Enter => {
+                        self.node_cursor.remove(id.as_str());
+                        Some(vec![crate::event::Outgoing::UiIntent {
+                            node: id.as_str().to_owned(),
+                            action: action.0.clone(),
+                            value: serde_json::Value::String(at),
+                        }])
+                    }
+                    _ => None,
+                }
+            }
+            (NodeKind::Button { action, .. }, KeyCode::Enter) => {
+                Some(vec![crate::event::Outgoing::UiIntent {
+                    node: id.as_str().to_owned(),
+                    action: action.0.clone(),
+                    value: serde_json::Value::Null,
+                }])
+            }
+            _ => None,
         }
     }
 

@@ -1,0 +1,19 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── live ──
+                 ▄▀▀▀▄ ▄ ▄▄ ▄ ▄▄  ▄▄  ▄ ▄▄ ▄  ▄
+                 ▀   ▀ ▀▀   ▀▀   ▀▀▀▀ ▀▀   ▀  ▀
+                  ▀▀▀  ▀    ▀     ▀▀▀ ▀     ▀▀▀
+           ▀▀▄                              ▀▀
+
+                 v0.1.0 · ~/projects/app
+                 untrusted: its own configuration is not in…
+                 no model yet: /login to add a provider
+
+
+╭──────────────────────────────────────────────────────────╮
+│ > Type a message, or / for commands                      │
+╰──────────────────────────────────────────────────────────╯
+  / for commands · ^D exit                no model — /login

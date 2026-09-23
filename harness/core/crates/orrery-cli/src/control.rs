@@ -40,13 +40,9 @@ impl std::fmt::Debug for KernelControl {
 }
 
 impl KernelControl {
-    /// A control surface over a built session.
-    #[must_use]
-    pub fn new(session: &Session) -> Arc<Self> {
-        Self::build(session, None)
-    }
-
-    /// The same, able to run commands: `/model`, `/login`, `/help`.
+    /// A control surface over a built session, able to run commands:
+    /// `/model`, `/login`, `/help`. Every host has them now — the linked
+    /// client, an external one and `serve` alike (decision 0002).
     ///
     /// `config` is where those read and write settings: the workspace and
     /// profile the session was opened with.
@@ -109,6 +105,14 @@ impl KernelControl {
             return false;
         };
         flows.intent(surface, value)
+    }
+
+    /// An action on a node of the UI document. False when nothing was
+    /// waiting on it.
+    pub fn ui_intent(&self, node: &str, action: &str, value: serde_json::Value) -> bool {
+        self.flows
+            .as_ref()
+            .is_some_and(|flows| flows.ui_intent(node, action, value))
     }
 
     /// Answer a consent prompt. False when the id does not parse or nothing
@@ -217,6 +221,14 @@ impl ControlHandler for KernelControl {
             }
             Request::Intent { surface, value, .. } => Ok(serde_json::json!({
                 "accepted": self.intent(&surface.to_string(), value)
+            })),
+            Request::UiIntent {
+                node,
+                action,
+                value,
+                ..
+            } => Ok(serde_json::json!({
+                "accepted": self.ui_intent(node.as_str(), &action.0, value)
             })),
             Request::Command { name, args, .. } => {
                 self.command(&name, args);
