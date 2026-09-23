@@ -1,5 +1,5 @@
-//! The whole journey, through the **built binary**: sign in, ask once, ask
-//! interactively, and watch two other renderers draw the same turn.
+//! The whole journey, through the **built binary**: set a provider up, ask
+//! once, ask interactively, and watch two other renderers draw the same turn.
 //!
 //! # Why a journey file, beside the files that already test each verb
 //!
@@ -7,7 +7,7 @@
 //! those tests starts from a fixture built for that one step. What none of them
 //! asks is whether the steps *compose* — whether the thing a person does second
 //! still works after the thing they did first, in one home, one workspace and
-//! one build. That is the seam this tree keeps losing: `orrery auth login`
+//! one build. That is the seam this tree keeps losing: a sign-in verb once
 //! answered `unrecognized subcommand` while fourteen green tests drove the flow
 //! underneath it, and three ported extensions rendered perfectly in a library
 //! and could not be named from the command line. `reachable.rs` states the
@@ -22,9 +22,7 @@
 //!
 //! **No model, no network, no key.** The model is always the fixture provider:
 //! one `.jsonl` per pass, the last repeating, written into the test's own
-//! temporary workspace. The only "key" anywhere in this file is a string this
-//! file made up, handed to a login whose store is a file under a temporary
-//! state directory.
+//! temporary workspace. Keys and their setup are `tests/providers.rs`'s.
 
 mod common;
 
@@ -164,193 +162,24 @@ const ON_DISK: &str = "orrery-journey-nonce-4f1c9a: the bytes really on disk";
 const ANSWER: &str = "the journey finished";
 
 // ---------------------------------------------------------------------------
-// 1 · Auth
+// 1 · Providers (keys and setups: `tests/providers.rs`)
 // ---------------------------------------------------------------------------
 
-/// **A key a person types is stored, reported by a second process, and taken
-/// back.** The four states of a login, in the order they happen.
+/// **A name nothing answers to lists what this build can set up.**
 ///
-/// The defect this catches is the one `cmd/auth.rs` documents: a complete
-/// credential flow with no destination. A login that prints "signed in" and
-/// writes nowhere passes every library test of the flow and fails the only
-/// question a person asks, which is whether the *next* command knows. So the
-/// status here is read by a separate `orrery` process, and the logout is
-/// checked against the file rather than against the flow's own memory.
-///
-/// Gemini's login is a one-field form and no authorization server at all, so
-/// nothing in this test dials anything. The key is a string this file invented.
+/// A sign-in for `nope` once started under a grant called `nope` — a command
+/// that appears to work and sets nothing up. The refusal has to name the
+/// alternatives, because which providers a build has is a cargo feature's
+/// business and nobody can be expected to guess.
 #[test]
-#[cfg_attr(
-    not(feature = "openai-compat"),
-    ignore = "this build has no openai-compat provider, so it has no gemini login: \
-              cargo test -p orrery-cli --features openai-compat --test journey"
-)]
-fn a_gemini_key_is_stored_reported_by_the_next_process_and_taken_back() {
-    const KEY: &str = "not-a-real-key-orrery-journey";
-    let (home, work) = sandbox();
-
-    // 1 · Nobody is signed in, and the exit code says so in the same number a
-    //     turn that needs a login exits with.
-    let before = orrery(
-        home.path(),
-        work.path(),
-        &[here(work.path()), own(&["auth", "status", "gemini"])].concat(),
-    );
-    assert_eq!(
-        before.status.code(),
-        Some(5),
-        "not signed in is exit 5: {}",
-        said(&before)
-    );
-    assert!(
-        said(&before).contains("not signed in"),
-        "…and it says so in words: {}",
-        said(&before)
-    );
-
-    // 2 · The login asks for one thing and is told it. The field is a secret,
-    //     which on a pipe means a plain read — a prompt that tried to go
-    //     through the terminal here would hang forever.
-    let login = orrery_typing(
-        home.path(),
-        work.path(),
-        &[here(work.path()), own(&["auth", "login", "gemini"])].concat(),
-        &format!("{KEY}\n"),
-    );
-    assert!(
-        login.status.success(),
-        "the login succeeds: {}",
-        said(&login)
-    );
-    assert!(
-        said(&login).contains("signed in to `gemini`"),
-        "…and says which grant it signed in to: {}",
-        said(&login)
-    );
-
-    // 3 · It landed in the `creds` grant beside the user layer, which is the
-    //     whole difference between a login and a print statement - and the
-    //     reason one login works in every workspace.
-    let creds = home.path().join(".orrery/credentials");
-    let held = std::fs::read_to_string(&creds).expect("the grant was written");
-    assert!(
-        held.contains(KEY),
-        "the key is held where the next run looks"
-    );
-
-    // 4 · A **second process** agrees, and says it in machine-readable form.
-    let after = orrery(
-        home.path(),
-        work.path(),
-        &[
-            here(work.path()),
-            own(&["auth", "status", "gemini", "--json"]),
-        ]
-        .concat(),
-    );
-    assert_eq!(
-        after.status.code(),
-        Some(0),
-        "signed in is exit 0: {}",
-        said(&after)
-    );
-    let state = common::jsonl(&after.stdout);
-    assert_eq!(state[0]["grant"], "gemini", "{state:?}");
-    assert_eq!(state[0]["state"], "ready", "{state:?}");
-
-    // 5 · And logging out takes the key back off the disk, rather than only
-    //     out of the process that is about to exit anyway.
-    let out = orrery(
-        home.path(),
-        work.path(),
-        &[here(work.path()), own(&["auth", "logout", "gemini"])].concat(),
-    );
-    assert!(out.status.success(), "{}", said(&out));
-    let held = std::fs::read_to_string(&creds).unwrap_or_default();
-    assert!(
-        !held.contains(KEY),
-        "a key left behind is a credential the person believes they revoked: {held}"
-    );
-    let last = orrery(
-        home.path(),
-        work.path(),
-        &[here(work.path()), own(&["auth", "status", "gemini"])].concat(),
-    );
-    assert_eq!(
-        last.status.code(),
-        Some(5),
-        "signed out again: {}",
-        said(&last)
-    );
-}
-
-/// **`GEMINI_API_KEY` alone is a sign-in.** No login, no file, no ceremony.
-///
-/// This is the half that used to be silently wrong. The environment fallback
-/// derived one variable name from the grant — `<GRANT>_API_KEY` — which is
-/// right for a vendor that happened to follow the convention and unreachable
-/// for every other one. Gemini declares its own variables, and this asserts the
-/// declaration is load-bearing rather than documentation: the same command, the
-/// same home, differing only by what is in the environment.
-#[test]
-#[cfg_attr(
-    not(feature = "openai-compat"),
-    ignore = "this build has no openai-compat provider, so it has no gemini grant"
-)]
-fn the_environment_alone_satisfies_the_gemini_status() {
-    let (home, work) = sandbox();
-    let argv = [here(work.path()), own(&["auth", "status", "gemini"])].concat();
-
-    // The control: the same command, the same empty home, and no variable.
-    let without = run(home.path(), work.path(), &argv, None, &[]);
-    assert_eq!(
-        without.status.code(),
-        Some(5),
-        "without it there is nothing to go on: {}",
-        said(&without)
-    );
-
-    let with = run(
-        home.path(),
-        work.path(),
-        &argv,
-        None,
-        &[("GEMINI_API_KEY", "not-a-real-key-from-the-environment")],
-    );
-    assert_eq!(
-        with.status.code(),
-        Some(0),
-        "the variable the provider declared is read: {}",
-        said(&with)
-    );
-    assert!(
-        said(&with).contains("signed in to `gemini`"),
-        "…and reported as a sign-in, not as an accident: {}",
-        said(&with)
-    );
-    // Nothing was written: an environment key is read, never adopted.
-    assert!(
-        !work.path().join(".orrery/credentials").exists()
-            && !home.path().join(".orrery/credentials").exists(),
-        "reading a variable must not leave a credential file behind"
-    );
-}
-
-/// **A name nothing answers to lists what this build can sign in to.**
-///
-/// `orrery auth login nope` used to start a login under a grant called `nope`
-/// — a command that appears to work and signs nobody in. The refusal has to
-/// name the alternatives, because which providers a build has is a cargo
-/// feature's business and nobody can be expected to guess.
-#[test]
-fn a_login_for_a_name_nothing_answers_to_lists_the_ones_that_do() {
+fn a_setup_for_a_name_nothing_answers_to_lists_the_ones_that_do() {
     let (home, work) = sandbox();
     let out = orrery(
         home.path(),
         work.path(),
         &[
             here(work.path()),
-            own(&["auth", "login", "not-a-provider-anywhere"]),
+            own(&["providers", "add", "not-a-provider-anywhere"]),
         ]
         .concat(),
     );
@@ -367,7 +196,7 @@ fn a_login_for_a_name_nothing_answers_to_lists_the_ones_that_do() {
     #[cfg(feature = "openai-compat")]
     assert!(
         text.contains("gemini"),
-        "…and lists the login this build does have: {text}"
+        "…and lists the providers this build does have: {text}"
     );
     #[cfg(not(feature = "openai-compat"))]
     assert!(
@@ -906,7 +735,7 @@ fn the_key_column_follows_the_environment() {
     };
     assert!(row(&without).contains("missing"), "{without}");
     assert!(
-        row(&with).contains("set"),
+        row(&with).contains("GEMINI_API_KEY"),
         "the column reads the variable the provider declared: {with}"
     );
 }

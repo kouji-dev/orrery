@@ -1,4 +1,4 @@
-//! Setting a model up from inside a session: `/login`, then a turn, then
+//! Setting a model up from inside a session: `/providers`, then a turn, then
 //! `/model`, driven the way a script drives bare `orrery` — one line of stdin
 //! at a time, answering each question the flow puts up.
 //!
@@ -42,7 +42,11 @@ fn a_session_opens_with_nothing_set_up() {
         String::from_utf8_lossy(&out.stderr)
     );
     let said = String::from_utf8_lossy(&out.stdout);
-    assert!(said.contains("/model") && said.contains("/login"), "{said}");
+    assert!(said.contains("/model") && said.contains("/providers"), "{said}");
+    assert!(
+        !said.contains("/login"),
+        "`/providers` is the one entry point (decision 0003): {said}"
+    );
 
     // `run -p` still refuses: a one-shot with nowhere to send it is a usage
     // error, not a session.
@@ -102,7 +106,21 @@ mod live {
         format!("http://{addr}/v1")
     }
 
-    /// The pending question or form in a `STATE_DELTA`, as (id, kind, prompt).
+    /// The question or form a surface kind asks, looking inside a titled
+    /// step (a `stack`).
+    fn inner(kind: &serde_json::Value) -> Option<&serde_json::Value> {
+        match kind["t"].as_str()? {
+            "question" | "form" => Some(kind),
+            "stack" => kind["children"]
+                .as_array()?
+                .iter()
+                .find_map(|c| inner(&c["kind"])),
+            _ => None,
+        }
+    }
+
+    /// The pending question or form in a `STATE_DELTA`, as (id, kind, prompt
+    /// — or, for a form, its field names).
     fn pending(event: &serde_json::Value) -> Option<(String, String, String)> {
         if event["type"] != "STATE_DELTA" {
             return None;
@@ -113,20 +131,27 @@ mod live {
                 return None;
             }
             let id = op["path"].as_str()?.strip_prefix("/surfaces/")?.to_owned();
-            let kind = value["kind"]["t"].as_str()?.to_owned();
-            let prompt = value["kind"]["prompt"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned();
+            let asked = inner(&value["kind"])?;
+            let kind = asked["t"].as_str()?.to_owned();
+            let prompt = match asked["prompt"].as_str() {
+                Some(prompt) => prompt.to_owned(),
+                None => asked["fields"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|f| f["name"].as_str())
+                    .collect::<Vec<_>>()
+                    .join(","),
+            };
             Some((id, kind, prompt))
         })
     }
 
-    /// `/login` → pick a provider → its endpoint → one of the models it lists;
-    /// then a turn goes to it; then `/model` shows it in use. The choice is in
-    /// the user layer afterwards, and nowhere else.
+    /// `/providers` → a new OpenAI-compatible endpoint → its steps → one of
+    /// the models it lists; then a turn goes to it; then `/model` shows it in
+    /// use. The choice is in the user layer afterwards, and nowhere else.
     #[test]
-    fn login_then_a_turn_then_model_and_the_choice_is_saved() {
+    fn providers_then_a_turn_then_model_and_the_choice_is_saved() {
         let base_url = stub();
         let dir = workspace();
         let home = home_with("");
@@ -152,7 +177,7 @@ mod live {
             serde_json::json!({ "intent": { "surface": id, "value": value } }).to_string()
         };
 
-        say("/login");
+        say("/providers");
         let mut runs = 0;
         let mut text = String::new();
         // Which model the session switched to, as the host said it: the
@@ -177,16 +202,23 @@ mod live {
             }
             if let Some((id, kind, prompt)) = pending(&event) {
                 match (kind.as_str(), prompt.as_str()) {
-                    ("question", "Which provider?") => {
-                        say(&answer(&id, serde_json::json!({ "choice": "vllm" })));
+                    ("question", "Providers") => {
+                        say(&answer(&id, serde_json::json!({ "choice": "new:openai-compat" })));
                     }
-                    ("form", _) => say(&answer(&id, serde_json::json!({ "baseUrl": base_url }))),
-                    ("question", "Which vllm model?") => {
-                        say(&answer(&id, serde_json::json!({ "choice": "small" })));
-                    }
+                    ("form", "name") => say(&answer(&id, serde_json::json!({ "name": "stub" }))),
+                    ("form", "baseUrl") => say(&answer(&id, serde_json::json!({ "baseUrl": base_url }))),
+                    ("form", "apiKey") => say(&answer(&id, serde_json::json!({ "apiKey": "unused" }))),
                     ("question", "Which model?") => {
                         model_list = Some(event.clone());
-                        say(&answer(&id, serde_json::json!({ "choice": "vllm big" })));
+                        let name = switched
+                            .first()
+                            .and_then(|s| s.split(" · ").next())
+                            .unwrap_or_default()
+                            .to_owned();
+                        say(&answer(&id, serde_json::json!({ "choice": format!("{name} big") })));
+                    }
+                    ("question", p) if p.starts_with("Which ") => {
+                        say(&answer(&id, serde_json::json!({ "choice": "small" })));
                     }
                     other => panic!("an unexpected question: {other:?}"),
                 }
@@ -207,14 +239,25 @@ mod live {
         drop(stdin);
         let _ = child.wait();
 
+        // `openai-compat` may be set up several times, and then the setup is
+        // named: whichever it is, the session names it the same way.
+        let name = switched
+            .first()
+            .and_then(|s| s.split(" · ").next())
+            .unwrap_or_default()
+            .to_owned();
+        assert!(
+            name == "stub" || name == "openai-compat",
+            "the setup ended on a model: {switched:?}"
+        );
         assert_eq!(
             switched.first().map(String::as_str),
-            Some("vllm · small"),
-            "the login ended on a model: {switched:?}"
+            Some(format!("{name} · small").as_str()),
+            "the setup ended on a model: {switched:?}"
         );
         assert_eq!(
             switched.last().map(String::as_str),
-            Some("vllm · big"),
+            Some(format!("{name} · big").as_str()),
             "and `/model` switched to another: {switched:?}"
         );
         assert!(
@@ -223,13 +266,14 @@ mod live {
         );
         let listed = model_list.expect("`/model` put up the list").to_string();
         assert!(
-            listed.contains("vllm · small — in use") && listed.contains("vllm · big"),
+            listed.contains(&format!("{name} · small — in use"))
+                && listed.contains(&format!("{name} · big")),
             "one list, the one in use marked: {listed}"
         );
 
         let saved = std::fs::read_to_string(home.path().join(".orrery/config.toml"))
             .expect("the user layer was written");
-        assert!(saved.contains("default = \"vllm\""), "{saved}");
+        assert!(saved.contains(&format!("default = \"{name}\"")), "{saved}");
         assert!(
             saved.contains("model = \"big\""),
             "the last choice wins: {saved}"

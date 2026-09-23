@@ -1,5 +1,5 @@
-//! `/model`, `/login`, `/help` and first-run onboarding: conversations the host
-//! has with whoever is driving, one surface at a time.
+//! `/model`, `/providers`, `/help` and first-run onboarding: conversations the
+//! host has with whoever is driving, one surface at a time.
 //!
 //! # Why the host and not the renderer
 //!
@@ -27,12 +27,15 @@
 //!
 //! # Where the answers go
 //!
-//! Providers and the model in use: the user layer, `~/.orrery/config.toml`,
-//! through [`orrery_config::UserConfig`]. Keys: the provider's own login, which
-//! writes the credential file beside it. Nothing a person types into a secret
-//! field is published, logged or written anywhere else.
+//! Everything a flow sets is a key in the user layer, `~/.orrery/config.toml`,
+//! through [`orrery_config::UserConfig`] — providers, their keys (`apiKey`, as
+//! typed: the key or `$VAR`), the model in use — so writing the same keys by
+//! hand does the same thing (decision 0003). Only an OAuth sign-in goes
+//! elsewhere: the provider's own login writes it to the credential file. What
+//! a person types into a secret field is never published or logged.
 //!
-//! Implementation plan: `harness/docs/plans/21-onboarding-and-model-switching.md`.
+//! Implementation plans: `harness/docs/plans/21-onboarding-and-model-switching.md`,
+//! `harness/docs/plans/23-provider-setup.md`.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -45,9 +48,10 @@ use orrery_ext_api::def::ProviderSettings;
 use orrery_harness::ProviderChoice;
 use orrery_harness::models::{self, Listed};
 use orrery_proto::{
-    Choice, Field, FieldKind, Status, Surface, SurfaceId, SurfaceKind, TextStyle, TurnId, Usage,
+    Choice, Field, FieldKind, StackDir, Status, Surface, SurfaceId, SurfaceKind, TextStyle,
+    TurnId, Usage,
 };
-use orrery_provider::{AuthCtx, AuthState, ProviderError};
+use orrery_provider::{AuthCtx, ProviderError};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
@@ -55,6 +59,7 @@ use crate::session::{Publisher, Switcher};
 
 mod commands;
 mod manage;
+mod setup;
 
 pub use commands::{Command, CommandRegistry};
 
@@ -62,9 +67,7 @@ pub use commands::{Command, CommandRegistry};
 pub const SESSION: &str = "orrery.session";
 
 /// A choice's value that means "set up another provider" in the model list.
-const ADD_PROVIDER: &str = "\u{0}login";
-/// A choice's value prefix that means "type this provider's model id".
-const TYPE_MODEL: &str = "\u{0}type ";
+const ADD_PROVIDER: &str = "\u{0}providers";
 /// The choice that adds a model id to a provider and saves it.
 const ADD_MODEL: &str = "\u{0}add ";
 
@@ -337,7 +340,7 @@ impl Flows {
 
     /// The first thing an interactive session shows, and what follows it.
     ///
-    /// Always the banner. Then, when nothing is set up, the login flow; when
+    /// Always the banner. Then, when nothing is set up, `/providers`; when
     /// providers are set up but none is in use, the model picker.
     pub fn start(self: &Arc<Self>, version: &str, trusted: bool) {
         let this = Arc::clone(self);
@@ -352,7 +355,7 @@ impl Flows {
                         &resolved.values,
                         &resolved.profile.name,
                     );
-                    Some(if set_up.is_empty() { "login" } else { "model" })
+                    Some(if set_up.is_empty() { "providers" } else { "model" })
                 }
             };
             if let Some(name) = next {
@@ -480,8 +483,13 @@ impl Flows {
         // the keys do for *this* question.
         self.publisher
             .ui_status(orrery_proto::AgentState::Waiting, "needs your answer", None);
-        let (mode, placeholder) = input_for(&surface);
-        self.publisher.ui_input(mode, placeholder);
+        let input = input_for(&surface);
+        self.publisher.ui_input_labelled(
+            input.mode,
+            input.placeholder,
+            input.label.as_deref(),
+            Some(input.hint),
+        );
         let cancel = self
             .cancel
             .lock()
@@ -564,7 +572,7 @@ impl Flows {
             configured.retain(|(id, _)| id == only);
             if configured.is_empty() {
                 return Err(FlowError::Said(format!(
-                    "`{only}` is not set up; `/login {only}` sets it up"
+                    "`{only}` is not set up; `/providers {only}` sets it up"
                 )));
             }
         }
@@ -573,7 +581,7 @@ impl Flows {
                 "No provider is set up yet. Pick one to add.",
                 TextStyle::Muted,
             );
-            return Box::pin(self.login(None)).await;
+            return Box::pin(self.providers(None)).await;
         }
 
         let saved = orrery_harness::saved_models(&resolved.values, &resolved.profile.name);
@@ -614,13 +622,13 @@ impl Flows {
         }
         choices.push(Choice {
             value: ADD_PROVIDER.to_owned(),
-            label: "+ add a provider (/login)".to_owned(),
+            label: "+ set up a provider (/providers)".to_owned(),
         });
 
         let default = current.map(|(id, m)| format!("{id} {m}"));
         let picked = self.choose("Which model?", choices, default).await?;
         if picked == ADD_PROVIDER {
-            return Box::pin(self.login(None)).await;
+            return Box::pin(self.providers(None)).await;
         }
         let (id, model) = if let Some(id) = picked.strip_prefix(ADD_MODEL) {
             let model = self.add_model(id, &rows).await?;
@@ -706,211 +714,36 @@ impl Flows {
         self.publisher.ui_model(Some(model_line));
         Ok(String::new())
     }
+}
 
-    /// `/login`: pick a provider from everything this build has, set it up,
-    /// sign in if it takes a key, then pick one of its models.
-    async fn login(&self, only: Option<&str>) -> Result<String, FlowError> {
-        let resolved = self.config.resolve()?;
-        let configured =
-            orrery_harness::configured_providers(&resolved.values, &resolved.profile.name);
-        let defs: Vec<_> = orrery_harness::features::providers()
-            .into_iter()
-            // The fixture replays a file; it is a testing facility, not
-            // something a person signs in to.
-            .filter(|d| d.id != "fixture")
-            .collect();
-        if defs.is_empty() {
-            return Err(FlowError::Said(
-                "this build has no model providers: build it with one (`cargo build -p orrery-cli --features <provider>`)".to_owned(),
-            ));
-        }
+/// A step's surfaces under its title — "Set up Gemini · step 2 of 3" — which a
+/// drawing client shows above the input (decision 0004).
+pub(crate) fn titled(title: &str, children: Vec<Surface>) -> Surface {
+    Surface::new(SurfaceKind::Stack {
+        dir: StackDir::Column,
+        title: Some(title.to_owned()),
+        collapsed: false,
+        children,
+    })
+}
 
-        let id = match only {
-            Some(id) => id.to_owned(),
-            None => {
-                let choices = defs
-                    .iter()
-                    .map(|d| {
-                        let set_up = configured.iter().any(|(c, _)| c == &d.id);
-                        let key = if d.auth.is_some() {
-                            " · takes a key"
-                        } else {
-                            ""
-                        };
-                        let mark = if set_up { " ✓" } else { "" };
-                        Choice {
-                            value: d.id.clone(),
-                            label: format!("{}{mark} — {}{key}", d.id, d.label),
-                        }
-                    })
-                    .collect();
-                self.choose("Which provider?", choices, None).await?
-            }
-        };
-        let def = orrery_harness::features::provider(&id).ok_or_else(|| {
-            FlowError::Said(format!(
-                "this build has no `{id}` provider. It has: {}",
-                orrery_harness::features::provider_ids()
-            ))
-        })?;
-        let mut settings = configured
-            .iter()
-            .find(|(c, _)| c == &id)
-            .map(|(_, s)| s.clone())
-            .unwrap_or_default();
-
-        // The endpoint. Empty keeps the provider's own default, which is the
-        // one place that default is known; core does not guess it.
-        // Anything else is asked again: a word typed into this field was
-        // saved as the endpoint once, and every request after it went nowhere.
-        let base_url = loop {
-            let answer = self
-                .ask(Surface::new(SurfaceKind::Form {
-                    fields: vec![Field {
-                        name: "baseUrl".to_owned(),
-                        label: "Endpoint (Enter keeps its default)".to_owned(),
-                        kind: FieldKind::Text {},
-                        required: false,
-                        default: settings.base_url().filter(|u| is_url(u)).map(str::to_owned),
-                    }],
-                    submit: "Next".to_owned(),
-                }))
-                .await?;
-            let typed = answer
-                .get("baseUrl")
-                .and_then(serde_json::Value::as_str)
-                .map(str::trim)
-                .unwrap_or_default()
-                .to_owned();
-            if typed.is_empty() || is_url(&typed) {
-                break typed;
-            }
-            self.say(
-                &format!("`{typed}` is not an endpoint: it starts with http:// or https://, e.g. http://localhost:8080/v1"),
-                TextStyle::Warning,
-            );
-        };
-        settings = rebuild(&settings, "base_url", &base_url);
-
-        // The key, when this provider takes one: its own login, answered
-        // through the same surfaces. A key already held is not asked again.
-        if def.auth.is_some() {
-            let auth =
-                orrery_harness::features::named_auth(&id, &settings, self.switcher.state_dir())
-                    .map_err(|e| FlowError::Said(e.to_string()))?;
-            let ready = matches!(auth.state().await?, AuthState::Ready { .. });
-            let again = if ready {
-                self.choose(
-                    &format!("{id} already has a key."),
-                    vec![
-                        Choice {
-                            value: "keep".to_owned(),
-                            label: "keep it".to_owned(),
-                        },
-                        Choice {
-                            value: "again".to_owned(),
-                            label: "sign in again".to_owned(),
-                        },
-                    ],
-                    Some("keep".to_owned()),
-                )
-                .await?
-                    == "again"
-            } else {
-                true
-            };
-            if again {
-                let ctx = HubCtx { flows: self };
-                match auth.login(&ctx).await {
-                    Ok(AuthState::Ready { .. } | AuthState::Anonymous) => {}
-                    Ok(other) => {
-                        return Err(FlowError::Said(format!(
-                            "{id} is not signed in: {}",
-                            serde_json::to_string(&other).unwrap_or_default()
-                        )));
-                    }
-                    Err(ProviderError::Auth(why)) if why.contains("cancel") => {
-                        return Err(FlowError::Cancelled);
-                    }
-                    Err(e) => return Err(e.into()),
-                }
-            }
-        }
-
-        // And one of its models, which is what makes it usable.
-        let row = models::list_one(
-            &id,
-            &settings,
-            &[],
-            self.switcher.state_dir(),
-            models::DEFAULT_TIMEOUT,
-        )
-        .await;
-        // A key that was just typed and is refused is not a key to keep: take
-        // it back and say so, rather than go on to a model nothing can reach.
-        if let Listed::Refused(why) = &row.listed {
-            if let Ok(auth) =
-                orrery_harness::features::named_auth(&id, &settings, self.switcher.state_dir())
-            {
-                let _ = auth.logout().await;
-            }
-            return Err(FlowError::Said(format!(
-                "{id} refused the key ({why}); nothing was saved. `/login {id}` to try again"
-            )));
-        }
-        // Nothing answering at that endpoint is not a provider to save: say
-        // where it looked, and what to do.
-        if let Listed::Failed(why) = &row.listed {
-            let at = if base_url.is_empty() {
-                "its default endpoint".to_owned()
-            } else {
-                format!("`{base_url}`")
-            };
-            return Err(FlowError::Said(format!(
-                "{id} did not answer at {at} ({why}); nothing was saved. Start it, or `/login {id}` with the endpoint it listens on"
-            )));
-        }
-        let mut user = self.config.user_config()?;
-        user.upsert_provider(&id, &[("baseUrl", base_url.as_str())]);
-        user.save()?;
-        let offered = row.offered();
-        let model = if offered.is_empty() {
-            self.type_in(&format!("Model id for {id}")).await?
-        } else {
-            let mut choices: Vec<Choice> = offered
-                .iter()
-                .map(|m| Choice {
-                    value: m.id.clone(),
-                    label: m
-                        .label
-                        .as_ref()
-                        .map_or_else(|| m.id.clone(), |l| format!("{}  ({l})", m.id)),
-                })
-                .collect();
-            choices.push(Choice {
-                value: TYPE_MODEL.to_owned(),
-                label: "type a model id…".to_owned(),
-            });
-            let picked = self
-                .choose(
-                    &format!("Which {id} model?"),
-                    choices,
-                    row.configured.clone(),
-                )
-                .await?;
-            if picked == TYPE_MODEL {
-                self.type_in(&format!("Model id for {id}")).await?
-            } else {
-                picked
-            }
-        };
-        self.use_model(&id, &model, settings)
+/// The question or form a surface asks, looking inside a titled step.
+fn asking(surface: &Surface) -> Option<&Surface> {
+    match &surface.kind {
+        SurfaceKind::Question { .. } | SurfaceKind::Form { .. } => Some(surface),
+        SurfaceKind::Stack { children, .. } => children.iter().find_map(asking),
+        _ => None,
     }
 }
 
 /// What a surface asked, in a few words.
 fn asked(surface: &Surface) -> String {
     match &surface.kind {
+        SurfaceKind::Stack { title, .. } => asking(surface)
+            .map(asked)
+            .filter(|a| !a.is_empty())
+            .or_else(|| title.clone())
+            .unwrap_or_default(),
         SurfaceKind::Question { prompt, .. } => prompt.clone(),
         SurfaceKind::Form { fields, .. } => fields
             .iter()
@@ -925,6 +758,9 @@ fn asked(surface: &Surface) -> String {
 /// a secret field is said as dots and nothing else.
 fn summary(surface: &Surface, answer: &serde_json::Value) -> String {
     match &surface.kind {
+        SurfaceKind::Stack { .. } => asking(surface)
+            .map(|inner| summary(inner, answer))
+            .unwrap_or_default(),
         SurfaceKind::Question {
             prompt, choices, ..
         } => {
@@ -940,7 +776,10 @@ fn summary(surface: &Surface, answer: &serde_json::Value) -> String {
             .map(|f| {
                 let value = answer.get(&f.name).and_then(serde_json::Value::as_str);
                 let shown = match (&f.kind, value) {
+                    // `$VAR` names where the key is, and is no secret.
+                    (FieldKind::Secret {}, Some(v)) if is_var(v) => v.trim().to_owned(),
                     (FieldKind::Secret {}, Some(v)) if !v.is_empty() => "••••••".to_owned(),
+                    (FieldKind::Secret {}, _) => "none".to_owned(),
                     (_, Some(v)) if !v.is_empty() => v.to_owned(),
                     _ => "its default".to_owned(),
                 };
@@ -954,12 +793,12 @@ fn summary(surface: &Surface, answer: &serde_json::Value) -> String {
     }
 }
 
-/// Whether a string can be an endpoint: an `http` or `https` URL with a host.
-fn is_url(text: &str) -> bool {
-    ["http://", "https://"].iter().any(|scheme| {
-        text.strip_prefix(scheme)
-            .is_some_and(|rest| !rest.is_empty())
-    })
+/// Whether a secret field's answer names a variable rather than holding a key.
+fn is_var(value: &str) -> bool {
+    matches!(
+        orrery_harness::instance::KeyRef::parse(value),
+        Some(orrery_harness::instance::KeyRef::Var(_))
+    )
 }
 
 /// The text an answer carries, whichever way the client spelled it.
@@ -974,28 +813,32 @@ fn text_of(answer: &serde_json::Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The same settings with one key set, or removed when `value` is empty.
-fn rebuild(settings: &ProviderSettings, key: &str, value: &str) -> ProviderSettings {
-    let mut out: ProviderSettings = settings.iter().filter(|(k, _)| *k != key).collect();
-    if !value.is_empty() {
-        out = out.with(key, value);
-    }
-    out
-}
-
-/// A provider's login, answered through the hub.
+/// A provider's login, answered through the hub: a question by its choices, a
+/// form field by field.
 ///
-/// What `orrery auth login` does with stdin, done with surfaces: a question by
-/// its choices, a form field by field. The provider's flow is the same code
-/// either way.
+/// `title` is the step it runs as, put over each question it asks; `preset`
+/// is a method already picked, which answers the login's own "which method"
+/// question rather than asking it twice.
 struct HubCtx<'a> {
     flows: &'a Flows,
+    title: Option<String>,
+    preset: Option<String>,
 }
 
 #[async_trait]
 impl AuthCtx for HubCtx<'_> {
     async fn ask(&self, surface: Surface) -> Result<serde_json::Value, ProviderError> {
         let is_question = matches!(surface.kind, SurfaceKind::Question { .. });
+        if let (SurfaceKind::Question { choices, .. }, Some(preset)) =
+            (&surface.kind, &self.preset)
+            && choices.iter().any(|c| &c.value == preset)
+        {
+            return Ok(serde_json::Value::String(preset.clone()));
+        }
+        let surface = match &self.title {
+            Some(title) => titled(title, vec![surface]),
+            None => surface,
+        };
         let answer = self.flows.ask(surface).await.map_err(|e| match e {
             FlowError::Cancelled => ProviderError::Auth("cancelled".to_owned()),
             FlowError::Said(why) => ProviderError::Auth(why),
@@ -1014,37 +857,78 @@ impl AuthCtx for HubCtx<'_> {
     }
 }
 
-/// What the input box is for while `surface` waits, and what it says.
-fn input_for(surface: &Surface) -> (orrery_proto::InputMode, &'static str) {
+/// What the input box is for while `surface` waits (decision 0004): its
+/// mode, what the empty box says, what is being typed — the label drawn in the
+/// box before the value — and the hint under it, which says what the keys do,
+/// so the placeholder stays short enough for a narrow box.
+struct InputAsk {
+    mode: orrery_proto::InputMode,
+    placeholder: &'static str,
+    label: Option<String>,
+    hint: &'static str,
+}
+
+/// See [`InputAsk`].
+fn input_for(surface: &Surface) -> InputAsk {
     use orrery_proto::InputMode;
+    let ask = |mode, placeholder, label: Option<&str>, hint| InputAsk {
+        mode,
+        placeholder,
+        label: label.map(str::to_owned),
+        hint,
+    };
     match &surface.kind {
-        SurfaceKind::Question { choices, .. } if !choices.is_empty() => (
+        SurfaceKind::Question { choices, .. } if !choices.is_empty() => ask(
             InputMode::Answer,
-            "↑↓ to choose · enter to select · esc to cancel",
+            "choose above",
+            None,
+            "↑↓ choose · enter · esc cancel",
         ),
-        SurfaceKind::Question { .. } => (
+        SurfaceKind::Question { .. } => ask(
             InputMode::Answer,
-            "type your answer · enter to send · esc to cancel",
+            "type your answer",
+            None,
+            "enter to send · esc cancel",
         ),
-        SurfaceKind::Form { fields, .. }
-            if fields.iter().any(|f| matches!(f.kind, FieldKind::Secret {})) =>
-        {
-            (
-                InputMode::Secret,
-                "type the value · it is masked and never kept · esc to cancel",
-            )
+        SurfaceKind::Form { fields, .. } => {
+            let secrets: Vec<&Field> = fields
+                .iter()
+                .filter(|f| matches!(f.kind, FieldKind::Secret {}))
+                .collect();
+            // The box is labelled with what is typed into it: the one field,
+            // or the one secret. A longer form labels no single field.
+            let only = match (fields.as_slice(), secrets.as_slice()) {
+                ([one], _) => Some(one.label.as_str()),
+                (_, [one]) => Some(one.label.as_str()),
+                _ => None,
+            };
+            if secrets.is_empty() {
+                ask(
+                    InputMode::Answer,
+                    "type the value",
+                    only,
+                    if fields.len() > 1 {
+                        "enter for the next field · esc cancel"
+                    } else {
+                        "enter to save · esc cancel"
+                    },
+                )
+            } else {
+                ask(
+                    InputMode::Secret,
+                    "masked, never kept",
+                    only,
+                    "paste the key · enter to save · esc cancel",
+                )
+            }
         }
-        SurfaceKind::Form { .. } => (
-            InputMode::Answer,
-            "type the value · enter for the next field · esc to cancel",
-        ),
         SurfaceKind::Stack { children, .. } => children
             .iter()
             .rev()
             .map(input_for)
-            .find(|(mode, _)| *mode != InputMode::Prompt)
-            .unwrap_or((InputMode::Answer, "esc to cancel")),
-        _ => (InputMode::Answer, "esc to cancel"),
+            .find(|a| a.mode != InputMode::Prompt)
+            .unwrap_or_else(|| ask(InputMode::Answer, "esc to cancel", None, "esc cancel")),
+        _ => ask(InputMode::Answer, "esc to cancel", None, "esc cancel"),
     }
 }
 
@@ -1067,25 +951,27 @@ mod tests {
     }
 
     #[test]
-    fn only_a_url_is_an_endpoint() {
-        assert!(is_url("http://localhost:8080/v1"));
-        assert!(is_url("https://api.example.com"));
-        assert!(!is_url("hi"));
-        assert!(!is_url("http://"));
-        assert!(!is_url("localhost:8080"));
-    }
-
-    #[test]
-    fn an_empty_endpoint_removes_the_key() {
-        let s = ProviderSettings::new()
-            .with("model", "m")
-            .with("base_url", "http://x");
-        let cleared = rebuild(&s, "base_url", "");
-        assert_eq!(cleared.base_url(), None);
-        assert_eq!(cleared.model(), Some("m"));
+    fn a_titled_step_is_summed_up_by_what_it_asked() {
+        let form = Surface::new(SurfaceKind::Form {
+            fields: vec![Field {
+                name: "apiKey".to_owned(),
+                label: "Acme API key".to_owned(),
+                kind: FieldKind::Secret {},
+                required: true,
+                default: None,
+            }],
+            submit: "Check".to_owned(),
+        });
+        let step = titled("Set up Acme · step 1 of 2", vec![form]);
+        assert_eq!(asked(&step), "Acme API key");
         assert_eq!(
-            rebuild(&s, "base_url", "http://y").base_url(),
-            Some("http://y")
+            summary(&step, &serde_json::json!({ "apiKey": "sk-1" })),
+            "Acme API key: ••••••"
+        );
+        assert_eq!(
+            summary(&step, &serde_json::json!({ "apiKey": "$ACME_KEY" })),
+            "Acme API key: $ACME_KEY",
+            "a variable's name is no secret"
         );
     }
 }

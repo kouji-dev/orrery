@@ -1,5 +1,6 @@
 //! The commands that manage a session's surroundings rather than its model:
-//! `/providers`, `/logout`, `/mcp`, `/skills` and `!command`.
+//! `/new`, `/mcp`, `/skills` and `!command`. `/providers` has a module of its
+//! own, `setup`.
 //!
 //! Same rules as the rest of [`super`]: each runs in the host as a run of its
 //! own, asks with surfaces, and writes only the user layer. What each can and
@@ -32,110 +33,6 @@ impl Flows {
             "New conversation: same model, no history. The previous one is kept; `orrery session list` shows it.\n"
                 .to_owned(),
         )
-    }
-
-    /// `/providers`: every provider this build has, whether it is set up, in
-    /// use, and holds a key.
-    pub(super) async fn providers(&self) -> Result<String, FlowError> {
-        let resolved = self.config.resolve()?;
-        let set_up: Vec<String> =
-            orrery_harness::configured_providers(&resolved.values, &resolved.profile.name)
-                .into_iter()
-                .map(|(id, _)| id)
-                .collect();
-        let in_use = self.switcher.current().map(|(id, _)| id);
-        let mut out = String::from("| provider | set up | key | what it is |\n|---|---|---|---|\n");
-        for def in orrery_harness::features::providers() {
-            if def.id == "fixture" {
-                continue;
-            }
-            let standing = if in_use.as_deref() == Some(def.id.as_str()) {
-                "in use"
-            } else if set_up.contains(&def.id) {
-                "yes"
-            } else {
-                ""
-            };
-            let key = if def.auth.is_none() {
-                "none needed"
-            } else if self.holds_key(&def).await {
-                "set"
-            } else {
-                "missing"
-            };
-            out.push_str(&format!(
-                "| {} | {standing} | {key} | {} |\n",
-                def.id, def.label
-            ));
-        }
-        out.push_str("\n`/login <provider>` sets one up · `/logout <provider>` forgets its key\n");
-        Ok(out)
-    }
-
-    /// Whether a provider that takes a key has one, stored or in the
-    /// environment.
-    async fn holds_key(&self, def: &orrery_ext_api::def::ProviderDef) -> bool {
-        if def
-            .vars
-            .iter()
-            .any(|v| std::env::var(v.name).is_ok_and(|value| !value.trim().is_empty()))
-        {
-            return true;
-        }
-        let store = orrery_harness::features::grant_store_for(
-            self.switcher.state_dir(),
-            &def.grant,
-            def.vars,
-        );
-        store.has(&def.grant).await.unwrap_or(false)
-    }
-
-    /// `/logout [provider]`: forget a stored key.
-    pub(super) async fn logout(&self, only: Option<&str>) -> Result<String, FlowError> {
-        let mut signed_in = Vec::new();
-        for def in orrery_harness::features::providers() {
-            if def.auth.is_some() && self.holds_key(&def).await {
-                signed_in.push(def);
-            }
-        }
-        let id = match only {
-            Some(id) => id.to_owned(),
-            None if signed_in.is_empty() => {
-                return Ok(
-                    "No provider holds a key; there is nothing to sign out of.\n".to_owned(),
-                );
-            }
-            None => {
-                let choices = signed_in
-                    .iter()
-                    .map(|d| Choice {
-                        value: d.id.clone(),
-                        label: format!("{} — {}", d.id, d.label),
-                    })
-                    .collect();
-                self.choose("Sign out of which provider?", choices, None)
-                    .await?
-            }
-        };
-        let auth = orrery_harness::features::named_auth(
-            &id,
-            &orrery_ext_api::def::ProviderSettings::new(),
-            self.switcher.state_dir(),
-        )
-        .map_err(|e| FlowError::Said(e.to_string()))?;
-        auth.logout().await?;
-        // A key in the environment is not ours to forget, and would sign the
-        // next request anyway: say so rather than claim a sign-out.
-        let from_env = orrery_harness::features::provider(&id)
-            .into_iter()
-            .flat_map(|d| d.vars.iter().map(|v| v.name))
-            .find(|name| std::env::var(name).is_ok_and(|v| !v.trim().is_empty()));
-        Ok(match from_env {
-            Some(var) => format!(
-                "Forgot the stored key for **{id}**. `{var}` is still set in the environment, and is still used.\n"
-            ),
-            None => format!("Signed out of **{id}**; its stored key is gone.\n"),
-        })
     }
 
     /// `/mcp`: the servers declared, and adding or removing one.

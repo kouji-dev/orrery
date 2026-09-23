@@ -29,7 +29,7 @@ pub struct KernelControl {
     running: Arc<std::sync::Mutex<HashMap<TurnId, CancellationToken>>>,
     /// How many turns are in flight. A flow will not start beside one.
     turns: Arc<AtomicUsize>,
-    /// `/model`, `/login`, `/help`, when this session can run them.
+    /// `/model`, `/providers`, `/help`, when this session can run them.
     flows: Option<Arc<Flows>>,
 }
 
@@ -41,7 +41,7 @@ impl std::fmt::Debug for KernelControl {
 
 impl KernelControl {
     /// A control surface over a built session, able to run commands:
-    /// `/model`, `/login`, `/help`. Every host has them now — the linked
+    /// `/model`, `/providers`, `/help`. Every host has them now — the linked
     /// client, an external one and `serve` alike (decision 0002).
     ///
     /// `config` is where those read and write settings: the workspace and

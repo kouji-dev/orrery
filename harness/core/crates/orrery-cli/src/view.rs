@@ -1,7 +1,7 @@
 //! The screen, as the host declares it (decision 0002).
 //!
 //! One [`View`] per session owns the [`UiDoc`] — layout, banner, thread,
-//! input, footer, the agent's state — and turns every change into the ops a
+//! dock, input, footer, the agent's state — and turns every change into the ops a
 //! client applies. The harness never draws: it says what is on screen, the
 //! [`Publisher`](crate::session::Publisher) puts it on the hub, and every
 //! client renders the same document.
@@ -22,6 +22,8 @@ pub const ROOT: &str = "root";
 pub const BANNER: &str = "banner";
 /// The thread node.
 pub const THREAD: &str = "thread";
+/// The dock: where a question waits, directly above the input (decision 0004).
+pub const DOCK: &str = "dock";
 /// The input node.
 pub const INPUT: &str = "input";
 /// The footer node.
@@ -58,8 +60,9 @@ fn id(s: &str) -> NodeId {
 }
 
 impl View {
-    /// The screen a session opens on: the banner, an empty thread, the input
-    /// ready for a message, and the footer saying the agent is idle.
+    /// The screen a session opens on: the banner, an empty thread, the dock
+    /// (empty until something asks), the input ready for a message, and the
+    /// footer saying the agent is idle.
     #[must_use]
     pub fn new(banner: Banner, commands: Vec<CommandSpec>) -> Self {
         let mut nodes = BTreeMap::new();
@@ -68,7 +71,7 @@ impl View {
             Node::new(NodeKind::Layout {
                 mode: LayoutMode::Fullscreen,
             })
-            .with_children([id(BANNER), id(THREAD), id(INPUT), id(FOOTER)]),
+            .with_children([id(BANNER), id(THREAD), id(DOCK), id(INPUT), id(FOOTER)]),
         );
         nodes.insert(
             id(BANNER),
@@ -82,12 +85,15 @@ impl View {
             }),
         );
         nodes.insert(id(THREAD), Node::new(NodeKind::Thread {}));
+        nodes.insert(id(DOCK), Node::new(NodeKind::Dock {}));
         nodes.insert(
             id(INPUT),
             Node::new(NodeKind::Input {
                 placeholder: PROMPT_PLACEHOLDER.to_owned(),
                 mode: InputMode::Prompt,
                 commands,
+                label: None,
+                hint: None,
             }),
         );
         nodes.insert(
@@ -199,8 +205,22 @@ impl View {
         }
     }
 
-    /// What the input box is for, and what it says while empty.
+    /// What the input box is for, and what it says while empty. No label and
+    /// no hint: see [`View::input_labelled`].
     pub fn input(&mut self, mode: InputMode, placeholder: &str) -> Vec<UiOp> {
+        self.input_labelled(mode, placeholder, None, None)
+    }
+
+    /// The same, saying what is being typed — `label`, drawn in the box
+    /// before the value — and what to do — `hint`, a line under the box
+    /// (decision 0004).
+    pub fn input_labelled(
+        &mut self,
+        mode: InputMode,
+        placeholder: &str,
+        label: Option<&str>,
+        hint: Option<&str>,
+    ) -> Vec<UiOp> {
         match self.kind(INPUT) {
             Some(NodeKind::Input { commands, .. }) => self.set(
                 INPUT,
@@ -208,6 +228,8 @@ impl View {
                     placeholder: placeholder.to_owned(),
                     mode,
                     commands,
+                    label: label.map(str::to_owned),
+                    hint: hint.map(str::to_owned),
                 },
             ),
             _ => Vec::new(),
@@ -273,7 +295,7 @@ impl View {
         ops
     }
 
-    /// Back to taking a message.
+    /// Back to taking a message: no label, no hint.
     pub fn input_prompt(&mut self) -> Vec<UiOp> {
         self.input(InputMode::Prompt, PROMPT_PLACEHOLDER)
     }
@@ -350,7 +372,12 @@ mod tests {
         let v = view();
         v.doc().validate().expect("a well-formed screen");
         let json = serde_json::to_value(v.doc()).unwrap();
-        assert_eq!(json["nodes"]["root"]["children"], serde_json::json!(["banner", "thread", "input", "footer"]));
+        assert_eq!(
+            json["nodes"]["root"]["children"],
+            serde_json::json!(["banner", "thread", "dock", "input", "footer"]),
+            "the dock sits between the thread and the input (decision 0004)"
+        );
+        assert_eq!(json["nodes"]["dock"]["type"], "dock");
         assert_eq!(json["nodes"]["status"]["state"], "idle");
         assert_eq!(json["nodes"]["input"]["commands"][0]["name"], "/model");
     }
@@ -368,8 +395,25 @@ mod tests {
         );
         let ops = v.model(Some("localco · small-1".into()));
         let base = client_copy(&v, &ops, base);
-        let ops = v.input(InputMode::Secret, "paste the key");
+        let ops = v.input_labelled(
+            InputMode::Secret,
+            "paste the key",
+            Some("Example API key"),
+            Some("paste the key · enter to save · esc cancel"),
+        );
+        assert_eq!(ops.len(), 1);
         let base = client_copy(&v, &ops, base);
+        let Some(NodeKind::Input { label, hint, .. }) = v.kind(INPUT) else {
+            panic!("an input");
+        };
+        assert_eq!(label.as_deref(), Some("Example API key"));
+        assert!(hint.is_some());
+        let ops = v.input_prompt();
+        let base = client_copy(&v, &ops, base);
+        assert!(
+            matches!(v.kind(INPUT), Some(NodeKind::Input { label: None, hint: None, .. })),
+            "back to a message, the label and hint go"
+        );
         let mut ops = v.echo("run-1", "hello");
         ops.extend(v.echo("run-2", "again"));
         client_copy(&v, &ops, base);

@@ -3,7 +3,7 @@
 //!
 //! # Why a registry
 //!
-//! Three things need the same list: dispatch (`/login` runs the login flow),
+//! Three things need the same list: dispatch (`/providers` runs its flow),
 //! `/help` (what can be typed), and the composer (completion as you type, and
 //! each command's arguments once you have typed its name). A `match` in one
 //! place and a constant in each client is three lists that drift; a registry
@@ -69,8 +69,6 @@ impl CommandRegistry {
         let mut registry = Self::default();
         registry.register(Arc::new(New));
         registry.register(Arc::new(Model));
-        registry.register(Arc::new(Login));
-        registry.register(Arc::new(Logout));
         registry.register(Arc::new(Providers));
         registry.register(Arc::new(Mcp));
         registry.register(Arc::new(Skills));
@@ -175,51 +173,20 @@ impl Command for Model {
     }
 }
 
-struct Login;
-#[async_trait]
-impl Command for Login {
-    fn name(&self) -> &'static str {
-        "/login"
-    }
-    fn args(&self) -> &'static str {
-        "[provider]"
-    }
-    fn summary(&self) -> &'static str {
-        "add a provider, or sign in to one again"
-    }
-    async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
-        flows.login(arg).await
-    }
-}
-
-struct Logout;
-#[async_trait]
-impl Command for Logout {
-    fn name(&self) -> &'static str {
-        "/logout"
-    }
-    fn args(&self) -> &'static str {
-        "[provider]"
-    }
-    fn summary(&self) -> &'static str {
-        "forget a provider's stored key"
-    }
-    async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
-        flows.logout(arg).await
-    }
-}
-
 struct Providers;
 #[async_trait]
 impl Command for Providers {
     fn name(&self) -> &'static str {
         "/providers"
     }
-    fn summary(&self) -> &'static str {
-        "every provider, and which are set up"
+    fn args(&self) -> &'static str {
+        "[name]"
     }
-    async fn run(&self, flows: &Flows, _arg: Option<&str>) -> Result<String, FlowError> {
-        flows.providers().await
+    fn summary(&self) -> &'static str {
+        "set a provider up, change its key, endpoint or models, or remove it"
+    }
+    async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
+        flows.providers(arg).await
     }
 }
 
@@ -328,12 +295,16 @@ mod tests {
     #[test]
     fn specs_carry_what_a_composer_hints() {
         let specs = CommandRegistry::builtin().specs();
-        let login = specs
+        let providers = specs
             .iter()
-            .find(|s| s.name == "/login")
+            .find(|s| s.name == "/providers")
             .expect("registered");
-        assert_eq!(login.args, "[provider]");
-        assert!(login.summary.contains("provider"));
+        assert_eq!(providers.args, "[name]");
+        assert!(providers.summary.contains("provider"));
+        assert!(
+            !specs.iter().any(|s| s.name == "/login" || s.name == "/logout"),
+            "`/providers` is the one entry point (decision 0003)"
+        );
     }
 
     #[test]

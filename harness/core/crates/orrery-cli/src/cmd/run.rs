@@ -120,8 +120,9 @@ fn report(completed: &Completed) {
         // stack trace, so it is the one that gets the list.
         TurnOutcome::NeedsLogin { reason } => {
             Report::failure(format!("sign in first — {reason}"))
-                .step("sign in", "orrery auth login <provider>")
-                .step("see where this machine stands", "orrery auth status")
+                .step("set a key", "orrery providers add <provider> --api-key <KEY|$VAR>")
+                .step("or in a session", "/providers <provider>")
+                .step("see where each one stands", "orrery providers status")
                 .eprint();
         }
         TurnOutcome::Failed { code, message, .. } => {
@@ -138,7 +139,7 @@ fn report(completed: &Completed) {
                         "a local server answers on its own port; nothing was reached on this one",
                     ),
                 "no_such_model" => report.step("what it serves", "curl <base-url>/v1/models"),
-                "auth" => report.step("sign in", "orrery auth login <provider>"),
+                "auth" => report.step("change its key", "orrery providers add <provider> --api-key <KEY|$VAR>"),
                 _ => report,
             };
             report.eprint();

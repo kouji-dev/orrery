@@ -46,6 +46,14 @@ anthropic = ["orrery-harness/anthropic"]
 #     cargo build -p orrery-cli --features example-extensions
 example-extensions = ["orrery-harness/example-extensions"]
 openai-compat = ["orrery-harness/openai-compat"]
+# OpenAI on its native Responses API.
+#
+#     cargo build -p orrery-cli --features openai
+openai = ["orrery-harness/openai"]
+# Every hosted and local provider this repository ships, in one flag.
+#
+#     cargo build -p orrery-cli --features providers
+providers = ["anthropic", "openai", "openai-compat"]
 
 [dependencies]
 async-trait = { workspace = true }

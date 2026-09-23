@@ -168,6 +168,19 @@ impl Publisher {
         self.ui(|v| v.input(mode, placeholder));
     }
 
+    /// What the input box is for, what is being typed into it and what to
+    /// do (decision 0004): `label` is drawn in the box before the value,
+    /// `hint` under it.
+    pub fn ui_input_labelled(
+        &self,
+        mode: orrery_proto::InputMode,
+        placeholder: &str,
+        label: Option<&str>,
+        hint: Option<&str>,
+    ) {
+        self.ui(|v| v.input_labelled(mode, placeholder, label, hint));
+    }
+
     /// The input box, back to taking a message.
     pub fn ui_input_prompt(&self) {
         self.ui(crate::view::View::input_prompt);
@@ -513,7 +526,7 @@ pub const NO_PROVIDER: &str = "none";
 
 /// What an empty slot says when a turn is submitted to it.
 pub const NO_MODEL: &str =
-    "no model is set up. Type /login to add a provider, or /model to pick a model";
+    "no model is set up. Type /providers to set one up, or /model to pick a model";
 
 impl Switchable {
     /// A slot holding `provider`, or nothing.

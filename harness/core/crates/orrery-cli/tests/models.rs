@@ -21,7 +21,7 @@ fn with_nothing_set_up_it_says_how() {
         "nothing to list is a usage answer"
     );
     let said = String::from_utf8_lossy(&out.stderr);
-    assert!(said.contains("/login"), "{said}");
+    assert!(said.contains("/providers"), "{said}");
 }
 
 /// A model can only be added to a provider that is set up; anything else is a
@@ -36,7 +36,7 @@ fn adding_to_a_provider_that_is_not_set_up_says_how() {
     );
     assert_eq!(out.status.code(), Some(2));
     let said = String::from_utf8_lossy(&out.stderr);
-    assert!(said.contains("/login vllm"), "{said}");
+    assert!(said.contains("/providers vllm") && said.contains("orrery providers add vllm"), "{said}");
     assert!(
         !home.path().join(".orrery/config.toml").exists()
             || !std::fs::read_to_string(home.path().join(".orrery/config.toml"))

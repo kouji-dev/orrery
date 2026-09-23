@@ -124,7 +124,7 @@ fn paint(ink: Ink, text: &str) -> String {
     }
 }
 
-/// Something a person can type. `orrery auth login gemini`, `--provider ?`.
+/// Something a person can type. `orrery providers add gemini`, `--provider ?`.
 #[must_use]
 pub fn command(text: &str) -> String {
     paint(Ink::Command, text)
@@ -402,7 +402,7 @@ mod tests {
     fn nothing_is_painted_when_colour_is_off() {
         // `enabled()` latches, and tests share a process, so exercise `paint`'s
         // contract through the branch rather than the global.
-        let plain = "orrery auth login acme";
+        let plain = "orrery providers add acme";
         if !enabled() {
             assert_eq!(command(plain), plain);
             assert_eq!(id(plain), plain);

@@ -171,7 +171,7 @@ fn every_message_names_a_command_that_exists() {
         if known.is_empty() {
             continue;
         }
-        // Likewise: `orrery auth login anthropic`'s second word is the
+        // Likewise: `orrery providers add gemini`'s second word is the
         // subcommand, but `orrery install ./x`'s is an argument. Only check a
         // second word when the verb actually has subcommands.
         assert!(
@@ -188,11 +188,15 @@ fn every_message_names_a_command_that_exists() {
 #[test]
 fn the_sign_in_message_names_a_verb_that_exists() {
     assert!(
-        verbs(&[]).contains("auth"),
-        "the binary tells people to run `orrery auth login <provider>`"
+        verbs(&[]).contains("providers"),
+        "the binary tells people to run `orrery providers add <provider>`"
     );
     assert!(
-        verbs(&["auth"]).contains("login"),
-        "...and `login` is one of its subcommands"
+        verbs(&["providers"]).contains("add"),
+        "...and `add` is one of its subcommands"
+    );
+    assert!(
+        !verbs(&[]).contains("auth"),
+        "`orrery auth` is gone, with no alias (decision 0003)"
     );
 }

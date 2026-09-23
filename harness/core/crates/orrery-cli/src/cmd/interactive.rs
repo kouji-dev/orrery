@@ -45,6 +45,13 @@ fn linked(cli: &Cli, factory: Arc<dyn RendererFactory>, def_role: orrery_client_
     // the one failure a first run is most likely to hit. Nothing here draws
     // until the kernel exists.
     let session = crate::cmd::open_session(cli);
+    // Trust is settled before the renderer opens. Asking may put a question on
+    // screen through a renderer of its own, which leaves the alternate screen
+    // when it is answered; asked after this one had entered it, the session
+    // would draw on the main screen, over the answer's confirmation.
+    let trusted = crate::cmd::layers::resolve_quietly(cli, cli.profile.as_deref())
+        .trust
+        .is_trusted();
 
     let ctx = RenderCtx {
         tty: ui::stdout_is_tty(),
@@ -63,9 +70,6 @@ fn linked(cli: &Cli, factory: Arc<dyn RendererFactory>, def_role: orrery_client_
     // script down a pipe gets neither: its stdout is a stream somebody is
     // parsing, and a run it did not ask for is a run it has to skip.
     let greet = matches!(def_role, orrery_client_host::Role::Human);
-    let trusted = crate::cmd::layers::resolve_quietly(cli, cli.profile.as_deref())
-        .trust
-        .is_trusted();
 
     let outcome = session.harness().block_on(async move {
         // Not `until_run_finished`: an interactive session outlives a turn, and
@@ -117,7 +121,7 @@ impl Control for Kernel {
     }
 }
 
-/// Where `/model` and `/login` read and save settings: this session's
+/// Where `/model` and `/providers` read and save settings: this session's
 /// workspace and profile, and the user layer.
 pub(crate) fn config_source(cli: &Cli) -> crate::flows::ConfigSource {
     crate::flows::ConfigSource {

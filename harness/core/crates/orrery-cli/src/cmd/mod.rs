@@ -2,7 +2,6 @@
 //! its own plan; until then it exits 2 naming that plan.
 
 pub mod attach;
-pub mod auth;
 pub mod config;
 pub mod eval;
 pub mod ext;
@@ -27,7 +26,6 @@ pub mod workflow;
 
 use std::path::PathBuf;
 
-use orrery_ext_api::def::ProviderSettings;
 use orrery_harness::ProviderChoice;
 use orrery_kernel::KernelConfig;
 
@@ -69,7 +67,7 @@ const FIXTURE: &str = "fixture";
 /// which is the other route to this same enum. The two reach the same set of
 /// providers by construction now — both ask the registry — where before they
 /// were two hand-kept tables that had already come apart.
-fn provider_choice(cli: &Cli) -> Option<ProviderChoice> {
+fn provider_choice(cli: &Cli, resolved: &orrery_config::ResolvedConfig) -> Option<ProviderChoice> {
     if cli.provider.is_empty() {
         return None;
     }
@@ -110,7 +108,14 @@ fn provider_choice(cli: &Cli) -> Option<ProviderChoice> {
             "`fixture:` needs a path: `fixture:<path-to.jsonl>`",
         );
     }
-    if orrery_harness::features::provider(kind).is_none() {
+    // A setup's name is as good as a provider's (decision 0003): its table
+    // — `kind`, `apiKey`, `baseUrl` — is the base, and what the flag says after
+    // the colon goes over it.
+    let configured = orrery_harness::configured_providers(&resolved.values, &resolved.profile.name)
+        .into_iter()
+        .find(|(name, _)| name == kind)
+        .map(|(_, settings)| settings);
+    if configured.is_none() && orrery_harness::features::provider(kind).is_none() {
         fail(
             Exit::Usage,
             format!(
@@ -123,7 +128,7 @@ fn provider_choice(cli: &Cli) -> Option<ProviderChoice> {
     // well-known port, no grant name: each of those was core knowing something
     // about somebody else's endpoint, and each now lives in the crate that
     // dials it.
-    let mut settings = ProviderSettings::new();
+    let mut settings = configured.unwrap_or_default();
     if !model.is_empty() {
         settings = settings.with("model", model);
     }
@@ -138,7 +143,7 @@ fn provider_choice(cli: &Cli) -> Option<ProviderChoice> {
 
 /// The model a [`ProviderChoice`] was named with, if it was named with one.
 ///
-/// `model` is the one key [`ProviderSettings`] gives an accessor for, and this
+/// `model` is the one key [`ProviderSettings`](orrery_ext_api::def::ProviderSettings) gives an accessor for, and this
 /// is why: the kernel has to put *something* in the request, and the only
 /// honest something is what the person wrote after the colon. Core still learns
 /// nothing about what the id means — it reads a model id and hands it back.
@@ -193,7 +198,7 @@ pub fn setup(cli: &Cli) -> Setup {
     // The flag first, then the `[provider]` table in force. Neither is
     // privileged over the other in what it can *name*; the flag simply wins
     // when both speak.
-    let flagged = provider_choice(cli);
+    let flagged = provider_choice(cli, &resolved);
     let from_flag = model_named_by(flagged.as_ref());
     let provider = flagged.or_else(|| {
         orrery_harness::config::provider_choice(&resolved.values, &resolved.profile.name)
@@ -297,6 +302,7 @@ pub fn session(cli: &Cli) -> crate::session::Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use orrery_ext_api::def::ProviderSettings;
 
     fn named(model: Option<&str>) -> ProviderChoice {
         let mut settings = ProviderSettings::new();

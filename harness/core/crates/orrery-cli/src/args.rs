@@ -183,17 +183,6 @@ pub enum Command {
         #[command(subcommand)]
         command: ExtCommand,
     },
-    /// Sign in to a model provider, sign out, or say where you stand.
-    ///
-    /// The device-code flow: this prints a short code and a page to type it
-    /// on, and waits. Nothing is written anywhere a person has to manage — the
-    /// token goes to the `creds` grant under the state directory, which is
-    /// what `orrery auth logout` takes back.
-    Auth {
-        /// What to do.
-        #[command(subcommand)]
-        command: AuthCommand,
-    },
     /// Explain a permission decision.
     Permissions {
         /// What to explain.
@@ -232,16 +221,20 @@ pub enum Command {
         #[command(subcommand)]
         command: McpCommand,
     },
-    /// List the model providers this build can talk to.
+    /// The model providers: what this build can talk to, what is set up,
+    /// and setting one up.
     ///
-    /// The providers are behind cargo features and off by default, so two
-    /// binaries that look identical differ in what they can reach. This is how
-    /// you ask which one you have.
+    /// Bare `orrery providers` lists every provider kind and every setup,
+    /// with where its key comes from. Everything `add` and `remove` do is a
+    /// key in `~/.orrery/config.toml` a person could write by hand, and
+    /// `/providers` in a session writes the same keys.
     Providers {
-        /// Accepted and ignored: listing is all this command does, so bare
-        /// `orrery providers` already means it. Here because it is the
-        /// spelling people reach for.
-        #[arg(long)]
+        /// What to do; bare `orrery providers` lists.
+        #[command(subcommand)]
+        command: Option<ProvidersCommand>,
+        /// Accepted and ignored: listing is what bare `orrery providers`
+        /// does. Here because it is the spelling people reach for.
+        #[arg(long, hide = true)]
         list: bool,
     },
     /// List every model the providers you set up serve, in one list.
@@ -444,42 +437,62 @@ pub enum RegistryCommand {
     },
 }
 
-/// `orrery auth ...`
-///
-/// Three verbs, and a provider name that defaults rather than being required:
-/// `orrery auth status` with nothing after it is the question a person actually
-/// asks. The name is the **grant** name, which is what every message about a
-/// missing credential already says (`no credential for the `anthropic` grant`),
-/// so the word in the error is the word to type.
+/// `orrery providers ...`
 #[derive(Debug, Subcommand)]
-pub enum AuthCommand {
-    /// Sign in. Prints a code and a page, then waits for the person.
-    Login {
-        /// Which provider. Optional when this build has exactly one that
-        /// signs in; `orrery auth status` lists them.
-        #[arg(value_name = "PROVIDER")]
-        provider: Option<String>,
-        /// The authorization server to talk to, for a gateway that fronts it.
-        ///
-        /// Also the seam the tests drive: a loopback server in the test's own
-        /// process, so signing in is exercised end to end with nothing leaving
-        /// the machine.
-        #[arg(long = "auth-url", value_name = "URL")]
-        auth_url: Option<String>,
-    },
-    /// Sign out: forget the token, the refresh token and the expiry.
-    Logout {
-        /// Which provider. Defaults to `anthropic`.
-        #[arg(value_name = "PROVIDER")]
-        provider: Option<String>,
-    },
-    /// Say whether this machine is signed in, and until when.
+pub enum ProvidersCommand {
+    /// Every provider kind and every setup (the default).
+    List,
+    /// Set a provider up, or change one that is: the same keys `/providers`
+    /// writes to `~/.orrery/config.toml`.
     ///
-    /// Exits 0 when it is and 5 when a login is needed, so a script can ask.
+    /// The key is checked by asking the provider for its models before
+    /// anything is saved; a refused key or an endpoint nobody answers at
+    /// saves nothing.
+    Add {
+        /// The provider, as `orrery providers` lists it: `gemini`, `ollama`.
+        #[arg(value_name = "KIND")]
+        kind: String,
+        /// A name for this setup, for a second one of the same provider
+        /// (`[providers.<name>] kind = "<kind>"`). Defaults to the kind.
+        #[arg(long, value_name = "NAME")]
+        name: Option<String>,
+        /// Where it listens (`baseUrl`), when not the provider's own.
+        #[arg(long = "base-url", value_name = "URL")]
+        base_url: Option<String>,
+        /// Its key (`apiKey`): the key itself, or `$VAR` to read it from that
+        /// environment variable so the file never holds it.
+        #[arg(long = "api-key", value_name = "KEY|$VAR")]
+        api_key: Option<String>,
+        /// The model to use with it (`model`).
+        #[arg(long, value_name = "MODEL")]
+        model: Option<String>,
+        /// Also make it the one in use.
+        #[arg(long = "use")]
+        use_it: bool,
+        /// A setting the provider declares, as `key=value`. Repeatable.
+        #[arg(long, value_name = "KEY=VALUE")]
+        set: Vec<String>,
+        /// Save without asking the provider first: for a machine with no
+        /// network, or a key set up for later.
+        #[arg(long = "no-verify")]
+        no_verify: bool,
+    },
+    /// Forget a setup: its table in `~/.orrery/config.toml`, and any sign-in
+    /// stored for it.
+    Remove {
+        /// The setup, as `orrery providers` names it.
+        #[arg(value_name = "NAME")]
+        name: String,
+    },
+    /// Say whether each setup has a key, and where it comes from, without
+    /// dialling anything.
+    ///
+    /// Exits 0 when every one is ready and 5 when one needs a key, so a
+    /// script can ask.
     Status {
-        /// Which provider. Defaults to `anthropic`.
-        #[arg(value_name = "PROVIDER")]
-        provider: Option<String>,
+        /// One setup, or one provider kind. Every setup when omitted.
+        #[arg(value_name = "NAME")]
+        name: Option<String>,
     },
 }
 

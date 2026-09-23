@@ -41,7 +41,7 @@ pub fn dispatch(cli: &Cli, command: Option<&ModelsCommand>) -> ! {
             Exit::Ok.exit();
         }
         style::Report::failure("no provider is set up yet")
-            .step("set one up", "orrery   then type /login")
+            .step("set one up", "orrery providers add <kind>   (or /providers in a session)")
             .step("or name one for a run", "orrery --provider <id>:<model>")
             .step("see what this build has", "orrery providers")
             .eprint();
@@ -134,7 +134,7 @@ pub fn dispatch(cli: &Cli, command: Option<&ModelsCommand>) -> ! {
                 "{}  {}",
                 style::id(&format!("{:<id_width$}", row.id)),
                 style::caution(&format!(
-                    "refused the key: {why} (`orrery auth login {}`)",
+                    "refused the key: {why} (run `orrery providers add {} --api-key <KEY|$VAR>`)",
                     row.id
                 )),
             ),
@@ -153,7 +153,7 @@ fn add(
 ) -> ! {
     if !configured.iter().any(|(id, _)| id == provider) {
         style::Report::failure(format!("`{provider}` is not set up"))
-            .step("set it up", format!("orrery   then type /login {provider}"))
+            .step("set it up", format!("orrery providers add {provider}   (or /providers {provider} in a session)"))
             .step("see what is set up", "orrery models")
             .eprint();
         Exit::Usage.exit();

@@ -89,14 +89,15 @@ fn main() {
         }
         Some(Command::Registry { command }) => cmd::registry::dispatch(&cli, command),
         Some(Command::Ext { command }) => cmd::ext::dispatch(&cli, command),
-        Some(Command::Auth { command }) => cmd::auth::dispatch(&cli, command),
         Some(Command::Permissions { command }) => cmd::permissions::dispatch(&cli, command),
         Some(Command::Config { command }) => cmd::config::dispatch(&cli, command),
         Some(Command::Trust { command }) => cmd::trust::dispatch(&cli, command),
         Some(Command::Init { profile }) => cmd::init::dispatch(&cli, profile.as_deref()),
         Some(Command::Import { from }) => cmd::import::dispatch(&cli, from.clone()),
         Some(Command::Mcp { command }) => cmd::mcp::dispatch(&cli, command),
-        Some(Command::Providers { .. }) => cmd::providers::dispatch(&cli),
+        Some(Command::Providers { command, .. }) => {
+            cmd::providers::dispatch(&cli, command.as_ref())
+        }
         Some(Command::Models { command }) => cmd::models::dispatch(&cli, command.as_ref()),
         Some(Command::Skills { command }) => cmd::skills::dispatch(&cli, command),
         Some(Command::Workflow { command }) => cmd::workflow::dispatch(&cli, command),

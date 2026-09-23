@@ -366,9 +366,11 @@ fn screen(surface: &Surface) -> Option<orrery_proto::UiDoc> {
     nodes.insert(
         id("input"),
         Node::new(NodeKind::Input {
-            placeholder: "↑↓ to choose · enter to select · esc to cancel".to_owned(),
+            placeholder: "choose above".to_owned(),
             mode: InputMode::Answer,
             commands: Vec::new(),
+            label: None,
+            hint: Some("↑↓ choose · enter · esc cancel".to_owned()),
         }),
     );
     nodes.insert(id("footer"), Node::new(NodeKind::Footer {}).with_children([id("status")]));
@@ -399,7 +401,7 @@ fn frame(seq: u64, event: AguiEvent) -> Frame {
 /// Ask at the bare terminal, when nothing else can.
 ///
 /// The fallback [`through`] names: a build with no renderer linked in, a client
-/// that only attaches to a kernel, and `auth login` answered down a pipe. It
+/// that only attaches to a kernel, and a sign-in answered down a pipe. It
 /// draws the same [`Surface`] the registered clients draw.
 ///
 /// The question and everything around it goes to **stderr**: stdout is the
@@ -407,7 +409,7 @@ fn frame(seq: u64, event: AguiEvent) -> Frame {
 /// piping somewhere.
 ///
 /// Whether there is anybody to ask is **the caller's** question, not this
-/// one's: `auth login` is answered down a pipe on purpose, and the trust
+/// one's: a sign-in is answered down a pipe on purpose, and the trust
 /// prompt refuses to ask unless there is a terminal. Both are right, and only
 /// the caller knows which it is.
 ///
