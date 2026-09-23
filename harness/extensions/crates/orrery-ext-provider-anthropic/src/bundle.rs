@@ -18,25 +18,16 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use orrery_ext_api::def::{BuildAuth, BuildProvider, ProviderCtx, ProviderDef, ProviderSettings};
+use orrery_ext_api::def::{
+    BuildAuth, BuildProvider, Endpoint, ProviderCtx, ProviderDef, ProviderSettings, SettingSpec,
+};
 use orrery_ext_api::{CallCtx, HostError, NativeExtension, ToolDef};
 use orrery_proto::AuthVar;
 use orrery_provider::Provider;
 
-/// The variables this provider reads a key from.
-///
-/// A `const` rather than a borrowed temporary: `&[AuthVar::secret(..)]` inline
-/// is not const-promotable and fails to live long enough (E0716). It lived in
-/// `orrery-harness` for exactly that reason and for no other, which is how a
-/// vendor's variable name came to be spelled in a core crate.
-pub const VARS: &[AuthVar] = &[AuthVar::secret("ANTHROPIC_API_KEY")];
-
-/// The settings key an authorization server is pinned with.
-///
-/// `orrery auth login --auth-url` is what a test points at a loopback server,
-/// and the flag has to reach the flow without core knowing what it means. It
-/// is read here and nowhere else.
-pub const AUTH_URL: &str = "auth_url";
+/// The variables this provider reads: `ANTHROPIC_API_KEY` under the grant,
+/// `ANTHROPIC_AUTH_TOKEN` under `<grant>.token`.
+pub const VARS: &[AuthVar] = crate::auth::VARS;
 
 /// This crate, as the loader sees it.
 ///
@@ -80,60 +71,77 @@ impl NativeExtension for Anthropic {
 
 /// The one provider this crate registers.
 ///
-/// The id is also the grant, which is also what `orrery auth login <id>` takes
-/// — one name, decided here.
+/// The id is also the grant, which is also what `/providers <id>` takes —
+/// one name, decided here.
 #[must_use]
 pub fn def() -> ProviderDef {
     ProviderDef::new(crate::GRANT, "Anthropic (Messages API)", build())
         .with_vars(VARS)
+        .with_endpoint(Endpoint::Fixed(crate::BASE_URL.to_owned()))
+        .with_key_help("https://console.anthropic.com/settings/keys")
+        .with_setting(
+            SettingSpec::new(
+                "thinking",
+                "Thinking",
+                "Extended thinking with a token budget: low 1024, medium 8192, high 32768. Default off.",
+            )
+            .one_of(&["off", "low", "medium", "high"]),
+        )
+        .with_setting(
+            SettingSpec::new(
+                "effort",
+                "Effort",
+                "Adaptive thinking at this effort, for models that support it. Overrides `thinking`. Default unset.",
+            )
+            .one_of(crate::request::EFFORTS),
+        )
+        .with_setting(
+            SettingSpec::new(
+                "cacheTtl",
+                "Cache lifetime",
+                "How long a prompt-cache entry lives. Default 5m.",
+            )
+            .one_of(&["5m", "1h"]),
+        )
+        .with_setting(SettingSpec::new(
+            "oauthClientId",
+            "OAuth client id",
+            "The client id of your own OAuth app, for signing in with OAuth. Orrery ships none.",
+        ))
         .with_auth(auth())
 }
 
 /// Make the provider from the settings configuration gave.
 ///
-/// `base_url` is the only key read, and `None` means this crate's own origin —
-/// which is the one place that default belongs, because it is the only place
-/// it cannot drift from the code that dials it.
+/// A setting outside its values fails here, with the key and the values it
+/// takes, rather than on the first turn.
 fn build() -> BuildProvider {
     Arc::new(|settings: &ProviderSettings, ctx: &ProviderCtx| {
-        let mut provider = crate::AnthropicProvider::new(ctx.creds());
-        if let Some(base_url) = settings.base_url() {
-            provider = provider.with_base_url(base_url);
-        }
+        let provider = crate::AnthropicProvider::from_settings(ctx.creds(), settings)?;
         Ok(Arc::new(provider) as Arc<dyn Provider>)
     })
 }
 
-/// Both ways in, offered.
+/// The three ways in, offered: an API key, an auth token, and OAuth with the
+/// person's own client.
 ///
-/// The device-code half's `client_id` is a placeholder until Anthropic
-/// publishes one, so returning it alone — which the facade's version did at
-/// first — pointed people at the flow that cannot finish while the key flow
-/// beside it was reachable only by exporting a variable by hand.
+/// Without `oauthClientId` the OAuth method is still listed; choosing it says
+/// what to set.
 fn auth() -> BuildAuth {
     Arc::new(|settings: &ProviderSettings, ctx: &ProviderCtx| {
-        use crate::auth::ApiKeyAuth;
-        use crate::oauth::{AUTH_BASE_URL, DeviceCodeAuth, HttpTransport, OAuthConfig};
-        use orrery_provider::{AuthMethod, EitherAuth};
-
         let store = ctx.creds();
-        let transport = Arc::new(HttpTransport::new(
-            settings.get(AUTH_URL).unwrap_or(AUTH_BASE_URL),
-        ));
-        Arc::new(
-            EitherAuth::new("How do you want to sign in to Anthropic?")
-                .or(
-                    AuthMethod::api_key("api-key", "Paste an API key", VARS),
-                    Arc::new(ApiKeyAuth::new(crate::GRANT, Arc::clone(&store))),
-                )
-                .or(
-                    AuthMethod::oauth("device-code", "Sign in with a device code"),
-                    Arc::new(DeviceCodeAuth::new(
-                        OAuthConfig::anthropic(),
-                        store,
-                        transport,
-                    )),
-                ),
-        ) as Arc<dyn orrery_provider::ProviderAuth>
+        // A redirect port that is not a port is reported when the provider is
+        // built; here it falls back to the declared one so the other two ways
+        // in stay reachable.
+        let client = orrery_oauth::OAuthClient::from_settings(settings).unwrap_or_default();
+        let oauth = orrery_oauth::OAuthAuth::new(
+            crate::oauth::METHOD,
+            crate::oauth::shape(),
+            client,
+            Arc::clone(&store),
+            crate::GRANT,
+        );
+        Arc::new(crate::auth::sign_in(crate::GRANT, &store, Arc::new(oauth)))
+            as Arc<dyn orrery_provider::ProviderAuth>
     })
 }

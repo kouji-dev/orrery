@@ -9,9 +9,9 @@ four extensions link:
 
 | Extension | Endpoint | Asks for |
 |---|---|---|
-| `orrery-ext-provider-ollama` | `http://localhost:11434/v1` | `net = ["http://localhost:11434/**"]`, no creds |
+| `orrery-ext-provider-ollama` | `http://localhost:11434` (its own `/api/chat`; transport and auth only) | `net = ["http://localhost:11434/**"]`, no creds |
 | `orrery-ext-provider-vllm` | `http://localhost:8000/v1` | `net = ["http://localhost:8000/**"]`, no creds |
-| `orrery-ext-provider-gemini` | Google's OpenAI-compatible endpoint | `net = ["https://generativelanguage.googleapis.com/**"]`, `creds = ["gemini"]` |
+| `orrery-ext-provider-gemini` | Gemini's native `streamGenerateContent` (transport, SSE splitter and auth only) | `net = ["https://generativelanguage.googleapis.com/**"]`, `creds = ["gemini"]` |
 | `orrery-ext-provider-openai-compat` | whatever you configure | `net` for a configured endpoint, `creds` optional |
 
 ## Why the split, and why this crate exists

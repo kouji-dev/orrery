@@ -3,8 +3,9 @@
 //! **This crate is not an extension.** It ships no `orrery.toml`, contributes
 //! nothing and is never loaded. It is the bytes: the request builder, the SSE
 //! parser, the event mapper, the transport and the optional-key auth that
-//! `orrery-ext-provider-openai-compat`, `-ollama`, `-vllm` and `-gemini` all
-//! speak. Each of those four ships its own manifest, and that is the point —
+//! `orrery-ext-provider-openai-compat` and `-vllm` speak. `-ollama` and
+//! `-gemini` are on their vendors' native APIs and take only the transport, the
+//! SSE splitter and the auth from here. Each of those four ships its own manifest, and that is the point —
 //! one manifest for four endpoints asked for `https://**` and a Gemini key on
 //! behalf of somebody running a model on `localhost:11434`.
 //!
@@ -93,6 +94,7 @@ pub struct OpenAiCompatProvider {
     transport: Arc<dyn ChatTransport>,
     auth: Arc<OptionalKeyAuth>,
     capabilities: Capabilities,
+    limit: request::OutputLimit,
 }
 
 impl std::fmt::Debug for OpenAiCompatProvider {
@@ -124,6 +126,7 @@ impl OpenAiCompatProvider {
             transport,
             auth: Arc::new(OptionalKeyAuth::new(GRANT, store)),
             capabilities: default_capabilities(),
+            limit: request::OutputLimit::default(),
         }
     }
 
@@ -164,6 +167,20 @@ impl OpenAiCompatProvider {
     pub fn with_capabilities(mut self, capabilities: Capabilities) -> Self {
         self.capabilities = capabilities;
         self
+    }
+
+    /// Spell the output cap the way this endpoint reads it. Both spellings by
+    /// default; a server that refuses both names one.
+    #[must_use]
+    pub fn with_output_limit(mut self, limit: request::OutputLimit) -> Self {
+        self.limit = limit;
+        self
+    }
+
+    /// How this endpoint is sent the output cap.
+    #[must_use]
+    pub fn output_limit(&self) -> request::OutputLimit {
+        self.limit
     }
 
     /// Only serve models whose id starts with this.
@@ -233,7 +250,7 @@ impl Provider for OpenAiCompatProvider {
                 "no model named `{model}`"
             )));
         }
-        let body = match request::build_body(&req, &self.capabilities) {
+        let body = match request::build_body(&req, &self.capabilities, self.limit) {
             Ok(b) => b,
             Err(e) => return once_err(e),
         };
@@ -359,6 +376,7 @@ pub fn connect(
     Ok(OpenAiCompatProvider::over_http(base_url, store))
 }
 
+/// Without the `http` feature there is no transport to connect with.
 #[cfg(not(feature = "http"))]
 #[allow(clippy::missing_errors_doc)]
 pub fn connect(

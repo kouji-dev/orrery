@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Declares its setup (decision 0003): `Endpoint::Required` (always asked),
+  `multi` (several named setups, `[providers.<name>] kind = "openai-compat"`),
+  and an optional key through `OptionalKeyAuth` — a gateway's bearer token,
+  `Anonymous` when there is none.
 - **Split.** This crate used to contribute four provider ids — `openai-compat`,
   `ollama`, `vllm`, `gemini` — under one manifest, and a manifest is granted
   whole: it asked for `net = ["http://localhost/**", "https://**"]` and

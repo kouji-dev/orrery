@@ -9,7 +9,8 @@
 //!
 //! - **It never sleeps and never retries.** A 429 becomes
 //!   [`ProviderError::RateLimited`] and the kernel decides what that is worth.
-//! - **It never sees a credential.** [`auth::ApiKeyAuth`] asks a named grant.
+//! - **It never sees a credential it was not issued.** [`auth::Signer`] asks
+//!   a named grant: an API key, an auth token, or the OAuth record.
 //! - **Dropping the stream aborts the request.** The HTTP response lives in a
 //!   task that a cancellation token owns, so cancelling stops the meter rather
 //!   than stopping the rendering.
@@ -23,6 +24,7 @@ pub mod auth;
 pub mod bundle;
 pub mod map;
 pub mod oauth;
+pub mod reasoning;
 pub mod request;
 pub mod sse;
 
@@ -37,8 +39,12 @@ use orrery_provider::{
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::auth::{ApiKeyAuth, CredStore};
+use orrery_ext_api::def::ProviderSettings;
+
+use crate::auth::{CredStore, Credential, Pinned, Signer};
 use crate::map::EventMapper;
+use crate::reasoning::ReasoningMemory;
+use crate::request::Options;
 use crate::sse::SseParser;
 
 /// The API version header this client speaks.
@@ -50,12 +56,18 @@ pub const GRANT: &str = "anthropic";
 /// party's is.
 pub const MANIFEST: &str = include_str!("../orrery.toml");
 
+/// Where the API lives.
+pub const BASE_URL: &str = "https://api.anthropic.com";
+
 /// Anthropic's Messages API.
 #[derive(Clone)]
 pub struct AnthropicProvider {
     client: reqwest::Client,
     base_url: String,
-    auth: Arc<ApiKeyAuth>,
+    signer: Arc<Signer>,
+    auth: Arc<dyn ProviderAuth>,
+    options: Options,
+    memory: Arc<ReasoningMemory>,
     capabilities: Capabilities,
 }
 
@@ -63,20 +75,68 @@ impl std::fmt::Debug for AnthropicProvider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AnthropicProvider")
             .field("base_url", &self.base_url)
+            .field("options", &self.options)
             .field("capabilities", &self.capabilities)
             .finish_non_exhaustive()
     }
 }
 
 impl AnthropicProvider {
-    /// A provider that takes its key from `store` under the `anthropic` grant.
+    /// A provider that signs from `store` under the `anthropic` grant, with
+    /// no settings.
     #[must_use]
     pub fn new(store: Arc<dyn CredStore>) -> Self {
+        let oauth = Arc::new(orrery_oauth::OAuthAuth::new(
+            oauth::METHOD,
+            oauth::shape(),
+            orrery_oauth::OAuthClient::default(),
+            Arc::clone(&store),
+            GRANT,
+        ));
+        Self::assemble(store, oauth, None, Options::default())
+    }
+
+    /// A provider configured by its `[providers.<name>]` table: `base_url`,
+    /// `auth`, `thinking`, `effort`, `cache_ttl`, `oauth_client_id`.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderError::BadRequest`] for a setting outside its accepted
+    /// values, naming the key and the values it takes.
+    pub fn from_settings(
+        store: Arc<dyn CredStore>,
+        settings: &ProviderSettings,
+    ) -> Result<Self, ProviderError> {
+        install_crypto_provider();
+        let options = Options::from_settings(settings)?;
+        let pinned = Pinned::from_settings(settings)?;
+        let oauth = Arc::new(oauth::auth(GRANT, Arc::clone(&store), settings)?);
+        Ok(Self::assemble(store, oauth, pinned, options)
+            .with_base_url(settings.base_url().unwrap_or(BASE_URL)))
+    }
+
+    /// The same, with the OAuth half supplied: what a test points at a
+    /// loopback token endpoint.
+    #[must_use]
+    pub fn assemble(
+        store: Arc<dyn CredStore>,
+        oauth: Arc<orrery_oauth::OAuthAuth>,
+        pinned: Option<Pinned>,
+        options: Options,
+    ) -> Self {
         install_crypto_provider();
         Self {
             client: reqwest::Client::new(),
-            base_url: "https://api.anthropic.com".to_owned(),
-            auth: Arc::new(ApiKeyAuth::new(GRANT, store)),
+            base_url: BASE_URL.to_owned(),
+            signer: Arc::new(Signer::new(
+                GRANT,
+                Arc::clone(&store),
+                Arc::clone(&oauth),
+                pinned,
+            )),
+            auth: Arc::new(auth::sign_in(GRANT, &store, oauth)),
+            options,
+            memory: Arc::new(ReasoningMemory::new()),
             capabilities: Capabilities {
                 tools: true,
                 images: true,
@@ -128,7 +188,12 @@ impl Provider for AnthropicProvider {
         req: ModelRequest,
         cancel: CancellationToken,
     ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
-        let body = match request::build_body(&req, &self.capabilities) {
+        let body = match request::build_body_with(
+            &req,
+            &self.capabilities,
+            &self.options,
+            Some(&self.memory),
+        ) {
             Ok(b) => b,
             Err(e) => return Box::pin(futures_util::stream::once(async move { Err(e) })),
         };
@@ -140,20 +205,28 @@ impl Provider for AnthropicProvider {
         let guard = child.clone().drop_guard();
         let client = self.client.clone();
         let url = format!("{}/v1/messages", self.base_url);
+        let has_tools = body.get("tools").is_some();
+        let options = self.options;
+        let memory = Arc::clone(&self.memory);
 
-        // The key is fetched **inside** the task, not before it: reading a
-        // credential is a broker call, so it is async, and doing it here would
-        // make `stream` async and stop the kernel holding `Arc<dyn Provider>`.
-        let auth = Arc::clone(&self.auth);
+        // The credential is fetched **inside** the task, not before it:
+        // reading one is a broker call (and may renew an OAuth token), so it
+        // is async, and doing it here would make `stream` async.
+        let signer = Arc::clone(&self.signer);
         tokio::spawn(async move {
-            let key = match auth.key().await {
-                Ok(k) => k,
+            let credential = match signer.credential().await {
+                Ok(c) => c,
                 Err(e) => {
                     let _ = tx.send(Err(e)).await;
                     return;
                 }
             };
-            pump(client, url, key, body, child, tx).await;
+            let betas = request::betas(&options, has_tools, credential.is_oauth());
+            let signed = Signed {
+                credential,
+                betas: betas.join(","),
+            };
+            pump(client, url, signed, body, memory, child, tx).await;
         });
 
         Box::pin(futures_util::stream::unfold(
@@ -175,13 +248,15 @@ impl Provider for AnthropicProvider {
     fn models(&self) -> ModelList {
         let client = self.client.clone();
         let url = format!("{}/v1/models?limit=1000", self.base_url);
-        let auth = Arc::clone(&self.auth);
+        let signer = Arc::clone(&self.signer);
         Box::pin(async move {
-            let key = auth.key().await?;
-            let response = client
-                .get(&url)
-                .header("x-api-key", key)
-                .header("anthropic-version", API_VERSION)
+            let credential = signer.credential().await?;
+            let signed = Signed {
+                betas: request::betas(&Options::default(), false, credential.is_oauth()).join(","),
+                credential,
+            };
+            let response = signed
+                .apply(client.get(&url))
                 .header("accept", "application/json")
                 .send()
                 .await
@@ -226,6 +301,28 @@ pub fn parse_models(body: &str) -> Result<Vec<ModelInfo>, ProviderError> {
         .collect())
 }
 
+/// A credential and the betas that go with it: every header that says who is
+/// asking and what they may use. Nothing else identifies the client — no
+/// borrowed user-agent, no injected system prompt.
+struct Signed {
+    credential: Credential,
+    betas: String,
+}
+
+impl Signed {
+    fn apply(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        let (name, value) = self.credential.header();
+        let request = request
+            .header(name, value)
+            .header("anthropic-version", API_VERSION);
+        if self.betas.is_empty() {
+            request
+        } else {
+            request.header("anthropic-beta", &self.betas)
+        }
+    }
+}
+
 /// Runs one request to completion, cancellation or failure.
 ///
 /// Every await is inside a `select!` against the token. That is the whole
@@ -234,15 +331,14 @@ pub fn parse_models(body: &str) -> Result<Vec<ModelInfo>, ProviderError> {
 async fn pump(
     client: reqwest::Client,
     url: String,
-    key: String,
+    signed: Signed,
     body: serde_json::Value,
+    memory: Arc<ReasoningMemory>,
     cancel: CancellationToken,
     tx: mpsc::Sender<Result<ModelEvent, ProviderError>>,
 ) {
-    let send = client
-        .post(&url)
-        .header("x-api-key", key)
-        .header("anthropic-version", API_VERSION)
+    let send = signed
+        .apply(client.post(&url))
         .header("content-type", "application/json")
         .header("accept", "text/event-stream")
         .body(body.to_string())
@@ -278,7 +374,7 @@ async fn pump(
     }
 
     let mut parser = SseParser::new();
-    let mut mapper = EventMapper::new();
+    let mut mapper = EventMapper::with_memory(memory);
     let mut chunks = response.bytes_stream();
 
     loop {

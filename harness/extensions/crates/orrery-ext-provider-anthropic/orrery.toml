@@ -9,5 +9,5 @@ version = "0.0.0"
 providers = ["anthropic"]
 
 [requires]
-net = ["https://api.anthropic.com/**"]
+net = ["https://api.anthropic.com/**", "https://console.anthropic.com/v1/oauth/token"]
 creds = ["anthropic"]

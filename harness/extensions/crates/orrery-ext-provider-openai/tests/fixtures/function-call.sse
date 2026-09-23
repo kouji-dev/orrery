@@ -1,0 +1,27 @@
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_call01","object":"response","status":"in_progress","model":"gpt-5","output":[]},"sequence_number":0}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":0,"item":{"id":"rs_call01","type":"reasoning","summary":[]},"sequence_number":1}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":0,"item":{"id":"rs_call01","type":"reasoning","summary":[]},"sequence_number":2}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":1,"item":{"id":"fc_call01","type":"function_call","status":"in_progress","call_id":"call_Xy12","name":"read_file","arguments":""},"sequence_number":3}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","item_id":"fc_call01","output_index":1,"delta":"{\"path\":","sequence_number":4}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","item_id":"fc_call01","output_index":1,"delta":"\"Cargo","sequence_number":5}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","item_id":"fc_call01","output_index":1,"arguments":"{\"path\":\"Cargo.toml\"}","sequence_number":6}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":1,"item":{"id":"fc_call01","type":"function_call","status":"completed","call_id":"call_Xy12","name":"read_file","arguments":"{\"path\":\"Cargo.toml\"}"},"sequence_number":7}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_call01","status":"completed","output":[{"id":"rs_call01","type":"reasoning","summary":[],"encrypted_content":"gAAAAB-encrypted-call-01"},{"id":"fc_call01","type":"function_call","status":"completed","call_id":"call_Xy12","name":"read_file","arguments":"{\"path\":\"Cargo.toml\"}"}],"usage":{"input_tokens":500,"input_tokens_details":{"cached_tokens":256},"output_tokens":40,"output_tokens_details":{"reasoning_tokens":20},"total_tokens":540}},"sequence_number":8}
+

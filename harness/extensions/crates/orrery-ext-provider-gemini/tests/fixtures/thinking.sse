@@ -1,0 +1,8 @@
+data: {"candidates": [{"content": {"parts": [{"text": "**Weighing it.** The user wants","thought": true}],"role": "model"},"index": 0}],"usageMetadata": {"promptTokenCount": 40,"totalTokenCount": 40,"thoughtsTokenCount": 20},"modelVersion": "gemini-2.5-flash","responseId": "resp-think-1"}
+
+data: {"candidates": [{"content": {"parts": [{"text": " a haiku.","thought": true}],"role": "model"},"index": 0}],"usageMetadata": {"promptTokenCount": 40,"totalTokenCount": 70,"thoughtsTokenCount": 30},"modelVersion": "gemini-2.5-flash","responseId": "resp-think-1"}
+
+data: {"candidates": [{"content": {"parts": [{"text": "Old pond, a frog leaps"}],"role": "model"},"index": 0}],"usageMetadata": {"promptTokenCount": 40,"cachedContentTokenCount": 32,"candidatesTokenCount": 6,"totalTokenCount": 76,"thoughtsTokenCount": 30},"modelVersion": "gemini-2.5-flash","responseId": "resp-think-1"}
+
+data: {"candidates": [{"content": {"parts": [{"text": " in.","thoughtSignature": "c2lnbmF0dXJlLXRleHQtMQ=="}],"role": "model"},"finishReason": "STOP","index": 0}],"usageMetadata": {"promptTokenCount": 40,"cachedContentTokenCount": 32,"candidatesTokenCount": 8,"totalTokenCount": 78,"thoughtsTokenCount": 30},"modelVersion": "gemini-2.5-flash","responseId": "resp-think-1"}
+

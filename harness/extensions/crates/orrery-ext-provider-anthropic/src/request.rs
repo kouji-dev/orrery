@@ -1,12 +1,156 @@
 //! Building the `POST /v1/messages` body by hand.
 //!
-//! No vendored SDK. The body is eleven keys and a content-block match; a
+//! No vendored SDK. The body is a dozen keys and a content-block match; a
 //! dependency would buy us a second opinion about serde versions and a
 //! translation layer to debug when the API adds a field.
+//!
+//! The provider's own settings shape it too ([`Options`]): `thinking`
+//! (a budget), `effort` (adaptive thinking), `cacheTtl`.
 
+use orrery_ext_api::def::ProviderSettings;
 use orrery_proto::{ContentBlock, Message, MessageRole, Outcome};
 use orrery_provider::{Capabilities, ModelRequest, ProviderError};
 use serde_json::{Map, Value, json};
+
+use crate::reasoning::{ReasoningMemory, anchor_of};
+
+/// The beta that lets thinking continue between tool calls.
+pub const INTERLEAVED_THINKING_BETA: &str = "interleaved-thinking-2025-05-14";
+/// The beta that streams tool input without buffering.
+pub const FINE_GRAINED_TOOL_STREAMING_BETA: &str = "fine-grained-tool-streaming-2025-05-14";
+/// The smallest thinking budget the API accepts.
+pub const MIN_THINKING_BUDGET: u64 = 1_024;
+
+/// How the model thinks, per the provider's settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Thinking {
+    /// No thinking block is requested.
+    #[default]
+    Off,
+    /// `thinking{type:"enabled", budget_tokens}`.
+    Budget(u64),
+    /// `thinking{type:"adaptive"}` plus `output_config{effort}`.
+    Adaptive(&'static str),
+}
+
+impl Thinking {
+    /// Whether any thinking is requested.
+    #[must_use]
+    pub fn is_on(self) -> bool {
+        self != Self::Off
+    }
+}
+
+/// How long a cache entry lives.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CacheTtl {
+    /// The API's default, five minutes: no `ttl` key.
+    #[default]
+    FiveMinutes,
+    /// `ttl: "1h"`.
+    OneHour,
+}
+
+/// What the provider's settings say about the request body.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    /// `thinking` / `effort`.
+    pub thinking: Thinking,
+    /// `cacheTtl`.
+    pub cache_ttl: CacheTtl,
+}
+
+/// The `thinking` levels and their budgets.
+pub const THINKING_LEVELS: &[(&str, u64)] = &[("low", 1_024), ("medium", 8_192), ("high", 32_768)];
+/// The `effort` levels.
+pub const EFFORTS: &[&str] = &["low", "medium", "high", "max"];
+
+impl Options {
+    /// Read `thinking`, `effort` and `cache_ttl` (`cacheTtl`). `effort` wins
+    /// over `thinking`: it is the adaptive form, for models that take it.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderError::BadRequest`] for a value outside the accepted set,
+    /// naming the key and the values it takes.
+    pub fn from_settings(settings: &ProviderSettings) -> Result<Self, ProviderError> {
+        let value = |k: &str| settings.get(k).map(str::trim).filter(|v| !v.is_empty());
+        let mut thinking = match value("thinking") {
+            None | Some("off") => Thinking::Off,
+            Some(level) => THINKING_LEVELS
+                .iter()
+                .find(|(name, _)| *name == level)
+                .map(|(_, budget)| Thinking::Budget(*budget))
+                .ok_or_else(|| {
+                    ProviderError::BadRequest(format!(
+                        "`thinking = \"{level}\"` is not a level: use off, low, medium or high \
+                         in [providers.anthropic]"
+                    ))
+                })?,
+        };
+        if let Some(effort) = value("effort") {
+            let effort = EFFORTS.iter().find(|e| **e == effort).ok_or_else(|| {
+                ProviderError::BadRequest(format!(
+                    "`effort = \"{effort}\"` is not an effort: use low, medium, high or max in \
+                     [providers.anthropic]"
+                ))
+            })?;
+            thinking = Thinking::Adaptive(effort);
+        }
+        let cache_ttl = match value("cache_ttl") {
+            None | Some("5m") => CacheTtl::FiveMinutes,
+            Some("1h") => CacheTtl::OneHour,
+            Some(other) => {
+                return Err(ProviderError::BadRequest(format!(
+                    "`cacheTtl = \"{other}\"` is not a lifetime: use \"5m\" or \"1h\" in \
+                     [providers.anthropic]"
+                )));
+            }
+        };
+        Ok(Self {
+            thinking,
+            cache_ttl,
+        })
+    }
+}
+
+/// The `anthropic-beta` values a request needs.
+#[must_use]
+pub fn betas(opts: &Options, has_tools: bool, oauth: bool) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    if oauth {
+        out.push(crate::oauth::OAUTH_BETA);
+    }
+    if has_tools && opts.thinking.is_on() {
+        out.push(INTERLEAVED_THINKING_BETA);
+        out.push(FINE_GRAINED_TOOL_STREAMING_BETA);
+    }
+    out
+}
+
+/// A tool id the API accepts: `[A-Za-z0-9_-]`, at most 64 characters.
+#[must_use]
+pub fn sanitize_tool_id(id: &str) -> String {
+    id.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(64)
+        .collect()
+}
+
+/// The whole request body with default options and nothing remembered.
+///
+/// # Errors
+///
+/// As [`build_body_with`].
+pub fn build_body(req: &ModelRequest, caps: &Capabilities) -> Result<Value, ProviderError> {
+    build_body_with(req, caps, &Options::default(), None)
+}
 
 /// The whole request body, ready to `POST`.
 ///
@@ -16,18 +160,23 @@ use serde_json::{Map, Value, json};
 /// declared [`Capabilities`] rule out — an image to a provider without
 /// `images`, say. Rejecting is the point: silently dropping a block would send
 /// the model a conversation that never happened.
-pub fn build_body(req: &ModelRequest, caps: &Capabilities) -> Result<Value, ProviderError> {
+pub fn build_body_with(
+    req: &ModelRequest,
+    caps: &Capabilities,
+    opts: &Options,
+    memory: Option<&ReasoningMemory>,
+) -> Result<Value, ProviderError> {
     let mut system = String::new();
     if let Some(s) = &req.system {
         system.push_str(s);
     }
+    // Signed thinking goes back only while thinking is on.
+    let memory = memory.filter(|_| opts.thinking.is_on());
 
     let mut messages = Vec::with_capacity(req.messages.len());
     for (i, m) in req.messages.iter().enumerate() {
         // Anthropic has no system role inside `messages`; an in-band system
-        // message is hoisted rather than rejected, because the conversation
-        // shape is the kernel's business and this crate's job is to say it in
-        // Anthropic.
+        // message is hoisted rather than rejected.
         if m.role == MessageRole::System {
             for block in &m.content {
                 if let ContentBlock::Text { text } = block {
@@ -40,7 +189,7 @@ pub fn build_body(req: &ModelRequest, caps: &Capabilities) -> Result<Value, Prov
             continue;
         }
         let mark = caps.cache && req.cache_breakpoint == Some(i);
-        if let Some(value) = message(m, caps, mark)? {
+        if let Some(value) = message(m, caps, mark, opts, memory)? {
             messages.push(value);
         }
     }
@@ -53,15 +202,40 @@ pub fn build_body(req: &ModelRequest, caps: &Capabilities) -> Result<Value, Prov
     if !system.is_empty() {
         body.insert("system".to_owned(), json!(system));
     }
-    if let Some(t) = req.temperature {
-        body.insert("temperature".to_owned(), json!(t));
+    match opts.thinking {
+        Thinking::Off => {
+            if let Some(t) = req.temperature {
+                body.insert("temperature".to_owned(), json!(t));
+            }
+        }
+        // With thinking on the API takes no temperature but its own.
+        Thinking::Budget(budget) => {
+            let cap = if caps.max_output > 0 {
+                caps.max_output
+            } else {
+                u64::MAX
+            };
+            let max = req.max_output_tokens.saturating_add(budget).min(cap);
+            let budget = budget
+                .min(max.saturating_sub(MIN_THINKING_BUDGET))
+                .max(MIN_THINKING_BUDGET);
+            let max = max.max(budget + 1);
+            body.insert("max_tokens".to_owned(), json!(max));
+            body.insert(
+                "thinking".to_owned(),
+                json!({ "type": "enabled", "budget_tokens": budget }),
+            );
+        }
+        Thinking::Adaptive(effort) => {
+            body.insert("thinking".to_owned(), json!({ "type": "adaptive" }));
+            body.insert("output_config".to_owned(), json!({ "effort": effort }));
+        }
     }
     if !req.stop.is_empty() {
         body.insert("stop_sequences".to_owned(), json!(req.stop));
     }
     // A provider without `tools` is never sent tool descriptors — not an empty
-    // array, no key at all, because some endpoints treat `"tools": []` as
-    // "tools are on and there are none".
+    // array, no key at all.
     if caps.tools && !req.tools.is_empty() {
         body.insert(
             "tools".to_owned(),
@@ -84,8 +258,24 @@ pub fn build_body(req: &ModelRequest, caps: &Capabilities) -> Result<Value, Prov
 
 /// `None` when every block of the message was dropped, which would otherwise
 /// put an empty `content` array on the wire and be rejected.
-fn message(m: &Message, caps: &Capabilities, mark: bool) -> Result<Option<Value>, ProviderError> {
+fn message(
+    m: &Message,
+    caps: &Capabilities,
+    mark: bool,
+    opts: &Options,
+    memory: Option<&ReasoningMemory>,
+) -> Result<Option<Value>, ProviderError> {
     let mut blocks = Vec::with_capacity(m.content.len());
+    // An assistant turn this provider streamed gets its signed thinking back,
+    // first, as it came.
+    if m.role == MessageRole::Assistant {
+        if let Some(reasoning) = memory
+            .zip(anchor_of(&m.content))
+            .and_then(|(memory, anchor)| memory.recall(&anchor))
+        {
+            blocks.extend(reasoning.iter().map(crate::reasoning::Reasoning::to_wire));
+        }
+    }
     for b in &m.content {
         if let Some(v) = block(b, caps)? {
             blocks.push(v);
@@ -99,7 +289,11 @@ fn message(m: &Message, caps: &Capabilities, mark: bool) -> Result<Option<Value>
         // goes on the last block of that message: everything up to and
         // including it is cacheable.
         if let Some(Value::Object(last)) = blocks.last_mut() {
-            last.insert("cache_control".to_owned(), json!({ "type": "ephemeral" }));
+            let control = match opts.cache_ttl {
+                CacheTtl::FiveMinutes => json!({ "type": "ephemeral" }),
+                CacheTtl::OneHour => json!({ "type": "ephemeral", "ttl": "1h" }),
+            };
+            last.insert("cache_control".to_owned(), control);
         }
     }
     Ok(Some(json!({
@@ -126,12 +320,11 @@ fn block(b: &ContentBlock, caps: &Capabilities) -> Result<Option<Value>, Provide
                 "source": { "type": "base64", "media_type": media_type, "data": data },
             }))
         }
-        // The `CallId` is used verbatim as the Anthropic id. Both halves of the
-        // pairing are written by us in the same request, so they match without
-        // a mapping table that could go stale between passes.
+        // The `CallId` is the Anthropic id, sanitised the same way on both
+        // halves of the pairing so they still match.
         ContentBlock::ToolUse { call, name, input } => Some(json!({
             "type": "tool_use",
-            "id": call.to_string(),
+            "id": sanitize_tool_id(&call.to_string()),
             "name": name,
             "input": input,
         })),
@@ -139,15 +332,14 @@ fn block(b: &ContentBlock, caps: &Capabilities) -> Result<Option<Value>, Provide
             let (is_error, text) = outcome_text(outcome);
             Some(json!({
                 "type": "tool_result",
-                "tool_use_id": call.to_string(),
+                "tool_use_id": sanitize_tool_id(&call.to_string()),
                 "is_error": is_error,
                 "content": [{ "type": "text", "text": text }],
             }))
         }
-        // Thinking blocks come back to us without the signature Anthropic
-        // requires on input — `signature_delta` has nowhere to live in a
-        // provider-neutral event. Sending an unsigned one is a 400, so the
-        // block stays in the transcript and off the wire.
+        // The transcript's thinking carries no signature, and an unsigned
+        // block is a 400. The signed original is put back from memory in
+        // `message`; this copy stays in the transcript and off the wire.
         ContentBlock::Thinking { .. } => None,
         // `ContentBlock` is `#[non_exhaustive]`: a block this build does not
         // know is not silently dropped, because the model would then be

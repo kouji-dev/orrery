@@ -1,0 +1,20 @@
+api = "orrery-ext/1"
+runtime = "native"
+
+[extension]
+id = "openai"
+version = "0.0.0"
+
+[provides]
+providers = ["openai"]
+
+# One host. `baseUrl` may still point this at a proxy by hand, and the host
+# holds the proxy to the same grant - so a proxy is a manifest you write, not a
+# hole in this one.
+#
+# The key is **required**: the Responses API answers 401 without one, so a
+# missing key is `NeedsLogin` rather than the `Anonymous` a local server
+# reports.
+[requires]
+net = ["https://api.openai.com/**"]
+creds = ["openai"]

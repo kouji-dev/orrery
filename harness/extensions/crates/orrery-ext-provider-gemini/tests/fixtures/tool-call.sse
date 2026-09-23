@@ -1,0 +1,4 @@
+data: {"candidates": [{"content": {"parts": [{"text": "Checking the tree.","thought": true,"thoughtSignature": "dGhvdWdodC1zaWc="}],"role": "model"},"index": 0}],"modelVersion": "gemini-3-pro-preview","responseId": "resp-tool-1"}
+
+data: {"candidates": [{"content": {"parts": [{"functionCall": {"id": "call-a:1","name": "read","args": {"path": "src/lib.rs"}},"thoughtSignature": "Y2FsbC1zaWctMQ=="},{"functionCall": {"id": "call-a:1","name": "read","args": {"path": "Cargo.toml"}}},{"functionCall": {"name": "ls","args": {}}}],"role": "model"},"finishReason": "STOP","index": 0}],"usageMetadata": {"promptTokenCount": 300,"candidatesTokenCount": 45,"totalTokenCount": 395,"thoughtsTokenCount": 50},"modelVersion": "gemini-3-pro-preview","responseId": "resp-tool-1"}
+

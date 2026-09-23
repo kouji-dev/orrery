@@ -12,10 +12,14 @@ Three things it does that are easy to get wrong:
 - **It never sleeps and never retries.** A 429 becomes `ProviderError::RateLimited` and
   the kernel decides what that is worth. A provider that retried on its own would spend a
   budget nobody agreed to.
-- **It never sees a credential.** `auth::ApiKeyAuth` asks a named `creds` grant; the key
-  is not read off disk, out of config or out of this crate's own memory.
-  `EnvCredStore` is a dev-only stand-in, marked `TODO(plan-07)`, and goes when the broker
-  lands.
+- **It never sees a credential it was not issued.** `auth::Signer` asks the `anthropic`
+  grant for one of three: an API key (`x-api-key`, `ANTHROPIC_API_KEY`), an auth token
+  (`Authorization: Bearer`, `ANTHROPIC_AUTH_TOKEN`, stored as `anthropic.token`), or an
+  OAuth token (`Authorization: Bearer` plus the `oauth-2025-04-20` beta, stored as
+  `anthropic.oauth`). `auth = "api-key" | "token" | "oauth"` pins one.
+- **It borrows no identity** (decision 0003). OAuth is authorization code + PKCE through
+  [`orrery-oauth`](../orrery-oauth), with the person's own client id from `oauthClientId`.
+  No shipped client id, no other client's user-agent, nothing added to the system prompt.
 - **Dropping the stream aborts the request.** The response lives in a task owned by a
   child `CancellationToken` with a drop guard, so a cancelled turn closes the socket
   rather than quietly finishing at full price. `tests/cancel.rs` proves it against a
@@ -46,7 +50,7 @@ Implementation plan: [`harness/docs/plans/03-provider-layer.md`](../../../docs/p
 
 | Capability | Why |
 |---|---|
-| `net = ["https://api.anthropic.com/**"]` | One host. A provider that asked for `net = true` could be pointed anywhere by a config change; this one cannot. |
+| `net = ["https://api.anthropic.com/**", "https://console.anthropic.com/v1/oauth/token"]` | The API, and the one token endpoint OAuth exchanges and refreshes at. A provider that asked for `net = true` could be pointed anywhere by a config change; this one cannot. |
 | `creds = ["anthropic"]` | The key arrives from the broker by name at the moment of the call. It is never read from disk, from config or from this crate's own memory, and it never reaches the transcript. |
 
 **This crate is off by default.** `orrery-harness`'s `anthropic` feature is not in
@@ -59,7 +63,13 @@ may reach the network.
 cargo test -p orrery-ext-provider-anthropic
 ```
 
-Six files, and **not one of them makes a request**. The SSE parser is fed
+Settings: `thinking` (off, low 1024, medium 8192, high 32768 budget tokens), `effort`
+(adaptive thinking with `output_config.effort`; wins over `thinking`), `cacheTtl` (`5m`,
+`1h`), `oauthClientId`. Signed thinking (`signature_delta`, `redacted_thinking`) is kept and
+sent back with the next request of a tool loop; tool ids are sanitised to `[A-Za-z0-9_-]`,
+64 characters.
+
+**Not one test makes a request to the network**. The SSE parser is fed
 committed byte streams, the request builder is asserted against committed JSON,
 and rate limits and cancellation are driven through a stub. There is no API key in
 this repository and no test needs one.

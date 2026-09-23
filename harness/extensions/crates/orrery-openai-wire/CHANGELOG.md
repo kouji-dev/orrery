@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `OptionalKeyAuth`'s missing-key message says `/providers <grant>` (or
+  `orrery providers add <grant>`) instead of the removed `orrery auth login`
+  (decision 0003).
+- `orrery-ext-provider-gemini` no longer speaks this wire: it is on Gemini's
+  native API and uses only the transport, the SSE splitter and the auth.
 - Split out of `orrery-ext-provider-openai-compat`, which was one extension
   contributing four provider ids and therefore asking for the union of what all
   four needed: `https://**` and a Gemini credential, granted to somebody running

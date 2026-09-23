@@ -22,9 +22,9 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use orrery_ext_api::def::{ProviderCtx, ProviderDef, ProviderSettings};
+use orrery_ext_api::def::{Endpoint, ProviderCtx, ProviderDef, ProviderSettings, SettingSpec};
 use orrery_ext_api::{CallCtx, HostError, NativeExtension, ToolDef};
-use orrery_provider::Provider;
+use orrery_provider::{Provider, ProviderError};
 
 pub mod native;
 
@@ -41,7 +41,10 @@ pub const ID: &str = "ollama";
 
 /// Ollama's well-known port, as it ships — and the only address
 /// `[requires] net` grants.
-pub const BASE_URL: &str = "http://localhost:11434/v1";
+///
+/// The server's root, because this crate speaks Ollama's own `/api/chat`. A
+/// `…/v1` written by an older setup is still read as the root it is under.
+pub const BASE_URL: &str = "http://localhost:11434";
 
 /// This crate, as the loader sees it.
 #[derive(Clone, Copy, Debug, Default)]
@@ -103,6 +106,29 @@ fn context_length(settings: &ProviderSettings) -> u64 {
         .unwrap_or(DEFAULT_CONTEXT)
 }
 
+/// The `think` setting: `on` or `off`, or unset to leave it to the server.
+///
+/// # Errors
+///
+/// [`ProviderError::BadRequest`] for anything else, naming the choices.
+fn think(settings: &ProviderSettings) -> Result<Option<bool>, ProviderError> {
+    let Some(raw) = settings
+        .get("think")
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    else {
+        return Ok(None);
+    };
+    match raw.to_ascii_lowercase().as_str() {
+        "on" | "true" | "yes" => Ok(Some(true)),
+        "off" | "false" | "no" => Ok(Some(false)),
+        _ => Err(ProviderError::BadRequest(format!(
+            "`think = \"{raw}\"` is not a setting Ollama knows: use `on` or `off`, or leave it \
+             unset to let the model decide"
+        ))),
+    }
+}
+
 /// The one [`ProviderDef`] this crate contributes.
 ///
 /// **No login, and no `creds` grant.** A server you started yourself wants no
@@ -123,6 +149,7 @@ pub fn def() -> ProviderDef {
             // the manifest grants. A profile may name another; policy is where
             // that is widened, knowingly.
             let base_url = settings.base_url().unwrap_or(BASE_URL);
+            let think = think(settings)?;
             let window = context_length(settings);
             let capabilities = orrery_provider::Capabilities {
                 max_context: window,
@@ -131,19 +158,64 @@ pub fn def() -> ProviderDef {
             };
             // Ollama's own API, not its OpenAI-compatible one: only this one
             // honours the window asked for. See `native`.
-            Ok(Arc::new(native::OllamaProvider::new(
-                base_url,
-                Arc::new(orrery_openai_wire::transport::ReqwestTransport::new()),
-                ctx.creds(),
-                capabilities,
-            )) as Arc<dyn Provider>)
+            Ok(Arc::new(
+                native::OllamaProvider::new(
+                    base_url,
+                    Arc::new(orrery_openai_wire::transport::ReqwestTransport::new()),
+                    ctx.creds(),
+                    capabilities,
+                )
+                .with_think(think),
+            ) as Arc<dyn Provider>)
         }),
+    )
+    // Asked only under "advanced": Ollama listens where it always does.
+    .with_endpoint(Endpoint::Default(BASE_URL.to_owned()))
+    .with_setting(SettingSpec::new(
+        "contextLength",
+        "Context length",
+        "The window models are run in, in tokens (options.num_ctx). Default 16384, \
+         or OLLAMA_CONTEXT_LENGTH when set.",
+    ))
+    .with_setting(
+        SettingSpec::new(
+            "think",
+            "Thinking",
+            "Whether a thinking model thinks before it answers. Unset leaves it to the model.",
+        )
+        .one_of(&["on", "off"]),
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn think_is_on_off_or_unset_and_nothing_else() {
+        assert_eq!(think(&ProviderSettings::new()).unwrap(), None);
+        assert_eq!(
+            think(&ProviderSettings::new().with("think", "on")).unwrap(),
+            Some(true)
+        );
+        assert_eq!(
+            think(&ProviderSettings::new().with("think", "OFF")).unwrap(),
+            Some(false)
+        );
+        let err = think(&ProviderSettings::new().with("think", "maybe"))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("`on` or `off`"), "{err}");
+    }
+
+    #[test]
+    fn the_setup_offers_the_endpoint_and_both_settings_under_advanced() {
+        let def = def();
+        assert_eq!(def.endpoint, Endpoint::Default(BASE_URL.to_owned()));
+        let keys: Vec<&str> = def.settings.iter().map(|s| s.key.as_str()).collect();
+        assert_eq!(keys, ["contextLength", "think"]);
+        assert!(def.auth.is_none(), "a local server needs no login");
+    }
 
     #[test]
     fn the_window_is_the_servers_not_the_models() {

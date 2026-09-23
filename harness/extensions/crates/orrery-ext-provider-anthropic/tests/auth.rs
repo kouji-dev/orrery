@@ -67,15 +67,15 @@ async fn a_present_key_is_ready() {
     };
     assert_eq!(only.kind, "api-key");
     assert_eq!(only.id, "api-key");
-    assert_eq!(only.label, "Anthropic API key");
+    assert_eq!(only.label, "Paste an API key");
     assert_eq!(only.vars.len(), 1);
     assert_eq!(only.vars[0].name, "ANTHROPIC_API_KEY");
     // A key is a secret and is stored under the grant itself, not beside it.
     assert!(only.vars[0].secret);
     assert_eq!(only.vars[0].grant_name("anthropic"), "anthropic");
-    // OAuth is `oauth::DeviceCodeAuth`, a `ProviderAuth` of its own, and
-    // `tests/oauth.rs` is where it is exercised. This half offers one method
-    // and says so, rather than advertising a flow it does not run.
+    // OAuth is `orrery_oauth::OAuthAuth`, a `ProviderAuth` of its own
+    // (`tests/signing.rs`, `tests/def.rs`). This half offers one method and
+    // says so, rather than advertising a flow it does not run.
     assert!(!auth.methods().iter().any(|m| m.kind == "oauth"));
 }
 

@@ -22,7 +22,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use orrery_ext_api::def::{ProviderCtx, ProviderDef, ProviderSettings};
+use orrery_ext_api::def::{Endpoint, ProviderCtx, ProviderDef, ProviderSettings};
 use orrery_ext_api::{CallCtx, HostError, NativeExtension, ToolDef};
 use orrery_provider::Provider;
 
@@ -98,8 +98,22 @@ pub fn def() -> ProviderDef {
             // the manifest grants. A profile may name another; policy is where
             // that is widened, knowingly.
             let base_url = settings.base_url().unwrap_or(BASE_URL);
-            Ok(Arc::new(orrery_openai_wire::connect(base_url, ctx.creds())?.with_id(ID))
-                as Arc<dyn Provider>)
+            Ok(
+                Arc::new(orrery_openai_wire::connect(base_url, ctx.creds())?.with_id(ID))
+                    as Arc<dyn Provider>,
+            )
         }),
     )
+    // Asked only under "advanced": vLLM listens where it always does.
+    .with_endpoint(Endpoint::Default(BASE_URL.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_endpoint_is_offered_with_its_default() {
+        assert_eq!(def().endpoint, Endpoint::Default(BASE_URL.to_owned()));
+    }
 }

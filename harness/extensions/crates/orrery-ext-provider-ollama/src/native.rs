@@ -27,8 +27,13 @@
 //! ```
 //!
 //! Tool calls arrive whole — arguments as an object, not string fragments — so
-//! each becomes a start, one argument delta and an end.
+//! each becomes a start, one argument delta and an end. A tool result goes back
+//! as `{"role":"tool","tool_name":…}`, the name of the call it answers.
+//!
+//! `think` (`true`/`false`) is sent only when the `think` setting says so;
+//! unset, the model decides.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use futures_core::stream::BoxStream;
@@ -56,6 +61,7 @@ pub struct OllamaProvider {
     transport: Arc<dyn ChatTransport>,
     auth: Arc<OptionalKeyAuth>,
     capabilities: Capabilities,
+    think: Option<bool>,
 }
 
 impl std::fmt::Debug for OllamaProvider {
@@ -84,7 +90,16 @@ impl OllamaProvider {
             transport,
             auth: Arc::new(OptionalKeyAuth::new(super::ID, store)),
             capabilities,
+            think: None,
         }
+    }
+
+    /// Ask a thinking model to think (`Some(true)`), not to (`Some(false)`),
+    /// or leave it to the model (`None`).
+    #[must_use]
+    pub fn with_think(mut self, think: Option<bool>) -> Self {
+        self.think = think;
+        self
     }
 
     /// Where a chat is posted.
@@ -103,18 +118,33 @@ impl OllamaProvider {
     }
 }
 
-/// The request body.
+/// The request body. `think` goes on the wire only when it is `Some`.
 ///
 /// # Errors
 ///
 /// [`ProviderError::BadRequest`] for a block this wire cannot carry.
-pub fn build_body(req: &ModelRequest, caps: &Capabilities) -> Result<Value, ProviderError> {
+pub fn build_body(
+    req: &ModelRequest,
+    caps: &Capabilities,
+    think: Option<bool>,
+) -> Result<Value, ProviderError> {
     let mut messages = Vec::with_capacity(req.messages.len() + 1);
     if let Some(system) = &req.system {
         messages.push(json!({ "role": "system", "content": system.to_string() }));
     }
+    // A tool result names the tool it answers, and the transcript's result
+    // only holds the call id.
+    let names: HashMap<CallId, &str> = req
+        .messages
+        .iter()
+        .flat_map(|m| &m.content)
+        .filter_map(|b| match b {
+            ContentBlock::ToolUse { call, name, .. } => Some((*call, name.as_str())),
+            _ => None,
+        })
+        .collect();
     for m in req.messages.iter() {
-        push_message(&mut messages, m, caps)?;
+        push_message(&mut messages, m, caps, &names)?;
     }
     let mut options = Map::new();
     options.insert("num_ctx".to_owned(), json!(caps.max_context));
@@ -131,6 +161,9 @@ pub fn build_body(req: &ModelRequest, caps: &Capabilities) -> Result<Value, Prov
     body.insert("stream".to_owned(), json!(true));
     body.insert("keep_alive".to_owned(), json!(KEEP_ALIVE));
     body.insert("options".to_owned(), Value::Object(options));
+    if let Some(think) = think {
+        body.insert("think".to_owned(), json!(think));
+    }
     if caps.tools && !req.tools.is_empty() {
         body.insert(
             "tools".to_owned(),
@@ -154,7 +187,12 @@ pub fn build_body(req: &ModelRequest, caps: &Capabilities) -> Result<Value, Prov
     Ok(Value::Object(body))
 }
 
-fn push_message(out: &mut Vec<Value>, m: &Message, caps: &Capabilities) -> Result<(), ProviderError> {
+fn push_message(
+    out: &mut Vec<Value>,
+    m: &Message,
+    caps: &Capabilities,
+    names: &HashMap<CallId, &str>,
+) -> Result<(), ProviderError> {
     let role = match m.role {
         MessageRole::Assistant => "assistant",
         MessageRole::System => "system",
@@ -184,11 +222,17 @@ fn push_message(out: &mut Vec<Value>, m: &Message, caps: &Capabilities) -> Resul
             ContentBlock::ToolUse { name, input, .. } => {
                 tool_calls.push(json!({ "function": { "name": name, "arguments": input } }));
             }
-            ContentBlock::ToolResult { outcome, .. } => {
-                results.push(json!({
-                    "role": "tool",
-                    "content": orrery_openai_wire::request::outcome_text(outcome),
-                }));
+            ContentBlock::ToolResult { call, outcome } => {
+                let mut result = Map::new();
+                result.insert("role".to_owned(), json!("tool"));
+                result.insert(
+                    "content".to_owned(),
+                    json!(orrery_openai_wire::request::outcome_text(outcome)),
+                );
+                if let Some(name) = names.get(call) {
+                    result.insert("tool_name".to_owned(), json!(name));
+                }
+                results.push(Value::Object(result));
             }
             ContentBlock::Thinking { .. } => {}
             other => {
@@ -282,7 +326,10 @@ impl Mapper {
         }
         if line.get("done").and_then(Value::as_bool) == Some(true) {
             let usage = Usage {
-                input_tokens: line.get("prompt_eval_count").and_then(Value::as_u64).unwrap_or(0),
+                input_tokens: line
+                    .get("prompt_eval_count")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0),
                 output_tokens: line.get("eval_count").and_then(Value::as_u64).unwrap_or(0),
                 ..Usage::default()
             };
@@ -405,7 +452,7 @@ impl Provider for OllamaProvider {
         req: ModelRequest,
         cancel: CancellationToken,
     ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
-        let body = match build_body(&req, &self.capabilities) {
+        let body = match build_body(&req, &self.capabilities, self.think) {
             Ok(b) => b,
             Err(e) => return Box::pin(futures_util::stream::once(async move { Err(e) })),
         };
@@ -503,8 +550,9 @@ mod tests {
 
     #[test]
     fn the_window_and_keep_alive_go_on_every_request() {
-        let body = build_body(&request(), &caps()).unwrap();
+        let body = build_body(&request(), &caps(), None).unwrap();
         assert_eq!(body["options"]["num_ctx"], 16_384);
+        assert!(body.get("think").is_none(), "unset leaves it to the model");
         assert_eq!(body["options"]["num_predict"], 512);
         assert_eq!(body["keep_alive"], KEEP_ALIVE);
         assert_eq!(body["stream"], true);
@@ -533,8 +581,16 @@ mod tests {
             })
             .collect();
         assert_eq!(text, "Hello");
-        assert!(events.iter().any(|e| matches!(e, ModelEvent::ThinkingDelta { text } if text == "hmm")));
-        assert!(events.iter().any(|e| matches!(e, ModelEvent::ToolUseStart { name, .. } if name == "read")));
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, ModelEvent::ThinkingDelta { text } if text == "hmm"))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, ModelEvent::ToolUseStart { name, .. } if name == "read"))
+        );
         assert!(events.iter().any(|e| matches!(e, ModelEvent::ToolUseDelta { json_fragment, .. } if json_fragment == r#"{"path":"a"}"#)));
         assert!(events.iter().any(|e| matches!(e, ModelEvent::Usage { usage } if usage.input_tokens == 812 && usage.output_tokens == 40)));
         assert_eq!(
@@ -590,9 +646,28 @@ mod tests {
             ]),
             64,
         );
-        let body = build_body(&req, &caps()).unwrap();
+        let body = build_body(&req, &caps(), None).unwrap();
         let messages = body["messages"].as_array().unwrap();
-        assert_eq!(messages[0]["tool_calls"][0]["function"]["arguments"]["path"], "a");
+        assert_eq!(
+            messages[0]["tool_calls"][0]["function"]["arguments"]["path"],
+            "a"
+        );
         assert_eq!(messages[1]["role"], "tool");
+        assert_eq!(
+            messages[1]["tool_name"], "read",
+            "named for the call it answers"
+        );
+    }
+
+    #[test]
+    fn think_goes_on_the_wire_only_when_set() {
+        assert_eq!(
+            build_body(&request(), &caps(), Some(true)).unwrap()["think"],
+            true
+        );
+        assert_eq!(
+            build_body(&request(), &caps(), Some(false)).unwrap()["think"],
+            false
+        );
     }
 }

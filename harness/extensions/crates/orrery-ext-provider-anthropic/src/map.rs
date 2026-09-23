@@ -5,11 +5,13 @@
 //! decided by the `content_block_start` that opened it.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use orrery_proto::{CallId, Usage};
 use orrery_provider::{ModelEvent, ProviderError, StopReason};
 use serde::Deserialize;
 
+use crate::reasoning::{Reasoning, ReasoningMemory, anchor};
 use crate::sse::SseEvent;
 
 /// One Anthropic `stop_reason` string onto [`StopReason`].
@@ -36,10 +38,16 @@ pub fn stop_reason(raw: &str) -> Result<StopReason, ProviderError> {
 }
 
 /// What an open content block is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Block {
     Text,
-    Thinking,
+    /// Its text and signature so far.
+    Thinking {
+        text: String,
+        signature: String,
+    },
+    /// Its opaque payload.
+    Redacted(String),
     /// The call minted for this block.
     ToolUse(CallId),
 }
@@ -79,6 +87,14 @@ impl WireUsage {
 #[derive(Debug, Default)]
 pub struct EventMapper {
     blocks: HashMap<u64, Block>,
+    /// Closed thinking and redacted blocks, in order, signatures kept.
+    reasoning: Vec<Reasoning>,
+    /// What anchors this response in the transcript.
+    first_call: Option<CallId>,
+    text: String,
+    thinking: String,
+    /// Where the reasoning is remembered when the response ends.
+    memory: Option<Arc<ReasoningMemory>>,
 }
 
 impl EventMapper {
@@ -86,6 +102,33 @@ impl EventMapper {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A mapper that remembers this response's signed reasoning in `memory`
+    /// when the response ends, so the next request can send it back.
+    #[must_use]
+    pub fn with_memory(memory: Arc<ReasoningMemory>) -> Self {
+        Self {
+            memory: Some(memory),
+            ..Self::default()
+        }
+    }
+
+    /// The reasoning blocks closed so far, signatures and redacted data kept.
+    #[must_use]
+    pub fn reasoning(&self) -> &[Reasoning] {
+        &self.reasoning
+    }
+
+    fn commit(&mut self) {
+        let Some(memory) = &self.memory else { return };
+        if self.reasoning.is_empty() {
+            return;
+        }
+        let call = self.first_call.map(|c| c.to_string());
+        if let Some(anchor) = anchor(call.as_deref(), &self.text, &self.thinking) {
+            memory.remember(anchor, self.reasoning.clone());
+        }
     }
 
     /// Map one frame. Most produce one event; `message_start` produces two and
@@ -123,8 +166,22 @@ impl EventMapper {
                         self.blocks.insert(index, Block::Text);
                         Ok(Vec::new())
                     }
-                    Some("thinking" | "redacted_thinking") => {
-                        self.blocks.insert(index, Block::Thinking);
+                    Some("thinking") => {
+                        let text = block["thinking"].as_str().unwrap_or_default().to_owned();
+                        let signature = block["signature"].as_str().unwrap_or_default().to_owned();
+                        self.thinking.push_str(&text);
+                        let out = if text.is_empty() {
+                            Vec::new()
+                        } else {
+                            vec![ModelEvent::ThinkingDelta { text: text.clone() }]
+                        };
+                        self.blocks
+                            .insert(index, Block::Thinking { text, signature });
+                        Ok(out)
+                    }
+                    Some("redacted_thinking") => {
+                        let data = block["data"].as_str().unwrap_or_default().to_owned();
+                        self.blocks.insert(index, Block::Redacted(data));
                         Ok(Vec::new())
                     }
                     Some("tool_use" | "server_tool_use") => {
@@ -133,6 +190,7 @@ impl EventMapper {
                         // too, so the two sides of a request match without a
                         // mapping table that could go stale.
                         let call = CallId::new();
+                        self.first_call.get_or_insert(call);
                         self.blocks.insert(index, Block::ToolUse(call));
                         Ok(vec![ModelEvent::ToolUseStart {
                             call,
@@ -151,17 +209,31 @@ impl EventMapper {
                 let delta = &v["delta"];
                 let text = |k: &str| delta[k].as_str().unwrap_or_default().to_owned();
                 Ok(match delta["type"].as_str() {
-                    Some("text_delta") => vec![ModelEvent::TextDelta { text: text("text") }],
-                    Some("thinking_delta") => vec![ModelEvent::ThinkingDelta {
-                        text: text("thinking"),
-                    }],
-                    // The cryptographic signature of a thinking block. It is not
-                    // model output and has nowhere to go in a provider-neutral
-                    // event; dropping it is why this crate does not send
-                    // thinking blocks back (see `request.rs`).
-                    Some("signature_delta") => Vec::new(),
+                    Some("text_delta") => {
+                        let t = text("text");
+                        self.text.push_str(&t);
+                        vec![ModelEvent::TextDelta { text: t }]
+                    }
+                    Some("thinking_delta") => {
+                        let t = text("thinking");
+                        self.thinking.push_str(&t);
+                        if let Some(Block::Thinking { text, .. }) = self.blocks.get_mut(&index) {
+                            text.push_str(&t);
+                        }
+                        vec![ModelEvent::ThinkingDelta { text: t }]
+                    }
+                    // The signature of a thinking block. Not model output, so
+                    // no event, but kept: the block must go back with it (see
+                    // `reasoning.rs`).
+                    Some("signature_delta") => {
+                        if let Some(Block::Thinking { signature, .. }) = self.blocks.get_mut(&index)
+                        {
+                            signature.push_str(&text("signature"));
+                        }
+                        Vec::new()
+                    }
                     Some("input_json_delta") => {
-                        let Some(Block::ToolUse(call)) = self.blocks.get(&index).copied() else {
+                        let Some(Block::ToolUse(call)) = self.blocks.get(&index).cloned() else {
                             return Err(ProviderError::BadRequest(format!(
                                 "input_json_delta for block {index}, which is not a tool use"
                             )));
@@ -184,6 +256,14 @@ impl EventMapper {
                 let index = Self::index(&v)?;
                 Ok(match self.blocks.remove(&index) {
                     Some(Block::ToolUse(call)) => vec![ModelEvent::ToolUseEnd { call }],
+                    Some(Block::Thinking { text, signature }) => {
+                        self.reasoning.push(Reasoning::Thinking { text, signature });
+                        Vec::new()
+                    }
+                    Some(Block::Redacted(data)) => {
+                        self.reasoning.push(Reasoning::Redacted { data });
+                        Vec::new()
+                    }
                     _ => Vec::new(),
                 })
             }
@@ -197,6 +277,8 @@ impl EventMapper {
                     out.push(ModelEvent::Done {
                         stop: stop_reason(raw)?,
                     });
+                    // Every block is closed by now: remember the turn.
+                    self.commit();
                 }
                 Ok(out)
             }

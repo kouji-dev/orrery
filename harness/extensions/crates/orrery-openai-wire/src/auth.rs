@@ -189,7 +189,9 @@ impl ProviderAuth for OptionalKeyAuth {
             // holds - a turn without a key is a 401 the person cannot read.
             None if self.required => AuthState::NeedsLogin {
                 reason: format!(
-                    "no credential for the `{}` grant: run `orrery auth login {}`, or set {}",
+                    "no credential for the `{}` grant: run `/providers {}` \
+                     (or `orrery providers add {}`), or set {}",
+                    self.grant,
                     self.grant,
                     self.grant,
                     self.env_hint()

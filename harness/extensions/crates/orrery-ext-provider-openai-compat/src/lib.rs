@@ -29,9 +29,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use orrery_ext_api::def::{ProviderCtx, ProviderDef, ProviderSettings};
+use orrery_ext_api::def::{BuildAuth, Endpoint, ProviderCtx, ProviderDef, ProviderSettings};
 use orrery_ext_api::{CallCtx, HostError, NativeExtension, ToolDef};
-use orrery_provider::{Provider, ProviderError};
+use orrery_openai_wire::auth::OptionalKeyAuth;
+use orrery_provider::{Provider, ProviderAuth, ProviderError};
 
 /// The manifest this extension ships, parsed by the same parser a third
 /// party's is.
@@ -114,4 +115,44 @@ pub fn def() -> ProviderDef {
             Ok(Arc::new(orrery_openai_wire::connect(base_url, ctx.creds())?) as Arc<dyn Provider>)
         }),
     )
+    // Always asked: there is no endpoint to guess.
+    .with_endpoint(Endpoint::Required)
+    // A local server and a hosted gateway are two setups of the same kind.
+    .multi()
+    .with_auth(auth())
+}
+
+/// An optional key: a gateway may want a bearer token, a local server wants
+/// none. A missing one is `Anonymous`, never `NeedsLogin`.
+fn auth() -> BuildAuth {
+    Arc::new(|_settings: &ProviderSettings, ctx: &ProviderCtx| {
+        Arc::new(OptionalKeyAuth::new(GRANT, ctx.creds())) as Arc<dyn ProviderAuth>
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use orrery_ext_api::MemoryCredStore;
+    use orrery_provider::AuthState;
+
+    use super::*;
+
+    #[test]
+    fn the_endpoint_is_always_asked_and_it_may_be_set_up_many_times() {
+        let def = def();
+        assert_eq!(def.endpoint, Endpoint::Required);
+        assert!(def.multi);
+        assert!(def.key_help.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_missing_key_is_anonymous_not_a_login_prompt() {
+        let def = def();
+        let build = def.auth.expect("an optional key");
+        let ctx = ProviderCtx::new(Arc::new(MemoryCredStore::default()));
+        let auth = build(&ProviderSettings::new(), &ctx);
+        assert!(matches!(auth.state().await.unwrap(), AuthState::Anonymous));
+    }
 }

@@ -8,14 +8,14 @@ version = "0.0.0"
 [provides]
 providers = ["gemini"]
 
-# One host, because there is exactly one: Google publishes the
-# OpenAI-compatible surface at `generativelanguage.googleapis.com` and nowhere
-# else. This used to be covered by `https://**`, which is the same grant as
-# "every server on the internet".
+# One host, because there is exactly one: Google serves the Gemini API
+# (`/v1beta/models/{model}:streamGenerateContent`, `/v1beta/models`) at
+# `generativelanguage.googleapis.com` and nowhere else. This used to be covered
+# by `https://**`, which is the same grant as "every server on the internet".
 #
-# `creds` is asked for here and only here. The key is **required** — this
-# endpoint answers 401 without one, so a missing key is `NeedsLogin` rather
-# than the `Anonymous` a local server reports.
+# `creds` is asked for here and only here. The key is **required** — the API
+# refuses a request without one, so a missing key is `NeedsLogin` rather than
+# the `Anonymous` a local server reports.
 [requires]
-net = ["https://generativelanguage.googleapis.com/**"]
+net = ["https://generativelanguage.googleapis.com/**", "https://oauth2.googleapis.com/token"]
 creds = ["gemini"]

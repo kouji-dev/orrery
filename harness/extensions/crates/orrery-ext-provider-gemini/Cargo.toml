@@ -1,7 +1,7 @@
 [package]
 name = "orrery-ext-provider-gemini"
 version = "0.0.0"
-description = "Google Gemini over its OpenAI-compatible endpoint, as an Orrery provider: one host, one credential."
+description = "Google Gemini on its native generateContent API, as an Orrery provider: one host, one credential."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,22 +9,32 @@ repository.workspace = true
 publish = false
 
 [features]
-# The real HTTP transport, forwarded to the wire crate that holds it. On by
+# The real HTTP transport, forwarded to the crate that holds it. On by
 # default, because a provider that cannot dial is not a provider.
 default = ["http"]
 http = ["orrery-openai-wire/http"]
 
-# The wire is a sibling in `extensions/`, not a core crate: it contributes
-# nothing, ships no `orrery.toml` and is never loaded. Dependencies on core
-# name BOTH halves: `version` makes this crate publishable, `path` makes it
-# build in-tree. See harness/extensions/README.md.
+# `orrery-openai-wire` is here for its transport seam, its SSE splitter and
+# its optional-key auth — none of which is OpenAI-shaped. The chat-completions
+# request builder and event mapper it also holds are not used: this crate
+# speaks `streamGenerateContent`. The wire is a sibling in `extensions/`, not a
+# core crate: it contributes nothing, ships no `orrery.toml` and is never
+# loaded. Dependencies on core name BOTH halves: `version` makes this crate
+# publishable, `path` makes it build in-tree. See harness/extensions/README.md.
 [dependencies]
 orrery-openai-wire = { version = "0.1", path = "../orrery-openai-wire" }
 orrery-provider = { version = "0.1", path = "../../../core/crates/orrery-provider" }
 orrery-proto = { version = "0.1", path = "../../../core/crates/orrery-proto" }
 orrery-ext-api = { version = "0.2", path = "../../../core/crates/orrery-ext-api" }
+# Google OAuth with the person's own client: authorization code + PKCE, refresh.
+orrery-oauth = { version = "0.1", path = "../orrery-oauth" }
 async-trait = { workspace = true }
+futures-core = { workspace = true }
+futures-util = { workspace = true }
+parking_lot = { workspace = true }
 serde_json = { workspace = true }
+tokio = { workspace = true, features = ["sync", "rt", "macros"] }
+tokio-util = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

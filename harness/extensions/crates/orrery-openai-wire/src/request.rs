@@ -11,7 +11,8 @@
 //! - a tool result is its own `role: "tool"` message keyed by `tool_call_id`,
 //!   not a block inside a user message.
 //! - `max_completion_tokens` is the current spelling; `max_tokens` is the one
-//!   ollama and vllm still accept, so both go on the wire.
+//!   ollama and vllm still accept. Which goes on the wire is the endpoint's
+//!   [`OutputLimit`]: both by default, one where a server refuses both.
 //! - there is no prompt-cache breakpoint to mark: `Capabilities::cache` is
 //!   false for this family and `cache_breakpoint` is ignored, which the trait
 //!   documents as a no-op rather than an error.
@@ -20,6 +21,22 @@ use orrery_proto::{ContentBlock, Message, MessageRole, Outcome};
 use orrery_provider::{Capabilities, ModelRequest, ProviderError};
 use serde_json::{Map, Value, json};
 
+/// Which spelling of the output cap an endpoint reads.
+///
+/// There is no spelling every server takes: ollama reads only `max_tokens`,
+/// and Gemini refuses a body with both ("max_tokens and max_completion_tokens
+/// cannot both be set").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OutputLimit {
+    /// Both, so one body serves a server that reads either.
+    #[default]
+    Both,
+    /// `max_completion_tokens` only.
+    Current,
+    /// `max_tokens` only.
+    Legacy,
+}
+
 /// The whole request body, ready to `POST`.
 ///
 /// # Errors
@@ -27,7 +44,11 @@ use serde_json::{Map, Value, json};
 /// [`ProviderError::BadRequest`] when the request asks for something the
 /// declared [`Capabilities`] rule out. Rejecting is the point: silently
 /// dropping a block would send the model a conversation that never happened.
-pub fn build_body(req: &ModelRequest, caps: &Capabilities) -> Result<Value, ProviderError> {
+pub fn build_body(
+    req: &ModelRequest,
+    caps: &Capabilities,
+    limit: OutputLimit,
+) -> Result<Value, ProviderError> {
     let mut messages: Vec<Value> = Vec::with_capacity(req.messages.len() + 1);
     if let Some(system) = &req.system {
         messages.push(json!({ "role": "system", "content": system.to_string() }));
@@ -46,13 +67,17 @@ pub fn build_body(req: &ModelRequest, caps: &Capabilities) -> Result<Value, Prov
         json!({ "include_usage": true }),
     );
     body.insert("messages".to_owned(), Value::Array(messages));
-    body.insert(
-        "max_completion_tokens".to_owned(),
-        json!(req.max_output_tokens),
-    );
+    if limit != OutputLimit::Legacy {
+        body.insert(
+            "max_completion_tokens".to_owned(),
+            json!(req.max_output_tokens),
+        );
+    }
     // The superseded spelling, kept because ollama and vllm still read it and
-    // ignore the new one. Sending both is how one body serves both.
-    body.insert("max_tokens".to_owned(), json!(req.max_output_tokens));
+    // ignore the new one.
+    if limit != OutputLimit::Current {
+        body.insert("max_tokens".to_owned(), json!(req.max_output_tokens));
+    }
     if let Some(t) = req.temperature {
         body.insert("temperature".to_owned(), json!(t));
     }
@@ -202,5 +227,39 @@ pub fn outcome_text(outcome: &Outcome) -> String {
         Outcome::Unloaded { ext } => format!("error: extension `{ext}` is no longer loaded"),
         Outcome::Failed { code, message } => format!("error: {code}: {message}"),
         other => format!("error: {other:?}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use orrery_proto::{Message, MessageRole};
+    use orrery_provider::ModelRequest;
+
+    use super::{OutputLimit, build_body};
+
+    fn body(limit: OutputLimit) -> serde_json::Value {
+        let req = ModelRequest::new(
+            "m",
+            Arc::from([Message::text(MessageRole::User, "hi")]),
+            512,
+        );
+        build_body(&req, &crate::default_capabilities(), limit).expect("builds")
+    }
+
+    #[test]
+    fn the_output_cap_is_spelled_the_way_the_endpoint_reads_it() {
+        let both = body(OutputLimit::Both);
+        assert_eq!(both["max_completion_tokens"], 512);
+        assert_eq!(both["max_tokens"], 512);
+
+        let current = body(OutputLimit::Current);
+        assert_eq!(current["max_completion_tokens"], 512);
+        assert!(current.get("max_tokens").is_none(), "{current}");
+
+        let legacy = body(OutputLimit::Legacy);
+        assert_eq!(legacy["max_tokens"], 512);
+        assert!(legacy.get("max_completion_tokens").is_none(), "{legacy}");
     }
 }
