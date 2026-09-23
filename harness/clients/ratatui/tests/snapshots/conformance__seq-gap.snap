@@ -1,9 +1,12 @@
 ---
 source: harness/clients/ratatui/tests/conformance.rs
+assertion_line: 47
 expression: screen
 ---
 ── live ──
-⏺ one four
+     one four
+⠶⣴⡿⡄ thinking · 0s
+⠛⠙⠿⠁ esc to interrupt
 
 
 
@@ -11,8 +14,6 @@ expression: screen
 
 
 
-▄▀▄▄    Working… 0s
-▀ ▀▀    esc to interrupt
 ╭──────────────────────────────────────────────────────────╮
 │ > type to queue a message · esc to interrupt             │
 ╰──────────────────────────────────────────────────────────╯

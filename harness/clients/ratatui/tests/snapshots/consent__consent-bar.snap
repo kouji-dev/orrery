@@ -1,12 +1,13 @@
 ---
 source: harness/clients/ratatui/tests/consent.rs
+assertion_line: 73
 expression: consent
 ---
 ⏺ I will remove the build directory.
-▾ ▸ builtin.shell
-{"command":"rm -rf target","cwd":"."}
-
-
+     ▾ ▸ builtin.shell
+     {"command":"rm -rf target","cwd":"."}
+⠛⣴⣯⡄ needs approval
+⠛⠈⠗
 
 
 ┌ consent ─────────────────────────────────────────────────┐

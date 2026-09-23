@@ -323,12 +323,20 @@ box; a key is masked as you type or paste it and never enters history. A prompt
 sent with no model set up opens the picker instead of failing. Something typed
 while a turn runs is **queued** and sent when it ends, shown as `⎿ queued: …`.
 
-While a turn runs, the line above the input shows what is happening — a small
-orrery, a planet orbiting its core, beside `Thinking… 3s` and how to stop it.
-The banner draws the ADE's icon (`ade/src-tauri/app-icon.svg`): its orbit and
-core, without the tile, rasterized from the SVG's own geometry and turned once
-as the session opens. `harness/clients/ratatui/tools/banner_icon.py`
-regenerates the geometry if the icon changes.
+While a turn runs, the agent's state is pinned to the last element of the turn:
+under the element, what it is doing — `thinking · 3s`, `running  shell · 5s`,
+`needs approval`, `needs your answer`, `working · 1s` for a command — over a dim
+`esc to interrupt`, and beside those two lines, like a spinner, the design's
+13 px pixel mark (`design/Orrery Marks.html`, "Agent states") pooled to 7 × 7
+dots and drawn as braille: 4 × 2 cells in a 5-column gutter. A finished turn
+stays live while `done · 12s` or `error · …` plays once, then goes to
+scrollback. A long reply follows its tail, so the mark stays under the newest
+line. Without colour, or with fewer than two rows, a spinner glyph leads the
+words instead. The banner is the 13 px mark beside the pixel wordmark
+"Orrery", as the design's terminal has it; the mark traces itself as the
+session opens. The frames are generated from `design/orrery-pixel.js` by
+`harness/clients/ratatui/tools/pixel_frames.mjs`; rerun it when the design
+changes.
 
 Tool calls are drawn as they run — `▾ ✓ builtin.read`, the arguments, then what
 it produced — and a tool's output appears once, inside its call.

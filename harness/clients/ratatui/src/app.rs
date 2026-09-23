@@ -26,10 +26,11 @@ use orrery_client::{ClientError, PromptView, StoreChange, SurfaceStore, TurnView
 use crate::composer::{Action, CommandSpec, Composer};
 use crate::event::{FrameSource, Outgoing};
 use crate::footer::Footer;
-use crate::live::LiveRegion;
+use crate::live::{LiveRegion, Pin};
 use crate::scrollback::Scrollback;
 use crate::theme::Theme;
 use crate::widgets;
+use crate::widgets::pixel::AgentState;
 
 /// How long a batch of appends is allowed to accumulate before a redraw.
 ///
@@ -97,20 +98,39 @@ pub struct App {
     /// What was sent while a run was live, waiting for it to end: a prompt or a
     /// command typed mid-turn is queued, never refused.
     queued: std::collections::VecDeque<(Outgoing, String)>,
-    /// The banner while it spins, before it settles into scrollback: its run,
-    /// what it says, and when it started turning.
+    /// The banner while its mark traces itself, before it settles into
+    /// scrollback: its run, what it says, and when it opened.
     intro: Option<(String, serde_json::Value, u64)>,
     /// The commands the host can run, as it published them.
     commands: Vec<CommandSpec>,
-    /// Whether a banner has been seen: only the first one spins.
+    /// Whether a banner has been seen: only the first one plays.
     greeted: bool,
+    /// How the last prompt ended, shown for one play of its state after it
+    /// settles, with the turn held live until it has played.
+    ended: Option<Ended>,
 }
 
-/// How long the banner's orbit turns as a session opens.
-const INTRO_MS: u64 = 1200;
+/// A prompt's run that has just ended: which, done or error, what to say, and
+/// when.
+struct Ended {
+    turn: String,
+    state: AgentState,
+    title: String,
+    at: u64,
+}
 
-/// The spinner's frames, Claude Code's own.
+/// The spinner's frames, Claude Code's own: what a terminal without colour
+/// gets in place of the pixel mark.
 const SPINNER: &[&str] = &["·", "✢", "✳", "∗", "✻", "✽", "✻", "∗", "✳", "✢"];
+
+/// What the status block shows: the agent's state, since when, its line, and
+/// a dim line under it.
+struct StatusView {
+    state: AgentState,
+    since: u64,
+    title: String,
+    detail: String,
+}
 
 /// How far into a form the person is, and what they typed so far.
 #[derive(Clone, Debug, Default)]
@@ -148,6 +168,7 @@ impl App {
             intro: None,
             commands: Vec::new(),
             greeted: false,
+            ended: None,
         }
     }
 
@@ -206,7 +227,11 @@ impl App {
     /// Move the clock. Deadlines are measured against it, and so is the spinner.
     pub fn advance(&mut self, ms: u64) {
         self.now_ms = self.now_ms.saturating_add(ms);
-        if self.prompt().is_some() || self.footer.in_turn || self.intro.is_some() {
+        if self.prompt().is_some()
+            || self.footer.in_turn
+            || self.intro.is_some()
+            || self.ended.is_some()
+        {
             self.dirty = true;
         }
     }
@@ -268,12 +293,14 @@ impl App {
                 StoreChange::TurnStarted { turn } => {
                     self.footer.in_turn = true;
                     self.started_ms = self.now_ms;
+                    self.ended = None;
                     if let Some(line) = self.typed.pop_front() {
                         self.prompts.insert(turn, line);
                     }
                 }
-                StoreChange::TurnSettled { .. } => {
+                StoreChange::TurnSettled { turn } => {
                     self.footer.in_turn = false;
+                    self.note_ended(&turn);
                     // The next thing typed while it ran goes now, one at a time:
                     // it starts a run of its own, and whatever is left waits
                     // for that one.
@@ -430,12 +457,14 @@ impl App {
     /// Whatever the terminal said.
     pub fn flush_scrollback(&mut self, sink: &mut dyn Scrollback) -> std::io::Result<()> {
         let width = sink.width().max(1);
-        // The banner stays live while its orbit turns, and goes to scrollback,
-        // still, when it has finished.
+        // The banner stays live while its mark traces itself, and goes to
+        // scrollback, settled, when it has finished.
         let spinning = self
             .intro
             .as_ref()
-            .filter(|(_, _, start)| self.now_ms.saturating_sub(*start) < INTRO_MS)
+            .filter(|(_, _, start)| {
+                self.now_ms.saturating_sub(*start) < widgets::banner::INTRO_MS
+            })
             .map(|(turn, _, _)| turn.clone());
         if spinning.is_none() {
             self.intro = None;
@@ -448,6 +477,9 @@ impl App {
             // Everything after the banner waits for it, so the transcript
             // keeps its order.
             .take_while(|id| spinning.as_ref() != Some(id))
+            // A turn stays live while its `done` or `error` plays, and so
+            // does everything after it.
+            .take_while(|id| self.holding() != Some(id.as_str()))
             .collect();
         for id in pending {
             let Some(turn) = self.store.turn(&id).cloned() else {
@@ -494,27 +526,21 @@ impl App {
             0
         };
         let asking = self.asking();
-        let status = self.status_line(asking.is_some());
-        let status_h = if status.is_some() { 2 } else { 0 };
         let queued_h = u16::try_from(self.queued.len().min(3)).unwrap_or(3);
         let chrome = footer_h
             .saturating_add(composer_h)
             .saturating_add(consent_h)
             .saturating_add(hint_h)
-            .saturating_add(status_h)
             .saturating_add(queued_h);
         let live_h = area.height.saturating_sub(chrome);
 
-        // The banner, while it spins, above whatever is live.
+        // The banner, while its mark traces itself, above whatever is live.
         let mut live_top = area.y;
         if let Some((_, payload, start)) = &self.intro {
-            let t = (self.now_ms.saturating_sub(*start) as f32 / INTRO_MS as f32).min(1.0);
-            // Fast, then settling: one whole turn, eased out.
-            let degrees = (1.0 - (1.0 - t).powi(3)) * 360.0;
             let h = widgets::banner::measure(payload, area.width).min(live_h);
-            widgets::banner::render_turned(
+            widgets::banner::render_at(
                 payload,
-                degrees,
+                Some(self.now_ms.saturating_sub(*start)),
                 Rect {
                     x: area.x,
                     y: area.y,
@@ -526,17 +552,28 @@ impl App {
             );
             live_top = live_top.saturating_add(h);
         }
-        let live = self.store.live().cloned();
+        // The turn in flight, or the one that just ended while its `done`
+        // plays; the agent's state is pinned to its last element.
+        let live = self
+            .store
+            .live()
+            .or_else(|| self.holding().and_then(|id| self.store.turn(id)))
+            .cloned();
         let echo = live.as_ref().and_then(|t| self.prompts.get(&t.id).cloned());
-        self.live.render_with(
+        let live_area = Rect {
+            x: area.x,
+            y: live_top,
+            width: area.width,
+            height: live_h.saturating_sub(live_top - area.y),
+        };
+        let pin = self
+            .status(asking.is_some())
+            .map(|status| self.pin(status, live_area));
+        self.live.render_pinned(
             live.as_ref(),
             echo.as_deref(),
-            Rect {
-                x: area.x,
-                y: live_top,
-                width: area.width,
-                height: live_h.saturating_sub(live_top - area.y),
-            },
+            pin.as_ref(),
+            live_area,
             buf,
             &self.theme,
         );
@@ -557,21 +594,6 @@ impl App {
                 self.theme.muted(),
             );
             y = y.saturating_add(1);
-        }
-        if let Some((doing, hint)) = &status {
-            // The orrery on the left, what is running beside it.
-            let frame = self.now_ms / 90;
-            if self.theme.colour {
-                widgets::orbit::paint(&widgets::orbit::loader(frame), row(y, 2), buf);
-            }
-            let text = Rect {
-                x: area.x + 8,
-                width: area.width.saturating_sub(8),
-                ..row(y, 2)
-            };
-            widgets::put(buf, text, 0, doing, self.theme.accent());
-            widgets::put(buf, text, 1, hint, self.theme.muted());
-            y = y.saturating_add(2);
         }
         if let Some(prompt) = &prompt {
             let remaining = self.remaining_ms(prompt);
@@ -614,32 +636,159 @@ impl App {
         }
     }
 
-    /// The line above the input while a run is live: a spinner, what it is
-    /// doing, for how long, and how to stop it. Nothing while a question waits
-    /// — the question is what is on screen then.
-    fn status_line(&self, asking: bool) -> Option<(String, String)> {
-        if !self.footer.in_turn || asking || self.prompt().is_some() {
-            return None;
+    /// Remember how a prompt's run ended, to show it once. The banner's run
+    /// and a command's run say how they ended themselves; only a prompt gets
+    /// `done` or `error` here.
+    fn note_ended(&mut self, turn: &str) {
+        let Some(line) = self.prompts.get(turn) else {
+            return;
+        };
+        if line.starts_with('/') {
+            return;
+        }
+        let Some(view) = self.store.turn(turn) else {
+            return;
+        };
+        let secs = self.now_ms.saturating_sub(self.started_ms) / 1000;
+        let (state, title) = match (&view.error, view.cancelled) {
+            (Some(error), _) => (AgentState::Error, format!("error · {}", error.message)),
+            (None, true) => (AgentState::Error, "interrupted".to_owned()),
+            (None, false) => (AgentState::Done, format!("done · {secs}s")),
+        };
+        self.ended = Some(Ended {
+            turn: turn.to_owned(),
+            state,
+            title,
+            at: self.now_ms,
+        });
+    }
+
+    /// The ended turn still held live while its state plays, if one is.
+    fn holding(&self) -> Option<&str> {
+        self.ended
+            .as_ref()
+            .filter(|e| self.now_ms.saturating_sub(e.at) < e.state.cycle_ms())
+            .map(|e| e.turn.as_str())
+    }
+
+    /// What the agent is doing, as the design's states name it — with its
+    /// line and the dim one under it — or nothing when there is nothing to
+    /// say. Nothing while a question waits either: the question is what is on
+    /// screen then.
+    fn status(&self, asking: bool) -> Option<StatusView> {
+        if !self.footer.in_turn {
+            self.holding()?;
+            let ended = self.ended.as_ref()?;
+            return Some(StatusView {
+                state: ended.state,
+                since: ended.at,
+                title: ended.title.clone(),
+                detail: String::new(),
+            });
+        }
+        // A question or form the turn ends on is waiting for a person, as much
+        // as a consent prompt is.
+        let open_question = self.store.live().and_then(|t| t.surfaces.last()).is_some_and(|s| {
+            !matches!(
+                s.status,
+                Some(
+                    orrery_proto::Status::Done
+                        | orrery_proto::Status::Failed
+                        | orrery_proto::Status::Cancelled
+                )
+            ) && matches!(
+                s.kind,
+                orrery_proto::SurfaceKind::Question { .. } | orrery_proto::SurfaceKind::Form { .. }
+            )
+        });
+        if asking || open_question {
+            return Some(StatusView {
+                state: AgentState::Waiting,
+                since: self.started_ms,
+                title: "needs your answer".to_owned(),
+                detail: String::new(),
+            });
         }
         let secs = self.now_ms.saturating_sub(self.started_ms) / 1000;
-        let doing = match self.store.live().and_then(|t| self.prompts.get(&t.id)) {
-            Some(line) if line.starts_with('/') => "Working…",
-            Some(_) => "Thinking…",
-            None => "Working…",
+        let interrupt = "esc to interrupt".to_owned();
+        if let Some(prompt) = self.prompt() {
+            return Some(StatusView {
+                state: AgentState::Waiting,
+                since: self.raised.get(&prompt.id).copied().unwrap_or(self.now_ms),
+                title: "needs approval".to_owned(),
+                // What and the keys are on the consent bar under it.
+                detail: String::new(),
+            });
+        }
+        let live = self.store.live();
+        // A tool call still running is the newest thing that is executing.
+        let running = live.and_then(|t| {
+            t.surfaces.iter().rev().find_map(|s| match (&s.status, &s.kind) {
+                (
+                    Some(orrery_proto::Status::Running),
+                    orrery_proto::SurfaceKind::Stack {
+                        title: Some(name), ..
+                    },
+                ) => Some(name.clone()),
+                _ => None,
+            })
+        });
+        // The call itself, with its arguments, is the element beside the mark.
+        if let Some(name) = running {
+            return Some(StatusView {
+                state: AgentState::Executing,
+                since: self.started_ms,
+                title: format!("running  {name} · {secs}s"),
+                detail: interrupt,
+            });
+        }
+        let command = live
+            .and_then(|t| self.prompts.get(&t.id))
+            .is_some_and(|line| line.starts_with('/'));
+        Some(StatusView {
+            state: if command {
+                AgentState::Loading
+            } else {
+                AgentState::Thinking
+            },
+            since: self.started_ms,
+            title: if command {
+                format!("working · {secs}s")
+            } else {
+                format!("thinking · {secs}s")
+            },
+            detail: interrupt,
+        })
+    }
+
+    /// The state as the live region pins it to the turn's last element: the
+    /// 13 px mark, packed small, in the gutter. Without
+    /// colour, or without the rows for the mark, a spinner glyph leads the
+    /// words instead.
+    fn pin(&self, status: StatusView, area: Rect) -> Pin {
+        let style = match status.state {
+            AgentState::Waiting => self.theme.text(Some(orrery_proto::TextStyle::Warning)),
+            AgentState::Done => self.theme.text(Some(orrery_proto::TextStyle::Success)),
+            AgentState::Error => self.theme.text(Some(orrery_proto::TextStyle::Error)),
+            _ => self.theme.accent(),
         };
-        // With no colour there is no orrery to draw; a glyph stands in.
-        let lead = if self.theme.colour {
-            String::new()
+        let marked = self.theme.colour
+            && area.height >= widgets::pixel::PIN_ROWS
+            && area.width >= widgets::pixel::PIN_COLS + 24;
+        let title = if marked {
+            status.title
         } else {
-            format!(
-                "{} ",
-                SPINNER[usize::try_from(self.now_ms / 120).unwrap_or(0) % SPINNER.len()]
-            )
+            let glyph = SPINNER[usize::try_from(self.now_ms / 120).unwrap_or(0) % SPINNER.len()];
+            format!("{glyph} {}", status.title)
         };
-        Some((
-            format!("{lead}{doing} {secs}s"),
-            "esc to interrupt".to_owned(),
-        ))
+        Pin {
+            state: status.state,
+            ms: self.now_ms.saturating_sub(status.since),
+            title,
+            detail: status.detail,
+            style,
+            marked,
+        }
     }
 
     /// What the empty input box says, which is what the keys do right now.
