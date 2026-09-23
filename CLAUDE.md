@@ -58,6 +58,21 @@ built, not after.
 4. **Verify it in the real thing.** A UI change is checked in the running TUI
    (or the client it touches), not only in snapshots, before it is called done.
 
+# Every feature is tested interactive and non-interactive — always
+
+A feature is not done until it works in **both** modes of the `orrery` binary,
+each with a test written for it and a run of the real binary:
+
+- **Interactive:** bare `orrery` — the TUI in a real terminal (driven through
+  ConPTY, e.g. `tui_drive.py`, or by hand), the way a person uses it.
+- **Non-interactive:** `orrery run -p "…"` (and `--json`), plus `serve` +
+  `attach` / the json client where the feature reaches the wire — the way a
+  script, CI or another client uses it.
+
+If a feature only makes sense in one mode, say so in the impact check and show
+what the other mode does instead (a clear refusal or a fallback, never a hang
+or a silent no-op). Use the fixture provider or a local model — no paid API.
+
 <!-- rtk-instructions v2 -->
 # RTK (Rust Token Killer) - Token-Optimized Commands
 
