@@ -45,7 +45,7 @@ export interface Connection {
   intent(surface: string, value: unknown): Promise<void>;
   /** An action on a node of the UI document (decision 0002). */
   uiIntent?(node: string, action: string, value: unknown): Promise<void>;
-  /** Run a command the host owns: `/model`, `/login`, `/help`. */
+  /** Run a command the host owns: `/model`, `/providers`, `/help`. */
   command?(name: string, args?: string): Promise<void>;
 }
 

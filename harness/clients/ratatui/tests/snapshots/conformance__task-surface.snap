@@ -21,4 +21,4 @@ expression: screen
 ╭──────────────────────────────────────────────────────────╮
 │ > Type a message, or / for commands                      │
 ╰──────────────────────────────────────────────────────────╯
-  / for commands · ^D exit                no model — /login
+  / for commands · ^D exit            no model — /providers

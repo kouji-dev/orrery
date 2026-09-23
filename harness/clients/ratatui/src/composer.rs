@@ -14,7 +14,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 
 use crate::event::Outgoing;
 use crate::theme::Theme;
@@ -38,7 +38,7 @@ pub struct CommandSpec {
 }
 
 impl CommandSpec {
-    /// How it is typed, arguments and all: `/login [provider]`, `!<command>`.
+    /// How it is typed, arguments and all: `/providers [name]`, `!<command>`.
     #[must_use]
     pub fn usage(&self) -> String {
         match (self.name.as_str(), self.args.as_str()) {
@@ -52,7 +52,7 @@ impl CommandSpec {
 /// What the line so far suggests, from `specs`.
 ///
 /// - The start of a command name (`/lo`): every command it could be.
-/// - A whole name and a space, or more (`/login `, `/login oll`): that one
+/// - A whole name and a space, or more (`/providers `, `/providers oll`): that one
 ///   command, for its arguments.
 /// - `!` and anything: the shell.
 #[must_use]
@@ -72,7 +72,7 @@ pub fn suggest<'a>(line: &str, specs: &'a [CommandSpec]) -> Vec<&'a CommandSpec>
     }
 }
 
-/// A typed line as a command, when it is one: `/login ollama` is `login` with
+/// A typed line as a command, when it is one: `/providers ollama` is `providers` with
 /// `"ollama"`.
 #[must_use]
 pub fn command(line: &str) -> Option<Outgoing> {
@@ -95,6 +95,26 @@ pub fn command(line: &str) -> Option<Outgoing> {
         name: name.to_owned(),
         args: (!arg.is_empty()).then(|| serde_json::Value::String(arg.to_owned())),
     })
+}
+
+/// What the boxed input shows around what is typed (decision 0004).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Boxed<'a> {
+    /// Every character typed is drawn as a dot: a secret.
+    pub masked: bool,
+    /// What the empty box says.
+    pub placeholder: &'a str,
+    /// What is being typed, drawn before the value: `Gemini API key ›`.
+    pub label: Option<&'a str>,
+    /// A line under the box: what to type, and what the keys do.
+    pub hint: Option<&'a str>,
+}
+
+/// The last `width` characters of `text`: a line wider than the box shows its
+/// end, where the caret is.
+fn tail(text: &str, width: usize) -> String {
+    let n = text.chars().count();
+    text.chars().skip(n.saturating_sub(width)).collect()
 }
 
 /// How the composer is drawn and what it holds.
@@ -258,25 +278,52 @@ impl Composer {
     }
 
     /// Rows the boxed input needs: its lines, or one when masked, plus the
-    /// border above and below.
+    /// border above and below, plus the hint line under it when there is one.
     #[must_use]
     pub fn boxed_height(&self, masked: bool) -> u16 {
         let inner = if masked { 1 } else { self.height() };
         inner.saturating_add(2)
     }
 
-    /// Draw it in a rounded box, with `placeholder` in it while it is empty.
+    /// The same, for [`Boxed`]: the box, and the hint line under it.
+    #[must_use]
+    pub fn boxed_height_for(&self, boxed: &Boxed<'_>) -> u16 {
+        self.boxed_height(boxed.masked)
+            .saturating_add(u16::from(boxed.hint.is_some_and(|h| !h.is_empty())))
+    }
+
+    /// Draw it in a rounded box (decision 0004): `label ›` before the value,
+    /// the placeholder while it is empty, the hint on the line under the box.
+    ///
+    /// Returns where the caret goes — the cell after the last character typed
+    /// — for the terminal's own cursor. `None` when there is no room for one.
     pub fn render_boxed(
         &self,
         area: Rect,
         buf: &mut Buffer,
         theme: &Theme,
-        masked: bool,
-        placeholder: &str,
-    ) {
-        if area.height < 3 || area.width < 4 {
-            self.render_as(area, buf, theme, masked);
-            return;
+        boxed: &Boxed<'_>,
+    ) -> Option<Position> {
+        let hint = boxed.hint.filter(|h| !h.is_empty());
+        let area = match hint {
+            Some(hint) if area.height >= 4 => {
+                let row = area.height - 1;
+                crate::widgets::put(
+                    buf,
+                    area,
+                    row,
+                    &crate::widgets::elide(&format!("  {hint}"), usize::from(area.width)),
+                    theme.muted(),
+                );
+                Rect {
+                    height: row,
+                    ..area
+                }
+            }
+            _ => area,
+        };
+        if area.height < 3 || area.width < 6 {
+            return self.render_line(area, buf, theme, boxed);
         }
         let border = theme.muted();
         let inner = usize::from(area.width - 2);
@@ -301,11 +348,84 @@ impl Composer {
             width: area.width - 4,
             height: area.height - 2,
         };
-        if self.text.is_empty() {
-            crate::widgets::put(buf, body, 0, &format!("> {placeholder}"), theme.muted());
-            return;
+        self.render_line(body, buf, theme, boxed)
+    }
+
+    /// The box's inside: prefix, then the value, the dots or the placeholder.
+    fn render_line(
+        &self,
+        body: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        boxed: &Boxed<'_>,
+    ) -> Option<Position> {
+        if body.width == 0 || body.height == 0 {
+            return None;
         }
-        self.render_as(body, buf, theme, masked);
+        let width = usize::from(body.width);
+        // The label never takes more than half the line: the value is what is
+        // being typed, and it needs the room.
+        let prefix = match boxed.label.filter(|l| !l.is_empty()) {
+            Some(label) => format!("{} › ", crate::widgets::elide(label, (width / 2).max(1))),
+            None => "> ".to_owned(),
+        };
+        let indent = " ".repeat(prefix.chars().count());
+        let lead = match (boxed.label.is_some(), self.text.is_empty()) {
+            (true, _) => theme.accent(),
+            (false, true) => theme.muted(),
+            (false, false) => theme.text(None),
+        };
+        let caret = |row: u16, col: usize| {
+            let col = u16::try_from(col).unwrap_or(u16::MAX).min(body.width - 1);
+            Some(Position::new(
+                body.x + col,
+                body.y + row.min(body.height - 1),
+            ))
+        };
+        let prefix_w = prefix.chars().count();
+        let rest = Rect {
+            x: body.x + u16::try_from(prefix_w).unwrap_or(0).min(body.width),
+            width: body
+                .width
+                .saturating_sub(u16::try_from(prefix_w).unwrap_or(0)),
+            ..body
+        };
+        if self.text.is_empty() {
+            crate::widgets::put(buf, body, 0, &prefix, lead);
+            crate::widgets::put(buf, rest, 0, boxed.placeholder, theme.muted());
+            return caret(0, prefix_w);
+        }
+        // Room for the value and the caret after it.
+        let room = usize::from(rest.width).saturating_sub(1);
+        if boxed.masked {
+            // One dot per character, never the character; the newest dots in
+            // view once there are more than fit.
+            let dots = tail(&"•".repeat(self.text.chars().count()), room);
+            crate::widgets::put(buf, body, 0, &prefix, lead);
+            crate::widgets::put(buf, rest, 0, &dots, theme.text(None));
+            return caret(0, prefix_w + dots.chars().count());
+        }
+        let lines: Vec<&str> = self.text.split('\n').collect();
+        // The newest lines, when there are more than the box has rows.
+        let skip = lines.len().saturating_sub(usize::from(body.height));
+        let mut end = None;
+        for (row, line) in lines.iter().enumerate().skip(skip) {
+            let Ok(r) = u16::try_from(row - skip) else {
+                break;
+            };
+            let lead_text = if row == 0 {
+                prefix.as_str()
+            } else {
+                indent.as_str()
+            };
+            crate::widgets::put(buf, body, r, lead_text, lead);
+            // A line wider than the box shows its end, where the caret is.
+            let shown = tail(line, room);
+            crate::widgets::put(buf, rest, r, &shown, theme.text(None));
+            end = Some((r, prefix_w + shown.chars().count()));
+        }
+        let (row, col) = end?;
+        caret(row, col)
     }
 
     /// Draw it.

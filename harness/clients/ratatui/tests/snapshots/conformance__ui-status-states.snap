@@ -10,10 +10,10 @@ expression: screen
 
                  v0.1.0 · ~/projects/app
                  untrusted: its own configuration is not in…
-                 no model yet: /login to add a provider
+                 no model yet: /providers to set one up
 
 
 ╭──────────────────────────────────────────────────────────╮
 │ > Type a message, or / for commands                      │
 ╰──────────────────────────────────────────────────────────╯
-  / for commands · ^D exit                no model — /login
+  / for commands · ^D exit            no model — /providers

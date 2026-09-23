@@ -298,7 +298,7 @@ pub mod host {
         ///
         /// A line is one of three things, in this order:
         ///
-        /// - `/name [arg]`: a command, the same `/model`, `/login` and `/help`
+        /// - `/name [arg]`: a command, the same `/model`, `/providers` and `/help`
         ///   the drawing client's composer sends;
         /// - `{"intent": {"surface": "<id>", "value": …}}`: the answer to a
         ///   question or form a command put up;
@@ -479,9 +479,9 @@ pub mod host {
         fn a_line_is_a_command_an_answer_or_a_prompt() {
             assert_eq!(read_line("   "), Line::Nothing);
             assert_eq!(
-                read_line("/login ollama"),
+                read_line("/providers ollama"),
                 Line::Command {
-                    name: "login".to_owned(),
+                    name: "providers".to_owned(),
                     args: Some(serde_json::json!("ollama"))
                 }
             );

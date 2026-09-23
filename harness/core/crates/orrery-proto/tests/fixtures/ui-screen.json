@@ -19,18 +19,21 @@
       "selected": "ollama",
       "action": "select"
     },
+    "dock": { "type": "dock" },
     "footer": { "type": "footer", "children": ["status"] },
     "input": {
       "type": "input",
       "placeholder": "Type a message, or / for commands",
       "mode": "prompt",
-      "commands": [{ "name": "/model", "args": "", "summary": "pick a model" }]
+      "commands": [{ "name": "/model", "args": "", "summary": "pick a model" }],
+      "label": "Message",
+      "hint": "enter to send · / for commands"
     },
     "retry": { "type": "button", "label": "Retry", "action": "press" },
     "root": {
       "type": "layout",
       "mode": "fullscreen",
-      "children": ["banner", "thread", "input", "footer"]
+      "children": ["banner", "thread", "dock", "input", "footer"]
     },
     "run": {
       "type": "command",

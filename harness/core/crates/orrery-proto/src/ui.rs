@@ -18,7 +18,8 @@
 //! # Two tiers
 //!
 //! **Tier 1** — [`NodeKind::Layout`], [`NodeKind::Banner`], [`NodeKind::Thread`],
-//! [`NodeKind::Input`], [`NodeKind::Footer`], [`NodeKind::Status`] — is the
+//! [`NodeKind::Dock`], [`NodeKind::Input`], [`NodeKind::Footer`],
+//! [`NodeKind::Status`] — is the
 //! structure, and only the host declares it: an extension that could emit an
 //! input box or a status line could fake the chrome. **Tier 2** is content —
 //! today's [`Surface`] library plus [`NodeKind::List`], [`NodeKind::Button`],
@@ -86,8 +87,8 @@ impl ActionId {
 #[serde(rename_all = "kebab-case")]
 pub enum LayoutMode {
     /// The client owns the whole screen: the banner on top, the thread under
-    /// it with the input at its foot, the footer at the bottom. The thread
-    /// scrolls in the client, virtualized.
+    /// it, the dock and the input at its foot, the footer at the bottom. The
+    /// thread scrolls in the client, virtualized.
     Fullscreen,
 }
 
@@ -187,6 +188,13 @@ pub enum NodeKind {
     /// Where the conversation goes. Its items are the session's turns; its own
     /// children are the host's notices.
     Thread {},
+    /// Where a question waits for its answer, directly above the input
+    /// (decision 0004). While a flow asks something — the live run's pending
+    /// question or form, or a node waiting on an action — a client draws it
+    /// here, under its title, instead of in the thread; once answered it goes
+    /// back to the thread as one line. Its own children, when the host puts
+    /// any there, are drawn here too.
+    Dock {},
     /// The input box.
     Input {
         /// What the empty box says: what the keys do right now.
@@ -196,6 +204,13 @@ pub enum NodeKind {
         /// What `/` completes.
         #[serde(default)]
         commands: Vec<CommandSpec>,
+        /// What is being typed, drawn in the box before the value:
+        /// `API key ›` (decision 0004). `None` is a plain prompt.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        /// A line under the box: what to type or paste, and what the keys do.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hint: Option<String>,
     },
     /// The bottom row.
     Footer {},
@@ -268,6 +283,7 @@ impl NodeKind {
             NodeKind::Layout { .. }
                 | NodeKind::Banner { .. }
                 | NodeKind::Thread {}
+                | NodeKind::Dock {}
                 | NodeKind::Input { .. }
                 | NodeKind::Footer {}
                 | NodeKind::Status { .. }
@@ -405,7 +421,7 @@ pub enum UiError {
     SharedChild(NodeId),
     /// A structure node was declared by someone other than the host.
     #[error(
-        "node `{0}` is structure (layout, banner, thread, input, footer, status): \
+        "node `{0}` is structure (layout, banner, thread, dock, input, footer, status): \
          only the host declares it, so an extension cannot fake the chrome"
     )]
     StructureNotHost(NodeId),
@@ -476,7 +492,7 @@ mod tests {
             Node::new(NodeKind::Layout {
                 mode: LayoutMode::Fullscreen,
             })
-            .with_children([id("banner"), id("thread"), id("input"), id("footer")]),
+            .with_children([id("banner"), id("thread"), id("dock"), id("input"), id("footer")]),
         );
         nodes.insert(
             id("banner"),
@@ -490,6 +506,7 @@ mod tests {
             }),
         );
         nodes.insert(id("thread"), Node::new(NodeKind::Thread {}));
+        nodes.insert(id("dock"), Node::new(NodeKind::Dock {}));
         nodes.insert(
             id("input"),
             Node::new(NodeKind::Input {
@@ -500,6 +517,8 @@ mod tests {
                     args: String::new(),
                     summary: "pick a model".into(),
                 }],
+                label: None,
+                hint: None,
             }),
         );
         nodes.insert(
@@ -536,6 +555,8 @@ mod tests {
         assert_eq!(json["nodes"]["root"]["children"][1], "thread");
         assert_eq!(json["nodes"]["status"]["state"], "idle");
         assert_eq!(json["nodes"]["input"]["commands"][0]["name"], "/model");
+        assert_eq!(json["nodes"]["dock"]["type"], "dock");
+        assert!(json["nodes"]["input"].get("label").is_none(), "no label is not on the wire");
         let back: UiDoc = serde_json::from_value(json).expect("round-trips");
         assert_eq!(back, screen());
     }
@@ -561,6 +582,8 @@ mod tests {
             placeholder: "enter your key".into(),
             mode: InputMode::Secret,
             commands: Vec::new(),
+            label: Some("API key".into()),
+            hint: None,
         });
         let content = Node::new(NodeKind::Surface {
             surface: Surface::new(SurfaceKind::Text {
@@ -573,6 +596,41 @@ mod tests {
             check_contributed([(&id("f"), &fake)]),
             Err(UiError::StructureNotHost(_))
         ));
+        let dock = Node::new(NodeKind::Dock {});
+        assert!(matches!(
+            check_contributed([(&id("d"), &dock)]),
+            Err(UiError::StructureNotHost(_))
+        ));
+    }
+
+    /// Decision 0004: the input says what it wants. A document from before
+    /// it — no label, no hint — still parses.
+    #[test]
+    fn the_input_carries_a_label_and_a_hint_and_old_documents_parse() {
+        let old: Node = serde_json::from_value(serde_json::json!({
+            "type": "input", "placeholder": "p", "mode": "prompt"
+        }))
+        .expect("an input from before decision 0004");
+        assert!(matches!(
+            old.kind,
+            NodeKind::Input {
+                label: None,
+                hint: None,
+                ..
+            }
+        ));
+        let new = Node::new(NodeKind::Input {
+            placeholder: "paste the key".into(),
+            mode: InputMode::Secret,
+            commands: Vec::new(),
+            label: Some("Example API key".into()),
+            hint: Some("paste the key · enter to save · esc back".into()),
+        });
+        let json = serde_json::to_value(&new).expect("serialises");
+        assert_eq!(json["label"], "Example API key");
+        assert_eq!(json["hint"], "paste the key · enter to save · esc back");
+        assert_eq!(serde_json::from_value::<Node>(json).expect("parses"), new);
+        assert!(Node::new(NodeKind::Dock {}).kind.is_structure());
     }
 
     #[test]

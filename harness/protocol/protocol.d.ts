@@ -574,10 +574,22 @@ export type Node1 =
       [k: string]: unknown;
     }
   | {
+      type: "dock";
+      [k: string]: unknown;
+    }
+  | {
       /**
        * What `/` completes.
        */
       commands?: CommandSpec[];
+      /**
+       * A line under the box: what to type or paste, and what the keys do.
+       */
+      hint?: string | null;
+      /**
+       * What is being typed, drawn in the box before the value: `API key ›` (decision 0004). `None` is a plain prompt.
+       */
+      label?: string | null;
       /**
        * What it is for.
        */
@@ -996,6 +1008,32 @@ export type Request =
        * What the surface produced.
        */
       value: {
+        [k: string]: unknown;
+      };
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Which of its actions.
+       */
+      action: string;
+      /**
+       * The request id.
+       */
+      id: ReqId;
+      /**
+       * Which node.
+       */
+      node: string;
+      /**
+       * Which session.
+       */
+      session: SessionId;
+      t: "ui.intent";
+      /**
+       * What it carries: the chosen item's value, or null.
+       */
+      value?: {
         [k: string]: unknown;
       };
       [k: string]: unknown;

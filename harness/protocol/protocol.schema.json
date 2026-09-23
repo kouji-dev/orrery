@@ -1490,7 +1490,7 @@
       "description": "How the screen is laid out. Declared by the host; every client implements every mode.",
       "oneOf": [
         {
-          "description": "The client owns the whole screen: the banner on top, the thread under it with the input at its foot, the footer at the bottom. The thread scrolls in the client, virtualized.",
+          "description": "The client owns the whole screen: the banner on top, the thread under it, the dock and the input at its foot, the footer at the bottom. The thread scrolls in the client, virtualized.",
           "type": "string",
           "enum": [
             "fullscreen"
@@ -1873,6 +1873,21 @@
           }
         },
         {
+          "description": "Where a question waits for its answer, directly above the input (decision 0004). While a flow asks something — the live run's pending question or form, or a node waiting on an action — a client draws it here, under its title, instead of in the thread; once answered it goes back to the thread as one line. Its own children, when the host puts any there, are drawn here too.",
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "dock"
+              ]
+            }
+          }
+        },
+        {
           "description": "The input box.",
           "type": "object",
           "required": [
@@ -1888,6 +1903,20 @@
               "items": {
                 "$ref": "#/definitions/CommandSpec"
               }
+            },
+            "hint": {
+              "description": "A line under the box: what to type or paste, and what the keys do.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "label": {
+              "description": "What is being typed, drawn in the box before the value: `API key ›` (decision 0004). `None` is a plain prompt.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "mode": {
               "description": "What it is for.",
@@ -2621,6 +2650,53 @@
             },
             "value": {
               "description": "What the surface produced."
+            }
+          }
+        },
+        {
+          "description": "Act on a node of the UI document (decision 0002): a list item chosen, a button pressed. Addressed to the node and the action it declared.",
+          "type": "object",
+          "required": [
+            "action",
+            "id",
+            "node",
+            "session",
+            "t"
+          ],
+          "properties": {
+            "action": {
+              "description": "Which of its actions.",
+              "type": "string"
+            },
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "node": {
+              "description": "Which node.",
+              "type": "string"
+            },
+            "session": {
+              "description": "Which session.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "ui.intent"
+              ]
+            },
+            "value": {
+              "description": "What it carries: the chosen item's value, or null.",
+              "default": null
             }
           }
         },

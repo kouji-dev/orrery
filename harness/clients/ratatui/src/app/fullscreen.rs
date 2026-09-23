@@ -2,10 +2,18 @@
 //! document the host declared.
 //!
 //! The regions are the layout node's children, in its order — banner, thread,
-//! input, footer. Which exist and in what order is the host's; how each is
-//! drawn is this client's. The banner is drawn as the first item of the
+//! dock, input, footer. Which exist and in what order is the host's; how each
+//! is drawn is this client's. The banner is drawn as the first item of the
 //! thread, so it scrolls away like the rest of the transcript instead of
 //! costing rows for the whole session.
+//!
+//! # The dock (decision 0004)
+//!
+//! When the layout declares a dock, whatever is waiting on an answer — the
+//! live run's pending question or form, or the node the host waits on — is
+//! drawn there, directly above the input, under its title, and not in the
+//! thread. Once answered, the host closes it into one `✓` line, which is
+//! thread content again. A layout without a dock keeps it in the thread.
 //!
 //! # The thread is virtualized
 //!
@@ -20,8 +28,8 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use orrery_client::TurnView;
-use orrery_proto::{AgentState as HostState, InputMode, NodeId, NodeKind, UiDoc};
+use orrery_client::{SurfaceView, TurnView};
+use orrery_proto::{AgentState as HostState, InputMode, NodeId, NodeKind, SurfaceKind, UiDoc};
 
 use super::App;
 use crate::composer::CommandSpec;
@@ -42,6 +50,18 @@ enum Item {
 
 /// A blank row between items, so turns read as turns.
 const GAP: u16 = 1;
+
+/// What the dock holds while something waits on an answer.
+enum Docked {
+    /// The live run's question or form, whole: a stack keeps its facts.
+    Surface(SurfaceView),
+    /// Nodes: the dock's own children, or the one the host waits on.
+    Nodes(Vec<NodeId>),
+}
+
+/// Rows the thread keeps however tall the dock is: the dock never pushes the
+/// conversation off the screen entirely.
+const THREAD_MIN: u16 = 3;
 
 /// The design's state, from the host's.
 fn state_of(state: HostState) -> AgentState {
@@ -129,7 +149,7 @@ impl App {
     }
 
     /// The input node: what it is for and what it says.
-    fn input_node(&self) -> Option<(InputMode, String)> {
+    pub(super) fn input_node(&self) -> Option<(InputMode, String)> {
         let doc = self.store.ui()?;
         doc.nodes.values().find_map(|n| match &n.kind {
             NodeKind::Input {
@@ -235,17 +255,208 @@ impl App {
             .values()
             .find(|n| matches!(n.kind, NodeKind::Thread {}))
         {
-            items.extend(thread.children.iter().cloned().map(Item::Notice));
+            // The node waiting on an answer is in the dock, not here.
+            let docked = self
+                .has_dock(doc)
+                .then(|| self.active_node().map(|(id, _)| id))
+                .flatten();
+            items.extend(
+                thread
+                    .children
+                    .iter()
+                    .filter(|id| Some(*id) != docked.as_ref())
+                    .cloned()
+                    .map(Item::Notice),
+            );
         }
         items
     }
 
+    /// Whether the layout declares a dock (decision 0004).
+    fn has_dock(&self, doc: &UiDoc) -> bool {
+        doc.nodes.get(&doc.root).is_some_and(|root| {
+            root.children
+                .iter()
+                .any(|id| matches!(doc.nodes.get(id).map(|n| &n.kind), Some(NodeKind::Dock {})))
+        })
+    }
+
+    /// The dock's own children, as the host placed them.
+    fn dock_children(doc: &UiDoc) -> Vec<NodeId> {
+        doc.nodes
+            .values()
+            .find(|n| matches!(n.kind, NodeKind::Dock {}))
+            .map(|n| n.children.clone())
+            .unwrap_or_default()
+    }
+
+    /// What the dock holds right now, if the layout has one and anything is
+    /// waiting on an answer.
+    fn docked(&self, doc: &UiDoc) -> Option<Docked> {
+        if !self.has_dock(doc) {
+            return None;
+        }
+        if let Some(view) = self.asking_view() {
+            return Some(Docked::Surface(view));
+        }
+        let mut nodes = Self::dock_children(doc);
+        if let Some((id, _)) = self.active_node()
+            && !nodes.contains(&id)
+        {
+            nodes.push(id);
+        }
+        (!nodes.is_empty()).then_some(Docked::Nodes(nodes))
+    }
+
+    /// The live surface the dock is drawing, so the thread leaves it out.
+    fn docked_surface(&self, doc: &UiDoc) -> Option<String> {
+        match self.docked(doc)? {
+            Docked::Surface(view) => Some(view.id),
+            Docked::Nodes(_) => None,
+        }
+    }
+
+    /// A turn as the thread shows it: without the surface the dock is
+    /// drawing.
+    fn thread_turn<'a>(turn: &'a TurnView, hidden: Option<&str>) -> std::borrow::Cow<'a, TurnView> {
+        match hidden {
+            Some(id) if !turn.settled && turn.surfaces.iter().any(|s| s.id == id) => {
+                let mut owned = turn.clone();
+                owned.surfaces.retain(|s| s.id != id);
+                std::borrow::Cow::Owned(owned)
+            }
+            _ => std::borrow::Cow::Borrowed(turn),
+        }
+    }
+
+    /// The docked surface as the dock draws it: its title, and the surface
+    /// without the title, which the dock's header says instead.
+    fn dock_parts(view: &SurfaceView) -> (Option<String>, orrery_proto::Surface) {
+        let mut surface = crate::testing::as_surface(view);
+        let title = match &mut surface.kind {
+            SurfaceKind::Stack { title, children, .. } => {
+                // A one-field form is answered in the input, which carries its
+                // label: drawing its row and button here too says it twice.
+                children.retain(|c| !Self::answered_in_input(c));
+                title.take()
+            }
+            _ => None,
+        };
+        (title, surface)
+    }
+
+    /// A form the input box answers on its own: one field.
+    fn answered_in_input(surface: &orrery_proto::Surface) -> bool {
+        matches!(&surface.kind, SurfaceKind::Form { fields, .. } if fields.len() == 1)
+    }
+
+    /// Where a list's cursor is: where this client moved it, else where the
+    /// host declared it, else on the first item that can be chosen — the one
+    /// Enter would choose, so the dock always shows it.
+    fn list_cursor(&self, doc: &UiDoc, id: &NodeId) -> Option<String> {
+        if let Some(at) = self.node_cursor.get(id.as_str()) {
+            return Some(at.clone());
+        }
+        match doc.nodes.get(id).map(|n| &n.kind) {
+            Some(NodeKind::List {
+                items, selected, ..
+            }) => selected
+                .clone()
+                .or_else(|| items.iter().find(|i| !i.disabled).map(|i| i.value.clone())),
+            _ => None,
+        }
+    }
+
+    /// Rows the dock wants at this width: its header, then what it holds.
+    fn dock_height(&self, doc: &UiDoc, docked: &Docked, width: u16) -> u16 {
+        let body = match docked {
+            Docked::Surface(view) => widgets::measure(&Self::dock_parts(view).1, width),
+            Docked::Nodes(ids) => ids
+                .iter()
+                .map(|id| widgets::node::measure(doc, id, width))
+                .fold(0, u16::saturating_add),
+        };
+        body.saturating_add(1)
+    }
+
+    /// Draw the dock: a rule carrying the title — what is being set up and
+    /// which step — then the question, the form or the nodes under it. What
+    /// does not fit is clipped at the foot.
+    fn draw_dock(&self, doc: &UiDoc, docked: &Docked, area: Rect, buf: &mut Buffer) {
+        if area.height == 0 || area.width == 0 {
+            return;
+        }
+        let (title, full) = match docked {
+            Docked::Surface(view) => {
+                let (title, surface) = Self::dock_parts(view);
+                let h = widgets::measure(&surface, area.width).max(1);
+                let mut off = Buffer::empty(Rect::new(0, 0, area.width, h));
+                let at = *off.area();
+                self.live.draw_surface(view, &surface, at, &mut off, &self.theme);
+                (title, off)
+            }
+            Docked::Nodes(ids) => {
+                let h = ids
+                    .iter()
+                    .map(|id| widgets::node::measure(doc, id, area.width))
+                    .fold(0, u16::saturating_add)
+                    .max(1);
+                let mut off = Buffer::empty(Rect::new(0, 0, area.width, h));
+                let mut y = 0;
+                for id in ids {
+                    let nh = widgets::node::measure(doc, id, area.width);
+                    let cursor = self.list_cursor(doc, id);
+                    widgets::node::render_at(
+                        doc,
+                        id,
+                        cursor.as_deref(),
+                        Rect::new(0, y, area.width, nh),
+                        &mut off,
+                        &self.theme,
+                    );
+                    y = y.saturating_add(nh);
+                }
+                (None, off)
+            }
+        };
+        let width = usize::from(area.width);
+        let rule = match title.filter(|t| !t.is_empty()) {
+            Some(title) => {
+                let head = widgets::elide(&format!("── {title} "), width);
+                let fill = width.saturating_sub(head.chars().count());
+                (head, "─".repeat(fill))
+            }
+            None => (String::new(), "─".repeat(width)),
+        };
+        widgets::put(buf, area, 0, &rule.0, self.theme.text(Some(orrery_proto::TextStyle::Emphasis)));
+        let head_w = u16::try_from(rule.0.chars().count()).unwrap_or(area.width).min(area.width);
+        widgets::put(
+            buf,
+            Rect {
+                x: area.x + head_w,
+                width: area.width - head_w,
+                ..area
+            },
+            0,
+            &rule.1,
+            self.theme.muted(),
+        );
+        let rows = area.height.saturating_sub(1).min(full.area().height);
+        for row in 0..rows {
+            for x in 0..area.width {
+                buf[(area.x + x, area.y + 1 + row)] = full[(x, row)].clone();
+            }
+        }
+    }
+
     /// Rows an item takes, gap included.
     fn item_height(&mut self, doc: &UiDoc, item: &Item, width: u16, pin: Option<&Pin>) -> u16 {
+        let hidden = self.docked_surface(doc);
         let body = match item {
             Item::Banner(payload) => widgets::banner::measure(payload, width),
             Item::Turn { at, pinned } => {
                 let turn = &self.store.state().turns[*at];
+                let turn = &*Self::thread_turn(turn, hidden.as_deref());
                 let echo = self.echo(turn);
                 match (pinned, pin) {
                     (true, Some(pin)) => {
@@ -279,7 +490,9 @@ impl App {
                 widgets::banner::render_at(payload, opening, area, &mut buf, &self.theme);
             }
             Item::Turn { at, pinned } => {
+                let hidden = self.docked_surface(doc);
                 let turn = &self.store.state().turns[*at];
+                let turn = &*Self::thread_turn(turn, hidden.as_deref());
                 let echo = self.echo(turn);
                 if *pinned || !turn.settled {
                     self.live.render_pinned(
@@ -400,14 +613,18 @@ impl App {
     }
 
     /// The node that takes the keys: the newest list with an action, or
-    /// button, in the thread — the question the host is waiting on.
-    fn active_node(&self) -> Option<(NodeId, NodeKind)> {
+    /// button, in the dock, else in the thread — the question the host is
+    /// waiting on.
+    pub(super) fn active_node(&self) -> Option<(NodeId, NodeKind)> {
         let doc = self.store.ui()?;
         let thread = doc
             .nodes
             .values()
-            .find(|n| matches!(n.kind, NodeKind::Thread {}))?;
-        thread.children.iter().rev().find_map(|id| {
+            .find(|n| matches!(n.kind, NodeKind::Thread {}))
+            .map(|n| n.children.clone())
+            .unwrap_or_default();
+        let docked = Self::dock_children(doc);
+        docked.iter().rev().chain(thread.iter().rev()).find_map(|id| {
             let node = doc.nodes.get(id)?;
             match &node.kind {
                 NodeKind::List {
@@ -509,8 +726,9 @@ impl App {
         self.scroll
     }
 
-    /// The fullscreen screen: thread (banner first), queued lines, consent,
-    /// input, and the footer or the command hints in its place.
+    /// The fullscreen screen: thread (banner first), queued lines, the dock,
+    /// consent, input and its hint, and the footer or the command hints in
+    /// its place.
     pub(super) fn draw_fullscreen(&mut self, buf: &mut Buffer) {
         let area = buf.area;
         let suggestions: Vec<CommandSpec> = self.suggestions().into_iter().cloned().collect();
@@ -519,7 +737,12 @@ impl App {
         let node = self.input_node();
         let masked = self.answering_secret()
             || (self.asking().is_none() && matches!(node, Some((InputMode::Secret, _))));
-        let composer_h = self.composer.boxed_height(masked);
+        let (label, hint) = self.input_words();
+        let composer_h = self.composer.boxed_height_for(&crate::composer::Boxed {
+            masked,
+            hint: hint.as_deref(),
+            ..Default::default()
+        });
         let prompt = self.prompt().cloned();
         let consent_h = if prompt.is_some() {
             widgets::question::CONSENT_HEIGHT
@@ -527,7 +750,16 @@ impl App {
             0
         };
         let queued_h = u16::try_from(self.queued.len().min(3)).unwrap_or(3);
-        let chrome = footer_h + composer_h + consent_h + hint_h + queued_h;
+        let fixed = footer_h + composer_h + consent_h + hint_h + queued_h;
+        let doc = self.store.ui().cloned();
+        let docked = doc.as_ref().and_then(|doc| self.docked(doc));
+        let dock_h = match (&doc, &docked) {
+            (Some(doc), Some(docked)) => self
+                .dock_height(doc, docked, area.width)
+                .min(area.height.saturating_sub(fixed + THREAD_MIN)),
+            _ => 0,
+        };
+        let chrome = fixed + dock_h;
         let thread = Rect {
             height: area.height.saturating_sub(chrome),
             ..area
@@ -551,6 +783,13 @@ impl App {
             );
             y += 1;
         }
+        // The dock: what waits on an answer, directly above the input.
+        if let (Some(doc), Some(docked)) = (&doc, &docked)
+            && dock_h > 0
+        {
+            self.draw_dock(doc, docked, row(y, dock_h), buf);
+            y += dock_h;
+        }
         if let Some(prompt) = &prompt {
             let remaining = self.remaining_ms(prompt);
             widgets::question::consent_bar(prompt, remaining, row(y, consent_h), buf, &self.theme);
@@ -563,8 +802,16 @@ impl App {
             (None, Some((_, said))) => said.clone(),
             (None, None) => super::PROMPT.to_owned(),
         };
-        self.composer
-            .render_boxed(row(y, composer_h), buf, &self.theme, masked, &placeholder);
+        let boxed = crate::composer::Boxed {
+            masked,
+            placeholder: &placeholder,
+            label: label.as_deref().filter(|_| prompt.is_none()),
+            hint: hint.as_deref(),
+        };
+        let caret = self
+            .composer
+            .render_boxed(row(y, composer_h), buf, &self.theme, &boxed);
+        self.caret = caret.filter(|_| self.takes_typing());
         y += composer_h;
         if hint_h > 0 {
             self.draw_suggestions(&suggestions, y, area, buf);

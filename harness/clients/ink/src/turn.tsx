@@ -19,11 +19,14 @@ export function Turn({
   turn,
   width,
   active = false,
+  hide,
   onIntent,
 }: {
   turn: TurnView;
   width: number;
   active?: boolean;
+  /** A surface drawn elsewhere - in the dock (decision 0004) - and not here. */
+  hide?: string;
   onIntent?: (surface: string, value: unknown) => void;
 }): ReactElement {
   const asking = active ? askingSurface(turn) : null;
@@ -32,7 +35,7 @@ export function Turn({
       <Text dimColor>
         ── {turn.id} {turn.cancelled ? "(cancelled)" : turn.settled ? "" : "…"}
       </Text>
-      {turn.surfaces.map((surface) => (
+      {turn.surfaces.filter((s) => s.id !== hide).map((surface) => (
         <Box key={surface.id} flexDirection="row">
           <Text color={statusColour(surface.status)}>{statusGlyph(surface.status)} </Text>
           <Box flexDirection="column">

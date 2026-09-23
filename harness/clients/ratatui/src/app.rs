@@ -131,6 +131,9 @@ pub struct App {
     /// it. Not when it is watching a session or has no terminal: those write
     /// the transcript out, whatever layout a person at a keyboard would get.
     may_fill: bool,
+    /// Where typing goes, as the last draw placed it: the terminal's cursor
+    /// (decision 0004). `None` when the keys go somewhere else.
+    caret: Option<ratatui::layout::Position>,
 }
 
 /// What the input box says when a message can be typed.
@@ -204,7 +207,17 @@ impl App {
             thread_rows: 0,
             node_cursor: HashMap::new(),
             may_fill: true,
+            caret: None,
         }
+    }
+
+    /// Where the terminal's cursor goes after the last draw: in the input box,
+    /// after what is typed (decision 0004). `None` while the keys answer
+    /// something else — a list of choices, a node, a consent prompt — so no
+    /// caret says typing goes where it does not.
+    #[must_use]
+    pub fn caret(&self) -> Option<ratatui::layout::Position> {
+        self.caret
     }
 
     /// Never take the whole screen: write settled turns out as scrollback,
@@ -446,6 +459,19 @@ impl App {
             })
     }
 
+    /// The surface the live run put up to ask, whole — a stack with its
+    /// title, not only the question inside: what the dock draws (decision
+    /// 0004).
+    fn asking_view(&self) -> Option<orrery_client::SurfaceView> {
+        let (id, _) = self.asking()?;
+        self.store
+            .live()?
+            .surfaces
+            .iter()
+            .find(|s| s.id == id)
+            .cloned()
+    }
+
     /// Put the cursor on a new question's default, and forget a form that is
     /// no longer on screen.
     fn sync_asking(&mut self) {
@@ -576,7 +602,12 @@ impl App {
         let hint_h = u16::try_from(suggestions.len().min(6)).unwrap_or(6);
         let footer_h = u16::from(hint_h == 0);
         let masked = self.answering_secret();
-        let composer_h = self.composer.boxed_height(masked);
+        let (label, hint) = self.input_words();
+        let composer_h = self.composer.boxed_height_for(&crate::composer::Boxed {
+            masked,
+            hint: hint.as_deref(),
+            ..Default::default()
+        });
         let prompt = self.prompt().cloned();
         let consent_h = if prompt.is_some() {
             widgets::question::CONSENT_HEIGHT
@@ -659,8 +690,16 @@ impl App {
             y = y.saturating_add(consent_h);
         }
         let placeholder = self.placeholder(asking.as_ref().map(|(_, s)| s));
-        self.composer
-            .render_boxed(row(y, composer_h), buf, &self.theme, masked, placeholder);
+        let boxed = crate::composer::Boxed {
+            masked,
+            placeholder,
+            label: label.as_deref(),
+            hint: hint.as_deref(),
+        };
+        let caret = self
+            .composer
+            .render_boxed(row(y, composer_h), buf, &self.theme, &boxed);
+        self.caret = caret.filter(|_| self.takes_typing());
         y = y.saturating_add(composer_h);
         if hint_h > 0 {
             self.draw_suggestions(&suggestions, y, area, buf);
@@ -990,6 +1029,53 @@ impl App {
         }) {
             self.live.selection.at = at;
         }
+    }
+
+    /// Whether what is typed goes into the input box right now. Not while a
+    /// consent prompt, a list of choices or a node the host waits on takes the
+    /// keys, and not when the host disabled the box: a caret there would say
+    /// typing goes where it does not.
+    fn takes_typing(&self) -> bool {
+        if self.prompt().is_some() {
+            return false;
+        }
+        match self.asking().map(|(_, s)| s.kind) {
+            Some(orrery_proto::SurfaceKind::Question { choices, .. }) => choices.is_empty(),
+            Some(_) => true,
+            None => {
+                self.active_node().is_none()
+                    && !matches!(
+                        self.input_node(),
+                        Some((orrery_proto::InputMode::Disabled, _))
+                    )
+            }
+        }
+    }
+
+    /// What the input box is labelled with and the hint under it, as the host
+    /// declared them (decision 0004). A form of more than one field that the
+    /// host labelled as a whole is labelled with the field being typed.
+    fn input_words(&self) -> (Option<String>, Option<String>) {
+        let (label, hint) = self
+            .store
+            .ui()
+            .and_then(|doc| {
+                doc.nodes.values().find_map(|n| match &n.kind {
+                    orrery_proto::NodeKind::Input { label, hint, .. } => {
+                        Some((label.clone(), hint.clone()))
+                    }
+                    _ => None,
+                })
+            })
+            .unwrap_or_default();
+        let field = match self.asking().map(|(_, s)| s.kind) {
+            Some(orrery_proto::SurfaceKind::Form { fields, .. }) if fields.len() > 1 => {
+                let at = self.form.as_ref().map_or(0, |f| f.at);
+                fields.get(at).map(|f| f.label.clone())
+            }
+            _ => None,
+        };
+        (field.or(label), hint)
     }
 
     /// Whether the composer is taking a secret: the form field being answered

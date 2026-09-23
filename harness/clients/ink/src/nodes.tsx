@@ -178,11 +178,13 @@ export function NodeView({
   }
 }
 
-/** The node the host is waiting on: the newest list with an action, or button. */
+/** The node the host is waiting on: the newest list with an action, or
+ * button, in the dock (decision 0004), else in the thread. */
 export function activeNode(doc: UiDoc | undefined): string | null {
   if (!doc) return null;
   const thread = Object.values(doc.nodes).find((n) => n.type === "thread");
-  const children = thread?.children ?? [];
+  const dock = Object.values(doc.nodes).find((n) => n.type === "dock");
+  const children = [...(thread?.children ?? []), ...(dock?.children ?? [])];
   for (let i = children.length - 1; i >= 0; i -= 1) {
     const node = doc.nodes[children[i]!];
     if (!node) continue;

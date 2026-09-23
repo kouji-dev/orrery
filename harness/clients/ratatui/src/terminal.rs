@@ -34,7 +34,8 @@ use crossterm::ExecutableCommand;
 use crossterm::event::{
     DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
 };
-use crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen};
+use crossterm::cursor::{SetCursorStyle, Show};
+use crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use ratatui::backend::CrosstermBackend;
 use ratatui::buffer::Buffer;
@@ -85,6 +86,8 @@ pub fn setup() -> std::io::Result<Terminal<CrosstermBackend<Stdout>>> {
     enable_raw_mode()?;
     let mut out = stdout();
     out.execute(EnableBracketedPaste)?;
+    // The caret is a blinking bar, where typing goes (decision 0004).
+    out.execute(SetCursorStyle::BlinkingBar)?;
     // **Inline**, not fullscreen. `insert_before` — how a settled turn reaches
     // scrollback — does nothing at all on any other viewport, so a fullscreen
     // terminal dropped every finished turn off the screen the moment it
@@ -115,9 +118,16 @@ pub fn setup_fullscreen() -> std::io::Result<Terminal<CrosstermBackend<Stdout>>>
     RAW.store(true, Ordering::SeqCst);
     let mut out = stdout();
     out.execute(EnterAlternateScreen)?;
+    // Not every terminal hands over a blank alternate screen (some emulators
+    // keep what the main screen showed): what was printed before - a trust
+    // answer's confirmation, say - would sit under the first frame, and the
+    // diffing renderer never repaints cells it believes are already blank.
+    out.execute(Clear(ClearType::All))?;
     FULLSCREEN.store(true, Ordering::SeqCst);
     out.execute(EnableMouseCapture)?;
     out.execute(EnableBracketedPaste)?;
+    // The caret is a blinking bar, where typing goes (decision 0004).
+    out.execute(SetCursorStyle::BlinkingBar)?;
     Terminal::with_options(
         CrosstermBackend::new(out),
         TerminalOptions {
@@ -145,6 +155,9 @@ pub fn restore() {
     }
     if RAW.swap(false, Ordering::SeqCst) {
         let mut out = stdout();
+        // The cursor goes back as the person had it: their shape, shown.
+        let _ = out.execute(SetCursorStyle::DefaultUserShape);
+        let _ = out.execute(Show);
         let _ = out.execute(DisableBracketedPaste);
         let _ = disable_raw_mode();
         let _ = out.flush();

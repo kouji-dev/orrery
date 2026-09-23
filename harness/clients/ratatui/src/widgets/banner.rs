@@ -104,11 +104,11 @@ pub fn render_at(
     match model {
         Some(model) => line(model, theme.text(Some(TextStyle::Success))),
         None => line(
-            "no model yet: /login to add a provider",
+            "no model yet: /providers to set one up",
             theme.text(Some(TextStyle::Warning)),
         ),
     }
-    line("/model  /login  /help", theme.muted());
+    line("/model  /providers  /help", theme.muted());
 }
 
 /// One line: which model the session talks to now.

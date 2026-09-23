@@ -314,7 +314,9 @@ impl LiveRegion {
         widgets::put(buf, words, 1, &widgets::elide(&pin.detail, width), theme.muted());
     }
 
-    fn draw_surface(
+    /// Draw one surface of the turn, with the live cursor on a question and
+    /// the field being answered: also what the dock draws (decision 0004).
+    pub(crate) fn draw_surface(
         &self,
         view: &SurfaceView,
         surface: &orrery_proto::Surface,

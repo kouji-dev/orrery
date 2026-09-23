@@ -1,6 +1,5 @@
 ---
 source: harness/clients/ratatui/tests/consent.rs
-assertion_line: 73
 expression: consent
 ---
 ⏺ I will remove the build directory.
@@ -18,4 +17,4 @@ expression: consent
 ╭──────────────────────────────────────────────────────────╮
 │ > answer above: a allow once · s always · d deny         │
 ╰──────────────────────────────────────────────────────────╯
-  esc to interrupt · ^C cancel            no model — /login
+  esc to interrupt · ^C cancel        no model — /providers

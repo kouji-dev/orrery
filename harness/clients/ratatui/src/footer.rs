@@ -78,7 +78,7 @@ impl Footer {
             (Some(model), Some(spent)) => format!("{model} · {spent}"),
             (Some(model), None) => model.to_owned(),
             (None, Some(spent)) => spent,
-            (None, None) => "no model — /login".to_owned(),
+            (None, None) => "no model — /providers".to_owned(),
         };
         let width = usize::from(area.width);
         let len = right.chars().count();

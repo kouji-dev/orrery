@@ -22,12 +22,22 @@ export function pendingPrompt(state: StoreState): PromptView | null {
   return null;
 }
 
-/** The surface in a turn that is waiting for an answer, if any. */
+/** Whether a surface kind asks something: a question or a form, or a stack
+ * (not folded) holding one - the trust prompt is its facts, then the question. */
+function asks(kind: SurfaceView["kind"]): boolean {
+  if (kind.t === "question" || kind.t === "form") return true;
+  if (kind.t === "stack" && !kind.collapsed) return (kind.children ?? []).some((c) => asks(c.kind));
+  return false;
+}
+
+/** The surface in a turn that is waiting for an answer, if any. The answer is
+ * addressed to it, the surface that was put up, even when the question sits
+ * inside a stack. */
 export function askingSurface(turn: TurnView | null): SurfaceView | null {
   if (!turn) return null;
   for (const surface of turn.surfaces) {
-    const asks = surface.kind.t === "question" || surface.kind.t === "form";
-    if (asks && surface.status !== "done" && surface.status !== "cancelled") return surface;
+    const open = surface.status !== "done" && surface.status !== "cancelled" && surface.status !== "failed";
+    if (open && asks(surface.kind)) return surface;
   }
   return null;
 }

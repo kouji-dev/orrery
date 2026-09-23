@@ -1,6 +1,5 @@
 ---
 source: harness/clients/ratatui/tests/conformance.rs
-assertion_line: 47
 expression: screen
 ---
 ── live ──
@@ -17,4 +16,4 @@ expression: screen
 ╭──────────────────────────────────────────────────────────╮
 │ > type to queue a message · esc to interrupt             │
 ╰──────────────────────────────────────────────────────────╯
-  esc to interrupt · ^C cancel            no model — /login
+  esc to interrupt · ^C cancel        no model — /providers

@@ -20,4 +20,4 @@ orrery-proto  2358
 ╭──────────────────────────────────────────────────────────╮
 │ > Type a message, or / for commands                      │
 ╰──────────────────────────────────────────────────────────╯
-  / for commands · ^D exit                no model — /login
+  / for commands · ^D exit            no model — /providers

@@ -163,7 +163,7 @@ export class AguiSession {
     });
   }
 
-  /** Run a command the host owns: `/model`, `/login`, `/help`. */
+  /** Run a command the host owns: `/model`, `/providers`, `/help`. */
   async command(name: string, args?: unknown): Promise<void> {
     await this.control({
       t: "command",

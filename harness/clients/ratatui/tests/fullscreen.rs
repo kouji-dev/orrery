@@ -209,3 +209,135 @@ fn a_list_and_a_button_the_host_waits_on_answer_with_node_intents() {
         "the newest node takes the keys"
     );
 }
+
+// ── Decision 0004: the dock, the input's label and hint, the caret ─────────
+
+/// A screen whose layout declares the dock.
+fn docked_doc() -> serde_json::Value {
+    let mut doc = screen_doc();
+    doc["nodes"]["root"]["children"] = serde_json::json!(["banner", "thread", "dock", "input", "footer"]);
+    doc["nodes"]["dock"] = serde_json::json!({ "type": "dock" });
+    doc
+}
+
+/// A flow asking for a key: a run, the step's stack holding a one-field
+/// secret form, and the input labelled for it.
+fn asking_for_a_key(width: u16) -> (App, u64) {
+    let mut app = App::new(width);
+    let mut seq = 0;
+    let mut next = |app: &mut App, value: serde_json::Value| {
+        seq += 1;
+        app.apply(&frame(seq, value));
+    };
+    next(&mut app, serde_json::json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": docked_doc() } }));
+    next(&mut app, serde_json::json!({ "type": "RUN_STARTED", "threadId": "s", "runId": "flow-1" }));
+    next(&mut app, serde_json::json!({ "type": "STATE_DELTA", "delta": [
+        { "op": "replace", "path": "/surfaces/ask-1", "value": {
+            "id": "ask-1", "status": "pending",
+            "kind": { "t": "stack", "dir": "column", "title": "Set up gemini · step 2 of 3", "collapsed": false,
+                      "children": [{ "kind": { "t": "form", "submit": "Save", "fields": [
+                          { "name": "apiKey", "label": "Gemini API key", "kind": { "t": "secret" }, "required": true }
+                      ]}}]}
+        }}
+    ]}));
+    next(&mut app, serde_json::json!({ "type": "STATE_DELTA", "delta": [
+        { "op": "replace", "path": "/ui/nodes/input", "value": {
+            "type": "input", "mode": "secret", "commands": [],
+            "placeholder": "type the value · it is masked and never kept · esc to cancel",
+            "label": "Gemini API key", "hint": "paste the key · enter to save · esc back"
+        }},
+        { "op": "replace", "path": "/ui/nodes/status", "value": {
+            "type": "status", "state": "waiting", "title": "needs your answer" } }
+    ]}));
+    app.advance(10_000);
+    (app, seq)
+}
+
+fn draw_at(app: &mut App, width: u16, height: u16) -> (Vec<String>, Buffer) {
+    let mut buf = Buffer::empty(Rect::new(0, 0, width, height));
+    app.draw(&mut buf);
+    (lines_of(&buf), buf)
+}
+
+fn row_of(lines: &[String], text: &str) -> Option<usize> {
+    lines.iter().position(|l| l.contains(text))
+}
+
+#[test]
+fn a_flow_question_waits_in_the_dock_directly_above_the_input() {
+    for width in [80u16, 40] {
+        let (mut app, _) = asking_for_a_key(width);
+        let (lines, _) = draw_at(&mut app, width, 24);
+        let screen = lines.join("\n");
+        let header = row_of(&lines, "Set up gemini").unwrap_or_else(|| panic!("the step is the dock's header at {width}:\n{screen}"));
+        let label = row_of(&lines, "Gemini API key ›").unwrap_or_else(|| panic!("the input is labelled at {width}:\n{screen}"));
+        let hint = row_of(&lines, "paste the key").unwrap_or_else(|| panic!("the hint is under the box at {width}:\n{screen}"));
+        assert!(header < label, "the dock is above the input:\n{screen}");
+        assert_eq!(hint, label + 2, "the hint is the line under the box:\n{screen}");
+        // A one-field form is answered in the input, which carries its label:
+        // the dock says what is being set up, and the field is asked once —
+        // in the box — not again as a row and a button above it.
+        let asked = lines.iter().filter(|l| l.contains("Gemini API key")).count();
+        assert_eq!(asked, 1, "the field is asked once, in the input:\n{screen}");
+        assert!(!screen.contains("[ Save ]"), "no second submit button:\n{screen}");
+        for line in &lines {
+            assert!(line.chars().count() <= usize::from(width), "no row is wider than the screen");
+        }
+    }
+}
+
+#[test]
+fn the_caret_is_after_what_is_typed_and_a_secret_stays_masked() {
+    let (mut app, _) = asking_for_a_key(60);
+    let (lines, _) = draw_at(&mut app, 60, 20);
+    let row = row_of(&lines, "Gemini API key ›").expect("the labelled input");
+    let caret = app.caret().expect("typing goes into the box, so it shows a caret");
+    let start = lines[row].find('›').map(|b| lines[row][..b].chars().count()).expect("the prompt mark");
+    assert_eq!(usize::from(caret.y), row, "the caret is on the input's line");
+    assert_eq!(usize::from(caret.x), start + 2, "empty: right after `label › `");
+
+    app.paste("sk-abc");
+    let (lines, _) = draw_at(&mut app, 60, 20);
+    assert!(!lines.join("\n").contains("sk-abc"), "a secret never reaches the screen");
+    assert!(lines[row].contains("••••••"), "{}", lines[row]);
+    let moved = app.caret().expect("still typing");
+    assert_eq!(moved.x, caret.x + 6, "the caret moves with what is typed");
+}
+
+#[test]
+fn answered_the_question_leaves_the_dock_for_one_line_in_the_thread() {
+    let (mut app, seq) = asking_for_a_key(60);
+    app.apply(&frame(seq + 1, serde_json::json!({ "type": "STATE_DELTA", "delta": [
+        { "op": "replace", "path": "/surfaces/ask-1", "value": {
+            "id": "ask-1", "status": "done", "kind": { "t": "text", "value": "✓ Gemini API key: ••••••", "style": "muted" } } },
+        { "op": "replace", "path": "/ui/nodes/input", "value": {
+            "type": "input", "mode": "prompt", "commands": [], "placeholder": "Say something" } }
+    ]})));
+    let (lines, _) = draw_at(&mut app, 60, 20);
+    let screen = lines.join("\n");
+    assert!(!screen.contains("Set up gemini"), "the dock is empty:\n{screen}");
+    assert!(!screen.contains("paste the key"), "the hint went with the question:\n{screen}");
+    let done = row_of(&lines, "✓ Gemini API key").expect("one line in the thread");
+    let input = row_of(&lines, "> Say something").expect("the input takes a message again");
+    assert!(done < input);
+}
+
+#[test]
+fn a_list_the_host_waits_on_is_docked_and_takes_no_caret() {
+    let mut app = App::new(60);
+    app.apply(&frame(1, serde_json::json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": docked_doc() } })));
+    app.apply(&frame(2, serde_json::json!({ "type": "STATE_DELTA", "delta": [
+        { "op": "add", "path": "/ui/nodes/pick", "value": {
+            "type": "list", "action": "select", "items": [
+                { "value": "ollama", "label": "ollama" }, { "value": "gemini", "label": "gemini" } ] } },
+        { "op": "add", "path": "/ui/nodes/thread/children", "value": ["pick"] }
+    ]})));
+    app.advance(10_000);
+    let (lines, _) = draw_at(&mut app, 60, 20);
+    let screen = lines.join("\n");
+    let rule = lines.iter().position(|l| l.starts_with("────")).expect(&screen);
+    let pick = row_of(&lines, "› ollama").expect(&screen);
+    let input = row_of(&lines, "Say something").expect(&screen);
+    assert!(rule < pick && pick < input, "the list is in the dock:\n{screen}");
+    assert!(app.caret().is_none(), "the keys answer the list, not the box");
+}

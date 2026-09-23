@@ -87,7 +87,7 @@ pub enum Outgoing {
         /// What it carries: the chosen item's value, or null.
         value: serde_json::Value,
     },
-    /// Run a command: `/model`, `/login`, `/help`. The host decides what it
+    /// Run a command: `/model`, `/providers`, `/help`. The host decides what it
     /// does; this client only knows it was typed.
     Command {
         /// The command, without its slash.

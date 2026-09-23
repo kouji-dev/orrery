@@ -2,8 +2,11 @@
  * The `fullscreen` layout (decision 0002): the whole screen, drawn from the
  * document the host declared.
  *
- * The regions are the layout node's — banner, thread, input, footer. The
- * banner opens the thread and scrolls away with it. The thread is windowed:
+ * The regions are the layout node's — banner, thread, dock, input, footer.
+ * The banner opens the thread and scrolls away with it. While something waits
+ * on an answer and the layout declares a dock (decision 0004), it is drawn
+ * there, directly above the input, under its title — not in the thread; once
+ * answered the host closes it into one line of the thread. The thread is windowed:
  * at most `WINDOW` items are rendered, the newest last, in a box that clips
  * its top, so a long session costs what the screen shows. PgUp/PgDn move the
  * window by a few items; the view follows the newest item unless moved.
@@ -12,7 +15,7 @@
 import { Box, Text, useInput } from "ink";
 import { useEffect, useState, type ReactElement } from "react";
 
-import type { StoreState, SurfaceStore, TurnView } from "@orrery/client";
+import type { StoreState, SurfaceStore, SurfaceView, TurnView } from "@orrery/client";
 import type { UiDoc } from "@orrery/protocol";
 
 import { Composer } from "./composer.js";
@@ -20,6 +23,7 @@ import { ConsentBar } from "./consent.js";
 import { askingSurface, pendingPrompt } from "./focus.js";
 import { NodeView, activeNode, type UiNode } from "./nodes.js";
 import { clip } from "./theme.js";
+import { SurfaceNode } from "./surfaces/index.js";
 import { Turn } from "./turn.js";
 
 /** The most thread items ever rendered at once. */
@@ -40,6 +44,26 @@ type Item =
 function nodeOf<T extends UiNode["type"]>(doc: UiDoc, type: T): Extract<UiNode, { type: T }> | null {
   const found = Object.values(doc.nodes).find((n) => n.type === type);
   return (found as Extract<UiNode, { type: T }> | undefined) ?? null;
+}
+
+/** Whether the layout declares a dock (decision 0004). */
+function hasDock(doc: UiDoc): boolean {
+  return (doc.nodes[doc.root]?.children ?? []).some((id) => doc.nodes[id]?.type === "dock");
+}
+
+/** A docked surface's title - a stack's, which the dock's header says - and
+ * the surface without it. */
+function dockParts(surface: SurfaceView): { title: string | null; body: SurfaceView } {
+  if (surface.kind.t !== "stack" || !surface.kind.title) return { title: null, body: surface };
+  const { title, ...rest } = surface.kind;
+  return { title, body: { ...surface, kind: { ...rest, title: null } } as SurfaceView };
+}
+
+/** The dock's rule: the title, then a line to the edge. */
+function rule(title: string | null, width: number): string {
+  if (!title) return "─".repeat(Math.max(0, width));
+  const head = clip(`── ${title} `, width);
+  return head + "─".repeat(Math.max(0, width - head.length));
 }
 
 /** Whether the document declares a layout this client draws. */
@@ -103,16 +127,26 @@ export function Fullscreen({
     return () => clearInterval(timer);
   }, [running]);
 
-  const items: Item[] = [];
-  if (banner) items.push({ kind: "banner", node: banner });
-  for (const turn of state.turns) items.push({ kind: "turn", turn });
-  for (const id of thread?.children ?? []) items.push({ kind: "notice", id });
-
   const live = state.live === null ? null : (store.turn(state.live) ?? null);
   const prompt = pendingPrompt(state);
   const asking = askingSurface(live);
   const waitingOn = prompt || asking ? null : activeNode(doc);
   const focus = prompt ? "consent" : asking ? "surface" : waitingOn ? "node" : "composer";
+
+  // The dock: what waits on an answer, out of the thread and above the input.
+  const docking = hasDock(doc);
+  const dockNode = nodeOf(doc, "dock");
+  const dockedSurface = docking ? asking : null;
+  const dockedNodes = docking && !dockedSurface
+    ? [...(dockNode?.children ?? []), ...(waitingOn && !(dockNode?.children ?? []).includes(waitingOn) ? [waitingOn] : [])]
+    : [];
+
+  const items: Item[] = [];
+  if (banner) items.push({ kind: "banner", node: banner });
+  for (const turn of state.turns) items.push({ kind: "turn", turn });
+  for (const id of thread?.children ?? []) {
+    if (!dockedNodes.includes(id)) items.push({ kind: "notice", id });
+  }
 
   useInput((_input, key) => {
     if (key.pageUp) setBack((b) => Math.min(Math.max(0, items.length - 1), b + PAGE));
@@ -128,7 +162,7 @@ export function Fullscreen({
     ? `${SPIN[Math.floor(Date.now() / 120) % SPIN.length]} ${status.title} · ${seconds}s`
     : null;
   const masked = input?.mode === "secret";
-  const chrome = 1 /* status */ + 1 /* input */ + 1 /* footer */ + (prompt ? 5 : 0);
+  const docked = dockedSurface ? dockParts(dockedSurface) : null;
 
   return (
     <Box flexDirection="column" width={width} height={height}>
@@ -136,8 +170,9 @@ export function Fullscreen({
         flexDirection="column"
         justifyContent="flex-end"
         overflow="hidden"
-        height={Math.max(1, height - chrome)}
-        flexShrink={0}
+        flexGrow={1}
+        flexShrink={1}
+        minHeight={1}
       >
         {shown.map((item) => {
           switch (item.kind) {
@@ -154,7 +189,7 @@ export function Fullscreen({
                     </Text>
                   )}
                   <Text color={item.node.model ? "green" : "yellow"}>
-                    {clip(item.node.model ?? "no model yet: /login to add a provider", width)}
+                    {clip(item.node.model ?? "no model yet: /providers to set one up", width)}
                   </Text>
                 </Box>
               );
@@ -166,6 +201,7 @@ export function Fullscreen({
                     turn={item.turn}
                     width={width}
                     active={focus === "surface" && item.turn.id === live?.id}
+                    hide={dockedSurface?.id}
                     onIntent={onIntent}
                   />
                 </Box>
@@ -191,6 +227,26 @@ export function Fullscreen({
       <Text color={status?.state === "waiting" ? "yellow" : "cyan"}>
         {statusLine ? clip(statusLine, width) : back > 0 ? clip("↓ more below · pgdn to follow", width) : " "}
       </Text>
+      {docked || dockedNodes.length > 0 ? (
+        <Box flexDirection="column" flexShrink={0}>
+          <Text bold>{rule(docked?.title ?? null, width)}</Text>
+          {docked ? (
+            <SurfaceNode node={docked.body} width={width} active={focus === "surface"} onIntent={onIntent} />
+          ) : (
+            dockedNodes.map((id) => (
+              <NodeView
+                key={id}
+                doc={doc}
+                id={id}
+                width={width}
+                active={focus === "node" && id === waitingOn}
+                onAct={onAct}
+                onCancel={onCancel}
+              />
+            ))
+          )}
+        </Box>
+      ) : null}
       {prompt ? (
         <ConsentBar prompt={prompt} width={width} active={focus === "consent"} onAnswer={onAnswer} />
       ) : null}
@@ -199,6 +255,9 @@ export function Fullscreen({
         busy={live !== null}
         placeholder={input?.placeholder}
         masked={masked}
+        label={input?.label}
+        hint={input?.hint}
+        width={width}
         onSubmit={onSubmit}
         onCommand={onCommand}
         onCancel={onCancel}

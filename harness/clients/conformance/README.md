@@ -71,7 +71,7 @@ client detects a lost frame by arithmetic.
 
 Every client asserts the **same** count, from one named constant per language —
 `orrery_client::conformance::SCENARIO_COUNT` and `@orrery/client`'s
-`conformance.SCENARIO_COUNT`, both currently **17**. It is an equality, not a floor.
+`conformance.SCENARIO_COUNT`, both currently **23**. It is an equality, not a floor.
 Floors were how this drifted: ratatui asked for at least 16 and Ink for at least 10, so
 deleting six fixtures would have turned one suite red and left the other quiet. Adding a
 scenario means adding a row below and bumping both constants in the same commit; the set is
@@ -114,6 +114,7 @@ events alone.
 | `stream-surface` | `tool-call` | A channel is named, opens `running` and is closed by the turn. |
 | `task-surface` | `tool-call` | Ticking an item is one op; adding one is an op on the array. |
 | `form-surface` | `tool-call` | All five field kinds, and the sequential-prompt degradation rule. |
+| `ui-dock` | — (decision 0004) | The layout's `dock`; the input's `label` and `hint` come and go with a flow's question. |
 
 ### One scenario per core surface
 

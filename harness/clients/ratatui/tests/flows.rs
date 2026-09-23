@@ -1,4 +1,4 @@
-//! The host's flows, from the client's side: `/model` and `/login` typed into
+//! The host's flows, from the client's side: `/model` and `/providers` typed into
 //! the composer, and the questions and forms they put up answered with keys.
 //!
 //! Nothing here knows what a flow does — that is the host's. What is pinned is
@@ -59,9 +59,9 @@ fn a_slash_line_is_a_command_and_anything_else_is_a_prompt() {
         })
     );
     assert_eq!(
-        command("  /login ollama "),
+        command("  /providers ollama "),
         Some(Outgoing::Command {
-            name: "login".to_owned(),
+            name: "providers".to_owned(),
             args: Some(serde_json::json!("ollama"))
         })
     );
@@ -82,7 +82,7 @@ fn a_slash_line_is_a_command_and_anything_else_is_a_prompt() {
 #[test]
 fn tab_completes_a_command_and_the_hint_says_what_fits() {
     let mut app = App::new(80);
-    typed(&mut app, "/lo");
+    typed(&mut app, "/pr");
     assert!(
         app.suggestions().is_empty(),
         "nothing to complete until the host says what it runs"
@@ -98,8 +98,8 @@ fn tab_completes_a_command_and_the_hint_says_what_fits() {
             "id": "b", "status": "done",
             "kind": { "t": "custom", "kind": "orrery.banner",
                       "payload": { "version": "0.0.0", "commands": [
-                          { "name": "/login", "args": "[provider]", "summary": "add a provider" },
-                          { "name": "/logout", "args": "[provider]", "summary": "forget a key" },
+                          { "name": "/providers", "args": "[name]", "summary": "set a provider up" },
+                          { "name": "/profile", "args": "[name]", "summary": "switch the profile" },
                           { "name": "/model", "args": "[provider]", "summary": "switch the model" },
                           { "name": "!", "args": "<command>", "summary": "run a shell command" }
                       ] },
@@ -107,22 +107,22 @@ fn tab_completes_a_command_and_the_hint_says_what_fits() {
         } }]
     })));
     let names: Vec<&str> = app.suggestions().iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, ["/login", "/logout"], "every command it could be");
+    assert_eq!(names, ["/providers", "/profile"], "every command it could be");
     let drawn = screen(&mut app);
     assert!(
-        drawn.contains("/logout [provider]"),
+        drawn.contains("/profile [name]"),
         "with its arguments: {drawn}"
     );
-    assert!(drawn.contains("forget a key"), "and what it does: {drawn}");
+    assert!(drawn.contains("switch the profile"), "and what it does: {drawn}");
 
     app.key(key(KeyCode::Tab));
-    assert_eq!(app.composer().text(), "/login ", "Tab takes the first");
+    assert_eq!(app.composer().text(), "/providers ", "Tab takes the first");
     let one: Vec<&str> = app.suggestions().iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(one, ["/login"], "a whole name hints its own arguments");
-    assert!(screen(&mut app).contains("/login [provider]"));
+    assert_eq!(one, ["/providers"], "a whole name hints its own arguments");
+    assert!(screen(&mut app).contains("/providers [name]"));
 
     // And the shell is hinted from its own sigil.
-    for _ in 0.."/login ".len() {
+    for _ in 0.."/providers ".len() {
         app.key(key(KeyCode::Backspace));
     }
     typed(&mut app, "!git");

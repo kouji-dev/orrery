@@ -157,3 +157,119 @@ describe("the composer", () => {
     ui.unmount();
   });
 });
+
+describe("the dock (decision 0004)", () => {
+  function docked(): object {
+    const s = screen() as { snapshot: { ui: { nodes: Record<string, unknown> } } };
+    const nodes = s.snapshot.ui.nodes;
+    (nodes.root as { children: string[] }).children = ["banner", "thread", "dock", "input", "footer"];
+    nodes.dock = { type: "dock" };
+    return s;
+  }
+
+  const asking = [
+    { type: "RUN_STARTED", threadId: "s", runId: "flow-1" },
+    {
+      type: "STATE_DELTA",
+      delta: [
+        {
+          op: "replace",
+          path: "/surfaces/ask-1",
+          value: {
+            id: "ask-1",
+            status: "pending",
+            kind: {
+              t: "stack",
+              dir: "column",
+              title: "Set up gemini · step 2 of 3",
+              collapsed: false,
+              children: [
+                {
+                  kind: {
+                    t: "form",
+                    submit: "Save",
+                    fields: [{ name: "apiKey", label: "Gemini API key", kind: { t: "secret" }, required: true }],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      ],
+    },
+    {
+      type: "STATE_DELTA",
+      delta: [
+        {
+          op: "replace",
+          path: "/ui/nodes/input",
+          value: {
+            type: "input",
+            mode: "secret",
+            commands: [],
+            placeholder: "type the value",
+            label: "Gemini API key",
+            hint: "paste the key · enter to save · esc back",
+          },
+        },
+      ],
+    },
+  ];
+
+  for (const width of [80, 40]) {
+    it(`draws a flow's question above the input, under its step, at ${width} columns`, async () => {
+      const connection = new FakeConnection(numbered([docked(), ...asking]));
+      const ui = render(<App connection={connection} session="s" width={width} height={24} />);
+      await settle(16);
+      const lines = (ui.lastFrame() ?? "").split("\n");
+      const at = (text: string): number => lines.findIndex((l) => l.includes(text));
+      const header = at("Set up gemini");
+      const input = at("Gemini API key ›");
+      const hint = at("paste the key");
+      const field = lines.findIndex((l) => l.includes("Gemini API key") && !l.includes("›"));
+      expect(header, lines.join("\n")).toBeGreaterThanOrEqual(0);
+      expect(field, lines.join("\n")).toBeGreaterThan(header);
+      expect(input, lines.join("\n")).toBeGreaterThan(field);
+      expect(hint).toBe(input + 1);
+      expect(lines.filter((l) => l.includes("Gemini API key") && !l.includes("›"))).toHaveLength(1);
+      for (const line of lines) expect(line.length).toBeLessThanOrEqual(width);
+
+      connection.close();
+      await settle(4);
+      ui.unmount();
+      await settle(2);
+      ui.cleanup();
+    });
+  }
+
+  it("closes an answered question into one line of the thread", async () => {
+    const answered = {
+      type: "STATE_DELTA",
+      delta: [
+        {
+          op: "replace",
+          path: "/surfaces/ask-1",
+          value: { id: "ask-1", status: "done", kind: { t: "text", value: "✓ Gemini API key: ••••••" } },
+        },
+        {
+          op: "replace",
+          path: "/ui/nodes/input",
+          value: { type: "input", mode: "prompt", commands: [], placeholder: "Say something" },
+        },
+      ],
+    };
+    const connection = new FakeConnection(numbered([docked(), ...asking, answered]));
+    const ui = render(<App connection={connection} session="s" width={60} height={24} />);
+    await settle(20);
+    const out = ui.lastFrame() ?? "";
+    expect(out).toContain("✓ Gemini API key");
+    expect(out).not.toContain("Set up gemini");
+    expect(out).not.toContain("paste the key");
+    expect(out).toContain("› Say something");
+    connection.close();
+    await settle(4);
+    ui.unmount();
+    await settle(2);
+    ui.cleanup();
+  });
+});

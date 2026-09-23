@@ -36,7 +36,7 @@ export function StackSurface({ node, width, active, onIntent }: SurfaceProps<"st
         {children.map((child, i) => (
           <Box key={child.id ?? i} flexDirection="column" marginRight={row && i < children.length - 1 ? 1 : 0}>
             <SurfaceNode
-              node={drawable(child)}
+              node={{ ...drawable(child), id: child.id ?? node.id ?? null }}
               width={row ? room : width}
               active={active}
               onIntent={onIntent}

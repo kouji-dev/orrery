@@ -33,6 +33,9 @@ export function Composer({
   busy,
   placeholder,
   masked = false,
+  label,
+  hint,
+  width,
   onSubmit,
   onCommand,
   onCancel,
@@ -44,6 +47,13 @@ export function Composer({
   placeholder?: string;
   /** A secret: drawn as dots, never echoed. */
   masked?: boolean;
+  /** What is being typed, drawn before the value: `Gemini API key ›`
+   * (decision 0004). The host's words. */
+  label?: string | null;
+  /** A line under the input: what to type, what the keys do. The host's words. */
+  hint?: string | null;
+  /** Column budget: a label takes at most half of it. */
+  width?: number;
   onSubmit: (text: string) => void;
   /** Where `/name args` goes, when this client can run commands. */
   onCommand?: (name: string, args?: string) => void;
@@ -98,15 +108,20 @@ export function Composer({
     { isActive: active },
   );
 
+  const room = Math.max(1, Math.floor((width ?? 80) / 2));
+  const lead = label ? `${label.length > room ? `${label.slice(0, room - 1)}…` : label} › ` : "› ";
   return (
-    <Box>
-      <Text color={active ? "cyan" : "gray"}>{"› "}</Text>
-      {value ? (
-        <Text>{masked ? "•".repeat(value.length) : value}</Text>
-      ) : placeholder ? (
-        <Text dimColor>{placeholder}</Text>
-      ) : null}
-      {armed ? <Text dimColor> (^C again to quit)</Text> : null}
+    <Box flexDirection="column">
+      <Box>
+        <Text color={active ? "cyan" : "gray"}>{lead}</Text>
+        {value ? <Text>{masked ? "•".repeat(value.length) : value}</Text> : null}
+        {/* The caret: where typing goes, only while typing goes here. On an
+            empty box it sits on the placeholder's first cell. */}
+        {active ? <Text inverse>{!value && placeholder ? placeholder.slice(0, 1) : " "}</Text> : null}
+        {!value && placeholder ? <Text dimColor>{active ? placeholder.slice(1) : placeholder}</Text> : null}
+        {armed ? <Text dimColor> (^C again to quit)</Text> : null}
+      </Box>
+      {hint ? <Text dimColor>{`  ${hint}`}</Text> : null}
     </Box>
   );
 }

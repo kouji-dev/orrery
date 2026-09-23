@@ -10,7 +10,7 @@ expression: screen
 
                  v0.1.0 · ~/projects/app
                  ollama · qwen3:4b
-                 /model  /login  /help
+                 /model  /providers  /help
 
 
 ╭──────────────────────────────────────────────────────────╮

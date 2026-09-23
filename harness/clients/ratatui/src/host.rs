@@ -203,7 +203,15 @@ impl Tui {
             }
             self.flush()?;
             let app = &mut self.app;
-            self.terminal.draw(|f| app.draw(f.buffer_mut()))?;
+            self.terminal.draw(|f| {
+                app.draw(f.buffer_mut());
+                // Where typing goes (decision 0004): the terminal's own
+                // cursor, a blinking bar, after what is typed. Not placing it
+                // hides it, which is right while the keys answer a list.
+                if let Some(at) = app.caret() {
+                    f.set_cursor_position(at);
+                }
+            })?;
         }
         self.flush()?;
         Ok(())

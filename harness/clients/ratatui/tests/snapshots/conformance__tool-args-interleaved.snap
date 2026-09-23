@@ -25,4 +25,4 @@ src/lib.rs:1: TODO
 ╭──────────────────────────────────────────────────────────╮
 │ > Type a message, or / for commands                      │
 ╰──────────────────────────────────────────────────────────╯
-  / for commands · ^D exit                no model — /login
+  / for commands · ^D exit            no model — /providers
