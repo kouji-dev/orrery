@@ -149,6 +149,51 @@ export class AguiSession {
   }
 
   /**
+   * An action on a node of the UI document: a list item chosen, a button
+   * pressed (decision 0002).
+   */
+  async uiIntent(node: string, action: string, value: unknown): Promise<void> {
+    await this.control({
+      t: "ui.intent",
+      id: reqId(),
+      session: this.requireSession(),
+      node,
+      action,
+      value: value ?? null,
+    });
+  }
+
+  /** Run a command the host owns: `/model`, `/login`, `/help`. */
+  async command(name: string, args?: unknown): Promise<void> {
+    await this.control({
+      t: "command",
+      id: reqId(),
+      session: this.requireSession(),
+      name,
+      ...(args === undefined ? {} : { args }),
+    });
+  }
+
+  /**
+   * Every frame of the session, from now (or from `since`) on: `GET /events`,
+   * parsed as SSE.
+   *
+   * The passive half: a client that subscribes here sees every run — its own
+   * and anybody else's — and the screen the host declares, which the kernel
+   * re-sends on every subscription. `run` only ever sees the run it started.
+   */
+  async *events(since?: number): AsyncGenerator<Frame> {
+    const query = since === undefined ? "" : `?since=${since}`;
+    const response = await fetch(`${this.url}/events${query}`, {
+      headers: this.headers(),
+    });
+    if (!response.ok || !response.body) {
+      throw new Error(`GET /events: ${response.status}`);
+    }
+    yield* this.sse(response.body);
+  }
+
+  /**
    * Start a run and yield its frames.
    *
    * `POST /run` with a `RunAgentInput`, parsed as SSE. `@ag-ui/client` would
@@ -168,7 +213,12 @@ export class AguiSession {
     if (!response.ok || !response.body) {
       throw new Error(`POST /run: ${response.status}`);
     }
-    const reader = response.body.getReader();
+    yield* this.sse(response.body);
+  }
+
+  /** An SSE body, as frames. */
+  private async *sse(body: ReadableStream<Uint8Array>): AsyncGenerator<Frame> {
+    const reader = body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
     for (;;) {

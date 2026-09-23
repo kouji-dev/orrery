@@ -21,6 +21,7 @@ import { Composer } from "./composer.js";
 import { ConsentBar } from "./consent.js";
 import { focusOf, pendingPrompt, type Focus } from "./focus.js";
 import { Footer, type Usage } from "./footer.js";
+import { Fullscreen, declaresFullscreen } from "./fullscreen.js";
 import { Turn } from "./turn.js";
 
 /**
@@ -42,6 +43,10 @@ export interface Connection {
   answer(prompt: string, answer: string): Promise<void>;
   /** Send what a surface produced. */
   intent(surface: string, value: unknown): Promise<void>;
+  /** An action on a node of the UI document (decision 0002). */
+  uiIntent?(node: string, action: string, value: unknown): Promise<void>;
+  /** Run a command the host owns: `/model`, `/login`, `/help`. */
+  command?(name: string, args?: string): Promise<void>;
 }
 
 /** What `<App>` needs. */
@@ -53,12 +58,24 @@ export interface AppProps {
   width?: number;
   /** Called once the frame stream ends. Tests wait on this. */
   onDrained?: (store: SurfaceStore) => void;
+  /** Rows. Defaults to the terminal's height. */
+  height?: number;
+  /** The most thread items rendered at once, fullscreen. Tests shrink it. */
+  window?: number;
 }
 
 /** The whole client. */
-export function App({ connection, session, width, onDrained }: AppProps): ReactElement {
+export function App({
+  connection,
+  session,
+  width,
+  height,
+  window,
+  onDrained,
+}: AppProps): ReactElement {
   const { stdout } = useStdout();
   const columns = width ?? stdout?.columns ?? 80;
+  const rows = height ?? stdout?.rows ?? 24;
   const storeRef = useRef<SurfaceStore>(null as unknown as SurfaceStore);
   if (storeRef.current === null) storeRef.current = new SurfaceStore();
   const store = storeRef.current;
@@ -129,6 +146,39 @@ export function App({ connection, session, width, onDrained }: AppProps): ReactE
     if (live) void connection.cancel(live.id);
   }, [connection, live]);
 
+  const onCommand = useCallback(
+    (name: string, args?: string) => {
+      if (connection.command) void connection.command(name, args);
+      else void connection.submit(args ? `/${name} ${args}` : `/${name}`);
+    },
+    [connection],
+  );
+
+  const onAct = useCallback(
+    (node: string, action: string, value: unknown) => {
+      void connection.uiIntent?.(node, action, value);
+    },
+    [connection],
+  );
+
+  // The host declared the screen: draw it (decision 0002).
+  if (declaresFullscreen(state)) {
+    return (
+      <Fullscreen
+        store={store}
+        width={columns}
+        height={rows}
+        onSubmit={onSubmit}
+        onCommand={onCommand}
+        onCancel={onCancel}
+        onIntent={onIntent}
+        onAnswer={onAnswer}
+        onAct={onAct}
+        window={window}
+      />
+    );
+  }
+
   const focus: Focus = focusOf(prompt, live);
 
   return (
@@ -144,7 +194,13 @@ export function App({ connection, session, width, onDrained }: AppProps): ReactE
         <ConsentBar prompt={prompt} width={columns} active={focus === "consent"} onAnswer={onAnswer} />
       ) : null}
       <Footer usage={usage} live={live?.id ?? null} gaps={state.gaps.length} width={columns} />
-      <Composer active={focus === "composer"} onSubmit={onSubmit} onCancel={onCancel} busy={live !== null} />
+      <Composer
+        active={focus === "composer"}
+        onSubmit={onSubmit}
+        onCommand={connection.command ? onCommand : undefined}
+        onCancel={onCancel}
+        busy={live !== null}
+      />
     </Box>
   );
 }

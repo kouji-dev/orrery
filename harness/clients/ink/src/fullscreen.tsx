@@ -1,0 +1,216 @@
+/**
+ * The `fullscreen` layout (decision 0002): the whole screen, drawn from the
+ * document the host declared.
+ *
+ * The regions are the layout node's — banner, thread, input, footer. The
+ * banner opens the thread and scrolls away with it. The thread is windowed:
+ * at most `WINDOW` items are rendered, the newest last, in a box that clips
+ * its top, so a long session costs what the screen shows. PgUp/PgDn move the
+ * window by a few items; the view follows the newest item unless moved.
+ */
+
+import { Box, Text, useInput } from "ink";
+import { useEffect, useState, type ReactElement } from "react";
+
+import type { StoreState, SurfaceStore, TurnView } from "@orrery/client";
+import type { UiDoc } from "@orrery/protocol";
+
+import { Composer } from "./composer.js";
+import { ConsentBar } from "./consent.js";
+import { askingSurface, pendingPrompt } from "./focus.js";
+import { NodeView, activeNode, type UiNode } from "./nodes.js";
+import { clip } from "./theme.js";
+import { Turn } from "./turn.js";
+
+/** The most thread items ever rendered at once. */
+export const WINDOW = 50;
+/** How far PgUp/PgDn move the window, in items. */
+const PAGE = 5;
+
+/** The spinner's frames: the design's states, as a glyph. */
+const SPIN = ["·", "✢", "✳", "∗", "✻", "✽", "✻", "∗", "✳", "✢"];
+
+/** What the thread holds, oldest first. */
+type Item =
+  | { kind: "banner"; node: Extract<UiNode, { type: "banner" }> }
+  | { kind: "turn"; turn: TurnView }
+  | { kind: "notice"; id: string };
+
+/** The one node of a type, if the document has it. */
+function nodeOf<T extends UiNode["type"]>(doc: UiDoc, type: T): Extract<UiNode, { type: T }> | null {
+  const found = Object.values(doc.nodes).find((n) => n.type === type);
+  return (found as Extract<UiNode, { type: T }> | undefined) ?? null;
+}
+
+/** Whether the document declares a layout this client draws. */
+export function declaresFullscreen(state: StoreState): boolean {
+  const doc = state.ui;
+  if (!doc) return false;
+  const root = doc.nodes[doc.root];
+  return root?.type === "layout";
+}
+
+/** Everything the layout needs to reach the session. */
+export interface FullscreenProps {
+  store: SurfaceStore;
+  width: number;
+  height: number;
+  onSubmit: (text: string) => void;
+  onCommand: (name: string, args?: string) => void;
+  onCancel: () => void;
+  onIntent: (surface: string, value: unknown) => void;
+  onAnswer: (prompt: string, answer: string) => void;
+  onAct: (node: string, action: string, value: unknown) => void;
+  /** The most thread items rendered at once. `WINDOW` unless a test says. */
+  window?: number;
+}
+
+/** The screen. */
+export function Fullscreen({
+  store,
+  width,
+  height,
+  onSubmit,
+  onCommand,
+  onCancel,
+  onIntent,
+  onAnswer,
+  onAct,
+  window = WINDOW,
+}: FullscreenProps): ReactElement {
+  const state = store.state();
+  const doc = state.ui as UiDoc;
+  const banner = nodeOf(doc, "banner");
+  const thread = nodeOf(doc, "thread");
+  const input = nodeOf(doc, "input");
+  const status = nodeOf(doc, "status");
+
+  // Rows up from the newest item; 0 follows.
+  const [back, setBack] = useState(0);
+  // When the state last moved, on this client's clock: the seconds it shows.
+  const [since, setSince] = useState(() => Date.now());
+  const [, tick] = useState(0);
+  const said = status ? `${status.state}|${status.title}` : "";
+  useEffect(() => setSince(Date.now()), [said]);
+  const running =
+    status?.state === "loading" ||
+    status?.state === "thinking" ||
+    status?.state === "executing" ||
+    status?.state === "waiting";
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => tick((n) => n + 1), 250);
+    return () => clearInterval(timer);
+  }, [running]);
+
+  const items: Item[] = [];
+  if (banner) items.push({ kind: "banner", node: banner });
+  for (const turn of state.turns) items.push({ kind: "turn", turn });
+  for (const id of thread?.children ?? []) items.push({ kind: "notice", id });
+
+  const live = state.live === null ? null : (store.turn(state.live) ?? null);
+  const prompt = pendingPrompt(state);
+  const asking = askingSurface(live);
+  const waitingOn = prompt || asking ? null : activeNode(doc);
+  const focus = prompt ? "consent" : asking ? "surface" : waitingOn ? "node" : "composer";
+
+  useInput((_input, key) => {
+    if (key.pageUp) setBack((b) => Math.min(Math.max(0, items.length - 1), b + PAGE));
+    else if (key.pageDown) setBack((b) => Math.max(0, b - PAGE));
+  });
+
+  const end = Math.max(0, items.length - back);
+  const shown = items.slice(Math.max(0, end - window), end);
+  const seconds = Math.floor((Date.now() - since) / 1000);
+  const echo = (turn: TurnView): string | undefined => doc.turns?.[turn.id]?.echo ?? undefined;
+
+  const statusLine = status && running
+    ? `${SPIN[Math.floor(Date.now() / 120) % SPIN.length]} ${status.title} · ${seconds}s`
+    : null;
+  const masked = input?.mode === "secret";
+  const chrome = 1 /* status */ + 1 /* input */ + 1 /* footer */ + (prompt ? 5 : 0);
+
+  return (
+    <Box flexDirection="column" width={width} height={height}>
+      <Box
+        flexDirection="column"
+        justifyContent="flex-end"
+        overflow="hidden"
+        height={Math.max(1, height - chrome)}
+        flexShrink={0}
+      >
+        {shown.map((item) => {
+          switch (item.kind) {
+            case "banner":
+              return (
+                <Box key="banner" flexDirection="column" flexShrink={0} marginBottom={1}>
+                  <Text bold color="magenta">
+                    {clip(`◆ ${item.node.name}`, width)}
+                  </Text>
+                  <Text dimColor>{clip(`v${item.node.version} · ${item.node.workspace}`, width)}</Text>
+                  {item.node.trusted ? null : (
+                    <Text color="yellow">
+                      {clip("untrusted: its own configuration is not in force (orrery trust grant)", width)}
+                    </Text>
+                  )}
+                  <Text color={item.node.model ? "green" : "yellow"}>
+                    {clip(item.node.model ?? "no model yet: /login to add a provider", width)}
+                  </Text>
+                </Box>
+              );
+            case "turn":
+              return (
+                <Box key={item.turn.id} flexDirection="column" flexShrink={0}>
+                  {echo(item.turn) ? <Text dimColor>{clip(`> ${echo(item.turn)}`, width)}</Text> : null}
+                  <Turn
+                    turn={item.turn}
+                    width={width}
+                    active={focus === "surface" && item.turn.id === live?.id}
+                    onIntent={onIntent}
+                  />
+                </Box>
+              );
+            case "notice":
+              return (
+                <Box key={item.id} flexShrink={0} marginBottom={1}>
+                  <NodeView
+                    doc={doc}
+                    id={item.id}
+                    width={width}
+                    active={focus === "node" && item.id === waitingOn}
+                    onAct={onAct}
+                    onCancel={onCancel}
+                  />
+                </Box>
+              );
+            default:
+              return null;
+          }
+        })}
+      </Box>
+      <Text color={status?.state === "waiting" ? "yellow" : "cyan"}>
+        {statusLine ? clip(statusLine, width) : back > 0 ? clip("↓ more below · pgdn to follow", width) : " "}
+      </Text>
+      {prompt ? (
+        <ConsentBar prompt={prompt} width={width} active={focus === "consent"} onAnswer={onAnswer} />
+      ) : null}
+      <Composer
+        active={focus === "composer"}
+        busy={live !== null}
+        placeholder={input?.placeholder}
+        masked={masked}
+        onSubmit={onSubmit}
+        onCommand={onCommand}
+        onCancel={onCancel}
+      />
+      <Text dimColor>
+        {clip(
+          `${live ? "esc to interrupt · ^C cancel" : "/ for commands · pgup/pgdn scroll · ^C ^C quit"}${
+            banner?.model ? ` · ${banner.model}` : ""
+          }`,
+          width,
+        )}
+      </Text>
+    </Box>
+  );
+}

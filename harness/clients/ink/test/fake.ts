@@ -31,7 +31,7 @@ export function offset(list: Frame[], by: number): Frame[] {
 
 /** What a component asked the session to do. */
 export interface Call {
-  what: "attach" | "submit" | "cancel" | "answer" | "intent";
+  what: "attach" | "submit" | "cancel" | "answer" | "intent" | "uiIntent" | "command";
   args: unknown[];
 }
 
@@ -81,6 +81,14 @@ export class FakeConnection implements Connection {
 
   async intent(surface: string, value: unknown): Promise<void> {
     this.calls.push({ what: "intent", args: [surface, value] });
+  }
+
+  async uiIntent(node: string, action: string, value: unknown): Promise<void> {
+    this.calls.push({ what: "uiIntent", args: [node, action, value] });
+  }
+
+  async command(name: string, args?: string): Promise<void> {
+    this.calls.push({ what: "command", args: [name, args] });
   }
 
   /** Every call of one kind, oldest first. */

@@ -9,17 +9,44 @@
 import { Box, Text, useApp, useInput } from "ink";
 import { useState, type ReactElement } from "react";
 
+/**
+ * A typed line, as what it asks for: `/name args` and `!command` are commands
+ * the host runs; anything else is a message.
+ */
+export function parseLine(
+  line: string,
+): { kind: "command"; name: string; args?: string } | { kind: "message"; text: string } {
+  if (line.startsWith("!") && line.length > 1) {
+    return { kind: "command", name: "shell", args: line.slice(1).trim() };
+  }
+  const slash = /^\/([A-Za-z0-9-]+)(?:\s+(.*))?$/.exec(line);
+  if (slash) {
+    const args = slash[2]?.trim();
+    return args ? { kind: "command", name: slash[1]!, args } : { kind: "command", name: slash[1]! };
+  }
+  return { kind: "message", text: line };
+}
+
 /** The composer. */
 export function Composer({
   active,
   busy,
+  placeholder,
+  masked = false,
   onSubmit,
+  onCommand,
   onCancel,
 }: {
   active: boolean;
   /** Whether a turn is in flight: that is what `^C` cancels. */
   busy: boolean;
+  /** What the empty box says: what the keys do right now. The host's words. */
+  placeholder?: string;
+  /** A secret: drawn as dots, never echoed. */
+  masked?: boolean;
   onSubmit: (text: string) => void;
+  /** Where `/name args` goes, when this client can run commands. */
+  onCommand?: (name: string, args?: string) => void;
   onCancel: () => void;
 }): ReactElement {
   const [value, setValue] = useState("");
@@ -42,10 +69,23 @@ export function Composer({
         return;
       }
       setArmed(false);
-      if (key.return) {
-        const text = value.trim();
+      if (key.escape && busy) {
+        onCancel();
+        return;
+      }
+      // Enter on its own is `key.return`. A terminal that delivers what was
+      // typed and the Enter in one read - fast typing, a slow reader, ConPTY
+      // on Windows - sends `hello\r` instead: the text before the break is
+      // the line, and the break is the Enter.
+      const broken = !key.return && /[\r\n]/.test(input);
+      if (key.return || broken) {
+        const typed = broken ? (input.split(/[\r\n]/)[0] ?? "") : "";
+        const text = (value + typed).trim();
         setValue("");
-        if (text) onSubmit(text);
+        if (!text) return;
+        const parsed = masked ? { kind: "message" as const, text } : parseLine(text);
+        if (parsed.kind === "command" && onCommand) onCommand(parsed.name, parsed.args);
+        else onSubmit(text);
         return;
       }
       if (key.backspace || key.delete) {
@@ -61,7 +101,11 @@ export function Composer({
   return (
     <Box>
       <Text color={active ? "cyan" : "gray"}>{"› "}</Text>
-      <Text>{value}</Text>
+      {value ? (
+        <Text>{masked ? "•".repeat(value.length) : value}</Text>
+      ) : placeholder ? (
+        <Text dimColor>{placeholder}</Text>
+      ) : null}
       {armed ? <Text dimColor> (^C again to quit)</Text> : null}
     </Box>
   );

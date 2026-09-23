@@ -76,10 +76,12 @@ export interface ProcessConnection extends Connection {
 /**
  * A `Connection` over an `AguiSession`.
  *
- * AG-UI's input path is a run invocation, so a turn's frames arrive as the
- * result of starting it: `POST /run`, parsed as SSE, by the SDK. The queue is
- * what turns those per-run generators into the single stream `<App>`
- * subscribes to once. Nothing here reaches past `@orrery/client`.
+ * One passive subscription, `GET /events`, carries everything: every run —
+ * this client's and anybody else's — and the screen the host declares, which
+ * the kernel re-sends on every subscription (decision 0002). A turn is started
+ * with `turn.submit` and its frames arrive on that same stream. The queue is
+ * what turns the subscription into the single stream `<App>` subscribes to
+ * once. Nothing here reaches past `@orrery/client`.
  */
 export function sessionConnection(session: AguiSession): ProcessConnection {
   const waiting: Frame[] = [];
@@ -92,6 +94,22 @@ export function sessionConnection(session: AguiSession): ProcessConnection {
     wake = null;
     resume?.();
   };
+
+  // The subscription runs for the life of the connection.
+  void (async () => {
+    try {
+      for await (const frame of session.events()) {
+        if (!open) return;
+        push(frame);
+      }
+    } catch {
+      // The kernel went away: the stream ends, and so does the app.
+    }
+    open = false;
+    const resume = wake as (() => void) | null;
+    wake = null;
+    resume?.();
+  })();
 
   return {
     async *frames(): AsyncIterable<Frame> {
@@ -110,19 +128,14 @@ export function sessionConnection(session: AguiSession): ProcessConnection {
       resume?.();
     },
     attach: (s, since) => session.attach(s, since),
-    async submit(text: string): Promise<string | null> {
-      // One call, not two: `run` *is* the submit. Posting `turn.submit` as
-      // well would start the turn twice.
-      let turn: string | null = null;
-      for await (const frame of session.run(text)) {
-        if (frame.type === "RUN_STARTED") turn = frame.runId;
-        push(frame);
-      }
-      return turn;
-    },
+    // The frames arrive on the subscription; `run` would show this client
+    // only its own turn, and not the screen.
+    submit: (text: string) => session.submit(text),
     cancel: (turn) => session.cancel(turn),
     answer: (prompt, answer) => session.answer(prompt, answer),
     intent: (surface, value) => session.intent(surface, value),
+    uiIntent: (node, action, value) => session.uiIntent(node, action, value),
+    command: (name, args) => session.command(name, args),
   };
 }
 
@@ -143,8 +156,23 @@ export async function main(argv = process.argv.slice(2), env = process.env): Pro
     );
   }
   const connection = sessionConnection(session);
+  // The whole screen, the layout the host declares (decision 0002): the
+  // alternate screen, given back on the way out, whatever the way out is.
+  const fullscreen = process.stdout.isTTY === true;
+  const leave = (): void => {
+    if (fullscreen) process.stdout.write("\x1b[?1049l");
+  };
+  if (fullscreen) {
+    process.stdout.write("\x1b[?1049h");
+    process.on("exit", leave);
+  }
   const app = render(<App connection={connection} session={id} />, { exitOnCtrlC: false });
-  await app.waitUntilExit();
+  try {
+    await app.waitUntilExit();
+  } finally {
+    connection.close();
+    leave();
+  }
 }
 
 /* c8 ignore start — the process wrapper, exercised by the smoke test. */
