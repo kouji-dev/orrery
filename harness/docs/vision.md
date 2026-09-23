@@ -1,0 +1,138 @@
+# Orrery — vision, invariants, decisions
+
+**Read this first.** It says what Orrery is for, what must never break, and
+where every decision since the spec is recorded. [`architecture.md`](architecture.md)
+is the original specification; where a decision below amends it, the decision
+wins.
+
+---
+
+## 1 · Target
+
+**Orrery is a harness creator.** Not one more opinionated coding agent: the
+thing you build *your* agent harness with — and then run it.
+
+- **Fully customizable, at every level.** Providers, tools, context, memory,
+  permissions, commands, UI, orchestration — and **the flow of the loop
+  itself**. One user's harness may plan, then act, then verify; another's may
+  never call a tool. Both are Orrery harnesses.
+- **A harness a user creates is first-class in the `orrery` CLI.** It is
+  installed, selected and run the same way the built-in one is. The built-in
+  harness is just the default one, built with the same parts anyone else gets —
+  if ours has a shortcut, the shortcut is the bug
+  ([`plans/19`](plans/19-extension-seams.md) "The rule").
+- **Freedom inside a boundary.** What a harness does is the user's; what it may
+  *touch* is decided by the kernel's policy engine, for every harness alike
+  (§4 below). Customizable is not the same as unsafe.
+
+Recorded as [decision 0001](decisions/0001-harness-creator-target.md). It
+supersedes the line in `architecture.md` §4.6 and §7 that the loop's shape is
+fixed.
+
+## 2 · Every level, and where it stands
+
+"Today" is what the spec and the code let a user change now (from
+`architecture.md` §7 unless noted). "Target" is what decision 0001 asks for.
+
+| Level | Customizable today | Target |
+| --- | --- | --- |
+| **Loop / flow** | **Fixed.** The shape (`turn.start` → `context.build` → provider → tools → `turn.end`) is the kernel's; the user sets caps, budgets and what runs at each phase (§4.6) | **User-definable.** How is the open question [Q1](#q1--how-does-the-flow-become-user-definable) |
+| Providers | Any, as an extension; which model per profile ([`plans/03`](plans/03-provider-layer.md), [`plans/21`](plans/21-onboarding-and-model-switching.md)) | Same |
+| Tools | Which exist, aliases, visible set per agent ([`plans/04`](plans/04-tool-registry.md)) | Same |
+| Context · memory | The whole memory provider, interceptors at `context.build`, compaction strategy ([`plans/12`](plans/12-memory.md)) | Same, and context assembly as a stage of a user's flow |
+| Permissions | Grants, consent mode, scope — under the managed clamp ([`plans/07`](plans/07-policy-broker-audit.md)) | Same: this is the boundary every harness sits behind |
+| Commands · host flows | Slash commands through a `Command` registry ([`plans/21`](plans/21-onboarding-and-model-switching.md)) | Contributed by a harness or an extension |
+| UI | Which surfaces, which loop events have a view, how each client draws them ([`plans/09`](plans/09-surfaces.md)) | Same |
+| Extensions | Which load, in which language, at which scope ([`plans/06`](plans/06-extension-host.md), [`plans/20`](plans/20-every-kind-on-the-wire.md)) | A harness is itself something you install |
+| Config · profiles | Everything above the managed layer; a profile is a named bundle ([`plans/10`](plans/10-config-layers.md)) | A profile can name the harness (flow) it runs |
+| Orchestration | Sub-agents, workflow steps, join and gate strategy ([`plans/11`](plans/11-router-roles-orchestrator.md)) | Same, composable inside a user's flow |
+| Evals | Suites, cases, graders, the run matrix ([`plans/16`](plans/16-eval-runner.md)) | Harnesses compared against each other on the same suite |
+
+## 3 · Principles
+
+1. **Composable over opinionated.** We ship parts and a default assembly, never
+   the only assembly.
+2. **Core names capabilities, never implementations.** First-party and
+   third-party reach the kernel by the same path.
+3. **Mechanism, not taxonomy.** Where core would enumerate the kinds a thing may
+   be, give the API for what matters and let the extension declare the rest
+   ([`plans/19`](plans/19-extension-seams.md) "Corollary").
+4. **Host flows are renderer-agnostic.** A flow is surfaces and intents; every
+   client gets it for free ([`plans/21`](plans/21-onboarding-and-model-switching.md)).
+5. **Everything is observable.** What loaded, what was decided and why, what the
+   model saw — recorded, never inferred.
+
+## 4 · Invariants
+
+What stays fixed **for every harness, including one a user creates**. Each was
+decided where it is cited; it is not re-argued here. Changing one needs a
+decision that says so (see the rules in [`decisions/`](decisions/README.md)).
+
+1. **The capability rule.** "An extension has no capability except through a
+   token the policy engine issued for that specific call."
+   (`architecture.md` §3, "The structural rule"; `plans/00-overview.md`)
+2. **The communication rules.** Clients send intents, never state mutations;
+   the kernel pushes events and clients render, not interpret; every tool call
+   is checked by the policy engine before dispatch, no exceptions; the broker
+   refuses any call without a live token; extensions never hold an fd, socket
+   or secret; every decision is audited, allowed or denied.
+   (`architecture.md` §3, "Communication rules — these are the invariants")
+3. **Replaceable means declared.** "If a subsystem can be replaced, it is a
+   field here; if it is not a field here, it is ours." (`architecture.md` §4.7)
+4. **Core may name a capability, not an implementation** — enforced by the
+   `no_vendor_names` test. (`plans/19-extension-seams.md`, "The rule")
+5. **Dependency direction.** No `core/` crate depends on an `extensions/`
+   crate, except `orrery-harness`, the composition root — enforced by
+   `cargo xtask deps-check`. (`harness/README.md`, Build)
+6. **Every loop terminates.** Every loop declares a termination predicate and a
+   hard cap the kernel enforces rather than trusting to the model — a
+   user-defined flow included. (`architecture.md` §4.6, §4.10)
+7. **Memory.** Read down your own chain, never across siblings, never write to
+   a scope wider than the one you run in; recalled content is recorded in the
+   turn as resolved content, never a pointer. (`architecture.md` §4.3, "Two
+   rules that are not negotiable")
+8. **Roles.** A role binding is intersected with the step's grant and never
+   widens it; exactly one binding wins per role per step, and the audit
+   records which; phases fire inside every step; an unbound role fails at
+   `session.start`. (`architecture.md` §4.6, "Four invariants")
+9. **Rendering never applies backpressure** to the agent loop; a stalled client
+   degrades its own view, not the run. (`architecture.md` §5.4)
+10. **The extension API is stable by rule.** `orrery-ext/<major>` is bumped if
+    and only if a valid manifest stops being valid or changes meaning; additions
+    ride on `#[non_exhaustive]` types. (`plans/06-extension-host.md`, open
+    question 3, "Decided")
+11. **Denial is a value.** Denial, budget stop and cancellation are values, not
+    errors; per-crate `thiserror` enums with a stable `code`, no `anyhow` in a
+    library crate. (`plans/00-overview.md`, "Errors — denial is a value")
+
+## 5 · Decisions
+
+Every settled discussion is a numbered record in [`decisions/`](decisions/README.md).
+
+| # | Decision | Status | Amends |
+| --- | --- | --- | --- |
+| [0001](decisions/0001-harness-creator-target.md) | Orrery is a harness creator; the loop's flow is user-definable | accepted · 2026-09-23 | `architecture.md` §1, §4.6, §7 |
+
+## 6 · Open questions
+
+### Q1 · How does the flow become user-definable?
+
+Decision 0001 says *that* the loop's flow is the user's; not *how*. Candidates
+to weigh, none decided:
+
+- **A declared flow.** The loop's phases become nodes a profile (or a harness
+  package) wires into a graph: which stages, in which order, with which exits.
+  The kernel runs the graph and enforces invariant 6 on it.
+- **A loop provided by an extension.** A `loop` contribution replaces the whole
+  pass; the kernel keeps only the boundary — policy, budgets, the session tree.
+- **Hooks at every phase.** Keep the kernel's loop and make every transition
+  interceptable. Cheapest, and the least free.
+
+What the answer must keep: every invariant in §4; replay and attach from the
+session tree; the same AG-UI events, so every client still draws any harness.
+
+### Q2 · What is "a harness", as something you install and select?
+
+A profile, a package, an extension kind, or a mix? How `orrery` lists them,
+picks one (`--harness`, `[harness]`, `/harness`), and what the built-in one is
+made of.

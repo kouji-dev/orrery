@@ -17,6 +17,8 @@
 
 ## 1 · Objectives
 
+> **Amended by [decision 0001](decisions/0001-harness-creator-target.md):** Orrery is a harness creator — the user assembles the harness, the loop's flow included. See [`vision.md`](vision.md).
+
 Orrery Harness is a Rust agent runtime that an organisation configures into the coding agent it actually wants, without forking anything and without trusting arbitrary community code with its filesystem.
 
 Scope is the harness alone. Orrery ADE is a future client of this runtime; no decision below depends on it.
@@ -369,6 +371,8 @@ interface ProviderAuth {
 **Can the user override it?** The interface is ours; the implementations need not be. A small set ships in tree and the rest arrive as community extensions — a provider is a manifest plus `stream`, `capabilities` and `ProviderAuth`, so the long tail is a registry problem. Which provider, model, endpoint and credentials a profile uses are the user's. The one thing a community provider cannot do is hold credentials: it asks the broker for a named grant, which is what stops a package from becoming an exfiltration path.
 
 ### 4.6 · Loop
+
+> **Amended by [decision 0001](decisions/0001-harness-creator-target.md):** the loop below is the *default* harness's. Its shape is no longer fixed — a user may define the flow; termination and caps stay the kernel's (vision.md §4, invariant 6).
 
 **What it is.** The control flow the other five sit inside. One pass is context, provider, tool calls, results; the loop repeats until the provider asks for no more tools or a budget stops it.
 
@@ -1308,6 +1312,8 @@ Extensions contribute `views` the same way they contribute tools. A profile then
 **What the agent can express is the vocabulary, not the event list.** Nine primitives, composed with `stack`. An extension that wants something richer composes rather than extends — which is why §8's open question about interactivity is a question about the vocabulary, and adding views never reopens it.
 
 ## 7 · Fixed and customizable
+
+> **Amended by [decision 0001](decisions/0001-harness-creator-target.md):** the loop's shape moves to the user's column. What stays fixed for every harness is the boundary — the invariants in [`vision.md`](vision.md) §4.
 
 Every aspect splits at a level: the kernel fixes the shape and the decision point, the user fills it. The table names that line per aspect and where the customizable half is set.
 

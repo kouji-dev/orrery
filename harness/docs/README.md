@@ -8,9 +8,11 @@ It is a **separate product from Orrery ADE** (the Tauri + Angular app in `ade/`)
 
 | | File | What it gives you |
 |---|---|---|
-| 1 | [`architecture.md`](architecture.md) | The specification. 8 sections, the source of truth for every decision. Copied verbatim and versioned here so plans can cite its headings. |
-| 2 | [`plans/00-overview.md`](plans/00-overview.md) | The Rust translation: crate map, dependency graph, cross-cutting decisions, where the spec does not survive contact with Rust, and the milestone table. |
-| 3 | the plan for whatever you are building | One file per architecture section. Each is a standalone task list. |
+| 1 | [`vision.md`](vision.md) | What Orrery is for — a harness creator — the invariants every harness keeps, and the index of decisions. Read before building anything. |
+| 2 | [`decisions/`](decisions/README.md) | The living record: one numbered file per settled decision. A decision amends the spec where they differ. |
+| 3 | [`architecture.md`](architecture.md) | The specification. 8 sections, the source of truth except where a decision amends it. Copied verbatim and versioned here so plans can cite its headings. |
+| 4 | [`plans/00-overview.md`](plans/00-overview.md) | The Rust translation: crate map, dependency graph, cross-cutting decisions, where the spec does not survive contact with Rust, and the milestone table. |
+| 5 | the plan for whatever you are building | One file per architecture section. Each is a standalone task list. |
 
 ## Plans
 

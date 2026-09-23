@@ -1,3 +1,37 @@
+# What Orrery is
+
+**Orrery is a harness creator.** It gives users an abstract harness they can
+customize at **every** level — providers, tools, context, memory, permissions,
+commands, UI, orchestration, and **the flow of the loop itself** — and a harness
+a user creates runs as a first-class citizen of the `orrery` CLI. The built-in
+harness is only the default assembly, made of the same parts anyone else gets.
+What stays fixed for every harness is the boundary: the invariants.
+
+The source of truth is **`harness/docs/vision.md`** (target, levels, invariants,
+decision index), then **`harness/docs/decisions/`**, then
+`harness/docs/architecture.md` where no decision amends it. The ADE (`ade/`) is
+one client of the harness.
+
+# Docs before features — always
+
+1. **Read first.** Before any new feature or change of behaviour, read
+   `harness/docs/vision.md`, every decision in `harness/docs/decisions/` it
+   touches, and the plan for that area (`harness/docs/plans/`).
+2. **Impact check.** State it in the plan or the reply before writing code:
+   which levels, invariants (`vision.md` §4) and decisions the change touches,
+   and whether it breaks any of them.
+3. **Conflict → stop and ask.** If the change would break an invariant, reverse
+   a decision or contradict the target, ask the user. Never change an invariant
+   or a decision silently, and never route around one.
+4. **Record in the same change.** A settled question gets a new decision
+   (`decisions/NNNN-<slug>.md`, format in `decisions/README.md`); `vision.md` is
+   updated when the target, a level or an invariant moves; the plan is updated
+   when its build steps move. An accepted decision is never edited — a new one
+   supersedes it.
+5. **Discussions end on paper.** When a design discussion with the user settles
+   something, write it into `decisions/` (and `vision.md`'s index), not only in
+   chat.
+
 <!-- rtk-instructions v2 -->
 # RTK (Rust Token Killer) - Token-Optimized Commands
 
