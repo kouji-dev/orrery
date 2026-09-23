@@ -92,9 +92,39 @@ pub fn validate(
 ) -> Result<Validation, ConfigError> {
     let mut out = Validation::default();
     agents(values)?;
+    secrets(values)?;
     roles(values, manifest)?;
     out.conflicts = singletons(values);
     Ok(out)
+}
+
+/// A literal key in a layer that gets committed (decision 0003).
+///
+/// A workspace or project `config.toml` lives in the repository, so a key
+/// written there is a key in the history. There it may only name a variable:
+/// `apiKey = "$MY_KEY"`. The user layer may hold the key itself.
+fn secrets(values: &Provenanced) -> Result<(), ConfigError> {
+    for key in values.keys().filter(|k| crate::explain::is_secret_key(k)) {
+        for slot in values.all(key) {
+            let committed = matches!(
+                slot.origin.layer,
+                orrery_proto::Layer::Workspace | orrery_proto::Layer::Project
+            );
+            let literal = slot.value.as_str().is_some_and(|v| !v.trim().starts_with('$'));
+            if committed && literal {
+                return Err(ConfigError::invalid(
+                    &slot.origin.file,
+                    slot.origin.line,
+                    format!(
+                        "`{key}` holds a key in a workspace file, which gets committed. \
+                         Write the name of a variable instead (`apiKey = \"$MY_KEY\"`), \
+                         or move the key to your user config (~/.orrery/config.toml)"
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Every agent binding's keys, and its budget's.
@@ -282,6 +312,23 @@ paramz = { maxIterations = 2 }
         assert_eq!(err.line(), Some(14), "{err}");
         assert!(err.to_string().starts_with("config.toml:14:"), "{err}");
         assert!(err.to_string().contains("paramz"), "{err}");
+    }
+
+    #[test]
+    fn a_literal_key_is_refused_in_a_workspace_file_and_allowed_in_the_user_layer() {
+        let literal = "[providers.vendorco]\nmodel = \"m\"\napiKey = \"sk-secret\"\n";
+        let vals = values(&[LayerFile::new(Layer::Workspace, "config.toml", literal)]);
+        let err = validate(&vals, &DiscoveryManifest::default()).expect_err("refused");
+        assert_eq!(err.line(), Some(3), "{err}");
+        assert!(err.to_string().contains("$MY_KEY"), "the fix is in the message: {err}");
+        assert!(!err.to_string().contains("sk-secret"), "never echo the key: {err}");
+
+        let var = "[providers.vendorco]\napiKey = \"$VENDORCO_KEY\"\n";
+        let vals = values(&[LayerFile::new(Layer::Workspace, "config.toml", var)]);
+        assert!(validate(&vals, &DiscoveryManifest::default()).is_ok(), "a variable's name is fine");
+
+        let vals = values(&[LayerFile::new(Layer::User, "config.toml", literal)]);
+        assert!(validate(&vals, &DiscoveryManifest::default()).is_ok(), "the user layer may hold it");
     }
 
     #[test]

@@ -157,13 +157,66 @@ pub type BuildProvider = Arc<
 ///
 /// It takes the same settings the build does, because a login has
 /// configuration of its own: an authorization server on loopback is what
-/// `orrery auth login --auth-url` points a test at, and a `BuildAuth` that
+/// a test points `authUrl` at, and a `BuildAuth` that
 /// could not be told would have left that flag with nowhere to go.
 pub type BuildAuth =
     Arc<dyn Fn(&ProviderSettings, &ProviderCtx) -> Arc<dyn ProviderAuth> + Send + Sync>;
 
 /// What follows the colon for a provider that takes a model and an endpoint.
 pub const DEFAULT_FORM: &str = "<model>[@<base-url>]";
+
+/// Whether setting a provider up asks for an endpoint (decision 0003).
+///
+/// Declared by the provider, because only it knows: Gemini's API lives at one
+/// address and asking for it is a question with one answer; a local server
+/// usually listens where it always does; a generic OpenAI-compatible endpoint
+/// is nothing until somebody says where it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Endpoint {
+    /// Never asked. The provider dials this; `baseUrl` may still override it
+    /// by hand (a proxy, a test server).
+    Fixed(String),
+    /// Offered with this default, among the advanced settings.
+    Default(String),
+    /// Always asked: there is no sensible default.
+    Required,
+}
+
+/// One setting a provider reads from its table, offered on its setup page so
+/// that what can be written by hand can also be set there (decision 0003).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SettingSpec {
+    /// The key as written in `config.toml` (camelCase), e.g. `contextLength`.
+    pub key: String,
+    /// What a person is shown.
+    pub label: String,
+    /// One line on what it does and what the default is.
+    pub help: String,
+    /// The values it accepts, when it is a choice. Empty means free text.
+    pub choices: Vec<String>,
+}
+
+impl SettingSpec {
+    /// A free-text setting.
+    #[must_use]
+    pub fn new(key: impl Into<String>, label: impl Into<String>, help: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            label: label.into(),
+            help: help.into(),
+            choices: Vec::new(),
+        }
+    }
+
+    /// Accept only these values.
+    #[must_use]
+    pub fn one_of(mut self, choices: &[&str]) -> Self {
+        self.choices = choices.iter().map(|c| (*c).to_owned()).collect();
+        self
+    }
+}
 
 /// One provider an extension contributes.
 ///
@@ -204,6 +257,18 @@ pub struct ProviderDef {
     /// never learned `gemini`. A provider whose argument is not a model says so
     /// here, which is why the fixture's form is a path.
     pub form: String,
+    /// Whether and how setting it up asks for an endpoint.
+    pub endpoint: Endpoint,
+    /// Where a person gets a key, shown on the key step. `None` for a
+    /// provider that needs none.
+    pub key_help: Option<String>,
+    /// Whether it may be set up several times under different names
+    /// (`[providers.<name>] kind = "<id>"`): a generic endpoint may, a vendor
+    /// with one API need not.
+    pub multi: bool,
+    /// The settings its table takes beyond the model, the endpoint and the
+    /// key: what its setup page offers under "advanced".
+    pub settings: Vec<SettingSpec>,
 }
 
 impl std::fmt::Debug for ProviderDef {
@@ -230,7 +295,39 @@ impl ProviderDef {
             build,
             auth: None,
             form: DEFAULT_FORM.to_owned(),
+            endpoint: Endpoint::Required,
+            key_help: None,
+            multi: false,
+            settings: Vec::new(),
         }
+    }
+
+    /// Say whether setting it up asks for an endpoint.
+    #[must_use]
+    pub fn with_endpoint(mut self, endpoint: Endpoint) -> Self {
+        self.endpoint = endpoint;
+        self
+    }
+
+    /// Say where a person gets a key.
+    #[must_use]
+    pub fn with_key_help(mut self, help: impl Into<String>) -> Self {
+        self.key_help = Some(help.into());
+        self
+    }
+
+    /// Allow several named setups of it.
+    #[must_use]
+    pub fn multi(mut self) -> Self {
+        self.multi = true;
+        self
+    }
+
+    /// Declare a setting its table takes.
+    #[must_use]
+    pub fn with_setting(mut self, setting: SettingSpec) -> Self {
+        self.settings.push(setting);
+        self
     }
 
     /// Say what follows the colon, when it is not a model id.

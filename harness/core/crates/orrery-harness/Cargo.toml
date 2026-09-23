@@ -101,6 +101,9 @@ wasm-extensions = ["dep:orrery-host-wasm"]
 sqlite = ["dep:orrery-ext-session-sqlite"]
 fixture-provider = ["dep:orrery-ext-provider-fixture"]
 anthropic = ["dep:orrery-ext-provider-anthropic"]
+# OpenAI on its native Responses API. Off by default for the reason `anthropic`
+# is: it links a TLS stack.
+openai = ["dep:orrery-ext-provider-openai"]
 # The three built-in graders, for `orrery eval`. On by default: an eval runner
 # with no grader can run a case and cannot score it, which is not a runner.
 graders = ["dep:orrery-ext-graders"]
@@ -131,6 +134,7 @@ orrery-skills = { path = "../orrery-skills" }
 # depend on the extension being compiled in.
 orrery-grader = { workspace = true }
 orrery-ext-api = { workspace = true }
+fd-lock = { workspace = true }
 # By path, not `workspace = true`: these are `publish = false`, so they are not
 # among the version+path pairs the root declares for the published half.
 orrery-config = { path = "../orrery-config" }
@@ -172,6 +176,7 @@ orrery-client-json = { path = "../../../clients/json", optional = true }
 orrery-ext-session-sqlite = { path = "../../../extensions/crates/orrery-ext-session-sqlite", optional = true }
 orrery-ext-provider-fixture = { path = "../../../extensions/crates/orrery-ext-provider-fixture", optional = true }
 orrery-ext-provider-anthropic = { path = "../../../extensions/crates/orrery-ext-provider-anthropic", optional = true }
+orrery-ext-provider-openai = { path = "../../../extensions/crates/orrery-ext-provider-openai", optional = true }
 # The wire the four provider extensions share. **Not an extension**: it ships
 # no `orrery.toml`, contributes nothing and is never loaded. Named here so
 # `tests/gemini.rs` can reach `OptionalKeyAuth` directly.

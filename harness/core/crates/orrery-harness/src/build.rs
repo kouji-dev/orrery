@@ -766,7 +766,7 @@ fn record_load(audit: &orrery_audit::Audit, outcome: &LoadOutcome) {
 
 /// Build the provider a [`ProviderChoice`] names.
 ///
-/// `state_dir` is where the grant lives: what `orrery auth login` wrote. It is
+/// `state_dir` is where the grant lives: what a provider's sign-in wrote. It is
 /// a parameter rather than a constant because the state directory belongs to
 /// `--state-dir`, and a provider reading a *different* store from the one the
 /// login wrote to is the shape of defect this whole round is about.

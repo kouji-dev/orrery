@@ -642,6 +642,103 @@ async fn needs_login_is_refused_early() {
     );
 }
 
+fn kernel_over(rig: &Rig, provider: Arc<common::Renewing>) -> Kernel {
+    Kernel::new(
+        rig.store.clone(),
+        provider,
+        Arc::new(registry(TestHost::echoing())),
+        KernelConfig::default(),
+    )
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("after 1970")
+        .as_secs()
+}
+
+/// An expired credential with a good refresh token is renewed, and the turn
+/// runs — rather than sending the person to sign in again every hour.
+#[tokio::test]
+async fn an_expired_credential_is_renewed_before_the_turn() {
+    let rig = Rig::open().await;
+    let provider = common::Renewing::over(
+        Passes::repeating(fixture("text-turn.jsonl")),
+        orrery_provider::AuthState::Expired,
+        orrery_provider::AuthState::Ready {
+            account: None,
+            expires_at: Some(unix_now() + 3_600),
+        },
+    );
+    let outcome = run(&rig, &kernel_over(&rig, provider.clone())).await;
+    assert!(
+        matches!(outcome, TurnOutcome::Completed { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(provider.refreshes(), 1, "renewed once");
+    assert_eq!(provider.streamed(), 1, "and the turn ran");
+}
+
+/// A refresh the server refuses is a login prompt, before anything is sent.
+#[tokio::test]
+async fn a_refused_refresh_asks_for_a_login() {
+    let rig = Rig::open().await;
+    let provider = common::Renewing::over(
+        Passes::repeating(fixture("text-turn.jsonl")),
+        orrery_provider::AuthState::Expired,
+        orrery_provider::AuthState::NeedsLogin {
+            reason: "the saved sign-in is no longer accepted".to_owned(),
+        },
+    );
+    match run(&rig, &kernel_over(&rig, provider.clone())).await {
+        TurnOutcome::NeedsLogin { reason } => {
+            assert!(reason.contains("no longer accepted"), "{reason}");
+        }
+        other => panic!("a refused refresh refuses the turn: {other:?}"),
+    }
+    assert_eq!(provider.streamed(), 0, "nothing was sent");
+}
+
+/// A credential about to run out is renewed before a pass starts on it, and a
+/// good one is left alone.
+#[tokio::test]
+async fn a_credential_about_to_expire_is_renewed_and_a_fresh_one_is_not() {
+    let renewed = orrery_provider::AuthState::Ready {
+        account: None,
+        expires_at: Some(unix_now() + 3_600),
+    };
+
+    let rig = Rig::open().await;
+    let soon = common::Renewing::over(
+        Passes::repeating(fixture("text-turn.jsonl")),
+        orrery_provider::AuthState::Ready {
+            account: None,
+            expires_at: Some(unix_now() + 30),
+        },
+        renewed.clone(),
+    );
+    let outcome = run(&rig, &kernel_over(&rig, soon.clone())).await;
+    assert!(
+        matches!(outcome, TurnOutcome::Completed { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(soon.refreshes(), 1, "thirty seconds left is renewed");
+
+    let rig = Rig::open().await;
+    let fresh = common::Renewing::over(
+        Passes::repeating(fixture("text-turn.jsonl")),
+        renewed.clone(),
+        renewed,
+    );
+    let outcome = run(&rig, &kernel_over(&rig, fresh.clone())).await;
+    assert!(
+        matches!(outcome, TurnOutcome::Completed { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(fresh.refreshes(), 0, "an hour left is not");
+}
+
 /// A model that emits an unknown tool name is told so, as a value, and the loop
 /// carries on.
 #[tokio::test]

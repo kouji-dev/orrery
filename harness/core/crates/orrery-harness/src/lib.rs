@@ -33,6 +33,7 @@ pub mod build;
 pub mod config;
 pub mod creds;
 pub mod features;
+pub mod instance;
 #[cfg(feature = "fixture-provider")]
 pub mod fixture;
 pub mod mcp;

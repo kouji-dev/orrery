@@ -5573,6 +5573,7 @@ dependencies = [
  "futures-core",
  "futures-util",
  "orrery-ext-api",
+ "orrery-oauth",
  "orrery-proto",
  "orrery-provider",
  "parking_lot",
@@ -5609,12 +5610,17 @@ name = "orrery-ext-provider-gemini"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "futures-core",
+ "futures-util",
  "orrery-ext-api",
+ "orrery-oauth",
  "orrery-openai-wire",
  "orrery-proto",
  "orrery-provider",
+ "parking_lot",
  "serde_json",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -5628,6 +5634,23 @@ dependencies = [
  "orrery-openai-wire",
  "orrery-proto",
  "orrery-provider",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "orrery-ext-provider-openai"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "futures-core",
+ "futures-util",
+ "orrery-ext-api",
+ "orrery-openai-wire",
+ "orrery-proto",
+ "orrery-provider",
+ "parking_lot",
  "serde_json",
  "tokio",
  "tokio-util",
@@ -5735,6 +5758,7 @@ name = "orrery-harness"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "fd-lock",
  "futures-util",
  "native-hello",
  "orrery-audit",
@@ -5753,6 +5777,7 @@ dependencies = [
  "orrery-ext-provider-fixture",
  "orrery-ext-provider-gemini",
  "orrery-ext-provider-ollama",
+ "orrery-ext-provider-openai",
  "orrery-ext-provider-openai-compat",
  "orrery-ext-provider-vllm",
  "orrery-ext-runtime-node",
@@ -5921,6 +5946,24 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "orrery-oauth"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "getrandom 0.2.17",
+ "orrery-ext-api",
+ "orrery-proto",
+ "orrery-provider",
+ "reqwest 0.13.4",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
 ]
 
 [[package]]

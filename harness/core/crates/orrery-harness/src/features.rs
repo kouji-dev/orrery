@@ -23,7 +23,7 @@ use crate::build::BuildError;
 /// crate declared. This paragraph used to have to explain that a provider could
 /// compile in with nothing able to pick it; that gap is closed.
 ///
-/// `anthropic` and `openai-compat` are both off by default, because each links
+/// `anthropic`, `openai` and `openai-compat` are all off by default: each links
 /// a TLS stack through its `http` feature and the default build must pull none.
 /// "Needs no key" and "links no TLS" are different properties, and only the
 /// second decides the default set.
@@ -42,6 +42,8 @@ pub fn compiled_in() -> Vec<&'static str> {
     out.push("provider-fixture");
     #[cfg(feature = "anthropic")]
     out.push("provider-anthropic");
+    #[cfg(feature = "openai")]
+    out.push("provider-openai");
     // One cargo feature, four extensions: each asks the broker for its own
     // endpoint, which is why they are four manifests and not four ids in one.
     #[cfg(feature = "openai-compat")]
@@ -115,6 +117,10 @@ pub fn register_native(registry: &mut NativeRegistry) {
     registry.register(Arc::new(orrery_ext_provider_fixture::bundle::Fixtures));
     #[cfg(feature = "anthropic")]
     registry.register(Arc::new(orrery_ext_provider_anthropic::bundle::Anthropic));
+    // OpenAI on its own Responses API (decision 0003), under its own flag: it
+    // shares `orrery-openai-wire`'s transport with the four below and no grant.
+    #[cfg(feature = "openai")]
+    registry.register(Arc::new(orrery_ext_provider_openai::OpenAi));
     // Four registrations behind one flag. They share `orrery-openai-wire` —
     // the same request builder, SSE parser and transport — and share no grant:
     // `ollama` asks for `http://localhost:11434/**` and no credential, while
@@ -180,7 +186,7 @@ pub fn register_clients(catalog: &mut orrery_client_host::ClientCatalog) {
 /// Because everything now resolves through it — the provider a turn dials, the
 /// session store, the graders an eval installs, the runtime a discovered
 /// extension needs — and each of those used to be a `match` that cost nothing.
-/// A registry parses every first-party manifest, and `orrery auth status` is a
+/// A registry parses every first-party manifest, and `orrery providers status` is a
 /// command a person runs in a prompt: doing that work three times per
 /// invocation would be a visible regression for no gain, since the set cannot
 /// change while the process runs.
@@ -196,7 +202,7 @@ pub fn registry() -> &'static NativeRegistry {
 
 /// Every provider this build registered, sorted by id.
 ///
-/// This is what `--provider`, the `[provider]` table and `orrery auth` all list
+/// This is what `--provider`, the `[provider]` table and `orrery providers` all list
 /// when they are given a name nothing answers to — one list, derived from the
 /// build, so the help cannot drift from what the binary can do. It drifted
 /// twice before this existed: the `--provider` table and the `[provider]` match
@@ -235,19 +241,29 @@ pub fn named_provider(
     settings: &ProviderSettings,
     state_dir: &Path,
 ) -> Result<Arc<dyn Provider>, BuildError> {
+    let instance = crate::instance::Instance::split(id, settings);
     let def = registry()
-        .provider(id)
+        .provider(&instance.kind)
         .ok_or_else(|| BuildError::NoProvider {
-            which: id.to_owned(),
+            which: instance.kind.clone(),
             known: provider_ids(),
         })?;
-    let ctx = ProviderCtx::new(grant_store_for(state_dir, &def.grant, def.vars));
-    (def.build)(settings, &ctx).map_err(|e| BuildError::Provider {
+    let ctx = ProviderCtx::new(instance.store(&def, state_dir));
+    let built = (def.build)(&instance.settings, &ctx).map_err(|e| BuildError::Provider {
         message: e.to_string(),
-    })
+    })?;
+    if instance.is_default() {
+        return Ok(built);
+    }
+    // A named setup answers to its own name, which is what `/model` and
+    // `[providers].default` select it by.
+    Ok(Arc::new(crate::instance::Named {
+        name: instance.name,
+        inner: built,
+    }))
 }
 
-/// One provider's login, over the store `orrery auth` and the provider share.
+/// One provider's login, over the store `/providers` and the provider share.
 ///
 /// # Errors
 ///
@@ -263,10 +279,11 @@ pub fn named_auth(
         which: id.to_owned(),
         known: signs_in().join(", "),
     };
-    let def = registry().provider(id).ok_or_else(missing)?;
+    let instance = crate::instance::Instance::split(id, settings);
+    let def = registry().provider(&instance.kind).ok_or_else(missing)?;
     let build = def.auth.clone().ok_or_else(missing)?;
-    let ctx = ProviderCtx::new(grant_store_for(state_dir, &def.grant, def.vars));
-    Ok(build(settings, &ctx))
+    let ctx = ProviderCtx::new(instance.store(&def, state_dir));
+    Ok(build(&instance.settings, &ctx))
 }
 
 /// The provider features this build was compiled with.
@@ -288,6 +305,7 @@ pub fn named_auth(
 pub fn compiled_providers() -> Vec<&'static str> {
     [
         cfg!(feature = "anthropic").then_some("anthropic"),
+        cfg!(feature = "openai").then_some("openai"),
         cfg!(feature = "openai-compat").then_some("openai-compat"),
         cfg!(feature = "example-extensions").then_some("example-extensions"),
     ]
@@ -311,7 +329,7 @@ pub fn signs_in() -> Vec<String> {
         .collect()
 }
 
-/// The store a provider and `orrery auth` share: the grant on disk, with the
+/// The store a provider and `/providers` share: the grant on disk, with the
 /// documented environment fallback behind it.
 ///
 /// One function, because "where does the token live" answered twice is how a

@@ -17,7 +17,7 @@
 //! format [`orrery_broker::FileCredStore`] reads and writes — one
 //! `name=value` per line, permissions restricted where the platform has them.
 //! A person does not edit it and nothing documents its shape as configuration;
-//! `orrery auth login`, `orrery auth logout` and the provider are its only
+//! `/providers`, `orrery providers` and the provider are its only
 //! readers and writers. When the broker grows an outgoing transport of its own
 //! (plan 14), [`CredStore::get`] here is the one method that goes, and nothing
 //! above it changes — which is the same seam
@@ -87,45 +87,88 @@ impl FileGrants {
             .collect()
     }
 
-    fn write(&self, held: &BTreeMap<String, String>) -> BrokerResult<()> {
+    /// Change the held set under a lock **every process** honours, and
+    /// replace the file in one step.
+    ///
+    /// # Why a lock file, and why a rename
+    ///
+    /// The in-process mutex only serialised one `FileGrants`. Two `orrery`
+    /// processes — a `serve` renewing a token while `/providers` stores
+    /// another — each read the file, each changed their copy, and the second
+    /// write silently took back the first: a rotated refresh token lost that
+    /// way is a sign-out nobody asked for. So every read-modify-write holds an
+    /// exclusive lock on `credentials.lock`, beside the file.
+    ///
+    /// The write goes to a temporary file that is renamed over the real one,
+    /// so a reader never sees half a file and a crash mid-write leaves the old
+    /// one whole. Readers therefore need no lock at all, which keeps the rule
+    /// that reading never creates anything.
+    fn modify(&self, change: impl FnOnce(&mut BTreeMap<String, String>) -> bool) -> BrokerResult<()> {
+        let _in_process = self.lock.lock();
         if let Some(parent) = self.path.parent()
             && !parent.as_os_str().is_empty()
         {
             std::fs::create_dir_all(parent).map_err(|e| io(&self.path, &e))?;
         }
-        let body: String = held.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
-        std::fs::write(&self.path, body).map_err(|e| io(&self.path, &e))?;
-        restrict(&self.path)
+        let lock_path = self.path.with_extension("lock");
+        let lock_file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&lock_path)
+            .map_err(|e| io(&lock_path, &e))?;
+        let mut lock = fd_lock::RwLock::new(lock_file);
+        let _across_processes = lock.write().map_err(|e| io(&lock_path, &e))?;
+
+        // Read *under* the lock: what another process wrote a moment ago is
+        // what this change applies to.
+        let mut held = self.read();
+        if !change(&mut held) {
+            return Ok(());
+        }
+        let body: String = held.iter().map(|(k, v)| format!("{k}={v}
+")).collect();
+        let staged = self
+            .path
+            .with_extension(format!("tmp-{}", std::process::id()));
+        std::fs::write(&staged, body).map_err(|e| io(&staged, &e))?;
+        // Restricted before it is renamed into place, so there is no moment at
+        // which the real path is readable by anybody else.
+        if let Err(e) = restrict(&staged) {
+            let _ = std::fs::remove_file(&staged);
+            return Err(e);
+        }
+        std::fs::rename(&staged, &self.path).map_err(|e| {
+            let _ = std::fs::remove_file(&staged);
+            io(&self.path, &e)
+        })
     }
 }
 
 #[async_trait]
 impl CredStore for FileGrants {
     async fn get(&self, grant: &str) -> BrokerResult<Option<String>> {
-        let _guard = self.lock.lock();
         Ok(self.read().get(grant).cloned())
     }
 
     async fn put(&self, grant: &str, secret: &str) -> BrokerResult<()> {
-        let _guard = self.lock.lock();
-        let mut held = self.read();
-        held.insert(grant.to_owned(), secret.to_owned());
-        self.write(&held)
+        self.modify(|held| {
+            held.insert(grant.to_owned(), secret.to_owned());
+            true
+        })
     }
 
     async fn clear(&self, grant: &str) -> BrokerResult<()> {
-        let _guard = self.lock.lock();
-        let mut held = self.read();
         // Clearing something that was never there is not a failure: `logout`
-        // twice is `logout`.
-        if held.remove(grant).is_none() {
+        // twice is `logout`. And it writes nothing, so a logout on a machine
+        // that never signed in leaves no file behind.
+        if !self.read().contains_key(grant) {
             return Ok(());
         }
-        self.write(&held)
+        self.modify(|held| held.remove(grant).is_some())
     }
 
     async fn has(&self, grant: &str) -> BrokerResult<bool> {
-        let _guard = self.lock.lock();
         Ok(self.read().contains_key(grant))
     }
 }
@@ -353,6 +396,52 @@ mod tests {
             !store.has("vendorco").await.expect("a read"),
             "gone from both"
         );
+    }
+
+    /// Two stores over one file are two processes: before the file lock, each
+    /// read, changed its own copy and wrote it back, and the later write took
+    /// the earlier one's grant with it.
+    #[test]
+    fn two_writers_at_once_lose_nothing() {
+        let dir = tempfile::tempdir().expect("a state dir");
+        let path = dir.path().to_owned();
+        let writers: Vec<_> = (0..2)
+            .map(|w| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .build()
+                        .expect("a runtime");
+                    // Its own store, so only the file lock stands between them.
+                    let store = FileGrants::in_state_dir(&path);
+                    for i in 0..25 {
+                        runtime
+                            .block_on(store.put(&format!("grant-{w}-{i}"), "v"))
+                            .expect("a write");
+                    }
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().expect("a writer finished");
+        }
+        let held = FileGrants::in_state_dir(&path).read();
+        assert_eq!(held.len(), 50, "every grant survived: {:?}", held.keys());
+        let leftovers: Vec<_> = std::fs::read_dir(&path)
+            .expect("the dir")
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "no staged file left: {leftovers:?}");
+    }
+
+    #[tokio::test]
+    async fn logging_out_where_nobody_signed_in_writes_nothing() {
+        let dir = tempfile::tempdir().expect("a state dir");
+        let store = FileGrants::in_state_dir(dir.path());
+        store.clear("vendorco").await.expect("a logout");
+        assert!(!store.path().exists());
     }
 
     #[test]

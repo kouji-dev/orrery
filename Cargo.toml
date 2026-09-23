@@ -73,6 +73,9 @@ futures-core = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 async-trait = "0.1"
 globset = "0.4"
+# A cross-process lock on the credential file, so two `orrery` processes renewing
+# a token at once cannot lose one another's write. Already in the lockfile.
+fd-lock = "4.0.4"
 dunce = "1"
 dashmap = "6"
 arc-swap = "1"

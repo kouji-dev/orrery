@@ -11,6 +11,21 @@ use std::fmt;
 
 use crate::provenance::{Fold, Origin, Provenanced, Slot};
 
+/// Whether a key holds a secret: a provider's `apiKey` (decision 0003).
+#[must_use]
+pub fn is_secret_key(key: &str) -> bool {
+    key.rsplit('.').next() == Some("apiKey")
+}
+
+/// A value as it may be printed: a literal secret is `••••`; a `$VAR`
+/// reference is only a name, and shown as written.
+fn shown(key: &str, value: &toml::Value) -> toml::Value {
+    match value.as_str() {
+        Some(s) if is_secret_key(key) && !s.starts_with('$') => toml::Value::String("••••".to_owned()),
+        _ => value.clone(),
+    }
+}
+
 /// One layer's contribution to a key.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Contribution {
@@ -159,7 +174,7 @@ fn contributions(values: &Provenanced, key: &str, fold: Fold) -> Vec<Contributio
         .enumerate()
         .map(|(i, slot): (usize, &Slot)| Contribution {
             from: key.to_owned(),
-            value: slot.value.clone(),
+            value: shown(key, &slot.value),
             origin: slot.origin.clone(),
             // Under a union every layer stays in force; under an override only
             // the closest does.
@@ -208,6 +223,20 @@ mod tests {
         crate::merge::merge(files)
             .expect("the fixture parses")
             .values
+    }
+
+    #[test]
+    fn a_literal_key_is_masked_and_a_variable_is_shown() {
+        let vals = values(&[LayerFile::new(
+            Layer::User,
+            "user.toml",
+            "[providers.a]\napiKey = \"sk-secret\"\n[providers.b]\napiKey = \"$B_KEY\"\n",
+        )]);
+        let a = explain(&vals, "providers.a.apiKey");
+        assert_eq!(a.winner().unwrap().value.as_str(), Some("••••"));
+        assert!(!a.to_string().contains("sk-secret"), "{a}");
+        let b = explain(&vals, "providers.b.apiKey");
+        assert_eq!(b.winner().unwrap().value.as_str(), Some("$B_KEY"));
     }
 
     #[test]

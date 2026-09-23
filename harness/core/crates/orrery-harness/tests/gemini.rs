@@ -135,11 +135,14 @@ fn each_manifest_asks_only_for_what_its_own_endpoint_needs() {
         // A model on your own machine: one port, and no credential at all.
         ("ollama", &["http://localhost:11434/**"], &[]),
         ("vllm", &["http://localhost:8000/**"], &[]),
-        // One host, because Google publishes the OpenAI-compatible surface at
-        // exactly one. This used to be covered by `https://**`.
+        // The one host Google serves the Gemini API at, and the one URL its
+        // OAuth sign-in exchanges a code at. This used to be `https://**`.
         (
             "gemini",
-            &["https://generativelanguage.googleapis.com/**"],
+            &[
+                "https://generativelanguage.googleapis.com/**",
+                "https://oauth2.googleapis.com/token",
+            ],
             &["gemini"],
         ),
         // The generic id is the only one left that cannot name its endpoint,
@@ -230,17 +233,20 @@ fn each_id_brings_its_own_endpoint_and_grant() {
     for (def, grant) in [
         (orrery_ext_provider_ollama::def(), "ollama"),
         (orrery_ext_provider_vllm::def(), "vllm"),
-        (orrery_ext_provider_openai_compat::def(), "openai-compat"),
     ] {
         assert_eq!(def.grant, grant, "a grant of its own");
         assert!(def.auth.is_none(), "`{grant}` needs no login");
     }
+    // The generic endpoint may sit behind a gateway that wants a bearer
+    // token, so it offers an optional key (decision 0003) — still its own
+    // grant, and still `Anonymous` without one.
+    let generic = orrery_ext_provider_openai_compat::def();
+    assert_eq!(generic.grant, "openai-compat");
+    assert!(generic.auth.is_some(), "an optional key");
 
-    // The two local ones default to the port their manifest grants.
-    assert_eq!(
-        orrery_ext_provider_ollama::BASE_URL,
-        "http://localhost:11434/v1"
-    );
+    // The two local ones default to the port their manifest grants. Ollama's
+    // is the server root: it speaks Ollama's own `/api/chat`.
+    assert_eq!(orrery_ext_provider_ollama::BASE_URL, "http://localhost:11434");
     assert_eq!(
         orrery_ext_provider_vllm::BASE_URL,
         "http://localhost:8000/v1"
@@ -303,7 +309,7 @@ async fn a_missing_gemini_key_needs_a_login_rather_than_passing_as_anonymous() {
     };
     // The message names both ways to supply one, because a person who has the
     // variable exported is not helped by being told to run a login.
-    assert!(reason.contains("orrery auth login gemini"), "{reason}");
+    assert!(reason.contains("/providers gemini"), "{reason}");
     assert!(reason.contains("GEMINI_API_KEY"), "{reason}");
 
     let local = OptionalKeyAuth::new("ollama", empty as _);

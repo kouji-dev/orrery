@@ -193,6 +193,112 @@ impl Provider for SignedOut {
     }
 }
 
+/// A provider whose credential starts in `start` and becomes whatever
+/// `renewed` says once somebody refreshes it.
+///
+/// Every other answer is the wrapped provider's, as with [`SignedOut`].
+pub struct Renewing {
+    inner: Arc<dyn Provider>,
+    auth: Arc<RenewingAuth>,
+    streamed: Arc<AtomicUsize>,
+}
+
+impl Renewing {
+    /// A provider starting at `start`, answering a refresh with `renewed`.
+    #[must_use]
+    pub fn over(
+        inner: Arc<dyn Provider>,
+        start: orrery_provider::AuthState,
+        renewed: orrery_provider::AuthState,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            inner,
+            auth: Arc::new(RenewingAuth {
+                now: Mutex::new(start),
+                renewed,
+                refreshes: AtomicUsize::new(0),
+            }),
+            streamed: Arc::new(AtomicUsize::new(0)),
+        })
+    }
+
+    /// How many times the kernel asked for a refresh.
+    #[must_use]
+    pub fn refreshes(&self) -> usize {
+        self.auth.refreshes.load(Ordering::SeqCst)
+    }
+
+    /// How many times anybody asked for a completion.
+    #[must_use]
+    pub fn streamed(&self) -> usize {
+        self.streamed.load(Ordering::SeqCst)
+    }
+}
+
+impl Provider for Renewing {
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+
+    fn capabilities(&self) -> &Capabilities {
+        self.inner.capabilities()
+    }
+
+    fn stream(
+        &self,
+        req: ModelRequest,
+        cancel: CancellationToken,
+    ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
+        self.streamed.fetch_add(1, Ordering::SeqCst);
+        self.inner.stream(req, cancel)
+    }
+
+    fn counter(&self) -> Arc<dyn TokenCounter> {
+        self.inner.counter()
+    }
+
+    fn auth(&self) -> Arc<dyn ProviderAuth> {
+        Arc::clone(&self.auth) as Arc<dyn ProviderAuth>
+    }
+}
+
+/// The auth behind [`Renewing`].
+pub struct RenewingAuth {
+    now: Mutex<orrery_provider::AuthState>,
+    renewed: orrery_provider::AuthState,
+    refreshes: AtomicUsize,
+}
+
+#[async_trait]
+impl ProviderAuth for RenewingAuth {
+    fn methods(&self) -> &[orrery_provider::AuthMethod] {
+        const M: &[orrery_provider::AuthMethod] =
+            &[orrery_provider::AuthMethod::oauth("device-code", "test sign-in")];
+        M
+    }
+
+    async fn state(&self) -> Result<orrery_provider::AuthState, ProviderError> {
+        Ok(self.now.lock().clone())
+    }
+
+    async fn login(
+        &self,
+        _ctx: &dyn orrery_provider::AuthCtx,
+    ) -> Result<orrery_provider::AuthState, ProviderError> {
+        Err(ProviderError::Auth("not in a test".to_owned()))
+    }
+
+    async fn refresh(&self) -> Result<orrery_provider::AuthState, ProviderError> {
+        self.refreshes.fetch_add(1, Ordering::SeqCst);
+        *self.now.lock() = self.renewed.clone();
+        Ok(self.renewed.clone())
+    }
+
+    async fn logout(&self) -> Result<(), ProviderError> {
+        Ok(())
+    }
+}
+
 /// An auth that always says "sign in".
 pub struct NeedsLogin;
 

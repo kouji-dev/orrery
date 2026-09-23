@@ -49,6 +49,19 @@ use crate::phase::{
 };
 use crate::retry::RetryPolicy;
 
+/// How close to its expiry a credential is renewed before a turn starts on it.
+///
+/// Five minutes: longer than any one pass streams, short enough that a token
+/// is not renewed a dozen times an hour.
+pub const REFRESH_SKEW_SECS: u64 = 5 * 60;
+
+/// Now, in unix seconds — the unit [`orrery_provider::AuthState`] speaks.
+fn now_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 /// Which pass of which turn.
 ///
 /// Open question 3, decided: **`(TurnId, u32)`, not an opaque id.** The audit
@@ -723,13 +736,59 @@ impl Kernel {
     }
 
     /// Whether the provider is in a state that a turn cannot start from.
+    ///
+    /// # A credential that ran out is renewed before it is refused
+    ///
+    /// `Expired` used to refuse the turn outright, so a person holding a
+    /// perfectly good refresh token was sent to sign in again every hour. The
+    /// trait already says what `Expired` is for: the kernel's answer to it is
+    /// [`refresh`](orrery_provider::ProviderAuth::refresh), which every
+    /// implementation must make idempotent under concurrent passes. Only a
+    /// refresh that does not come back signed in refuses the turn.
+    ///
+    /// A token with less than [`REFRESH_SKEW_SECS`] left is renewed too, so a
+    /// long pass does not start on a credential that dies half-way through its
+    /// stream. That refresh failing is not a refusal while the token is still
+    /// good — it is tried again next turn.
     async fn needs_login(&self) -> Option<String> {
-        match self.provider.auth().state().await {
+        let auth = self.provider.auth();
+        match auth.state().await {
             Ok(orrery_provider::AuthState::NeedsLogin { reason }) => Some(reason),
-            Ok(orrery_provider::AuthState::Expired) => Some(format!(
-                "the credential for `{}` has expired",
-                self.provider.id()
-            )),
+            Ok(orrery_provider::AuthState::Expired) => match auth.refresh().await {
+                Ok(
+                    orrery_provider::AuthState::Ready { .. }
+                    | orrery_provider::AuthState::Anonymous,
+                ) => None,
+                Ok(orrery_provider::AuthState::NeedsLogin { reason }) => Some(reason),
+                Ok(_) => Some(format!(
+                    "the credential for `{}` has expired",
+                    self.provider.id()
+                )),
+                Err(e) => Some(format!(
+                    "the credential for `{}` has expired and could not be renewed: {e}",
+                    self.provider.id()
+                )),
+            },
+            Ok(orrery_provider::AuthState::Ready {
+                expires_at: Some(at),
+                ..
+            }) if at <= now_unix().saturating_add(REFRESH_SKEW_SECS) => {
+                match auth.refresh().await {
+                    Ok(orrery_provider::AuthState::NeedsLogin { reason }) if at <= now_unix() => {
+                        Some(reason)
+                    }
+                    Ok(_) => None,
+                    Err(e) => {
+                        tracing::warn!(
+                            target: "orrery.kernel.auth",
+                            provider = self.provider.id(),
+                            error = %e,
+                            "could not renew a credential that is about to expire"
+                        );
+                        None
+                    }
+                }
+            }
             Ok(_) => None,
             // The broker could not be reached. That is not "signed out", and
             // reporting it as one would send a person to a login flow that will
