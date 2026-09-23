@@ -32,6 +32,7 @@ pub mod custom;
 pub mod diff;
 pub mod form;
 pub mod markdown;
+pub mod node;
 pub mod pixel;
 pub mod pixel_frames;
 pub mod progress;

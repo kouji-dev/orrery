@@ -1,28 +1,19 @@
 //! Terminal setup and teardown, and the real [`Scrollback`].
 //!
-//! # No alternate screen
+//! # Two ways to hold the terminal
 //!
-//! Deliberate, and the single most load-bearing line in this module. The
-//! alternate screen is a second buffer with no scrollback: entering it is how a
-//! full-screen TUI throws away the transcript the moment it exits. This client
-//! stays on the primary screen so that everything it printed is still there
-//! afterwards, in the terminal's own history, selectable and greppable.
-//!
-//! # No mouse capture, ever
-//!
-//! Open question 3, decided here. `crossterm` can enable mouse reporting, and
-//! doing so makes the terminal hand click-and-drag to this process instead of
-//! using it to select text. Native selection is the entire reason the hybrid
-//! model exists — it is why settled turns go to scrollback rather than into a
-//! widget. Capturing the mouse would buy a clickable option list and cost the
-//! feature the architecture was designed around, and the workaround terminals
-//! offer (hold shift to select) is an undiscoverable tax on every copy.
-//!
-//! This will be proposed again, because clickable lists demo well. The answer
-//! is no: keyboard selection covers the same ground, and [`EnableMouseCapture`]
-//! is not imported by this crate on purpose.
-//!
-//! [`EnableMouseCapture`]: https://docs.rs/crossterm/latest/crossterm/event/struct.EnableMouseCapture.html
+//! - **Fullscreen** ([`setup_fullscreen`]), for a person at the keyboard. The
+//!   host declares `layout: fullscreen` (decision 0002,
+//!   `harness/docs/decisions/0002-declarative-ui-tree.md`): this client takes
+//!   the alternate screen, draws the whole document every frame, and scrolls
+//!   the thread itself, virtualized. The wheel is captured so it can scroll
+//!   the thread; text is selected with **Shift+drag**, the terminal's own
+//!   bypass of mouse capture. That is the price §6.4 of the architecture
+//!   named — selection moves to Shift, scrollback becomes ours — and 0002
+//!   accepted it knowingly.
+//! - **Inline** ([`setup`]), for watching a session (`attach`, `replay`) and for
+//!   a session that declares no layout: the primary screen, settled turns
+//!   written into the terminal's own scrollback, no mouse capture.
 //!
 //! # Raw mode is undone on the way out, panic or not
 //!
@@ -40,7 +31,10 @@ use std::io::{Stdout, Write, stdout};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossterm::ExecutableCommand;
-use crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
+use crossterm::event::{
+    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+};
+use crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use ratatui::backend::CrosstermBackend;
 use ratatui::buffer::Buffer;
@@ -54,6 +48,10 @@ use crate::scrollback::Scrollback;
 /// Read by the panic hook, which runs on whichever thread panicked and cannot
 /// be handed a guard.
 static RAW: AtomicBool = AtomicBool::new(false);
+
+/// Whether this process is on the alternate screen with the mouse captured,
+/// and has to give both back.
+static FULLSCREEN: AtomicBool = AtomicBool::new(false);
 
 /// Install a panic hook that restores the terminal first.
 ///
@@ -75,8 +73,8 @@ pub fn install_panic_hook() {
 /// Put the terminal into the mode this client draws in, and remember that we
 /// did.
 ///
-/// Raw mode and bracketed paste. Not the alternate screen, and not mouse
-/// capture; see the module docs for why neither is an oversight.
+/// Raw mode and bracketed paste, on the primary screen, with an inline
+/// viewport: the watching mode. [`setup_fullscreen`] is the interactive one.
 ///
 /// # Errors
 ///
@@ -104,6 +102,30 @@ pub fn setup() -> std::io::Result<Terminal<CrosstermBackend<Stdout>>> {
     Ok(terminal)
 }
 
+/// Take the whole terminal: raw mode, the alternate screen, the wheel and
+/// bracketed paste. What an interactive session draws its declared layout in.
+///
+/// # Errors
+///
+/// Whatever the terminal said; the caller falls back to [`setup`] or to a
+/// headless renderer.
+pub fn setup_fullscreen() -> std::io::Result<Terminal<CrosstermBackend<Stdout>>> {
+    install_panic_hook();
+    enable_raw_mode()?;
+    RAW.store(true, Ordering::SeqCst);
+    let mut out = stdout();
+    out.execute(EnterAlternateScreen)?;
+    FULLSCREEN.store(true, Ordering::SeqCst);
+    out.execute(EnableMouseCapture)?;
+    out.execute(EnableBracketedPaste)?;
+    Terminal::with_options(
+        CrosstermBackend::new(out),
+        TerminalOptions {
+            viewport: Viewport::Fullscreen,
+        },
+    )
+}
+
 /// How many rows the live region gets on a terminal this tall.
 #[must_use]
 pub fn live_rows(rows: u16) -> u16 {
@@ -116,6 +138,11 @@ pub fn live_rows(rows: u16) -> u16 {
 /// Errors are swallowed on purpose: this runs while unwinding from a panic, and
 /// a second failure there would replace the useful message with a useless one.
 pub fn restore() {
+    if FULLSCREEN.swap(false, Ordering::SeqCst) {
+        let mut out = stdout();
+        let _ = out.execute(DisableMouseCapture);
+        let _ = out.execute(LeaveAlternateScreen);
+    }
     if RAW.swap(false, Ordering::SeqCst) {
         let mut out = stdout();
         let _ = out.execute(DisableBracketedPaste);

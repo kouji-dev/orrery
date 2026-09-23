@@ -163,7 +163,18 @@ impl LiveRegion {
         }
     }
 
-    /// Rows the turn takes with a pin on its last element.
+    /// Rows the turn takes with a pin on its last element: what a thread
+    /// that lays turns out one under another needs to know.
+    #[must_use]
+    pub fn measure_pinned(
+        turn: Option<&TurnView>,
+        prompt: Option<&str>,
+        pin: &Pin,
+        width: u16,
+    ) -> u16 {
+        Self::height_pinned(turn, prompt, pin, width)
+    }
+
     fn height_pinned(turn: Option<&TurnView>, prompt: Option<&str>, pin: &Pin, width: u16) -> u16 {
         let echo = u16::try_from(prompt_lines(prompt, width).len()).unwrap_or(u16::MAX);
         let views = turn.map_or(&[][..], |t| t.surfaces.as_slice());

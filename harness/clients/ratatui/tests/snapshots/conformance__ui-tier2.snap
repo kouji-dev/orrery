@@ -4,14 +4,14 @@ expression: screen
 ---
 ── live ──
 
+  ollama  on this machine
+› gemini  needs a key
 
-
-
-
-
-
-
-
+▾ cargo test
+  ✓ $ cargo test
+    running 3 tests
+    test result: ok
+    exit 0
 
 ╭──────────────────────────────────────────────────────────╮
 │ > Type a message, or / for commands                      │

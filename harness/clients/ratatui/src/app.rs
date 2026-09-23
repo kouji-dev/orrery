@@ -32,6 +32,8 @@ use crate::theme::Theme;
 use crate::widgets;
 use crate::widgets::pixel::AgentState;
 
+mod fullscreen;
+
 /// How long a batch of appends is allowed to accumulate before a redraw.
 ///
 /// A thousand `TEXT_MESSAGE_CONTENT` deltas in a second must cost one frame,
@@ -108,7 +110,25 @@ pub struct App {
     /// How the last prompt ended, shown for one play of its state after it
     /// settles, with the turn held live until it has played.
     ended: Option<Ended>,
+    /// Fullscreen: rows up from the bottom the thread is scrolled; 0 follows.
+    scroll: u16,
+    /// Fullscreen: the thread's height the last time it was measured while
+    /// scrolled up, so the view can hold its place as content grows.
+    last_total: Option<u32>,
+    /// Fullscreen: a settled turn's height, by `(turn, width)`.
+    heights: HashMap<(String, u16), u16>,
+    /// Fullscreen: the agent's state as last declared, and when it moved.
+    status_seen: Option<(orrery_proto::AgentState, String)>,
+    /// See `status_seen`.
+    status_at: u64,
+    /// Fullscreen: when the document arrived - the banner's opening.
+    ui_at: Option<u64>,
+    /// Fullscreen: the thread's height at the last draw, for paging.
+    thread_rows: u16,
 }
+
+/// What the input box says when a message can be typed.
+const PROMPT: &str = "Type a message, or / for commands";
 
 /// A prompt's run that has just ended: which, done or error, what to say, and
 /// when.
@@ -169,6 +189,13 @@ impl App {
             commands: Vec::new(),
             greeted: false,
             ended: None,
+            scroll: 0,
+            last_total: None,
+            heights: HashMap::new(),
+            status_seen: None,
+            status_at: 0,
+            ui_at: None,
+            thread_rows: 0,
         }
     }
 
@@ -232,6 +259,11 @@ impl App {
             || self.intro.is_some()
             || self.ended.is_some()
         {
+            self.dirty = true;
+        }
+        // Fullscreen moves while the agent's state is shown and while the
+        // banner's mark traces itself.
+        if self.fullscreen() && (self.state_moving() || self.opening()) {
             self.dirty = true;
         }
     }
@@ -312,6 +344,7 @@ impl App {
                 StoreChange::SurfaceChanged { turn, surface } => {
                     self.note_model(&turn, &surface);
                 }
+                StoreChange::UiChanged { .. } => self.sync_ui(),
                 StoreChange::PromptRaised { prompt } => {
                     self.raised.insert(prompt, self.now_ms);
                 }
@@ -456,6 +489,11 @@ impl App {
     ///
     /// Whatever the terminal said.
     pub fn flush_scrollback(&mut self, sink: &mut dyn Scrollback) -> std::io::Result<()> {
+        // Fullscreen keeps the transcript in its own thread; there is no
+        // terminal scrollback to write to.
+        if self.fullscreen() {
+            return Ok(());
+        }
         let width = sink.width().max(1);
         // The banner stays live while its mark traces itself, and goes to
         // scrollback, settled, when it has finished.
@@ -513,6 +551,10 @@ impl App {
         let area = buf.area;
         self.draws += 1;
         self.dirty = false;
+        if self.fullscreen() {
+            self.draw_fullscreen(buf);
+            return;
+        }
         let suggestions: Vec<CommandSpec> = self.suggestions().into_iter().cloned().collect();
         // Suggestions take the footer's place, as many as fit in six rows.
         let hint_h = u16::try_from(suggestions.len().min(6)).unwrap_or(6);
@@ -605,34 +647,44 @@ impl App {
             .render_boxed(row(y, composer_h), buf, &self.theme, masked, placeholder);
         y = y.saturating_add(composer_h);
         if hint_h > 0 {
-            let width = suggestions
-                .iter()
-                .map(|s| s.usage().chars().count())
-                .max()
-                .unwrap_or(0)
-                + 3;
-            let one = suggestions.len() == 1;
-            for (n, spec) in suggestions.iter().take(6).enumerate() {
-                let line = format!("  {:<width$}{}", spec.usage(), spec.summary);
-                let style = if n == 0 && !one {
-                    self.theme.accent()
-                } else if one {
-                    self.theme.text(None)
-                } else {
-                    self.theme.muted()
-                };
-                let n = u16::try_from(n).unwrap_or(0);
-                widgets::put(
-                    buf,
-                    row(y + n, 1),
-                    0,
-                    &widgets::elide(&line, usize::from(area.width)),
-                    style,
-                );
-            }
+            self.draw_suggestions(&suggestions, y, area, buf);
         } else {
             self.footer
                 .render_with(row(y, footer_h), buf, &self.theme, self.model.as_deref());
+        }
+    }
+
+    /// The commands the line typed so far could be, one per row from `y`.
+    fn draw_suggestions(&self, suggestions: &[CommandSpec], y: u16, area: Rect, buf: &mut Buffer) {
+        let width = suggestions
+            .iter()
+            .map(|s| s.usage().chars().count())
+            .max()
+            .unwrap_or(0)
+            + 3;
+        let one = suggestions.len() == 1;
+        for (n, spec) in suggestions.iter().take(6).enumerate() {
+            let line = format!("  {:<width$}{}", spec.usage(), spec.summary);
+            let style = if n == 0 && !one {
+                self.theme.accent()
+            } else if one {
+                self.theme.text(None)
+            } else {
+                self.theme.muted()
+            };
+            let n = u16::try_from(n).unwrap_or(0);
+            widgets::put(
+                buf,
+                Rect {
+                    x: area.x,
+                    y: y + n,
+                    width: area.width,
+                    height: 1,
+                },
+                0,
+                &widgets::elide(&line, usize::from(area.width)),
+                style,
+            );
         }
     }
 
@@ -814,6 +866,32 @@ impl App {
     /// Feed one key.
     pub fn key(&mut self, key: KeyEvent) -> Vec<Outgoing> {
         self.dirty = true;
+        // Fullscreen scrolls its own thread: a page at a time, or to either
+        // end. Before anything else, so a question on screen does not eat them.
+        if self.fullscreen() {
+            use crossterm::event::{KeyCode, KeyModifiers};
+            let page = i32::from(self.thread_rows.saturating_sub(2).max(1));
+            let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+            match key.code {
+                KeyCode::PageUp => {
+                    self.scroll_by(page);
+                    return Vec::new();
+                }
+                KeyCode::PageDown => {
+                    self.scroll_by(-page);
+                    return Vec::new();
+                }
+                KeyCode::Home if ctrl => {
+                    self.scroll_by(i32::from(u16::MAX));
+                    return Vec::new();
+                }
+                KeyCode::End if ctrl => {
+                    self.follow();
+                    return Vec::new();
+                }
+                _ => {}
+            }
+        }
         // A consent bar takes the keys while it is live: it is the client's own
         // chrome, and typing into the composer under it would be answering a
         // question nobody asked.

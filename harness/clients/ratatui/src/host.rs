@@ -60,7 +60,15 @@ impl RendererFactory for Factory {
             // leave somebody's shell in raw mode. A terminal that refuses is
             // not an error: it is the cue to draw into a buffer instead, which
             // is what a piped session has always done.
-            if let Ok(terminal) = terminal::setup() {
+            // A person at the keyboard gets the whole screen, the layout the
+            // host declares (decision 0002); somebody watching keeps the
+            // primary screen and its scrollback.
+            let opened = if ctx.interactive {
+                terminal::setup_fullscreen()
+            } else {
+                terminal::setup()
+            };
+            if let Ok(terminal) = opened {
                 let width = terminal.size().map_or(HEADLESS_WIDTH, |s| s.width);
                 return Ok(Box::new(Tui {
                     terminal,
@@ -155,6 +163,10 @@ impl Tui {
                     let Some(input) = input else { break };
                     let outs = match input {
                         Input::Key(key) => self.app.key(key),
+                        Input::Scroll(rows) => {
+                            self.app.scroll_by(rows);
+                            Vec::new()
+                        }
                         // Bracketed paste arrives whole. Dropping it is how a
                         // pasted API key never reached the form asking for it.
                         Input::Paste(text) => {
@@ -265,6 +277,8 @@ enum Input {
     Key(crossterm::event::KeyEvent),
     /// A pasted block, whole.
     Paste(String),
+    /// The wheel: rows up (positive) or down.
+    Scroll(i32),
 }
 
 /// Keys and pastes, off the blocking reader `crossterm` gives and onto the loop.
@@ -296,6 +310,11 @@ fn key_reader() -> tokio::sync::mpsc::UnboundedReceiver<Input> {
                     Input::Key(key)
                 }
                 crossterm::event::Event::Paste(text) => Input::Paste(text),
+                crossterm::event::Event::Mouse(mouse) => match mouse.kind {
+                    crossterm::event::MouseEventKind::ScrollUp => Input::Scroll(3),
+                    crossterm::event::MouseEventKind::ScrollDown => Input::Scroll(-3),
+                    _ => continue,
+                },
                 _ => continue,
             };
             if tx.send(input).is_err() {

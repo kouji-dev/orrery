@@ -3,17 +3,17 @@ source: harness/clients/ratatui/tests/conformance.rs
 expression: screen
 ---
 ── live ──
+                 ▄▀▀▀▄ ▄ ▄▄ ▄ ▄▄  ▄▄  ▄ ▄▄ ▄  ▄
+                 ▀   ▀ ▀▀   ▀▀   ▀▀▀▀ ▀▀   ▀  ▀
+                  ▀▀▀  ▀    ▀     ▀▀▀ ▀     ▀▀▀
+           ▀▀▄                              ▀▀
 
-
-
-
-
-
-
-
+                 v0.1.0 · ~/projects/app
+                 ollama · qwen3:4b
+                 /model  /login  /help
 
 
 ╭──────────────────────────────────────────────────────────╮
 │ > Type a message, or / for commands                      │
 ╰──────────────────────────────────────────────────────────╯
-  / for commands · ^D exit                no model — /login
+  / for commands · ^D exit                ollama · qwen3:4b
