@@ -454,6 +454,9 @@ pub struct Kernel {
     /// The rendered skills section. Starts as `config.skills`; see
     /// [`Kernel::set_skills`].
     skills: parking_lot::RwLock<Vec<String>>,
+    /// How many earlier turns the last context left out to fit the window.
+    /// See [`Kernel::take_elided`].
+    elided: std::sync::atomic::AtomicUsize,
 }
 
 impl std::fmt::Debug for Kernel {
@@ -488,6 +491,7 @@ impl Kernel {
             audit: orrery_audit::null(),
             model: parking_lot::RwLock::new(config.model.clone()),
             skills: parking_lot::RwLock::new(config.skills.clone()),
+            elided: std::sync::atomic::AtomicUsize::new(0),
             config,
         }
     }
@@ -559,6 +563,24 @@ impl Kernel {
     #[must_use]
     pub fn model(&self) -> String {
         self.model.read().clone()
+    }
+
+    /// How many earlier turns the last turn's context left out to fit the
+    /// model's window, and reset. Zero when everything fit.
+    ///
+    /// Only ever non-zero when there is no compactor: the conversation carries
+    /// on with its newest turns rather than stopping, and whoever drew the turn
+    /// is told how much the model could not see.
+    pub fn take_elided(&self) -> usize {
+        self.elided.swap(0, std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// The room kept for the answer, in a window this size: the configured
+    /// reserve, but never more than a quarter of the window. A 4,096-token
+    /// local model with the default 4,096-token reserve had no room for even a
+    /// greeting.
+    fn reserve_for(&self, max_context: u64) -> u64 {
+        self.config.context_reserve_tokens.min(max_context / 4)
     }
 
     /// The skills section the next turn's system prompt carries.
@@ -1080,7 +1102,7 @@ impl Kernel {
         let capabilities = *self.provider.capabilities();
         let window = TokenBudget {
             max: capabilities.max_context,
-            reserve: self.config.context_reserve_tokens,
+            reserve: self.reserve_for(capabilities.max_context),
         };
         let counter = self.provider.counter();
         let adapter = CounterAdapter(counter.clone());
@@ -1179,8 +1201,19 @@ impl Kernel {
                 draft,
             );
 
-            if !elided && self.fits(&draft, counter.as_ref(), window) {
+            // With nothing to compact with, a view that had to leave the oldest
+            // turns out is sent — and the count is kept for whoever draws the
+            // turn to say so. Stopping instead would end the conversation.
+            let can_compact = self.compactor.can_compact();
+            if (!elided || !can_compact) && self.fits(&draft, counter.as_ref(), window) {
+                self.elided.store(
+                    if can_compact { 0 } else { materialised.elided.len() },
+                    std::sync::atomic::Ordering::SeqCst,
+                );
                 return Ok(Ok(draft));
+            }
+            if !can_compact {
+                break;
             }
             if attempt == self.config.compaction_attempts {
                 break;
@@ -1255,9 +1288,16 @@ impl Kernel {
         counter: &dyn orrery_provider::TokenCounter,
         window: TokenBudget,
     ) -> bool {
+        // The tool schemas travel beside the prompt and fill the same window.
+        let schemas = if draft.tools.is_empty() {
+            0
+        } else {
+            counter.count_text(&serde_json::to_string(&draft.tools).unwrap_or_default())
+        };
         let tokens = counter
             .count_messages(&draft.messages())
-            .saturating_add(counter.count_text(&draft.system_text()));
+            .saturating_add(counter.count_text(&draft.system_text()))
+            .saturating_add(schemas);
         tokens <= window.available()
     }
 
@@ -1338,7 +1378,15 @@ impl Kernel {
             system: (!system.is_empty()).then(|| Arc::from(system.as_str())),
             messages: Arc::from(draft.messages()),
             tools: Arc::from(draft.tools.clone()),
-            max_output_tokens: self.config.max_output_tokens,
+            // Never more than the room the window keeps for it, nor than the
+            // model says it can write.
+            max_output_tokens: {
+                let caps = self.provider.capabilities();
+                self.config
+                    .max_output_tokens
+                    .min(self.reserve_for(caps.max_context).max(256))
+                    .min(caps.max_output)
+            },
             temperature: self.config.temperature,
             stop: self.config.stop.clone(),
             cache_breakpoint: self
@@ -1496,9 +1544,10 @@ impl Kernel {
         lease: &BranchLease,
         input: &TurnInput,
     ) -> Result<(), KernelError> {
+        let max = self.provider.capabilities().max_context;
         let window = TokenBudget {
-            max: self.provider.capabilities().max_context,
-            reserve: self.config.context_reserve_tokens,
+            max,
+            reserve: self.reserve_for(max),
         };
         for (provider, entries) in self.memory.recall_rows(&input.input, window).await {
             if entries.is_empty() {

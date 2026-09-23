@@ -20,6 +20,20 @@ const SHELL_TIMEOUT: Duration = Duration::from_secs(120);
 const SHELL_MAX_LINES: usize = 200;
 
 impl Flows {
+    /// `/new`: a fresh conversation. The old one stays in the store.
+    pub(super) async fn new_conversation(&self) -> Result<String, FlowError> {
+        let workspace = self.config.workspace.display().to_string();
+        let profile = self.config.profile.clone().unwrap_or_else(|| "default".to_owned());
+        self.switcher
+            .new_conversation(&workspace, &profile)
+            .await
+            .map_err(|e| FlowError::Said(e.to_string()))?;
+        Ok(
+            "New conversation: same model, no history. The previous one is kept; `orrery session list` shows it.\n"
+                .to_owned(),
+        )
+    }
+
     /// `/providers`: every provider this build has, whether it is set up, in
     /// use, and holds a key.
     pub(super) async fn providers(&self) -> Result<String, FlowError> {

@@ -180,7 +180,7 @@ fn push_message(
 ///
 /// This wire has no `is_error` flag on a tool message, so the failure has to be
 /// in the text or the model never learns the call went wrong.
-fn outcome_text(outcome: &Outcome) -> String {
+pub fn outcome_text(outcome: &Outcome) -> String {
     match outcome {
         Outcome::Ok { value, surface } => value
             .as_ref()

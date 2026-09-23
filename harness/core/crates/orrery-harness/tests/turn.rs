@@ -392,7 +392,7 @@ async fn tool_order_is_stable() {
         prefixes[0], prefixes[1],
         "the same registrations must produce the same bytes, or provider caching dies"
     );
-    assert!(prefixes[0].contains("## read"));
+    assert!(prefixes[0].contains("- read:"));
 }
 
 /// A provider without tools is never sent any.
@@ -537,9 +537,11 @@ async fn compaction_gives_up() {
     assert_eq!(provider.served(), 0, "nothing was ever sent");
 }
 
-/// With no compactor at all, the same thing happens without a model call.
+/// With no compactor, a history that no longer fits is not the end of the
+/// conversation: the oldest turns are left out, the turn goes ahead, and the
+/// kernel says how many it left out so a client can show it.
 #[tokio::test]
-async fn no_compactor_stops_on_tokens() {
+async fn no_compactor_leaves_the_oldest_out_and_carries_on() {
     let rig = Rig::open().await;
     let lease = rig.lease().await;
     rig.store
@@ -557,8 +559,39 @@ async fn no_compactor_stops_on_tokens() {
         tools: true,
         images: false,
         cache: false,
-        max_context: 100,
+        max_context: 400,
         max_output: 16,
+    });
+    let kernel = Kernel::new(
+        rig.store.clone(),
+        provider,
+        Arc::new(registry(TestHost::echoing())),
+        KernelConfig {
+            context_reserve_tokens: 0,
+            ..KernelConfig::default()
+        },
+    )
+    .with_compactor(Arc::new(NoCompactor));
+
+    match run(&rig, &kernel).await {
+        TurnOutcome::Completed { .. } => {}
+        other => panic!("the turn goes ahead: {other:?}"),
+    }
+    assert_eq!(kernel.take_elided(), 1, "and says what it left out");
+    assert_eq!(kernel.take_elided(), 0, "once");
+}
+
+/// When even the newest message cannot fit, there is nothing to leave out, and
+/// the turn stops on tokens without a model call.
+#[tokio::test]
+async fn no_compactor_stops_when_nothing_can_fit() {
+    let rig = Rig::open().await;
+    let provider = Passes::repeating(fixture("text-turn.jsonl")).with_capabilities(Capabilities {
+        tools: true,
+        images: false,
+        cache: false,
+        max_context: 8,
+        max_output: 4,
     });
     let kernel = Kernel::new(
         rig.store.clone(),

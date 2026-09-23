@@ -633,7 +633,7 @@ impl Flows {
             .collect();
         if defs.is_empty() {
             return Err(FlowError::Said(
-                "this build has no model providers. Rebuild with `--features openai-compat` (local models) or `--features anthropic`".to_owned(),
+                "this build has no model providers: build it with one (`cargo build -p orrery-cli --features <provider>`)".to_owned(),
             ));
         }
 
@@ -698,7 +698,7 @@ impl Flows {
                 break typed;
             }
             self.say(
-                &format!("`{typed}` is not an endpoint: it starts with http:// or https://, e.g. http://localhost:11434/v1"),
+                &format!("`{typed}` is not an endpoint: it starts with http:// or https://, e.g. http://localhost:8080/v1"),
                 TextStyle::Warning,
             );
         };
@@ -945,11 +945,11 @@ mod tests {
 
     #[test]
     fn only_a_url_is_an_endpoint() {
-        assert!(is_url("http://localhost:11434/v1"));
+        assert!(is_url("http://localhost:8080/v1"));
         assert!(is_url("https://api.example.com"));
         assert!(!is_url("hi"));
         assert!(!is_url("http://"));
-        assert!(!is_url("localhost:11434"));
+        assert!(!is_url("localhost:8080"));
     }
 
     #[test]

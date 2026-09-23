@@ -67,6 +67,7 @@ impl CommandRegistry {
     #[must_use]
     pub fn builtin() -> Self {
         let mut registry = Self::default();
+        registry.register(Arc::new(New));
         registry.register(Arc::new(Model));
         registry.register(Arc::new(Login));
         registry.register(Arc::new(Logout));
@@ -137,6 +138,23 @@ impl CommandRegistry {
         }
         out.push_str("- `Esc` — close a question, or stop a turn · `^D` — quit\n");
         out
+    }
+}
+
+struct New;
+#[async_trait]
+impl Command for New {
+    fn name(&self) -> &'static str {
+        "/new"
+    }
+    fn aliases(&self) -> &'static [&'static str] {
+        &["clear"]
+    }
+    fn summary(&self) -> &'static str {
+        "start a fresh conversation: same model, no history"
+    }
+    async fn run(&self, flows: &Flows, _arg: Option<&str>) -> Result<String, FlowError> {
+        flows.new_conversation().await
     }
 }
 

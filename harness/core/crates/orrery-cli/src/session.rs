@@ -276,6 +276,17 @@ impl Publisher {
         tools
     }
 
+    /// A line of text on the run, told rather than asked: muted, done.
+    pub fn note(&self, text: &str) {
+        let mut surface = Surface::new(SurfaceKind::Text {
+            value: text.to_owned(),
+            style: Some(orrery_proto::TextStyle::Muted),
+        });
+        surface.id = Some(SurfaceId::new());
+        surface.status = Some(orrery_proto::Status::Done);
+        self.surface(surface);
+    }
+
     /// Something went wrong, at whatever scope.
     pub fn error(&self, code: &str, message: &str, retryable: bool) {
         self.publish(Event::Error {
@@ -556,6 +567,17 @@ impl ProviderAuth for NoModel {
     }
 }
 
+/// What a ceiling means, in words that say what to do.
+fn stopped_by(kind: orrery_proto::BudgetKind) -> String {
+    match kind {
+        orrery_proto::BudgetKind::Tokens => "the conversation no longer fits the model's context window. /new starts a fresh one; a provider that takes `contextLength` in its [providers.<id>] table can be given a bigger window".to_owned(),
+        orrery_proto::BudgetKind::Turns => "the turn reached its limit of model passes (budget.maxTurns). Ask again to carry on".to_owned(),
+        orrery_proto::BudgetKind::WallClock => "the turn ran past its time limit (budget.wallClockMs)".to_owned(),
+        orrery_proto::BudgetKind::Usd => "the turn reached its spending limit (budget.maxUsd)".to_owned(),
+        other => format!("the turn reached a limit: {other:?}"),
+    }
+}
+
 /// Where a session's audit stream lives under the state directory.
 ///
 /// One file per session, named by the session id. That is what makes
@@ -819,6 +841,20 @@ impl Switcher {
         &self.state_dir
     }
 
+    /// Start a fresh conversation in the same session store: the next turn has
+    /// no history. The model, tools and rules are unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Whatever the store said.
+    pub async fn new_conversation(
+        &self,
+        workspace: &str,
+        profile: &str,
+    ) -> Result<SessionId, orrery_session::SessionError> {
+        self.harness.new_conversation(workspace, profile).await
+    }
+
     /// Replace the skills the model is told about, from the next turn on.
     pub fn set_skills(&self, skills: Vec<String>) {
         self.harness.kernel().set_skills(skills);
@@ -998,7 +1034,16 @@ impl Session {
                 // closed the turn has nowhere to put a later patch, so the
                 // refusal happens once, here, and goes back to the extension.
                 harness.surfaces().seal_turn(turn);
-                let tools = publisher.turn_settled(turn, outcome.usage());
+                // How the turn went, said inside it — **every** way it can end.
+                // A turn stopped by a ceiling or cancelled used to settle with
+                // nothing in it, and a client showed a prompt that simply got
+                // no answer: the conversation looked hung.
+                let elided = harness.kernel().take_elided();
+                if elided > 0 {
+                    publisher.note(&format!(
+                        "{elided} earlier turn(s) were left out: the conversation no longer fits the model's context window. /new starts a fresh one"
+                    ));
+                }
                 match &outcome {
                     TurnOutcome::Failed { code, message, .. } => {
                         publisher.error(code, message, false);
@@ -1006,8 +1051,20 @@ impl Session {
                     TurnOutcome::NeedsLogin { reason } => {
                         publisher.error("provider.needs-login", reason, false);
                     }
+                    TurnOutcome::StoppedByBudget { kind, .. } => {
+                        publisher.error("turn.budget", &stopped_by(*kind), false);
+                    }
+                    TurnOutcome::Cancelled { reason, .. } => match reason {
+                        orrery_proto::CancelReason::User => publisher.note("Interrupted."),
+                        other => publisher.error(
+                            "turn.cancelled",
+                            &format!("the turn was stopped: {other:?}"),
+                            false,
+                        ),
+                    },
                     _ => {}
                 }
+                let tools = publisher.turn_settled(turn, outcome.usage());
                 Ok(Completed { outcome, tools })
             }
             Err(e) => {

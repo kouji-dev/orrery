@@ -169,6 +169,16 @@ pub trait Compactor: Send + Sync {
         plan: &CompactPlan,
         cancel: &CancellationToken,
     ) -> Result<Compacted, CompactError>;
+
+    /// Whether this compactor can shrink anything at all.
+    ///
+    /// A harness with none cannot keep a long conversation whole, and stopping
+    /// every turn once it overflows ends the conversation for good. So when
+    /// this is `false` the kernel sends the newest turns that fit and reports
+    /// how many it left out — visibly, never silently.
+    fn can_compact(&self) -> bool {
+        true
+    }
 }
 
 /// The compactor of a harness that has not been given one.
@@ -187,6 +197,10 @@ impl Compactor for NoCompactor {
         _cancel: &CancellationToken,
     ) -> Result<Compacted, CompactError> {
         Err(CompactError::Unavailable)
+    }
+
+    fn can_compact(&self) -> bool {
+        false
     }
 }
 
@@ -280,16 +294,15 @@ pub fn tools_section(tools: &[ToolDescriptor]) -> String {
     if tools.is_empty() {
         return String::new();
     }
+    // An index, not the schemas. The descriptors, schemas and all, go to the
+    // provider natively with every request; repeating them here sent every
+    // tool twice, which on a small local model was most of the window before
+    // anybody had typed a word.
     let mut out = String::from("# Tools\n");
     for tool in tools {
-        out.push_str(&format!("\n## {}\n{}\n", tool.name, tool.description));
-        out.push_str(&format!(
-            "input: {}\n",
-            serde_json::to_string(&tool.input_schema).unwrap_or_else(|_| "{}".to_owned())
-        ));
-        if tool.atomic {
-            out.push_str("atomic: all-or-nothing\n");
-        }
+        let summary = tool.description.lines().next().unwrap_or_default();
+        let atomic = if tool.atomic { " (all-or-nothing)" } else { "" };
+        out.push_str(&format!("- {}: {summary}{atomic}\n", tool.name));
     }
     out
 }

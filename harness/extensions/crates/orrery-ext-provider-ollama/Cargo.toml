@@ -25,6 +25,10 @@ orrery-proto = { version = "0.1", path = "../../../core/crates/orrery-proto" }
 orrery-ext-api = { version = "0.2", path = "../../../core/crates/orrery-ext-api" }
 async-trait = { workspace = true }
 serde_json = { workspace = true }
+futures-core = { workspace = true }
+futures-util = { workspace = true }
+tokio = { workspace = true, features = ["sync", "rt", "macros"] }
+tokio-util = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

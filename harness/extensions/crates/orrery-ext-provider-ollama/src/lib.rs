@@ -26,6 +26,8 @@ use orrery_ext_api::def::{ProviderCtx, ProviderDef, ProviderSettings};
 use orrery_ext_api::{CallCtx, HostError, NativeExtension, ToolDef};
 use orrery_provider::Provider;
 
+pub mod native;
+
 /// The manifest this extension ships, parsed by the same parser a third
 /// party's is.
 pub const MANIFEST: &str = include_str!("../orrery.toml");
@@ -78,6 +80,29 @@ impl NativeExtension for Ollama {
     }
 }
 
+/// The window a model is run in when nobody said otherwise.
+///
+/// Ollama's own default is 4,096, and a coding agent's system prompt and tool
+/// schemas take most of that before anybody types — so this asks for more, per
+/// request, through `options.num_ctx` (which only Ollama's own API honours; see
+/// [`native`]). 16,384 keeps a 4B model comfortably on a laptop GPU. Every
+/// model Ollama serves today is trained for at least this; set `contextLength`
+/// lower for one that is not.
+pub const DEFAULT_CONTEXT: u64 = 16_384;
+
+/// The window to run models in: the provider's own `contextLength` setting,
+/// else the `OLLAMA_CONTEXT_LENGTH` the server reads too, else
+/// [`DEFAULT_CONTEXT`].
+fn context_length(settings: &ProviderSettings) -> u64 {
+    settings
+        .get("context_length")
+        .map(str::to_owned)
+        .or_else(|| std::env::var("OLLAMA_CONTEXT_LENGTH").ok())
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|n| *n >= 512)
+        .unwrap_or(DEFAULT_CONTEXT)
+}
+
 /// The one [`ProviderDef`] this crate contributes.
 ///
 /// **No login, and no `creds` grant.** A server you started yourself wants no
@@ -98,8 +123,38 @@ pub fn def() -> ProviderDef {
             // the manifest grants. A profile may name another; policy is where
             // that is widened, knowingly.
             let base_url = settings.base_url().unwrap_or(BASE_URL);
-            Ok(Arc::new(orrery_openai_wire::connect(base_url, ctx.creds())?.with_id(ID))
-                as Arc<dyn Provider>)
+            let window = context_length(settings);
+            let capabilities = orrery_provider::Capabilities {
+                max_context: window,
+                max_output: (window / 4).clamp(512, 4_096),
+                ..orrery_openai_wire::default_capabilities()
+            };
+            // Ollama's own API, not its OpenAI-compatible one: only this one
+            // honours the window asked for. See `native`.
+            Ok(Arc::new(native::OllamaProvider::new(
+                base_url,
+                Arc::new(orrery_openai_wire::transport::ReqwestTransport::new()),
+                ctx.creds(),
+                capabilities,
+            )) as Arc<dyn Provider>)
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_is_the_servers_not_the_models() {
+        assert_eq!(context_length(&ProviderSettings::new()), DEFAULT_CONTEXT);
+        assert_eq!(
+            context_length(&ProviderSettings::new().with("context_length", "32768")),
+            32_768
+        );
+        assert_eq!(
+            context_length(&ProviderSettings::new().with("context_length", "nonsense")),
+            DEFAULT_CONTEXT
+        );
+    }
 }

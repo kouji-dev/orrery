@@ -74,15 +74,16 @@ pub struct Harness {
     store: Arc<dyn SessionStore>,
     engine: Arc<PolicyEngine>,
     ledger: Ledger,
-    session: SessionId,
-    branch: BranchId,
+    /// The conversation turns go to: a session and its root branch. Behind a
+    /// lock because [`Harness::new_conversation`] starts another.
+    conversation: parking_lot::RwLock<(SessionId, BranchId)>,
     scope: AgentScope,
 }
 
 impl std::fmt::Debug for Harness {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Harness")
-            .field("session", &self.session)
+            .field("session", &self.session())
             .field("kernel", &self.kernel)
             .finish_non_exhaustive()
     }
@@ -111,8 +112,7 @@ impl Harness {
             store: assembled.store,
             engine: assembled.engine,
             ledger: assembled.ledger,
-            session: assembled.session,
-            branch: assembled.branch,
+            conversation: parking_lot::RwLock::new((assembled.session, assembled.branch)),
             scope: assembled.scope,
         })
     }
@@ -171,8 +171,8 @@ impl Harness {
             self.kernel.clone(),
             self.store.clone(),
             self.registry.clone(),
-            self.session,
-            self.branch,
+            self.session(),
+            self.branch(),
             self.scope.clone(),
             self.router.clone(),
         )
@@ -215,13 +215,32 @@ impl Harness {
     /// The session this harness opened.
     #[must_use]
     pub fn session(&self) -> SessionId {
-        self.session
+        self.conversation.read().0
     }
 
     /// Its root branch.
     #[must_use]
     pub fn branch(&self) -> BranchId {
-        self.branch
+        self.conversation.read().1
+    }
+
+    /// Start a fresh conversation: a new session in the same store, with the
+    /// same kernel, tools and rules. The next turn has no history; the old
+    /// session is kept, and `orrery replay` still draws it.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError`](orrery_session::SessionError) when the store will not
+    /// create or open one.
+    pub async fn new_conversation(
+        &self,
+        workspace: &str,
+        profile: &str,
+    ) -> Result<SessionId, orrery_session::SessionError> {
+        let session = self.store.create(workspace, profile).await?;
+        let branch = self.store.open(session).await?.root;
+        *self.conversation.write() = (session, branch);
+        Ok(session)
     }
 
     /// The main agent's scope.
@@ -245,11 +264,12 @@ impl Harness {
         text: impl Into<String>,
         cancel: CancellationToken,
     ) -> Result<TurnOutcome, orrery_kernel::KernelError> {
-        let lease = self.store.lease(self.branch).await?;
+        let (session, branch) = *self.conversation.read();
+        let lease = self.store.lease(branch).await?;
         self.kernel
             .run_turn(
                 lease,
-                TurnInput::new(self.session, UserInput::text(text), self.scope.clone()),
+                TurnInput::new(session, UserInput::text(text), self.scope.clone()),
                 cancel,
             )
             .await

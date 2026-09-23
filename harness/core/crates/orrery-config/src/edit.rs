@@ -13,13 +13,13 @@
 //!
 //! ```toml
 //! [providers]
-//! default = "ollama"            # the one in use
+//! default = "localco"            # the one in use
 //!
-//! [providers.ollama]
-//! model = "qwen3:4b"            # that provider's model
+//! [providers.localco]
+//! model = "small-1"            # that provider's model
 //!
-//! [providers.gemini]
-//! model = "gemini-2.5-flash"
+//! [providers.hostedco]
+//! model = "large-1"
 //! ```
 //!
 //! Many set up, one in use. Every `[providers.<id>]` key is the provider's own
@@ -379,14 +379,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".orrery/config.toml");
         let mut cfg = UserConfig::open(&path).unwrap();
-        cfg.set_active("ollama", Some("qwen3:4b"));
+        cfg.set_active("localco", Some("small-1"));
         cfg.save().unwrap();
 
         let again = UserConfig::open(&path).unwrap();
-        assert_eq!(again.providers(), ["ollama"]);
+        assert_eq!(again.providers(), ["localco"]);
         assert_eq!(
             again.active(),
-            Some(("ollama".to_owned(), Some("qwen3:4b".to_owned())))
+            Some(("localco".to_owned(), Some("small-1".to_owned())))
         );
         assert!(!dir.path().join(".orrery/config.toml.tmp").exists());
     }
@@ -395,7 +395,7 @@ mod tests {
     fn comments_and_unrelated_keys_survive_a_write() {
         let (_dir, mut cfg) =
             open("# my settings\nsystemPrompt = \"be brief\" # keep\n\n[budget]\nmaxUsd = 2.5\n");
-        cfg.upsert_provider("gemini", &[("model", "gemini-2.5-flash")]);
+        cfg.upsert_provider("hostedco", &[("model", "large-1")]);
         let text = cfg.render();
         assert!(text.starts_with("# my settings\n"), "{text}");
         assert!(
@@ -403,71 +403,71 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("maxUsd = 2.5"), "{text}");
-        assert!(text.contains("[providers.gemini]"), "{text}");
+        assert!(text.contains("[providers.hostedco]"), "{text}");
     }
 
     #[test]
     fn many_providers_one_in_use() {
         let (_dir, mut cfg) = open("");
-        cfg.upsert_provider("ollama", &[("model", "qwen3:4b")]);
-        cfg.upsert_provider("gemini", &[("model", "gemini-2.5-flash")]);
-        cfg.set_active("gemini", None);
-        assert_eq!(cfg.providers(), ["ollama", "gemini"]);
+        cfg.upsert_provider("localco", &[("model", "small-1")]);
+        cfg.upsert_provider("hostedco", &[("model", "large-1")]);
+        cfg.set_active("hostedco", None);
+        assert_eq!(cfg.providers(), ["localco", "hostedco"]);
         assert_eq!(
             cfg.active(),
-            Some(("gemini".to_owned(), Some("gemini-2.5-flash".to_owned())))
+            Some(("hostedco".to_owned(), Some("large-1".to_owned())))
         );
 
-        cfg.set_active("ollama", Some("llama3"));
+        cfg.set_active("localco", Some("small-2"));
         assert_eq!(
             cfg.active(),
-            Some(("ollama".to_owned(), Some("llama3".to_owned())))
+            Some(("localco".to_owned(), Some("small-2".to_owned())))
         );
         assert_eq!(
-            cfg.setting("gemini", "model").as_deref(),
-            Some("gemini-2.5-flash"),
+            cfg.setting("hostedco", "model").as_deref(),
+            Some("large-1"),
             "switching away does not touch the other provider"
         );
     }
 
     #[test]
     fn an_empty_value_removes_the_key() {
-        let (_dir, mut cfg) = open("[providers.ollama]\nbaseUrl = \"http://x\"\nmodel = \"m\"\n");
-        cfg.upsert_provider("ollama", &[("baseUrl", "")]);
-        assert_eq!(cfg.setting("ollama", "baseUrl"), None);
-        assert_eq!(cfg.setting("ollama", "model").as_deref(), Some("m"));
+        let (_dir, mut cfg) = open("[providers.localco]\nbaseUrl = \"http://x\"\nmodel = \"m\"\n");
+        cfg.upsert_provider("localco", &[("baseUrl", "")]);
+        assert_eq!(cfg.setting("localco", "baseUrl"), None);
+        assert_eq!(cfg.setting("localco", "model").as_deref(), Some("m"));
     }
 
     #[test]
     fn a_top_level_model_is_removed_when_a_choice_is_made() {
-        let (_dir, mut cfg) = open("model = \"old\"\n[providers.ollama]\nmodel = \"m\"\n");
-        cfg.set_active("ollama", Some("new"));
+        let (_dir, mut cfg) = open("model = \"old\"\n[providers.localco]\nmodel = \"m\"\n");
+        cfg.set_active("localco", Some("new"));
         let text = cfg.render();
         assert!(!text.contains("\"old\""), "{text}");
-        assert_eq!(cfg.setting("ollama", "model").as_deref(), Some("new"));
+        assert_eq!(cfg.setting("localco", "model").as_deref(), Some("new"));
     }
 
     #[test]
     fn the_legacy_table_is_read_and_folded_in_on_the_first_write() {
         let (_dir, mut cfg) = open(
-            "model = \"qwen3:4b\"\n\n[provider]\nkind = \"ollama\"\nbaseUrl = \"http://h:1/v1\"\n",
+            "model = \"small-1\"\n\n[provider]\nkind = \"localco\"\nbaseUrl = \"http://h:1/v1\"\n",
         );
-        assert_eq!(cfg.providers(), ["ollama"]);
+        assert_eq!(cfg.providers(), ["localco"]);
         assert_eq!(
             cfg.active(),
-            Some(("ollama".to_owned(), None)),
+            Some(("localco".to_owned(), None)),
             "the legacy table names a provider; its model was the top-level key"
         );
 
-        cfg.upsert_provider("gemini", &[("model", "g")]);
+        cfg.upsert_provider("hostedco", &[("model", "g")]);
         let text = cfg.render();
         assert!(!text.contains("[provider]\n"), "{text}");
         assert_eq!(
-            cfg.setting("ollama", "baseUrl").as_deref(),
+            cfg.setting("localco", "baseUrl").as_deref(),
             Some("http://h:1/v1")
         );
-        assert_eq!(cfg.setting("ollama", "model").as_deref(), Some("qwen3:4b"));
-        assert_eq!(cfg.active().map(|(id, _)| id).as_deref(), Some("ollama"));
+        assert_eq!(cfg.setting("localco", "model").as_deref(), Some("small-1"));
+        assert_eq!(cfg.active().map(|(id, _)| id).as_deref(), Some("localco"));
     }
 
     #[test]

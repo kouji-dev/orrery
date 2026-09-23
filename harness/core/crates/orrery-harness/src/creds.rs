@@ -312,7 +312,7 @@ mod tests {
         let one = tempfile::tempdir().expect("a workspace");
         let two = tempfile::tempdir().expect("another");
         UserGrants::new(Some(home.path()), one.path())
-            .put("gemini", "k-1")
+            .put("vendorco", "k-1")
             .await
             .expect("a write");
         assert!(home.path().join(FILE).exists());
@@ -320,7 +320,7 @@ mod tests {
 
         let elsewhere = UserGrants::new(Some(home.path()), two.path());
         assert_eq!(
-            elsewhere.get("gemini").await.expect("a read").as_deref(),
+            elsewhere.get("vendorco").await.expect("a read").as_deref(),
             Some("k-1")
         );
     }
@@ -330,27 +330,27 @@ mod tests {
         let home = tempfile::tempdir().expect("a home");
         let ws = tempfile::tempdir().expect("a workspace");
         FileGrants::in_state_dir(ws.path())
-            .put("gemini", "old")
+            .put("vendorco", "old")
             .await
             .expect("a login from before");
 
         let store = UserGrants::new(Some(home.path()), ws.path());
         assert_eq!(
-            store.get("gemini").await.expect("a read").as_deref(),
+            store.get("vendorco").await.expect("a read").as_deref(),
             Some("old")
         );
-        assert!(store.has("gemini").await.expect("a read"));
+        assert!(store.has("vendorco").await.expect("a read"));
 
-        store.put("gemini", "new").await.expect("a new login");
+        store.put("vendorco", "new").await.expect("a new login");
         assert_eq!(
-            store.get("gemini").await.expect("a read").as_deref(),
+            store.get("vendorco").await.expect("a read").as_deref(),
             Some("new"),
             "the user file wins"
         );
 
-        store.clear("gemini").await.expect("a logout");
+        store.clear("vendorco").await.expect("a logout");
         assert!(
-            !store.has("gemini").await.expect("a read"),
+            !store.has("vendorco").await.expect("a read"),
             "gone from both"
         );
     }
