@@ -128,6 +128,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0002](decisions/0002-declarative-ui-tree.md) | The UI is a declarative tree the host owns; two tiers; fullscreen first | accepted · 2026-09-24 | `architecture.md` §6.2, §6.4, §6.7; `plans/09`, `plans/09b` |
 | [0003](decisions/0003-config-is-the-setup.md) | Configuration is the setup; keys in config (literal or `$VAR`); named provider instances; providers declare their setup; `/providers` replaces `/login` | accepted · 2026-09-24 | `plans/21`, `plans/03` |
 | [0004](decisions/0004-prompt-dock-and-caret.md) | Prompts dock above the input; the input has a caret, a label and a hint | accepted · 2026-09-24 | decision 0002 |
+| [0005](decisions/0005-reasoning-folded-and-instant-stop.md) | Reasoning is streamed and folded by default; Esc and Ctrl+D stop at once | accepted · 2026-09-24 | decision 0002; `orrery-agui` drift list |
 
 ## 6 · Open questions
 

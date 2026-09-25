@@ -7,6 +7,7 @@
 use async_trait::async_trait;
 use orrery_audit::{AuditEvent, CallOutcome, Digest};
 use orrery_proto::{AgentScope, CallId, Outcome, RuleId, Subject, ToolRef, Verdict};
+use tokio_util::sync::CancellationToken;
 
 use crate::budget::ToolBudget;
 use crate::error::ToolError;
@@ -39,6 +40,8 @@ pub struct CallCtx {
     /// What they may see.
     pub scope: AgentScope,
     budget: ToolBudget,
+    /// Fired when this one call should stop (decision 0005: a tool is told).
+    cancel: CancellationToken,
 }
 
 impl CallCtx {
@@ -50,7 +53,23 @@ impl CallCtx {
             subject,
             scope,
             budget,
+            cancel: CancellationToken::new(),
         }
+    }
+
+    /// Tie the call to the token that stops it. The kernel passes the call's
+    /// child of the turn token, so `turn.cancel` reaches the tool itself.
+    #[must_use]
+    pub fn with_cancel(mut self, cancel: CancellationToken) -> Self {
+        self.cancel = cancel;
+        self
+    }
+
+    /// The token that stops this call. One nobody fires unless
+    /// [`Self::with_cancel`] gave it another.
+    #[must_use]
+    pub fn cancel(&self) -> &CancellationToken {
+        &self.cancel
     }
 
     /// The ceiling this call runs under.

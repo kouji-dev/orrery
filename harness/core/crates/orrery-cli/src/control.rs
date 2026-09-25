@@ -133,6 +133,22 @@ impl KernelControl {
         }
     }
 
+    /// `turn.cancel`: stop the run it names. A flow's run (`!command`, a
+    /// picker) is not a kernel turn, so an id no turn answers to stops the flow
+    /// if one is up — Esc stops whatever runs (decision 0005), and a client
+    /// that only knows "the live run" need not tell the two apart.
+    pub fn cancel_run(&self, turn: TurnId) {
+        if let Some(cancel) = self.running.lock().expect("running turns").get(&turn) {
+            cancel.cancel();
+            return;
+        }
+        if let Some(flows) = &self.flows
+            && flows.busy()
+        {
+            flows.cancel();
+        }
+    }
+
     /// Start a turn and return at once with the run id.
     ///
     /// **Never waits for the turn.** A listener calls this from a sync fn while
@@ -199,9 +215,7 @@ impl ControlHandler for KernelControl {
                 Ok(serde_json::json!({ "turn": turn.to_string() }))
             }
             Request::TurnCancel { turn, .. } => {
-                if let Some(cancel) = self.running.lock().expect("running turns").get(&turn) {
-                    cancel.cancel();
-                }
+                self.cancel_run(turn);
                 Ok(serde_json::Value::Null)
             }
             Request::SessionAttach { since, .. } => {

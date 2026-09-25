@@ -159,6 +159,46 @@ impl PolicyBroker {
         }
     }
 
+    /// What a walk needs from this broker, owned, so it can run off the
+    /// async runtime.
+    fn lister(&self) -> Lister {
+        Lister {
+            engine: self.engine.clone(),
+            subject: self.subject.clone(),
+            cancel: self.cancel.clone(),
+        }
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled)
+    }
+}
+
+fn io(e: impl std::fmt::Display) -> BrokerError {
+    BrokerError::Io {
+        message: e.to_string(),
+    }
+}
+
+fn cancelled() -> BrokerError {
+    BrokerError::Cancelled {
+        reason: CancelReason::User,
+    }
+}
+
+/// How many entries a walk looks at between two checks of its token.
+const WALK_CHECK_EVERY: usize = 256;
+
+/// A directory walk, owned, so it can run on the blocking pool.
+struct Lister {
+    engine: Arc<PolicyEngine>,
+    subject: Subject,
+    cancel: Option<CancellationToken>,
+}
+
+impl Lister {
     /// Whether this call would be allowed to read this path.
     ///
     /// [`PolicyEngine::explain`] rather than [`PolicyEngine::check`] on
@@ -183,39 +223,8 @@ impl PolicyBroker {
             .as_ref()
             .is_some_and(CancellationToken::is_cancelled)
     }
-}
 
-fn io(e: impl std::fmt::Display) -> BrokerError {
-    BrokerError::Io {
-        message: e.to_string(),
-    }
-}
-
-#[async_trait]
-impl BrokerFacade for PolicyBroker {
-    async fn read(&self, req: ReadRequest) -> BrokerResult<ReadChunk> {
-        let path = self.resolve(&req.path);
-        let token = self.allow(PendingCall::read(path.display().to_string()))?;
-        // The ceiling is applied **while** reading: `LimitedReader` never pulls
-        // more than it plus one buffer, so peak memory is bounded and not just
-        // the result.
-        let ceiling = req.limit.min(self.budget.output_bytes).max(1);
-        let budget = ToolBudget::new(self.budget.wall_clock_ms, ceiling);
-        let mut reader = self.broker.read(token, &path, &budget).await.map_err(io)?;
-        let counter = reader.counter();
-        let (bytes, truncated) = reader.take_bytes().await.map_err(io)?;
-        self.peak_pull.fetch_max(counter.pulled(), Ordering::SeqCst);
-        let total = tokio::fs::metadata(&path).await.ok().map(|m| m.len());
-        Ok(ReadChunk {
-            bytes,
-            eof: !truncated,
-            total,
-        })
-    }
-
-    async fn list(&self, req: ListRequest) -> BrokerResult<Listing> {
-        let root = self.resolve(&req.path);
-        let limit = usize::try_from(req.limit).unwrap_or(usize::MAX).max(1);
+    fn walk(&self, root: PathBuf, recursive: bool, limit: usize) -> BrokerResult<Listing> {
         // A walk has to *look* at what it will not report — a readable file can
         // sit under a directory that is not itself readable — so looking has a
         // ceiling of its own. Without it, a glob over a drive is bounded only
@@ -226,6 +235,9 @@ impl BrokerFacade for PolicyBroker {
         let mut truncated = false;
         let mut queue = vec![root];
 
+        if self.cancelled() {
+            return Err(cancelled());
+        }
         'walk: while let Some(dir) = queue.pop() {
             // A directory that cannot be listed is one this call cannot see,
             // which is the same answer a denied read gives.
@@ -234,6 +246,9 @@ impl BrokerFacade for PolicyBroker {
             };
             for entry in read.flatten() {
                 examined += 1;
+                if examined % WALK_CHECK_EVERY == 0 && self.cancelled() {
+                    return Err(cancelled());
+                }
                 if examined > examined_cap {
                     truncated = true;
                     break 'walk;
@@ -241,7 +256,7 @@ impl BrokerFacade for PolicyBroker {
                 let path = entry.path();
                 let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
                 if is_dir {
-                    if req.recursive {
+                    if recursive {
                         // Descended into whatever the rules allow *inside* it:
                         // a readable file under an unreadable parent is still a
                         // readable file.
@@ -270,6 +285,49 @@ impl BrokerFacade for PolicyBroker {
         entries.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(Listing { entries, truncated })
     }
+}
+
+#[async_trait]
+impl BrokerFacade for PolicyBroker {
+    async fn read(&self, req: ReadRequest) -> BrokerResult<ReadChunk> {
+        let path = self.resolve(&req.path);
+        let token = self.allow(PendingCall::read(path.display().to_string()))?;
+        // The ceiling is applied **while** reading: `LimitedReader` never pulls
+        // more than it plus one buffer, so peak memory is bounded and not just
+        // the result.
+        let ceiling = req.limit.min(self.budget.output_bytes).max(1);
+        let budget = ToolBudget::new(self.budget.wall_clock_ms, ceiling);
+        let mut reader = self.broker.read(token, &path, &budget).await.map_err(io)?;
+        let counter = reader.counter();
+        let (bytes, truncated) = reader.take_bytes().await.map_err(io)?;
+        self.peak_pull.fetch_max(counter.pulled(), Ordering::SeqCst);
+        let total = tokio::fs::metadata(&path).await.ok().map(|m| m.len());
+        Ok(ReadChunk {
+            bytes,
+            eof: !truncated,
+            total,
+        })
+    }
+
+    async fn list(&self, req: ListRequest) -> BrokerResult<Listing> {
+        let root = self.resolve(&req.path);
+        let limit = usize::try_from(req.limit).unwrap_or(usize::MAX).max(1);
+        // `read_dir` blocks, and a glob over a big tree blocks for a long
+        // time: the walk runs on the blocking pool, and the stop races it. The
+        // walk also looks at the token itself, so an abandoned one ends soon
+        // after rather than walking on for nobody.
+        let lister = self.lister();
+        let walk = tokio::task::spawn_blocking(move || lister.walk(root, req.recursive, limit));
+        let joined = match &self.cancel {
+            Some(cancel) => tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Err(cancelled()),
+                joined = walk => joined,
+            },
+            None => walk.await,
+        };
+        joined.map_err(io)?
+    }
 
     async fn write(&self, req: WriteRequest) -> BrokerResult<()> {
         let path = self.resolve(&req.path);
@@ -288,18 +346,14 @@ impl BrokerFacade for PolicyBroker {
                 // Dropping would do this anyway; saying it out loud is what
                 // makes an atomic write revert rather than half-land.
                 handle.cancel().await;
-                return Err(BrokerError::Cancelled {
-                    reason: CancelReason::User,
-                });
+                return Err(cancelled());
             }
             handle.write_all(chunk).await.map_err(io)?;
             tokio::task::yield_now().await;
         }
         if self.cancelled() {
             handle.cancel().await;
-            return Err(BrokerError::Cancelled {
-                reason: CancelReason::User,
-            });
+            return Err(cancelled());
         }
         handle.commit().await.map_err(io)
     }
@@ -322,7 +376,16 @@ impl BrokerFacade for PolicyBroker {
             memory_bytes: self.budget.memory_bytes,
         };
         let child = self.broker.spawn(token, spec, &budget).await.map_err(io)?;
-        let out = child.wait().await.map_err(io)?;
+        // Stopping the wait is stopping the child: dropping it ends its tree.
+        let out = match &self.cancel {
+            Some(cancel) => tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Err(cancelled()),
+                out = child.wait() => out,
+            },
+            None => child.wait().await,
+        }
+        .map_err(io)?;
         Ok(SpawnOutput {
             status: out.code,
             stdout: out.stdout,

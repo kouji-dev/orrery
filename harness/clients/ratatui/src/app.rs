@@ -14,7 +14,7 @@
 //! frame. A settled turn is printed into scrollback exactly once, by id, and
 //! [`App::printed`] is what makes "exactly once" checkable.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crossterm::event::KeyEvent;
 use ratatui::buffer::Buffer;
@@ -26,7 +26,7 @@ use orrery_client::{ClientError, PromptView, StoreChange, SurfaceStore, TurnView
 use crate::composer::{Action, CommandSpec, Composer};
 use crate::event::{FrameSource, Outgoing};
 use crate::footer::Footer;
-use crate::live::{LiveRegion, Pin};
+use crate::live::{Head, LiveRegion, Pin, Thought};
 use crate::scrollback::Scrollback;
 use crate::theme::Theme;
 use crate::widgets;
@@ -115,8 +115,6 @@ pub struct App {
     /// Fullscreen: the thread's height the last time it was measured while
     /// scrolled up, so the view can hold its place as content grows.
     last_total: Option<u32>,
-    /// Fullscreen: a settled turn's height, by `(turn, width)`.
-    heights: HashMap<(String, u16), u16>,
     /// Fullscreen: the agent's state as last declared, and when it moved.
     status_seen: Option<(orrery_proto::AgentState, String)>,
     /// See `status_seen`.
@@ -134,6 +132,24 @@ pub struct App {
     /// Where typing goes, as the last draw placed it: the terminal's cursor
     /// (decision 0004). `None` when the keys go somewhere else.
     caret: Option<ratatui::layout::Position>,
+    /// Turns whose reasoning a person opened (decision 0005). View state, like
+    /// the scroll offset: never sent to the host.
+    open_thoughts: HashSet<String>,
+    /// When this client saw each turn's reasoning start and end, on its own
+    /// clock: what `Thinking… Ns` counts while the host's times are not in.
+    thought_clock: HashMap<String, (u64, Option<u64>)>,
+    /// Fullscreen: the screen row each visible folded reasoning line is on,
+    /// and its turn, as the last draw placed them: what a click is matched to.
+    thought_rows: Vec<(u16, String)>,
+    /// Fullscreen: what the thread keeps between frames, so a frame costs
+    /// what changed and not the whole transcript.
+    cache: fullscreen::ThreadCache,
+    /// Fullscreen: whether the pinned turn was on screen at the last draw. A
+    /// tick that only moves the pin redraws nothing when it is not.
+    pin_visible: bool,
+    /// What was queued while a turn ran that was then stopped: kept in the
+    /// composer, not sent on its own (decision 0005).
+    kept: Option<String>,
 }
 
 /// What the input box says when a message can be typed.
@@ -200,7 +216,6 @@ impl App {
             ended: None,
             scroll: 0,
             last_total: None,
-            heights: HashMap::new(),
             status_seen: None,
             status_at: 0,
             ui_at: None,
@@ -208,6 +223,12 @@ impl App {
             node_cursor: HashMap::new(),
             may_fill: true,
             caret: None,
+            open_thoughts: HashSet::new(),
+            thought_clock: HashMap::new(),
+            thought_rows: Vec::new(),
+            cache: fullscreen::ThreadCache::default(),
+            pin_visible: true,
+            kept: None,
         }
     }
 
@@ -291,10 +312,119 @@ impl App {
             self.dirty = true;
         }
         // Fullscreen moves while the agent's state is shown and while the
-        // banner's mark traces itself.
-        if self.fullscreen() && (self.state_moving() || self.opening()) {
-            self.dirty = true;
+        // banner's mark traces itself — but only what is on screen moves: a
+        // thread scrolled away from the pin has nothing to redraw on a tick.
+        if self.fullscreen() {
+            let moving = self.state_moving() && (self.scroll == 0 || self.pin_visible);
+            let quiet = self.prompt().is_none() && self.ended.is_none() && self.intro.is_none();
+            if moving || self.opening() {
+                self.dirty = true;
+            } else if quiet && self.scroll > 0 && !self.pin_visible {
+                self.dirty = false;
+            }
         }
+    }
+
+    /// Whether anything runs that Esc would stop: a turn, a flow, a tool, or
+    /// a message sent that has not started yet. Not one flag — a refused run
+    /// settling must not make a running one look finished.
+    #[must_use]
+    pub fn busy(&self) -> bool {
+        self.footer.in_turn
+            || !self.typed.is_empty()
+            || self
+                .store
+                .state()
+                .turns
+                .iter()
+                .any(|t| !t.settled && t.id != orrery_client::DETACHED_TURN)
+    }
+
+    /// The reasoning line a turn shows, folded or open, when it has any
+    /// (decision 0005).
+    #[must_use]
+    pub fn thought(&self, turn: &TurnView) -> Option<Thought> {
+        let r = turn.reasoning.as_ref()?;
+        let open = self.open_thoughts.contains(&turn.id);
+        let arrow = if open { "▾" } else { "▸" };
+        let local = self.thought_clock.get(&turn.id).copied();
+        let line = if r.complete {
+            let ms = r.thought_ms().filter(|ms| *ms > 0).or_else(|| {
+                let (start, end) = local?;
+                Some(end?.saturating_sub(start))
+            });
+            match ms {
+                Some(ms) if ms >= 1000 => {
+                    format!("✻ Thought for {}s {arrow}", (ms + 500) / 1000)
+                }
+                _ => {
+                    let n = r.text.trim().lines().count().max(1);
+                    let s = if n == 1 { "" } else { "s" };
+                    format!("✻ Thought ({n} line{s}) {arrow}")
+                }
+            }
+        } else {
+            let start = local.map_or(self.now_ms, |(start, _)| start);
+            format!(
+                "✻ Thinking… {}s {arrow}",
+                self.now_ms.saturating_sub(start) / 1000
+            )
+        };
+        Some(Thought {
+            line,
+            open: open.then(|| r.text.clone()),
+        })
+    }
+
+    /// Open or fold one turn's reasoning.
+    pub fn toggle_thought(&mut self, turn: &str) {
+        if !self.open_thoughts.remove(turn) {
+            self.open_thoughts.insert(turn.to_owned());
+        }
+        self.cache.folds += 1;
+        self.dirty = true;
+    }
+
+    /// Open or fold the newest reasoning: Ctrl+O. `false` when no turn has
+    /// any.
+    pub fn toggle_newest_thought(&mut self) -> bool {
+        let Some(id) = self
+            .store
+            .state()
+            .turns
+            .iter()
+            .rev()
+            .find(|t| t.reasoning.is_some())
+            .map(|t| t.id.clone())
+        else {
+            return false;
+        };
+        self.toggle_thought(&id);
+        true
+    }
+
+    /// A left click at a screen cell: on a folded reasoning line it opens or
+    /// folds it. `true` when it did.
+    pub fn click(&mut self, _col: u16, row: u16) -> bool {
+        let Some(turn) = self
+            .thought_rows
+            .iter()
+            .find(|(y, _)| *y == row)
+            .map(|(_, t)| t.clone())
+        else {
+            return false;
+        };
+        self.toggle_thought(&turn);
+        true
+    }
+
+    /// Whether any turn has reasoning to open: the footer says Ctrl+O then.
+    fn has_thought(&self) -> bool {
+        self.store
+            .state()
+            .turns
+            .iter()
+            .any(|t| t.reasoning.is_some())
     }
 
     /// Tell it which commands the host runs. The banner normally does.
@@ -351,6 +481,16 @@ impl App {
                         since: expected.saturating_sub(1),
                     });
                 }
+                StoreChange::ReasoningChanged { turn } => {
+                    let complete = self
+                        .store
+                        .turn(&turn)
+                        .and_then(|t| t.reasoning.as_ref())
+                        .is_some_and(|r| r.complete);
+                    let now = self.now_ms;
+                    let clock = self.thought_clock.entry(turn).or_insert((now, None));
+                    clock.1 = if complete { clock.1.or(Some(now)) } else { None };
+                }
                 StoreChange::TurnStarted { turn } => {
                     self.footer.in_turn = true;
                     self.started_ms = self.now_ms;
@@ -360,12 +500,27 @@ impl App {
                     }
                 }
                 StoreChange::TurnSettled { turn } => {
-                    self.footer.in_turn = false;
+                    // A refused run settling says nothing about the one still
+                    // running beside it.
+                    self.footer.in_turn = self
+                        .store
+                        .state()
+                        .turns
+                        .iter()
+                        .any(|t| !t.settled && t.id != turn && t.id != orrery_client::DETACHED_TURN);
                     self.note_ended(&turn);
-                    // The next thing typed while it ran goes now, one at a time:
-                    // it starts a run of its own, and whatever is left waits
-                    // for that one.
-                    if let Some((next, line)) = self.queued.pop_front() {
+                    let stopped = self.store.turn(&turn).is_some_and(|t| t.cancelled);
+                    if stopped {
+                        // Stopped, not finished: what was queued behind it is
+                        // kept in the composer, not sent on its own — a
+                        // cancelled turn must not look like it kept going.
+                        self.keep_queued();
+                    } else if !self.footer.in_turn
+                        && let Some((next, line)) = self.queued.pop_front()
+                    {
+                        // The next thing typed while it ran goes now, one at a
+                        // time: it starts a run of its own, and whatever is
+                        // left waits for that one.
                         self.typed.push_back(line);
                         out.push(next);
                     }
@@ -383,6 +538,37 @@ impl App {
         self.sync_asking();
         self.dirty = true;
         out
+    }
+
+    /// Everything queued behind a turn that was stopped goes back into the
+    /// composer, to be sent — or not — by the person.
+    fn keep_queued(&mut self) {
+        if self.queued.is_empty() {
+            return;
+        }
+        let lines: Vec<String> = self.queued.drain(..).map(|(_, line)| line).collect();
+        let first = lines[0].clone();
+        if self.composer.text().trim().is_empty() {
+            self.composer.set_text(lines.join("\n"));
+        }
+        self.kept = Some(if lines.len() > 1 {
+            format!("{first} (+{} more)", lines.len() - 1)
+        } else {
+            first
+        });
+    }
+
+    /// The line under the thread for each queued message, or for what was
+    /// kept after a stop.
+    fn waiting_lines(&self) -> Vec<String> {
+        if let Some(kept) = &self.kept {
+            return vec![format!("  ⎿ kept: {kept} · enter to send")];
+        }
+        self.queued
+            .iter()
+            .take(3)
+            .map(|(_, line)| format!("  ⎿ queued: {line}"))
+            .collect()
     }
 
     /// The host says which model is in use on the banner and whenever it
@@ -566,10 +752,16 @@ impl App {
                 continue;
             };
             let prompt = self.prompts.remove(&id);
-            let height = Self::turn_height_with(&turn, prompt.as_deref(), width);
+            // Scrollback is written once: the reasoning goes in folded.
+            let thought = self.thought(&turn).map(|t| Thought { open: None, ..t });
+            let head = Head {
+                echo: prompt.as_deref(),
+                thought: thought.as_ref(),
+            };
+            let height = Self::turn_height_with(&turn, head, width);
             let theme = self.theme;
             sink.insert_before(height, &mut |buf: &mut Buffer| {
-                Self::draw_turn_with(&turn, prompt.as_deref(), buf, &theme);
+                Self::draw_turn_with(&turn, head, buf, &theme);
             })?;
             self.printed.push(id);
         }
@@ -593,6 +785,7 @@ impl App {
         let area = buf.area;
         self.draws += 1;
         self.dirty = false;
+        self.footer.thought = self.has_thought();
         if self.fullscreen() {
             self.draw_fullscreen(buf);
             return;
@@ -615,7 +808,8 @@ impl App {
             0
         };
         let asking = self.asking();
-        let queued_h = u16::try_from(self.queued.len().min(3)).unwrap_or(3);
+        let waiting = self.waiting_lines();
+        let queued_h = u16::try_from(waiting.len()).unwrap_or(3);
         let chrome = footer_h
             .saturating_add(composer_h)
             .saturating_add(consent_h)
@@ -649,6 +843,7 @@ impl App {
             .or_else(|| self.holding().and_then(|id| self.store.turn(id)))
             .cloned();
         let echo = live.as_ref().and_then(|t| self.prompts.get(&t.id).cloned());
+        let thought = live.as_ref().and_then(|t| self.thought(t));
         let live_area = Rect {
             x: area.x,
             y: live_top,
@@ -660,7 +855,10 @@ impl App {
             .map(|status| self.pin(status, live_area));
         self.live.render_pinned(
             live.as_ref(),
-            echo.as_deref(),
+            Head {
+                echo: echo.as_deref(),
+                thought: thought.as_ref(),
+            },
             pin.as_ref(),
             live_area,
             buf,
@@ -674,12 +872,12 @@ impl App {
             height: h,
         };
         let mut y = area.y.saturating_add(live_h);
-        for (_, line) in self.queued.iter().take(3) {
+        for line in &waiting {
             widgets::put(
                 buf,
                 row(y, 1),
                 0,
-                &widgets::elide(&format!("  ⎿ queued: {line}"), usize::from(area.width)),
+                &widgets::elide(line, usize::from(area.width)),
                 self.theme.muted(),
             );
             y = y.saturating_add(1);
@@ -913,7 +1111,7 @@ impl App {
             Some(orrery_proto::SurfaceKind::Form { .. }) => {
                 "type the value · enter for the next field · esc to cancel"
             }
-            _ if self.footer.in_turn => "type to queue a message · esc to interrupt",
+            _ if self.busy() => "type to queue a message · esc to interrupt",
             _ => "Type a message, or / for commands",
         }
     }
@@ -947,12 +1145,42 @@ impl App {
                 _ => {}
             }
         }
+        // Ctrl+O opens or folds the newest reasoning (decision 0005), whatever
+        // else is on screen: it changes nothing but this client's view.
+        if key.code == crossterm::event::KeyCode::Char('o')
+            && key
+                .modifiers
+                .contains(crossterm::event::KeyModifiers::CONTROL)
+        {
+            self.toggle_newest_thought();
+            return Vec::new();
+        }
         // A consent bar takes the keys while it is live: it is the client's own
         // chrome, and typing into the composer under it would be answering a
         // question nobody asked.
         if let Some(prompt) = self.prompt().cloned() {
             let remaining = self.remaining_ms(&prompt);
             if widgets::question::accepts_answer(&prompt, remaining) {
+                // Stopping outranks answering (decision 0005): Esc denies and
+                // stops, ^C stops, ^D stops and quits.
+                let ctrl = key
+                    .modifiers
+                    .contains(crossterm::event::KeyModifiers::CONTROL);
+                let deny = Outgoing::Consent {
+                    prompt: prompt.id.clone(),
+                    answer: orrery_proto::ConsentAnswerKind::Deny,
+                };
+                match key.code {
+                    crossterm::event::KeyCode::Esc => return vec![deny, Outgoing::Cancel],
+                    crossterm::event::KeyCode::Char('c') if ctrl => {
+                        return vec![deny, Outgoing::Cancel];
+                    }
+                    crossterm::event::KeyCode::Char('d') if ctrl => {
+                        self.running = false;
+                        return vec![deny, Outgoing::Cancel, Outgoing::Exit];
+                    }
+                    _ => {}
+                }
                 if let Some(answer) = consent_key(key) {
                     return vec![Outgoing::Consent {
                         prompt: prompt.id,
@@ -983,27 +1211,40 @@ impl App {
             }
             return Vec::new();
         }
-        // Esc stops what is running, the way it does in Claude Code; `^C` does
+        // Esc stops whatever runs, the way it does in Claude Code; `^C` does
         // too, and clears the line when nothing is.
-        if key.code == crossterm::event::KeyCode::Esc && self.footer.in_turn {
+        let busy = self.busy();
+        if key.code == crossterm::event::KeyCode::Esc && busy {
             return vec![Outgoing::Cancel];
         }
         let before = self.composer.text().to_owned();
-        match self.composer.key(key, self.footer.in_turn) {
+        let action = self.composer.key(key, busy);
+        if self.composer.text().trim().is_empty() {
+            self.kept = None;
+        }
+        match action {
             Action::None => Vec::new(),
             Action::Redraw => {
                 self.dirty = true;
                 Vec::new()
             }
+            // ^D stops what runs and quits (decision 0005): the host gets the
+            // cancel first, and the loop gives the turn a moment to settle so
+            // what it produced is kept.
             Action::Send(Outgoing::Exit) => {
                 self.running = false;
-                vec![Outgoing::Exit]
+                if busy {
+                    vec![Outgoing::Cancel, Outgoing::Exit]
+                } else {
+                    vec![Outgoing::Exit]
+                }
             }
             Action::Send(out) => {
                 if !matches!(out, Outgoing::Submit(_) | Outgoing::Command { .. }) {
                     return vec![out];
                 }
                 let line = before.trim().to_owned();
+                self.kept = None;
                 // Typed while something runs: it waits its turn rather than
                 // opening a second run inside the first.
                 if self.footer.in_turn || !self.queued.is_empty() {
@@ -1232,13 +1473,13 @@ impl App {
     /// How many rows a settled turn needs in scrollback.
     #[must_use]
     pub fn turn_height(turn: &TurnView, width: u16) -> u16 {
-        Self::turn_height_with(turn, None, width)
+        Self::turn_height_with(turn, Head::default(), width)
     }
 
-    /// The same, with the line that started it echoed above.
+    /// The same, with the line that started it echoed above and its reasoning.
     #[must_use]
-    pub fn turn_height_with(turn: &TurnView, prompt: Option<&str>, width: u16) -> u16 {
-        LiveRegion::measure_with(Some(turn), prompt, width)
+    pub fn turn_height_with<'a>(turn: &TurnView, head: impl Into<Head<'a>>, width: u16) -> u16 {
+        LiveRegion::measure_with(Some(turn), head, width)
             .saturating_add(outcome_rows(turn, width))
             .max(1)
     }
@@ -1250,16 +1491,21 @@ impl App {
     /// worst thing a transcript can contain. So the outcome is spelled out
     /// underneath when there is one.
     pub fn draw_turn(turn: &TurnView, buf: &mut Buffer, theme: &Theme) {
-        Self::draw_turn_with(turn, None, buf, theme);
+        Self::draw_turn_with(turn, Head::default(), buf, theme);
     }
 
-    /// The same, with the line that started it echoed above.
-    pub fn draw_turn_with(turn: &TurnView, prompt: Option<&str>, buf: &mut Buffer, theme: &Theme) {
+    /// The same, with the line that started it echoed above and its reasoning.
+    pub fn draw_turn_with<'a>(
+        turn: &TurnView,
+        head: impl Into<Head<'a>>,
+        buf: &mut Buffer,
+        theme: &Theme,
+    ) {
         let area = buf.area;
         let tail = outcome_rows(turn, area.width);
         LiveRegion::default().render_with(
             Some(turn),
-            prompt,
+            head,
             Rect {
                 height: area.height.saturating_sub(tail),
                 ..area
@@ -1312,13 +1558,19 @@ fn outcome_line(turn: &TurnView) -> Option<(String, orrery_proto::TextStyle)> {
         ));
     }
     if turn.cancelled {
-        return Some(("⨯ cancelled".to_owned(), orrery_proto::TextStyle::Warning));
+        return Some(("⨯ interrupted".to_owned(), orrery_proto::TextStyle::Warning));
     }
     None
 }
 
 /// The consent bar's keys. Deliberately not the composer's.
 fn consent_key(key: KeyEvent) -> Option<orrery_proto::ConsentAnswerKind> {
+    // `^D` is not `d`: a chord answers nothing.
+    if key.modifiers.intersects(
+        crossterm::event::KeyModifiers::CONTROL | crossterm::event::KeyModifiers::ALT,
+    ) {
+        return None;
+    }
     match key.code {
         crossterm::event::KeyCode::Char('a') => Some(orrery_proto::ConsentAnswerKind::AllowOnce),
         crossterm::event::KeyCode::Char('s') => Some(orrery_proto::ConsentAnswerKind::AllowAlways),

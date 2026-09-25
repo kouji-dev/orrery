@@ -354,3 +354,106 @@ fn a_late_client_gets_the_declared_screen() {
         assert!(seen.contains("RUN_FINISHED"), "and the turn: {seen}");
     }
 }
+
+/// `POST /control` over a plain socket: the one route a test needs, with no
+/// HTTP client in the dependency tree.
+fn post_control(http: &str, body: &serde_json::Value) -> String {
+    use std::io::{Read, Write};
+    let host = http
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .expect("the endpoint names a host");
+    let body = body.to_string();
+    let mut socket = std::net::TcpStream::connect(host).expect("the HTTP listener answers");
+    write!(
+        socket,
+        "POST /control HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .expect("the request is written");
+    let mut answer = String::new();
+    socket
+        .read_to_string(&mut answer)
+        .expect("the answer is read");
+    answer
+}
+
+fn heartbeat(path: &std::path::Path) -> u64 {
+    std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
+}
+
+/// Decision 0005, non-interactive: `turn.cancel` stops a running `!command`
+/// flow, and the command's own children die with it — the contained spawn
+/// holds the whole tree.
+#[test]
+fn turn_cancel_stops_a_shell_flow_and_its_tree() {
+    let dir = common::workspace();
+    let served = serve(dir.path(), &["text-turn.jsonl"]);
+    let beat = dir.path().join("heartbeat.txt");
+    // A grandchild of the kernel: the shell starts it, and it writes on its
+    // own until something kills it. A script file, so the line holds no
+    // quotes for `cmd /C` to mangle.
+    #[cfg(windows)]
+    let line = {
+        std::fs::write(
+            dir.path().join("beat.ps1"),
+            "while ($true) { Add-Content -LiteralPath heartbeat.txt -Value 1; Start-Sleep -Milliseconds 50 }",
+        )
+        .unwrap();
+        "powershell -NoProfile -ExecutionPolicy Bypass -File beat.ps1".to_owned()
+    };
+    #[cfg(not(windows))]
+    let line = {
+        std::fs::write(
+            dir.path().join("beat.sh"),
+            "( while true; do echo 1 >> heartbeat.txt; sleep 0.05; done ) & wait",
+        )
+        .unwrap();
+        "sh beat.sh".to_owned()
+    };
+
+    let answer = post_control(
+        &served.http,
+        &serde_json::json!({
+            "t": "command",
+            "id": orrery_proto::ReqId::new().to_string(),
+            "session": served.session,
+            "name": "!",
+            "args": line,
+        }),
+    );
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+
+    let started = Instant::now();
+    while heartbeat(&beat) == 0 {
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "the command never started"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    // Any id no turn answers to: a client stopping "the live run" need not
+    // know the flow's.
+    let answer = post_control(
+        &served.http,
+        &serde_json::json!({
+            "t": "turn.cancel",
+            "id": orrery_proto::ReqId::new().to_string(),
+            "session": served.session,
+            "turn": orrery_proto::TurnId::new().to_string(),
+        }),
+    );
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+
+    std::thread::sleep(Duration::from_millis(800));
+    let after = heartbeat(&beat);
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(
+        after,
+        heartbeat(&beat),
+        "the command's tree outlived the cancel: the heartbeat kept growing"
+    );
+    drop(served);
+}

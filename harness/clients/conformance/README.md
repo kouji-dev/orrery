@@ -115,6 +115,7 @@ events alone.
 | `task-surface` | `tool-call` | Ticking an item is one op; adding one is an op on the array. |
 | `form-surface` | `tool-call` | All five field kinds, and the sequential-prompt degradation rule. |
 | `ui-dock` | — (decision 0004) | The layout's `dock`; the input's `label` and `hint` come and go with a flow's question. |
+| `reasoning-folded` | — (decision 0005) | Reasoning is the turn's, held apart from its surfaces; the time a tool took between two blocks is not counted as thinking. |
 
 ### One scenario per core surface
 

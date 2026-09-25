@@ -341,3 +341,167 @@ fn a_list_the_host_waits_on_is_docked_and_takes_no_caret() {
     assert!(rule < pick && pick < input, "the list is in the dock:\n{screen}");
     assert!(app.caret().is_none(), "the keys answer the list, not the box");
 }
+
+// ── Decision 0005: reasoning folded, Ctrl+O and a click, instant stop ──────
+
+/// A session whose newest turn thought for three seconds, then answered.
+fn thinking_session() -> (App, u64) {
+    let (mut app, mut seq) = session(3);
+    for value in [
+        serde_json::json!({ "type": "RUN_STARTED", "threadId": "s", "runId": "think-1" }),
+        serde_json::json!({ "type": "REASONING_START", "messageId": "r1", "timestamp": 1000 }),
+        serde_json::json!({ "type": "REASONING_MESSAGE_START", "messageId": "r1", "role": "assistant" }),
+        serde_json::json!({ "type": "REASONING_MESSAGE_CONTENT", "messageId": "r1", "delta": "secret plan of the model" }),
+        serde_json::json!({ "type": "REASONING_MESSAGE_END", "messageId": "r1" }),
+        serde_json::json!({ "type": "REASONING_END", "messageId": "r1", "timestamp": 4000 }),
+        serde_json::json!({ "type": "TEXT_MESSAGE_START", "messageId": "m-t", "role": "assistant" }),
+        serde_json::json!({ "type": "TEXT_MESSAGE_CONTENT", "messageId": "m-t", "delta": "the answer" }),
+        serde_json::json!({ "type": "TEXT_MESSAGE_END", "messageId": "m-t" }),
+        serde_json::json!({ "type": "RUN_FINISHED", "threadId": "s", "runId": "think-1" }),
+    ] {
+        seq += 1;
+        app.apply(&frame(seq, value));
+    }
+    app.advance(10_000);
+    (app, seq)
+}
+
+#[test]
+fn reasoning_is_one_folded_line_and_ctrl_o_opens_and_closes_it() {
+    let (mut app, _) = thinking_session();
+    let lines = draw(&mut app);
+    assert!(has(&lines, "✻ Thought for 3s ▸"), "folded by default:\n{}", lines.join("\n"));
+    assert!(!has(&lines, "secret plan"), "the text is hidden while folded");
+    assert!(has(&lines, "the answer"));
+    assert!(has(&lines, "ctrl+o thinking"), "the footer says how to open it");
+
+    key(&mut app, KeyCode::Char('o'), KeyModifiers::CONTROL);
+    let lines = draw(&mut app);
+    assert!(has(&lines, "✻ Thought for 3s ▾"), "{}", lines.join("\n"));
+    assert!(has(&lines, "secret plan"), "open shows the text:\n{}", lines.join("\n"));
+
+    key(&mut app, KeyCode::Char('o'), KeyModifiers::CONTROL);
+    let lines = draw(&mut app);
+    assert!(!has(&lines, "secret plan"), "a second Ctrl+O folds it again");
+}
+
+#[test]
+fn a_click_on_the_folded_line_toggles_it_and_elsewhere_does_nothing() {
+    let (mut app, _) = thinking_session();
+    let lines = draw(&mut app);
+    let row = row_of(&lines, "✻ Thought for").expect("the folded line is on screen");
+    let row = u16::try_from(row).unwrap();
+    assert!(!app.click(0, row.saturating_sub(1)), "a click beside it is not on it");
+    assert!(app.click(3, row), "a click on it toggles it");
+    assert!(has(&draw(&mut app), "secret plan"));
+    let lines = draw(&mut app);
+    let row = u16::try_from(row_of(&lines, "✻ Thought for").unwrap()).unwrap();
+    assert!(app.click(10, row));
+    assert!(!has(&draw(&mut app), "secret plan"), "a second click folds it");
+}
+
+/// The render cache is keyed by fold as well as turn and width: a settled
+/// turn drawn folded is not what it shows open, nor at another width.
+#[test]
+fn a_settled_turn_is_redrawn_when_its_fold_or_the_width_changes() {
+    let (mut app, _) = thinking_session();
+    let folded = draw(&mut app);
+    app.toggle_newest_thought();
+    let open = draw(&mut app);
+    assert_ne!(folded, open);
+    app.toggle_newest_thought();
+    assert_eq!(draw(&mut app), folded, "folded again reads as before");
+    let (narrow, _) = draw_at(&mut app, 40, 20);
+    assert!(has(&narrow, "✻ Thought for 3s ▸"), "{}", narrow.join("\n"));
+}
+
+/// Scrolling a 500-turn session at 80x40: a burst of wheel notches is one
+/// draw, and holding the view while scrolled up does not re-measure the
+/// whole session each frame.
+#[test]
+fn a_scroll_batch_over_500_turns_is_one_cheap_draw() {
+    let (mut app, _) = session(500);
+    let mut buf = Buffer::empty(Rect::new(0, 0, 80, 40));
+    app.resize(80);
+    app.draw(&mut buf);
+    let draws = app.draws();
+    // What the host loop does with a flick of the wheel: thirty notches
+    // folded into one offset, then one draw.
+    for _ in 0..30 {
+        app.scroll_by(3);
+    }
+    let started = std::time::Instant::now();
+    assert!(app.draw_if_dirty(&mut buf));
+    let first = started.elapsed();
+    assert_eq!(app.draws(), draws + 1, "thirty notches, one draw");
+    assert_eq!(app.scrolled(), 90);
+
+    // Scrolled up, frame after frame: each one costs the screen, not the
+    // session.
+    let started = std::time::Instant::now();
+    for _ in 0..20 {
+        app.scroll_by(1);
+        app.draw(&mut buf);
+    }
+    let per_frame = started.elapsed() / 20;
+    assert!(first.as_millis() < 400, "the first scrolled frame took {first:?}");
+    assert!(per_frame.as_millis() < 25, "a scrolled frame took {per_frame:?}");
+}
+
+/// Esc stops what runs even when the one flag says nothing does: a refused
+/// run (`flow.busy`) settling beside a live turn must not hide it.
+#[test]
+fn esc_stops_a_run_a_refused_run_settled_beside() {
+    use orrery_client_ratatui::event::Outgoing;
+    let (mut app, mut seq) = session(0);
+    for value in [
+        serde_json::json!({ "type": "RUN_STARTED", "threadId": "s", "runId": "real" }),
+        serde_json::json!({ "type": "RUN_STARTED", "threadId": "s", "runId": "refused" }),
+        serde_json::json!({ "type": "RUN_ERROR", "message": "a turn is running", "code": "turn:flow.busy" }),
+    ] {
+        seq += 1;
+        app.apply(&frame(seq, value));
+    }
+    assert!(app.busy(), "the real run is still going");
+    assert_eq!(app.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)), [Outgoing::Cancel]);
+}
+
+#[test]
+fn ctrl_d_stops_then_quits_while_busy_and_just_quits_when_idle() {
+    use orrery_client_ratatui::event::Outgoing;
+    let (mut idle, _) = session(0);
+    assert_eq!(
+        idle.key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL)),
+        [Outgoing::Exit]
+    );
+    let (mut app, seq) = session(0);
+    app.apply(&frame(seq + 1, serde_json::json!({ "type": "RUN_STARTED", "threadId": "s", "runId": "r" })));
+    assert_eq!(
+        app.key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL)),
+        [Outgoing::Cancel, Outgoing::Exit]
+    );
+}
+
+/// A message queued behind a turn that is then stopped stays in the
+/// composer, marked kept, and is not sent on its own.
+#[test]
+fn a_message_queued_behind_a_stopped_turn_is_kept_not_sent() {
+    let (mut app, mut seq) = session(0);
+    seq += 1;
+    app.apply(&frame(seq, serde_json::json!({ "type": "RUN_STARTED", "threadId": "s", "runId": "r" })));
+    app.paste("next question");
+    assert!(app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)).is_empty(), "queued");
+    let mut out = Vec::new();
+    for value in [
+        serde_json::json!({ "type": "CUSTOM", "name": "orrery.turn.cancelled", "value": { "run_id": "r", "reason": "user" } }),
+        serde_json::json!({ "type": "RUN_FINISHED", "threadId": "s", "runId": "r" }),
+    ] {
+        seq += 1;
+        out.extend(app.apply(&frame(seq, value)));
+    }
+    assert!(out.is_empty(), "nothing was sent: {out:?}");
+    assert_eq!(app.composer().text(), "next question");
+    let lines = draw(&mut app);
+    assert!(has(&lines, "⎿ kept: next question"), "{}", lines.join("\n"));
+    assert!(has(&lines, "⨯ interrupted"), "{}", lines.join("\n"));
+}

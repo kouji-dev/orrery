@@ -27,6 +27,9 @@ import {
 /** The turn surfaces land in when replay picks up mid-turn. */
 export const DETACHED_TURN = "(detached)";
 
+/** What separates two blocks of one turn's reasoning. */
+const BLOCK_GAP = "\n\n";
+
 /** A hole in the sequence. */
 export interface Gap {
   expected: number;
@@ -60,6 +63,26 @@ export interface TurnError {
   code: string | null;
 }
 
+/**
+ * A turn's reasoning (decision 0005): drawn folded, as one line, until a
+ * person opens it. `ended_ms - started_ms` is the time spent thinking: the
+ * start moves forward past any gap between blocks, so a tool's time between
+ * two blocks is not counted.
+ */
+export interface ReasoningView {
+  text: string;
+  started_ms: number | null;
+  ended_ms: number | null;
+  /** `false` while it streams. */
+  complete: boolean;
+}
+
+/** How long it thought for, when the host said. */
+export function thoughtMs(r: ReasoningView): number | null {
+  if (r.started_ms === null || r.ended_ms === null) return null;
+  return Math.max(0, r.ended_ms - r.started_ms);
+}
+
 /** One turn: everything the kernel did about one input. */
 export interface TurnView {
   id: string;
@@ -69,6 +92,8 @@ export interface TurnView {
   /** In insertion order, not sorted. */
   surfaces: SurfaceView[];
   prompts: PromptView[];
+  /** What the model thought before answering, when it said. */
+  reasoning?: ReasoningView;
 }
 
 /** The whole store, in the shape the conformance fixtures assert. */
@@ -87,6 +112,8 @@ export type StoreChange =
   | { kind: "turn-settled"; turn: string }
   | { kind: "surface-changed"; turn: string; surface: string }
   | { kind: "surface-removed"; turn: string; surface: string }
+  /** The turn's reasoning started, grew or ended. */
+  | { kind: "reasoning-changed"; turn: string }
   | { kind: "prompt-raised"; prompt: string }
   | { kind: "prompt-resolved"; prompt: string }
   /** The UI document changed; `path` is relative to `/ui`, `""` for all of it. */
@@ -280,6 +307,30 @@ export class SurfaceStore {
           }
         });
       }
+      case EventType.REASONING_START:
+        return this.reasoning((r) => {
+          const at = event.timestamp ?? null;
+          if (at !== null && r.started_ms !== null && r.ended_ms !== null) {
+            // A second block after a gap: move the start forward by the gap.
+            r.started_ms = Math.max(0, at - Math.max(0, r.ended_ms - r.started_ms));
+          } else if (r.started_ms === null) {
+            r.started_ms = at;
+          }
+          if (r.text !== "" && !r.text.endsWith(BLOCK_GAP)) r.text += BLOCK_GAP;
+          r.complete = false;
+        });
+      case EventType.REASONING_MESSAGE_START:
+      case EventType.REASONING_MESSAGE_END:
+        return [{ kind: "ignored", what: event.type }];
+      case EventType.REASONING_MESSAGE_CONTENT:
+        return this.reasoning((r) => {
+          r.text += event.delta;
+        });
+      case EventType.REASONING_END:
+        return this.reasoning((r) => {
+          r.ended_ms = event.timestamp ?? r.ended_ms ?? r.started_ms;
+          r.complete = true;
+        });
       case EventType.STATE_SNAPSHOT: {
         const changes = this.uiSnapshot(event.snapshot);
         const hasSurfaces =
@@ -325,10 +376,23 @@ export class SurfaceStore {
     return [{ kind: "surface-changed", turn: turn.id, surface: id }];
   }
 
+  /** Change the live turn's reasoning, opening it if this is the first. */
+  private reasoning(edit: (r: ReasoningView) => void): StoreChange[] {
+    const turn = this.target();
+    turn.reasoning ??= { text: "", started_ms: null, ended_ms: null, complete: false };
+    edit(turn.reasoning);
+    return [{ kind: "reasoning-changed", turn: turn.id }];
+  }
+
   private settle(error: TurnError | null): StoreChange[] {
     const turn = this.target();
     turn.settled = true;
     turn.error = error;
+    // Reasoning a turn never closed is closed by its end.
+    if (turn.reasoning && !turn.reasoning.complete) {
+      turn.reasoning.complete = true;
+      turn.reasoning.ended_ms ??= turn.reasoning.started_ms;
+    }
     // A turn that stopped closes its message as cancelled, never as done: a
     // half-answer must not read as an answer.
     const closing: Status = turn.cancelled ? "cancelled" : "done";

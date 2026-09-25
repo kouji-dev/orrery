@@ -229,10 +229,46 @@ pub fn render(surface: &Surface, area: Rect, buf: &mut Buffer, theme: &Theme) {
 }
 
 /// How many lines it wants.
+///
+/// Remembered by content and width: a frame measures a surface before it
+/// draws it, and the live turn is measured every frame while it streams.
+/// Parsing it once per draw rather than two to four times is most of what a
+/// long answer cost to scroll past.
 #[must_use]
 pub fn measure(surface: &Surface, width: u16) -> u16 {
+    use std::hash::{Hash, Hasher};
     let Some((value, complete)) = parts(surface) else {
         return 0;
     };
-    u16::try_from(lines(value, complete, width, &Theme::monochrome()).len()).unwrap_or(u16::MAX)
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    value.hash(&mut hasher);
+    complete.hash(&mut hasher);
+    width.hash(&mut hasher);
+    let key = hasher.finish();
+    if let Some(rows) = MEASURED.with(|m| {
+        m.borrow()
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, rows)| *rows)
+    }) {
+        return rows;
+    }
+    let rows = u16::try_from(lines(value, complete, width, &Theme::monochrome()).len())
+        .unwrap_or(u16::MAX);
+    MEASURED.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.len() >= MEASURED_KEEP {
+            m.remove(0);
+        }
+        m.push((key, rows));
+    });
+    rows
+}
+
+/// How many measurements [`measure`] remembers.
+const MEASURED_KEEP: usize = 64;
+
+thread_local! {
+    /// Recent measurements, by a hash of what was measured.
+    static MEASURED: std::cell::RefCell<Vec<(u64, u16)>> = const { std::cell::RefCell::new(Vec::new()) };
 }

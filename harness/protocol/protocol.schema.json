@@ -1187,6 +1187,133 @@
           }
         },
         {
+          "description": "A run of the model's reasoning (decision 0005). Every client folds it under one line until a person opens it.",
+          "type": "object",
+          "required": [
+            "at_ms",
+            "seq",
+            "t",
+            "text",
+            "turn"
+          ],
+          "properties": {
+            "at_ms": {
+              "description": "When it was produced, on the host's clock.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "reasoning"
+              ]
+            },
+            "text": {
+              "description": "The text.",
+              "type": "string"
+            },
+            "turn": {
+              "description": "Which turn is thinking.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TurnId"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "description": "The reasoning in progress is complete: the answer, a tool call or the end of the turn came next.",
+          "type": "object",
+          "required": [
+            "at_ms",
+            "seq",
+            "t",
+            "turn"
+          ],
+          "properties": {
+            "at_ms": {
+              "description": "When it ended, on the host's clock.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "reasoning.end"
+              ]
+            },
+            "turn": {
+              "description": "Which turn.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TurnId"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "description": "A turn was stopped rather than finished (decision 0005). The partial answer stays; a client marks it interrupted.",
+          "type": "object",
+          "required": [
+            "reason",
+            "seq",
+            "t",
+            "turn"
+          ],
+          "properties": {
+            "reason": {
+              "description": "Why.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/CancelReason"
+                }
+              ]
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "turn.cancelled"
+              ]
+            },
+            "turn": {
+              "description": "Which turn.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TurnId"
+                }
+              ]
+            }
+          }
+        },
+        {
           "description": "The whole UI document (decision 0002). Sent when a client attaches, and whenever a patch could not be trusted to land on what it has.",
           "type": "object",
           "required": [

@@ -68,6 +68,19 @@ export type AguiEvent =
       content: string;
       outcome?: Outcome;
     }
+  | { type: typeof EventType.REASONING_START; messageId: string; timestamp?: number }
+  | {
+      type: typeof EventType.REASONING_MESSAGE_START;
+      messageId: string;
+      role: string;
+    }
+  | {
+      type: typeof EventType.REASONING_MESSAGE_CONTENT;
+      messageId: string;
+      delta: string;
+    }
+  | { type: typeof EventType.REASONING_MESSAGE_END; messageId: string }
+  | { type: typeof EventType.REASONING_END; messageId: string; timestamp?: number }
   | { type: typeof EventType.STATE_SNAPSHOT; snapshot: unknown }
   | { type: typeof EventType.STATE_DELTA; delta: PatchOp[] }
   | { type: typeof EventType.CUSTOM; name: string; value: Record<string, unknown> };

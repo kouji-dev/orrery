@@ -167,6 +167,46 @@ pub enum AguiEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         outcome: Option<serde_json::Value>,
     },
+    /// The model began reasoning (decision 0005).
+    #[serde(rename = "REASONING_START", rename_all = "camelCase")]
+    ReasoningStart {
+        /// The reasoning's id.
+        message_id: String,
+        /// When, in ms on the host's clock: what "Thought for Ns" counts from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timestamp: Option<u64>,
+    },
+    /// A reasoning message opened.
+    #[serde(rename = "REASONING_MESSAGE_START", rename_all = "camelCase")]
+    ReasoningMessageStart {
+        /// Which message.
+        message_id: String,
+        /// Always `assistant` for us.
+        role: String,
+    },
+    /// A chunk of that reasoning.
+    #[serde(rename = "REASONING_MESSAGE_CONTENT", rename_all = "camelCase")]
+    ReasoningMessageContent {
+        /// Which message.
+        message_id: String,
+        /// The chunk.
+        delta: String,
+    },
+    /// That reasoning message is complete.
+    #[serde(rename = "REASONING_MESSAGE_END", rename_all = "camelCase")]
+    ReasoningMessageEnd {
+        /// Which message.
+        message_id: String,
+    },
+    /// The model stopped reasoning.
+    #[serde(rename = "REASONING_END", rename_all = "camelCase")]
+    ReasoningEnd {
+        /// The reasoning's id.
+        message_id: String,
+        /// When, in ms on the host's clock.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timestamp: Option<u64>,
+    },
     /// The whole shared state.
     #[serde(rename = "STATE_SNAPSHOT", rename_all = "camelCase")]
     StateSnapshot {
@@ -206,6 +246,11 @@ impl AguiEvent {
             AguiEvent::ToolCallArgs { .. } => "TOOL_CALL_ARGS",
             AguiEvent::ToolCallEnd { .. } => "TOOL_CALL_END",
             AguiEvent::ToolCallResult { .. } => "TOOL_CALL_RESULT",
+            AguiEvent::ReasoningStart { .. } => "REASONING_START",
+            AguiEvent::ReasoningMessageStart { .. } => "REASONING_MESSAGE_START",
+            AguiEvent::ReasoningMessageContent { .. } => "REASONING_MESSAGE_CONTENT",
+            AguiEvent::ReasoningMessageEnd { .. } => "REASONING_MESSAGE_END",
+            AguiEvent::ReasoningEnd { .. } => "REASONING_END",
             AguiEvent::StateSnapshot { .. } => "STATE_SNAPSHOT",
             AguiEvent::StateDelta { .. } => "STATE_DELTA",
             AguiEvent::Custom { .. } => "CUSTOM",

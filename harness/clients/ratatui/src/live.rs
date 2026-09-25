@@ -60,22 +60,83 @@ pub struct LiveRegion {
     pub field: usize,
 }
 
-/// The lines a prompt echo takes at this width.
-fn prompt_lines(prompt: Option<&str>, width: u16) -> Vec<String> {
-    let Some(prompt) = prompt.filter(|p| !p.trim().is_empty()) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for (n, line) in widgets::wrap(prompt.trim_end(), width.saturating_sub(GUTTER).max(1))
-        .into_iter()
-        .enumerate()
-    {
-        let mark = if n == 0 { "> " } else { "  " };
-        out.push(format!("{mark}{line}"));
+/// A turn's reasoning as the thread draws it (decision 0005): one folded
+/// line, and the text under it only when opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Thought {
+    /// `✻ Thought for 8s ▸`, or `✻ Thinking… 3s ▸` while it streams.
+    pub line: String,
+    /// The reasoning, when the person opened it.
+    pub open: Option<String>,
+}
+
+/// What a turn shows above its surfaces: the line that started it, then its
+/// reasoning.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Head<'a> {
+    /// The line that started it, echoed as `> …`.
+    pub echo: Option<&'a str>,
+    /// Its reasoning, folded or open.
+    pub thought: Option<&'a Thought>,
+}
+
+impl<'a> From<Option<&'a str>> for Head<'a> {
+    fn from(echo: Option<&'a str>) -> Self {
+        Self {
+            echo,
+            thought: None,
+        }
     }
-    // A blank line between what was asked and what came back.
-    out.push(String::new());
+}
+
+/// How a head line is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HeadLine {
+    Echo,
+    Thought,
+    Reasoning,
+}
+
+/// The lines the head takes at this width.
+fn head_lines(head: Head<'_>, width: u16) -> Vec<(String, HeadLine)> {
+    let mut out = Vec::new();
+    if let Some(prompt) = head.echo.filter(|p| !p.trim().is_empty()) {
+        for (n, line) in widgets::wrap(prompt.trim_end(), width.saturating_sub(GUTTER).max(1))
+            .into_iter()
+            .enumerate()
+        {
+            let mark = if n == 0 { "> " } else { "  " };
+            out.push((format!("{mark}{line}"), HeadLine::Echo));
+        }
+        // A blank line between what was asked and what came back.
+        out.push((String::new(), HeadLine::Echo));
+    }
+    if let Some(thought) = head.thought {
+        out.push((
+            widgets::elide(&thought.line, usize::from(width.max(1))),
+            HeadLine::Thought,
+        ));
+        if let Some(text) = &thought.open {
+            for line in widgets::wrap(text.trim(), width.saturating_sub(GUTTER).max(1)) {
+                out.push((format!("  {line}"), HeadLine::Reasoning));
+            }
+        }
+        out.push((String::new(), HeadLine::Thought));
+    }
     out
+}
+
+/// The row of a turn the folded reasoning line is on, counted from the
+/// turn's top: what a click is matched against.
+#[must_use]
+pub fn thought_row(head: Head<'_>, width: u16) -> Option<u16> {
+    head.thought?;
+    let lines = head_lines(Head { thought: None, ..head }, width);
+    u16::try_from(lines.len()).ok()
+}
+
+fn head_height(head: Head<'_>, width: u16) -> u16 {
+    u16::try_from(head_lines(head, width).len()).unwrap_or(u16::MAX)
 }
 
 /// Whether a surface is prose that gets the gutter mark.
@@ -87,13 +148,13 @@ impl LiveRegion {
     /// How many rows the turn's surfaces want at this width.
     #[must_use]
     pub fn measure(turn: Option<&TurnView>, width: u16) -> u16 {
-        Self::measure_with(turn, None, width)
+        Self::measure_with(turn, Head::default(), width)
     }
 
     /// The same, with the prompt that started it echoed above.
     #[must_use]
-    pub fn measure_with(turn: Option<&TurnView>, prompt: Option<&str>, width: u16) -> u16 {
-        let echo = u16::try_from(prompt_lines(prompt, width).len()).unwrap_or(u16::MAX);
+    pub fn measure_with<'a>(turn: Option<&TurnView>, head: impl Into<Head<'a>>, width: u16) -> u16 {
+        let echo = head_height(head.into(), width);
         let Some(turn) = turn else { return echo };
         turn.surfaces
             .iter()
@@ -110,34 +171,35 @@ impl LiveRegion {
 
     /// Draw the turn's surfaces, top-aligned, clipped to `area`.
     pub fn render(&self, turn: Option<&TurnView>, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        self.render_with(turn, None, area, buf, theme);
+        self.render_with(turn, Head::default(), area, buf, theme);
     }
 
     /// The same, with the prompt that started it echoed above.
-    pub fn render_with(
+    pub fn render_with<'a>(
         &self,
         turn: Option<&TurnView>,
-        prompt: Option<&str>,
+        head: impl Into<Head<'a>>,
         area: Rect,
         buf: &mut Buffer,
         theme: &Theme,
     ) {
-        self.render_pinned(turn, prompt, None, area, buf, theme);
+        self.render_pinned(turn, head, None, area, buf, theme);
     }
 
     /// The same, with the agent's state pinned to the last thing in the turn:
     /// its words under that element, and its mark in the gutter on their
     /// left, at the element's foot. With a pin the view follows the tail, so
     /// the newest line and the mark under it are always on screen.
-    pub fn render_pinned(
+    pub fn render_pinned<'a>(
         &self,
         turn: Option<&TurnView>,
-        prompt: Option<&str>,
+        head: impl Into<Head<'a>>,
         pin: Option<&Pin>,
         area: Rect,
         buf: &mut Buffer,
         theme: &Theme,
     ) {
+        let prompt = head.into();
         let Some(pin) = pin else {
             self.draw(turn, prompt, None, area, buf, theme);
             return;
@@ -166,17 +228,17 @@ impl LiveRegion {
     /// Rows the turn takes with a pin on its last element: what a thread
     /// that lays turns out one under another needs to know.
     #[must_use]
-    pub fn measure_pinned(
+    pub fn measure_pinned<'a>(
         turn: Option<&TurnView>,
-        prompt: Option<&str>,
+        head: impl Into<Head<'a>>,
         pin: &Pin,
         width: u16,
     ) -> u16 {
-        Self::height_pinned(turn, prompt, pin, width)
+        Self::height_pinned(turn, head.into(), pin, width)
     }
 
-    fn height_pinned(turn: Option<&TurnView>, prompt: Option<&str>, pin: &Pin, width: u16) -> u16 {
-        let echo = u16::try_from(prompt_lines(prompt, width).len()).unwrap_or(u16::MAX);
+    fn height_pinned(turn: Option<&TurnView>, prompt: Head<'_>, pin: &Pin, width: u16) -> u16 {
+        let echo = head_height(prompt, width);
         let views = turn.map_or(&[][..], |t| t.surfaces.as_slice());
         let (last, rest) = match views.split_last() {
             Some((last, rest)) => (Some(last), rest),
@@ -192,7 +254,7 @@ impl LiveRegion {
     fn draw(
         &self,
         turn: Option<&TurnView>,
-        prompt: Option<&str>,
+        prompt: Head<'_>,
         pin: Option<&Pin>,
         area: Rect,
         buf: &mut Buffer,
@@ -200,10 +262,16 @@ impl LiveRegion {
     ) {
         let mut y = area.y;
         let bottom = area.y.saturating_add(area.height);
-        for line in prompt_lines(prompt, area.width) {
+        for (line, kind) in head_lines(prompt, area.width) {
             if y >= bottom {
                 return;
             }
+            let style = match kind {
+                HeadLine::Echo | HeadLine::Thought => theme.muted(),
+                HeadLine::Reasoning => theme
+                    .muted()
+                    .add_modifier(ratatui::style::Modifier::ITALIC),
+            };
             widgets::put(
                 buf,
                 Rect {
@@ -213,7 +281,7 @@ impl LiveRegion {
                 },
                 0,
                 &line,
-                theme.muted(),
+                style,
             );
             y += 1;
         }

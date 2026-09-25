@@ -639,7 +639,21 @@ impl Kernel {
         // the turn: the answer cannot change between here and there, and asking
         // for a login *after* appending a turn and building a context means a
         // client has to unwind both.
-        if let Some(reason) = self.needs_login().await {
+        //
+        // A refresh is a network round trip, so it races the stop: Esc during
+        // it ends the turn at once, before anything was written.
+        let login = tokio::select! {
+            biased;
+            login = self.needs_login() => login,
+            () = cancel.token().cancelled() => {
+                return Ok(TurnOutcome::Cancelled {
+                    turn,
+                    reason: cancel.reason(),
+                    usage: Usage::default(),
+                });
+            }
+        };
+        if let Some(reason) = login {
             return Ok(TurnOutcome::NeedsLogin { reason });
         }
 
@@ -675,7 +689,7 @@ impl Kernel {
         // Memory first, and inside the floor so compaction cannot summarise it
         // away mid-turn: recalled content opens the volatile suffix (§4.3), and
         // the row is what makes that reproducible on a replay.
-        self.recall_into_tree(&lease, &input).await?;
+        self.recall_into_tree(&lease, &input, &cancel).await?;
         self.store
             .append(
                 &lease,
@@ -1088,12 +1102,15 @@ impl Kernel {
         }
 
         let call_cancel = pass_cancel.child();
+        // The call's own token rides along, so the tool is told when it is
+        // stopped (decision 0005) rather than only dropped.
         let call_ctx = CallCtx::new(
             call.call,
             input.subject.clone(),
             input.scope.clone(),
             self.config.tool_budget,
-        );
+        )
+        .with_cancel(call_cancel.token().clone());
         let outcome = tokio::select! {
             biased;
             () = call_cancel.token().cancelled() => {
@@ -1526,7 +1543,11 @@ impl Kernel {
         attempt: u32,
         cancel: &TurnCancel,
     ) -> Result<PassResult, PassFailure> {
-        let mut stream = self.provider.stream(request, cancel.token().clone());
+        // A `<think>` block at the start of the text is reasoning, whoever
+        // produced it (decision 0005).
+        let mut stream = crate::think::split_inline_thinking(
+            self.provider.stream(request, cancel.token().clone()),
+        );
         let mut accumulator = ToolCallAccumulator::new();
         let mut result = PassResult {
             pass,
@@ -1602,13 +1623,22 @@ impl Kernel {
         &self,
         lease: &BranchLease,
         input: &TurnInput,
+        cancel: &TurnCancel,
     ) -> Result<(), KernelError> {
         let max = self.provider.capabilities().max_context;
         let window = TokenBudget {
             max,
             reserve: self.reserve_for(max),
         };
-        for (provider, entries) in self.memory.recall_rows(&input.input, window).await {
+        // Recall may search an index or reach a service, so it races the
+        // stop. A stopped recall writes nothing; the loop that follows sees
+        // the token and settles the turn `Cancelled`, not failed.
+        let rows = tokio::select! {
+            biased;
+            rows = self.memory.recall_rows(&input.input, window) => rows,
+            () = cancel.token().cancelled() => return Ok(()),
+        };
+        for (provider, entries) in rows {
             if entries.is_empty() {
                 continue;
             }

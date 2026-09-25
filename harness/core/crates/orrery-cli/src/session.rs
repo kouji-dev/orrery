@@ -89,6 +89,10 @@ struct Live {
     tools: Vec<Outcome>,
     /// What went wrong in this turn, if anything did: it ends as `error`.
     failed: Option<String>,
+    /// The turn running now, which reasoning is published under.
+    turn: Option<TurnId>,
+    /// Whether reasoning is streaming right now (decision 0005).
+    thinking: bool,
 }
 
 impl std::fmt::Debug for Publisher {
@@ -209,6 +213,8 @@ impl Publisher {
         live.surface = None;
         live.tools.clear();
         live.failed = None;
+        live.turn = Some(turn);
+        live.thinking = false;
         drop(live);
         self.publish(Event::TurnStarted {
             seq: self.next(),
@@ -221,11 +227,57 @@ impl Publisher {
         );
     }
 
+    /// A run of the model's reasoning (decision 0005): streamed, and folded
+    /// by every client until a person opens it.
+    pub fn thinking(&self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let mut live = self.state.lock().expect("publisher");
+        let Some(turn) = live.turn else { return };
+        live.thinking = true;
+        drop(live);
+        self.publish(Event::Reasoning {
+            seq: self.next(),
+            turn,
+            text: text.to_owned(),
+            at_ms: self.hub.clock().now_ms(),
+        });
+    }
+
+    /// The reasoning in progress, if any, is over: the answer, a tool call or
+    /// the end of the turn came next.
+    fn thinking_done(&self) {
+        let mut live = self.state.lock().expect("publisher");
+        if !std::mem::take(&mut live.thinking) {
+            return;
+        }
+        let Some(turn) = live.turn else { return };
+        drop(live);
+        self.publish(Event::ReasoningEnd {
+            seq: self.next(),
+            turn,
+            at_ms: self.hub.clock().now_ms(),
+        });
+    }
+
+    /// The turn was stopped rather than finished (decision 0005): every
+    /// client marks the partial answer interrupted.
+    pub fn cancelled(&self, turn: TurnId, reason: orrery_proto::CancelReason) {
+        self.thinking_done();
+        self.publish(Event::TurnCancelled {
+            seq: self.next(),
+            turn,
+            reason,
+        });
+    }
+
     /// A run of assistant prose, as the provider produced it.
     pub fn text(&self, text: &str) {
         if text.is_empty() {
             return;
         }
+        self.thinking_done();
         let open = self.state.lock().expect("publisher").surface;
         let patch = match open {
             Some(id) => SurfacePatch::Append {
@@ -264,6 +316,7 @@ impl Publisher {
     /// which was every real call: no `tool.started` went out, so a client
     /// never saw a tool run, only its result arriving from nowhere.
     pub fn tool_started(&self, call: orrery_proto::CallId, name: &str) {
+        self.thinking_done();
         let resolved = name
             .parse()
             .ok()
@@ -353,6 +406,7 @@ impl Publisher {
     /// The turn is over. Closes any open message first, so no client is left
     /// holding an unterminated one.
     pub fn turn_settled(&self, turn: TurnId, usage: Usage) -> Vec<Outcome> {
+        self.thinking_done();
         let mut live = self.state.lock().expect("publisher");
         let open = live.surface.take();
         let tools = live.tools.clone();
@@ -463,12 +517,14 @@ impl Provider for Narrating {
         cancel: CancellationToken,
     ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
         let publisher = self.publisher.clone();
-        self.inner
-            .stream(req, cancel)
+        // A leading `<think>` block is reasoning, not answer (decision 0005);
+        // split here so the answer published is the answer the kernel keeps.
+        orrery_kernel::split_inline_thinking(self.inner.stream(req, cancel))
             .map(move |item| {
                 if let Ok(event) = &item {
                     match event {
                         ModelEvent::TextDelta { text } => publisher.text(text),
+                        ModelEvent::ThinkingDelta { text } => publisher.thinking(text),
                         ModelEvent::ToolUseStart { call, name } => {
                             publisher.tool_started(*call, name);
                         }
@@ -1162,14 +1218,16 @@ impl Session {
                     TurnOutcome::StoppedByBudget { kind, .. } => {
                         publisher.error("turn.budget", &stopped_by(*kind), false);
                     }
-                    TurnOutcome::Cancelled { reason, .. } => match reason {
-                        orrery_proto::CancelReason::User => publisher.note("Interrupted."),
-                        other => publisher.error(
-                            "turn.cancelled",
-                            &format!("the turn was stopped: {other:?}"),
-                            false,
-                        ),
-                    },
+                    TurnOutcome::Cancelled { reason, .. } => {
+                        publisher.cancelled(turn, *reason);
+                        if *reason != orrery_proto::CancelReason::User {
+                            publisher.error(
+                                "turn.cancelled",
+                                &format!("the turn was stopped: {reason:?}"),
+                                false,
+                            );
+                        }
+                    }
                     _ => {}
                 }
                 let tools = publisher.turn_settled(turn, outcome.usage());

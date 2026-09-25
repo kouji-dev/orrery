@@ -115,6 +115,58 @@ export type Event =
     }
   | {
       /**
+       * When it was produced, on the host's clock.
+       */
+      at_ms: number;
+      /**
+       * Where this sits in the session's order.
+       */
+      seq: Seq;
+      t: "reasoning";
+      /**
+       * The text.
+       */
+      text: string;
+      /**
+       * Which turn is thinking.
+       */
+      turn: TurnId;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * When it ended, on the host's clock.
+       */
+      at_ms: number;
+      /**
+       * Where this sits in the session's order.
+       */
+      seq: Seq;
+      t: "reasoning.end";
+      /**
+       * Which turn.
+       */
+      turn: TurnId;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Why.
+       */
+      reason: CancelReason;
+      /**
+       * Where this sits in the session's order.
+       */
+      seq: Seq;
+      t: "turn.cancelled";
+      /**
+       * Which turn.
+       */
+      turn: TurnId;
+      [k: string]: unknown;
+    }
+  | {
+      /**
        * The document.
        */
       doc: UiDoc;

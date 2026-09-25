@@ -71,6 +71,11 @@ pub const EMITTED: &[&str] = &[
     "TOOL_CALL_ARGS",
     "TOOL_CALL_END",
     "TOOL_CALL_RESULT",
+    "REASONING_START",
+    "REASONING_MESSAGE_START",
+    "REASONING_MESSAGE_CONTENT",
+    "REASONING_MESSAGE_END",
+    "REASONING_END",
     "STATE_SNAPSHOT",
     "STATE_DELTA",
     "CUSTOM",
@@ -95,25 +100,8 @@ pub const KNOWN_UNEMITTED: &[(&str, &str)] = &[
         "likewise: our differ knows where a call begins",
     ),
     (
-        "REASONING_START",
-        "§4.6 reasoning surfaces land with plan 09",
-    ),
-    ("REASONING_END", "§4.6 reasoning surfaces land with plan 09"),
-    (
-        "REASONING_MESSAGE_START",
-        "§4.6 reasoning surfaces land with plan 09",
-    ),
-    (
-        "REASONING_MESSAGE_CONTENT",
-        "§4.6 reasoning surfaces land with plan 09",
-    ),
-    (
-        "REASONING_MESSAGE_END",
-        "§4.6 reasoning surfaces land with plan 09",
-    ),
-    (
         "REASONING_MESSAGE_CHUNK",
-        "§4.6 reasoning surfaces land with plan 09",
+        "a convenience form of MESSAGE_START/CONTENT/END; we always send the three",
     ),
     (
         "REASONING_ENCRYPTED_VALUE",

@@ -41,6 +41,11 @@ const KNOWN = new Set([
   "TOOL_CALL_ARGS",
   "TOOL_CALL_END",
   "TOOL_CALL_RESULT",
+  "REASONING_START",
+  "REASONING_MESSAGE_START",
+  "REASONING_MESSAGE_CONTENT",
+  "REASONING_MESSAGE_END",
+  "REASONING_END",
   "STATE_SNAPSHOT",
   "STATE_DELTA",
   "CUSTOM",
@@ -96,7 +101,7 @@ export function load(path: string): Scenario {
  * not AG-UI scenarios for a renderer, and `loadAll` is deliberately not
  * recursive.
  */
-export const SCENARIO_COUNT = 23;
+export const SCENARIO_COUNT = 24;
 
 /** Load every `*.jsonl` scenario in a directory, sorted by name. */
 export function loadAll(dir: string = fixturesDir()): Scenario[] {

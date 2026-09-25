@@ -25,6 +25,8 @@
 //! offset is rows up from the bottom: `0` follows the newest line, and while
 //! scrolled up the view holds its place as content arrives below.
 
+use std::collections::HashMap;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
@@ -33,7 +35,7 @@ use orrery_proto::{AgentState as HostState, InputMode, NodeId, NodeKind, Surface
 
 use super::App;
 use crate::composer::CommandSpec;
-use crate::live::{LiveRegion, Pin};
+use crate::live::{Head, LiveRegion, Pin};
 use crate::widgets;
 use crate::widgets::pixel::AgentState;
 
@@ -62,6 +64,48 @@ enum Docked {
 /// Rows the thread keeps however tall the dock is: the dock never pushes the
 /// conversation off the screen entirely.
 const THREAD_MIN: u16 = 3;
+
+/// How many drawn turns the thread keeps. A screen shows a handful; the rest
+/// are what scrolling back over them again finds already drawn.
+const DRAWN_KEEP: usize = 64;
+
+/// What the thread keeps between frames (the scroll-lag fix): a settled turn
+/// cannot change, so it is measured and drawn once per width and fold.
+#[derive(Default)]
+pub(crate) struct ThreadCache {
+    /// A settled turn's height, gap included, by `(turn, width, open)`.
+    heights: HashMap<(String, u16, bool), u16>,
+    /// A settled turn drawn, by `(turn, width, open)`, and the frame it was
+    /// last on screen.
+    drawn: HashMap<(String, u16, bool), (Buffer, u64)>,
+    /// The frame being drawn.
+    frame: u64,
+    /// Bumped whenever a fold opens or closes: the running total restarts.
+    pub(crate) folds: u64,
+    /// The settled turns at the front of the thread, summed.
+    prefix: Option<Prefix>,
+}
+
+/// A running total of the first `n` turns' heights.
+struct Prefix {
+    width: u16,
+    folds: u64,
+    n: usize,
+    sum: u32,
+}
+
+impl ThreadCache {
+    /// Keep the most recently shown drawn turns, drop the rest.
+    fn evict(&mut self) {
+        if self.drawn.len() <= DRAWN_KEEP * 3 / 2 {
+            return;
+        }
+        let mut ages: Vec<u64> = self.drawn.values().map(|(_, used)| *used).collect();
+        ages.sort_unstable_by(|a, b| b.cmp(a));
+        let floor = ages[DRAWN_KEEP - 1];
+        self.drawn.retain(|_, (_, used)| *used >= floor);
+    }
+}
 
 /// The design's state, from the host's.
 fn state_of(state: HostState) -> AgentState {
@@ -308,14 +352,6 @@ impl App {
         (!nodes.is_empty()).then_some(Docked::Nodes(nodes))
     }
 
-    /// The live surface the dock is drawing, so the thread leaves it out.
-    fn docked_surface(&self, doc: &UiDoc) -> Option<String> {
-        match self.docked(doc)? {
-            Docked::Surface(view) => Some(view.id),
-            Docked::Nodes(_) => None,
-        }
-    }
-
     /// A turn as the thread shows it: without the surface the dock is
     /// drawing.
     fn thread_turn<'a>(turn: &'a TurnView, hidden: Option<&str>) -> std::borrow::Cow<'a, TurnView> {
@@ -449,30 +485,47 @@ impl App {
         }
     }
 
-    /// Rows an item takes, gap included.
-    fn item_height(&mut self, doc: &UiDoc, item: &Item, width: u16, pin: Option<&Pin>) -> u16 {
-        let hidden = self.docked_surface(doc);
+    /// Rows an item takes, gap included. `hidden` is the live surface the
+    /// dock is drawing, worked out once per frame.
+    fn item_height(
+        &self,
+        cache: &mut ThreadCache,
+        doc: &UiDoc,
+        item: &Item,
+        width: u16,
+        pin: Option<&Pin>,
+        hidden: Option<&str>,
+    ) -> u16 {
         let body = match item {
             Item::Banner(payload) => widgets::banner::measure(payload, width),
             Item::Turn { at, pinned } => {
                 let turn = &self.store.state().turns[*at];
-                let turn = &*Self::thread_turn(turn, hidden.as_deref());
+                if turn.settled && !(*pinned && pin.is_some()) {
+                    let key = (turn.id.clone(), width, self.open_thoughts.contains(&turn.id));
+                    if let Some(h) = cache.heights.get(&key) {
+                        return *h;
+                    }
+                    let echo = self.echo(turn);
+                    let thought = self.thought(turn);
+                    let head = Head {
+                        echo: echo.as_deref(),
+                        thought: thought.as_ref(),
+                    };
+                    let h = App::turn_height_with(turn, head, width);
+                    let h = if h == 0 { 0 } else { h.saturating_add(GAP) };
+                    cache.heights.insert(key, h);
+                    return h;
+                }
+                let turn = &*Self::thread_turn(turn, hidden);
                 let echo = self.echo(turn);
+                let thought = self.thought(turn);
+                let head = Head {
+                    echo: echo.as_deref(),
+                    thought: thought.as_ref(),
+                };
                 match (pinned, pin) {
-                    (true, Some(pin)) => {
-                        LiveRegion::measure_pinned(Some(turn), echo.as_deref(), pin, width)
-                    }
-                    _ if turn.settled => {
-                        let key = (turn.id.clone(), width);
-                        if let Some(h) = self.heights.get(&key) {
-                            *h
-                        } else {
-                            let h = App::turn_height_with(turn, echo.as_deref(), width);
-                            self.heights.insert(key, h);
-                            h
-                        }
-                    }
-                    _ => LiveRegion::measure_with(Some(turn), echo.as_deref(), width),
+                    (true, Some(pin)) => LiveRegion::measure_pinned(Some(turn), head, pin, width),
+                    _ => LiveRegion::measure_with(Some(turn), head, width),
                 }
             }
             Item::Notice(id) => widgets::node::measure(doc, id, width),
@@ -481,7 +534,15 @@ impl App {
     }
 
     /// Draw one item into a buffer of its own height.
-    fn draw_item(&self, doc: &UiDoc, item: &Item, width: u16, height: u16, pin: Option<&Pin>) -> Buffer {
+    fn draw_item(
+        &self,
+        doc: &UiDoc,
+        item: &Item,
+        width: u16,
+        height: u16,
+        pin: Option<&Pin>,
+        hidden: Option<&str>,
+    ) -> Buffer {
         let area = Rect::new(0, 0, width, height.saturating_sub(GAP).max(1));
         let mut buf = Buffer::empty(Rect::new(0, 0, width, height.max(1)));
         match item {
@@ -490,14 +551,18 @@ impl App {
                 widgets::banner::render_at(payload, opening, area, &mut buf, &self.theme);
             }
             Item::Turn { at, pinned } => {
-                let hidden = self.docked_surface(doc);
                 let turn = &self.store.state().turns[*at];
-                let turn = &*Self::thread_turn(turn, hidden.as_deref());
+                let turn = &*Self::thread_turn(turn, hidden);
                 let echo = self.echo(turn);
+                let thought = self.thought(turn);
+                let head = Head {
+                    echo: echo.as_deref(),
+                    thought: thought.as_ref(),
+                };
                 if *pinned || !turn.settled {
                     self.live.render_pinned(
                         Some(turn),
-                        echo.as_deref(),
+                        head,
                         pin.filter(|_| *pinned),
                         area,
                         &mut buf,
@@ -505,7 +570,7 @@ impl App {
                     );
                 } else {
                     let mut own = Buffer::empty(area);
-                    App::draw_turn_with(turn, echo.as_deref(), &mut own, &self.theme);
+                    App::draw_turn_with(turn, head, &mut own, &self.theme);
                     buf.merge(&own);
                 }
             }
@@ -521,78 +586,207 @@ impl App {
         buf
     }
 
-    /// The thread: the window of items the scroll offset puts in view.
-    fn draw_thread(&mut self, area: Rect, buf: &mut Buffer) {
-        self.thread_rows = area.height;
-        let Some(doc) = self.store.ui().cloned() else { return };
-        let pin = self.ui_pin(area.width);
-        let items = self.items(&doc, pin.is_some());
-        let width = area.width;
-
-        // While scrolled up, hold the view where it is as content grows below.
-        if self.scroll > 0 {
-            let total: u32 = (0..items.len())
-                .map(|i| u32::from(self.item_height(&doc, &items[i], width, pin.as_ref())))
-                .sum();
-            if let Some(before) = self.last_total
-                && total > before
-            {
-                let grew = u16::try_from(total - before).unwrap_or(u16::MAX);
-                self.scroll = self.scroll.saturating_add(grew);
+    /// Whether an item can no longer change: a settled turn the pin is not
+    /// on. What the render cache and the running total rest on.
+    fn stable(&self, item: &Item, pin: Option<&Pin>) -> Option<String> {
+        match item {
+            Item::Turn { at, pinned } => {
+                let turn = &self.store.state().turns[*at];
+                (turn.settled && !(*pinned && pin.is_some())).then(|| turn.id.clone())
             }
-            self.last_total = Some(total);
-        } else {
-            self.last_total = None;
+            _ => None,
         }
+    }
 
-        // Walk up from the newest item until the viewport, plus the offset, is
-        // filled. Nothing above that is measured.
-        let need = u32::from(area.height) + u32::from(self.scroll);
-        let mut placed: Vec<(usize, u16)> = Vec::new();
-        let mut filled: u32 = 0;
-        let mut reached_top = true;
-        for i in (0..items.len()).rev() {
-            let h = self.item_height(&doc, &items[i], width, pin.as_ref());
-            if h == 0 {
-                continue;
-            }
-            placed.push((i, h));
-            filled += u32::from(h);
-            if filled >= need && i > 0 {
-                reached_top = false;
+    /// The thread's whole height, for holding the view while scrolled up.
+    ///
+    /// The settled turns at the front are summed once and kept: each frame
+    /// adds only what came after them, so holding the view costs what is
+    /// live, not the length of the session.
+    fn total_height(
+        &self,
+        cache: &mut ThreadCache,
+        doc: &UiDoc,
+        items: &[Item],
+        width: u16,
+        pin: Option<&Pin>,
+        hidden: Option<&str>,
+    ) -> u32 {
+        let first_turn = items
+            .iter()
+            .position(|i| matches!(i, Item::Turn { .. }))
+            .unwrap_or(items.len());
+        let valid = cache.prefix.as_ref().is_some_and(|p| {
+            p.width == width && p.folds == cache.folds && first_turn + p.n <= items.len()
+        });
+        if !valid {
+            cache.prefix = Some(Prefix {
+                width,
+                folds: cache.folds,
+                n: 0,
+                sum: 0,
+            });
+        }
+        let (mut n, mut sum) = cache.prefix.as_ref().map_or((0, 0), |p| (p.n, p.sum));
+        while let Some(item) = items.get(first_turn + n) {
+            if self.stable(item, pin).is_none() {
                 break;
             }
+            sum += u32::from(self.item_height(cache, doc, item, width, pin, hidden));
+            n += 1;
         }
-        // At the top of the transcript there is nothing further to scroll to.
-        if reached_top {
-            let most = filled.saturating_sub(u32::from(area.height));
-            self.scroll = self.scroll.min(u16::try_from(most).unwrap_or(u16::MAX));
+        if let Some(p) = cache.prefix.as_mut() {
+            p.n = n;
+            p.sum = sum;
         }
+        let before: u32 = items[..first_turn]
+            .iter()
+            .map(|i| u32::from(self.item_height(cache, doc, i, width, pin, hidden)))
+            .sum();
+        let after: u32 = items[first_turn + n..]
+            .iter()
+            .map(|i| u32::from(self.item_height(cache, doc, i, width, pin, hidden)))
+            .sum();
+        before + sum + after
+    }
 
-        // Short content sits at the top, as a transcript does; long content
-        // is anchored at the bottom, offset by the scroll.
-        let bottom: i64 = if reached_top && filled <= u32::from(area.height) {
-            i64::from(area.y) + i64::from(filled)
-        } else {
-            i64::from(area.y) + i64::from(area.height) + i64::from(self.scroll)
-        };
-        let mut edge = bottom;
-        for (i, h) in placed {
-            let top = edge - i64::from(h);
-            let first = i64::from(area.y).max(top);
-            let last = (i64::from(area.y) + i64::from(area.height)).min(edge);
-            if first < last {
-                let drawn = self.draw_item(&doc, &items[i], width, h, pin.as_ref());
-                for y in first..last {
-                    let from = u16::try_from(y - top).unwrap_or(0);
-                    let to = u16::try_from(y).unwrap_or(0);
-                    for x in 0..width {
-                        buf[(area.x + x, to)] = drawn[(x, from)].clone();
-                    }
+    /// The thread: the window of items the scroll offset puts in view.
+    fn draw_thread(&mut self, area: Rect, hidden: Option<&str>, buf: &mut Buffer) {
+        self.thread_rows = area.height;
+        // The caches travel apart from `self` for the frame, so the store and
+        // the document are only ever borrowed, never cloned.
+        let mut cache = std::mem::take(&mut self.cache);
+        cache.frame += 1;
+        let mut scroll = self.scroll;
+        let mut last_total = self.last_total;
+        let mut rows: Vec<(u16, String)> = Vec::new();
+        let mut pin_visible = false;
+        if let Some(doc) = self.store.ui() {
+            let pin = self.ui_pin(area.width);
+            let items = self.items(doc, pin.is_some());
+            let width = area.width;
+
+            // While scrolled up, hold the view where it is as content grows
+            // below.
+            if scroll > 0 {
+                let total = self.total_height(&mut cache, doc, &items, width, pin.as_ref(), hidden);
+                if let Some(before) = last_total
+                    && total > before
+                {
+                    let grew = u16::try_from(total - before).unwrap_or(u16::MAX);
+                    scroll = scroll.saturating_add(grew);
+                }
+                last_total = Some(total);
+            } else {
+                last_total = None;
+            }
+
+            // Walk up from the newest item until the viewport, plus the
+            // offset, is filled. Nothing above that is measured.
+            let need = u32::from(area.height) + u32::from(scroll);
+            let mut placed: Vec<(usize, u16)> = Vec::new();
+            let mut filled: u32 = 0;
+            let mut reached_top = true;
+            for i in (0..items.len()).rev() {
+                let h = self.item_height(&mut cache, doc, &items[i], width, pin.as_ref(), hidden);
+                if h == 0 {
+                    continue;
+                }
+                placed.push((i, h));
+                filled += u32::from(h);
+                if filled >= need && i > 0 {
+                    reached_top = false;
+                    break;
                 }
             }
-            edge = top;
+            // At the top of the transcript there is nothing further to scroll
+            // to.
+            if reached_top {
+                let most = filled.saturating_sub(u32::from(area.height));
+                scroll = scroll.min(u16::try_from(most).unwrap_or(u16::MAX));
+            }
+
+            // Short content sits at the top, as a transcript does; long
+            // content is anchored at the bottom, offset by the scroll.
+            let bottom: i64 = if reached_top && filled <= u32::from(area.height) {
+                i64::from(area.y) + i64::from(filled)
+            } else {
+                i64::from(area.y) + i64::from(area.height) + i64::from(scroll)
+            };
+            let mut edge = bottom;
+            for (i, h) in placed {
+                let top = edge - i64::from(h);
+                let first = i64::from(area.y).max(top);
+                let last = (i64::from(area.y) + i64::from(area.height)).min(edge);
+                if first < last {
+                    if let Item::Turn { at, pinned } = &items[i] {
+                        let turn = &self.store.state().turns[*at];
+                        if *pinned && pin.is_some() {
+                            pin_visible = true;
+                        }
+                        // Where the folded reasoning line landed, for a click.
+                        if turn.reasoning.is_some() {
+                            let echo = self.echo(turn);
+                            let thought = crate::live::Thought {
+                                line: String::new(),
+                                open: None,
+                            };
+                            let head = Head {
+                                echo: echo.as_deref(),
+                                thought: Some(&thought),
+                            };
+                            if let Some(row) = crate::live::thought_row(head, width) {
+                                let y = top + i64::from(row);
+                                if y >= first
+                                    && y < last
+                                    && let Ok(y) = u16::try_from(y)
+                                {
+                                    rows.push((y, turn.id.clone()));
+                                }
+                            }
+                        }
+                    }
+                    let copy = |drawn: &Buffer, buf: &mut Buffer| {
+                        for y in first..last {
+                            let from = u16::try_from(y - top).unwrap_or(0);
+                            let to = u16::try_from(y).unwrap_or(0);
+                            for x in 0..width {
+                                buf[(area.x + x, to)] = drawn[(x, from)].clone();
+                            }
+                        }
+                    };
+                    match self.stable(&items[i], pin.as_ref()) {
+                        // A settled turn is drawn once per width and fold, and
+                        // copied after that.
+                        Some(id) => {
+                            let key = (id.clone(), width, self.open_thoughts.contains(&id));
+                            if !cache.drawn.contains_key(&key) {
+                                let drawn =
+                                    self.draw_item(doc, &items[i], width, h, pin.as_ref(), hidden);
+                                cache.drawn.insert(key.clone(), (drawn, 0));
+                            }
+                            let frame = cache.frame;
+                            if let Some((drawn, used)) = cache.drawn.get_mut(&key) {
+                                *used = frame;
+                                copy(drawn, buf);
+                            }
+                        }
+                        None => {
+                            let drawn =
+                                self.draw_item(doc, &items[i], width, h, pin.as_ref(), hidden);
+                            copy(&drawn, buf);
+                        }
+                    }
+                }
+                edge = top;
+            }
+            cache.evict();
         }
+        self.cache = cache;
+        self.scroll = scroll;
+        self.last_total = last_total;
+        self.thought_rows = rows;
+        self.pin_visible = pin_visible;
 
         if self.scroll > 0 {
             let hint = "↓ more below · ctrl+end to follow";
@@ -749,22 +943,28 @@ impl App {
         } else {
             0
         };
-        let queued_h = u16::try_from(self.queued.len().min(3)).unwrap_or(3);
+        let waiting = self.waiting_lines();
+        let queued_h = u16::try_from(waiting.len()).unwrap_or(3);
         let fixed = footer_h + composer_h + consent_h + hint_h + queued_h;
-        let doc = self.store.ui().cloned();
-        let docked = doc.as_ref().and_then(|doc| self.docked(doc));
-        let dock_h = match (&doc, &docked) {
+        // What the dock holds is worked out once a frame, and the thread is
+        // told which live surface it is drawing.
+        let docked = self.store.ui().and_then(|doc| self.docked(doc));
+        let dock_h = match (self.store.ui(), &docked) {
             (Some(doc), Some(docked)) => self
                 .dock_height(doc, docked, area.width)
                 .min(area.height.saturating_sub(fixed + THREAD_MIN)),
             _ => 0,
+        };
+        let hidden = match &docked {
+            Some(Docked::Surface(view)) => Some(view.id.clone()),
+            _ => None,
         };
         let chrome = fixed + dock_h;
         let thread = Rect {
             height: area.height.saturating_sub(chrome),
             ..area
         };
-        self.draw_thread(thread, buf);
+        self.draw_thread(thread, hidden.as_deref(), buf);
 
         let row = |y: u16, h: u16| Rect {
             x: area.x,
@@ -773,18 +973,18 @@ impl App {
             height: h,
         };
         let mut y = area.y + thread.height;
-        for (_, line) in self.queued.iter().take(3) {
+        for line in &waiting {
             widgets::put(
                 buf,
                 row(y, 1),
                 0,
-                &widgets::elide(&format!("  ⎿ queued: {line}"), usize::from(area.width)),
+                &widgets::elide(line, usize::from(area.width)),
                 self.theme.muted(),
             );
             y += 1;
         }
         // The dock: what waits on an answer, directly above the input.
-        if let (Some(doc), Some(docked)) = (&doc, &docked)
+        if let (Some(doc), Some(docked)) = (self.store.ui(), &docked)
             && dock_h > 0
         {
             self.draw_dock(doc, docked, row(y, dock_h), buf);

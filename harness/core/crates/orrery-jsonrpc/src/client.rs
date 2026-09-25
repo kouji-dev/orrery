@@ -210,13 +210,15 @@ impl Peer {
             return Err(RpcError::Closed);
         }
 
+        // From here the far side is working on it. Whatever ends this wait
+        // early — the token, or the caller dropping this future because the
+        // turn stopped — tells it so with `$/cancel`, rather than leaving it
+        // to finish work nobody will read and the pending map holding an
+        // entry nobody will claim.
+        let _told = CancelOnDrop { peer: self, id };
         tokio::select! {
             answer = rx => answer.unwrap_or(Err(RpcError::Closed)),
-            () = cancel_token.cancelled() => {
-                self.pending.lock().remove(&id);
-                self.notify(cancel::METHOD, cancel::params(&id));
-                Err(RpcError::Cancelled)
-            }
+            () = cancel_token.cancelled() => Err(RpcError::Cancelled),
         }
     }
 
@@ -238,6 +240,23 @@ impl Peer {
     #[must_use]
     pub fn is_connected(&self) -> bool {
         !self.closed.load(Ordering::SeqCst) && !self.outbound.is_closed()
+    }
+}
+
+/// Sends `$/cancel` for a call that is still pending when its wait ends.
+///
+/// A call that was answered, or whose connection closed, is no longer in the
+/// pending map, so dropping this after either says nothing.
+struct CancelOnDrop<'a> {
+    peer: &'a Peer,
+    id: Id,
+}
+
+impl Drop for CancelOnDrop<'_> {
+    fn drop(&mut self) {
+        if self.peer.pending.lock().remove(&self.id).is_some() {
+            self.peer.notify(cancel::METHOD, cancel::params(&self.id));
+        }
     }
 }
 

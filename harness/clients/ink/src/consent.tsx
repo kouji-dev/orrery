@@ -24,16 +24,27 @@ export function ConsentBar({
   width,
   active,
   onAnswer,
+  onCancel,
 }: {
   prompt: PromptView;
   width: number;
   active: boolean;
   onAnswer: (prompt: string, answer: ConsentAnswerKind) => void;
+  /** Stop the turn. Esc denies and stops (decision 0005). */
+  onCancel?: () => void;
 }): ReactElement {
   const [at, setAt] = useState(0);
 
   useInput(
     (input, key) => {
+      if (key.escape || (key.ctrl && input === "c")) {
+        // Stopping outranks answering: deny, then stop the turn.
+        onAnswer(prompt.id, "deny");
+        onCancel?.();
+        return;
+      }
+      // A chord is not a letter: ^D is not `d`.
+      if (key.ctrl) return;
       if (key.leftArrow) setAt((i) => (i + ANSWERS.length - 1) % ANSWERS.length);
       else if (key.rightArrow) setAt((i) => (i + 1) % ANSWERS.length);
       else if (key.return) onAnswer(prompt.id, ANSWERS[at]!);
@@ -56,7 +67,7 @@ export function ConsentBar({
           </Text>
         ))}
       </Box>
-      <Text dimColor>{seconds > 0 ? `${seconds}s to answer · ` : ""}a allow · d deny · ← → enter</Text>
+      <Text dimColor>{seconds > 0 ? `${seconds}s to answer · ` : ""}a allow · d deny · ← → enter · esc deny and stop</Text>
     </Box>
   );
 }

@@ -60,6 +60,25 @@ fn emitted_names_are_real_variants() {
             content: String::new(),
             outcome: None,
         },
+        orrery_agui::AguiEvent::ReasoningStart {
+            message_id: String::new(),
+            timestamp: None,
+        },
+        orrery_agui::AguiEvent::ReasoningMessageStart {
+            message_id: String::new(),
+            role: String::new(),
+        },
+        orrery_agui::AguiEvent::ReasoningMessageContent {
+            message_id: String::new(),
+            delta: String::new(),
+        },
+        orrery_agui::AguiEvent::ReasoningMessageEnd {
+            message_id: String::new(),
+        },
+        orrery_agui::AguiEvent::ReasoningEnd {
+            message_id: String::new(),
+            timestamp: None,
+        },
         orrery_agui::AguiEvent::StateSnapshot {
             snapshot: serde_json::Value::Null,
         },

@@ -351,3 +351,83 @@ fn markdown_while_a_call_is_open_is_the_tools_not_the_models() {
     let types: Vec<&str> = out.iter().map(AguiEvent::type_name).collect();
     assert_eq!(types, ["STATE_DELTA"], "a surface, not a text message");
 }
+
+/// Reasoning is streamed as AG-UI's five `REASONING_*` events (decision 0005):
+/// opened once, closed by its end frame, and closed by the turn if the end
+/// never came.
+#[test]
+fn reasoning_is_streamed_and_closed() {
+    let mut e = enc();
+    let names = |events: Vec<AguiEvent>| -> Vec<&'static str> {
+        events.iter().map(AguiEvent::type_name).collect()
+    };
+    let think = |seq: u64, text: &str, at_ms: u64| Event::Reasoning {
+        seq: orrery_proto::Seq(seq),
+        turn: tid(),
+        text: text.into(),
+        at_ms,
+    };
+    let first = e.encode(&think(1, "let me see", 1_000));
+    assert_eq!(
+        names(first.clone()),
+        vec![
+            "REASONING_START",
+            "REASONING_MESSAGE_START",
+            "REASONING_MESSAGE_CONTENT"
+        ]
+    );
+    assert!(matches!(
+        &first[0],
+        AguiEvent::ReasoningStart { timestamp: Some(1_000), .. }
+    ));
+    assert_eq!(
+        names(e.encode(&think(2, " more", 1_500))),
+        vec!["REASONING_MESSAGE_CONTENT"]
+    );
+    let end = e.encode(&Event::ReasoningEnd {
+        seq: orrery_proto::Seq(3),
+        turn: tid(),
+        at_ms: 4_000,
+    });
+    assert_eq!(names(end.clone()), vec!["REASONING_MESSAGE_END", "REASONING_END"]);
+    assert!(matches!(
+        &end[1],
+        AguiEvent::ReasoningEnd { timestamp: Some(4_000), .. }
+    ));
+
+    // A second block opens a new message; the turn closes it.
+    e.encode(&think(4, "again", 5_000));
+    let settled = e.encode(&Event::TurnSettled {
+        seq: orrery_proto::Seq(5),
+        turn: tid(),
+        usage: Usage::default(),
+    });
+    assert_eq!(
+        names(settled),
+        vec!["REASONING_MESSAGE_END", "REASONING_END", "RUN_FINISHED"]
+    );
+
+    // On the wire: camelCase fields under AG-UI's own type names.
+    let wire = serde_json::to_value(&first[2]).unwrap();
+    assert_eq!(wire["type"], "REASONING_MESSAGE_CONTENT");
+    assert_eq!(wire["delta"], "let me see");
+    assert!(wire["messageId"].as_str().unwrap().contains(":reasoning:"));
+}
+
+/// A stopped turn says so, as the custom event every client reads.
+#[test]
+fn a_cancelled_turn_is_the_custom_event() {
+    let out = enc().encode(&Event::TurnCancelled {
+        seq: orrery_proto::Seq(1),
+        turn: tid(),
+        reason: CancelReason::User,
+    });
+    match &out[..] {
+        [AguiEvent::Custom { name, value }] => {
+            assert_eq!(name, orrery_agui::TURN_CANCELLED);
+            assert_eq!(value["reason"], "user");
+            assert_eq!(value["run_id"], tid().to_string());
+        }
+        other => panic!("expected one custom event, got {other:?}"),
+    }
+}

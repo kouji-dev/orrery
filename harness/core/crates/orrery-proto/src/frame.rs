@@ -526,6 +526,41 @@ pub enum Event {
         /// What went wrong.
         detail: ErrorDetail,
     },
+    /// A run of the model's reasoning (decision 0005). Every client folds it
+    /// under one line until a person opens it.
+    #[serde(rename = "reasoning")]
+    Reasoning {
+        /// Where this sits in the session's order.
+        seq: Seq,
+        /// Which turn is thinking.
+        turn: TurnId,
+        /// The text.
+        text: String,
+        /// When it was produced, on the host's clock.
+        at_ms: u64,
+    },
+    /// The reasoning in progress is complete: the answer, a tool call or the
+    /// end of the turn came next.
+    #[serde(rename = "reasoning.end")]
+    ReasoningEnd {
+        /// Where this sits in the session's order.
+        seq: Seq,
+        /// Which turn.
+        turn: TurnId,
+        /// When it ended, on the host's clock.
+        at_ms: u64,
+    },
+    /// A turn was stopped rather than finished (decision 0005). The partial
+    /// answer stays; a client marks it interrupted.
+    #[serde(rename = "turn.cancelled")]
+    TurnCancelled {
+        /// Where this sits in the session's order.
+        seq: Seq,
+        /// Which turn.
+        turn: TurnId,
+        /// Why.
+        reason: CancelReason,
+    },
     /// The whole UI document (decision 0002). Sent when a client attaches,
     /// and whenever a patch could not be trusted to land on what it has.
     #[serde(rename = "ui.snapshot")]
@@ -557,6 +592,9 @@ impl Event {
             | Event::ConsentRequest { seq, .. }
             | Event::TurnSettled { seq, .. }
             | Event::Error { seq, .. }
+            | Event::Reasoning { seq, .. }
+            | Event::ReasoningEnd { seq, .. }
+            | Event::TurnCancelled { seq, .. }
             | Event::UiSnapshot { seq, .. }
             | Event::Ui { seq, .. } => *seq,
         }

@@ -175,3 +175,29 @@ fn a_question_widget_is_not_a_consent_bar() {
         "the bordered bar belongs to the policy engine alone: {drawn}"
     );
 }
+
+/// Esc on a consent bar denies and stops the turn (decision 0005); ^D is not
+/// `d`: it denies, stops and quits, and a chord never answers.
+#[test]
+fn esc_on_consent_denies_and_stops_and_a_chord_is_not_a_letter() {
+    use crossterm::event::KeyModifiers;
+    let mut app = app_awaiting_consent();
+    let id = app.prompt().unwrap().id.clone();
+    let deny = Outgoing::Consent {
+        prompt: id,
+        answer: orrery_proto::ConsentAnswerKind::Deny,
+    };
+    assert_eq!(
+        app.key(KeyEvent::from(KeyCode::Esc)),
+        [deny.clone(), Outgoing::Cancel]
+    );
+    assert_eq!(
+        app.key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL)),
+        [deny, Outgoing::Cancel, Outgoing::Exit]
+    );
+    let mut app = app_awaiting_consent();
+    assert!(
+        app.key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT)).is_empty(),
+        "alt+a allows nothing"
+    );
+}

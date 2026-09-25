@@ -480,23 +480,44 @@ impl ExtensionTable {
         // One facade per call, not one per session: the broker behind it mints
         // capability tokens against this call's id, so cancelling this call
         // takes them back.
+        //
+        // The call's token stops with **either** the instance (unload) or the
+        // call the kernel dispatched (`turn.cancel`, decision 0005). The
+        // instance side is a real child, so it trips synchronously; the turn
+        // side is linked twice: a caller that keeps polling is raced below,
+        // and the kernel, which drops this future the moment the turn stops,
+        // fires it through the drop guard. Either way an rpc guest gets
+        // `$/cancel` and a builtin's `ctx.is_cancelled()` trips.
         let cancel = call_token(instance.cancel_token());
+        let link = cancel.clone().drop_guard();
         let broker = self.brokers.for_call(ctx.call, cancel.clone());
         let call_ctx = CallCtx::new(
             ctx.call,
             r#ref.ext.clone(),
             r#ref.name.clone(),
             ceiling_of(ctx.budget()),
-            cancel,
+            cancel.clone(),
             broker,
         )
         .with_ui(self.surfaces.read().for_call(ctx.call));
 
-        match instance
-            .host
-            .call(&r#ref.ext, &r#ref.name, input, call_ctx)
-            .await
-        {
+        let turn = ctx.cancel().clone();
+        let called = instance.host.call(&r#ref.ext, &r#ref.name, input, call_ctx);
+        tokio::pin!(called);
+        // The stop is looked at first, so a tool woken in the same instant
+        // sees its token fired before it takes another step.
+        let result = tokio::select! {
+            biased;
+            () = turn.cancelled() => {
+                cancel.cancel();
+                called.await
+            }
+            result = &mut called => result,
+        };
+        // Settled: nothing is left to stop, so leaving does not fire it.
+        drop(link.disarm());
+
+        match result {
             Ok(outcome) => Ok(outcome),
             // The runtime is gone: the child exited, the module trapped, the
             // socket closed. The extension **degrades** and the call settles

@@ -19,6 +19,8 @@ use super::{FlowError, Flows};
 const SHELL_TIMEOUT: Duration = Duration::from_secs(120);
 /// How much of a command's output is shown, and handed to the model.
 const SHELL_MAX_LINES: usize = 200;
+/// How much of `!command`'s output is kept, per stream.
+const SHELL_OUTPUT_BYTES: u64 = 4 << 20;
 
 impl Flows {
     /// `/new`: a fresh conversation. The old one stays in the store.
@@ -292,27 +294,27 @@ impl Flows {
                 "`!` runs a command: `!git status`".to_owned(),
             ));
         }
-        let mut command = if cfg!(windows) {
-            let mut c = tokio::process::Command::new("cmd");
-            c.arg("/C").arg(&line);
-            c
+        // The broker's contained spawn, not a bare `Command`: on Windows a
+        // job object holds the whole tree, so Esc ends `cmd`'s grandchildren
+        // (`ping -t`, a dev server) with it instead of orphaning them.
+        let spec = if cfg!(windows) {
+            orrery_broker::SpawnSpec::new("cmd").args(["/C", line.as_str()])
         } else {
-            let mut c = tokio::process::Command::new("sh");
-            c.arg("-c").arg(&line);
-            c
-        };
-        command
-            .current_dir(&self.config.workspace)
-            .stdin(std::process::Stdio::null())
-            .kill_on_drop(true);
+            orrery_broker::SpawnSpec::new("sh").args(["-c", line.as_str()])
+        }
+        .cwd(&self.config.workspace);
+        let child = orrery_broker::Child::spawn(&spec, SHELL_TIMEOUT, SHELL_OUTPUT_BYTES, None)
+            .map_err(|e| FlowError::Said(format!("could not run `{line}`: {e}")))?;
         let cancel = self.cancel_token();
+        // Dropping the wait is what stops it: the child goes, and its tree
+        // with it.
         let output = tokio::select! {
-            out = tokio::time::timeout(SHELL_TIMEOUT, command.output()) => match out {
-                Ok(Ok(out)) => out,
-                Ok(Err(e)) => return Err(FlowError::Said(format!("could not run `{line}`: {e}"))),
-                Err(_) => return Err(FlowError::Said(format!(
+            out = child.wait() => match out {
+                Ok(out) if out.timed_out => return Err(FlowError::Said(format!(
                     "`{line}` ran past {}s and was stopped", SHELL_TIMEOUT.as_secs()
                 ))),
+                Ok(out) => out,
+                Err(e) => return Err(FlowError::Said(format!("could not run `{line}`: {e}"))),
             },
             () = cancel.cancelled() => return Err(FlowError::Cancelled),
         };
@@ -335,15 +337,14 @@ impl Flows {
             lines.join("\n")
         };
         let status = output
-            .status
-            .code()
+            .code
             .map_or_else(|| "stopped".to_owned(), |c| format!("exit {c}"));
         let mut surface = Surface::new(SurfaceKind::Text {
             value: format!("$ {line}\n{shown}\n({status})"),
             style: Some(TextStyle::Code),
         });
         surface.id = Some(orrery_proto::SurfaceId::new());
-        surface.status = Some(if output.status.success() {
+        surface.status = Some(if output.code == Some(0) {
             orrery_proto::Status::Done
         } else {
             orrery_proto::Status::Failed

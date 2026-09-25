@@ -15,7 +15,7 @@
 import { Box, Text, useInput } from "ink";
 import { useEffect, useState, type ReactElement } from "react";
 
-import type { StoreState, SurfaceStore, SurfaceView, TurnView } from "@orrery/client";
+import { DETACHED_TURN, type StoreState, type SurfaceStore, type SurfaceView, type TurnView } from "@orrery/client";
 import type { UiDoc } from "@orrery/protocol";
 
 import { Composer } from "./composer.js";
@@ -25,6 +25,15 @@ import { NodeView, activeNode, type UiNode } from "./nodes.js";
 import { clip } from "./theme.js";
 import { SurfaceNode } from "./surfaces/index.js";
 import { Turn } from "./turn.js";
+
+/**
+ * Whether anything runs that Esc would stop (decision 0005): any turn not yet
+ * settled — not only the one the store calls live, which a refused run
+ * settling beside a running one clears.
+ */
+export function anyRunning(state: StoreState): boolean {
+  return state.turns.some((t) => !t.settled && t.id !== DETACHED_TURN);
+}
 
 /** The most thread items ever rendered at once. */
 export const WINDOW = 50;
@@ -141,6 +150,11 @@ export function Fullscreen({
     ? [...(dockNode?.children ?? []), ...(waitingOn && !(dockNode?.children ?? []).includes(waitingOn) ? [waitingOn] : [])]
     : [];
 
+  // Reasoning a person opened (decision 0005): view state, never sent.
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const newestThought = [...state.turns].reverse().find((t) => t.reasoning)?.id ?? null;
+  const busy = anyRunning(state);
+
   const items: Item[] = [];
   if (banner) items.push({ kind: "banner", node: banner });
   for (const turn of state.turns) items.push({ kind: "turn", turn });
@@ -148,9 +162,18 @@ export function Fullscreen({
     if (!dockedNodes.includes(id)) items.push({ kind: "notice", id });
   }
 
-  useInput((_input, key) => {
+  useInput((input, key) => {
     if (key.pageUp) setBack((b) => Math.min(Math.max(0, items.length - 1), b + PAGE));
     else if (key.pageDown) setBack((b) => Math.max(0, b - PAGE));
+    else if (key.ctrl && input === "o" && newestThought) {
+      // Ctrl+O opens or folds the newest reasoning. Ink reads no mouse, so
+      // this key is the click.
+      setOpen((was) => {
+        const next = new Set(was);
+        if (!next.delete(newestThought)) next.add(newestThought);
+        return next;
+      });
+    }
   });
 
   const end = Math.max(0, items.length - back);
@@ -202,6 +225,7 @@ export function Fullscreen({
                     width={width}
                     active={focus === "surface" && item.turn.id === live?.id}
                     hide={dockedSurface?.id}
+                    open={open.has(item.turn.id)}
                     onIntent={onIntent}
                   />
                 </Box>
@@ -248,11 +272,17 @@ export function Fullscreen({
         </Box>
       ) : null}
       {prompt ? (
-        <ConsentBar prompt={prompt} width={width} active={focus === "consent"} onAnswer={onAnswer} />
+        <ConsentBar
+          prompt={prompt}
+          width={width}
+          active={focus === "consent"}
+          onAnswer={onAnswer}
+          onCancel={onCancel}
+        />
       ) : null}
       <Composer
         active={focus === "composer"}
-        busy={live !== null}
+        busy={busy}
         placeholder={input?.placeholder}
         masked={masked}
         label={input?.label}
@@ -264,9 +294,9 @@ export function Fullscreen({
       />
       <Text dimColor>
         {clip(
-          `${live ? "esc to interrupt · ^C cancel" : "/ for commands · pgup/pgdn scroll · ^C ^C quit"}${
-            banner?.model ? ` · ${banner.model}` : ""
-          }`,
+          `${busy ? "esc to interrupt · ^C cancel · ^D stop and quit" : "/ for commands · pgup/pgdn scroll · ^D quit"}${
+            newestThought ? " · ctrl+o thinking" : ""
+          }${banner?.model ? ` · ${banner.model}` : ""}`,
           width,
         )}
       </Text>

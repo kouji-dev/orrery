@@ -12,16 +12,16 @@
  * footer and the composer are redrawn.
  */
 
-import { Box, Static, Text, useStdout } from "ink";
+import { Box, Static, Text, useApp, useInput, useStdout } from "ink";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
-import { SurfaceStore, type Frame } from "@orrery/client";
+import { DETACHED_TURN, SurfaceStore, type Frame } from "@orrery/client";
 
 import { Composer } from "./composer.js";
 import { ConsentBar } from "./consent.js";
 import { focusOf, pendingPrompt, type Focus } from "./focus.js";
 import { Footer, type Usage } from "./footer.js";
-import { Fullscreen, declaresFullscreen } from "./fullscreen.js";
+import { Fullscreen, anyRunning, declaresFullscreen } from "./fullscreen.js";
 import { Turn } from "./turn.js";
 
 /**
@@ -48,6 +48,10 @@ export interface Connection {
   /** Run a command the host owns: `/model`, `/providers`, `/help`. */
   command?(name: string, args?: string): Promise<void>;
 }
+
+/** How long ^D waits for a stopped turn to settle, so what it produced is
+ * saved, before leaving (decision 0005). */
+export const SETTLE_MS = 300;
 
 /** What `<App>` needs. */
 export interface AppProps {
@@ -142,9 +146,45 @@ export function App({
     [connection],
   );
 
+  // Esc stops whatever runs (decision 0005): every turn not yet settled, and
+  // a flow's run the host answers to by any id.
   const onCancel = useCallback(() => {
-    if (live) void connection.cancel(live.id);
-  }, [connection, live]);
+    const running = store
+      .state()
+      .turns.filter((t) => !t.settled && t.id !== DETACHED_TURN)
+      .map((t) => t.id);
+    const ids = running.length > 0 ? running : live ? [live.id] : [];
+    for (const id of ids) void connection.cancel(id);
+  }, [connection, live, store]);
+
+  // ^D: stop what runs, give it a moment to settle, then leave. Idle, leave.
+  const { exit } = useApp();
+  const leaving = useRef(false);
+  useInput((input, key) => {
+    if (!(key.ctrl && input === "d") || leaving.current) return;
+    leaving.current = true;
+    if (!anyRunning(store.state())) {
+      exit();
+      return;
+    }
+    onCancel();
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (!anyRunning(store.state()) || Date.now() - started >= SETTLE_MS) {
+        clearInterval(timer);
+        exit();
+      }
+    }, 20);
+  });
+
+  // Ctrl+O, outside fullscreen: the live turn's reasoning, open or folded.
+  const [openLive, setOpenLive] = useState(false);
+  useInput(
+    (input, key) => {
+      if (key.ctrl && input === "o") setOpenLive((o) => !o);
+    },
+    { isActive: !declaresFullscreen(store.state()) },
+  );
 
   const onCommand = useCallback(
     (name: string, args?: string) => {
@@ -187,11 +227,23 @@ export function App({
         {(turn) => <Turn key={turn.id} turn={turn} width={columns} />}
       </Static>
       {live ? (
-        <Turn turn={live} width={columns} active={focus === "surface"} onIntent={onIntent} />
+        <Turn
+          turn={live}
+          width={columns}
+          active={focus === "surface"}
+          open={openLive}
+          onIntent={onIntent}
+        />
       ) : null}
       {notice ? <Text color="yellow">{notice}</Text> : null}
       {prompt ? (
-        <ConsentBar prompt={prompt} width={columns} active={focus === "consent"} onAnswer={onAnswer} />
+        <ConsentBar
+          prompt={prompt}
+          width={columns}
+          active={focus === "consent"}
+          onAnswer={onAnswer}
+          onCancel={onCancel}
+        />
       ) : null}
       <Footer usage={usage} live={live?.id ?? null} gaps={state.gaps.length} width={columns} />
       <Composer
@@ -199,7 +251,7 @@ export function App({
         onSubmit={onSubmit}
         onCommand={connection.command ? onCommand : undefined}
         onCancel={onCancel}
-        busy={live !== null}
+        busy={anyRunning(state)}
       />
     </Box>
   );

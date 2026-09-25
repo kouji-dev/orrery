@@ -24,6 +24,9 @@ pub struct Footer {
     mode: String,
     /// Whether a turn is in flight, which changes what `^C` means.
     pub in_turn: bool,
+    /// Whether any turn has reasoning to open: the hints say Ctrl+O then
+    /// (decision 0005).
+    pub thought: bool,
 }
 
 impl Footer {
@@ -100,11 +103,16 @@ impl Footer {
 
     /// The keys that matter right now.
     #[must_use]
-    pub fn hints(&self) -> &'static str {
-        if self.in_turn {
+    pub fn hints(&self) -> String {
+        let keys = if self.in_turn {
             "esc to interrupt · ^C cancel"
         } else {
             "/ for commands · ^D exit"
+        };
+        if self.thought {
+            format!("{keys} · ctrl+o thinking")
+        } else {
+            keys.to_owned()
         }
     }
 

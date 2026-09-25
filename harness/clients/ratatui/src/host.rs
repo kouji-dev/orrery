@@ -43,6 +43,11 @@ pub const ID: &str = "ratatui";
 /// How wide to draw when there is no terminal to ask.
 const HEADLESS_WIDTH: u16 = 80;
 
+/// How long ^D waits for a stopped turn to settle before leaving: long
+/// enough for the kernel to write the partial answer, short enough to feel
+/// immediate.
+const SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
+
 /// What to register.
 #[must_use]
 pub fn def() -> ClientDef {
@@ -154,7 +159,21 @@ impl Tui {
         let mut next = Some(frames.next_batch());
         loop {
             let mut ended = None;
+            let mut inputs = Vec::new();
+            // Input first: a key or a wheel notch never waits behind a frame
+            // or a tick.
             tokio::select! {
+                biased;
+                input = keys.recv() => {
+                    let Some(input) = input else { break };
+                    inputs.push(input);
+                    // Everything already waiting goes into this one frame: a
+                    // flick of the wheel is thirty events and must cost one
+                    // draw, not thirty.
+                    while let Ok(more) = keys.try_recv() {
+                        inputs.push(more);
+                    }
+                }
                 _ = tick.tick() => {
                     self.app.advance(50);
                     if !self.app.is_dirty() {
@@ -164,29 +183,69 @@ impl Tui {
                 batch = next.as_mut().expect("a read is always pending") => {
                     ended = Some(batch);
                 }
-                input = keys.recv() => {
-                    let Some(input) = input else { break };
-                    let outs = match input {
-                        Input::Key(key) => self.app.key(key),
-                        Input::Scroll(rows) => {
-                            self.app.scroll_by(rows);
-                            Vec::new()
+            }
+            let mut exit = false;
+            let mut rows = 0i32;
+            for input in inputs {
+                let outs = match input {
+                    Input::Scroll(n) => {
+                        rows += n;
+                        Vec::new()
+                    }
+                    Input::Click(col, row) => {
+                        self.app.click(col, row);
+                        Vec::new()
+                    }
+                    Input::Key(key) => {
+                        if rows != 0 {
+                            self.app.scroll_by(std::mem::take(&mut rows));
                         }
-                        // Bracketed paste arrives whole. Dropping it is how a
-                        // pasted API key never reached the form asking for it.
-                        Input::Paste(text) => {
-                            self.app.paste(&text);
-                            Vec::new()
-                        }
-                    };
-                    for out in outs {
-                        if matches!(out, Outgoing::Exit) {
-                            self.flush()?;
-                            return Ok(());
-                        }
+                        self.app.key(key)
+                    }
+                    // Bracketed paste arrives whole. Dropping it is how a
+                    // pasted API key never reached the form asking for it.
+                    Input::Paste(text) => {
+                        self.app.paste(&text);
+                        Vec::new()
+                    }
+                };
+                for out in outs {
+                    if matches!(out, Outgoing::Exit) {
+                        exit = true;
+                    } else {
                         send(control, out);
                     }
                 }
+                if exit {
+                    break;
+                }
+            }
+            if rows != 0 {
+                self.app.scroll_by(rows);
+            }
+            if exit {
+                // ^D (decision 0005): the cancel went out above; give the turn
+                // a moment to settle so what it produced is saved, then go.
+                let deadline = tokio::time::sleep(SETTLE);
+                tokio::pin!(deadline);
+                while self.app.busy() {
+                    tokio::select! {
+                        () = &mut deadline => break,
+                        batch = next.as_mut().expect("a read is always pending") => {
+                            next = None;
+                            if batch.is_empty() {
+                                break;
+                            }
+                            for frame in &batch {
+                                // Nothing more is sent: this client is leaving.
+                                let _ = self.app.apply(frame);
+                            }
+                            next = Some(frames.next_batch());
+                        }
+                    }
+                }
+                self.flush()?;
+                return Ok(());
             }
             if let Some(batch) = ended {
                 // The read finished: take what it brought, then start the next.
@@ -200,6 +259,9 @@ impl Tui {
                     }
                 }
                 next = Some(frames.next_batch());
+            }
+            if !self.app.is_dirty() {
+                continue;
             }
             self.flush()?;
             let app = &mut self.app;
@@ -297,6 +359,8 @@ enum Input {
     Paste(String),
     /// The wheel: rows up (positive) or down.
     Scroll(i32),
+    /// A left click, at a column and row: it opens or folds reasoning.
+    Click(u16, u16),
 }
 
 /// Keys and pastes, off the blocking reader `crossterm` gives and onto the loop.
@@ -331,6 +395,9 @@ fn key_reader() -> tokio::sync::mpsc::UnboundedReceiver<Input> {
                 crossterm::event::Event::Mouse(mouse) => match mouse.kind {
                     crossterm::event::MouseEventKind::ScrollUp => Input::Scroll(3),
                     crossterm::event::MouseEventKind::ScrollDown => Input::Scroll(-3),
+                    crossterm::event::MouseEventKind::Down(
+                        crossterm::event::MouseButton::Left,
+                    ) => Input::Click(mouse.column, mouse.row),
                     _ => continue,
                 },
                 _ => continue,

@@ -29,6 +29,7 @@ use orrery_proto::{
 };
 use orrery_tools::{CallCtx, ToolBudget};
 use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
 
 /// The manifest of the extension below, in the shape every first-party bundle
 /// uses — parsed by the one parser a third party's goes through.
@@ -55,6 +56,8 @@ struct Probe {
     entered: parking_lot::Mutex<Option<oneshot::Sender<()>>>,
     /// Awaited before the tool's second broker call.
     resume: parking_lot::Mutex<Option<oneshot::Receiver<()>>>,
+    /// The cancel token the tool was handed, once it is in flight.
+    token: parking_lot::Mutex<Option<CancellationToken>>,
 }
 
 impl Probe {
@@ -65,6 +68,7 @@ impl Probe {
             Arc::new(Self {
                 entered: parking_lot::Mutex::new(Some(entered_tx)),
                 resume: parking_lot::Mutex::new(Some(resume_rx)),
+                token: parking_lot::Mutex::new(None),
             }),
             entered_rx,
             resume_tx,
@@ -129,6 +133,7 @@ impl NativeExtension for Probe {
                 })
             }
             "late_write" => {
+                *self.token.lock() = Some(ctx.cancel.clone());
                 self.entered();
                 self.wait().await;
                 let wrote = ctx
@@ -313,5 +318,127 @@ async fn a_cancelled_call_cannot_write() {
         std::fs::read_to_string(rig.path("a.txt")).unwrap(),
         "original\n",
         "the file the cancelled write aimed at is untouched"
+    );
+}
+
+/// Decision 0005: the kernel's call token reaches the tool. Firing it — what
+/// `turn.cancel` does — refuses the in-flight call's write, exactly as an
+/// unload does.
+#[tokio::test]
+async fn the_turn_token_reaches_the_tool() {
+    let (probe, entered, resume) = Probe::new();
+    let rig = Rig::open(probe.clone()).await;
+    std::fs::write(rig.path("a.txt"), "original\n").unwrap();
+
+    let turn = CancellationToken::new();
+    let table = rig.table.clone();
+    let ctx = rig.ctx(CallId::new()).with_cancel(turn.clone());
+    let running = tokio::spawn(async move {
+        table
+            .call_tool(
+                &"probe.late_write".parse().unwrap(),
+                serde_json::json!({}),
+                &ctx,
+            )
+            .await
+            .expect("the harness carried the call")
+    });
+
+    entered.await.expect("the tool is in flight");
+    turn.cancel();
+    let _ = resume.send(());
+
+    let outcome = running.await.expect("the call settles");
+    assert_eq!(value_of(&outcome)["wrote"], false, "{outcome:?}");
+    assert!(
+        probe
+            .token
+            .lock()
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled),
+        "the tool's own ctx says it was cancelled"
+    );
+    assert_eq!(
+        std::fs::read_to_string(rig.path("a.txt")).unwrap(),
+        "original\n"
+    );
+}
+
+/// The kernel does not wait for a stopped call: it drops the dispatch. The
+/// tool is still told, because dropping the call fires its token.
+#[tokio::test]
+async fn a_dropped_call_is_told() {
+    let (probe, entered, _resume) = Probe::new();
+    let rig = Rig::open(probe.clone()).await;
+
+    let table = rig.table.clone();
+    let ctx = rig.ctx(CallId::new());
+    let running = tokio::spawn(async move {
+        table
+            .call_tool(
+                &"probe.late_write".parse().unwrap(),
+                serde_json::json!({}),
+                &ctx,
+            )
+            .await
+    });
+
+    entered.await.expect("the tool is in flight");
+    let token = probe.token.lock().clone().expect("the tool saw its token");
+    assert!(!token.is_cancelled(), "not before it is stopped");
+    running.abort();
+    let _ = running.await;
+    assert!(
+        token.is_cancelled(),
+        "dropping the dispatch must fire the tool's cancel token"
+    );
+}
+
+/// A walk of a stopped call answers `Cancelled` instead of walking on: the
+/// glob/grep listing races the call's token.
+#[tokio::test]
+async fn a_cancelled_call_does_not_walk() {
+    use orrery_ext_api::{BrokerError, BrokerFacade as _, ListRequest};
+
+    let dir = tempfile::tempdir().expect("a temporary workspace");
+    for i in 0..600 {
+        std::fs::write(dir.path().join(format!("f{i}.txt")), "x").unwrap();
+    }
+    let rules = PolicyBuilder::new(dir.path())
+        .layer_toml(DEFAULT_RULES, "orrery.toml", Layer::Project, true)
+        .expect("the default rules parse")
+        .build()
+        .expect("the default rules compile");
+    let engine = Arc::new(PolicyEngine::new(rules));
+    let local = Arc::new(LocalBroker::new(engine.ledger().clone()));
+    let scope = AgentScope {
+        agent: "main".to_owned(),
+        branch: BranchId::new(),
+        tools: vec!["*".to_owned()],
+        grant: Grant::nothing(),
+    };
+    let facade = PolicyBroker::new(
+        engine,
+        local,
+        dir.path(),
+        Subject::Agent,
+        scope,
+        ToolBudget::new(30_000, 1 << 20),
+    );
+
+    let live = facade.for_call(CallId::new(), CancellationToken::new());
+    let listing = live
+        .list(ListRequest::new(".", 10_000).recursive())
+        .await
+        .expect("a live call lists");
+    assert_eq!(listing.entries.len(), 600, "the walk itself still works");
+
+    let stopped = CancellationToken::new();
+    stopped.cancel();
+    let dead = facade.for_call(CallId::new(), stopped);
+    let answer = dead.list(ListRequest::new(".", 10_000).recursive()).await;
+    assert!(
+        matches!(answer, Err(BrokerError::Cancelled { .. })),
+        "{answer:?}"
     );
 }

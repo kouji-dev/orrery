@@ -165,6 +165,10 @@ impl Child {
     /// broken pipe rather than growing our heap. A child that ignores the ask to
     /// stop is killed once the grace window is up.
     ///
+    /// **Dropping this future is cancelling it**: the child, and everything it
+    /// started, is killed with it (the containment's guard ends the tree when it
+    /// goes). A caller that stops a call just stops waiting.
+    ///
     /// # Errors
     ///
     /// When the pipes cannot be read.
@@ -173,26 +177,14 @@ impl Child {
         let out_pipe = self.stdout.take();
         let err_pipe = self.stderr.take();
 
+        // Both pipes at once. Reading stdout to its end first stalls a child
+        // that fills the stderr pipe meanwhile: it blocks on a write nobody
+        // reads, stdout never closes, and the call waits out its whole window.
         let pump = async move {
-            let mut out = Vec::new();
-            let mut err = Vec::new();
-            let mut truncated = false;
-            if let Some(pipe) = out_pipe {
-                let mut reader = LimitedReader::new(pipe, ceiling);
-                let (bytes, cut) = reader.take_bytes().await?;
-                out = bytes;
-                truncated |= cut;
-                // Dropping the reader closes our end of the pipe. That is the
-                // backpressure: the child's next write fails instead of our
-                // buffer growing.
-            }
-            if let Some(pipe) = err_pipe {
-                let mut reader = LimitedReader::new(pipe, ceiling);
-                let (bytes, cut) = reader.take_bytes().await?;
-                err = bytes;
-                truncated |= cut;
-            }
-            Ok::<_, BrokerError>((out, err, truncated))
+            let (out, err) = tokio::join!(drain(out_pipe, ceiling), drain(err_pipe, ceiling));
+            let (out, out_cut) = out?;
+            let (err, err_cut) = err?;
+            Ok::<_, BrokerError>((out, err, out_cut || err_cut))
         };
 
         let (stdout, stderr, truncated) = match tokio::time::timeout(self.wall_clock, pump).await {
@@ -236,4 +228,19 @@ impl Child {
             memory: self.guard.memory_enforcement(),
         })
     }
+}
+
+/// Read one pipe up to the ceiling, then let go of it.
+///
+/// Dropping the reader closes our end of the pipe. That is the backpressure:
+/// the child's next write fails instead of our buffer growing.
+async fn drain<R>(pipe: Option<R>, ceiling: u64) -> Result<(Vec<u8>, bool), BrokerError>
+where
+    R: tokio::io::AsyncRead + Unpin + Send,
+{
+    let Some(pipe) = pipe else {
+        return Ok((Vec::new(), false));
+    };
+    let mut reader = LimitedReader::new(pipe, ceiling);
+    reader.take_bytes().await
 }

@@ -166,7 +166,10 @@ fn encode(profile: &str, rows: &[TurnRow]) -> Vec<Frame> {
 /// One content block, as the frames that carried it.
 fn replay_block(publisher: &Publisher, block: &ContentBlock) {
     match block {
-        ContentBlock::Text { text } | ContentBlock::Thinking { text } => publisher.text(text),
+        ContentBlock::Text { text } => publisher.text(text),
+        // Reasoning replays as reasoning, which every client folds (decision
+        // 0005) — never as answer text.
+        ContentBlock::Thinking { text } => publisher.thinking(text),
         ContentBlock::ToolUse { call, name, input } => {
             publisher.tool_started(*call, name);
             if let Ok(args) = serde_json::to_string(input) {

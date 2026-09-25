@@ -105,6 +105,34 @@ pub fn setup() -> std::io::Result<Terminal<CrosstermBackend<Stdout>>> {
     Ok(terminal)
 }
 
+/// Mouse reporting for the buttons and the wheel, and nothing else.
+///
+/// `EnableMouseCapture` also asks for any-motion tracking (mode 1003): every
+/// move of the mouse over the window is an event, each one woke the loop,
+/// and scrolling lagged behind them. A click (to open a fold) and the wheel
+/// are all this client reads.
+struct CaptureButtons;
+
+impl crossterm::Command for CaptureButtons {
+    fn write_ansi(&self, f: &mut impl std::fmt::Write) -> std::fmt::Result {
+        // 1000: press and release, wheel included. 1006: SGR coordinates,
+        // so a wide terminal's columns past 223 still report.
+        f.write_str("\x1b[?1000h\x1b[?1006h")
+    }
+
+    #[cfg(windows)]
+    fn execute_winapi(&self) -> std::io::Result<()> {
+        // The console API has no motion-free mode; its events are dropped in
+        // the reader, off the drawing loop.
+        EnableMouseCapture.execute_winapi()
+    }
+
+    #[cfg(windows)]
+    fn is_ansi_code_supported(&self) -> bool {
+        EnableMouseCapture.is_ansi_code_supported()
+    }
+}
+
 /// Take the whole terminal: raw mode, the alternate screen, the wheel and
 /// bracketed paste. What an interactive session draws its declared layout in.
 ///
@@ -124,7 +152,7 @@ pub fn setup_fullscreen() -> std::io::Result<Terminal<CrosstermBackend<Stdout>>>
     // diffing renderer never repaints cells it believes are already blank.
     out.execute(Clear(ClearType::All))?;
     FULLSCREEN.store(true, Ordering::SeqCst);
-    out.execute(EnableMouseCapture)?;
+    out.execute(CaptureButtons)?;
     out.execute(EnableBracketedPaste)?;
     // The caret is a blinking bar, where typing goes (decision 0004).
     out.execute(SetCursorStyle::BlinkingBar)?;

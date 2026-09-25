@@ -20,6 +20,9 @@ use serde::{Deserialize, Serialize};
 /// so they go here rather than on the floor.
 pub const DETACHED_TURN: &str = "(detached)";
 
+/// What separates two blocks of one turn's reasoning.
+const BLOCK_GAP: &str = "\n\n";
+
 /// A hole in the sequence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Gap {
@@ -75,6 +78,33 @@ pub struct TurnError {
     pub code: Option<String>,
 }
 
+/// A turn's reasoning (decision 0005): drawn folded, as one line, until a
+/// person opens it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReasoningView {
+    /// Everything it thought, in order. Separate blocks — before and after a
+    /// tool call — are joined by a blank line.
+    pub text: String,
+    /// When it began, on the host's clock. Shifted forward past any gap
+    /// between blocks, so `ended_ms - started_ms` is the time spent thinking
+    /// and not the time a tool took.
+    #[serde(default)]
+    pub started_ms: Option<u64>,
+    /// When it last ended, on the host's clock.
+    #[serde(default)]
+    pub ended_ms: Option<u64>,
+    /// `false` while it streams.
+    pub complete: bool,
+}
+
+impl ReasoningView {
+    /// How long it thought for, when the host said.
+    #[must_use]
+    pub fn thought_ms(&self) -> Option<u64> {
+        Some(self.ended_ms?.saturating_sub(self.started_ms?))
+    }
+}
+
 /// One turn: everything the kernel did about one input.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TurnView {
@@ -91,6 +121,9 @@ pub struct TurnView {
     pub surfaces: Vec<SurfaceView>,
     /// What it stopped to ask.
     pub prompts: Vec<PromptView>,
+    /// What the model thought before answering, when it said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<ReasoningView>,
 }
 
 impl TurnView {
@@ -102,6 +135,7 @@ impl TurnView {
             error: None,
             surfaces: Vec::new(),
             prompts: Vec::new(),
+            reasoning: None,
         }
     }
 
@@ -152,6 +186,11 @@ pub enum StoreChange {
         turn: String,
         /// Which surface.
         surface: String,
+    },
+    /// The turn's reasoning started, grew or ended.
+    ReasoningChanged {
+        /// Which turn.
+        turn: String,
     },
     /// A surface went away.
     SurfaceRemoved {
@@ -401,6 +440,33 @@ impl SurfaceStore {
                     }
                 })
                 .collect(),
+            AguiEvent::ReasoningStart { timestamp, .. } => self.reasoning(|r| {
+                // A second block after a gap: move the start forward by the gap,
+                // so the elapsed time counts thinking, not the tool between.
+                if let (Some(at), Some(started), Some(ended)) =
+                    (*timestamp, r.started_ms, r.ended_ms)
+                {
+                    r.started_ms = Some(at.saturating_sub(ended.saturating_sub(started)));
+                } else if r.started_ms.is_none() {
+                    r.started_ms = *timestamp;
+                }
+                if !r.text.is_empty() && !r.text.ends_with(BLOCK_GAP) {
+                    r.text.push_str(BLOCK_GAP);
+                }
+                r.complete = false;
+            }),
+            AguiEvent::ReasoningMessageStart { .. } | AguiEvent::ReasoningMessageEnd { .. } => {
+                vec![StoreChange::Ignored {
+                    what: event.type_name().to_owned(),
+                }]
+            }
+            AguiEvent::ReasoningMessageContent { delta, .. } => {
+                self.reasoning(|r| r.text.push_str(delta))
+            }
+            AguiEvent::ReasoningEnd { timestamp, .. } => self.reasoning(|r| {
+                r.ended_ms = timestamp.or(r.ended_ms).or(r.started_ms);
+                r.complete = true;
+            }),
             AguiEvent::Custom { name, value } => self.custom(name, value),
             other => vec![StoreChange::Ignored {
                 what: other.type_name().to_owned(),
@@ -443,11 +509,28 @@ impl SurfaceStore {
         }]
     }
 
+    /// Change the live turn's reasoning, opening it if this is the first.
+    fn reasoning(&mut self, edit: impl FnOnce(&mut ReasoningView)) -> Vec<StoreChange> {
+        let at = self.target();
+        let turn = &mut self.state.turns[at];
+        edit(turn.reasoning.get_or_insert_with(ReasoningView::default));
+        vec![StoreChange::ReasoningChanged {
+            turn: turn.id.clone(),
+        }]
+    }
+
     fn settle(&mut self, error: Option<TurnError>) -> Vec<StoreChange> {
         let at = self.target();
         let turn = &mut self.state.turns[at];
         turn.settled = true;
         turn.error = error;
+        // Reasoning a turn never closed is closed by its end.
+        if let Some(r) = turn.reasoning.as_mut()
+            && !r.complete
+        {
+            r.complete = true;
+            r.ended_ms = r.ended_ms.or(r.started_ms);
+        }
         // Close anything still open. A turn that stopped closes its message as
         // cancelled, never as done: a half-answer must not read as an answer.
         let closing = if turn.cancelled {

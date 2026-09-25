@@ -39,9 +39,11 @@ fn ctrl_c_cancels_without_exiting() {
          throw away the transcript"
     );
 
-    // ^D is the exit, and it is a different key on purpose.
+    // ^D is the exit, and it is a different key on purpose. With the turn
+    // still running it stops it first (decision 0005), so what it produced
+    // is kept.
     let out = app.key(ctrl('d'));
-    assert_eq!(out, vec![Outgoing::Exit]);
+    assert_eq!(out, vec![Outgoing::Cancel, Outgoing::Exit]);
     assert!(!app.running());
 }
 

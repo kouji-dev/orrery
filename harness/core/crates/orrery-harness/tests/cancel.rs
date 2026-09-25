@@ -142,6 +142,70 @@ async fn mid_tool() {
     );
 }
 
+/// A tool that keeps the token its call was handed, and never answers.
+#[derive(Default)]
+struct Keeps(Mutex<Option<CancellationToken>>);
+
+#[async_trait::async_trait]
+impl orrery_tools::ToolHost for Keeps {
+    async fn call(
+        &self,
+        _ref: &orrery_proto::ToolRef,
+        _input: serde_json::Value,
+        ctx: &orrery_tools::CallCtx,
+    ) -> Result<Outcome, orrery_tools::ToolError> {
+        *self.0.lock() = Some(ctx.cancel().clone());
+        std::future::pending().await
+    }
+}
+
+/// Decision 0005: the tool is told. The ctx the kernel dispatched with carries
+/// the call's token, and stopping the turn fires it — not only drops the call.
+#[tokio::test]
+async fn the_tool_gets_a_cancelled_ctx() {
+    let rig = Rig::open().await;
+    let host = Arc::new(Keeps::default());
+    let kernel = Kernel::new(
+        rig.store.clone(),
+        Passes::repeating(fixture("tool-call.jsonl")),
+        Arc::new(registry(host.clone())),
+        KernelConfig::default(),
+    );
+
+    let cancel = CancellationToken::new();
+    let token = cancel.clone();
+    let seen = host.clone();
+    tokio::spawn(async move {
+        // Stop once the tool is running, so the stop lands mid-call.
+        while seen.0.lock().is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        token.cancel();
+    });
+
+    let outcome = tokio::time::timeout(
+        Duration::from_secs(10),
+        kernel.run_turn(
+            rig.lease().await,
+            TurnInput::new(rig.session, UserInput::text("go"), rig.scope()),
+            cancel,
+        ),
+    )
+    .await
+    .expect("a hanging tool must not hold the turn open")
+    .expect("the harness carried the turn");
+
+    assert!(
+        matches!(outcome, TurnOutcome::Cancelled { .. }),
+        "{outcome:?}"
+    );
+    let told = host.0.lock().clone().expect("the tool was reached");
+    assert!(
+        told.is_cancelled(),
+        "the tool's ctx must say the call was cancelled"
+    );
+}
+
 /// A budget-triggered stop carries `CancelReason::Budget`, not `User`.
 #[tokio::test]
 async fn reason_is_recorded() {

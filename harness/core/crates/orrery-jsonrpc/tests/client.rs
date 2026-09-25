@@ -192,3 +192,29 @@ async fn a_dead_connection_fails_every_pending_call() {
     );
     assert_eq!(near.in_flight(), 0, "and the pending map is emptied");
 }
+
+/// A caller that stops waiting — the kernel drops a tool call's future the
+/// moment the turn is stopped — still tells the far side (decision 0005).
+#[tokio::test]
+async fn a_dropped_call_is_cancelled_on_the_far_side() {
+    let far = Arc::new(Slow::default());
+    let (near, _far_peer) = pair(Arc::new(orrery_jsonrpc::NoHandler), far.clone());
+
+    let never = CancellationToken::new();
+    let dropped = tokio::time::timeout(
+        Duration::from_millis(30),
+        near.call("slow", json!({ "delay_ms": 5_000 }), &never),
+    )
+    .await;
+    assert!(dropped.is_err(), "the wait was abandoned, not answered");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let sent = far.notifications.lock().clone();
+    let cancels: Vec<&(String, Value)> = sent.iter().filter(|(m, _)| m == cancel::METHOD).collect();
+    assert_eq!(
+        cancels.len(),
+        1,
+        "one cancel for the abandoned call: {sent:?}"
+    );
+    assert_eq!(near.in_flight(), 0, "and nothing is left pending");
+}

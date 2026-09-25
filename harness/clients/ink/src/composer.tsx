@@ -83,6 +83,10 @@ export function Composer({
         onCancel();
         return;
       }
+      // A chord is never text: ^D, ^O and the rest are keys, handled
+      // elsewhere, and must not type their letter. (Not `meta`: Ink sets it
+      // for every escape sequence, Esc and the arrows included.)
+      if (key.ctrl) return;
       // Enter on its own is `key.return`. A terminal that delivers what was
       // typed and the Enter in one read - fast typing, a slow reader, ConPTY
       // on Windows - sends `hello\r` instead: the text before the break is

@@ -73,6 +73,21 @@ impl Guard {
     }
 }
 
+/// Letting go of the guard ends the tree, on every platform alike.
+///
+/// Windows gets this from `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; Unix has no such
+/// handle, so the group is killed here. That is what makes a cancelled call —
+/// whose future, and with it the child, is simply dropped — take its
+/// grandchildren with it instead of leaving them running under `init`.
+///
+/// A group whose last member has already exited answers `ESRCH`, which is the
+/// outcome wanted anyway.
+impl Drop for Guard {
+    fn drop(&mut self) {
+        self.kill_tree();
+    }
+}
+
 /// Everything the platform needs to do before and after the child starts.
 ///
 /// # Errors

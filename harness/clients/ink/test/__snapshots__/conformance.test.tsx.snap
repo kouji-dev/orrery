@@ -61,6 +61,20 @@ exports[`the conformance fixtures > question-surface: the store agrees at every 
 "
 `;
 
+exports[`the conformance fixtures > reasoning-folded: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-9
+✻ Thought for 3s ▸
+
+✓ builtin.read
+  ok
+✓ Done.
+
+── turn-10
+✻ Thought (1 line) ▸
+
+"
+`;
+
 exports[`the conformance fixtures > reattach-since: the store agrees at every checkpoint, then draws 1`] = `
 "── (detached)
 ✓ resumed
