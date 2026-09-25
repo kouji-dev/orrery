@@ -118,7 +118,7 @@ fn ask_about_trust(cli: &Cli, resolved: &ResolvedConfig) -> Option<bool> {
         return None;
     }
 
-    let answer = put(cli, resolved, &trust_surface(resolved, &root))? == YES;
+    let answer = put(cli, resolved, &trust_surface(resolved, &root), Some(trust_element(resolved, &root)))? == YES;
     if answer {
         Report::success(format!("{} is trusted", root.display()))
             .step("take it back", "orrery trust revoke")
@@ -139,7 +139,12 @@ fn ask_about_trust(cli: &Cli, resolved: &ResolvedConfig) -> Option<bool> {
 /// workspace is untrusted at this point, so its own renderers are not in it. A
 /// trust prompt drawn by a renderer the untrusted workspace supplied would be a
 /// prompt the answer's subject got to design.
-fn put(cli: &Cli, resolved: &ResolvedConfig, surface: &Surface) -> Option<String> {
+fn put(
+    cli: &Cli,
+    resolved: &ResolvedConfig,
+    surface: &Surface,
+    element: Option<(String, serde_json::Value)>,
+) -> Option<String> {
     let catalog = crate::ui::catalog(resolved);
     let active = crate::ui::resolve(
         cli.ui.as_deref(),
@@ -150,7 +155,7 @@ fn put(cli: &Cli, resolved: &ResolvedConfig, surface: &Surface) -> Option<String
     .ok();
 
     if let Some(def) = active {
-        match ask::through(&def, surface) {
+        match ask::through_as(&def, surface, element) {
             Ok(answer) => return Some(answer),
             // Nothing this client can do about it; the terminal still can.
             Err(ask::Unanswered::NoRenderer(_)) => {}
@@ -219,6 +224,26 @@ fn trust_surface(resolved: &ResolvedConfig, root: &Path) -> Surface {
         collapsed: false,
         children,
     })
+}
+
+/// The same question as the design's `trust` element (decision 0007): the
+/// folder, the files trust would load, and the answers in the question's
+/// order, the cursor on the safe one.
+fn trust_element(resolved: &ResolvedConfig, root: &Path) -> (String, serde_json::Value) {
+    let skipped = resolved.ledger.skipped_for_trust();
+    let mut files: Vec<String> = skipped.iter().take(4).map(|f| f.path.display().to_string()).collect();
+    if skipped.len() > 4 {
+        files.push(format!("and {} more", skipped.len() - 4));
+    }
+    (
+        "trust".to_owned(),
+        serde_json::json!({
+            "path": root.display().to_string(),
+            "files": files,
+            "options": ["Yes, load its configuration", "No, run on my user configuration alone"],
+            "selected": 1,
+        }),
+    )
 }
 
 fn text(value: &str, style: TextStyle) -> Surface {

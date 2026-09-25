@@ -1,0 +1,785 @@
+{
+ "id": "collapsible",
+ "list": 1,
+ "no": "26",
+ "name": "collapsible",
+ "group": "Content · Tier 2",
+ "desc": "Title with ▸/▾, a count, and a body. Collapsed height is always one row.",
+ "node": {
+  "type": "collapsible",
+  "props": {
+   "title": "string",
+   "count": "string?",
+   "open": "boolean",
+   "body": "Node",
+   "state": "\"ready\" | \"loading\" | \"error\""
+  }
+ },
+ "base": {},
+ "states": [
+  {
+   "name": "default",
+   "keys": "enter expand|ctrl+o expand",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "▸ Full output  48 lines",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        11,
+        "i"
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "▸ Full output  48 lines",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        11,
+        "i"
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "▸ Full output  48 lines",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        11,
+        "i"
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "▸ Full output  48 lines",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        11,
+        "i"
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "enter collapse|↑↓ move",
+   "note": "",
+   "props": {
+    "v": "sel"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "▾ Full output  48 lines",
+      "c": [
+       [
+        2,
+        "d sel"
+       ],
+       [
+        11,
+        "i sel"
+       ],
+       [
+        10,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "│ > vitest run webhooks",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        21,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ … 45 more",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "▾ Full output  48 lines",
+      "c": [
+       [
+        2,
+        "d sel"
+       ],
+       [
+        11,
+        "i sel"
+       ],
+       [
+        10,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "│ > vitest run webhooks",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        21,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ … 45 more",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "▾ Full output  48 lines",
+      "c": [
+       [
+        2,
+        "d sel"
+       ],
+       [
+        11,
+        "i sel"
+       ],
+       [
+        10,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "│ > vitest run webhooks",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        21,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ … 45 more",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "▾ Full output  48 lines",
+      "c": [
+       [
+        2,
+        "d sel"
+       ],
+       [
+        11,
+        "i sel"
+       ],
+       [
+        10,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "│ > vitest run webhooks",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        21,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ … 45 more",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "enter collapse",
+   "note": "",
+   "props": {
+    "v": "load"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "▾ Full output   loading",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        11,
+        "i"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        8,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "▾ Full output   loading",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        11,
+        "i"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        8,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "▾ Full output   loading",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        11,
+        "i"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        8,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "▾ Full output   loading",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        11,
+        "i"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        8,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "v": "empty"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "▸ Full output  empty",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "▸ Full output  empty",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "▸ Full output  empty",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "▸ Full output  empty",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "o open logs",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "▾ Full output",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        11,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ✗ Log file was rotated. o opens",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        29,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "    ~/.orrery/logs.",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        15,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "▾ Full output",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        11,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ✗ Log file was rotated. o opens ~/.orrery/logs.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        45,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "▾ Full output",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        11,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  [error] Log file was rotated. o opens ~/.orrery/logs.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        45,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "▾ Full output",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        11,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  [error] Log file was rotated. o opens",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        29,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "          ~/.orrery/logs.",
+      "c": [
+       [
+        10,
+        ""
+       ],
+       [
+        15,
+        "er"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "v": "dis"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "▸ Full output  purged after 7 days",
+      "c": [
+       [
+        13,
+        "dd"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "▸ Full output  purged after 7 days",
+      "c": [
+       [
+        13,
+        "dd"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "▸ Full output  purged after 7 days",
+      "c": [
+       [
+        13,
+        "dd"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "▸ Full output  purged after 7 days",
+      "c": [
+       [
+        13,
+        "dd"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

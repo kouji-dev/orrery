@@ -22,6 +22,7 @@ import { ConsentBar } from "./consent.js";
 import { focusOf, pendingPrompt, type Focus } from "./focus.js";
 import { Footer, type Usage } from "./footer.js";
 import { Fullscreen, anyRunning, declaresFullscreen } from "./fullscreen.js";
+import { type ThemeKind, detectTheme } from "./paint.js";
 import { Turn } from "./turn.js";
 
 /**
@@ -64,8 +65,10 @@ export interface AppProps {
   onDrained?: (store: SurfaceStore) => void;
   /** Rows. Defaults to the terminal's height. */
   height?: number;
-  /** The most thread items rendered at once, fullscreen. Tests shrink it. */
-  window?: number;
+  /** The palette, fullscreen. `ORRERY_THEME`, `NO_COLOR` and `TERM` decide when absent. */
+  theme?: ThemeKind;
+  /** Called on the way out of fullscreen with the exit summary to print. */
+  onLeave?: (summary: string) => void;
 }
 
 /** The whole client. */
@@ -74,7 +77,8 @@ export function App({
   session,
   width,
   height,
-  window,
+  theme,
+  onLeave,
   onDrained,
 }: AppProps): ReactElement {
   const { stdout } = useStdout();
@@ -160,8 +164,27 @@ export function App({
   // ^D: stop what runs, give it a moment to settle, then leave. Idle, leave.
   const { exit } = useApp();
   const leaving = useRef(false);
+  // Leave once what runs has settled, or after `SETTLE_MS`: the cancel has
+  // already been sent.
+  const leave = useCallback(() => {
+    if (leaving.current) return;
+    leaving.current = true;
+    if (!anyRunning(store.state())) {
+      exit();
+      return;
+    }
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (!anyRunning(store.state()) || Date.now() - started >= SETTLE_MS) {
+        clearInterval(timer);
+        exit();
+      }
+    }, 20);
+  }, [exit, store]);
+  const fullscreen = declaresFullscreen(state);
+  // Fullscreen, the screen has every key, ^D included.
   useInput((input, key) => {
-    if (!(key.ctrl && input === "d") || leaving.current) return;
+    if (fullscreen || !(key.ctrl && input === "d") || leaving.current) return;
     leaving.current = true;
     if (!anyRunning(store.state())) {
       exit();
@@ -202,7 +225,7 @@ export function App({
   );
 
   // The host declared the screen: draw it (decision 0002).
-  if (declaresFullscreen(state)) {
+  if (fullscreen) {
     return (
       <Fullscreen
         store={store}
@@ -214,7 +237,9 @@ export function App({
         onIntent={onIntent}
         onAnswer={onAnswer}
         onAct={onAct}
-        window={window}
+        onExit={leave}
+        onLeave={onLeave}
+        theme={theme ?? detectTheme()}
       />
     );
   }

@@ -1,0 +1,76 @@
+{
+ "base": {
+  "path": "src/webhooks/stripe.ts",
+  "stat": "+3 −1",
+  "hunks": [
+   {
+    "header": "@@ 59 dispatch",
+    "lines": [
+     [
+      "-",
+      "await dispatchEvent(event);"
+     ],
+     [
+      "+",
+      "await withRetry(() => dispatchEvent(event));"
+     ]
+    ]
+   },
+   {
+    "header": "@@ 60 comment",
+    "lines": [
+     [
+      "+",
+      "// rethrows on exhaustion"
+     ]
+    ]
+   }
+  ],
+  "focus": 0
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "focus": 1,
+   "hunks": [
+    {
+     "header": "@@ 59 dispatch",
+     "lines": [
+      [
+       "-",
+       "await dispatchEvent(event);"
+      ],
+      [
+       "+",
+       "await withRetry(() => dispatchEvent(event));"
+      ]
+     ],
+     "decision": "accept"
+    },
+    {
+     "header": "@@ 60 comment",
+     "lines": [
+      [
+       "+",
+       "// rethrows on exhaustion"
+      ]
+     ]
+    }
+   ]
+  },
+  "loading": {
+   "state": "applying",
+   "note": "applying 1 of 2 hunks…"
+  },
+  "empty": {
+   "state": "empty"
+  },
+  "error": {
+   "state": "error",
+   "note": "Hunk 2 no longer applies: the file changed on disk. r asks the agent to redo it."
+  },
+  "disabled": {
+   "state": "readonly"
+  }
+ }
+}

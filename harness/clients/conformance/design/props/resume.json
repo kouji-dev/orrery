@@ -1,0 +1,102 @@
+{
+ "base": {
+  "items": [
+   {
+    "title": "add retries to stripe webhook",
+    "branch": "fix/stripe-retry",
+    "at": "2h",
+    "cost": "$0.46",
+    "turns": "14"
+   },
+   {
+    "title": "migrate billing to v2 API",
+    "branch": "main",
+    "at": "1d",
+    "cost": "$3.10",
+    "turns": "42"
+   },
+   {
+    "title": "why is CI slow",
+    "branch": "ci/cache",
+    "at": "3d",
+    "cost": "$0.08",
+    "turns": "3"
+   }
+  ],
+  "selected": 0,
+  "preview": [
+   [
+    [
+     "last turn",
+     "d"
+    ]
+   ],
+   [
+    [
+     "✓ done · 1m 52s",
+     "ok"
+    ]
+   ],
+   [
+    [
+     "PAY-412 is fixed on",
+     "i"
+    ]
+   ],
+   [
+    [
+     "fix/stripe-retry. Nothing",
+     "i"
+    ]
+   ],
+   [
+    [
+     "pushed yet.",
+     "i"
+    ]
+   ]
+  ],
+  "last": "last: tests pass, not pushed"
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": 1
+  },
+  "loading": {
+   "loading": "loading older sessions…"
+  },
+  "empty": {
+   "items": []
+  },
+  "error": {
+   "error": "sessions/ is on a read-only volume. Move ORRERY_HOME or fix permissions, then r."
+  },
+  "disabled": {
+   "items": [
+    {
+     "title": "add retries to stripe webhook",
+     "branch": "fix/stripe-retry",
+     "at": "2h",
+     "cost": "$0.46",
+     "turns": "14"
+    },
+    {
+     "title": "migrate billing to v2 API",
+     "branch": "main",
+     "at": "1d",
+     "cost": "$3.10",
+     "turns": "42",
+     "locked": "other machine"
+    },
+    {
+     "title": "why is CI slow",
+     "branch": "ci/cache",
+     "at": "3d",
+     "cost": "$0.08",
+     "turns": "3"
+    }
+   ]
+  }
+ }
+}

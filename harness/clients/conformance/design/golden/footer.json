@@ -1,0 +1,1189 @@
+{
+ "id": "footer",
+ "list": 1,
+ "no": "11",
+ "name": "Footer",
+ "group": "Chrome · Tier 1",
+ "desc": "Permission mode on the left, contextual key hints in the middle (ctrl+c changes meaning mid-turn, ctrl+o appears only when reasoning exists), tokens and cost (\"—\" when unknown), model on the right. One row at ≥64 cols, two fixed rows below.",
+ "node": {
+  "type": "footer",
+  "props": {
+   "mode": "\"default\" | \"accept\" | \"plan\" | \"bypass\"",
+   "hints": "KeyHint[] (from focused element)",
+   "tokens": "number | null",
+   "cost": "number | null",
+   "model": "string | null",
+   "slots": "StatusSlot[]? (L2·34)"
+  }
+ },
+ "base": {
+  "mode": "accept",
+  "hints": "? keys|/ commands|shift+tab mode",
+  "tok": "41.2k",
+  "cost": "$0.46",
+  "model": "claude-opus-4.1"
+ },
+ "states": [
+  {
+   "name": "default",
+   "keys": "? keys|/ commands|shift+tab mode",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "⏵⏵ accept edits  ? keys · / commands",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "⏵⏵ accept edits  ? keys · / commands              41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        14,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[accept-edits]  ? keys · / commands               41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        15,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[accept-edits]  ? keys · / commands",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "",
+   "note": "Not focusable. Its hints always describe whatever element holds focus.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "loading",
+   "keys": "esc stop|ctrl+c interrupt|ctrl+o thinking",
+   "note": "Mid-turn: ctrl+c interrupts instead of clearing; ctrl+o appears because reasoning exists.",
+   "props": {
+    "hints": "esc stop|ctrl+c interrupt|ctrl+o thinking"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "⏵⏵ accept edits  esc stop",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "⏵⏵ accept edits  esc stop · ctrl+c interrupt      41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        6,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[accept-edits]  esc stop · ctrl+c interrupt       41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        7,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[accept-edits]  esc stop",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "/providers sign in",
+   "note": "",
+   "props": {
+    "tok": null,
+    "model": null,
+    "mode": "default",
+    "hints": "/providers sign in|? keys"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "default  /providers sign in · ? keys",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d2"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "— tok                           no model",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        27,
+        ""
+       ],
+       [
+        8,
+        "at"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "default  /providers sign in · ? keys                       — tok · $ —  no model",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d2"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        23,
+        ""
+       ],
+       [
+        11,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        8,
+        "at"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[default]  /providers sign in · ? keys                     — tok · $ —  no model",
+      "c": [
+       [
+        9,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d2"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        21,
+        ""
+       ],
+       [
+        11,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        8,
+        "at"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[default]  /providers sign in · ? keys",
+      "c": [
+       [
+        9,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d2"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "— tok                           no model",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        27,
+        ""
+       ],
+       [
+        8,
+        "at"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "r retry|/model switch",
+   "note": "",
+   "props": {
+    "modelErr": 1,
+    "hints": "r retry|/model switch"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "⏵⏵ accept edits  r retry · /model switch",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "⏵⏵ accept edits  r retry · /model switch        41.2k · $0.46  ✗ claude-opus-4.1",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        8,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        17,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[accept-edits]  r retry                 41.2k · $0.46  [offline] claude-opus-4.1",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        17,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "b"
+       ],
+       [
+        16,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[accept-edits]  r retry · /model switch",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "esc close overlay",
+   "note": "An overlay has focus: the footer shows its keys; status slots stay put.",
+   "props": {
+    "hints": "esc close palette|↑↓ move"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "⏵⏵ accept edits  esc close palette",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "⏵⏵ accept edits  esc close palette · ↑↓ move      41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        14,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        2,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        6,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[accept-edits]  esc close palette · ↑↓ move       41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        14,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        2,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        7,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[accept-edits]  esc close palette",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "ctrl+c armed",
+   "keys": "ctrl+c quit|any key cancel",
+   "note": "First ctrl+c on an empty input arms quit for 2 s.",
+   "props": {
+    "arm": 1
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "press ctrl+c again to quit",
+      "c": [
+       [
+        26,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "          41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        10,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "press ctrl+c again to quit                        41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        26,
+        "at"
+       ],
+       [
+        24,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "press ctrl+c again to quit                        41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        26,
+        "at"
+       ],
+       [
+        24,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "press ctrl+c again to quit",
+      "c": [
+       [
+        26,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "          41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        10,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

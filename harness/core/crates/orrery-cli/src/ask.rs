@@ -94,7 +94,23 @@ impl std::fmt::Display for Unanswered {
 /// is the caller's cue to fall back to [`question`]. [`Unanswered::InputEnded`]
 /// when the renderer stopped without an answer: somebody who quit, or pressed
 /// `^C`, has not said yes.
+#[cfg_attr(not(test), allow(dead_code, reason = "the plain form; the trust prompt asks through its element"))]
 pub fn through(def: &ClientDef, surface: &Surface) -> Result<String, Unanswered> {
+    through_as(def, surface, None)
+}
+
+/// [`through`], drawn as one of the design's elements (decision 0007) — the
+/// trust prompt as `trust` — whose options are the question's choices, in
+/// order. The surface still says what is asked, for the terminal fallback.
+///
+/// # Errors
+///
+/// As [`through`].
+pub fn through_as(
+    def: &ClientDef,
+    surface: &Surface,
+    element: Option<(String, serde_json::Value)>,
+) -> Result<String, Unanswered> {
     let (_, _, choices, _) = parts(surface).ok_or(Unanswered::NotAQuestion)?;
     let choices = choices.to_vec();
 
@@ -122,7 +138,7 @@ pub fn through(def: &ClientDef, surface: &Surface) -> Result<String, Unanswered>
         answer: Arc::clone(&answer),
         answered: Arc::clone(&answered),
     };
-    let mut frames = AskFrames::new(surface, id, Arc::clone(&answered));
+    let mut frames = AskFrames::new(surface, id, Arc::clone(&answered), element);
 
     // `render` is a stream that draws until the frames stop, and this is the
     // synchronous side of the binary — the same `block_on` `replay` uses.
@@ -153,6 +169,11 @@ fn chosen(value: &serde_json::Value, choices: &[Choice]) -> Option<String> {
             .map(str::to_owned)
     }
     let raw = match value {
+        // An element answers with the index of the option chosen.
+        serde_json::Value::Number(n) => n
+            .as_u64()
+            .and_then(|i| choices.get(usize::try_from(i).ok()?))
+            .map(|c| c.value.clone()),
         serde_json::Value::String(s) => Some(s.clone()),
         serde_json::Value::Array(_) => first(value),
         serde_json::Value::Object(map) => map
@@ -240,8 +261,13 @@ impl AskFrames {
     /// about as surface nodes in the thread, the question as a list the client
     /// moves a cursor over, the input saying what the keys do, and the agent
     /// waiting. No run: nothing is running, somebody is being asked.
-    fn new(surface: &Surface, _id: SurfaceId, answered: Arc<Notify>) -> Self {
-        let opening = match screen(surface) {
+    fn new(
+        surface: &Surface,
+        _id: SurfaceId,
+        answered: Arc<Notify>,
+        element: Option<(String, serde_json::Value)>,
+    ) -> Self {
+        let opening = match screen(surface, element) {
             Some(doc) => vec![frame(
                 1,
                 AguiEvent::StateSnapshot {
@@ -304,7 +330,7 @@ impl Frames for AskFrames {
 
 /// The one-question screen: layout, thread, input, footer. No banner — the
 /// session has not started; it opens with its own.
-fn screen(surface: &Surface) -> Option<orrery_proto::UiDoc> {
+fn screen(surface: &Surface, element: Option<(String, serde_json::Value)>) -> Option<orrery_proto::UiDoc> {
     use orrery_proto::{
         ActionId, AgentState, InputMode, LayoutMode, ListItem, Node, NodeId, NodeKind, UiDoc,
     };
@@ -323,11 +349,17 @@ fn screen(surface: &Surface) -> Option<orrery_proto::UiDoc> {
     let id = |s: &str| NodeId::new(s);
     let mut nodes = std::collections::BTreeMap::new();
     let mut thread = Vec::new();
-    for (n, child) in above.into_iter().enumerate() {
+    if let Some((el, props)) = element {
+        nodes.insert(id(ASK_NODE), Node::new(NodeKind::Element { el, props }));
+        thread.push(id(ASK_NODE));
+    }
+    let asked_as_element = !thread.is_empty();
+    for (n, child) in above.into_iter().enumerate().filter(|_| !asked_as_element) {
         let key = format!("ask-fact-{n}");
         nodes.insert(id(&key), Node::new(NodeKind::Surface { surface: child }));
         thread.push(id(&key));
     }
+    if !asked_as_element {
     nodes.insert(
         id("ask-prompt"),
         Node::new(NodeKind::Surface {
@@ -355,6 +387,7 @@ fn screen(surface: &Surface) -> Option<orrery_proto::UiDoc> {
         }),
     );
     thread.push(id(ASK_NODE));
+    }
     nodes.insert(
         id("root"),
         Node::new(NodeKind::Layout {
@@ -373,7 +406,7 @@ fn screen(surface: &Surface) -> Option<orrery_proto::UiDoc> {
             hint: Some("↑↓ choose · enter · esc cancel".to_owned()),
         }),
     );
-    nodes.insert(id("footer"), Node::new(NodeKind::Footer {}).with_children([id("status")]));
+    nodes.insert(id("footer"), Node::new(NodeKind::footer()).with_children([id("status")]));
     nodes.insert(
         id("status"),
         Node::new(NodeKind::Status {
@@ -381,6 +414,8 @@ fn screen(surface: &Surface) -> Option<orrery_proto::UiDoc> {
             title: "needs your answer".to_owned(),
             detail: None,
             since_ms: 0,
+            tokens_in: None,
+            tokens_out: None,
         }),
     );
     Some(UiDoc {

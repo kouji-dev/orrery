@@ -30,6 +30,57 @@ pub const INPUT: &str = "input";
 pub const FOOTER: &str = "footer";
 /// The agent's state.
 pub const STATUS: &str = "status";
+/// Where a picker, the help sheet or the palette covers the thread
+/// (decision 0007).
+pub const OVERLAY: &str = "overlay";
+/// The welcome under the banner on an empty thread (element L2·28).
+pub const WELCOME: &str = "welcome";
+
+/// What an empty thread offers to start with, from the workspace itself:
+/// its branch, its README, its tests. Three at most, and the tips.
+#[must_use]
+pub fn welcome(workspace: &std::path::Path) -> serde_json::Value {
+    let mut suggestions = Vec::new();
+    if let Some(branch) = git_branch(workspace).filter(|b| !matches!(b.as_str(), "main" | "master" | "trunk")) {
+        suggestions.push(format!("Pick up the work on {branch}: what is left to do?"));
+    }
+    let readme = ["README.md", "README", "readme.md"].iter().any(|f| workspace.join(f).exists());
+    if readme {
+        suggestions.push("Explain what this project does and how it is laid out".to_owned());
+    }
+    let tests = ["tests", "test", "__tests__", "spec"].iter().any(|d| workspace.join(d).is_dir());
+    suggestions.push(if tests {
+        "Run the tests and fix what fails".to_owned()
+    } else {
+        "Find the riskiest code here and review it".to_owned()
+    });
+    suggestions.truncate(3);
+    let empty = std::fs::read_dir(workspace).map_or(true, |mut d| d.next().is_none());
+    serde_json::json!({
+        "suggestions": suggestions,
+        "tips": ["/ commands · ! shell · ? keys", "shift+enter adds a line · esc stops a turn · ctrl+o opens reasoning"],
+        "state": if empty { "empty" } else { "ready" },
+    })
+}
+
+/// The footer's facts, to change one of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FooterFacts {
+    /// The permission mode.
+    pub mode: Option<String>,
+    /// Tokens this session.
+    pub tokens: Option<u64>,
+    /// Cost this session, micro-USD.
+    pub micro_usd: Option<u64>,
+    /// The model.
+    pub model: Option<String>,
+    /// The model cannot be reached.
+    pub model_error: bool,
+    /// How full the context window is.
+    pub context: Option<orrery_proto::ContextUse>,
+    /// The status line's slots.
+    pub slots: Vec<String>,
+}
 
 /// What the empty input box says when a message can be typed.
 pub const PROMPT_PLACEHOLDER: &str = "Type a message, or / for commands";
@@ -47,6 +98,38 @@ pub struct Banner {
     pub trusted: bool,
     /// The model in use, as `provider · model`.
     pub model: Option<String>,
+    /// The harness running, by name.
+    pub harness: Option<String>,
+    /// The workspace's git branch.
+    pub branch: Option<String>,
+}
+
+/// The branch a workspace has checked out, from its `HEAD` — `.git` a
+/// directory, or a worktree's `.git` file pointing at one. `None` outside git
+/// or on a detached head.
+#[must_use]
+pub fn git_branch(workspace: &std::path::Path) -> Option<String> {
+    let mut dir = workspace.to_path_buf();
+    loop {
+        let dot = dir.join(".git");
+        let gitdir = if dot.is_dir() {
+            Some(dot)
+        } else if dot.is_file() {
+            let text = std::fs::read_to_string(&dot).ok()?;
+            let at = text.trim().strip_prefix("gitdir:")?.trim();
+            let p = std::path::PathBuf::from(at);
+            Some(if p.is_absolute() { p } else { dir.join(p) })
+        } else {
+            None
+        };
+        if let Some(g) = gitdir {
+            let head = std::fs::read_to_string(g.join("HEAD")).ok()?;
+            return head.trim().strip_prefix("ref: refs/heads/").map(str::to_owned);
+        }
+        if !dir.pop() {
+            return None;
+        }
+    }
 }
 
 /// The host's copy of the screen.
@@ -71,7 +154,7 @@ impl View {
             Node::new(NodeKind::Layout {
                 mode: LayoutMode::Fullscreen,
             })
-            .with_children([id(BANNER), id(THREAD), id(DOCK), id(INPUT), id(FOOTER)]),
+            .with_children([id(BANNER), id(THREAD), id(OVERLAY), id(DOCK), id(INPUT), id(FOOTER)]),
         );
         nodes.insert(
             id(BANNER),
@@ -81,10 +164,16 @@ impl View {
                 logo: Some("orrery".to_owned()),
                 workspace: banner.workspace,
                 trusted: banner.trusted,
-                model: banner.model,
+                model: banner.model.clone(),
+                harness: banner.harness,
+                branch: banner.branch,
+                provider: banner.model.as_deref().and_then(|m| m.split_once(" · ")).map(|(p, _)| p.to_owned()),
+                state: None,
+                error: None,
             }),
         );
         nodes.insert(id(THREAD), Node::new(NodeKind::Thread {}));
+        nodes.insert(id(OVERLAY), Node::new(NodeKind::Overlay {}));
         nodes.insert(id(DOCK), Node::new(NodeKind::Dock {}));
         nodes.insert(
             id(INPUT),
@@ -98,7 +187,16 @@ impl View {
         );
         nodes.insert(
             id(FOOTER),
-            Node::new(NodeKind::Footer {}).with_children([id(STATUS)]),
+            Node::new(NodeKind::Footer {
+                mode: Some("default".to_owned()),
+                tokens: None,
+                micro_usd: None,
+                model: banner.model.as_deref().map(|m| m.split_once(" · ").map_or(m, |(_, m)| m).to_owned()),
+                model_error: false,
+                context: None,
+                slots: Vec::new(),
+            })
+            .with_children([id(STATUS)]),
         );
         nodes.insert(
             id(STATUS),
@@ -107,6 +205,8 @@ impl View {
                 title: "ready".to_owned(),
                 detail: None,
                 since_ms: 0,
+                tokens_in: None,
+                tokens_out: None,
             }),
         );
         Self {
@@ -159,15 +259,21 @@ impl View {
         detail: Option<&str>,
         since_ms: u64,
     ) -> Vec<UiOp> {
-        // The same state again is not a new state: keep when it began.
-        let since_ms = match self.kind(STATUS) {
+        // The same state again is not a new state: keep when it began, and
+        // the turn's tokens so far.
+        let (since_ms, tokens_in, tokens_out) = match self.kind(STATUS) {
             Some(NodeKind::Status {
                 state: was,
                 title: said,
                 since_ms: began,
+                tokens_in,
+                tokens_out,
                 ..
-            }) if was == state && said == title => began,
-            _ => since_ms,
+            }) if was == state && said == title => (began, tokens_in, tokens_out),
+            Some(NodeKind::Status {
+                tokens_in, tokens_out, ..
+            }) if state != AgentState::Idle => (since_ms, tokens_in, tokens_out),
+            _ => (since_ms, None, None),
         };
         self.set(
             STATUS,
@@ -176,19 +282,30 @@ impl View {
                 title: title.to_owned(),
                 detail: detail.map(str::to_owned),
                 since_ms,
+                tokens_in,
+                tokens_out,
             },
         )
     }
 
-    /// The model the banner names.
+    /// The model the banner names, and its provider (decision 0007): named
+    /// `provider · model`, the banner shows them apart.
     pub fn model(&mut self, model: Option<String>) -> Vec<UiOp> {
-        match self.kind(BANNER) {
+        let (provider, bare) = match model.as_deref().and_then(|m| m.split_once(" · ")) {
+            Some((p, m)) => (Some(p.to_owned()), Some(m.to_owned())),
+            None => (None, model.clone()),
+        };
+        let mut ops = match self.kind(BANNER) {
             Some(NodeKind::Banner {
                 name,
                 version,
                 logo,
                 workspace,
                 trusted,
+                harness,
+                branch,
+                state,
+                error,
                 ..
             }) => self.set(
                 BANNER,
@@ -199,10 +316,125 @@ impl View {
                     workspace,
                     trusted,
                     model,
+                    harness,
+                    branch,
+                    provider,
+                    state,
+                    error,
                 },
             ),
             _ => Vec::new(),
+        };
+        ops.extend(self.footer_with(|f| f.model = bare));
+        ops
+    }
+
+    /// Change the footer's facts.
+    pub fn footer_with(&mut self, edit: impl FnOnce(&mut FooterFacts)) -> Vec<UiOp> {
+        let Some(NodeKind::Footer {
+            mode,
+            tokens,
+            micro_usd,
+            model,
+            model_error,
+            context,
+            slots,
+        }) = self.kind(FOOTER)
+        else {
+            return Vec::new();
+        };
+        let mut f = FooterFacts {
+            mode,
+            tokens,
+            micro_usd,
+            model,
+            model_error,
+            context,
+            slots,
+        };
+        edit(&mut f);
+        self.set(
+            FOOTER,
+            NodeKind::Footer {
+                mode: f.mode,
+                tokens: f.tokens,
+                micro_usd: f.micro_usd,
+                model: f.model,
+                model_error: f.model_error,
+                context: f.context,
+                slots: f.slots,
+            },
+        )
+    }
+
+    /// A turn ended: what it took, on its outcome line, and the session's
+    /// running totals in the footer.
+    pub fn settled(&mut self, turn: &str, ms: u64, tools: u32, tokens: u64, micro_usd: Option<u64>) -> Vec<UiOp> {
+        let mut meta = self.doc.turns.get(turn).cloned().unwrap_or_default();
+        meta.ms = Some(ms);
+        meta.tools = Some(tools);
+        meta.tokens = Some(tokens);
+        meta.micro_usd = micro_usd;
+        let mut ops = self.put_turn(turn, meta);
+        ops.extend(self.footer_with(|f| {
+            f.tokens = Some(f.tokens.unwrap_or(0).saturating_add(tokens));
+            if let Some(c) = micro_usd {
+                f.micro_usd = Some(f.micro_usd.unwrap_or(0).saturating_add(c));
+            }
+        }));
+        ops
+    }
+
+    /// Put an element in a region (the overlay, the dock), after what is
+    /// there; an element already there is swapped in place.
+    pub fn put(&mut self, region: &str, node: &str, value: Node) -> Vec<UiOp> {
+        let key = id(node);
+        let json = serde_json::to_value(&value).unwrap_or(serde_json::Value::Null);
+        let known = self.doc.nodes.insert(key.clone(), value).is_some();
+        let mut ops = vec![UiOp::Add {
+            path: node_path(&key),
+            value: json,
+        }];
+        if known {
+            return ops;
         }
+        let Some(parent) = self.doc.nodes.get_mut(&id(region)) else {
+            return ops;
+        };
+        ops.push(if parent.children.is_empty() {
+            UiOp::Add {
+                path: format!("{}/children", node_path(&id(region))),
+                value: serde_json::json!([node]),
+            }
+        } else {
+            UiOp::Add {
+                path: format!("{}/children/-", node_path(&id(region))),
+                value: serde_json::json!(node),
+            }
+        });
+        parent.children.push(key);
+        ops
+    }
+
+    /// Take an element out of a region.
+    pub fn take(&mut self, region: &str, node: &str) -> Vec<UiOp> {
+        let key = id(node);
+        if self.doc.nodes.remove(&key).is_none() {
+            return Vec::new();
+        }
+        let mut ops = Vec::new();
+        if let Some(parent) = self.doc.nodes.get_mut(&id(region))
+            && let Some(at) = parent.children.iter().position(|c| c == &key)
+        {
+            parent.children.remove(at);
+            ops.push(UiOp::Remove {
+                path: format!("{}/children/{at}", node_path(&id(region))),
+            });
+        }
+        ops.push(UiOp::Remove {
+            path: node_path(&key),
+        });
+        ops
     }
 
     /// What the input box is for, and what it says while empty. No label and
@@ -302,9 +534,15 @@ impl View {
 
     /// The line a turn was started by, echoed above it.
     pub fn echo(&mut self, turn: &str, line: &str) -> Vec<UiOp> {
-        let meta = TurnMeta {
-            echo: Some(line.to_owned()),
-        };
+        let mut meta = self.doc.turns.get(turn).cloned().unwrap_or_default();
+        meta.echo = Some(line.to_owned());
+        self.put_turn(turn, meta)
+    }
+
+    fn put_turn(&mut self, turn: &str, meta: TurnMeta) -> Vec<UiOp> {
+        if self.doc.turns.get(turn) == Some(&meta) {
+            return Vec::new();
+        }
         let first = self.doc.turns.is_empty();
         self.doc.turns.insert(turn.to_owned(), meta.clone());
         let meta = serde_json::to_value(&meta).unwrap_or(serde_json::Value::Null);
@@ -336,6 +574,8 @@ mod tests {
                 workspace: "~/w".into(),
                 trusted: true,
                 model: None,
+                harness: None,
+                branch: None,
             },
             vec![CommandSpec {
                 name: "/model".into(),
@@ -368,14 +608,28 @@ mod tests {
     }
 
     #[test]
+    fn the_branch_is_read_from_head_in_a_worktree_too() {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        assert!(git_branch(&dir).is_some(), "this checkout has a branch");
+        let tmp = std::env::temp_dir().join(format!("orrery-git-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(tmp.join("real/.git"));
+        std::fs::write(tmp.join("real/.git/HEAD"), "ref: refs/heads/fix/stripe-retry
+").unwrap();
+        let _ = std::fs::create_dir_all(tmp.join("wt"));
+        std::fs::write(tmp.join("wt/.git"), format!("gitdir: {}", tmp.join("real/.git").display())).unwrap();
+        assert_eq!(git_branch(&tmp.join("wt")).as_deref(), Some("fix/stripe-retry"));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
     fn a_session_opens_on_the_whole_screen() {
         let v = view();
         v.doc().validate().expect("a well-formed screen");
         let json = serde_json::to_value(v.doc()).unwrap();
         assert_eq!(
             json["nodes"]["root"]["children"],
-            serde_json::json!(["banner", "thread", "dock", "input", "footer"]),
-            "the dock sits between the thread and the input (decision 0004)"
+            serde_json::json!(["banner", "thread", "overlay", "dock", "input", "footer"]),
+            "the overlay covers the thread's foot, the dock sits between it and the input (decisions 0004, 0007)"
         );
         assert_eq!(json["nodes"]["dock"]["type"], "dock");
         assert_eq!(json["nodes"]["status"]["state"], "idle");

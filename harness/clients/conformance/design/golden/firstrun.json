@@ -1,0 +1,2264 @@
+{
+ "id": "firstrun",
+ "list": 2,
+ "no": "28",
+ "name": "First-run / empty state",
+ "group": "Sessions & setup",
+ "desc": "Under the banner on an empty thread: three suggested prompts derived from the repo, a few tips, and \"type / for commands\". Numbers insert a suggestion. It disappears when the first prompt is sent.",
+ "node": {
+  "type": "welcome",
+  "props": {
+   "suggestions": "string[]",
+   "tips": "string[]",
+   "state": "\"ready\" | \"scanning\""
+  }
+ },
+ "base": {},
+ "states": [
+  {
+   "name": "default",
+   "keys": "1-3 use suggestion|/ commands|? keys",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  1 Explain how webhooks are handled in",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    src/webhooks",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        12,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  2 Finish PAY-412 on fix/stripe-retry",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  3 Why does test/retry.test.ts fail?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        33,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ?",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    keys",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    asks first",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  1 Explain how webhooks are handled in src/webhooks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        48,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  2 Finish PAY-412 on fix/stripe-retry",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  3 Why does test/retry.test.ts fail?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        33,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ? keys",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        39,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery asks first",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        44,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  1 Explain how webhooks are handled in src/webhooks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        48,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  2 Finish PAY-412 on fix/stripe-retry",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  3 Why does test/retry.test.ts fail?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        33,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ? keys",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        39,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery asks first",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        44,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  1 Explain how webhooks are handled in",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    src/webhooks",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        12,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  2 Finish PAY-412 on fix/stripe-retry",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  3 Why does test/retry.test.ts fail?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        33,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ?",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    keys",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    asks first",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "↑↓ move|enter use|tab edit first",
+   "note": "",
+   "props": {
+    "v": "sel"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  1 Explain how webhooks are handled in",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    src/webhooks",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        12,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  2 Finish PAY-412 on fix/stripe-retry",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        36,
+        "b sel"
+       ]
+      ]
+     },
+     {
+      "t": "  3 Why does test/retry.test.ts fail?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        33,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ?",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    keys",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    asks first",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  1 Explain how webhooks are handled in src/webhooks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        48,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  2 Finish PAY-412 on fix/stripe-retry",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        36,
+        "b sel"
+       ]
+      ]
+     },
+     {
+      "t": "  3 Why does test/retry.test.ts fail?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        33,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ? keys",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        39,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery asks first",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        44,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  1 Explain how webhooks are handled in src/webhooks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        48,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  2 Finish PAY-412 on fix/stripe-retry",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        36,
+        "b sel"
+       ]
+      ]
+     },
+     {
+      "t": "  3 Why does test/retry.test.ts fail?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        33,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ? keys",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        39,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery asks first",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        44,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  1 Explain how webhooks are handled in",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    src/webhooks",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        12,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  2 Finish PAY-412 on fix/stripe-retry",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        36,
+        "b sel"
+       ]
+      ]
+     },
+     {
+      "t": "  3 Why does test/retry.test.ts fail?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        33,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ?",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    keys",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    asks first",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "type anytime",
+   "note": "",
+   "props": {
+    "v": "load"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "   reading the repo for suggestions…",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ?",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    keys",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    asks first",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "   reading the repo for suggestions…",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ? keys",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        39,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery asks first",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        44,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "   reading the repo for suggestions…",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ? keys",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        39,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery asks first",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        44,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "   reading the repo for suggestions…",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ?",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    keys",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    asks first",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "/help",
+   "note": "",
+   "props": {
+    "v": "empty"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  This folder is empty. Ask for a new",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  project, or /help.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ?",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    keys",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    asks first",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  This folder is empty. Ask for a new project, or /help.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        54,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ? keys",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        39,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery asks first",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        44,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  This folder is empty. Ask for a new project, or /help.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        54,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ? keys",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        39,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery asks first",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        44,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  This folder is empty. Ask for a new",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  project, or /help.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ?",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    keys",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    asks first",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "/providers",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  1 Explain how webhooks are handled in",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    src/webhooks",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        12,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  2 Finish PAY-412 on fix/stripe-retry",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  3 Why does test/retry.test.ts fail?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        33,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ?",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    keys",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    asks first",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "▲ No provider yet. /providers to sign in",
+      "c": [
+       [
+        1,
+        "at"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        38,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "  before your first prompt.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        25,
+        "at"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  1 Explain how webhooks are handled in src/webhooks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        48,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  2 Finish PAY-412 on fix/stripe-retry",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  3 Why does test/retry.test.ts fail?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        33,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ? keys",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        39,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery asks first",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        44,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "▲ No provider yet. /providers to sign in before your first prompt.",
+      "c": [
+       [
+        1,
+        "at"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        64,
+        "at"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  1 Explain how webhooks are handled in src/webhooks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        48,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  2 Finish PAY-412 on fix/stripe-retry",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  3 Why does test/retry.test.ts fail?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        33,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ? keys",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        39,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery asks first",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        44,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "[warn] No provider yet. /providers to sign in before your first prompt.",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        64,
+        "at"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  1 Explain how webhooks are handled in",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    src/webhooks",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        12,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  2 Finish PAY-412 on fix/stripe-retry",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  3 Why does test/retry.test.ts fail?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        33,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ?",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    keys",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    asks first",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "[warn] No provider yet. /providers to",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        30,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "       sign in before your first prompt.",
+      "c": [
+       [
+        7,
+        ""
+       ],
+       [
+        33,
+        "at"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "",
+   "note": "—",
+   "props": null,
+   "na": true
+  }
+ ]
+}

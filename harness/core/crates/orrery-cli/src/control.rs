@@ -180,6 +180,8 @@ impl KernelControl {
             flows.open("model");
             return turn;
         }
+        // The first prompt closes the welcome under the banner (element L2·28).
+        self.publisher.ui_drop(crate::view::WELCOME);
         // The line as typed goes above the turn, before any notes join it.
         self.publisher.ui_echo(turn, &prompt);
         // What `!command` printed goes with this message: the model sees what

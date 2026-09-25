@@ -1,0 +1,65 @@
+{
+ "base": {
+  "name": "Bash",
+  "args": "npm test -- webhooks",
+  "state": "ok",
+  "dur": "2.4s",
+  "output": [
+   [
+    "Tests 20 passed (20)",
+    "i"
+   ]
+  ],
+  "more": "+34 lines · ctrl+o"
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": true
+  },
+  "loading": {
+   "state": "run",
+   "dur": "1.2s",
+   "output": [
+    [
+     "✓ webhooks/signature.test.ts (6)",
+     "d2"
+    ],
+    [
+     "webhooks/stripe.test.ts",
+     "d2"
+    ]
+   ],
+   "more": null
+  },
+  "empty": {
+   "output": [
+    "(no output)"
+   ],
+   "more": null
+  },
+  "error": {
+   "state": "err",
+   "output": [
+    [
+     "Tests 1 failed | 19 passed",
+     "er"
+    ],
+    [
+     "× gives up after 5 attempts",
+     "er"
+    ]
+   ],
+   "more": "+31 lines · ctrl+o"
+  },
+  "disabled": {
+   "state": "deny",
+   "args": "rm -rf dist/",
+   "dur": null,
+   "output": [
+    "denied by you · the agent was told"
+   ],
+   "more": null
+  }
+ }
+}

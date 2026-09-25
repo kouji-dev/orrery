@@ -184,6 +184,22 @@ pub enum NodeKind {
         /// The model in use, when there is one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<String>,
+        /// The harness running, by name (decision 0007).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        harness: Option<String>,
+        /// The workspace's git branch.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        branch: Option<String>,
+        /// The model's provider.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provider: Option<String>,
+        /// `loading` while the model resolves, `error` when the harness
+        /// failed to load; idle otherwise.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        state: Option<AgentState>,
+        /// What failed, ending with what fixes it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
     },
     /// Where the conversation goes. Its items are the session's turns; its own
     /// children are the host's notices.
@@ -212,8 +228,31 @@ pub enum NodeKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hint: Option<String>,
     },
-    /// The bottom row.
-    Footer {},
+    /// The bottom row: the permission mode, the key hints of whatever has
+    /// focus (the client's), tokens and cost, the model (decision 0007).
+    Footer {
+        /// The permission mode: `default`, `accept`, `plan`, `bypass`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<String>,
+        /// Tokens used this session.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tokens: Option<u64>,
+        /// What this session cost, in micro-USD, when the provider says.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        micro_usd: Option<u64>,
+        /// The model.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        /// The model cannot be reached.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        model_error: bool,
+        /// How full the context window is, when the limit is known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context: Option<ContextUse>,
+        /// The status line the user declared (`ui.statusline`), in order.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        slots: Vec<String>,
+    },
     /// The agent's state, pinned by the client to the thread's newest item.
     Status {
         /// Which state.
@@ -227,7 +266,17 @@ pub enum NodeKind {
         /// so a client can count the seconds without a patch per second.
         #[serde(default)]
         since_ms: u64,
+        /// Tokens sent so far in this turn.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tokens_in: Option<u64>,
+        /// Tokens received so far in this turn.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tokens_out: Option<u64>,
     },
+    /// Where an element that covers the thread is drawn: a picker, the help
+    /// sheet, the palette (decision 0007). Its children draw their own box
+    /// over the foot of the thread, which dims under them.
+    Overlay {},
     // ── Tier 2: content, anyone ────────────────────────────────────────────
     /// One of the surface library's.
     Surface {
@@ -272,22 +321,78 @@ pub enum NodeKind {
         /// Whether its children are shown.
         open: bool,
     },
+    /// One of the design's elements, by id, with its view model (decision
+    /// 0007): `models`, `resume`, `plan`, `todos`, `consent`, `toast` …
+    /// The props are the element's view model as `orrery-cells` and
+    /// `@orrery/cells` define it; `clients/conformance/design/props/` holds
+    /// one for every state. The Tier 1 elements ([`TIER1_ELEMENTS`]) are the
+    /// host's alone.
+    Element {
+        /// The element's id.
+        el: String,
+        /// Its view model.
+        #[serde(default)]
+        props: serde_json::Value,
+    },
+}
+
+/// Elements only the host may declare: they speak for the host or the
+/// policy engine, so an extension that could emit one could fake them.
+pub const TIER1_ELEMENTS: &[&str] = &[
+    "banner", "thread", "message", "status", "dock", "consent", "input", "footer", "trust", "toast", "retry",
+    "update", "exit", "notify", "mode",
+];
+
+/// Every element the design names, Tier 1 and 2. An `Element` naming
+/// anything else is drawn as the custom fallback.
+pub const ELEMENTS: &[&str] = &[
+    "banner", "thread", "message", "status", "fold", "dock", "consent", "input", "slash", "queue", "footer",
+    "text", "markdown", "table", "tree", "diff", "progress", "stream", "task", "question", "form", "stack", "list",
+    "button", "command", "collapsible", "custom", "mention", "attach", "palette", "search", "help", "vim", "actions",
+    "rewind", "mode", "plan", "todos", "editapprove", "toolcard", "agents", "bg", "steer", "ctxmeter", "context",
+    "cost", "models", "compact", "resume", "tree2", "oauth", "mcp", "skills", "trust", "firstrun", "theme", "toast",
+    "retry", "update", "git", "statusline", "exit", "notify",
+];
+
+/// How full the context window is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ContextUse {
+    /// Tokens in it.
+    pub used: u64,
+    /// Tokens it holds.
+    pub limit: u64,
 }
 
 impl NodeKind {
     /// Whether only the host may declare a node of this kind.
     #[must_use]
+    pub fn footer() -> Self {
+        NodeKind::Footer {
+            mode: None,
+            tokens: None,
+            micro_usd: None,
+            model: None,
+            model_error: false,
+            context: None,
+            slots: Vec::new(),
+        }
+    }
+
+    /// Whether only the host may declare a node of this kind.
+    #[must_use]
     pub fn is_structure(&self) -> bool {
-        matches!(
-            self,
+        match self {
+            NodeKind::Element { el, .. } => TIER1_ELEMENTS.contains(&el.as_str()),
             NodeKind::Layout { .. }
-                | NodeKind::Banner { .. }
-                | NodeKind::Thread {}
-                | NodeKind::Dock {}
-                | NodeKind::Input { .. }
-                | NodeKind::Footer {}
-                | NodeKind::Status { .. }
-        )
+            | NodeKind::Banner { .. }
+            | NodeKind::Thread {}
+            | NodeKind::Dock {}
+            | NodeKind::Overlay {}
+            | NodeKind::Input { .. }
+            | NodeKind::Footer { .. }
+            | NodeKind::Status { .. } => true,
+            _ => false,
+        }
     }
 }
 
@@ -326,6 +431,18 @@ pub struct TurnMeta {
     /// The line that started it, echoed above it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub echo: Option<String>,
+    /// How long it took, once settled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ms: Option<u64>,
+    /// How many tools it called.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<u32>,
+    /// Tokens it used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<u64>,
+    /// What it cost, in micro-USD, when the provider says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub micro_usd: Option<u64>,
 }
 
 /// The whole screen.
@@ -503,6 +620,11 @@ mod tests {
                 workspace: "~/w".into(),
                 trusted: true,
                 model: Some("localco · small-1".into()),
+                harness: None,
+                branch: None,
+                provider: None,
+                state: None,
+                error: None,
             }),
         );
         nodes.insert(id("thread"), Node::new(NodeKind::Thread {}));
@@ -523,7 +645,7 @@ mod tests {
         );
         nodes.insert(
             id("footer"),
-            Node::new(NodeKind::Footer {}).with_children([id("status")]),
+            Node::new(NodeKind::footer()).with_children([id("status")]),
         );
         nodes.insert(
             id("status"),
@@ -532,6 +654,8 @@ mod tests {
                 title: "ready".into(),
                 detail: None,
                 since_ms: 0,
+                tokens_in: None,
+                tokens_out: None,
             }),
         );
         UiDoc {

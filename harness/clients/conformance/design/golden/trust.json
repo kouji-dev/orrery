@@ -1,0 +1,2955 @@
+{
+ "id": "trust",
+ "list": 2,
+ "no": "27",
+ "name": "Workspace trust prompt",
+ "group": "Sessions & setup",
+ "desc": "First run in a folder, full screen, before anything executes. States exactly what trust enables (hooks, MCP servers, tools) and offers session-only trust.",
+ "node": {
+  "type": "trust",
+  "props": {
+   "path": "string",
+   "found": "{ hooks: string[], mcp: string[], skills: string[] }",
+   "selected": "\"trust\" | \"session\" | \"exit\""
+  }
+ },
+ "base": {
+  "s": 0
+ },
+ "states": [
+  {
+   "name": "default",
+   "keys": "1-3 pick|enter confirm|esc exit",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "  ▲ Do you trust the files in this",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "at"
+       ],
+       [
+        31,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "    folder?",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    ~/northwind/payments",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        20,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    Orrery can read, edit and run",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    files here. It found 2 hooks and 3",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    MCP servers in .orrery/ that will",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    run with your permissions:",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "      hooks  pre-edit.sh · post-turn.sh",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "      mcp    github · linear · postgres",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "  ❯ 1. Yes, trust this folder",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        22,
+        "b sel"
+       ]
+      ]
+     },
+     {
+      "t": "    2. Trust for this session only",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        27,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    3. No, exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        8,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1-3 pick · enter confirm · esc exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "  ▲ Do you trust the files in this folder?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "at"
+       ],
+       [
+        39,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    ~/northwind/payments",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        20,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    Orrery can read, edit and run files here. It found 2 hooks and 3 MCP",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        68,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    servers in .orrery/ that will run with your permissions:",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        56,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "      hooks  pre-edit.sh · post-turn.sh",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "      mcp    github · linear · postgres",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "  ❯ 1. Yes, trust this folder",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        22,
+        "b sel"
+       ]
+      ]
+     },
+     {
+      "t": "    2. Trust for this session only",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        27,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    3. No, exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        8,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1-3 pick · enter confirm · esc exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "  [trust] Do you trust the files in this folder?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        46,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    ~/northwind/payments",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        20,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    Orrery can read, edit and run files here. It found 2 hooks and 3 MCP",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        68,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    servers in .orrery/ that will run with your permissions:",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        56,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "      hooks  pre-edit.sh · post-turn.sh",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "      mcp    github · linear · postgres",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "  ❯ 1. Yes, trust this folder",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        22,
+        "b sel"
+       ]
+      ]
+     },
+     {
+      "t": "    2. Trust for this session only",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        27,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    3. No, exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        8,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1-3 pick · enter confirm · esc exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "  [trust] Do you trust the files in",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        33,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  this folder?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    ~/northwind/payments",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        20,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    Orrery can read, edit and run",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    files here. It found 2 hooks and 3",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    MCP servers in .orrery/ that will",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    run with your permissions:",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "      hooks  pre-edit.sh · post-turn.sh",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "      mcp    github · linear · postgres",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "  ❯ 1. Yes, trust this folder",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        22,
+        "b sel"
+       ]
+      ]
+     },
+     {
+      "t": "    2. Trust for this session only",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        27,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    3. No, exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        8,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1-3 pick · enter confirm · esc exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "↑↓ move|enter confirm",
+   "note": "",
+   "props": {
+    "s": 1
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "  ▲ Do you trust the files in this",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "at"
+       ],
+       [
+        31,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "    folder?",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    ~/northwind/payments",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        20,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    Orrery can read, edit and run",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    files here. It found 2 hooks and 3",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    MCP servers in .orrery/ that will",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    run with your permissions:",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "      hooks  pre-edit.sh · post-turn.sh",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "      mcp    github · linear · postgres",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1. Yes, trust this folder",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        22,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 2. Trust for this session only",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        27,
+        "b sel"
+       ]
+      ]
+     },
+     {
+      "t": "    3. No, exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        8,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1-3 pick · enter confirm · esc exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "  ▲ Do you trust the files in this folder?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "at"
+       ],
+       [
+        39,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    ~/northwind/payments",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        20,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    Orrery can read, edit and run files here. It found 2 hooks and 3 MCP",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        68,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    servers in .orrery/ that will run with your permissions:",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        56,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "      hooks  pre-edit.sh · post-turn.sh",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "      mcp    github · linear · postgres",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1. Yes, trust this folder",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        22,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 2. Trust for this session only",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        27,
+        "b sel"
+       ]
+      ]
+     },
+     {
+      "t": "    3. No, exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        8,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1-3 pick · enter confirm · esc exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "  [trust] Do you trust the files in this folder?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        46,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    ~/northwind/payments",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        20,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    Orrery can read, edit and run files here. It found 2 hooks and 3 MCP",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        68,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    servers in .orrery/ that will run with your permissions:",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        56,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "      hooks  pre-edit.sh · post-turn.sh",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "      mcp    github · linear · postgres",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1. Yes, trust this folder",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        22,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 2. Trust for this session only",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        27,
+        "b sel"
+       ]
+      ]
+     },
+     {
+      "t": "    3. No, exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        8,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1-3 pick · enter confirm · esc exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "  [trust] Do you trust the files in",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        33,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  this folder?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    ~/northwind/payments",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        20,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    Orrery can read, edit and run",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    files here. It found 2 hooks and 3",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    MCP servers in .orrery/ that will",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    run with your permissions:",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "      hooks  pre-edit.sh · post-turn.sh",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "      mcp    github · linear · postgres",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1. Yes, trust this folder",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        22,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 2. Trust for this session only",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        27,
+        "b sel"
+       ]
+      ]
+     },
+     {
+      "t": "    3. No, exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        8,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1-3 pick · enter confirm · esc exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "",
+   "note": "Scan of .orrery/ is synchronous before draw.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "empty",
+   "keys": "",
+   "note": "Nothing found: the \"found\" rows are replaced by \"no hooks or servers\".",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "error",
+   "keys": "2 session only|3 exit",
+   "note": "",
+   "props": {
+    "v": "err",
+    "s": 1
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "  ▲ Do you trust the files in this",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "at"
+       ],
+       [
+        31,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "    folder?",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    ~/northwind/payments",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        20,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    Orrery can read, edit and run",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    files here. It found 2 hooks and 3",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    MCP servers in .orrery/ that will",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    run with your permissions:",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "      hooks  pre-edit.sh · post-turn.sh",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "      mcp    github · linear · postgres",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    ✗ .orrery/hooks/pre-edit.sh is",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        28,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "      world-writable. Run chmod 700 on",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        32,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "      it before trusting.",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        19,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1. Yes, trust this folder",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        22,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 2. Trust for this session only",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        27,
+        "b sel"
+       ]
+      ]
+     },
+     {
+      "t": "    3. No, exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        8,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1-3 pick · enter confirm · esc exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "  ▲ Do you trust the files in this folder?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "at"
+       ],
+       [
+        39,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    ~/northwind/payments",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        20,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    Orrery can read, edit and run files here. It found 2 hooks and 3 MCP",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        68,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    servers in .orrery/ that will run with your permissions:",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        56,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "      hooks  pre-edit.sh · post-turn.sh",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "      mcp    github · linear · postgres",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    ✗ .orrery/hooks/pre-edit.sh is world-writable. Run chmod 700 on it before",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        71,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "      trusting.",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        9,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1. Yes, trust this folder",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        22,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 2. Trust for this session only",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        27,
+        "b sel"
+       ]
+      ]
+     },
+     {
+      "t": "    3. No, exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        8,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1-3 pick · enter confirm · esc exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "  [trust] Do you trust the files in this folder?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        46,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    ~/northwind/payments",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        20,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    Orrery can read, edit and run files here. It found 2 hooks and 3 MCP",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        68,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    servers in .orrery/ that will run with your permissions:",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        56,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "      hooks  pre-edit.sh · post-turn.sh",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "      mcp    github · linear · postgres",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    [error] .orrery/hooks/pre-edit.sh is world-writable. Run chmod 700 on it",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        64,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "            before trusting.",
+      "c": [
+       [
+        12,
+        ""
+       ],
+       [
+        16,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1. Yes, trust this folder",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        22,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 2. Trust for this session only",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        27,
+        "b sel"
+       ]
+      ]
+     },
+     {
+      "t": "    3. No, exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        8,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1-3 pick · enter confirm · esc exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "  [trust] Do you trust the files in",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        33,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  this folder?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    ~/northwind/payments",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        20,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    Orrery can read, edit and run",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    files here. It found 2 hooks and 3",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    MCP servers in .orrery/ that will",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    run with your permissions:",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "      hooks  pre-edit.sh · post-turn.sh",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "      mcp    github · linear · postgres",
+      "c": [
+       [
+        6,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    [error] .orrery/hooks/pre-edit.sh is",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        28,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "            world-writable. Run chmod",
+      "c": [
+       [
+        12,
+        ""
+       ],
+       [
+        25,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "            700 on it before trusting.",
+      "c": [
+       [
+        12,
+        ""
+       ],
+       [
+        26,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1. Yes, trust this folder",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        22,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 2. Trust for this session only",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        27,
+        "b sel"
+       ]
+      ]
+     },
+     {
+      "t": "    3. No, exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        8,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "    1-3 pick · enter confirm · esc exit",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "",
+   "note": "—",
+   "props": null,
+   "na": true
+  }
+ ]
+}

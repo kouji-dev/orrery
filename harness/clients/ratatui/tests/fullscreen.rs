@@ -73,9 +73,11 @@ fn key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 fn the_screen_is_the_declared_layout() {
     let (mut app, _) = session(0);
     let lines = draw(&mut app);
-    assert!(has(&lines, "v0.1.0 · ~/w"), "the banner opens the thread:\n{}", lines.join("\n"));
+    assert!(has(&lines, "v0.1.0") && has(&lines, "~/w"), "the banner opens the thread:
+{}", lines.join("
+"));
     assert!(has(&lines, "Say something"), "the input says what the host said");
-    assert!(has(&lines, "local · m"), "the footer names the host's model");
+    assert!(has(&lines, "model m · local"), "the banner names the host model and provider");
 }
 
 #[test]
@@ -101,7 +103,7 @@ fn paging_up_goes_back_and_ctrl_end_follows_again() {
     let lines = draw(&mut app);
     assert!(app.scrolled() > 0);
     assert!(!has(&lines, "answer 59"), "scrolled away from the newest");
-    assert!(has(&lines, "more below"), "and says so:\n{}", lines.join("\n"));
+    assert!(has(&lines, "↓ end"), "and says so:\n{}", lines.join("\n"));
 
     key(&mut app, KeyCode::Home, KeyModifiers::CONTROL);
     let lines = draw(&mut app);
@@ -172,14 +174,14 @@ fn a_list_and_a_button_the_host_waits_on_answer_with_node_intents() {
         ]}),
     ));
     let lines = draw(&mut app);
-    assert!(has(&lines, "› Not now"), "the declared cursor:\n{}", lines.join("\n"));
+    assert!(has(&lines, "❯ Not now"), "the declared cursor:\n{}", lines.join("\n"));
 
     // Down from the last wraps to the first; the disabled one is skipped.
     key(&mut app, KeyCode::Down, KeyModifiers::NONE);
     let lines = draw(&mut app);
-    assert!(has(&lines, "› Trust this folder"), "{}", lines.join("\n"));
+    assert!(has(&lines, "❯ Trust this f"), "{}", lines.join("\n"));
     key(&mut app, KeyCode::Down, KeyModifiers::NONE);
-    assert!(has(&draw(&mut app), "› Not now"), "the disabled item is skipped");
+    assert!(has(&draw(&mut app), "❯ Not now"), "the disabled item is skipped");
     key(&mut app, KeyCode::Up, KeyModifiers::NONE);
     let out = app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert_eq!(
@@ -273,7 +275,9 @@ fn a_flow_question_waits_in_the_dock_directly_above_the_input() {
         let label = row_of(&lines, "Gemini API key ›").unwrap_or_else(|| panic!("the input is labelled at {width}:\n{screen}"));
         let hint = row_of(&lines, "paste the key").unwrap_or_else(|| panic!("the hint is under the box at {width}:\n{screen}"));
         assert!(header < label, "the dock is above the input:\n{screen}");
-        assert_eq!(hint, label + 2, "the hint is the line under the box:\n{screen}");
+        // A placeholder longer than the box wraps inside it (design L1·8).
+        let bottom = lines.iter().skip(label).position(|l| l.starts_with('╰')).map(|k| label + k).expect("the box closes");
+        assert_eq!(hint, bottom + 1, "the hint is the line under the box:\n{screen}");
         // A one-field form is answered in the input, which carries its label:
         // the dock says what is being set up, and the field is asked once —
         // in the box — not again as a row and a button above it.
@@ -299,8 +303,11 @@ fn the_caret_is_after_what_is_typed_and_a_secret_stays_masked() {
     app.paste("sk-abc");
     let (lines, _) = draw_at(&mut app, 60, 20);
     assert!(!lines.join("\n").contains("sk-abc"), "a secret never reaches the screen");
-    assert!(lines[row].contains("••••••"), "{}", lines[row]);
+    // Typed, the placeholder is gone and the box is one row: find it again.
+    let row = row_of(&lines, "Gemini API key ›").expect("the labelled input");
+    assert!(lines[row].contains("••-abc"), "dots, the last four shown: {}", lines[row]);
     let moved = app.caret().expect("still typing");
+    assert_eq!(usize::from(moved.y), row);
     assert_eq!(moved.x, caret.x + 6, "the caret moves with what is typed");
 }
 
@@ -318,7 +325,8 @@ fn answered_the_question_leaves_the_dock_for_one_line_in_the_thread() {
     assert!(!screen.contains("Set up gemini"), "the dock is empty:\n{screen}");
     assert!(!screen.contains("paste the key"), "the hint went with the question:\n{screen}");
     let done = row_of(&lines, "✓ Gemini API key").expect("one line in the thread");
-    let input = row_of(&lines, "> Say something").expect("the input takes a message again");
+    let input = row_of(&lines, "Say something").unwrap_or_else(|| panic!("the input takes a message again:
+{screen}"));
     assert!(done < input);
 }
 
@@ -336,7 +344,7 @@ fn a_list_the_host_waits_on_is_docked_and_takes_no_caret() {
     let (lines, _) = draw_at(&mut app, 60, 20);
     let screen = lines.join("\n");
     let rule = lines.iter().position(|l| l.starts_with("────")).expect(&screen);
-    let pick = row_of(&lines, "› ollama").expect(&screen);
+    let pick = row_of(&lines, "❯ ollama").expect(&screen);
     let input = row_of(&lines, "Say something").expect(&screen);
     assert!(rule < pick && pick < input, "the list is in the dock:\n{screen}");
     assert!(app.caret().is_none(), "the keys answer the list, not the box");
@@ -373,7 +381,6 @@ fn reasoning_is_one_folded_line_and_ctrl_o_opens_and_closes_it() {
     assert!(has(&lines, "✻ Thought for 3s ▸"), "folded by default:\n{}", lines.join("\n"));
     assert!(!has(&lines, "secret plan"), "the text is hidden while folded");
     assert!(has(&lines, "the answer"));
-    assert!(has(&lines, "ctrl+o thinking"), "the footer says how to open it");
 
     key(&mut app, KeyCode::Char('o'), KeyModifiers::CONTROL);
     let lines = draw(&mut app);
@@ -503,5 +510,5 @@ fn a_message_queued_behind_a_stopped_turn_is_kept_not_sent() {
     assert_eq!(app.composer().text(), "next question");
     let lines = draw(&mut app);
     assert!(has(&lines, "⎿ kept: next question"), "{}", lines.join("\n"));
-    assert!(has(&lines, "⨯ interrupted"), "{}", lines.join("\n"));
+    assert!(has(&lines, "× interrupted"), "{}", lines.join("\n"));
 }

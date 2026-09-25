@@ -184,6 +184,62 @@ pub fn mark_small(state: AgentState, ms: u64, area: Rect, buf: &mut Buffer) {
     paint_small(at(anim, ms), anim.palette, area, buf);
 }
 
+/// Draw the state mark at text size: two cells of one row (decision 0007,
+/// the design's 2-cell mark), the 13 px frame pooled to 4 × 4 braille dots.
+/// A dot is lit when enough of its pixels are; each cell takes the colour
+/// its lit pixels are most of, weighted by brightness.
+pub fn mark_tiny(state: AgentState, ms: u64, area: Rect, buf: &mut Buffer) {
+    const DOTS: usize = 4;
+    let rows = frame(state, ms);
+    let palette = state.anim().palette;
+    let key = |x: usize, y: usize| -> Option<u32> {
+        let k = rows.get(y)?.as_bytes().get(x).copied()?;
+        if k == b'.' {
+            return None;
+        }
+        palette.get(usize::from(k.wrapping_sub(b'a'))).copied()
+    };
+    let n = frames::SIZE;
+    let span = |d: usize| (1 + d * n / DOTS, 1 + (d + 1) * n / DOTS);
+    for cx in 0..2u16.min(area.width) {
+        let mut bits = 0u32;
+        let mut weights: Vec<(u32, u64)> = Vec::new();
+        for (dy, bits_row) in BRAILLE.iter().enumerate().take(DOTS) {
+            for (ddx, bit) in bits_row.iter().enumerate() {
+                let dx = usize::from(cx) * 2 + ddx;
+                let ((x0, x1), (y0, y1)) = (span(dx), span(dy));
+                let (mut lit, mut all) = (0u32, 0u32);
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        all += 1;
+                        if let Some(c) = key(x, y) {
+                            lit += 1;
+                            let w = luma(c) * luma(c) + 1;
+                            match weights.iter_mut().find(|(k, _)| *k == c) {
+                                Some((_, v)) => *v += w,
+                                None => weights.push((c, w)),
+                            }
+                        }
+                    }
+                }
+                if lit * 10 >= all * 3 {
+                    bits |= bit;
+                }
+            }
+        }
+        let Some(&(fg, _)) = weights.iter().max_by_key(|&&(c, w)| (w, luma(c))) else {
+            continue;
+        };
+        if bits == 0 {
+            continue;
+        }
+        let glyph = char::from_u32(0x2800 + bits).unwrap_or(' ');
+        if let Some(cell) = buf.cell_mut((area.x + cx, area.y)) {
+            cell.set_char(glyph).set_style(Style::default().fg(rgb(fg)));
+        }
+    }
+}
+
 /// The frame of a state `ms` into it, looping.
 #[must_use]
 pub fn frame(state: AgentState, ms: u64) -> &'static [&'static str] {

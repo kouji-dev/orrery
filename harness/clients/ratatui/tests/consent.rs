@@ -83,7 +83,7 @@ fn deadline_counts_down_and_locks() {
     let fresh = screen(&mut app, 60, 16);
     assert!(fresh.contains("30s"), "the countdown starts full: {fresh}");
     assert!(
-        fresh.contains("[a] allow once"),
+        fresh.contains("[y] allow once"),
         "and it is taking answers: {fresh}"
     );
 
@@ -92,7 +92,7 @@ fn deadline_counts_down_and_locks() {
     assert!(late.contains("1s"), "it counts down: {late}");
 
     // `a` still answers while there is time left.
-    let answered = app.key(KeyEvent::from(KeyCode::Char('a')));
+    let answered = app.key(KeyEvent::from(KeyCode::Char('y')));
     assert_eq!(
         answered,
         vec![Outgoing::Consent {
@@ -108,11 +108,11 @@ fn deadline_counts_down_and_locks() {
         "past the deadline it says so: {expired}"
     );
     assert!(
-        !expired.contains("[a] allow once"),
+        !expired.contains("[y] allow once"),
         "and stops offering keys, because the kernel already used the fallback: {expired}"
     );
     assert!(
-        app.key(KeyEvent::from(KeyCode::Char('a'))).is_empty(),
+        app.key(KeyEvent::from(KeyCode::Char('y'))).is_empty(),
         "an answer typed after the deadline is not sent"
     );
     insta::assert_snapshot!("consent-expired", expired);

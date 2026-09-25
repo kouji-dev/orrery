@@ -2,6 +2,7 @@ packages:
   - ade
   - harness/protocol
   - harness/clients/sdk-ts
+  - harness/clients/cells-ts
   - harness/clients/ink
   - harness/extensions/node/*
 

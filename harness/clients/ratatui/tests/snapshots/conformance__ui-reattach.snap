@@ -3,17 +3,17 @@ source: harness/clients/ratatui/tests/conformance.rs
 expression: screen
 ---
 ── live ──
-                 v0.1.0 · ~/projects/app
-                 no model yet: /providers to set one up
-                 /model  /providers  /help
+╰─────────────────────────────────────────────────────────╯
 
 > hello
 
-     Hi.
-⠶⣴⡿⡄ thinking · 0s
-⠛⠙⠿⠁ esc to interrupt
+● Hi.
 
+⠲⡧ Thinking · 0s
+   esc to interrupt
 ╭──────────────────────────────────────────────────────────╮
-│ > Type a message, or / for commands                      │
+│ ›  Turn running · enter queues                           │
 ╰──────────────────────────────────────────────────────────╯
-  esc to interrupt · ^C cancel        no model — /providers
+  enter queue · esc stop
+default  esc stop · ctrl+c interrupt
+— tok                                               no model

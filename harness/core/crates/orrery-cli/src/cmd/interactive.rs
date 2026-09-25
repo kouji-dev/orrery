@@ -69,7 +69,8 @@ fn linked(cli: &Cli, factory: Arc<dyn RendererFactory>, def_role: orrery_client_
     // A person gets the banner, and onboarding when nothing is set up. A
     // script down a pipe gets neither: its stdout is a stream somebody is
     // parsing, and a run it did not ask for is a run it has to skip.
-    let greet = matches!(def_role, orrery_client_host::Role::Human);
+    let greet = matches!(def_role, orrery_client_host::Role::Human)
+        || (matches!(def_role, orrery_client_host::Role::Named) && crate::ui::stdout_is_tty());
 
     let outcome = session.harness().block_on(async move {
         // Not `until_run_finished`: an interactive session outlives a turn, and
@@ -156,7 +157,11 @@ fn external(cli: &Cli, spec: &ClientSpec, role: orrery_client_host::Role) -> ! {
     // The same start the linked client gets (decision 0002): the screen, and
     // onboarding when nothing is set up. Published before the client
     // connects; it is on the hub, and the hub re-sends the screen on attach.
-    if matches!(role, orrery_client_host::Role::Human)
+    // A client named with `--ui` at a terminal is a person's too: it gets
+    // the same screen (decision 0007).
+    let person = matches!(role, orrery_client_host::Role::Human)
+        || (matches!(role, orrery_client_host::Role::Named) && crate::ui::stdout_is_tty());
+    if person
         && let Some(flows) = control.flows()
     {
         let trusted = crate::cmd::layers::resolve_quietly(cli, cli.profile.as_deref())

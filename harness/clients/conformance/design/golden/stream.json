@@ -1,0 +1,1598 @@
+{
+ "id": "stream",
+ "list": 1,
+ "no": "18",
+ "name": "stream",
+ "group": "Content · Tier 2",
+ "desc": "A named output channel. Header with name and state; the last N lines tail under a │ gutter (live colour while running). Closing freezes it with the exit line; the full log stays behind ctrl+o.",
+ "node": {
+  "type": "stream",
+  "props": {
+   "name": "string",
+   "channel": "\"stdout\" | \"stderr\" | \"log\"",
+   "state": "\"open\" | \"closed\" | \"detached\"",
+   "tail": "number (rows)",
+   "exit": "number?",
+   "lines": "string[] (append-only)"
+  }
+ },
+ "base": {
+  "v": "closed"
+ },
+ "states": [
+  {
+   "name": "default",
+   "keys": "ctrl+o full log",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "dev-server · stdout  ■ exit 0 · 48 lines",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        19,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "│ ready on http://localhost:3000",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        30,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 200 12ms",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        27,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 500 3ms",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        26,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "dev-server · stdout                                          ■ exit 0 · 48 lines",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        42,
+        ""
+       ],
+       [
+        19,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "│ ready on http://localhost:3000",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        30,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 200 12ms",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        27,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 500 3ms",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        26,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "dev-server · stdout                                   [closed] exit 0 · 48 lines",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        35,
+        ""
+       ],
+       [
+        8,
+        "i"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "│ ready on http://localhost:3000",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        30,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 200 12ms",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        27,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 500 3ms",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        26,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "dev-server ·… [closed] exit 0 · 48 lines",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        8,
+        "i"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "│ ready on http://localhost:3000",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        30,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 200 12ms",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        27,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 500 3ms",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        26,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "ctrl+o full log|f follow|ctrl+b background",
+   "note": "",
+   "props": {
+    "v": "sel"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "dev-server · stdout       running · 12s",
+      "c": [
+       [
+        10,
+        "b sel"
+       ],
+       [
+        9,
+        "d sel"
+       ],
+       [
+        6,
+        "sel"
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        14,
+        "lv sel"
+       ]
+      ]
+     },
+     {
+      "t": "│ ready on http://localhost:3000",
+      "c": [
+       [
+        2,
+        "lv"
+       ],
+       [
+        30,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 200 12ms",
+      "c": [
+       [
+        2,
+        "lv"
+       ],
+       [
+        27,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 500 3ms ",
+      "c": [
+       [
+        2,
+        "lv"
+       ],
+       [
+        26,
+        "d2"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     },
+     {
+      "t": "  ctrl+o full log · f follow",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "dev-server · stdout                                               running · 12s",
+      "c": [
+       [
+        10,
+        "b sel"
+       ],
+       [
+        9,
+        "d sel"
+       ],
+       [
+        46,
+        "sel"
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        14,
+        "lv sel"
+       ]
+      ]
+     },
+     {
+      "t": "│ ready on http://localhost:3000",
+      "c": [
+       [
+        2,
+        "lv"
+       ],
+       [
+        30,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 200 12ms",
+      "c": [
+       [
+        2,
+        "lv"
+       ],
+       [
+        27,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 500 3ms ",
+      "c": [
+       [
+        2,
+        "lv"
+       ],
+       [
+        26,
+        "d2"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     },
+     {
+      "t": "  ctrl+o full log · f follow · ctrl+b background",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        11,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "dev-server · stdout                                               running · 12s",
+      "c": [
+       [
+        10,
+        "b sel"
+       ],
+       [
+        9,
+        "d sel"
+       ],
+       [
+        46,
+        "sel"
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        14,
+        "lv sel"
+       ]
+      ]
+     },
+     {
+      "t": "│ ready on http://localhost:3000",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        30,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 200 12ms",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        27,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 500 3ms ",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        26,
+        "d2"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     },
+     {
+      "t": "  ctrl+o full log · f follow · ctrl+b background",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        11,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "dev-server · stdout       running · 12s",
+      "c": [
+       [
+        10,
+        "b sel"
+       ],
+       [
+        9,
+        "d sel"
+       ],
+       [
+        6,
+        "sel"
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        14,
+        "lv sel"
+       ]
+      ]
+     },
+     {
+      "t": "│ ready on http://localhost:3000",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        30,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 200 12ms",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        27,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 500 3ms ",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        26,
+        "d2"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     },
+     {
+      "t": "  ctrl+o full log · f follow",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "ctrl+b background|esc stop",
+   "note": "",
+   "props": {
+    "v": "run"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "dev-server · stdout       running · 12s",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        6,
+        ""
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        14,
+        "lv"
+       ]
+      ]
+     },
+     {
+      "t": "│ ready on http://localhost:3000",
+      "c": [
+       [
+        2,
+        "lv"
+       ],
+       [
+        30,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 200 12ms",
+      "c": [
+       [
+        2,
+        "lv"
+       ],
+       [
+        27,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 500 3ms ",
+      "c": [
+       [
+        2,
+        "lv"
+       ],
+       [
+        26,
+        "d2"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "dev-server · stdout                                               running · 12s",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        46,
+        ""
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        14,
+        "lv"
+       ]
+      ]
+     },
+     {
+      "t": "│ ready on http://localhost:3000",
+      "c": [
+       [
+        2,
+        "lv"
+       ],
+       [
+        30,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 200 12ms",
+      "c": [
+       [
+        2,
+        "lv"
+       ],
+       [
+        27,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 500 3ms ",
+      "c": [
+       [
+        2,
+        "lv"
+       ],
+       [
+        26,
+        "d2"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "dev-server · stdout                                               running · 12s",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        46,
+        ""
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        14,
+        "lv"
+       ]
+      ]
+     },
+     {
+      "t": "│ ready on http://localhost:3000",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        30,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 200 12ms",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        27,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 500 3ms ",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        26,
+        "d2"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "dev-server · stdout       running · 12s",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        6,
+        ""
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        14,
+        "lv"
+       ]
+      ]
+     },
+     {
+      "t": "│ ready on http://localhost:3000",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        30,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 200 12ms",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        27,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "│ POST /api/webhooks 500 3ms ",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        26,
+        "d2"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "esc stop",
+   "note": "",
+   "props": {
+    "v": "empty"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "dev-server · stdout                  3s",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        17,
+        ""
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        3,
+        "lv"
+       ]
+      ]
+     },
+     {
+      "t": "│ no output yet",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "dev-server · stdout                                                          3s",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        57,
+        ""
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        3,
+        "lv"
+       ]
+      ]
+     },
+     {
+      "t": "│ no output yet",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "dev-server · stdout                                                          3s",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        57,
+        ""
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        3,
+        "lv"
+       ]
+      ]
+     },
+     {
+      "t": "│ no output yet",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "dev-server · stdout                  3s",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        17,
+        ""
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        3,
+        "lv"
+       ]
+      ]
+     },
+     {
+      "t": "│ no output yet",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "ctrl+o full log|r rerun",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "dev-server · stdout        ■ exit 1 · 4s",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        8,
+        ""
+       ],
+       [
+        13,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "│ Error: listen EADDRINUSE :::3000",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        32,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  Port 3000 is taken. Stop the other",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  server (L2·15, k) or set PORT.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        30,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "dev-server · stdout                                                ■ exit 1 · 4s",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        48,
+        ""
+       ],
+       [
+        13,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "│ Error: listen EADDRINUSE :::3000",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        32,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  Port 3000 is taken. Stop the other server (L2·15, k) or set PORT.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        65,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "dev-server · stdout                                         [exit 1] exit 1 · 4s",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        41,
+        ""
+       ],
+       [
+        8,
+        "b"
+       ],
+       [
+        12,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "│ Error: listen EADDRINUSE :::3000",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        32,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  Port 3000 is taken. Stop the other server (L2·15, k) or set PORT.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        65,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "dev-server · stdout [exit 1] exit 1 · 4s",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        8,
+        "b"
+       ],
+       [
+        12,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "│ Error: listen EADDRINUSE :::3000",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        32,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  Port 3000 is taken. Stop the other",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  server (L2·15, k) or set PORT.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        30,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "o open log",
+   "note": "",
+   "props": {
+    "v": "det"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "dev-server · stdout             detached",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        13,
+        ""
+       ],
+       [
+        8,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  Output continues in",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        19,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ~/.orrery/logs/dev-server.log · o open",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "dev-server · stdout                                                     detached",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        53,
+        ""
+       ],
+       [
+        8,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  Output continues in ~/.orrery/logs/dev-server.log · o open",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        58,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "dev-server · stdout                                                     detached",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        53,
+        ""
+       ],
+       [
+        8,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  Output continues in ~/.orrery/logs/dev-server.log · o open",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        58,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "dev-server · stdout             detached",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        13,
+        ""
+       ],
+       [
+        8,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  Output continues in",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        19,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ~/.orrery/logs/dev-server.log · o open",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

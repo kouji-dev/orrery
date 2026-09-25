@@ -1,0 +1,90 @@
+{
+ "base": {
+  "turns": [
+   {
+    "n": "4",
+    "prompt": "run webhook tests",
+    "at": "now"
+   },
+   {
+    "n": "3",
+    "prompt": "add withRetry()",
+    "at": "4m",
+    "files": [
+     {
+      "path": "src/webhooks/retry.ts",
+      "stat": "+24"
+     },
+     {
+      "path": "src/webhooks/stripe.ts",
+      "stat": "+3 −1"
+     }
+    ]
+   },
+   {
+    "n": "2",
+    "prompt": "read the handler",
+    "at": "6m"
+   },
+   {
+    "n": "1",
+    "prompt": "PAY-412: stripe webhooks…",
+    "at": "7m"
+   }
+  ],
+  "selected": 1
+ },
+ "states": {
+  "default": {
+   "hint": "enter code+chat|c chat only|esc"
+  },
+  "focused": {
+   "selected": 0,
+   "hint": "enter code+chat|c chat only|esc"
+  },
+  "loading": {
+   "busy": "restoring 2 files…"
+  },
+  "empty": {
+   "turns": []
+  },
+  "error": {
+   "error": "retry.ts changed outside Orrery since turn 3. c restores chat only, or f forces."
+  },
+  "disabled": {
+   "turns": [
+    {
+     "n": "4",
+     "prompt": "run webhook tests",
+     "at": "now"
+    },
+    {
+     "n": "3",
+     "prompt": "add withRetry()",
+     "at": "4m",
+     "files": [
+      {
+       "path": "src/webhooks/retry.ts",
+       "stat": "+24"
+      },
+      {
+       "path": "src/webhooks/stripe.ts",
+       "stat": "+3 −1"
+      }
+     ]
+    },
+    {
+     "n": "2",
+     "prompt": "read the handler",
+     "at": "6m",
+     "checkpoint": false
+    },
+    {
+     "n": "1",
+     "prompt": "PAY-412: stripe webhooks…",
+     "at": "7m"
+    }
+   ]
+  }
+ }
+}

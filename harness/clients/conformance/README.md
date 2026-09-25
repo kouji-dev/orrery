@@ -71,7 +71,7 @@ client detects a lost frame by arithmetic.
 
 Every client asserts the **same** count, from one named constant per language —
 `orrery_client::conformance::SCENARIO_COUNT` and `@orrery/client`'s
-`conformance.SCENARIO_COUNT`, both currently **23**. It is an equality, not a floor.
+`conformance.SCENARIO_COUNT`, both currently **25**. It is an equality, not a floor.
 Floors were how this drifted: ratatui asked for at least 16 and Ink for at least 10, so
 deleting six fixtures would have turned one suite red and left the other quiet. Adding a
 scenario means adding a row below and bumping both constants in the same commit; the set is
@@ -115,6 +115,7 @@ events alone.
 | `task-surface` | `tool-call` | Ticking an item is one op; adding one is an op on the array. |
 | `form-surface` | `tool-call` | All five field kinds, and the sequential-prompt degradation rule. |
 | `ui-dock` | — (decision 0004) | The layout's `dock`; the input's `label` and `hint` come and go with a flow's question. |
+| `ui-element` | — (decision 0007) | A design element on the wire: a picker in the `overlay` region and out again; the footer's, the status's and a turn's facts; an element left in the thread. |
 | `reasoning-folded` | — (decision 0005) | Reasoning is the turn's, held apart from its surfaces; the time a tool took between two blocks is not counted as thinking. |
 
 ### One scenario per core surface
@@ -177,3 +178,23 @@ that cannot link Rust snapshots the same frames the Rust clients snapshot.
 | `ported-workspace-census.jsonl` | `extensions/examples/workspace-census` | `stack` (section), `markdown`, `table`, styled `text`. |
 | `ported-patch-review.jsonl` | `extensions/examples/patch-review` | `diff` and `question`, with a `default` an unattended run resolves. |
 | `ported-release-train.jsonl` | `extensions/examples/release-train` | `task`, `progress`, and one `custom` surface — emitted twice, so the second is a re-emission. |
+
+## The design goldens
+
+[`design/`](design) is the other half of the contract (decision 0007): every
+element of `design/harness/` in every state, at 80 and 40 columns, colour and
+mono, and its nine screens, as the design's own renderer draws them.
+
+| Path | What |
+| --- | --- |
+| `design/generate.mjs` | Runs the design's JS headless and writes `golden/`. |
+| `design/golden/<element>.json` | Each state's rows: text, and the classes on each cell. |
+| `design/props/<element>.json` | The view model that draws each state (`base` + per-state overrides). |
+| `design/props/screens.json` | The nine screens as regions of elements. |
+| `design/deviations.json` | Where the design's sample is wrong and a client is right, and why. |
+
+`orrery-cells` (`cargo test -p orrery-cells --test design`) and
+`@orrery/cells` (`vitest run` in `clients/cells-ts`) draw every one and
+compare cell by cell; mono compares what is painted, not class names. A
+difference not listed in `deviations.json` fails, and so does a listed one
+that no longer differs.

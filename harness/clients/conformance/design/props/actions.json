@@ -1,0 +1,57 @@
+{
+ "base": {
+  "message": "withRetry() makes 5 attempts with full jitter.",
+  "actions": [
+   {
+    "key": "c",
+    "label": "copy"
+   },
+   {
+    "key": "r",
+    "label": "retry"
+   },
+   {
+    "key": "e",
+    "label": "edit & resend"
+   },
+   {
+    "key": "f",
+    "label": "fork"
+   }
+  ]
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "focused": "e"
+  },
+  "loading": {
+   "busy": "copying 42 lines…"
+  },
+  "error": {
+   "error": "Retry needs gpt-5-codex, which is no longer available. /model, then r."
+  },
+  "disabled": {
+   "actions": [
+    {
+     "key": "c",
+     "label": "copy"
+    },
+    {
+     "key": "r",
+     "label": "retry"
+    },
+    {
+     "key": "e",
+     "label": "edit & resend"
+    },
+    {
+     "key": "f",
+     "label": "fork",
+     "disabled": true
+    }
+   ],
+   "note": "fork needs a checkpoint; this turn made none"
+  }
+ }
+}

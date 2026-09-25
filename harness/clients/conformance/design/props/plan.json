@@ -1,0 +1,30 @@
+{
+ "base": {
+  "steps": [
+   "Read PAY-412 and src/webhooks/stripe.ts",
+   "Add withRetry() in src/webhooks/retry.ts",
+   "Wrap dispatchEvent; keep 500 on exhaustion",
+   "Run the webhook tests"
+  ],
+  "selected": 0
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": 1
+  },
+  "loading": {
+   "state": "approving"
+  },
+  "empty": {
+   "steps": []
+  },
+  "error": {
+   "state": "stale",
+   "note": "stripe.ts changed since this plan was made. r replans; a approves anyway."
+  },
+  "disabled": {
+   "state": "rejected"
+  }
+ }
+}

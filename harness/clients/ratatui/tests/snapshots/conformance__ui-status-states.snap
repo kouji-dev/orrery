@@ -3,17 +3,17 @@ source: harness/clients/ratatui/tests/conformance.rs
 expression: screen
 ---
 ── live ──
-                 ▄▀▀▀▄ ▄ ▄▄ ▄ ▄▄  ▄▄  ▄ ▄▄ ▄  ▄
-                 ▀   ▀ ▀▀   ▀▀   ▀▀▀▀ ▀▀   ▀  ▀
-                  ▀▀▀  ▀    ▀     ▀▀▀ ▀     ▀▀▀
-           ▀▀▄                              ▀▀
-
-                 v0.1.0 · ~/projects/app
-                 untrusted: its own configuration is not in…
-                 no model yet: /providers to set one up
+╭─ ⠲⡧ orrery ──────────────────────────────────── v0.1.0 ─╮
+│ orrery                                                  │
+│ ~/projects/app                                          │
+│ ▲ untrusted · tools off · /trust                        │
+│ ▲ none · /model to pick one                             │
+╰─────────────────────────────────────────────────────────╯
 
 
 ╭──────────────────────────────────────────────────────────╮
-│ > Type a message, or / for commands                      │
+│ ›  Ask anything · / commands                             │
 ╰──────────────────────────────────────────────────────────╯
-  / for commands · ^D exit            no model — /providers
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode
+— tok                                               no model

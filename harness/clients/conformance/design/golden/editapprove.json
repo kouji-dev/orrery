@@ -1,0 +1,1831 @@
+{
+ "id": "editapprove",
+ "list": 2,
+ "no": "12",
+ "name": "Edit approval",
+ "group": "Agent work & control",
+ "desc": "In default mode, proposed edits show as a diff with accept/reject per file (header) and per hunk (✓/✗ in the hunk gutter). Unanswered hunks are ○.",
+ "node": {
+  "type": "editApproval",
+  "props": {
+   "files": "{ path, add, del, hunks: { id, header, lines, decision: \"pending\" | \"accept\" | \"reject\" }[] }[]",
+   "focus": "{ file, hunk? }"
+  }
+ },
+ "base": {
+  "s": 0
+ },
+ "states": [
+  {
+   "name": "default",
+   "keys": "a accept file|r reject file|j next hunk",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1           ",
+      "c": [
+       [
+        22,
+        "b sel"
+       ],
+       [
+        7,
+        "d sel"
+       ],
+       [
+        11,
+        "sel"
+       ]
+      ]
+     },
+     {
+      "t": "○ @@ 59 dispatch",
+      "c": [
+       [
+        1,
+        "dd"
+       ],
+       [
+        15,
+        "ch"
+       ]
+      ]
+     },
+     {
+      "t": "  - await dispatchEvent(event);         ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": "  + await withRetry(() =>               ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "  ↪ dispatchEvent(event));              ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "○ @@ 60 comment",
+      "c": [
+       [
+        1,
+        "dd"
+       ],
+       [
+        14,
+        "ch"
+       ]
+      ]
+     },
+     {
+      "t": "  + // rethrows on exhaustion           ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "a accept file · r reject file",
+      "c": [
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1                                     a all · r none",
+      "c": [
+       [
+        22,
+        "b sel"
+       ],
+       [
+        7,
+        "d sel"
+       ],
+       [
+        37,
+        "sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "○ @@ 59 dispatch",
+      "c": [
+       [
+        1,
+        "dd"
+       ],
+       [
+        15,
+        "ch"
+       ]
+      ]
+     },
+     {
+      "t": "  - await dispatchEvent(event);                                                 ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        78,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": "  + await withRetry(() => dispatchEvent(event));                                ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        78,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "○ @@ 60 comment",
+      "c": [
+       [
+        1,
+        "dd"
+       ],
+       [
+        14,
+        "ch"
+       ]
+      ]
+     },
+     {
+      "t": "  + // rethrows on exhaustion                                                   ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        78,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "a accept file · r reject file · j next hunk",
+      "c": [
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1                                     a all · r none",
+      "c": [
+       [
+        22,
+        "b sel"
+       ],
+       [
+        7,
+        "d sel"
+       ],
+       [
+        37,
+        "sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "[ ] @@ 59 dispatch",
+      "c": [
+       [
+        3,
+        "d"
+       ],
+       [
+        15,
+        "ch"
+       ]
+      ]
+     },
+     {
+      "t": "  - await dispatchEvent(event);                                                 ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        78,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": "  + await withRetry(() => dispatchEvent(event));                                ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        78,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "[ ] @@ 60 comment",
+      "c": [
+       [
+        3,
+        "d"
+       ],
+       [
+        14,
+        "ch"
+       ]
+      ]
+     },
+     {
+      "t": "  + // rethrows on exhaustion                                                   ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        78,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "a accept file · r reject file · j next hunk",
+      "c": [
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1           ",
+      "c": [
+       [
+        22,
+        "b sel"
+       ],
+       [
+        7,
+        "d sel"
+       ],
+       [
+        11,
+        "sel"
+       ]
+      ]
+     },
+     {
+      "t": "[ ] @@ 59 dispatch",
+      "c": [
+       [
+        3,
+        "d"
+       ],
+       [
+        15,
+        "ch"
+       ]
+      ]
+     },
+     {
+      "t": "  - await dispatchEvent(event);         ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": "  + await withRetry(() =>               ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "  ↪ dispatchEvent(event));              ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "[ ] @@ 60 comment",
+      "c": [
+       [
+        3,
+        "d"
+       ],
+       [
+        14,
+        "ch"
+       ]
+      ]
+     },
+     {
+      "t": "  + // rethrows on exhaustion           ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "a accept file · r reject file",
+      "c": [
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "y accept hunk|n reject hunk|j/k move",
+   "note": "",
+   "props": {
+    "s": 1,
+    "d": "✓○"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1           ",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        11,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "✓ @@ 59 dispatch",
+      "c": [
+       [
+        1,
+        "ok sel"
+       ],
+       [
+        15,
+        "ch sel"
+       ]
+      ]
+     },
+     {
+      "t": "  - await dispatchEvent(event);         ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": "  + await withRetry(() =>               ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "  ↪ dispatchEvent(event));              ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "○ @@ 60 comment",
+      "c": [
+       [
+        1,
+        "dd"
+       ],
+       [
+        14,
+        "ch"
+       ]
+      ]
+     },
+     {
+      "t": "  + // rethrows on exhaustion           ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "y accept hunk · n reject hunk · j next",
+      "c": [
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1                                     a all · r none",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        37,
+        ""
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "✓ @@ 59 dispatch",
+      "c": [
+       [
+        1,
+        "ok sel"
+       ],
+       [
+        15,
+        "ch sel"
+       ]
+      ]
+     },
+     {
+      "t": "  - await dispatchEvent(event);                                                 ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        78,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": "  + await withRetry(() => dispatchEvent(event));                                ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        78,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "○ @@ 60 comment",
+      "c": [
+       [
+        1,
+        "dd"
+       ],
+       [
+        14,
+        "ch"
+       ]
+      ]
+     },
+     {
+      "t": "  + // rethrows on exhaustion                                                   ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        78,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "y accept hunk · n reject hunk · j next",
+      "c": [
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1                                     a all · r none",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        37,
+        ""
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "[y] @@ 59 dispatch",
+      "c": [
+       [
+        3,
+        "b sel"
+       ],
+       [
+        15,
+        "ch sel"
+       ]
+      ]
+     },
+     {
+      "t": "  - await dispatchEvent(event);                                                 ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        78,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": "  + await withRetry(() => dispatchEvent(event));                                ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        78,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "[ ] @@ 60 comment",
+      "c": [
+       [
+        3,
+        "d"
+       ],
+       [
+        14,
+        "ch"
+       ]
+      ]
+     },
+     {
+      "t": "  + // rethrows on exhaustion                                                   ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        78,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "y accept hunk · n reject hunk · j next",
+      "c": [
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1           ",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        11,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "[y] @@ 59 dispatch",
+      "c": [
+       [
+        3,
+        "b sel"
+       ],
+       [
+        15,
+        "ch sel"
+       ]
+      ]
+     },
+     {
+      "t": "  - await dispatchEvent(event);         ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": "  + await withRetry(() =>               ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "  ↪ dispatchEvent(event));              ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "[ ] @@ 60 comment",
+      "c": [
+       [
+        3,
+        "d"
+       ],
+       [
+        14,
+        "ch"
+       ]
+      ]
+     },
+     {
+      "t": "  + // rethrows on exhaustion           ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "y accept hunk · n reject hunk · j next",
+      "c": [
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "v": "load"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1           ",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        11,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": " applying 1 of 2 hunks…",
+      "c": [
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        23,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1                                     a all · r none",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        37,
+        ""
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": " applying 1 of 2 hunks…",
+      "c": [
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        23,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1                                     a all · r none",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        37,
+        ""
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": " applying 1 of 2 hunks…",
+      "c": [
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        23,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1           ",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        11,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": " applying 1 of 2 hunks…",
+      "c": [
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        23,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "v": "empty"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "src/webhooks/stripe.ts  no changes",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "proposed",
+      "c": [
+       [
+        8,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "src/webhooks/stripe.ts  no changes proposed",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "src/webhooks/stripe.ts  no changes proposed",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "src/webhooks/stripe.ts  no changes",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "proposed",
+      "c": [
+       [
+        8,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "r redo|n skip hunk",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1           ",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        11,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "✗ Hunk 2 no longer applies: the file",
+      "c": [
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        34,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  changed on disk. r asks the agent to",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        36,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  redo it.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        8,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1                                     a all · r none",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        37,
+        ""
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "✗ Hunk 2 no longer applies: the file changed on disk. r asks the agent to redo",
+      "c": [
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        76,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  it.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1                                     a all · r none",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        37,
+        ""
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "[error] Hunk 2 no longer applies: the file changed on disk. r asks the agent to",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        71,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        redo it.",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        8,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1           ",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        11,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "[error] Hunk 2 no longer applies: the",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        29,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        file changed on disk. r asks the",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        32,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        agent to redo it.",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        17,
+        "er"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "v": "dis"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1           ",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "○ @@ 59 dispatch",
+      "c": [
+       [
+        16,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  - await dispatchEvent(event);         ",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  + await withRetry(() =>               ",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ↪ dispatchEvent(event));              ",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "○ @@ 60 comment",
+      "c": [
+       [
+        15,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  + // rethrows on exhaustion           ",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "read-only file · edits are proposals",
+      "c": [
+       [
+        36,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "only",
+      "c": [
+       [
+        4,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1                                     a all · r none",
+      "c": [
+       [
+        80,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "○ @@ 59 dispatch",
+      "c": [
+       [
+        16,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  - await dispatchEvent(event);                                                 ",
+      "c": [
+       [
+        80,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  + await withRetry(() => dispatchEvent(event));                                ",
+      "c": [
+       [
+        80,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "○ @@ 60 comment",
+      "c": [
+       [
+        15,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  + // rethrows on exhaustion                                                   ",
+      "c": [
+       [
+        80,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "read-only file · edits are proposals only",
+      "c": [
+       [
+        41,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1                                     a all · r none",
+      "c": [
+       [
+        80,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "[ ] @@ 59 dispatch",
+      "c": [
+       [
+        18,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  - await dispatchEvent(event);                                                 ",
+      "c": [
+       [
+        80,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  + await withRetry(() => dispatchEvent(event));                                ",
+      "c": [
+       [
+        80,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "[ ] @@ 60 comment",
+      "c": [
+       [
+        17,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  + // rethrows on exhaustion                                                   ",
+      "c": [
+       [
+        80,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "read-only file · edits are proposals only",
+      "c": [
+       [
+        41,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1           ",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "[ ] @@ 59 dispatch",
+      "c": [
+       [
+        18,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  - await dispatchEvent(event);         ",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  + await withRetry(() =>               ",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ↪ dispatchEvent(event));              ",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "[ ] @@ 60 comment",
+      "c": [
+       [
+        17,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  + // rethrows on exhaustion           ",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "read-only file · edits are proposals",
+      "c": [
+       [
+        36,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "only",
+      "c": [
+       [
+        4,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -23,6 +23,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@orrery/cells": "workspace:*",
     "@orrery/client": "workspace:*",
     "@orrery/protocol": "workspace:*",
     "ink": "^5.1.0",

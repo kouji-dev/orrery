@@ -1,0 +1,1589 @@
+{
+ "id": "actions",
+ "list": 2,
+ "no": "7",
+ "name": "Message actions",
+ "group": "Input & navigation",
+ "desc": "With a message selected (↑ from an empty input, or click), an action row appears under it: copy, retry, edit & resend, fork from here. The row is inserted below the message, never above, so the selection does not move.",
+ "node": {
+  "type": "message.actions",
+  "props": {
+   "target": "turnId",
+   "actions": "{ key, label, disabled?, reason? }[]",
+   "state": "\"ready\" | \"busy\" | \"error\""
+  }
+ },
+ "base": {},
+ "states": [
+  {
+   "name": "default",
+   "keys": "c copy|r retry|e edit|f fork|esc",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "● withRetry() makes 5 attempts with",
+      "c": [
+       [
+        35,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  full jitter.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy  r retry  e edit & resend  f",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        14,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "    fork",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "● withRetry() makes 5 attempts with full jitter.",
+      "c": [
+       [
+        48,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy  r retry  e edit & resend  f fork",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        14,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "● withRetry() makes 5 attempts with full jitter.",
+      "c": [
+       [
+        48,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy  r retry  e edit & resend  f fork",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        14,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "● withRetry() makes 5 attempts with",
+      "c": [
+       [
+        35,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  full jitter.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy  r retry  e edit & resend  f",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        14,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "    fork",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "←→ move|enter run|esc",
+   "note": "",
+   "props": {
+    "v": "sel"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "● withRetry() makes 5 attempts with",
+      "c": [
+       [
+        35,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  full jitter.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy  r retry  e edit & resend  f",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "btn"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "    fork",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "● withRetry() makes 5 attempts with full jitter.",
+      "c": [
+       [
+        48,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy  r retry  e edit & resend  f fork",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "btn"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "● withRetry() makes 5 attempts with full jitter.",
+      "c": [
+       [
+        48,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy  r retry  e edit & resend  f fork",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "btn"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "● withRetry() makes 5 attempts with",
+      "c": [
+       [
+        35,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  full jitter.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy  r retry  e edit & resend  f",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "btn"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "    fork",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "—",
+   "note": "Copy confirms with a toast (L2·30); the row returns in the same frame.",
+   "props": {
+    "v": "load"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "● withRetry() makes 5 attempts with",
+      "c": [
+       [
+        35,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  full jitter.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "   copying 42 lines…",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "● withRetry() makes 5 attempts with full jitter.",
+      "c": [
+       [
+        48,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "   copying 42 lines…",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "● withRetry() makes 5 attempts with full jitter.",
+      "c": [
+       [
+        48,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "   copying 42 lines…",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "● withRetry() makes 5 attempts with",
+      "c": [
+       [
+        35,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  full jitter.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "   copying 42 lines…",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "",
+   "note": "Only shown on a selected message.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "error",
+   "keys": "/model|esc",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "● withRetry() makes 5 attempts with",
+      "c": [
+       [
+        35,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  full jitter.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy  r retry  e edit & resend  f",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        14,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "    fork",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✗ Retry needs gpt-5-codex, which is no",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        36,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "    longer available. /model, then r.",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        33,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "● withRetry() makes 5 attempts with full jitter.",
+      "c": [
+       [
+        48,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy  r retry  e edit & resend  f fork",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        14,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✗ Retry needs gpt-5-codex, which is no longer available. /model, then r.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        70,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "● withRetry() makes 5 attempts with full jitter.",
+      "c": [
+       [
+        48,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy  r retry  e edit & resend  f fork",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        14,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [error] Retry needs gpt-5-codex, which is no longer available. /model, then r.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        70,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "● withRetry() makes 5 attempts with",
+      "c": [
+       [
+        35,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  full jitter.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy  r retry  e edit & resend  f",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        14,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "    fork",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [error] Retry needs gpt-5-codex, which",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        30,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "          is no longer available.",
+      "c": [
+       [
+        10,
+        ""
+       ],
+       [
+        23,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "          /model, then r.",
+      "c": [
+       [
+        10,
+        ""
+       ],
+       [
+        15,
+        "er"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "c|r|e",
+   "note": "",
+   "props": {
+    "v": "dis"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "● withRetry() makes 5 attempts with",
+      "c": [
+       [
+        35,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  full jitter.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy  r retry  e edit & resend  f",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        14,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "    fork",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  fork needs a checkpoint; this turn",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  made none",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "● withRetry() makes 5 attempts with full jitter.",
+      "c": [
+       [
+        48,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy  r retry  e edit & resend  f fork",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        14,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  fork needs a checkpoint; this turn made none",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        44,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "● withRetry() makes 5 attempts with full jitter.",
+      "c": [
+       [
+        48,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy  r retry  e edit & resend  f fork",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        14,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  fork needs a checkpoint; this turn made none",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        44,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "● withRetry() makes 5 attempts with",
+      "c": [
+       [
+        35,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  full jitter.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy  r retry  e edit & resend  f",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "b"
+       ],
+       [
+        14,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "    fork",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  fork needs a checkpoint; this turn",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  made none",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

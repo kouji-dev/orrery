@@ -1,0 +1,1632 @@
+/**
+ * The fullscreen screen, drawn from the design's elements (decision 0007) —
+ * the port of the ratatui client's `app/screen.rs`, `app/keys.rs`,
+ * `app/fullscreen.rs` and the fullscreen half of `app.rs`.
+ *
+ * `layout(fullscreen)` → banner (the thread's first item) → thread → overlay
+ * → dock → consent → input → footer. Every region is an element of
+ * `@orrery/cells`, fed from the host's document, the store and this client's
+ * own view state; this module only arranges them into rows and decides what a
+ * key does. It draws nothing itself: `<Fullscreen>` paints the rows.
+ *
+ * Pure state, no React: every key is a method call that returns what to send,
+ * so the screen is tested without a terminal as well as through one.
+ */
+
+import { DETACHED_TURN, type PromptView, type SurfaceStore, type SurfaceView, type TurnView } from "@orrery/client";
+import {
+  type Item,
+  type Line,
+  boxed,
+  el,
+  flow,
+  from,
+  pad,
+  plain,
+  rule,
+  sp,
+  soft,
+  t,
+  thumb,
+  dim,
+} from "@orrery/cells";
+import type { AgentState, ConsentAnswerKind, Surface, SurfaceKind, UiDoc } from "@orrery/protocol";
+
+import { parseLine } from "./composer.js";
+import { PIXEL, PREVIEW, type ThemeKind, themeNamed } from "./paint.js";
+
+type Node = UiDoc["nodes"][string];
+
+/** What a key or a frame asks the session to do. */
+export type Out =
+  | { t: "submit"; text: string }
+  | { t: "command"; name: string; args?: string }
+  | { t: "cancel" }
+  | { t: "consent"; prompt: string; answer: ConsentAnswerKind }
+  | { t: "intent"; surface: string; value: unknown }
+  | { t: "ui"; node: string; action: string; value: unknown }
+  | { t: "copy"; text: string }
+  | { t: "exit" };
+
+/** A key, as the screen reads it. */
+export interface Key {
+  code: "char" | "up" | "down" | "left" | "right" | "enter" | "esc" | "tab" | "backspace" | "pgup" | "pgdn" | "home" | "end" | "none";
+  /** The character typed, for `char`. */
+  ch?: string;
+  ctrl?: boolean;
+  shift?: boolean;
+}
+
+/** A client-side overlay: what this client opens over the thread itself. */
+export type Overlay =
+  | { t: "help"; filter: string }
+  | { t: "theme"; at: number; was: ThemeKind }
+  /** ctrl+k: every command and setting in one list (element L2·3). */
+  | { t: "palette"; query: string; at: number }
+  /** `/cost`: per turn, per model, the session (element L2·19). */
+  | { t: "cost" }
+  /** ctrl+r: prompt history, searched in the input (element L2·4). */
+  | { t: "history"; query: string; back: number };
+
+/** An entry in the palette: what it says, its detail, what enter does. */
+interface PaletteEntry {
+  group: string;
+  label: string;
+  detail: string;
+  /** The line the input gets; run at once when it takes no arguments. */
+  line: string;
+  runs: boolean;
+}
+
+/** The keys the help sheet lists (element L2·5). */
+export const KEYS: [string, string][] = [
+  ["enter", "send"],
+  ["shift+enter", "newline"],
+  ["↑ / ↓", "history"],
+  ["ctrl+r", "search history"],
+  ["/", "commands"],
+  ["@", "files"],
+  ["!", "shell"],
+  ["esc", "stop turn"],
+  ["esc esc", "rewind"],
+  ["shift+tab", "mode"],
+  ["ctrl+o", "reasoning"],
+  ["ctrl+k", "palette"],
+  ["pgup/pgdn", "scroll"],
+  ["ctrl+c", "interrupt · quit"],
+];
+
+/** The themes the picker offers (element L2·29). */
+export const THEMES: [ThemeKind, string][] = [
+  ["graphite", "dark · default"],
+  ["paper", "light"],
+  ["ansi-16", "your terminal palette"],
+  ["mono", "no colour · words for marks"],
+];
+
+/** What the input box says when a message can be typed, as the host words it. */
+const PROMPT = "Type a message, or / for commands";
+
+/** One thing in the thread, top to bottom. */
+type Thing = { k: "banner" } | { k: "turn"; at: number } | { k: "notice"; id: string } | { k: "pin" } | { k: "queue" };
+
+function nodeOf<T extends Node["type"]>(doc: UiDoc, type: T): (Extract<Node, { type: T }> & { children?: string[] }) | null {
+  const n = Object.values(doc.nodes).find((x) => x.type === type);
+  return (n as (Extract<Node, { type: T }> & { children?: string[] }) | undefined) ?? null;
+}
+
+function linesOf(items: Item[]): Line[] {
+  const o: Line[] = [];
+  for (const i of items) if (i.k === "line") o.push(i.line);
+  return o;
+}
+
+function capitalise(s: string): string {
+  return s.length === 0 ? s : s[0]!.toUpperCase() + s.slice(1);
+}
+
+/** `~/northwind/payments` for a path under the home directory. */
+export function tilde(path: string, home: string = process.env["HOME"] ?? process.env["USERPROFILE"] ?? ""): string {
+  if (home !== "" && path.startsWith(home)) return `~${path.slice(home.length).replace(/\\/g, "/")}`;
+  return path.replace(/\\/g, "/");
+}
+
+/** `Set up Gemini · 2/3` → the title and its step. */
+export function splitStep(title: string): [string, string | null] {
+  const at = title.lastIndexOf(" · ");
+  if (at >= 0) {
+    const s = title.slice(at + 3);
+    if (s.includes("/") && /^[0-9/]+$/.test(s)) return [title.slice(0, at), s];
+  }
+  return [title, null];
+}
+
+/** A consent reason, `Bash: npm test -- webhooks`, as tool and command. */
+export function splitReason(reason: string): [string, string] {
+  const at = reason.indexOf(": ");
+  if (at >= 0 && !reason.slice(0, at).includes(" ")) return [reason.slice(0, at), reason.slice(at + 2)];
+  return ["this", reason];
+}
+
+/** The question or form a surface is asking, looking inside stacks. */
+function askedIn(s: Surface): Surface | null {
+  if (s.kind.t === "question" || s.kind.t === "form") return s;
+  if (s.kind.t === "stack" && !s.kind.collapsed) {
+    for (const c of s.kind.children ?? []) {
+      const a = askedIn(c);
+      if (a) return a;
+    }
+  }
+  return null;
+}
+
+function asSurface(v: SurfaceView): Surface {
+  return { id: v.id, status: v.status, kind: v.kind };
+}
+
+
+/** How far into a form the person is, and what they typed so far. */
+interface FormState {
+  id: string;
+  at: number;
+  values: Record<string, string>;
+}
+
+/** The screen's own state, and everything it derives from the store. */
+export class Screen {
+  /** The palette in use. */
+  kind: ThemeKind;
+  /** What is typed. */
+  text = "";
+  private history: string[] = [];
+  private browsing: number | null = null;
+  private stashed = "";
+  overlay: Overlay | null = null;
+  slashAt = 0;
+  consentAt = 0;
+  explain = false;
+  armedAt: number | null = null;
+  selectedTurn: number | null = null;
+  /** Rows up from the bottom the thread is scrolled; 0 follows. */
+  scroll = 0;
+  threadFocus = false;
+  /** Rows the thread had at the last draw: a page. */
+  threadRows = 1;
+  private openThoughts = new Set<string>();
+  private expandedTools = new Set<string>();
+  /** Where this client moved a node's cursor, by node id. */
+  nodeCursor = new Map<string, string>();
+  toasts: [string, string, number][] = [];
+  /** Lines typed while a turn ran, waiting their turn. */
+  queued: [Out, string][] = [];
+  /** What was queued behind a stopped turn, kept rather than sent. */
+  kept: string | null = null;
+  /** Lines sent that no turn has picked up yet. */
+  private typed: string[] = [];
+  /** The line a turn was started by, as typed here. */
+  private prompts = new Map<string, string>();
+  private started = new Set<string>();
+  private settledSeen = new Set<string>();
+  /** When the newest turn started, and when the last one ended, on this client's clock. */
+  private startedMs = 0;
+  private endedAt: number | null = null;
+  private form: FormState | null = null;
+  private askAt = 0;
+  private asked: string | null = null;
+  private jump = "";
+  inputError: string | null = null;
+  private newCount = 0;
+  private seenItems = 0;
+  private lastTotal: number | null = null;
+  private statusSeen = "";
+  private statusAt = 0;
+  private rowCache = new Map<string, Line[]>();
+  /** When each tool call started and ended, on this client's clock. */
+  private toolClock = new Map<string, [number, number | null]>();
+  /** When the host's document first arrived: the session's start. */
+  private uiAt: number | null = null;
+  /** False once the person asked to leave. */
+  running = true;
+
+  constructor(
+    readonly store: SurfaceStore,
+    kind: ThemeKind,
+    readonly clock: () => number = Date.now,
+  ) {
+    this.kind = kind;
+    this.statusAt = clock();
+  }
+
+  private get now(): number {
+    return this.clock();
+  }
+
+  private doc(): UiDoc | undefined {
+    return this.store.ui();
+  }
+
+  mono(): boolean {
+    return this.kind === "mono";
+  }
+
+  // ── What the store says ────────────────────────────────────────────────────
+
+  /** Whether any turn runs (the footer's `in_turn`). */
+  inTurn(): boolean {
+    return this.store.state().turns.some((t) => !t.settled && t.id !== DETACHED_TURN);
+  }
+
+  /** Whether anything runs that Esc would stop, or a line sent has not started yet. */
+  busy(): boolean {
+    return this.inTurn() || this.typed.length > 0;
+  }
+
+  /** The consent prompt awaiting an answer. */
+  prompt(): PromptView | null {
+    for (const turn of this.store.state().turns) for (const p of turn.prompts) if (p.resolved === null) return p;
+    return null;
+  }
+
+  /** The question or form the live run is waiting on: the id put up, and what asks. */
+  asking(): [string, Surface] | null {
+    const live = this.store.live();
+    if (!live) return null;
+    for (const v of live.surfaces) {
+      if (v.status === "done" || v.status === "failed" || v.status === "cancelled") continue;
+      const a = askedIn(asSurface(v));
+      if (a) return [v.id, a];
+    }
+    return null;
+  }
+
+  private askingView(): SurfaceView | null {
+    const a = this.asking();
+    if (!a) return null;
+    return this.store.live()?.surfaces.find((s) => s.id === a[0]) ?? null;
+  }
+
+  private inputNode(): Extract<Node, { type: "input" }> | null {
+    const doc = this.doc();
+    return doc ? nodeOf(doc, "input") : null;
+  }
+
+  /** The line a turn was started by: the host's echo, else what was typed here. */
+  echo(turn: TurnView): string | null {
+    return this.doc()?.turns?.[turn.id]?.echo ?? this.prompts.get(turn.id) ?? null;
+  }
+
+  private hasDock(doc: UiDoc): boolean {
+    return (doc.nodes[doc.root]?.children ?? []).some((id) => doc.nodes[id]?.type === "dock");
+  }
+
+  private dockChildren(doc: UiDoc): string[] {
+    return nodeOf(doc, "dock")?.children ?? [];
+  }
+
+  /** Where a list's cursor is: moved here, else declared, else the first that can be chosen. */
+  private listCursor(doc: UiDoc, id: string): string | null {
+    const c = this.nodeCursor.get(id);
+    if (c !== undefined) return c;
+    const n = doc.nodes[id];
+    if (n?.type === "list") return n.selected ?? n.items.find((i) => !i.disabled)?.value ?? null;
+    return null;
+  }
+
+  /**
+   * The node that takes the keys: the newest list with an action, or button,
+   * or element a person chooses in — in the overlay, the dock, else the
+   * thread (there only while the host waits for an answer).
+   */
+  activeNode(): [string, Node] | null {
+    const doc = this.doc();
+    if (!doc) return null;
+    const thread = nodeOf(doc, "thread")?.children ?? [];
+    const overlay = nodeOf(doc, "overlay")?.children ?? [];
+    const answering = this.inputNode()?.mode === "answer";
+    const order: [string, boolean][] = [
+      ...[...overlay].reverse().map((id): [string, boolean] => [id, true]),
+      ...[...this.dockChildren(doc)].reverse().map((id): [string, boolean] => [id, true]),
+      ...[...thread].reverse().map((id): [string, boolean] => [id, answering]),
+    ];
+    for (const [id, live] of order) {
+      const n = doc.nodes[id];
+      if (!n) continue;
+      if ((n.type === "list" && n.action) || n.type === "button") return [id, n];
+      if (n.type === "element" && live && (from.options(n.el, n.props ?? {}) ?? 0) > 0) return [id, n];
+    }
+    return null;
+  }
+
+  /** Whether what is typed goes into the input box right now. */
+  takesTyping(): boolean {
+    if (this.prompt()) return false;
+    const a = this.asking();
+    if (a) return a[1].kind.t === "question" ? (a[1].kind.choices ?? []).length === 0 : true;
+    return this.activeNode() === null && this.inputNode()?.mode !== "disabled";
+  }
+
+  private hasThought(): boolean {
+    return this.store.state().turns.some((t) => t.reasoning !== undefined);
+  }
+
+  // ── Frames ─────────────────────────────────────────────────────────────────
+
+  /**
+   * Take in what the store changed since the last call: echo lines for new
+   * turns, the next queued line once a turn settles, the question's cursor.
+   * Returns what to send.
+   */
+  sync(): Out[] {
+    const out: Out[] = [];
+    const turns = this.store.state().turns;
+    if (this.uiAt === null && this.doc()) this.uiAt = this.now;
+    for (const turn of turns) {
+      if (this.settledSeen.has(turn.id)) continue;
+      for (const s of turn.surfaces) this.noteTool(s);
+    }
+    for (const turn of turns) {
+      if (!this.started.has(turn.id)) {
+        this.started.add(turn.id);
+        if (turn.id !== DETACHED_TURN) {
+          this.startedMs = this.now;
+          this.endedAt = null;
+        }
+        const line = this.typed.shift();
+        if (line !== undefined) this.prompts.set(turn.id, line);
+      }
+    }
+    for (const turn of turns) {
+      if (!turn.settled || this.settledSeen.has(turn.id)) continue;
+      this.settledSeen.add(turn.id);
+      if (turn.id !== DETACHED_TURN && !this.inTurn()) this.endedAt = this.now;
+      if (turn.cancelled) this.keepQueued();
+      else if (!this.inTurn()) {
+        const next = this.queued.shift();
+        if (next) {
+          this.typed.push(next[1]);
+          out.push(next[0]);
+        }
+      }
+    }
+    const status = this.doc() ? nodeOf(this.doc()!, "status") : null;
+    const said = status ? `${status.state}|${status.title}` : "";
+    if (said !== this.statusSeen) {
+      this.statusSeen = said;
+      this.statusAt = this.now;
+    }
+    this.syncAsking();
+    return out;
+  }
+
+  /** A tool call's clock: started when first seen, stopped when it ends. */
+  private noteTool(s: SurfaceView): void {
+    if (s.kind.t !== "stack" || s.kind.title == null || !from.isToolCall(s.kind.children)) return;
+    let clock = this.toolClock.get(s.id);
+    if (!clock) {
+      clock = [this.now, null];
+      this.toolClock.set(s.id, clock);
+    }
+    const done = s.status === "done" || s.status === "failed" || s.status === "cancelled";
+    if (done && clock[1] === null) clock[1] = this.now;
+  }
+
+  /** A tool call's duration so far, as its row shows it. */
+  private toolDur(id: string): string | null {
+    const c = this.toolClock.get(id);
+    return c ? from.dur(Math.max((c[1] ?? this.now) - c[0], 0)) : null;
+  }
+
+  private keepQueued(): void {
+    if (this.queued.length === 0) return;
+    const lines = this.queued.map(([, l]) => l);
+    this.queued = [];
+    if (this.text.trim() === "") this.text = lines.join("\n");
+    this.kept = lines.length > 1 ? `${lines[0]} (+${lines.length - 1} more)` : lines[0]!;
+  }
+
+  private syncAsking(): void {
+    const a = this.asking();
+    const id = a ? a[0] : null;
+    if ((this.form?.id ?? null) !== id) this.form = null;
+    if (this.asked === id) return;
+    this.asked = id;
+    this.jump = "";
+    let at = 0;
+    if (a && a[1].kind.t === "question") {
+      const k = a[1].kind;
+      const i = (k.choices ?? []).findIndex((c) => c.value === k.default);
+      at = i >= 0 ? i : 0;
+    }
+    this.askAt = at;
+  }
+
+  // ── Keys ───────────────────────────────────────────────────────────────────
+
+  /** One key: what it changes here, and what to send. */
+  key(k: Key): Out[] {
+    const early = this.screenKey(k);
+    if (early) return early;
+    if (k.code === "pgup") {
+      this.scrollBy(Math.max(this.threadRows - 2, 1));
+      this.threadFocus = true;
+      return [];
+    }
+    if (k.code === "pgdn") {
+      this.scrollBy(-Math.max(this.threadRows - 2, 1));
+      return [];
+    }
+    if (k.code === "home" && k.ctrl) {
+      this.scrollBy(0xffff);
+      return [];
+    }
+    if (k.code === "end" && k.ctrl) {
+      this.follow();
+      return [];
+    }
+    // Ctrl+O opens or folds the newest reasoning (decision 0005).
+    if (k.ctrl && k.ch === "o") {
+      const id = [...this.store.state().turns].reverse().find((t) => t.reasoning)?.id;
+      if (id) this.toggleThought(id);
+      return [];
+    }
+    const p = this.prompt();
+    if (p) return this.consentKey(p, k);
+    const answered = this.answerKey(k);
+    if (answered) return answered;
+    const chose = this.nodeKey(k);
+    if (chose) return chose;
+    // Tab completes the command being typed, to the first that fits.
+    if (k.code === "tab") {
+      if (this.text.startsWith("/") && !/\s/.test(this.text)) {
+        const first = this.commands().find((c) => c.name.startsWith(this.text));
+        if (first) this.text = `${first.name} `;
+      }
+      return [];
+    }
+    const busy = this.busy();
+    if (k.code === "esc" && busy) return [{ t: "cancel" }];
+    return this.composerKey(k, busy);
+  }
+
+  /** Toggle one turn's reasoning open or folded. */
+  toggleThought(id: string): void {
+    if (!this.openThoughts.delete(id)) this.openThoughts.add(id);
+    this.rowCache.clear();
+  }
+
+  scrollBy(rows: number): void {
+    this.scroll = Math.max(0, this.scroll + rows);
+  }
+
+  follow(): void {
+    this.scroll = 0;
+    this.lastTotal = null;
+  }
+
+  private commands(): { name: string; args?: string; summary?: string }[] {
+    return this.inputNode()?.commands ?? [];
+  }
+
+  /** The host's commands and this client's own (`/theme`, `/cost`). */
+  private allCommands(): { name: string; args?: string; summary?: string }[] {
+    const all = [...this.commands()];
+    for (const [name, summary] of [
+      ["/theme", "pick a theme · previews as you move"],
+      ["/cost", "tokens and cost, per turn"],
+    ] as const) {
+      if (!all.some((c) => c.name === name)) all.push({ name, args: "", summary });
+    }
+    return all;
+  }
+
+  /** The palette's entries that match what is typed, grouped: commands, then settings. */
+  private paletteEntries(query: string): PaletteEntry[] {
+    const q = query.toLowerCase();
+    const out: PaletteEntry[] = this.allCommands()
+      .filter((c) => c.name.startsWith("/"))
+      .map((c) => ({
+        group: "commands",
+        label: c.name,
+        detail: c.summary ?? "",
+        line: (c.args ?? "") === "" ? c.name : `${c.name} `,
+        runs: (c.args ?? "") === "",
+      }));
+    out.push({ group: "settings", label: "ui.theme", detail: this.kind, line: "/theme", runs: true });
+    out.push({ group: "settings", label: "keys", detail: "? on an empty input", line: "?", runs: true });
+    return out.filter((e) => q === "" || e.label.toLowerCase().includes(q) || e.detail.toLowerCase().includes(q));
+  }
+
+  /** The history entry ctrl+r lands on: the `back`-th newest containing the query, and `k of n`. */
+  private historyMatch(query: string, back: number): [string, string] {
+    const q = query.toLowerCase();
+    const hits = [...this.history].reverse().filter((h) => h.toLowerCase().includes(q));
+    if (hits.length === 0) return ["", "0 of 0"];
+    const k = Math.min(back, hits.length - 1);
+    return [hits[k]!, `${k + 1} of ${hits.length}`];
+  }
+
+  private screenKey(k: Key): Out[] | null {
+    const ctrlC = k.ctrl === true && k.ch === "c";
+    if (this.overlay) return this.overlayKey(k);
+    // ctrl+k: the palette; ctrl+r: history, searched in the input.
+    if (k.ctrl && k.ch === "k" && this.takesTyping()) {
+      this.overlay = { t: "palette", query: "", at: 0 };
+      return [];
+    }
+    if (k.ctrl && k.ch === "r" && this.takesTyping() && this.history.length > 0) {
+      this.overlay = { t: "history", query: "", back: 0 };
+      return [];
+    }
+    // shift+tab cycles the permission mode where the policy has modes; this
+    // one has only its default, and says so rather than pretend.
+    if (k.code === "tab" && k.shift && this.takesTyping()) {
+      this.toast("permission modes: only default is wired in this harness", "info");
+      return [];
+    }
+    // ctrl+c on an empty input, nothing running: armed; again within two
+    // seconds, quit (element L1·11).
+    if (ctrlC && !this.busy() && this.text === "" && !this.prompt()) {
+      if (this.armedAt !== null && this.now - this.armedAt < 2000) {
+        this.running = false;
+        return [{ t: "exit" }];
+      }
+      this.armedAt = this.now;
+      return [];
+    }
+    if (!ctrlC) this.armedAt = null;
+    // The thread has the keys while scrolled: esc gives them back.
+    if (this.threadFocus || this.scroll > 0) {
+      if (k.code === "esc") {
+        this.threadFocus = false;
+        this.follow();
+        return [];
+      }
+      if (k.code === "end") {
+        this.follow();
+        return [];
+      }
+      if (k.code === "up" && !k.ctrl && this.scroll > 0) {
+        this.scrollBy(1);
+        return [];
+      }
+      if (k.code === "down" && !k.ctrl && this.scroll > 0) {
+        this.scrollBy(-1);
+        if (this.scroll === 0) this.threadFocus = false;
+        return [];
+      }
+    }
+    // A selected message: its actions.
+    if (this.selectedTurn !== null) {
+      const at = this.selectedTurn;
+      const turn = this.store.state().turns[at];
+      const out: Out[] = [];
+      if (k.code === "esc") this.selectedTurn = null;
+      else if (k.code === "up") this.selectedTurn = this.promptedBefore(at) ?? at;
+      else if (k.code === "down") this.selectedTurn = this.promptedAfter(at);
+      else if (k.code === "char" && k.ch === "c") {
+        const text = this.turnText(at);
+        out.push({ t: "copy", text });
+        const n = text.split("\n").length;
+        this.toast(`copied ${n} line${n === 1 ? "" : "s"}`, "success");
+        this.selectedTurn = null;
+      } else if (k.code === "char" && k.ch === "e") {
+        const line = turn ? this.echo(turn) : null;
+        if (line !== null) this.text = line;
+        this.selectedTurn = null;
+      } else if (k.code === "char" && k.ch === "r") {
+        const line = turn ? this.echo(turn) : null;
+        this.selectedTurn = null;
+        if (line !== null && !this.busy()) {
+          this.typed.push(line);
+          out.push({ t: "submit", text: line });
+        }
+      } else return [];
+      this.rowCache.clear();
+      return out;
+    }
+    // shift+↑ from the input selects the newest prompt (element L1·3).
+    if (k.code === "up" && k.shift) {
+      this.selectedTurn = this.promptedBefore(this.store.state().turns.length);
+      this.rowCache.clear();
+      return [];
+    }
+    // The slash popup's cursor.
+    const n = this.slashMatches();
+    if (n !== null) {
+      switch (k.code) {
+        case "up":
+          this.slashAt = this.slashAt > 0 ? this.slashAt - 1 : Math.max(n - 1, 0);
+          return [];
+        case "down":
+          this.slashAt = n === 0 ? 0 : (this.slashAt + 1) % n;
+          return [];
+        case "tab": {
+          const name = this.slashPick();
+          if (name !== null) this.text = `${name} `;
+          this.slashAt = 0;
+          return [];
+        }
+        case "enter":
+          if (!k.shift) {
+            const name = this.slashPick();
+            if (name !== null) this.text = name;
+            this.slashAt = 0;
+          }
+          break;
+        case "esc":
+          this.text = "";
+          this.slashAt = 0;
+          return [];
+        default:
+          this.slashAt = 0;
+      }
+    }
+    // 1-9 on an empty input put the welcome's suggestion in it.
+    if (k.code === "char" && !k.ctrl && k.ch && /^[1-9]$/.test(k.ch) && this.text === "" && this.takesTyping()) {
+      const s = this.suggestion(Number(k.ch) - 1);
+      if (s !== null) {
+        this.text = s;
+        return [];
+      }
+    }
+    // `?` on an empty input: the key sheet.
+    if (k.code === "char" && k.ch === "?" && this.text === "" && this.takesTyping()) {
+      this.overlay = { t: "help", filter: "" };
+      return [];
+    }
+    return null;
+  }
+
+  /** The welcome's `n`-th suggestion, while the welcome is in the thread. */
+  private suggestion(n: number): string | null {
+    const doc = this.doc();
+    if (!doc) return null;
+    for (const node of Object.values(doc.nodes)) {
+      if (node.type !== "element" || node.el !== "firstrun") continue;
+      const s = (node.props ?? {})["suggestions"];
+      const x = Array.isArray(s) ? s[n] : undefined;
+      if (typeof x === "string") return x;
+    }
+    return null;
+  }
+
+  /** Open the theme picker on the theme in use. */
+  openThemePicker(): void {
+    const at = Math.max(
+      THEMES.findIndex(([id]) => id === this.kind),
+      0,
+    );
+    this.overlay = { t: "theme", at, was: this.kind };
+  }
+
+  private overlayKey(k: Key): Out[] {
+    const o = this.overlay!;
+    if (k.code === "esc") {
+      if (o.t === "theme") {
+        this.kind = o.was;
+        this.rowCache.clear();
+      }
+      this.overlay = null;
+      return [];
+    }
+    const typed = k.code === "char" && !k.ctrl && k.ch !== undefined && !/[\u0000-\u001f]/.test(k.ch) ? k.ch : null;
+    if (o.t === "help") {
+      if (k.code === "char" && k.ch === "?" && o.filter === "") {
+        this.overlay = null;
+        return [];
+      }
+      if (typed !== null) this.overlay = { t: "help", filter: o.filter + typed };
+      else if (k.code === "backspace") this.overlay = { t: "help", filter: o.filter.slice(0, -1) };
+      return [];
+    }
+    if (o.t === "cost") return [];
+    if (o.t === "history") {
+      let { query, back } = o;
+      if (k.code === "char" && k.ctrl && k.ch === "r") back += 1;
+      else if (typed !== null) {
+        query += typed;
+        back = 0;
+      } else if (k.code === "backspace") {
+        query = query.slice(0, -1);
+        back = 0;
+      } else if (k.code === "enter") {
+        const [entry] = this.historyMatch(query, back);
+        this.overlay = null;
+        if (entry !== "") this.text = entry;
+        return [];
+      }
+      this.overlay = { t: "history", query, back };
+      return [];
+    }
+    if (o.t === "palette") {
+      let { query, at } = o;
+      const n = this.paletteEntries(query).length;
+      if (k.code === "up") at = at > 0 ? at - 1 : Math.max(n - 1, 0);
+      else if (k.code === "down") at = n === 0 ? 0 : (at + 1) % n;
+      else if (typed !== null) {
+        query += typed;
+        at = 0;
+      } else if (k.code === "backspace") {
+        query = query.slice(0, -1);
+        at = 0;
+      } else if (k.code === "enter") {
+        const e = this.paletteEntries(query)[at];
+        this.overlay = null;
+        if (!e) return [];
+        if (e.line === "?") this.overlay = { t: "help", filter: "" };
+        else if (e.line === "/theme") this.openThemePicker();
+        else if (e.runs) {
+          this.text = e.line;
+          return this.key({ code: "enter" });
+        } else this.text = e.line;
+        return [];
+      }
+      this.overlay = { t: "palette", query, at };
+      return [];
+    }
+    const n = THEMES.length;
+    let at = o.at;
+    if (k.code === "up") at = at > 0 ? at - 1 : n - 1;
+    else if (k.code === "down") at = (at + 1) % n;
+    else if (k.code === "enter") {
+      this.overlay = null;
+      this.toast(`theme set to ${THEMES[at]![0]}`, "info");
+      return [];
+    } else return [];
+    // The screen behind redraws in the highlighted theme.
+    this.kind = themeNamed(THEMES[at]![0]) ?? o.was;
+    this.rowCache.clear();
+    this.overlay = { t: "theme", at, was: o.was };
+    return [];
+  }
+
+  private toast(text: string, kind: string): void {
+    this.toasts.push([text, kind, this.now]);
+  }
+
+  private slashMatches(): number | null {
+    const text = this.text;
+    if (!text.startsWith("/") || /\s/.test(text) || !this.takesTyping()) return null;
+    return Math.min(this.allCommands().filter((c) => c.name.startsWith(text)).length, 6);
+  }
+
+  private slashPick(): string | null {
+    return this.allCommands().filter((c) => c.name.startsWith(this.text))[this.slashAt]?.name ?? null;
+  }
+
+  private promptedBefore(at: number): number | null {
+    const turns = this.store.state().turns;
+    for (let i = Math.min(at, turns.length) - 1; i >= 0; i -= 1) {
+      const e = this.echo(turns[i]!);
+      if (e !== null && !e.startsWith("/")) return i;
+    }
+    return null;
+  }
+
+  private promptedAfter(at: number): number | null {
+    const turns = this.store.state().turns;
+    for (let i = at + 1; i < turns.length; i += 1) {
+      const e = this.echo(turns[i]!);
+      if (e !== null && !e.startsWith("/")) return i;
+    }
+    return null;
+  }
+
+  /** A turn's answer as plain text: what `c` copies. */
+  private turnText(at: number): string {
+    const turn = this.store.state().turns[at];
+    if (!turn) return "";
+    return turn.surfaces
+      .flatMap((s) => (s.kind.t === "markdown" || s.kind.t === "text" ? [s.kind.value] : []))
+      .join("\n\n");
+  }
+
+  private consentKey(p: PromptView, k: Key): Out[] {
+    const deny: Out = { t: "consent", prompt: p.id, answer: "deny" };
+    if (k.code === "esc" || (k.ctrl && k.ch === "c")) return [deny, { t: "cancel" }];
+    if (k.ctrl && k.ch === "d") {
+      this.running = false;
+      return [deny, { t: "cancel" }, { t: "exit" }];
+    }
+    const answer = (a: ConsentAnswerKind): Out[] => {
+      this.consentAt = 0;
+      this.explain = false;
+      return [{ t: "consent", prompt: p.id, answer: a }];
+    };
+    if (k.code === "char" && !k.ctrl) {
+      // The design's keys (element L1·7): y once, a always (scoped), n deny.
+      if (k.ch === "y") return answer("allow-once");
+      if (k.ch === "a") return answer("allow-always");
+      if (k.ch === "n") return answer("deny");
+      if (k.ch === "e") {
+        this.explain = !this.explain;
+        return [];
+      }
+    }
+    if (k.code === "left") this.consentAt = this.consentAt > 0 ? this.consentAt - 1 : 3;
+    else if (k.code === "right" || k.code === "tab") this.consentAt = (this.consentAt + 1) % 4;
+    else if (k.code === "enter") {
+      if (this.consentAt === 3) {
+        this.explain = !this.explain;
+        return [];
+      }
+      return answer(this.consentAt === 0 ? "allow-once" : this.consentAt === 1 ? "allow-always" : "deny");
+    }
+    // Anything else is swallowed; the bar is modal by design.
+    return [];
+  }
+
+  private answerKey(k: Key): Out[] | null {
+    this.syncAsking();
+    const a = this.asking();
+    if (!a) return null;
+    const [id, s] = a;
+    if (k.code === "esc") {
+      this.text = "";
+      return [{ t: "cancel" }];
+    }
+    const plainEnter = k.code === "enter" && !k.shift;
+    if (s.kind.t === "question" && (s.kind.choices ?? []).length > 0) {
+      const choices = s.kind.choices ?? [];
+      const multi = s.kind.multi;
+      switch (k.code) {
+        case "up":
+          this.askAt = Math.max(this.askAt - 1, 0);
+          return [];
+        case "down":
+          this.askAt = Math.min(this.askAt + 1, choices.length - 1);
+          return [];
+        case "enter": {
+          const c = choices[this.askAt];
+          if (!c) return [];
+          return [{ t: "intent", surface: id, value: multi ? { choices: [c.value] } : { choice: c.value } }];
+        }
+        case "char":
+          if (k.ctrl || !k.ch) return null;
+          this.jump += k.ch.toLowerCase();
+          this.jumpTo(choices);
+          return [];
+        case "backspace":
+          this.jump = this.jump.slice(0, -1);
+          this.jumpTo(choices);
+          return [];
+        default:
+          return null;
+      }
+    }
+    if (s.kind.t === "question" && plainEnter) {
+      const text = this.text.trim();
+      this.text = "";
+      if (text === "") return [];
+      return [{ t: "intent", surface: id, value: { text } }];
+    }
+    if (s.kind.t === "form" && plainEnter) {
+      const fields = s.kind.fields ?? [];
+      const st: FormState = this.form?.id === id ? this.form : { id, at: 0, values: {} };
+      this.form = null;
+      const field = fields[st.at];
+      if (!field) return [];
+      const typed = this.text.trim();
+      this.text = "";
+      const value = typed === "" ? (field.default ?? "") : typed;
+      if (field.required && value === "") {
+        this.form = st;
+        return [];
+      }
+      st.values[field.name] = value;
+      st.at += 1;
+      if (st.at < fields.length) {
+        this.form = st;
+        return [];
+      }
+      return [{ t: "intent", surface: id, value: st.values }];
+    }
+    return null;
+  }
+
+  private jumpTo(choices: { label: string; value: string }[]): void {
+    if (this.jump === "") return;
+    const at = choices.findIndex(
+      (c) => c.label.toLowerCase().startsWith(this.jump) || c.value.toLowerCase().startsWith(this.jump),
+    );
+    if (at >= 0) this.askAt = at;
+  }
+
+  private nodeKey(k: Key): Out[] | null {
+    const active = this.activeNode();
+    if (!active) return null;
+    const [id, n] = active;
+    if (k.code === "esc") return [{ t: "cancel" }];
+    if (n.type === "list" && n.action) {
+      const enabled = n.items.filter((i) => !i.disabled).map((i) => i.value);
+      if (enabled.length === 0) return null;
+      const cur = this.nodeCursor.get(id) ?? n.selected ?? undefined;
+      const at = cur !== undefined && enabled.includes(cur) ? cur : enabled[0]!;
+      const pos = Math.max(enabled.indexOf(at), 0);
+      if (k.code === "up" || k.code === "down") {
+        const next = k.code === "up" ? (pos > 0 ? pos - 1 : enabled.length - 1) : (pos + 1) % enabled.length;
+        this.nodeCursor.set(id, enabled[next]!);
+        return [];
+      }
+      if (k.code === "enter") {
+        this.nodeCursor.delete(id);
+        return [{ t: "ui", node: id, action: n.action, value: at }];
+      }
+      return null;
+    }
+    if (n.type === "element") {
+      const count = from.options(n.el, n.props ?? {});
+      if (count === null) return null;
+      const sel = (n.props ?? {})["selected"];
+      const cur = this.nodeCursor.get(id);
+      const at0 = cur !== undefined && /^\d+$/.test(cur) ? Number(cur) : typeof sel === "number" ? sel : 0;
+      const at = Math.min(at0, Math.max(count - 1, 0));
+      const choose = (i: number): Out => ({ t: "ui", node: id, action: "choose", value: i });
+      if (k.code === "up" || k.code === "down") {
+        const next = k.code === "up" ? (at > 0 ? at - 1 : count - 1) : (at + 1) % count;
+        this.nodeCursor.set(id, String(next));
+        return [];
+      }
+      if (k.code === "enter") {
+        this.nodeCursor.delete(id);
+        return [choose(at)];
+      }
+      if (k.code === "char" && !k.ctrl && k.ch && /^[1-9]$/.test(k.ch)) {
+        const i = Number(k.ch) - 1;
+        if (i < count) {
+          this.nodeCursor.delete(id);
+          return [choose(i)];
+        }
+        return [];
+      }
+      return null;
+    }
+    if (n.type === "button" && k.code === "enter") return [{ t: "ui", node: id, action: n.action, value: null }];
+    return null;
+  }
+
+  private composerKey(k: Key, busy: boolean): Out[] {
+    if (k.ctrl) {
+      if (k.ch === "c") {
+        if (busy) return [{ t: "cancel" }];
+        this.text = "";
+        return [];
+      }
+      if (k.ch === "d") {
+        this.running = false;
+        return busy ? [{ t: "cancel" }, { t: "exit" }] : [{ t: "exit" }];
+      }
+      if (k.ch === "u") this.text = "";
+      // A chord is never text.
+      return [];
+    }
+    switch (k.code) {
+      case "char": {
+        // A control character is a key, never text.
+        const ch = (k.ch ?? "").replace(/[\u0000-\u0009\u000b\u000c\u000e-\u001f]/g, "");
+        // A terminal that delivers what was typed and the Enter in one read
+        // (ConPTY, a slow reader) sends `hello\r`: the break is the Enter.
+        const brk = ch.search(/[\r\n]/);
+        if (brk >= 0) {
+          this.text += ch.slice(0, brk);
+          return this.key({ code: "enter" });
+        }
+        this.text += ch;
+        if (this.text.trim() === "") this.kept = null;
+        return [];
+      }
+      case "backspace":
+        this.text = this.text.slice(0, -1);
+        if (this.text.trim() === "") this.kept = null;
+        return [];
+      case "up":
+      case "down":
+        this.walk(k.code === "up");
+        return [];
+      case "enter": {
+        if (k.shift) {
+          this.text += "\n";
+          return [];
+        }
+        const text = this.text;
+        this.text = "";
+        this.browsing = null;
+        if (text.trim() === "") return [];
+        this.history.push(text);
+        const line = text.trim();
+        const secret = this.inputNode()?.mode === "secret";
+        const parsed = secret ? ({ kind: "message", text: line } as const) : parseLine(line);
+        let out: Out;
+        if (parsed.kind === "command") {
+          if (parsed.name === "quit" || parsed.name === "exit") {
+            this.running = false;
+            return [{ t: "exit" }];
+          }
+          // `/theme` is this client's: the palette is view state.
+          if (parsed.name === "theme") {
+            this.openThemePicker();
+            return [];
+          }
+          if (parsed.name === "cost") {
+            this.overlay = { t: "cost" };
+            return [];
+          }
+          out = parsed.args !== undefined ? { t: "command", name: parsed.name, args: parsed.args } : { t: "command", name: parsed.name };
+        } else out = { t: "submit", text: line };
+        this.kept = null;
+        // Typed while something runs: it waits its turn.
+        if (this.inTurn() || this.queued.length > 0) {
+          this.queued.push([out, line]);
+          return [];
+        }
+        this.typed.push(line);
+        return [out];
+      }
+      default:
+        return [];
+    }
+  }
+
+  private walk(back: boolean): void {
+    if (this.history.length === 0) return;
+    let next: number | null;
+    if (this.browsing === null) {
+      if (!back) return;
+      this.stashed = this.text;
+      next = this.history.length - 1;
+    } else if (back) next = Math.max(this.browsing - 1, 0);
+    else next = this.browsing + 1 < this.history.length ? this.browsing + 1 : null;
+    this.browsing = next;
+    this.text = next === null ? this.stashed : this.history[next]!;
+  }
+
+  // ── Views ──────────────────────────────────────────────────────────────────
+
+  private bannerView(doc: UiDoc): el.chrome.BannerView | null {
+    const b = nodeOf(doc, "banner");
+    if (!b) return null;
+    const model = b.model ?? null;
+    const split = model?.indexOf(" · ") ?? -1;
+    const bare = model === null ? null : split >= 0 ? model.slice(split + 3) : model;
+    const prov = b.provider ?? (model !== null && split >= 0 ? model.slice(0, split) : null);
+    return {
+      harness: b.harness ?? b.name.toLowerCase(),
+      version: b.version,
+      path: tilde(b.workspace),
+      branch: b.branch ?? null,
+      trusted: b.trusted,
+      model: bare,
+      provider: prov,
+      state: b.state ?? "idle",
+      error: b.error ?? null,
+    };
+  }
+
+  private statusView(doc: UiDoc): el.chrome.StatusView | null {
+    if (this.store.state().turns.every((t) => t.id === DETACHED_TURN)) return null;
+    const s = nodeOf(doc, "status");
+    if (!s) return null;
+    const state: AgentState = s.state;
+    const age = Math.max(this.now - this.statusAt, 0);
+    const running = state === "loading" || state === "thinking" || state === "executing" || state === "waiting";
+    const elapsed = running
+      ? from.took(age)
+      : state === "idle"
+        ? age < 60_000
+          ? "just now"
+          : `${from.took(age)} ago`
+        : this.endedAt !== null
+          ? from.took(Math.max(this.endedAt - this.startedMs, 0))
+          : from.took(age);
+    const title = state === "idle" ? "Ready" : capitalise(s.title);
+    const detail = s.detail ?? (state === "idle" ? "type a prompt · / commands" : "");
+    const tokens =
+      running && s.tokens_in != null && s.tokens_out != null ? `↑ ${from.kilo(s.tokens_in)}  ↓ ${from.kilo(s.tokens_out)}` : null;
+    return { state, title, elapsed, detail, tokens, spinner: this.kind === "ansi-16" };
+  }
+
+  private thingRows(doc: UiDoc, thing: Thing, cw: number, hidden: string | null): Line[] {
+    const m = this.mono();
+    switch (thing.k) {
+      case "banner": {
+        const b = this.bannerView(doc);
+        if (!b) return [];
+        const rows: Line[] = [];
+        for (const i of soft(() => el.chrome.banner(b, cw, m))) {
+          if (i.k === "blk") {
+            // The pixel logo beside the facts: a marker the painter fills
+            // with the state's animated mark, row by row.
+            const h = i.blk.h ?? 1;
+            const state = i.blk.fill.k === "pixel" ? i.blk.fill.state : "idle";
+            for (let r = 0; r < h; r += 1) {
+              rows.push([t(" ".repeat(i.blk.w), `${PIXEL}${state}:${r}`), ...(i.blk.lines[r] ?? [])]);
+            }
+          } else if (i.k === "line") rows.push(...flow(i.line, cw));
+          else rows.push([]);
+        }
+        rows.push([]);
+        return rows;
+      }
+      case "turn": {
+        const turn = this.store.state().turns[thing.at]!;
+        const open = this.openThoughts.has(turn.id);
+        const selected = this.selectedTurn === thing.at;
+        const key = `${turn.id}|${cw}|${open}|${selected}|${m}`;
+        const stable = turn.settled && (hidden === null || !turn.surfaces.some((s) => s.id === hidden));
+        const hit = stable ? this.rowCache.get(key) : undefined;
+        if (hit) return hit;
+        const echo = this.echo(turn);
+        const expanded = this.expandedTools;
+        const rows = soft(() =>
+          from.turn(
+            turn,
+            {
+              echo,
+              foldOpen: open,
+              nowMs: this.now,
+              meta: doc.turns?.[turn.id] ?? null,
+              hidden,
+              local: (id) => ({ expanded: expanded.has(id), dur: this.toolDur(id) }),
+              selected,
+              outcome: echo !== null && !echo.startsWith("/"),
+            },
+            cw,
+            m,
+          ),
+        );
+        if (rows.length === 0) return rows;
+        rows.push([]);
+        if (stable) {
+          if (this.rowCache.size > 4096) this.rowCache.clear();
+          this.rowCache.set(key, rows);
+        }
+        return rows;
+      }
+      case "notice": {
+        const rows = from.node(doc, thing.id, this.nodeCursor.get(thing.id) ?? null, cw, m);
+        if (rows.length > 0) rows.push([]);
+        return rows;
+      }
+      case "pin": {
+        const v = this.statusView(doc);
+        return v ? linesOf(soft(() => el.chrome.status(v, cw, m))) : [];
+      }
+      case "queue": {
+        const items: el.chrome.QueueItem[] =
+          this.kept !== null
+            ? [{ text: `${this.kept} · enter to send`, state: "kept" }]
+            : this.queued.map(([, line]) => ({ text: line, state: "queued" }));
+        if (items.length === 0) return [];
+        return linesOf(soft(() => el.chrome.queue({ items, selected: null, note: null }, cw, m)));
+      }
+    }
+  }
+
+  private things(doc: UiDoc, docked: string | null): Thing[] {
+    const out: Thing[] = [{ k: "banner" }];
+    this.store.state().turns.forEach((turn, at) => {
+      if (turn.id === DETACHED_TURN && turn.surfaces.length === 0) return;
+      out.push({ k: "turn", at });
+    });
+    for (const id of nodeOf(doc, "thread")?.children ?? []) if (id !== docked) out.push({ k: "notice", id });
+    out.push({ k: "pin" }, { k: "queue" });
+    return out;
+  }
+
+  /** The dock's rows, the surface it took from the thread, and the node it took. */
+  private dockRows(doc: UiDoc, w: number): [Line[], string | null, string | null] {
+    const m = this.mono();
+    if (!this.hasDock(doc)) return [[], null, null];
+    const view = this.askingView();
+    if (view) {
+      const surface = asSurface(view);
+      const title0 = surface.kind.t === "stack" ? (surface.kind.title ?? null) : null;
+      const children = surface.kind.t === "stack" ? (surface.kind.children ?? []) : [surface];
+      const asked = [...children].reverse().find((c) => c.kind.t === "question" || c.kind.t === "form");
+      // Untitled, the question itself heads the dock.
+      const untitled = title0 === null;
+      const [title, step] = splitStep(title0 ?? "");
+      const dv: el.chrome.DockView = { title, step, state: "asking", prompt: "", items: [], selected: 0, busy: null, note: null, error: null, summary: null, form: null };
+      const k: SurfaceKind | undefined = asked?.kind;
+      if (k?.t === "question") {
+        if (untitled) dv.title = k.prompt;
+        else dv.prompt = k.prompt;
+        dv.items = (k.choices ?? []).map((c) => ({ label: c.label, detail: k.default === c.value ? "default" : "" }));
+        dv.selected = this.askAt;
+      } else if (k?.t === "form" && (k.fields ?? []).length > 1) {
+        const fields = k.fields ?? [];
+        const at = this.form?.at ?? 0;
+        const fv = from.formView(fields, k.submit, { field: [at, this.text] });
+        if (this.form) {
+          fields.forEach((f, i) => {
+            const v = this.form!.values[f.name];
+            if (v !== undefined) fv.fields[i]!.value = v;
+          });
+        }
+        dv.form = fv;
+      }
+      const rows = linesOf(soft(() => el.chrome.dock(dv, w, m)));
+      // What the flow says before asking (the files a trust prompt is about)
+      // goes under the rule, above the question.
+      const extra = children
+        .filter((c) => c.kind.t !== "question" && c.kind.t !== "form")
+        .flatMap((c) => from.surfaceLines(c, {}, Math.max(w - 2, 0), m))
+        .map((l): Line => [sp(2), ...l]);
+      if (extra.length > 0 && rows.length > 0) rows.splice(1, 0, ...extra);
+      return [rows, view.id, null];
+    }
+    const ids = [...this.dockChildren(doc)];
+    const overlaid = nodeOf(doc, "overlay")?.children ?? [];
+    // The node the host waits on comes into the dock, unless the overlay draws it.
+    const act = this.activeNode();
+    const active = act && !overlaid.includes(act[0]) ? act[0] : null;
+    if (active !== null && !ids.includes(active)) ids.push(active);
+    const rows: Line[] = [];
+    for (const id of ids) {
+      const body = from.node(doc, id, this.listCursor(doc, id), w, m);
+      const isElement = doc.nodes[id]?.type === "element";
+      if (!isElement && rows.length === 0) rows.push(rule(w, null, null, "ac", "─"));
+      rows.push(...body);
+    }
+    return [rows, null, active];
+  }
+
+  private consentRows(w: number): Line[] {
+    const p = this.prompt();
+    if (!p) return [];
+    // The tool the request is for is the call waiting on it: the newest
+    // running one. The reason is the command, in the policy's words.
+    const live = this.store.live();
+    const runningCall = live
+      ? [...live.surfaces]
+          .reverse()
+          .find((s) => (s.status == null || s.status === "running" || s.status === "pending") && s.kind.t === "stack" && s.kind.title != null)
+      : undefined;
+    const [tool, command] =
+      runningCall && runningCall.kind.t === "stack" ? [runningCall.kind.title as string, p.reason] : splitReason(p.reason);
+    const banner = this.doc() ? nodeOf(this.doc()!, "banner") : null;
+    const queued = this.store
+      .state()
+      .turns.flatMap((x) => x.prompts)
+      .filter((q) => q.resolved === null).length;
+    const v: el.chrome.ConsentView = {
+      tool,
+      command,
+      detail: this.explain ? p.reason : tilde(banner?.workspace ?? ""),
+      choices: [
+        { key: "y", label: "allow once" },
+        { key: "a", label: "always" },
+        { key: "n", label: "deny" },
+        { key: "e", label: "explain" },
+      ],
+      state: "asking",
+      selected: this.consentAt,
+      queued: Math.max(queued - 1, 0),
+    };
+    return linesOf(soft(() => el.chrome.consent(v, w, this.mono())));
+  }
+
+  private answeringSecret(): boolean {
+    const a = this.asking();
+    if (!a || a[1].kind.t !== "form") return false;
+    const f = (a[1].kind.fields ?? [])[this.form?.at ?? 0];
+    return f?.kind.t === "secret";
+  }
+
+  private inputWords(): [string | null, string | null] {
+    const n = this.inputNode();
+    const a = this.asking();
+    let field: string | null = null;
+    if (a && a[1].kind.t === "form" && (a[1].kind.fields ?? []).length > 1) {
+      field = (a[1].kind.fields ?? [])[this.form?.at ?? 0]?.label ?? null;
+    }
+    return [field ?? n?.label ?? null, n?.hint ?? null];
+  }
+
+  /** The input's view model: the host's label, hint and mode, and what is typed here. */
+  inputView(consent: boolean): el.chrome.InputView {
+    const node = this.inputNode();
+    const [label, hint0] = this.inputWords();
+    const secret = this.answeringSecret() || (this.asking() === null && node?.mode === "secret");
+    const disabled = consent || node?.mode === "disabled";
+    const lines = this.text.split("\n");
+    const busy = this.busy();
+    const p = node?.placeholder;
+    const placeholder = consent
+      ? "answer the consent bar above to continue"
+      : p !== undefined && p !== PROMPT
+        ? p
+        : busy && this.asking() === null
+          ? "Turn running · enter queues"
+          : "Ask anything · / commands";
+    const hint = (hint0 ?? (busy && this.asking() === null ? "enter queue|esc stop" : "enter send|shift+enter newline|↑ history")).replace(/ · /g, "|");
+    return {
+      focus: !this.threadFocus && this.overlay === null && !consent,
+      disabled,
+      label: consent ? null : label,
+      text: lines.length <= 1 && this.text !== "" ? this.text : null,
+      secret,
+      lines: lines.length > 1 ? lines.slice(Math.max(lines.length - 6, 0)) : null,
+      placeholder,
+      hint,
+      error: this.inputError,
+      chip: null,
+      vim: null,
+    };
+  }
+
+  private slashView(): el.chrome.SlashView | null {
+    const text = this.text;
+    if (!text.startsWith("/") || /\s/.test(text) || this.overlay !== null || this.threadFocus) return null;
+    const items: el.chrome.CmdItem[] = this.allCommands()
+      .filter((c) => c.name.startsWith("/"))
+      .map((c) => ({ name: c.name, usage: c.args ?? "", desc: c.summary ?? "", disabled: false, when: "", when_short: "" }));
+    const n = items.filter((c) => c.name.startsWith(text)).length;
+    return { query: text, items, selected: Math.min(this.slashAt, Math.max(n - 1, 0)), state: "ready", error: null, loading: null, shell: null };
+  }
+
+  /** The key hints of whatever has focus, for the footer. */
+  private focusHints(consent: boolean, docked: boolean): string {
+    switch (this.overlay?.t) {
+      case "help":
+        return "type filter|esc close";
+      case "theme":
+        return "↑↓ preview|enter keep|esc restore";
+      case "palette":
+        return "type filter|↑↓ move|enter run|esc close";
+      case "cost":
+        return "esc close";
+      case "history":
+        return "ctrl+r older|enter use|esc cancel";
+      default:
+    }
+    if (consent) return "y allow|a always|n deny|esc deny & stop";
+    if (this.threadFocus || this.scroll > 0) return "pgup/pgdn scroll|end follow|esc input";
+    if (this.selectedTurn !== null) return "c copy|r retry|e edit|esc";
+    if (docked) {
+      const a = this.asking();
+      const k = a?.[1].kind;
+      if (k?.t === "question" && (k.choices ?? []).length === 0) return "enter answer|esc cancel";
+      if (k?.t === "form" && (k.fields ?? []).length > 1) return "enter next|esc cancel";
+      if (k?.t === "form") return "enter save|esc cancel";
+      return "↑↓ move|enter choose|esc cancel";
+    }
+    if (this.busy()) return `esc stop|ctrl+c interrupt${this.hasThought() ? "|ctrl+o thinking" : ""}`;
+    return "? keys|/ commands|shift+tab mode";
+  }
+
+  private footerView(doc: UiDoc, consent: boolean, docked: boolean): el.chrome.FooterView {
+    const f = nodeOf(doc, "footer");
+    const banner = nodeOf(doc, "banner");
+    const bm = banner?.model ?? null;
+    const at = bm?.indexOf(" · ") ?? -1;
+    const model = f?.model ?? (bm !== null ? (at >= 0 ? bm.slice(at + 3) : bm) : null);
+    const ctx = f?.context;
+    return {
+      mode: f?.mode ?? "default",
+      hints: this.focusHints(consent, docked),
+      tokens: f?.tokens != null && f.tokens > 0 ? from.kilo(f.tokens) : null,
+      cost: f?.micro_usd != null ? `$${(f.micro_usd / 1_000_000).toFixed(2)}` : "$ —",
+      model,
+      model_error: f?.model_error ?? false,
+      ctx: ctx != null && ctx.limit > 0 ? Math.min(Math.floor((ctx.used * 100) / ctx.limit), 100) : null,
+      armed: this.armedAt !== null && this.now - this.armedAt < 2000,
+    };
+  }
+
+  private overlayRows(doc: UiDoc, w: number): Line[] {
+    const m = this.mono();
+    const o = this.overlay;
+    if (o?.t === "help") {
+      const v: el.input.HelpView = {
+        keys: KEYS.map(([key, action]) => ({ key, action, disabled: false })),
+        filter: o.filter !== "" ? o.filter : null,
+        note: null,
+        visible: 10,
+      };
+      return linesOf(soft(() => el.input.help(v, w, m)));
+    }
+    if (o?.t === "history") return [];
+    if (o?.t === "palette") {
+      const entries = this.paletteEntries(o.query);
+      const groups: el.input.PaletteGroup[] = [];
+      for (const e of entries) {
+        if (groups[groups.length - 1]?.label !== e.group) groups.push({ label: e.group, items: [], loading: null, error: null });
+        groups[groups.length - 1]!.items!.push({ label: e.label, detail: e.detail, disabled: false });
+      }
+      const v: el.input.PaletteView = { query: o.query, groups, selected: entries[o.at]?.label ?? null };
+      return linesOf(soft(() => el.input.palette(v, w, m)));
+    }
+    if (o?.t === "cost") {
+      const inner = linesOf(soft(() => el.context.cost(this.costView(doc), Math.max(w - 4, 0), m)));
+      return boxed(inner, w, { t: [t("cost", "b")], r: [t("esc", "d")], c: m ? "i" : "ac", k: m ? "heavy" : "round" });
+    }
+    if (o?.t === "theme") {
+      const v: el.sessions.ThemeView = { themes: THEMES.map(([id, label]) => ({ id, label })), selected: o.at, error: null };
+      const rows: Line[] = [];
+      for (const i of soft(() => el.sessions.theme(v, w, m))) {
+        if (i.k === "line") rows.push(i.line);
+        else if (i.k === "blk" && i.blk.fill.k === "preview") {
+          const theme = i.blk.fill.theme;
+          for (const l of linesOf(i.blk.fill.lines)) rows.push([t(`${PREVIEW}${theme}`, "preview"), ...l]);
+        }
+      }
+      return rows;
+    }
+    const ov = nodeOf(doc, "overlay");
+    if (!ov) return [];
+    return (ov.children ?? []).flatMap((id) => from.node(doc, id, this.nodeCursor.get(id) ?? null, w, m));
+  }
+
+  /** `/cost` from what the host counted per turn. */
+  private costView(doc: UiDoc): el.context.CostView {
+    const model = nodeOf(doc, "footer")?.model ?? "";
+    const turns: el.content.CellV[][] = [];
+    let tok = 0;
+    let micro = 0;
+    let priced = true;
+    this.store.state().turns.forEach((x, i) => {
+      const meta = doc.turns?.[x.id];
+      const echo = meta?.echo;
+      if (!meta || echo == null || echo.startsWith("/")) return;
+      const tk = meta.tokens ?? 0;
+      tok += tk;
+      let cost: el.content.CellV;
+      if (meta.micro_usd != null) {
+        micro += meta.micro_usd;
+        cost = `$${(meta.micro_usd / 1_000_000).toFixed(2)}`;
+      } else {
+        priced = false;
+        cost = ["—", "d"];
+      }
+      turns.push([`${i + 1} ${echo}`, model, from.kilo(tk), cost]);
+    });
+    const total = micro === 0 && !priced ? "$ —" : `${priced ? "" : "≥ "}$${(micro / 1_000_000).toFixed(2)}`;
+    return {
+      state: turns.length === 0 ? "empty" : "ready",
+      models: [[model, "", from.kilo(tok), total]],
+      turns,
+      session: `${from.took(Math.max(this.now - (this.uiAt ?? this.now), 0))} · ${from.kilo(tok)} tok`,
+      total,
+      selected: null,
+      warn: priced ? null : "The provider reports no price for some turns; their cost is left out.",
+    };
+  }
+
+  /** What is printed to the normal screen on the way out (element L2·35). */
+  exitSummary(w: number): Line[] {
+    const doc = this.doc();
+    const banner = doc ? this.bannerView(doc) : null;
+    if (!doc || !banner) return [];
+    const turns = this.store.state().turns.filter((x) => x.id !== DETACHED_TURN).length;
+    const f = nodeOf(doc, "footer");
+    const tokens = f?.tokens ?? null;
+    const micro = f?.micro_usd ?? null;
+    const cost =
+      micro !== null && tokens !== null
+        ? `$${(micro / 1_000_000).toFixed(2)} · ${from.kilo(tokens)} tokens`
+        : tokens !== null
+          ? `$ — · ${from.kilo(tokens)} tokens`
+          : "$ — · — tokens";
+    const rows: [string, string][] = [
+      ["duration", from.took(Math.max(this.now - (this.uiAt ?? this.now), 0))],
+      ["cost", cost],
+      ["turns", String(turns)],
+    ];
+    return linesOf(soft(() => el.feedback.exit({ harness: turns > 0 ? banner.harness : null, rows, resume: null, error: null }, w, this.mono())));
+  }
+
+  /** The screen as `h` rows of `w` cells. */
+  draw(w: number, h: number): Line[] {
+    const doc = this.doc();
+    if (!doc) return [];
+    const m = this.mono();
+    const now = this.now;
+    this.toasts = this.toasts.filter(([, , at]) => now - at < 3100);
+    if (this.armedAt !== null && now - this.armedAt >= 2000) this.armedAt = null;
+    const consent = this.prompt() !== null;
+    const [dock, hidden, dockedNode] = this.dockRows(doc, w);
+    const docked = dock.length > 0;
+    const consentRows = this.consentRows(w);
+    // Toasts: right-aligned on the rows above the input, three seconds, two at most.
+    for (const [text, kind] of this.toasts.filter(([, , at]) => now - at < 3000).slice(-2)) {
+      consentRows.push(el.feedback.toastLine({ kind, text }, w, m));
+    }
+    const sv = this.slashView();
+    let inputRows: Line[];
+    if (this.overlay?.t === "history") {
+      const [entry, count] = this.historyMatch(this.overlay.query, this.overlay.back);
+      const v: el.input.SearchView = { scope: "history", query: this.overlay.query, count, state: "ready", entry, rows: [], note: null, error: null };
+      inputRows = linesOf(soft(() => el.input.search(v, w, m)));
+    } else if (sv) inputRows = linesOf(soft(() => el.chrome.slash(sv, w, m)));
+    else inputRows = el.chrome.inputLines(this.inputView(consent), w, m);
+    const footer = el.chrome.footerLines(this.footerView(doc, consent, docked), w, m);
+    const overlay = this.overlayRows(doc, w);
+
+    const below = dock.length + consentRows.length + inputRows.length + footer.length;
+    const th = Math.min(Math.max(h - below, 1), h);
+    this.threadRows = th;
+
+    // The thread: rows from the bottom up until the view, plus the offset, is full.
+    const cw = Math.max(w - 1, 1);
+    const things = this.things(doc, dockedNode);
+    const count = this.store.state().turns.length;
+    if (this.scroll === 0) {
+      this.seenItems = count;
+      this.newCount = 0;
+    } else if (count > this.seenItems) {
+      this.newCount += count - this.seenItems;
+      this.seenItems = count;
+    }
+    const walk = (need: number): [Line[], boolean] => {
+      const picked: Line[][] = [];
+      let filled = 0;
+      let top = true;
+      for (let i = things.length - 1; i >= 0; i -= 1) {
+        const r = this.thingRows(doc, things[i]!, cw, hidden);
+        filled += r.length;
+        picked.push(r);
+        if (filled >= need && i > 0) {
+          top = false;
+          break;
+        }
+      }
+      picked.reverse();
+      return [picked.flat(), top];
+    };
+    let scroll = this.scroll;
+    let [all, reachedTop] = walk(th + scroll);
+    let total = all.length;
+    if (scroll > 0) {
+      total = things.reduce((n, x) => n + this.thingRows(doc, x, cw, hidden).length, 0);
+      // Grown below while scrolled: hold the place.
+      if (this.lastTotal !== null && total > this.lastTotal) {
+        scroll += total - this.lastTotal;
+        [all, reachedTop] = walk(th + scroll);
+      }
+      this.lastTotal = total;
+    } else this.lastTotal = null;
+    if (reachedTop) scroll = Math.min(scroll, Math.max(all.length - th, 0));
+    this.scroll = scroll;
+    const end = Math.max(all.length - scroll, 0);
+    const start = Math.max(end - th, 0);
+    const view: Line[] = all.slice(start, end);
+    const scrolled = scroll > 0;
+    if (scrolled) {
+      view.pop();
+      while (view.length < th - 1) view.push([]);
+      view.push(el.chrome.newPill(this.newCount, cw));
+    }
+    // Short of the view: bottom-aligned while there is more above, from the
+    // top once the banner is in it.
+    if (reachedTop && !scrolled) while (view.length < th) view.push([]);
+    else while (view.length < th) view.unshift([]);
+    const trk = scrolled ? thumb(Math.max(total - (end - start) - scroll, 0), th, Math.max(total, 1)) : null;
+    const dimmed = overlay.length > 0;
+    const out: Line[] = view.map((l0, i) => {
+      const marker = l0[0]?.k === "t" && l0[0].cls.startsWith(PIXEL);
+      const l = dimmed && !marker ? dim(l0) : l0;
+      const tk = trk !== null ? (i >= trk[0] && i < trk[0] + trk[1] ? t("┃", m ? "i" : "ac") : t("│", "dd")) : t(" ", "");
+      return [...pad(l, cw), tk];
+    });
+    // The overlay, over the foot of the thread.
+    if (overlay.length > 0) {
+      const oh = Math.min(overlay.length, th);
+      for (let i = 0; i < oh; i += 1) out[th - oh + i] = overlay[i]!;
+    }
+    out.push(...dock, ...consentRows, ...inputRows, ...footer);
+    return out.slice(0, Math.max(h, 1));
+  }
+
+  /** Whether anything on screen moves by itself: a spinner, a clock, a toast, an armed ctrl+c. */
+  moving(): boolean {
+    const s = this.doc() ? nodeOf(this.doc()!, "status") : null;
+    const running = s?.state === "loading" || s?.state === "thinking" || s?.state === "executing" || s?.state === "waiting";
+    return running || this.busy() || this.toasts.length > 0 || this.armedAt !== null;
+  }
+
+  /** The rows as plain text: for tests and logs. */
+  static text(rows: Line[]): string {
+    return rows.map((r) => plain(r).replace(/\s+$/, "")).join("\n");
+  }
+}

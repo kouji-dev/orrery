@@ -1,0 +1,658 @@
+/**
+ * List 1 · Chrome, Tier 1: banner, thread, turn, status pin, reasoning fold,
+ * dock, consent bar, input, slash completion, queued messages, footer — port
+ * of `el/chrome.rs`.
+ */
+
+import {
+  type BoxOpts,
+  type Item,
+  type Line,
+  type Seg,
+  boxed,
+  center,
+  dim,
+  fit,
+  g,
+  keys,
+  len,
+  lr,
+  pad,
+  para,
+  ps,
+  px,
+  ruleD,
+  segWidth,
+  sel,
+  sp,
+  spin,
+  t,
+  tr,
+  trL,
+  wrap,
+} from "../cells";
+import { type Block, blocks } from "./block";
+import { type FormView, formLines } from "./content";
+import { flag, out } from "./helpers";
+
+function accentBox(m: boolean): BoxOpts {
+  return { c: m ? "i" : "ac", k: m ? "heavy" : "round" };
+}
+
+/** The input's own box: `› typed▏`, accent (heavy in mono). */
+export function inputBox(row: Line, w: number, m: boolean): Line[] {
+  return boxed([row], w, accentBox(m));
+}
+
+// ── 1 · Banner ──────────────────────────────────────────────────────────────
+
+/** What the banner shows. */
+export interface BannerView {
+  harness: string;
+  version: string;
+  path: string;
+  branch?: string | null;
+  trusted?: unknown;
+  model?: string | null;
+  provider?: string | null;
+  /** `idle`, `loading` or `error`; `idle` when absent. */
+  state?: string;
+  error?: string | null;
+}
+
+/** The banner: the pixel logo beside the facts at ≥64 columns in colour, a box below that. */
+export function banner(p: BannerView, w: number, m: boolean): Item[] {
+  const state = p.state ?? "idle";
+  const tl: Line = flag(p.trusted)
+    ? [g(m, "✓", "trusted", "ok"), t(" trusted workspace", "d")]
+    : [g(m, "▲", "untrusted", "at"), t(" untrusted · tools off · /trust", "at")];
+  const ml: Line =
+    state === "loading"
+      ? [spin("lv"), t(" resolving model…", "d")]
+      : p.model != null
+        ? [t("model ", "d"), t(p.model, "i"), t(` · ${p.provider ?? ""}`, "d")]
+        : [g(m, "▲", "no model", "at"), t(" none · /model to pick one", "at")];
+  const br = p.branch ?? null;
+  if (w >= 64 && !m) {
+    const rw = w - 17;
+    // A long path gives way from the left before the branch does.
+    const room = br != null ? Math.max(rw - (Array.from(br).length + 4), 0) : rw;
+    const where: Line = [t(trL(p.path, room), "d2")];
+    if (br != null) where.push(t(`  ⎇ ${br}`, "d"));
+    const last: Line = p.error != null ? [t(`✗ ${p.error}`, "er")] : [t("/help · /model · /providers · ? keys", "d")];
+    const ls: Line[] = [[], [t("orrery", "b"), t(`  ${p.harness}`, "i")], [t(`harness v${p.version}`, "d")], [], where, tl, ml, last];
+    return [{ k: "blk", blk: { w: 17, h: 8, fill: { k: "pixel", state }, lines: ls.map((l) => fit(l, rw)) } }];
+  }
+  const iw = w - 4;
+  const body: Line[] = [[t(p.harness, "i")], [t(trL(p.path, iw), "d2")]];
+  if (br != null) body.push([t(`⎇ ${br}`, "d")]);
+  body.push(tl);
+  body.push(ml);
+  if (p.error != null) for (const x of wrap(`✗ ${p.error}`, iw)) body.push([t(x, "er")]);
+  const title: Line = m ? [t("orrery", "b")] : [px(state), t(" orrery", "b")];
+  return out(boxed(body, w, { t: title, r: [t(`v${p.version}`, "d")], c: p.error != null ? "er" : "dd" }));
+}
+
+// ── 2 · Thread ──────────────────────────────────────────────────────────────
+
+/** How the thread's viewport stands. */
+export type ThreadMode = "follow" | "scrolled" | "loading" | "empty" | "error" | "dim";
+
+/** The thread's viewport. */
+export interface ThreadView {
+  mode?: ThreadMode;
+  blocks?: Block[];
+  /** Rows in view; 10 when absent. */
+  height?: number;
+  top?: number;
+  track?: [number, number] | null;
+  new_count?: number;
+  error?: string | null;
+}
+
+/** The `── ↓ N new · end ──` row. */
+export function newPill(n: number, w: number): Line {
+  if (n === 0) return center([t("── ", "ac"), t("↓ end", "b ac"), t(" ──", "ac")], w);
+  return center([t("── ", "ac"), t(`↓ ${n} new`, "b ac"), t(" · end ──", "ac")], w);
+}
+
+/** The thread: a window on its rows, the last column kept for the scroll track. */
+export function thread(p: ThreadView, w: number, m: boolean): Item[] {
+  const mode = p.mode ?? "follow";
+  const cw = w - 1;
+  const h = p.height ?? 10;
+  const src = blocks(p.blocks ?? [], cw, m);
+  const tail = (n: number) => src.slice(Math.max(src.length - n, 0));
+  let rows: Line[];
+  switch (mode) {
+    case "empty":
+      rows = [[], [], [], center([t("No messages yet", "d")], cw), center([t("type below · / commands · ? keys", "d")], cw), []];
+      break;
+    case "error":
+      rows = para([g(m, "✗", "error", "er"), sp(1)], p.error ?? "", cw, "er", null);
+      rows.push([]);
+      rows.push(...tail(Math.max(h - 4, 0)));
+      break;
+    case "scrolled":
+      rows = src.slice(p.top ?? 0, (p.top ?? 0) + (h - 1));
+      rows.push(newPill(p.new_count ?? 0, cw));
+      break;
+    case "loading":
+      rows = [[spin("d"), t(" loading earlier turns…", "d")], ...tail(h - 1)];
+      break;
+    default:
+      rows = tail(h);
+  }
+  if (mode === "dim") rows = rows.map(dim);
+  const trk = mode === "scrolled" ? (p.track ?? null) : null;
+  return out(
+    rows.map((l, i) => {
+      const tk =
+        trk != null ? (i >= trk[0] && i < trk[0] + trk[1] ? t("┃", m ? "i" : "ac") : t("│", "dd")) : t(" ", "");
+      return [...pad(l, cw), tk];
+    }),
+  );
+}
+
+// ── 3 · Message / turn ──────────────────────────────────────────────────────
+
+/** One turn. */
+export interface MessageView {
+  blocks: Block[];
+  selected?: boolean;
+  rewound?: boolean;
+}
+
+/** A turn: the prompt, what came back, the outcome. */
+export function message(p: MessageView, w: number, m: boolean): Item[] {
+  let rows: Line[] = [];
+  for (const b of p.blocks) {
+    const r = blocks([b], w, m);
+    if (p.selected && b.b === "user") rows.push(...r.map(sel));
+    else rows.push(...r);
+  }
+  if (p.selected) rows.push(keys("c copy|r retry|e edit|f fork|esc", w, 2));
+  if (p.rewound) {
+    rows = rows.map(dim);
+    rows.push([t("  (rewound · esc esc to restore)", "d")]);
+  }
+  return out(rows);
+}
+
+// ── 4 · Agent status pin ────────────────────────────────────────────────────
+
+/** The agent's state, pinned to the newest turn. */
+export interface StatusView {
+  state: string;
+  title: string;
+  elapsed: string;
+  detail?: string;
+  tokens?: string | null;
+  spinner?: boolean;
+}
+
+/** The class of an agent state. */
+export function stateClass(st: string): string {
+  switch (st) {
+    case "loading":
+    case "executing":
+      return "lv";
+    case "thinking":
+      return "ac";
+    case "waiting":
+      return "at";
+    case "done":
+      return "ok";
+    case "error":
+      return "er";
+    default:
+      return "d";
+  }
+}
+
+/** Two rows: mark, title and time (tokens on the right); the detail under. */
+export function status(p: StatusView, w: number, m: boolean): Item[] {
+  const c = stateClass(p.state);
+  const mk: Seg = m ? t(`[${p.state}]`, "b") : p.spinner ? spin(c) : px(p.state);
+  const l1: Line = [mk, t(` ${p.title}`, m ? "b" : c), t(` · ${p.elapsed}`, "d")];
+  const right: Line = p.tokens != null && p.tokens !== "" ? [t(p.tokens, "d")] : [];
+  return out([lr(l1, right, w, false), fit([sp(m ? 1 : 3), t(p.detail ?? "", "d")], w)]);
+}
+
+// ── 5 · Reasoning fold ──────────────────────────────────────────────────────
+
+/** A turn's reasoning. */
+export interface FoldView {
+  /** `streaming`, `done`, `hidden`, `redacted`, `cut`; `done` when absent. */
+  state?: string;
+  seconds?: number;
+  open?: unknown;
+  selected?: boolean;
+  text?: string;
+  rows?: number | null;
+}
+
+/** `✻ Thought for Ns ▸`, and the text under a `│` when open. */
+export function fold(p: FoldView, w: number, m: boolean): Item[] {
+  const state = p.state ?? "done";
+  const open = flag(p.open);
+  const run = state === "streaming";
+  const ic = m ? (run ? t("[thinking]", "b") : t("[thought]", "i")) : run ? spin("ac") : t("✻", "ac");
+  const s = p.seconds ?? 0;
+  const lab =
+    state === "streaming"
+      ? ` Thinking… ${s}s`
+      : state === "hidden"
+        ? ` Thought for ${s}s · provider hides reasoning`
+        : state === "redacted"
+          ? " Reasoning redacted by provider"
+          : state === "cut"
+            ? ` Thinking stopped at ${s}s · stream cut`
+            : ` Thought for ${s}s`;
+  const ar = state === "hidden" || state === "redacted" ? "" : open ? " ▾" : " ▸";
+  let l: Line = [ic, t(lab, "it d"), t(ar, "d")];
+  if (p.selected) l = sel(lr(l, [t("ctrl+o", "d2")], w, false));
+  const o: Line[] = [l];
+  if (open) {
+    const ws = wrap(p.text ?? "", w - 4);
+    const n = Math.min(p.rows ?? ws.length, ws.length);
+    ws.slice(0, n).forEach((x, i) => {
+      const row: Line = [t("  │ ", "dd"), t(x, "it d")];
+      if (run && i === n - 1) row.push(t(" ", "cur"));
+      o.push(row);
+    });
+  }
+  if (state === "cut") o.push([sp(2), t("network dropped; the turn will retry · r retry now", "d")]);
+  return out(o);
+}
+
+// ── 6 · Dock ────────────────────────────────────────────────────────────────
+
+/** An option in the dock's list. */
+export interface DockItem {
+  label: string;
+  detail?: string;
+}
+
+/** What a flow is asking, above the input. */
+export interface DockView {
+  title: string;
+  step?: string | null;
+  /** `asking`, `busy`, `empty`, `error`, `locked`, `answered`; `asking` when absent. */
+  state?: string;
+  prompt?: string;
+  items?: DockItem[];
+  selected?: number;
+  busy?: string | null;
+  note?: string | null;
+  error?: string | null;
+  summary?: string | null;
+  form?: FormView | null;
+}
+
+/** The dock: a rule with title and step, the question, its body. */
+export function dock(p: DockView, w: number, m: boolean): Item[] {
+  const state = p.state ?? "asking";
+  const prompt = p.prompt ?? "";
+  const step = p.step != null ? [t(p.step, "d")] : null;
+  const hd = ruleD(w, [t(p.title, "b")], step, state === "error" ? "er" : "ac");
+  const q: Line = [sp(2), t(prompt, "i")];
+  let rows: Line[];
+  if (state === "answered") {
+    rows = [[g(m, "✓", "done", "ok"), t(` ${p.title}`, "i"), t(` · ${p.summary ?? ""}`, "d")]];
+  } else if (state === "busy") {
+    rows = [hd, q, [sp(2), spin("lv"), t(` ${p.busy ?? ""}`, "d")]];
+  } else if (state === "empty") {
+    rows = [hd, q, ...para([sp(2)], p.note ?? "", w, "d", null)];
+  } else if (state === "error") {
+    rows = [hd, q, ...para([sp(2), g(m, "✗", "error", "er"), sp(1)], p.error ?? "", w, "er", null)];
+  } else if (state === "locked") {
+    rows = [ruleD(w, [t(p.title, "d")], step, "dd"), [sp(2), t(prompt, "dd")], [sp(2), t(p.note ?? "", "d")]];
+  } else if (p.form != null) {
+    rows = [hd];
+    if (prompt !== "") rows.push(q);
+    rows.push(...formLines(p.form, w, m, false));
+  } else {
+    rows = [hd];
+    if (prompt !== "" || (p.items ?? []).length > 0) rows.push(q);
+    const lw = w < 60 ? 17 : 20;
+    const sl = p.selected ?? 0;
+    (p.items ?? []).forEach((it, i) => {
+      const on = i === sl;
+      const d0 = it.detail ?? "";
+      const detail = w < 60 ? (d0.split(" · ")[1] ?? d0) : d0;
+      const l: Line = [sp(2), t(on ? "❯ " : "  ", on ? "ac" : ""), t(ps(it.label, lw), on ? "b" : "i"), t(detail, "d")];
+      rows.push(on ? sel(l) : l);
+    });
+  }
+  return out(rows);
+}
+
+// ── 7 · Consent bar ─────────────────────────────────────────────────────────
+
+/** A choice on the consent bar. */
+export interface ConsentChoice {
+  key: string;
+  label: string;
+}
+
+/** A permission request, minted by the host. */
+export interface ConsentView {
+  tool: string;
+  command: string;
+  detail: string;
+  choices: ConsentChoice[];
+  /** `asking`, `busy`, `blocked`, `no-allow`; `asking` when absent. */
+  state?: string;
+  selected?: number;
+  queued?: number;
+}
+
+/** The consent bar: a box, the command, why, and the choices. */
+export function consent(p: ConsentView, w: number, m: boolean): Item[] {
+  const state = p.state ?? "asking";
+  const selected = p.selected ?? 0;
+  const queued = p.queued ?? 0;
+  const block = state === "blocked";
+  const c = block ? "er" : "at";
+  const wide = w >= 64;
+  const title: Line = m ? [t("[permission]", "b"), t(` Allow ${p.tool}?`, "b")] : [t(`Allow ${p.tool}?`, `b ${c}`)];
+  const right: Line | null = queued > 0 ? [t(`+${queued} queued`, "d")] : wide ? [t("esc deny & stop", "d")] : null;
+  const cmd: Line = [t(p.command, "i")];
+  const why: Line = [t(p.detail, "d")];
+  const off = state === "no-allow";
+  const item = (i: number, ch: ConsentChoice): Line => {
+    const on = i === selected;
+    const dis = off && i < 2;
+    const s: Line = [t(ch.key, dis ? "dd" : "b"), t(` ${ch.label}`, dis ? "dd" : "i")];
+    if (on && !dis) return sel([t("❯ ", "ac"), ...s]);
+    return [sp(2), ...s];
+  };
+  let body: Line[] = [cmd, why, []];
+  if (state === "busy") {
+    body = [cmd, [spin("lv"), t(" allowed once · starting", "d")]];
+  } else if (block) {
+    body = [cmd, why, [], [t("Edit the policy, or tell Orrery another way. esc dismisses.", "d")]];
+  } else if (wide) {
+    const l: Line = [];
+    p.choices.forEach((ch, i) => {
+      if (i > 0) l.push(sp(2));
+      l.push(...item(i, ch));
+    });
+    body.push(l);
+  } else {
+    p.choices.forEach((ch, i) => body.push(item(i, ch)));
+  }
+  if (off) body.push([t("allow is disabled by org policy · n or esc", "d")]);
+  return out(boxed(body, w, { t: title, r: right, c: m && !block ? "i" : c, k: m ? "heavy" : "round" }));
+}
+
+// ── 8 · Input ───────────────────────────────────────────────────────────────
+
+/** The input box. */
+export interface InputView {
+  focus?: unknown;
+  disabled?: boolean;
+  label?: string | null;
+  text?: string | null;
+  secret?: boolean;
+  lines?: string[] | null;
+  placeholder?: string;
+  hint?: string;
+  error?: string | null;
+  chip?: string | null;
+  vim?: string | null;
+}
+
+/** The input: a box with its prefix, the text or placeholder, the caret, and the hint row (or the error). */
+export function input(p: InputView, w: number, m: boolean): Item[] {
+  return out(inputLines(p, w, m));
+}
+
+/** {@link input} as lines. */
+export function inputLines(p: InputView, w: number, m: boolean): Line[] {
+  const disabled = p.disabled ?? false;
+  const placeholder = p.placeholder ?? "";
+  const f = flag(p.focus) && !disabled;
+  const c = p.error != null ? "er" : f ? (m ? "i" : "ac") : "dd";
+  const prefix = p.label != null ? `${p.label} ›` : "›";
+  const pc = disabled ? "dd" : f ? (p.label != null ? "b ac" : "ac") : "d";
+  const pre: Line = [t(prefix, pc), sp(1)];
+  const iw = w - 4 - len(pre);
+  const cur: Line = f ? [t(" ", "cur")] : [];
+  let body: Line[];
+  if (disabled) {
+    body = [[...pre, t(placeholder, "dd")]];
+  } else if (p.lines != null) {
+    const lines = p.lines;
+    body = lines.map((x, i) => {
+      const l: Line = i === 0 ? [...pre] : [sp(len(pre))];
+      l.push(t(x, "i"));
+      if (i === lines.length - 1) l.push(...cur);
+      return l;
+    });
+  } else if (p.text != null) {
+    let shown = p.text;
+    if (p.secret) {
+      const cs = Array.from(p.text);
+      const n = cs.length;
+      const k = Math.max(n - 4, 0);
+      shown = "•".repeat(k) + cs.slice(k).join("");
+    }
+    body = [[...pre, t(trL(shown, Math.max(iw - 1, 0)), "i"), ...cur]];
+  } else {
+    body = [[...pre, ...cur, t(placeholder, "d")]];
+  }
+  if (p.chip != null) body.unshift([t(` ${p.chip} `, "chip"), sp(1), t("ctrl+o view", "d")]);
+  const bl = p.vim != null ? [t(p.vim, p.vim === "NORMAL" ? "b ac" : "d")] : null;
+  const r = p.lines != null ? [t(`${p.lines.length} lines`, "d")] : null;
+  const o = boxed(body, w, { k: f && m ? "heavy" : "round", c, t: bl, r });
+  if (p.error != null) o.push(...para([sp(2), g(m, "✗", "error", "er"), sp(1)], p.error, w, "er", null));
+  else o.push(keys(p.hint ?? "", w, 2));
+  return o;
+}
+
+// ── 9 · Slash-command completion ────────────────────────────────────────────
+
+/** A command in the completion list. */
+export interface CmdItem {
+  name: string;
+  usage?: string;
+  desc?: string;
+  disabled?: boolean;
+  when?: string;
+  when_short?: string;
+}
+
+/** The completion popup above the input. */
+export interface SlashView {
+  query: string;
+  items?: CmdItem[];
+  selected?: number;
+  /** `ready`, `loading`, `error`, `shell`; `ready` when absent. */
+  state?: string;
+  error?: string | null;
+  loading?: string | null;
+  shell?: string | null;
+}
+
+/** The completion popup and the input under it. */
+export function slash(p: SlashView, w: number, m: boolean): Item[] {
+  const state = p.state ?? "ready";
+  const selected = p.selected ?? 0;
+  const wide = w >= 60;
+  const iw = w - 4;
+  const q = p.query;
+  const k = Array.from(q).length;
+  const it = (p.items ?? []).filter((c) => c.name.startsWith(q));
+  const rows: Line[] = [];
+  const name = (n: string): Line => {
+    const cs = Array.from(n);
+    return [t(cs.slice(0, k).join(""), m ? "b u" : "b ac"), t(cs.slice(k).join(""), "i")];
+  };
+  if (state === "shell") {
+    rows.push([t("!", "b ac"), t(` ${p.shell ?? ""}`, "i")]);
+    rows.push([t("runs in your shell · output goes to the thread", "d")]);
+  } else if (it.length === 0 && state === "ready") {
+    rows.push([g(m, "✗", "none", "d"), t(` no command ${q}`, "d")]);
+    rows.push([t("tab clears · ! runs a shell command", "d")]);
+  } else {
+    it.slice(0, 6).forEach((c, i) => {
+      const on = i === selected;
+      const nl = Array.from(c.name).length;
+      const l: Line = [t(on ? "❯ " : "  ", on ? "ac" : "")];
+      if (c.disabled) l.push(t(c.name, "dd"));
+      else l.push(...name(c.name));
+      if (wide) {
+        const u = (c.usage ?? "") === "" ? "" : ` ${c.usage}`;
+        l.push(t(ps(u, Math.max(22 - nl, 0)), "d"));
+        // One row per command: a long description is cut, not wrapped.
+        const room = Math.max(iw - len(l), 0);
+        l.push(c.disabled ? t(tr(c.when ?? "", room), "dd") : t(tr(c.desc ?? "", room), "d"));
+      } else {
+        l.push(sp(12 - nl));
+        if (c.disabled) l.push(t(c.when_short ?? "", "dd"));
+      }
+      rows.push(on ? sel(l) : l);
+    });
+    const c = it[selected];
+    if (!wide && state !== "loading" && c !== undefined) {
+      const u = (c.usage ?? "") === "" ? "" : `${c.usage} · `;
+      rows.push([t(`  ${u}${c.desc ?? ""}`, "d")]);
+    }
+    if (state === "loading") rows.push([spin("d"), t(` ${p.loading ?? ""}`, "d")]);
+    if (state === "error") rows.push(...para([g(m, "✗", "error", "er"), sp(1)], p.error ?? "", iw, "er", null));
+  }
+  const o = boxed(rows, w, { t: [t("commands", "d")], b: [t("tab complete", "d")] });
+  o.push(...inputBox([t("› ", "ac"), t(q, "i"), t(" ", "cur")], w, m));
+  return out(o);
+}
+
+// ── 10 · Queued messages ────────────────────────────────────────────────────
+
+/** A message typed while a turn runs. */
+export interface QueueItem {
+  text: string;
+  /** `queued`, `held`, `sending`, `dropped`; `queued` when absent. */
+  state?: string;
+}
+
+/** The queue under the thread. */
+export interface QueueView {
+  items: QueueItem[];
+  selected?: number | null;
+  note?: string | null;
+}
+
+/** `⎿ queued: …`, one row each. */
+export function queue(p: QueueView, w: number, m: boolean): Item[] {
+  const o: Line[] = [];
+  p.items.forEach((q, i) => {
+    let l: Line;
+    switch (q.state ?? "queued") {
+      case "sending":
+        l = [t("⎿ ", "dd"), spin("lv"), t(" sending: ", "d"), t(q.text, "i")];
+        break;
+      case "dropped":
+        l = [t("⎿ ", "dd"), g(m, "✗", "dropped", "er"), t(" dropped: ", "er"), t(q.text, "i")];
+        break;
+      case "held":
+        l = [t("⎿ ", "dd"), t("held: ", "at"), t(q.text, "i")];
+        break;
+      case "kept":
+        l = [t("⎿ ", "dd"), t("kept: ", "at"), t(q.text, "i")];
+        break;
+      default:
+        l = [t("⎿ ", "dd"), t("queued: ", "d"), t(q.text, "i")];
+    }
+    l = fit(l, w);
+    o.push(p.selected === i ? sel(lr(l, [t("e edit · x drop", "d2")], w, false)) : l);
+  });
+  if (p.selected != null) o.push([]);
+  if (p.note != null) o.push(...para([sp(2)], p.note, w, "d", null));
+  return out(o);
+}
+
+// ── 11 · Footer ─────────────────────────────────────────────────────────────
+
+/** The bottom row. */
+export interface FooterView {
+  /** `default`, `accept`, `plan`, `bypass`; `default` when absent. */
+  mode?: string;
+  hints?: string;
+  tokens?: string | null;
+  cost?: string;
+  model?: string | null;
+  model_error?: unknown;
+  ctx?: number | null;
+  armed?: unknown;
+}
+
+/** A permission mode's badge: glyph and label, class, and its mono word. */
+export function modeBadge(mode: string): [string, string, string] {
+  switch (mode) {
+    case "accept":
+      return ["⏵⏵ accept edits", "ac", "accept-edits"];
+    case "plan":
+      return ["⏸ plan", "ch", "plan"];
+    case "bypass":
+      return ["⚠ bypass", "er", "bypass"];
+    default:
+      return ["default", "d", "default"];
+  }
+}
+
+/** A 10-cell meter: `━` in colour, `[####......]` in mono. */
+export function ctxMeter(pct: number, m: boolean): Line {
+  const f = Math.min(roundHalfAway(pct / 10), 10);
+  if (m) return [t(`ctx [${"#".repeat(f)}${".".repeat(10 - f)}] ${pct}%`, "d")];
+  const c = pct >= 80 ? "at" : "ac";
+  return [t("ctx ", "d"), t("━".repeat(f), c), t("━".repeat(10 - f), "dd"), t(` ${pct}%`, pct >= 80 ? "at" : "d")];
+}
+
+/** Rust's `f64::round`: half away from zero. */
+export function roundHalfAway(x: number): number {
+  return x < 0 ? -Math.round(-x) : Math.round(x);
+}
+
+/** The footer rows: one at ≥64 columns, two below. */
+export function footerLines(p: FooterView, w: number, m: boolean): Line[] {
+  const [glyph, c, word] = modeBadge(p.mode ?? "default");
+  const hints = p.hints ?? "";
+  const badge = m ? t(`[${word}]`, "b") : t(glyph, c);
+  const tok = p.tokens == null ? "— tok · $ —" : `${p.tokens} · ${p.cost ?? ""}`;
+  const modelSeg = () => (p.model != null ? t(p.model, "d2") : t("no model", "at"));
+  const right: Line = [t(tok, "d"), sp(2)];
+  if (flag(p.model_error)) {
+    right.push(g(m, "✗", "offline", "er"));
+    right.push(t(` ${p.model ?? ""}`, "er"));
+  } else {
+    right.push(modelSeg());
+  }
+  const extra: Line = p.ctx != null ? ctxMeter(p.ctx, m) : [];
+  if (flag(p.armed)) {
+    const q: Line = [t("press ctrl+c again to quit", "at")];
+    return w >= 64 ? [lr(q, right, w, true)] : [q, lr([], right, w, true)];
+  }
+  if (w >= 64) {
+    const left: Line = [badge, sp(2)];
+    const rr: Line = [];
+    if (extra.length > 0) {
+      rr.push(...extra);
+      rr.push(sp(2));
+    }
+    rr.push(...right);
+    const room = w - len(left) - len(rr) - 2;
+    const hk = keys(hints, Math.max(room, 0), 0);
+    return [lr([...left, ...hk], rr, w, true)];
+  }
+  const bw = segWidth(badge);
+  const first: Line = [badge, sp(2), ...keys(hints, Math.max(w - bw - 2, 0), 0)];
+  const left: Line = extra.length === 0 ? [t(p.tokens == null ? "— tok" : p.tokens, "d")] : extra;
+  return [fit(first, w), lr(left, [modelSeg()], w, true)];
+}
+
+/** The footer. */
+export function footer(p: FooterView, w: number, m: boolean): Item[] {
+  return out(footerLines(p, w, m));
+}

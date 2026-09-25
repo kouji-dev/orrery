@@ -1,0 +1,23 @@
+{
+ "base": {
+  "stats": "14 turns · 118k → 2.1k tok",
+  "summary": "User is fixing PAY-412 on fix/stripe-retry. withRetry() added in src/webhooks/retry.ts; tests pass; not pushed."
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": true
+  },
+  "expanded": {
+   "open": true
+  },
+  "loading": {
+   "state": "running",
+   "busy": "summarizing 14 turns…"
+  },
+  "error": {
+   "state": "failed",
+   "note": "History is unchanged. /compact 8 keeps the last 8 turns verbatim; /new starts fresh."
+  }
+ }
+}

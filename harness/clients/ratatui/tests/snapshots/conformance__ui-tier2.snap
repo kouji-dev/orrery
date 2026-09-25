@@ -3,17 +3,17 @@ source: harness/clients/ratatui/tests/conformance.rs
 expression: screen
 ---
 ── live ──
-
-  ollama  on this machine
-› gemini  needs a key
+  ollama       on this machine
+  gemini       needs a key
 
 ▾ cargo test
-  ✓ $ cargo test
-    running 3 tests
-    test result: ok
-    exit 0
+│ $ cargo test                                     ✓ exit 0
+│   running 3 tests
+│   test result: ok
 
 ╭──────────────────────────────────────────────────────────╮
-│ > Type a message, or / for commands                      │
+│ ›  Ask anything · / commands                             │
 ╰──────────────────────────────────────────────────────────╯
-  / for commands · ^D exit            no model — /providers
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode
+— tok                                               no model

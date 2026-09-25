@@ -93,6 +93,9 @@ struct Live {
     turn: Option<TurnId>,
     /// Whether reasoning is streaming right now (decision 0005).
     thinking: bool,
+    /// When the turn began, on the hub's clock: its outcome line says how
+    /// long it took (decision 0007).
+    started_ms: u64,
 }
 
 impl std::fmt::Debug for Publisher {
@@ -128,6 +131,12 @@ impl Publisher {
 
     fn publish(&self, event: Event) {
         self.hub.publish(&event);
+    }
+
+    /// Whether a screen is declared: a person's client draws the document;
+    /// a script down a pipe has none, and is asked with surfaces.
+    pub fn declared(&self) -> bool {
+        self.view.lock().expect("view").is_some()
     }
 
     /// Declare the screen: the whole document goes out as a snapshot, and
@@ -191,13 +200,21 @@ impl Publisher {
     }
 
     /// Put a node in the thread.
-    #[allow(dead_code, reason = "used by Flows::ask_node, whose first caller waits on a decision")]
     pub fn ui_notice(&self, node: &str, value: orrery_proto::Node) {
         self.ui(|v| v.notice(node, value));
     }
 
+    /// Put an element in a region: the overlay, the dock (decision 0007).
+    pub fn ui_put(&self, region: &str, node: &str, value: orrery_proto::Node) {
+        self.ui(|v| v.put(region, node, value));
+    }
+
+    /// Take an element out of a region.
+    pub fn ui_take(&self, region: &str, node: &str) {
+        self.ui(|v| v.take(region, node));
+    }
+
     /// Take a node out of the thread.
-    #[allow(dead_code, reason = "used by Flows::ask_node, whose first caller waits on a decision")]
     pub fn ui_drop(&self, node: &str) {
         self.ui(|v| v.drop_notice(node));
     }
@@ -215,6 +232,7 @@ impl Publisher {
         live.failed = None;
         live.turn = Some(turn);
         live.thinking = false;
+        live.started_ms = self.hub.clock().now_ms();
         drop(live);
         self.publish(Event::TurnStarted {
             seq: self.next(),
@@ -411,7 +429,10 @@ impl Publisher {
         let open = live.surface.take();
         let tools = live.tools.clone();
         let failed = live.failed.take();
+        let took = self.hub.clock().now_ms().saturating_sub(live.started_ms);
         drop(live);
+        let calls = u32::try_from(tools.len()).unwrap_or(u32::MAX);
+        self.ui(|v| v.settled(&turn.to_string(), took, calls, usage.total_tokens(), usage.micro_usd));
         if let Some(id) = open {
             let patch = SurfacePatch::Set {
                 id,

@@ -1,0 +1,41 @@
+{
+ "base": {
+  "title": "Full output",
+  "count": "48 lines",
+  "body": [
+   [
+    "> vitest run webhooks",
+    "d2"
+   ],
+   [
+    "✓ webhooks/signature.test.ts (6)",
+    "d2"
+   ],
+   [
+    "… 45 more",
+    "d"
+   ]
+  ]
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "open": true,
+   "selected": true
+  },
+  "loading": {
+   "state": "loading"
+  },
+  "empty": {
+   "state": "empty"
+  },
+  "error": {
+   "state": "error",
+   "note": "Log file was rotated. o opens ~/.orrery/logs."
+  },
+  "disabled": {
+   "state": "disabled",
+   "note": "purged after 7 days"
+  }
+ }
+}

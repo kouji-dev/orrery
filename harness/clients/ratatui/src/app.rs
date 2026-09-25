@@ -33,6 +33,12 @@ use crate::widgets;
 use crate::widgets::pixel::AgentState;
 
 mod fullscreen;
+mod keys;
+mod screen;
+
+pub use keys::Effect;
+
+pub use screen::Overlay;
 
 /// How long a batch of appends is allowed to accumulate before a redraw.
 ///
@@ -141,19 +147,61 @@ pub struct App {
     /// Fullscreen: the screen row each visible folded reasoning line is on,
     /// and its turn, as the last draw placed them: what a click is matched to.
     thought_rows: Vec<(u16, String)>,
-    /// Fullscreen: what the thread keeps between frames, so a frame costs
-    /// what changed and not the whole transcript.
-    cache: fullscreen::ThreadCache,
     /// Fullscreen: whether the pinned turn was on screen at the last draw. A
     /// tick that only moves the pin redraws nothing when it is not.
     pin_visible: bool,
     /// What was queued while a turn ran that was then stopped: kept in the
     /// composer, not sent on its own (decision 0005).
     kept: Option<String>,
+    /// The palette the elements are drawn in (decision 0007).
+    theme_kind: crate::paint::ThemeKind,
+    /// Fullscreen: a settled turn's rows, kept between frames.
+    rows: screen::RowCache,
+    /// Fullscreen: the banner as last drawn, for its logo block.
+    banner_items: Option<Vec<orrery_cells::Item>>,
+    /// Fullscreen: the turn selected (its prompt banded, its actions shown).
+    selected_turn: Option<usize>,
+    /// Fullscreen: tool calls opened past their preview (ctrl+o on one).
+    expanded_tools: HashSet<String>,
+    /// Fullscreen: the keys go to the thread (scrolling), not the input.
+    thread_focus: bool,
+    /// Fullscreen: an overlay this client opened (help, the theme picker).
+    overlay: Option<screen::Overlay>,
+    /// Fullscreen: the command under the cursor in the slash popup.
+    slash_at: usize,
+    /// When ctrl+c was pressed on an empty input: pressed again within two
+    /// seconds, it quits.
+    armed_at: Option<u64>,
+    /// Fullscreen: thread items that arrived while scrolled up.
+    new_count: usize,
+    /// Fullscreen: how many thread items there were when the count began.
+    seen_items: usize,
+    /// The consent bar shows the whole request (`e`).
+    explain: bool,
+    /// The consent bar's cursor.
+    consent_at: usize,
+    /// What is wrong with what was typed (a paste too big).
+    input_error: Option<String>,
+    /// What the terminal should do outside the screen: copy, title, bell.
+    effects: Vec<keys::Effect>,
+    /// Whether the window has focus.
+    focused: bool,
+    /// Toasts on the row above the input: text, kind, when (element L2·30).
+    toasts: Vec<(String, String, u64)>,
+    /// When this client saw each tool call start and settle, on its own
+    /// clock: the duration on the call's row.
+    tool_clock: HashMap<String, (u64, Option<u64>)>,
+    /// A big paste shown as a chip: the text and how many lines.
+    paste_chip: Option<(String, usize)>,
 }
 
+/// The largest paste the input takes (element L1·8).
+const PASTE_LIMIT: usize = 1_000_000;
+/// A paste longer than this many lines shows as a chip.
+const PASTE_CHIP_LINES: usize = 20;
+
 /// What the input box says when a message can be typed.
-const PROMPT: &str = "Type a message, or / for commands";
+pub(crate) const PROMPT: &str = "Type a message, or / for commands";
 
 /// A prompt's run that has just ended: which, done or error, what to say, and
 /// when.
@@ -226,10 +274,44 @@ impl App {
             open_thoughts: HashSet::new(),
             thought_clock: HashMap::new(),
             thought_rows: Vec::new(),
-            cache: fullscreen::ThreadCache::default(),
             pin_visible: true,
             kept: None,
+            theme_kind: crate::paint::ThemeKind::Graphite,
+            rows: screen::RowCache::default(),
+            banner_items: None,
+            selected_turn: None,
+            expanded_tools: HashSet::new(),
+            thread_focus: false,
+            overlay: None,
+            slash_at: 0,
+            armed_at: None,
+            new_count: 0,
+            seen_items: 0,
+            explain: false,
+            consent_at: 0,
+            input_error: None,
+            effects: Vec::new(),
+            focused: true,
+            toasts: Vec::new(),
+            tool_clock: HashMap::new(),
+            paste_chip: None,
         }
+    }
+
+    /// Draw the elements in this palette (decision 0007).
+    #[must_use]
+    pub fn with_theme_kind(mut self, kind: crate::paint::ThemeKind) -> Self {
+        self.theme_kind = kind;
+        if kind == crate::paint::ThemeKind::Mono {
+            self.theme = Theme::monochrome();
+        }
+        self
+    }
+
+    /// The palette the elements are drawn in.
+    #[must_use]
+    pub fn theme_kind(&self) -> crate::paint::ThemeKind {
+        self.kind()
     }
 
     /// Where the terminal's cursor goes after the last draw: in the input box,
@@ -304,6 +386,17 @@ impl App {
     /// Move the clock. Deadlines are measured against it, and so is the spinner.
     pub fn advance(&mut self, ms: u64) {
         self.now_ms = self.now_ms.saturating_add(ms);
+        // A toast leaving, or ctrl+c disarming, is a change on screen.
+        let now = self.now_ms;
+        let before = self.toasts.len();
+        self.toasts.retain(|(_, _, at)| now.saturating_sub(*at) < 3100);
+        if before != self.toasts.len() || !self.toasts.is_empty() {
+            self.dirty = true;
+        }
+        if self.armed_at.is_some_and(|at| now.saturating_sub(at) >= 2000) {
+            self.armed_at = None;
+            self.dirty = true;
+        }
         if self.prompt().is_some()
             || self.footer.in_turn
             || self.intro.is_some()
@@ -381,7 +474,6 @@ impl App {
         if !self.open_thoughts.remove(turn) {
             self.open_thoughts.insert(turn.to_owned());
         }
-        self.cache.folds += 1;
         self.dirty = true;
     }
 
@@ -425,6 +517,18 @@ impl App {
             .turns
             .iter()
             .any(|t| t.reasoning.is_some())
+    }
+
+    /// The commands the input completes: the host's, then this client's own
+    /// (`/theme`, `/cost`) unless the host runs them.
+    pub(crate) fn all_commands(&self) -> Vec<CommandSpec> {
+        let mut all = self.commands.clone();
+        for (name, summary) in [("/theme", "pick a theme · previews as you move"), ("/cost", "tokens and cost, per turn")] {
+            if !all.iter().any(|c| c.name == name) {
+                all.push(CommandSpec { name: name.into(), args: String::new(), summary: summary.into() });
+            }
+        }
+        all
     }
 
     /// Tell it which commands the host runs. The banner normally does.
@@ -509,6 +613,7 @@ impl App {
                         .iter()
                         .any(|t| !t.settled && t.id != turn && t.id != orrery_client::DETACHED_TURN);
                     self.note_ended(&turn);
+                    self.notify_settled(&turn);
                     let stopped = self.store.turn(&turn).is_some_and(|t| t.cancelled);
                     if stopped {
                         // Stopped, not finished: what was queued behind it is
@@ -527,6 +632,7 @@ impl App {
                 }
                 StoreChange::SurfaceChanged { turn, surface } => {
                     self.note_model(&turn, &surface);
+                    self.note_tool(&turn, &surface);
                 }
                 StoreChange::UiChanged { .. } => self.sync_ui(),
                 StoreChange::PromptRaised { prompt } => {
@@ -610,8 +716,24 @@ impl App {
         ) {
             return;
         }
-        self.composer.paste(text);
         self.dirty = true;
+        // Over the limit: refused, and the input says what to do instead
+        // (element L1·8).
+        if text.len() > PASTE_LIMIT {
+            self.input_error = Some(format!(
+                "Paste is {:.1} MB, over the 1 MB limit. Save it to a file and @mention it.",
+                text.len() as f64 / 1_000_000.0
+            ));
+            return;
+        }
+        self.input_error = None;
+        // A big paste is kept whole and shown as a chip, so the box stays
+        // small and what is typed around it stays readable.
+        let lines = text.lines().count();
+        if lines > PASTE_CHIP_LINES {
+            self.paste_chip = Some((text.to_owned(), lines));
+        }
+        self.composer.paste(text);
     }
 
     /// The question or form the live run is waiting on, if any.
@@ -941,6 +1063,52 @@ impl App {
         }
     }
 
+    /// A tool call started or settled: when, on this client's clock.
+    fn note_tool(&mut self, turn: &str, surface: &str) {
+        let Some(view) = self.store.turn(turn).and_then(|t| t.surfaces.iter().find(|s| s.id == surface)) else {
+            return;
+        };
+        let orrery_proto::SurfaceKind::Stack { title: Some(_), children, .. } = &view.kind else { return };
+        if !orrery_cells::from::is_tool_call(children) {
+            return;
+        }
+        let now = self.now_ms;
+        let clock = self.tool_clock.entry(surface.to_owned()).or_insert((now, None));
+        let done = matches!(
+            view.status,
+            Some(orrery_proto::Status::Done | orrery_proto::Status::Failed | orrery_proto::Status::Cancelled)
+        );
+        if done && clock.1.is_none() {
+            clock.1 = Some(now);
+        }
+    }
+
+    /// A tool call's duration so far, as its row shows it.
+    pub(crate) fn tool_dur(&self, surface: &str) -> Option<String> {
+        let (start, end) = self.tool_clock.get(surface)?;
+        Some(orrery_cells::from::dur(end.unwrap_or(self.now_ms).saturating_sub(*start)))
+    }
+
+    /// A turn ended: the window title says how, and while the window is
+    /// away the bell rings and the OS is told (element L2·36).
+    fn notify_settled(&mut self, turn: &str) {
+        let Some(line) = self.prompts.get(turn).cloned() else { return };
+        if line.starts_with('/') {
+            return;
+        }
+        let Some(view) = self.store.turn(turn) else { return };
+        let (glyph, word, body) = match (&view.error, view.cancelled) {
+            (Some(e), _) => ("✗", "error", e.message.clone()),
+            (None, true) => ("×", "interrupted", "Turn interrupted".to_owned()),
+            (None, false) => ("✓", "done", format!("Turn done · {}", line.chars().take(40).collect::<String>())),
+        };
+        self.effects.push(keys::Effect::Title(format!("{glyph} orrery — {word}")));
+        if !self.focused {
+            self.effects.push(keys::Effect::Bell);
+            self.effects.push(keys::Effect::Notify(body));
+        }
+    }
+
     /// Remember how a prompt's run ended, to show it once. The banner's run
     /// and a command's run say how they ended themselves; only a prompt gets
     /// `done` or `error` here.
@@ -1099,7 +1267,7 @@ impl App {
     /// What the empty input box says, which is what the keys do right now.
     fn placeholder(&self, asking: Option<&orrery_proto::Surface>) -> &'static str {
         if self.prompt().is_some() {
-            return "answer above: a allow once · s always · d deny";
+            return "answer above: y allow once · a always · n deny";
         }
         match asking.map(|s| &s.kind) {
             Some(orrery_proto::SurfaceKind::Question { choices, .. }) if !choices.is_empty() => {
@@ -1119,6 +1287,9 @@ impl App {
     /// Feed one key.
     pub fn key(&mut self, key: KeyEvent) -> Vec<Outgoing> {
         self.dirty = true;
+        if let Some(out) = self.screen_key(key) {
+            return out;
+        }
         // Fullscreen scrolls its own thread: a page at a time, or to either
         // end. Before anything else, so a question on screen does not eat them.
         if self.fullscreen() {
@@ -1128,6 +1299,7 @@ impl App {
             match key.code {
                 KeyCode::PageUp => {
                     self.scroll_by(page);
+                    self.thread_focus = true;
                     return Vec::new();
                 }
                 KeyCode::PageDown => {
@@ -1182,10 +1354,43 @@ impl App {
                     _ => {}
                 }
                 if let Some(answer) = consent_key(key) {
+                    self.consent_at = 0;
+                    self.explain = false;
                     return vec![Outgoing::Consent {
                         prompt: prompt.id,
                         answer,
                     }];
+                }
+                // ←→ move over the choices, enter takes the one under the
+                // cursor, e shows the whole request (the bar's own row).
+                match key.code {
+                    crossterm::event::KeyCode::Left => {
+                        self.consent_at = self.consent_at.checked_sub(1).unwrap_or(3);
+                        return Vec::new();
+                    }
+                    crossterm::event::KeyCode::Right | crossterm::event::KeyCode::Tab => {
+                        self.consent_at = (self.consent_at + 1) % 4;
+                        return Vec::new();
+                    }
+                    crossterm::event::KeyCode::Char('e') => {
+                        self.explain = !self.explain;
+                        return Vec::new();
+                    }
+                    crossterm::event::KeyCode::Enter => {
+                        let answer = match self.consent_at {
+                            0 => orrery_proto::ConsentAnswerKind::AllowOnce,
+                            1 => orrery_proto::ConsentAnswerKind::AllowAlways,
+                            3 => {
+                                self.explain = !self.explain;
+                                return Vec::new();
+                            }
+                            _ => orrery_proto::ConsentAnswerKind::Deny,
+                        };
+                        self.consent_at = 0;
+                        self.explain = false;
+                        return vec![Outgoing::Consent { prompt: prompt.id, answer }];
+                    }
+                    _ => {}
                 }
                 // Anything else is swallowed; the bar is modal by design.
                 return Vec::new();
@@ -1238,6 +1443,16 @@ impl App {
                 } else {
                     vec![Outgoing::Exit]
                 }
+            }
+            // `/theme` and `/cost` are this client's: view state, and what
+            // the host already counted per turn.
+            Action::Send(Outgoing::Command { name, .. }) if name == "theme" && self.fullscreen() => {
+                self.open_theme_picker();
+                Vec::new()
+            }
+            Action::Send(Outgoing::Command { name, .. }) if name == "cost" && self.fullscreen() => {
+                self.overlay = Some(screen::Overlay::Cost);
+                Vec::new()
             }
             Action::Send(out) => {
                 if !matches!(out, Outgoing::Submit(_) | Outgoing::Command { .. }) {
@@ -1571,10 +1786,11 @@ fn consent_key(key: KeyEvent) -> Option<orrery_proto::ConsentAnswerKind> {
     ) {
         return None;
     }
+    // The design's keys (element L1·7): y once, a always (scoped), n deny.
     match key.code {
-        crossterm::event::KeyCode::Char('a') => Some(orrery_proto::ConsentAnswerKind::AllowOnce),
-        crossterm::event::KeyCode::Char('s') => Some(orrery_proto::ConsentAnswerKind::AllowAlways),
-        crossterm::event::KeyCode::Char('d') => Some(orrery_proto::ConsentAnswerKind::Deny),
+        crossterm::event::KeyCode::Char('y') => Some(orrery_proto::ConsentAnswerKind::AllowOnce),
+        crossterm::event::KeyCode::Char('a') => Some(orrery_proto::ConsentAnswerKind::AllowAlways),
+        crossterm::event::KeyCode::Char('n') => Some(orrery_proto::ConsentAnswerKind::Deny),
         _ => None,
     }
 }

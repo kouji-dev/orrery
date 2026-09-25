@@ -3,17 +3,17 @@ source: harness/clients/ratatui/tests/conformance.rs
 expression: screen
 ---
 ── live ──
-           ▀▀▄                              ▀▀
+│ ✓ trusted workspace                                     │
+│ ▲ none · /model to pick one                             │
+╰─────────────────────────────────────────────────────────╯
 
-                 v0.1.0 · ~/projects/app
-                 no model yet: /providers to set one up
-                 /model  /providers  /help
+✓ Gemini API key: ••••••
 
-     ✓ Gemini API key: ••••••
-  ⠠⡄ working · 0s
-     esc to cancel
-
+   Working · 0s
+   esc to cancel
 ╭──────────────────────────────────────────────────────────╮
-│ > Type a message, or / for commands                      │
+│ ›  Ask anything · / commands                             │
 ╰──────────────────────────────────────────────────────────╯
-  / for commands · ^D exit            no model — /providers
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode
+— tok                                               no model

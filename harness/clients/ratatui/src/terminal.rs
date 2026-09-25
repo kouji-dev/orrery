@@ -32,7 +32,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossterm::ExecutableCommand;
 use crossterm::event::{
-    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste, EnableFocusChange,
+    EnableMouseCapture,
 };
 use crossterm::cursor::{SetCursorStyle, Show};
 use crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen};
@@ -87,7 +88,7 @@ pub fn setup() -> std::io::Result<Terminal<CrosstermBackend<Stdout>>> {
     let mut out = stdout();
     out.execute(EnableBracketedPaste)?;
     // The caret is a blinking bar, where typing goes (decision 0004).
-    out.execute(SetCursorStyle::BlinkingBar)?;
+    out.execute(SetCursorStyle::BlinkingBlock)?;
     // **Inline**, not fullscreen. `insert_before` — how a settled turn reaches
     // scrollback — does nothing at all on any other viewport, so a fullscreen
     // terminal dropped every finished turn off the screen the moment it
@@ -154,8 +155,12 @@ pub fn setup_fullscreen() -> std::io::Result<Terminal<CrosstermBackend<Stdout>>>
     FULLSCREEN.store(true, Ordering::SeqCst);
     out.execute(CaptureButtons)?;
     out.execute(EnableBracketedPaste)?;
-    // The caret is a blinking bar, where typing goes (decision 0004).
-    out.execute(SetCursorStyle::BlinkingBar)?;
+    // Whether the window has focus: a turn that ends while it is away rings
+    // (element L2·36).
+    out.execute(EnableFocusChange)?;
+    // The caret is the design's blinking block, where typing goes
+    // (decisions 0004, 0007).
+    out.execute(SetCursorStyle::BlinkingBlock)?;
     Terminal::with_options(
         CrosstermBackend::new(out),
         TerminalOptions {
@@ -179,6 +184,7 @@ pub fn restore() {
     if FULLSCREEN.swap(false, Ordering::SeqCst) {
         let mut out = stdout();
         let _ = out.execute(DisableMouseCapture);
+        let _ = out.execute(DisableFocusChange);
         let _ = out.execute(LeaveAlternateScreen);
     }
     if RAW.swap(false, Ordering::SeqCst) {

@@ -640,6 +640,28 @@
         }
       ]
     },
+    "ContextUse": {
+      "description": "How full the context window is.",
+      "type": "object",
+      "required": [
+        "limit",
+        "used"
+      ],
+      "properties": {
+        "limit": {
+          "description": "Tokens it holds.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "used": {
+          "description": "Tokens in it.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
     "Contribution": {
       "description": "What an extension added to the session.\n\n`kind` is a plain enum here. The derive macro that keeps it in step with the extension's manifest — so that a manifest promising a tool and a crate contributing a renderer is a build error rather than a surprise — is the extension host's (plan 06).",
       "type": "object",
@@ -1946,6 +1968,27 @@
             "workspace"
           ],
           "properties": {
+            "branch": {
+              "description": "The workspace's git branch.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "error": {
+              "description": "What failed, ending with what fixes it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "harness": {
+              "description": "The harness running, by name (decision 0007).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "logo": {
               "description": "A logo, by URL or a client-known name (`orrery`).",
               "type": [
@@ -1963,6 +2006,24 @@
             "name": {
               "description": "The product's name.",
               "type": "string"
+            },
+            "provider": {
+              "description": "The model's provider.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "state": {
+              "description": "`loading` while the model resolves, `error` when the harness failed to load; idle otherwise.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/AgentState"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "trusted": {
               "description": "Whether that workspace's own configuration is in force.",
@@ -2066,12 +2127,66 @@
           }
         },
         {
-          "description": "The bottom row.",
+          "description": "The bottom row: the permission mode, the key hints of whatever has focus (the client's), tokens and cost, the model (decision 0007).",
           "type": "object",
           "required": [
             "type"
           ],
           "properties": {
+            "context": {
+              "description": "How full the context window is, when the limit is known.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ContextUse"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "micro_usd": {
+              "description": "What this session cost, in micro-USD, when the provider says.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "mode": {
+              "description": "The permission mode: `default`, `accept`, `plan`, `bypass`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "model": {
+              "description": "The model.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "model_error": {
+              "description": "The model cannot be reached.",
+              "type": "boolean"
+            },
+            "slots": {
+              "description": "The status line the user declared (`ui.statusline`), in order.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "tokens": {
+              "description": "Tokens used this session.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
             "type": {
               "type": "string",
               "enum": [
@@ -2115,10 +2230,43 @@
               "description": "What it is doing: `thinking · 3s` is drawn from this and `since_ms`.",
               "type": "string"
             },
+            "tokens_in": {
+              "description": "Tokens sent so far in this turn.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "tokens_out": {
+              "description": "Tokens received so far in this turn.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
             "type": {
               "type": "string",
               "enum": [
                 "status"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Where an element that covers the thread is drawn: a picker, the help sheet, the palette (decision 0007). Its children draw their own box over the foot of the thread, which dims under them.",
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "overlay"
               ]
             }
           }
@@ -2272,6 +2420,30 @@
               "type": "string",
               "enum": [
                 "collapsible"
+              ]
+            }
+          }
+        },
+        {
+          "description": "One of the design's elements, by id, with its view model (decision 0007): `models`, `resume`, `plan`, `todos`, `consent`, `toast` … The props are the element's view model as `orrery-cells` and `@orrery/cells` define it; `clients/conformance/design/props/` holds one for every state. The Tier 1 elements ([`TIER1_ELEMENTS`]) are the host's alone.",
+          "type": "object",
+          "required": [
+            "el",
+            "type"
+          ],
+          "properties": {
+            "el": {
+              "description": "The element's id.",
+              "type": "string"
+            },
+            "props": {
+              "description": "Its view model.",
+              "default": null
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "element"
               ]
             }
           }
@@ -3775,6 +3947,42 @@
             "string",
             "null"
           ]
+        },
+        "micro_usd": {
+          "description": "What it cost, in micro-USD, when the provider says.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "ms": {
+          "description": "How long it took, once settled.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "tokens": {
+          "description": "Tokens it used.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "tools": {
+          "description": "How many tools it called.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0.0
         }
       }
     },

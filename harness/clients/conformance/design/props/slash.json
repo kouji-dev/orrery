@@ -1,0 +1,121 @@
+{
+ "base": {
+  "query": "/",
+  "selected": 0,
+  "items": [
+   {
+    "name": "/help",
+    "usage": "",
+    "desc": "keys and commands"
+   },
+   {
+    "name": "/model",
+    "usage": "[name]",
+    "desc": "switch model"
+   },
+   {
+    "name": "/new",
+    "usage": "",
+    "desc": "start a fresh session"
+   },
+   {
+    "name": "/providers",
+    "usage": "[name]",
+    "desc": "sign in to a provider"
+   },
+   {
+    "name": "/mcp",
+    "usage": "[server]",
+    "desc": "manage MCP servers"
+   },
+   {
+    "name": "/skills",
+    "usage": "",
+    "desc": "list and toggle skills"
+   },
+   {
+    "name": "/turns",
+    "usage": "",
+    "desc": "list turns · rewind"
+   },
+   {
+    "name": "/quit",
+    "usage": "",
+    "desc": "exit Orrery"
+   }
+  ]
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "query": "/m"
+  },
+  "loading": {
+   "query": "/sk",
+   "state": "loading",
+   "loading": "loading extension commands…"
+  },
+  "empty": {
+   "query": "/foo"
+  },
+  "error": {
+   "state": "error",
+   "error": "2 extension commands failed to load (linear). /skills shows why."
+  },
+  "disabled": {
+   "items": [
+    {
+     "name": "/help",
+     "usage": "",
+     "desc": "keys and commands"
+    },
+    {
+     "name": "/model",
+     "usage": "[name]",
+     "desc": "switch model",
+     "disabled": true,
+     "when": "after this turn",
+     "when_short": "after turn"
+    },
+    {
+     "name": "/new",
+     "usage": "",
+     "desc": "start a fresh session",
+     "disabled": true,
+     "when": "after this turn",
+     "when_short": "after turn"
+    },
+    {
+     "name": "/providers",
+     "usage": "[name]",
+     "desc": "sign in to a provider"
+    },
+    {
+     "name": "/mcp",
+     "usage": "[server]",
+     "desc": "manage MCP servers"
+    },
+    {
+     "name": "/skills",
+     "usage": "",
+     "desc": "list and toggle skills"
+    },
+    {
+     "name": "/turns",
+     "usage": "",
+     "desc": "list turns · rewind"
+    },
+    {
+     "name": "/quit",
+     "usage": "",
+     "desc": "exit Orrery"
+    }
+   ]
+  },
+  "shell": {
+   "query": "!",
+   "state": "shell",
+   "shell": "npm test"
+  }
+ }
+}

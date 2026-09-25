@@ -70,7 +70,8 @@ describe("reasoning, folded (decision 0005)", () => {
     expect(out).toContain("✻ Thought for 3s ▸");
     expect(out).not.toContain("secret plan");
     expect(out).toContain("the answer");
-    expect(out).toContain("ctrl+o thinking");
+    // Idle, the footer names the idle keys; ctrl+o joins them while a turn runs.
+    expect(out).toContain("? keys");
     ui.stdin.write(CTRL_O);
     await settle(4);
     out = ui.lastFrame() ?? "";

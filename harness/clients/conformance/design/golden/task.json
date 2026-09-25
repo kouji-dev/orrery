@@ -1,0 +1,2276 @@
+{
+ "id": "task",
+ "list": 1,
+ "no": "19",
+ "name": "task",
+ "group": "Content · Tier 2",
+ "desc": "Checklist whose items tick in place: ○ pending, ◼ current, ✓ done, ✗ failed, – skipped. Mono uses [ ] [>] [x] [!] [-], same width.",
+ "node": {
+  "type": "task",
+  "props": {
+   "title": "string",
+   "items": "{ id, text, state: \"pending\" | \"active\" | \"done\" | \"failed\" | \"skipped\", note? }[]"
+  }
+ },
+ "base": {
+  "s": "ddapp"
+ },
+ "states": [
+  {
+   "name": "default",
+   "keys": "—",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "Tasks 2/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ◼ Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ac"
+       ],
+       [
+        19,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ○ Run webhook tests",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ○ Summarise changes",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "Tasks 2/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ◼ Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ac"
+       ],
+       [
+        19,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ○ Run webhook tests",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ○ Summarise changes",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "Tasks 2/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [>] Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        22,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  [ ] Run webhook tests",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  [ ] Summarise changes",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "Tasks 2/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [>] Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        22,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  [ ] Run webhook tests",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  [ ] Summarise changes",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "↑↓ move|enter jump to turn",
+   "note": "",
+   "props": {
+    "v": "sel"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "Tasks 2/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        1,
+        "ok sel"
+       ],
+       [
+        28,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  ◼ Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ac"
+       ],
+       [
+        19,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ○ Run webhook tests",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ○ Summarise changes",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "Tasks 2/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        1,
+        "ok sel"
+       ],
+       [
+        28,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  ◼ Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ac"
+       ],
+       [
+        19,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ○ Run webhook tests",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ○ Summarise changes",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "Tasks 2/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        3,
+        "i sel"
+       ],
+       [
+        28,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  [>] Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        22,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  [ ] Run webhook tests",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  [ ] Summarise changes",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "Tasks 2/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        3,
+        "i sel"
+       ],
+       [
+        28,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  [>] Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        22,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  [ ] Run webhook tests",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  [ ] Summarise changes",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "esc stop",
+   "note": "",
+   "props": {
+    "v": "load"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "Tasks 2/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ◼ Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ac"
+       ],
+       [
+        19,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ○ Run webhook tests",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ○ Summarise changes",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "     working · 8s",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "Tasks 2/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ◼ Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ac"
+       ],
+       [
+        19,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ○ Run webhook tests",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ○ Summarise changes",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "     working · 8s",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "Tasks 2/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [>] Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        22,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  [ ] Run webhook tests",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  [ ] Summarise changes",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "     working · 8s",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "Tasks 2/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [>] Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        22,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  [ ] Run webhook tests",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  [ ] Summarise changes",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "     working · 8s",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "v": "empty"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "Tasks 0/0",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  no tasks yet · the agent adds them as",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        37,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "     it plans",
+      "c": [
+       [
+        5,
+        ""
+       ],
+       [
+        8,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "Tasks 0/0",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  no tasks yet · the agent adds them as it plans",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        46,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "Tasks 0/0",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  no tasks yet · the agent adds them as it plans",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        46,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "Tasks 0/0",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  no tasks yet · the agent adds them as",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        37,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "     it plans",
+      "c": [
+       [
+        5,
+        ""
+       ],
+       [
+        8,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "r retry step|ctrl+o details",
+   "note": "",
+   "props": {
+    "s": "dddep"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "Tasks 3/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        19,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✗ Run webhook tests  1 failed",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        19,
+        "er"
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ○ Summarise changes",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "Tasks 3/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        19,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✗ Run webhook tests  1 failed",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        19,
+        "er"
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ○ Summarise changes",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "Tasks 3/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        19,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [!] Run webhook tests  1 failed",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "b"
+       ],
+       [
+        18,
+        "er"
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [ ] Summarise changes",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "Tasks 3/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        19,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [!] Run webhook tests  1 failed",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "b"
+       ],
+       [
+        18,
+        "er"
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [ ] Summarise changes",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "s": "dddds"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "Tasks 4/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        19,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Run webhook tests",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  – Summarise changes  skipped",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        19,
+        "dd"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "Tasks 4/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        19,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ Run webhook tests",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  – Summarise changes  skipped",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        19,
+        "dd"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "Tasks 4/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        19,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Run webhook tests",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [-] Summarise changes  skipped",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        18,
+        "dd"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "Tasks 4/5",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Read PAY-412 and the handler",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        29,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Add withRetry() with jitter",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Wrap dispatchEvent",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        19,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [x] Run webhook tests",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "i"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [-] Summarise changes  skipped",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        18,
+        "dd"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

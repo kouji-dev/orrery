@@ -1,0 +1,68 @@
+{
+ "base": {
+  "items": [
+   {
+    "cmd": "npm run dev",
+    "port": ":3000",
+    "uptime": "14m",
+    "last": "ready on :3000",
+    "state": "running"
+   },
+   {
+    "cmd": "tsc --watch",
+    "port": "",
+    "uptime": "14m",
+    "last": "0 errors",
+    "state": "running"
+   }
+  ]
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": 0
+  },
+  "loading": {
+   "busy": "stopping tsc --watch…"
+  },
+  "empty": {
+   "items": []
+  },
+  "error": {
+   "items": [
+    {
+     "cmd": "npm run dev",
+     "port": ":3000",
+     "uptime": "14m",
+     "last": "exit 1 · EADDRINUSE",
+     "state": "exited"
+    },
+    {
+     "cmd": "tsc --watch",
+     "port": "",
+     "uptime": "14m",
+     "last": "0 errors",
+     "state": "running"
+    }
+   ]
+  },
+  "disabled": {
+   "items": [
+    {
+     "cmd": "npm run dev",
+     "port": ":3000",
+     "uptime": "14m",
+     "last": "ready on :3000",
+     "state": "running"
+    },
+    {
+     "cmd": "tsc --watch",
+     "port": "",
+     "uptime": "—",
+     "last": "killed",
+     "state": "killed"
+    }
+   ]
+  }
+ }
+}

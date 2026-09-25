@@ -76,7 +76,7 @@ impl RendererFactory for Factory {
             if let Ok(terminal) = opened {
                 let width = terminal.size().map_or(HEADLESS_WIDTH, |s| s.width);
                 let app = if ctx.interactive {
-                    App::new(width)
+                    App::new(width).with_theme_kind(detect_theme())
                 } else {
                     App::new(width).inline_only()
                 };
@@ -94,6 +94,27 @@ impl RendererFactory for Factory {
             sink: HeadlessScrollback::new(HEADLESS_WIDTH),
         }))
     }
+}
+
+/// The palette this terminal gets (decision 0007): `ORRERY_THEME` when set;
+/// mono under `NO_COLOR` or `TERM=dumb`; the design's truecolor graphite
+/// where the terminal says it has truecolor; its own sixteen colours
+/// otherwise.
+#[must_use]
+pub fn detect_theme() -> crate::paint::ThemeKind {
+    use crate::paint::ThemeKind;
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    if let Some(named) = var("ORRERY_THEME").and_then(|t| ThemeKind::named(&t)) {
+        return named;
+    }
+    if var("NO_COLOR").is_some() || var("TERM").as_deref() == Some("dumb") {
+        return ThemeKind::Mono;
+    }
+    let truecolor = var("COLORTERM").is_some_and(|c| c == "truecolor" || c == "24bit")
+        || var("WT_SESSION").is_some()
+        || var("TERM_PROGRAM").is_some()
+        || cfg!(windows);
+    if truecolor { ThemeKind::Graphite } else { ThemeKind::Ansi16 }
 }
 
 /// The TUI on a real terminal.
@@ -132,6 +153,21 @@ impl Renderer for Tui {
         // prints next.
         let _ = self.terminal.clear();
         terminal::restore();
+        // Back on the normal screen: what the session came to, so it stays in
+        // scrollback once the alternate screen is gone (element L2·35).
+        if self.interactive
+            && let Some(lines) = self.app.exit_summary(usize::from(self.width.max(20)))
+        {
+            let paint = crate::paint::Paint::new(self.app.theme_kind(), 0);
+            let mut out = std::io::stdout();
+            // From the first column, whatever the normal screen left the
+            // cursor on.
+            let _ = std::io::Write::write_all(&mut out, b"\r");
+            for l in &lines {
+                let _ = std::io::Write::write_all(&mut out, format!("{}\r\n", crate::paint::ansi(&paint, l)).as_bytes());
+            }
+            let _ = std::io::Write::flush(&mut out);
+        }
         outcome
     }
 }
@@ -194,6 +230,10 @@ impl Tui {
                     }
                     Input::Click(col, row) => {
                         self.app.click(col, row);
+                        Vec::new()
+                    }
+                    Input::Focus(on) => {
+                        self.app.focus(on);
                         Vec::new()
                     }
                     Input::Key(key) => {
@@ -259,6 +299,9 @@ impl Tui {
                     }
                 }
                 next = Some(frames.next_batch());
+            }
+            for effect in self.app.take_effects() {
+                effect_out(&effect);
             }
             if !self.app.is_dirty() {
                 continue;
@@ -361,6 +404,40 @@ enum Input {
     Scroll(i32),
     /// A left click, at a column and row: it opens or folds reasoning.
     Click(u16, u16),
+    /// The window gained (`true`) or lost focus.
+    Focus(bool),
+}
+
+/// Do what the app asked of the terminal: the clipboard (OSC 52), the
+/// window title (OSC 0), the bell, a notification (OSC 9). A terminal that
+/// does not know a sequence ignores it.
+fn effect_out(effect: &crate::app::Effect) {
+    use std::io::Write;
+    let mut out = std::io::stdout();
+    let seq = match effect {
+        crate::app::Effect::Copy(text) => format!("\x1b]52;c;{}\x07", base64(text.as_bytes())),
+        crate::app::Effect::Title(t) => format!("\x1b]0;{t}\x07"),
+        crate::app::Effect::Bell => "\x07".to_owned(),
+        crate::app::Effect::Notify(body) => format!("\x1b]9;{body}\x07"),
+    };
+    let _ = out.write_all(seq.as_bytes());
+    let _ = out.flush();
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut o = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            if i <= c.len() {
+                o.push(A[((n >> (18 - 6 * i)) & 63) as usize] as char);
+            } else {
+                o.push('=');
+            }
+        }
+    }
+    o
 }
 
 /// Keys and pastes, off the blocking reader `crossterm` gives and onto the loop.
@@ -392,6 +469,8 @@ fn key_reader() -> tokio::sync::mpsc::UnboundedReceiver<Input> {
                     Input::Key(key)
                 }
                 crossterm::event::Event::Paste(text) => Input::Paste(text),
+                crossterm::event::Event::FocusGained => Input::Focus(true),
+                crossterm::event::Event::FocusLost => Input::Focus(false),
                 crossterm::event::Event::Mouse(mouse) => match mouse.kind {
                     crossterm::event::MouseEventKind::ScrollUp => Input::Scroll(3),
                     crossterm::event::MouseEventKind::ScrollDown => Input::Scroll(-3),

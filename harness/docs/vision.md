@@ -42,7 +42,7 @@ fixed.
 | Context · memory | The whole memory provider, interceptors at `context.build`, compaction strategy ([`plans/12`](plans/12-memory.md)) | Same, and context assembly as a stage of a user's flow |
 | Permissions | Grants, consent mode, scope — under the managed clamp ([`plans/07`](plans/07-policy-broker-audit.md)) | Same: this is the boundary every harness sits behind |
 | Commands · host flows | Slash commands through a `Command` registry ([`plans/21`](plans/21-onboarding-and-model-switching.md)) | Contributed by a harness or an extension |
-| UI | Content only: which surfaces, which loop events have a view; each client invents its own chrome and layout ([`plans/09`](plans/09-surfaces.md)) | **The host declares the whole UI** as one node tree over AG-UI — layout, banner, thread, input, footer, status — and every client renders it ([decision 0002](decisions/0002-declarative-ui-tree.md), [`plans/22`](plans/22-declarative-ui-tree.md)) |
+| UI | **The host declares the whole UI** as one node tree over AG-UI — layout, banner, thread, overlay, dock, input, footer — and every client draws it with the design's elements, cell for cell ([decisions 0002](decisions/0002-declarative-ui-tree.md), [0007](decisions/0007-design-elements-are-the-contract.md); [`plans/22`](plans/22-declarative-ui-tree.md), [`plans/26`](plans/26-design-elements.md)) | Same, and a harness adds its own elements under the same contract |
 | Extensions | Which load, in which language, at which scope ([`plans/06`](plans/06-extension-host.md), [`plans/20`](plans/20-every-kind-on-the-wire.md)) | A harness is itself something you install |
 | Config · profiles | Everything above the managed layer; a profile is a named bundle ([`plans/10`](plans/10-config-layers.md)) | A profile can name the harness (flow) it runs |
 | Orchestration | Sub-agents, workflow steps, join and gate strategy ([`plans/11`](plans/11-router-roles-orchestrator.md)) | Same, composable inside a user's flow |
@@ -113,10 +113,12 @@ decision that says so (see the rules in [`decisions/`](decisions/README.md)).
 11. **Denial is a value.** Denial, budget stop and cancellation are values, not
     errors; per-crate `thiserror` enums with a stable `code`, no `anyhow` in a
     library crate. (`plans/00-overview.md`, "Errors — denial is a value")
-12. **Chrome is the host's.** Tier 1 UI nodes — layout, banner, thread, input,
-    footer, status — and consent prompts are declared only by the host; an
-    extension emits Tier 2 content only, so it can never fake the chrome.
-    (decision [0002](decisions/0002-declarative-ui-tree.md))
+12. **Chrome is the host's.** Tier 1 UI nodes — layout, banner, thread,
+    overlay, dock, input, footer, status, and the Tier 1 elements (consent,
+    trust, toast, retry, update, exit, notify, mode) — are declared only by
+    the host; an extension emits Tier 2 content only, so it can never fake
+    the chrome. (decisions [0002](decisions/0002-declarative-ui-tree.md),
+    [0007](decisions/0007-design-elements-are-the-contract.md))
 
 ## 5 · Decisions
 
@@ -129,6 +131,8 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0003](decisions/0003-config-is-the-setup.md) | Configuration is the setup; keys in config (literal or `$VAR`); named provider instances; providers declare their setup; `/providers` replaces `/login` | accepted · 2026-09-24 | `plans/21`, `plans/03` |
 | [0004](decisions/0004-prompt-dock-and-caret.md) | Prompts dock above the input; the input has a caret, a label and a hint | accepted · 2026-09-24 | decision 0002 |
 | [0005](decisions/0005-reasoning-folded-and-instant-stop.md) | Reasoning is streamed and folded by default; Esc and Ctrl+D stop at once | accepted · 2026-09-24 | decision 0002; `orrery-agui` drift list |
+| [0006](decisions/0006-session-event-thread.md) | A session is an append-only event thread; everything else is a projection; sessions resume, list and search | proposed · 2026-09-24 | `plans/02`, `plans/25` |
+| [0007](decisions/0007-design-elements-are-the-contract.md) | The design's elements are the UI contract, cell for cell; one drawing per language; `Element` and `Overlay` nodes | accepted · 2026-09-25 | decisions 0002, 0004, 0005 |
 
 ## 6 · Open questions
 

@@ -1,0 +1,179 @@
+{
+ "base": {
+  "fields": [
+   {
+    "label": "Provider",
+    "kind": "select",
+    "value": "Google Gemini",
+    "short": "google"
+   },
+   {
+    "label": "API key",
+    "kind": "secret",
+    "value": "AIzaSyD8x2kP3f9a",
+    "placeholder": "paste key"
+   },
+   {
+    "label": "Region",
+    "kind": "select",
+    "value": "us-central1",
+    "short": "us-central1"
+   },
+   {
+    "label": "Models",
+    "kind": "multi",
+    "options": [
+     {
+      "label": "2.5-pro",
+      "on": true
+     },
+     {
+      "label": "2.5-flash",
+      "on": true
+     },
+     {
+      "label": "2.0"
+     }
+    ]
+   },
+   {
+    "label": "Default",
+    "kind": "confirm",
+    "options": [
+     {
+      "label": "yes",
+      "on": true
+     },
+     {
+      "label": "no"
+     }
+    ]
+   }
+  ],
+  "focused": 1
+ },
+ "states": {
+  "default": {
+   "focused": null
+  },
+  "focused": {},
+  "loading": {
+   "state": "saving",
+   "focused": null,
+   "busy": "saving to keychain…"
+  },
+  "empty": {
+   "fields": [
+    {
+     "label": "Provider",
+     "kind": "select",
+     "value": "Google Gemini",
+     "short": "google"
+    },
+    {
+     "label": "API key",
+     "kind": "secret",
+     "value": "",
+     "placeholder": "paste key"
+    },
+    {
+     "label": "Region",
+     "kind": "select",
+     "value": "us-central1",
+     "short": "us-central1"
+    },
+    {
+     "label": "Models",
+     "kind": "multi",
+     "options": [
+      {
+       "label": "2.5-pro",
+       "on": true
+      },
+      {
+       "label": "2.5-flash",
+       "on": true
+      },
+      {
+       "label": "2.0"
+      }
+     ]
+    },
+    {
+     "label": "Default",
+     "kind": "confirm",
+     "options": [
+      {
+       "label": "yes",
+       "on": true
+      },
+      {
+       "label": "no"
+      }
+     ]
+    }
+   ]
+  },
+  "error": {
+   "fields": [
+    {
+     "label": "Provider",
+     "kind": "select",
+     "value": "Google Gemini",
+     "short": "google"
+    },
+    {
+     "label": "API key",
+     "kind": "secret",
+     "value": "AIzaSyD8x2kP3f9a",
+     "placeholder": "paste key",
+     "error": "Key must start with AIza. Copy it again from AI Studio."
+    },
+    {
+     "label": "Region",
+     "kind": "select",
+     "value": "us-central1",
+     "short": "us-central1"
+    },
+    {
+     "label": "Models",
+     "kind": "multi",
+     "options": [
+      {
+       "label": "2.5-pro",
+       "on": true
+      },
+      {
+       "label": "2.5-flash",
+       "on": true
+      },
+      {
+       "label": "2.0"
+      }
+     ]
+    },
+    {
+     "label": "Default",
+     "kind": "confirm",
+     "options": [
+      {
+       "label": "yes",
+       "on": true
+      },
+      {
+       "label": "no"
+      }
+     ]
+    }
+   ]
+  },
+  "disabled": {
+   "state": "disabled",
+   "reason": "finish sign-in first"
+  },
+  "sequential": {
+   "state": "sequential",
+   "focused": 2
+  }
+ }
+}

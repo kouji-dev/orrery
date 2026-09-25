@@ -1,0 +1,80 @@
+{
+ "base": {
+  "servers": [
+   {
+    "name": "github",
+    "transport": "stdio",
+    "state": "ok",
+    "detail": "26 tools"
+   },
+   {
+    "name": "linear",
+    "transport": "http",
+    "state": "auth",
+    "detail": "sign in"
+   },
+   {
+    "name": "postgres",
+    "transport": "stdio",
+    "state": "failed",
+    "detail": "ECONNREFUSED :5432"
+   },
+   {
+    "name": "sentry",
+    "transport": "http",
+    "state": "off",
+    "detail": "disabled"
+   }
+  ],
+  "selected": 0
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "tools": [
+    "create_pull_request",
+    "get_issue",
+    "list_commits",
+    "+23 more"
+   ]
+  },
+  "loading": {
+   "servers": [
+    {
+     "name": "github",
+     "transport": "stdio",
+     "state": "ok",
+     "detail": "26 tools"
+    },
+    {
+     "name": "linear",
+     "transport": "http",
+     "state": "auth",
+     "detail": "sign in"
+    },
+    {
+     "name": "postgres",
+     "transport": "stdio",
+     "state": "connecting",
+     "detail": "connecting…"
+    },
+    {
+     "name": "sentry",
+     "transport": "http",
+     "state": "off",
+     "detail": "disabled"
+    }
+   ]
+  },
+  "empty": {
+   "servers": []
+  },
+  "error": {
+   "selected": 2,
+   "note": "postgres: start the database (docker compose up db), then r."
+  },
+  "disabled": {
+   "selected": 3
+  }
+ }
+}

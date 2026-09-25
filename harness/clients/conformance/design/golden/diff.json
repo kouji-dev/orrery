@@ -1,0 +1,2032 @@
+{
+ "id": "diff",
+ "list": 1,
+ "no": "16",
+ "name": "diff",
+ "group": "Content · Tier 2",
+ "desc": "File header with counts, hunk headers, line numbers and +/− lines on tinted rows. At 40 cols one line-number column and long lines wrap under a ↪ gutter. In mono the +/− sign carries it all.",
+ "node": {
+  "type": "diff",
+  "props": {
+   "path": "string",
+   "status": "\"added\" | \"modified\" | \"deleted\" | \"renamed\"",
+   "hunks": "{ header, lines: { n, sign, text }[] }[]",
+   "streaming": "boolean",
+   "collapsed": "boolean",
+   "error": "string?"
+  }
+ },
+ "base": {},
+ "states": [
+  {
+   "name": "default",
+   "keys": "ctrl+o expand file",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "ok"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "@@ -58,4 +58,5 @@ handleStripe",
+      "c": [
+       [
+        18,
+        "ch"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": " 58   const event =                     ",
+      "c": [
+       [
+        6,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    ↪ verifySignature(req);             ",
+      "c": [
+       [
+        6,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": " 59 - await dispatchEvent(event);       ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": " 59 + await withRetry(() =>             ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "    ↪ dispatchEvent(event), 5, 200);    ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": " 60 + // rethrows on exhaustion; Stripe ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "    ↪ retries on 500                    ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "ok"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "@@ -58,4 +58,5 @@ handleStripe",
+      "c": [
+       [
+        18,
+        "ch"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  58   const event = verifySignature(req);                                      ",
+      "c": [
+       [
+        7,
+        "dd"
+       ],
+       [
+        73,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  59 - await dispatchEvent(event);                                              ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        75,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": "  59 + await withRetry(() => dispatchEvent(event), 5, 200);                     ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        75,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "  60 + // rethrows on exhaustion; Stripe retries on 500                         ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        75,
+        "addb"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "ok"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "@@ -58,4 +58,5 @@ handleStripe",
+      "c": [
+       [
+        18,
+        "ch"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  58   const event = verifySignature(req);                                      ",
+      "c": [
+       [
+        7,
+        "dd"
+       ],
+       [
+        73,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  59 - await dispatchEvent(event);                                              ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        75,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": "  59 + await withRetry(() => dispatchEvent(event), 5, 200);                     ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        75,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "  60 + // rethrows on exhaustion; Stripe retries on 500                         ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        75,
+        "addb"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "ok"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "@@ -58,4 +58,5 @@ handleStripe",
+      "c": [
+       [
+        18,
+        "ch"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": " 58   const event =                     ",
+      "c": [
+       [
+        6,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    ↪ verifySignature(req);             ",
+      "c": [
+       [
+        6,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": " 59 - await dispatchEvent(event);       ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": " 59 + await withRetry(() =>             ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "    ↪ dispatchEvent(event), 5, 200);    ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": " 60 + // rethrows on exhaustion; Stripe ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "    ↪ retries on 500                    ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "enter fold hunk|] next|[ prev|o open in editor",
+   "note": "",
+   "props": {
+    "v": "sel"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "ok"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "@@ -58,4 +58,5 @@ handleStripe",
+      "c": [
+       [
+        18,
+        "ch sel"
+       ],
+       [
+        12,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": " 58   const event =                     ",
+      "c": [
+       [
+        6,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    ↪ verifySignature(req);             ",
+      "c": [
+       [
+        6,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": " 59 - await dispatchEvent(event);       ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": " 59 + await withRetry(() =>             ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "    ↪ dispatchEvent(event), 5, 200);    ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": " 60 + // rethrows on exhaustion; Stripe ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "    ↪ retries on 500                    ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "    enter fold · ] next hunk · [ prev",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "ok"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "@@ -58,4 +58,5 @@ handleStripe",
+      "c": [
+       [
+        18,
+        "ch sel"
+       ],
+       [
+        12,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  58   const event = verifySignature(req);                                      ",
+      "c": [
+       [
+        7,
+        "dd"
+       ],
+       [
+        73,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  59 - await dispatchEvent(event);                                              ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        75,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": "  59 + await withRetry(() => dispatchEvent(event), 5, 200);                     ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        75,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "  60 + // rethrows on exhaustion; Stripe retries on 500                         ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        75,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "     enter fold · ] next hunk · [ prev",
+      "c": [
+       [
+        5,
+        ""
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "ok"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "@@ -58,4 +58,5 @@ handleStripe",
+      "c": [
+       [
+        18,
+        "ch sel"
+       ],
+       [
+        12,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  58   const event = verifySignature(req);                                      ",
+      "c": [
+       [
+        7,
+        "dd"
+       ],
+       [
+        73,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  59 - await dispatchEvent(event);                                              ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        75,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": "  59 + await withRetry(() => dispatchEvent(event), 5, 200);                     ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        75,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "  60 + // rethrows on exhaustion; Stripe retries on 500                         ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        75,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "     enter fold · ] next hunk · [ prev",
+      "c": [
+       [
+        5,
+        ""
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "ok"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "@@ -58,4 +58,5 @@ handleStripe",
+      "c": [
+       [
+        18,
+        "ch sel"
+       ],
+       [
+        12,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": " 58   const event =                     ",
+      "c": [
+       [
+        6,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    ↪ verifySignature(req);             ",
+      "c": [
+       [
+        6,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": " 59 - await dispatchEvent(event);       ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": " 59 + await withRetry(() =>             ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "    ↪ dispatchEvent(event), 5, 200);    ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": " 60 + // rethrows on exhaustion; Stripe ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "    ↪ retries on 500                    ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "    enter fold · ] next hunk · [ prev",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "esc stop",
+   "note": "Lines append as the tool writes; counts in the header update in place (fixed-width).",
+   "props": {
+    "v": "stream"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1  writing…",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "ok"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "er"
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "@@ -58,4 +58,5 @@ handleStripe",
+      "c": [
+       [
+        18,
+        "ch"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": " 58   const event =                     ",
+      "c": [
+       [
+        6,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    ↪ verifySignature(req);             ",
+      "c": [
+       [
+        6,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": " 59 - await dispatchEvent(event);       ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": " 59 + await withRetry(() =>             ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "    ↪ dispatchEvent(event), 5, 200);    ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": " 60 + // rethrows on ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        16,
+        "addb"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1  writing…",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "ok"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "er"
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "@@ -58,4 +58,5 @@ handleStripe",
+      "c": [
+       [
+        18,
+        "ch"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  58   const event = verifySignature(req);                                      ",
+      "c": [
+       [
+        7,
+        "dd"
+       ],
+       [
+        73,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  59 - await dispatchEvent(event);                                              ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        75,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": "  59 + await withRetry(() => dispatchEvent(event), 5, 200);                     ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        75,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "  60 + // rethrows on ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        16,
+        "addb"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1  writing…",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "ok"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "er"
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "@@ -58,4 +58,5 @@ handleStripe",
+      "c": [
+       [
+        18,
+        "ch"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  58   const event = verifySignature(req);                                      ",
+      "c": [
+       [
+        7,
+        "dd"
+       ],
+       [
+        73,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  59 - await dispatchEvent(event);                                              ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        75,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": "  59 + await withRetry(() => dispatchEvent(event), 5, 200);                     ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        75,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "  60 + // rethrows on ",
+      "c": [
+       [
+        5,
+        "dd"
+       ],
+       [
+        16,
+        "addb"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1  writing…",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "ok"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "er"
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "@@ -58,4 +58,5 @@ handleStripe",
+      "c": [
+       [
+        18,
+        "ch"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": " 58   const event =                     ",
+      "c": [
+       [
+        6,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    ↪ verifySignature(req);             ",
+      "c": [
+       [
+        6,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": " 59 - await dispatchEvent(event);       ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "delb"
+       ]
+      ]
+     },
+     {
+      "t": " 59 + await withRetry(() =>             ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": "    ↪ dispatchEvent(event), 5, 200);    ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        36,
+        "addb"
+       ]
+      ]
+     },
+     {
+      "t": " 60 + // rethrows on ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        16,
+        "addb"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "v": "empty"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "src/webhooks/stripe.ts  no changes",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "src/webhooks/stripe.ts  no changes",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "src/webhooks/stripe.ts  no changes",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "src/webhooks/stripe.ts  no changes",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "r reload|o open file",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "ok"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "✗ Hunk 2 did not apply: stripe.ts",
+      "c": [
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        31,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  changed on disk. r reloads the file",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  and re-diffs.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "ok"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "✗ Hunk 2 did not apply: stripe.ts changed on disk. r reloads the file and",
+      "c": [
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        71,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  re-diffs.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "ok"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "[error] Hunk 2 did not apply: stripe.ts changed on disk. r reloads the file and",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        71,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        re-diffs.",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        9,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "src/webhooks/stripe.ts  +3 −1",
+      "c": [
+       [
+        22,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "ok"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "[error] Hunk 2 did not apply: stripe.ts",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        31,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        changed on disk. r reloads the",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        30,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        file and re-diffs.",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        18,
+        "er"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "enter open in pager",
+   "note": "Binary and oversize files show a summary row instead of lines.",
+   "props": {
+    "v": "dis"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "assets/logo.png  binary · 48 KB → 51 KB",
+      "c": [
+       [
+        15,
+        "b"
+       ],
+       [
+        24,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "yarn.lock  4,812 lines · enter opens in",
+      "c": [
+       [
+        9,
+        "b"
+       ],
+       [
+        30,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "pager",
+      "c": [
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "assets/logo.png  binary · 48 KB → 51 KB",
+      "c": [
+       [
+        15,
+        "b"
+       ],
+       [
+        24,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "yarn.lock  4,812 lines · enter opens in pager",
+      "c": [
+       [
+        9,
+        "b"
+       ],
+       [
+        36,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "assets/logo.png  binary · 48 KB → 51 KB",
+      "c": [
+       [
+        15,
+        "b"
+       ],
+       [
+        24,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "yarn.lock  4,812 lines · enter opens in pager",
+      "c": [
+       [
+        9,
+        "b"
+       ],
+       [
+        36,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "assets/logo.png  binary · 48 KB → 51 KB",
+      "c": [
+       [
+        15,
+        "b"
+       ],
+       [
+        24,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "yarn.lock  4,812 lines · enter opens in",
+      "c": [
+       [
+        9,
+        "b"
+       ],
+       [
+        30,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "pager",
+      "c": [
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

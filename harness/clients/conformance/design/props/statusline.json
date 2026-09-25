@@ -1,0 +1,98 @@
+{
+ "base": {
+  "config": "[\"mode\",\"git\",\"ctx\",\"cmd:./on-call.sh\",\"model\"]",
+  "slots": [
+   {
+    "kind": "mode",
+    "text": "⏵⏵",
+    "mono": "[accept-edits]"
+   },
+   {
+    "kind": "git",
+    "text": "⎇ fix/stripe-retry *3"
+   },
+   {
+    "kind": "ctx",
+    "text": "ctx 62%"
+   },
+   {
+    "kind": "cmd",
+    "label": "on-call",
+    "text": "@sam"
+   },
+   {
+    "kind": "model",
+    "text": "opus-4.1"
+   }
+  ]
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "editing": 2
+  },
+  "loading": {
+   "slots": [
+    {
+     "kind": "mode",
+     "text": "⏵⏵",
+     "mono": "[accept-edits]"
+    },
+    {
+     "kind": "git",
+     "text": "⎇ fix/stripe-retry *3"
+    },
+    {
+     "kind": "ctx",
+     "text": "ctx 62%"
+    },
+    {
+     "kind": "cmd",
+     "label": "on-call",
+     "state": "loading"
+    },
+    {
+     "kind": "model",
+     "text": "opus-4.1"
+    }
+   ]
+  },
+  "empty": {
+   "config": "statusline = []",
+   "footer": {
+    "mode": "accept",
+    "hints": "",
+    "tokens": "41.2k",
+    "cost": "$0.46",
+    "model": "claude-opus-4.1"
+   }
+  },
+  "error": {
+   "slots": [
+    {
+     "kind": "mode",
+     "text": "⏵⏵",
+     "mono": "[accept-edits]"
+    },
+    {
+     "kind": "git",
+     "text": "⎇ fix/stripe-retry *3"
+    },
+    {
+     "kind": "ctx",
+     "text": "ctx 62%"
+    },
+    {
+     "kind": "cmd",
+     "label": "on-call",
+     "state": "error",
+     "text": "on-call.sh exit 127"
+    },
+    {
+     "kind": "model",
+     "text": "opus-4.1"
+    }
+   ]
+  }
+ }
+}

@@ -504,6 +504,31 @@ model qwen3:4b in=0 out=0
 
 `replay` is how any renderer draws any past session.
 
+### Keys, overlays and themes (decision 0007)
+
+The screen is the design's (`design/harness/`): banner and thread, the
+overlay and dock over the input, the footer with the permission mode, key
+hints, tokens, cost and model.
+
+| Key | Does |
+| --- | --- |
+| `enter` · `shift+enter` | send · newline (while a turn runs, `enter` queues) |
+| `/` | commands, with a popup: `↑↓` move, `tab` complete, `enter` run |
+| `?` on an empty input | every key, filtered as you type |
+| `ctrl+k` | the palette: commands and settings |
+| `ctrl+r` | search what you sent before |
+| `1`–`3` on the welcome | put a suggestion in the input |
+| `shift+↑` | select your last prompt: `c` copy, `r` retry, `e` edit |
+| `ctrl+o` · a click | open or fold the newest reasoning |
+| `pgup` / `pgdn` · `end` · `esc` | scroll the thread · follow again · back to the input |
+| `y` · `a` · `n` · `e` | the consent bar: once, always, deny, the whole request |
+| `esc` · `ctrl+c` · `ctrl+d` | stop · stop (twice on an empty input: quit) · stop and quit |
+
+`/theme` previews `graphite`, `paper`, `ansi-16` and `mono` as you move;
+`ORRERY_THEME=<name>` starts in one, and `NO_COLOR` (or `TERM=dumb`) is mono.
+`/cost` lists what each prompt cost. On the way out the session's summary is
+printed to the normal screen, so it stays in scrollback.
+
 ## 7 · No model at all: the fixture
 
 The fixture provider replays a recorded model stream from a `.jsonl` file. It is

@@ -1,0 +1,1958 @@
+{
+ "id": "mode",
+ "list": 2,
+ "no": "9",
+ "name": "Permission-mode switcher",
+ "group": "Agent work & control",
+ "desc": "shift+tab cycles default → accept edits → plan → bypass. The badge sits at the footer's left edge and is always present. On change, a one-row notice names the new mode and the next one for 2 s.",
+ "node": {
+  "type": "mode",
+  "props": {
+   "value": "\"default\" | \"accept\" | \"plan\" | \"bypass\"",
+   "cycle": "mode[]",
+   "locked": "boolean",
+   "reason": "string?"
+  }
+ },
+ "base": {
+  "m": 0
+ },
+ "states": [
+  {
+   "name": "default",
+   "keys": "shift+tab next mode",
+   "note": "",
+   "props": {
+    "m": 0
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "mode → default  ask before edits ·",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        7,
+        "b d"
+       ],
+       [
+        20,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "next: ⏵⏵ accept edits",
+      "c": [
+       [
+        6,
+        "d"
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "default  shift+tab mode",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "mode → default  ask before edits · next: ⏵⏵ accept edits",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        7,
+        "b d"
+       ],
+       [
+        27,
+        "d"
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "default  shift+tab mode                           41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        27,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "mode → [default]  ask before edits · next: accept-edits",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        9,
+        "b"
+       ],
+       [
+        27,
+        "d"
+       ],
+       [
+        12,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "[default]  shift+tab mode                         41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        9,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        25,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "mode → [default]  ask before edits ·",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        9,
+        "b"
+       ],
+       [
+        20,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "next: accept-edits",
+      "c": [
+       [
+        6,
+        "d"
+       ],
+       [
+        12,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "[default]  shift+tab mode",
+      "c": [
+       [
+        9,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "shift+tab → plan",
+   "note": "",
+   "props": {
+    "m": 1
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "mode → ⏵⏵ accept edits  edits apply,",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        15,
+        "b ac"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "commands ask · next: ⏸ plan",
+      "c": [
+       [
+        21,
+        "d"
+       ],
+       [
+        6,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "⏵⏵ accept edits  shift+tab mode",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "mode → ⏵⏵ accept edits  edits apply, commands ask · next: ⏸ plan",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        15,
+        "b ac"
+       ],
+       [
+        36,
+        "d"
+       ],
+       [
+        6,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "⏵⏵ accept edits  shift+tab mode                   41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        19,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "mode → [accept-edits]  edits apply, commands ask · next: plan",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        14,
+        "b"
+       ],
+       [
+        36,
+        "d"
+       ],
+       [
+        4,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "[accept-edits]  shift+tab mode                    41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "mode → [accept-edits]  edits apply,",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        14,
+        "b"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "commands ask · next: plan",
+      "c": [
+       [
+        21,
+        "d"
+       ],
+       [
+        4,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "[accept-edits]  shift+tab mode",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "plan",
+   "keys": "shift+tab → bypass/default",
+   "note": "",
+   "props": {
+    "m": 2
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "mode → ⏸ plan  read-only; proposes a",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        6,
+        "b ch"
+       ],
+       [
+        23,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "plan · next: ⚠ bypass",
+      "c": [
+       [
+        13,
+        "d"
+       ],
+       [
+        8,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "⏸ plan  shift+tab mode",
+      "c": [
+       [
+        6,
+        "ch"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "mode → ⏸ plan  read-only; proposes a plan · next: ⚠ bypass",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        6,
+        "b ch"
+       ],
+       [
+        37,
+        "d"
+       ],
+       [
+        8,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "⏸ plan  shift+tab mode                            41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        6,
+        "ch"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        28,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "mode → [plan]  read-only; proposes a plan · next: bypass",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        6,
+        "b"
+       ],
+       [
+        37,
+        "d"
+       ],
+       [
+        6,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "[plan]  shift+tab mode                            41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        28,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "mode → [plan]  read-only; proposes a",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        6,
+        "b"
+       ],
+       [
+        23,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "plan · next: bypass",
+      "c": [
+       [
+        13,
+        "d"
+       ],
+       [
+        6,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "[plan]  shift+tab mode",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "bypass",
+   "keys": "shift+tab → default",
+   "note": "",
+   "props": {
+    "m": 3
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "mode → ⚠ bypass  nothing asks · next:",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        8,
+        "b er"
+       ],
+       [
+        22,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "default",
+      "c": [
+       [
+        7,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "⚠ bypass  shift+tab mode",
+      "c": [
+       [
+        8,
+        "er"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "mode → ⚠ bypass  nothing asks · next: default",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        8,
+        "b er"
+       ],
+       [
+        23,
+        "d"
+       ],
+       [
+        7,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "⚠ bypass  shift+tab mode                          41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        8,
+        "er"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        26,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "mode → [bypass]  nothing asks · next: default",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        8,
+        "b"
+       ],
+       [
+        23,
+        "d"
+       ],
+       [
+        7,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "[bypass]  shift+tab mode                          41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        8,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        26,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "mode → [bypass]  nothing asks · next:",
+      "c": [
+       [
+        7,
+        "d"
+       ],
+       [
+        8,
+        "b"
+       ],
+       [
+        22,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "default",
+      "c": [
+       [
+        7,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "[bypass]  shift+tab mode",
+      "c": [
+       [
+        8,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "all modes",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "v": "all"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "default            ask before edits",
+      "c": [
+       [
+        17,
+        "b d"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "⏵⏵ accept edits    edits apply,",
+      "c": [
+       [
+        17,
+        "b ac"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "   commands ask",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "⏸ plan             read-only; proposes",
+      "c": [
+       [
+        17,
+        "b ch"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  a plan",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "⚠ bypass           nothing asks",
+      "c": [
+       [
+        17,
+        "b er"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "default            ask before edits",
+      "c": [
+       [
+        17,
+        "b d"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "⏵⏵ accept edits    edits apply, commands ask",
+      "c": [
+       [
+        17,
+        "b ac"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "⏸ plan             read-only; proposes a plan",
+      "c": [
+       [
+        17,
+        "b ch"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "⚠ bypass           nothing asks",
+      "c": [
+       [
+        17,
+        "b er"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[default]  ask before edits",
+      "c": [
+       [
+        9,
+        "b"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "[accept-edits]  edits apply, commands ask",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "[plan]  read-only; proposes a plan",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "[bypass]  nothing asks",
+      "c": [
+       [
+        8,
+        "b"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[default]  ask before edits",
+      "c": [
+       [
+        9,
+        "b"
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "[accept-edits]  edits apply, commands",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        23,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "ask",
+      "c": [
+       [
+        3,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "[plan]  read-only; proposes a plan",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "[bypass]  nothing asks",
+      "c": [
+       [
+        8,
+        "b"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "",
+   "note": "Mode change is instant.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "empty",
+   "keys": "",
+   "note": "Always has a value.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "error",
+   "keys": "shift+tab next",
+   "note": "",
+   "props": {
+    "m": 3,
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "✗ Bypass is off for this org",
+      "c": [
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        26,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  (policy.toml). Use accept edits, or",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  ask an admin.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "⚠ bypass  shift+tab mode",
+      "c": [
+       [
+        8,
+        "er"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "✗ Bypass is off for this org (policy.toml). Use accept edits, or ask an admin.",
+      "c": [
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        76,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "⚠ bypass  shift+tab mode                          41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        8,
+        "er"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        26,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[error] Bypass is off for this org (policy.toml). Use accept edits, or ask an",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        69,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        admin.",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        6,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "[bypass]  shift+tab mode                          41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        8,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        26,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[error] Bypass is off for this org",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        26,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        (policy.toml). Use accept edits,",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        32,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        or ask an admin.",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        16,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "[bypass]  shift+tab mode",
+      "c": [
+       [
+        8,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "y|n answer first",
+   "note": "",
+   "props": {
+    "m": 1,
+    "v": "dis"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "mode is locked while the consent bar is",
+      "c": [
+       [
+        39,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "open",
+      "c": [
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "⏵⏵ accept edits  mode locked · y · n",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        4,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "mode is locked while the consent bar is open",
+      "c": [
+       [
+        44,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "⏵⏵ accept edits  mode locked · y · n              41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        4,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        14,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "mode is locked while the consent bar is open",
+      "c": [
+       [
+        44,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "[accept-edits]  mode locked · y · n               41.2k · $0.46  claude-opus-4.1",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        4,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        15,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "mode is locked while the consent bar is",
+      "c": [
+       [
+        39,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "open",
+      "c": [
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "[accept-edits]  mode locked · y · n",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        4,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "41.2k                    claude-opus-4.1",
+      "c": [
+       [
+        5,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

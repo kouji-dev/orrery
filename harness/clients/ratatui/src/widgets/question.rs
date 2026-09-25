@@ -195,7 +195,7 @@ pub fn consent_bar(
             None => "the deadline passed; the kernel used the fallback".to_owned(),
         }
     } else {
-        const KEYS: &str = "[a] allow once  [s] always  [d] deny";
+        const KEYS: &str = "[y] allow once  [a] always  [n] deny";
         let clock = format!("{}s", remaining_ms.div_ceil(1000));
         let pad = inner
             .saturating_sub(KEYS.chars().count() + clock.chars().count())

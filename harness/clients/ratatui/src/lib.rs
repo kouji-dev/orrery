@@ -36,6 +36,7 @@ pub mod event;
 pub mod footer;
 pub mod host;
 pub mod live;
+pub mod paint;
 pub mod scrollback;
 pub mod terminal;
 pub mod testing;

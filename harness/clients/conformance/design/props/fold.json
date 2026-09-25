@@ -1,0 +1,40 @@
+{
+ "base": {
+  "state": "done",
+  "seconds": 6,
+  "open": false,
+  "text": "Handler returns 500 on any throw. Stripe retries hourly, so a blip loses minutes. Retry locally: 5 attempts, base 200 ms, full jitter; keep 500 as the last resort."
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": true
+  },
+  "loading": {
+   "state": "streaming",
+   "seconds": 4
+  },
+  "expanded": {
+   "state": "streaming",
+   "seconds": 4,
+   "open": true,
+   "rows": 3
+  },
+  "done open": {
+   "open": true,
+   "rows": 4
+  },
+  "empty": {
+   "state": "hidden"
+  },
+  "error": {
+   "state": "cut",
+   "seconds": 3,
+   "open": true,
+   "rows": 4
+  },
+  "disabled": {
+   "state": "redacted"
+  }
+ }
+}

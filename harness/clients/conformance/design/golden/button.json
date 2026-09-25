@@ -1,0 +1,1214 @@
+{
+ "id": "button",
+ "list": 1,
+ "no": "24",
+ "name": "button",
+ "group": "Content · Tier 2",
+ "desc": "[ Label ] with a key letter. Focus fills it with the accent (reverse video in mono). Loading swaps the label for a spinner at the same width.",
+ "node": {
+  "type": "button",
+  "props": {
+   "label": "string",
+   "key": "string?",
+   "state": "\"idle\" | \"busy\" | \"error\" | \"disabled\"",
+   "reason": "string?",
+   "primary": "boolean"
+  }
+ },
+ "base": {},
+ "states": [
+  {
+   "name": "default",
+   "keys": "tab focus",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "[ Open PR ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "[ Open PR ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[ Open PR ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[ Open PR ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "enter press|tab next|o shortcut",
+   "note": "",
+   "props": {
+    "v": "sel"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "[ Open PR ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        11,
+        "btn"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "[ Open PR ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        11,
+        "btn"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[ Open PR ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        11,
+        "btn"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[ Open PR ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        11,
+        "btn"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "esc cancel",
+   "note": "",
+   "props": {
+    "v": "load"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "[  Opening  ]  [ Copy diff ]  [",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  Discard ]",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "[  Opening  ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[  Opening  ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[  Opening  ]  [ Copy diff ]  [",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  Discard ]",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "",
+   "note": "A button always has a label.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "error",
+   "keys": "o retry",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "[ Open PR ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "✗ gh is not signed in. Run gh auth",
+      "c": [
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        32,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  login, then press o again.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        26,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "[ Open PR ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "✗ gh is not signed in. Run gh auth login, then press o again.",
+      "c": [
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        59,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[ Open PR ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "[error] gh is not signed in. Run gh auth login, then press o again.",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        59,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[ Open PR ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "[error] gh is not signed in. Run gh auth",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        32,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        login, then press o again.",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        26,
+        "er"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "p push first",
+   "note": "",
+   "props": {
+    "v": "dis"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "[ Open PR ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        11,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "Open PR needs a pushed branch · p push",
+      "c": [
+       [
+        38,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "first",
+      "c": [
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "[ Open PR ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        11,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "Open PR needs a pushed branch · p push first",
+      "c": [
+       [
+        44,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[ Open PR ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        11,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "Open PR needs a pushed branch · p push first",
+      "c": [
+       [
+        44,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[ Open PR ]  [ Copy diff ]  [ Discard ]",
+      "c": [
+       [
+        11,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "Open PR needs a pushed branch · p push",
+      "c": [
+       [
+        38,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "first",
+      "c": [
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

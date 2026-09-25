@@ -1,0 +1,926 @@
+{
+ "id": "queue",
+ "list": 1,
+ "no": "10",
+ "name": "Queued messages",
+ "group": "Chrome · Tier 1",
+ "desc": "Messages typed while a turn runs, shown as \"⎿ queued: …\" under the thread. They send in order when the turn ends. Steering (L2·16) is separate and interrupts at the next tool boundary.",
+ "node": {
+  "type": "queue",
+  "props": {
+   "items": "{ id, text, state: \"queued\" | \"sending\" | \"held\" | \"dropped\" }[]",
+   "selected": "number?"
+  }
+ },
+ "base": {
+  "v": "q"
+ },
+ "states": [
+  {
+   "name": "default",
+   "keys": "↑ select queued|ctrl+x clear queue",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "⎿ queued: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "⎿ queued: then open a draft PR",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "⎿ queued: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "⎿ queued: then open a draft PR",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "⎿ queued: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "⎿ queued: then open a draft PR",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "⎿ queued: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "⎿ queued: then open a draft PR",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "e edit|x drop|↑↓ move|esc back",
+   "note": "",
+   "props": {
+    "v": "sel"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "⎿ queued: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "⎿ queued: then open a draft PR",
+      "c": [
+       [
+        2,
+        "dd sel"
+       ],
+       [
+        8,
+        "d sel"
+       ],
+       [
+        20,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     }
+    ],
+    "80": [
+     {
+      "t": "⎿ queued: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "⎿ queued: then open a draft PR                                   e edit · x drop",
+      "c": [
+       [
+        2,
+        "dd sel"
+       ],
+       [
+        8,
+        "d sel"
+       ],
+       [
+        20,
+        "i sel"
+       ],
+       [
+        35,
+        "sel"
+       ],
+       [
+        15,
+        "d2 sel"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     }
+    ],
+    "80m": [
+     {
+      "t": "⎿ queued: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "⎿ queued: then open a draft PR                                   e edit · x drop",
+      "c": [
+       [
+        2,
+        "dd sel"
+       ],
+       [
+        8,
+        "d sel"
+       ],
+       [
+        20,
+        "i sel"
+       ],
+       [
+        35,
+        "sel"
+       ],
+       [
+        15,
+        "d2 sel"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     }
+    ],
+    "40m": [
+     {
+      "t": "⎿ queued: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "⎿ queued: then open a draft PR",
+      "c": [
+       [
+        2,
+        "dd sel"
+       ],
+       [
+        8,
+        "d sel"
+       ],
+       [
+        20,
+        "i sel"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "esc stop",
+   "note": "",
+   "props": {
+    "v": "send"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "⎿  sending: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "⎿ queued: then open a draft PR",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "⎿  sending: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "⎿ queued: then open a draft PR",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "⎿  sending: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "⎿ queued: then open a draft PR",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "⎿  sending: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "⎿ queued: then open a draft PR",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        8,
+        "d"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "",
+   "note": "Renders zero rows. Nothing is reserved; the region only exists while something is queued.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "error",
+   "keys": "↑ restore to input",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "⎿ ✗ dropped: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        11,
+        "er"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  The turn ended with an error. ↑ puts",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        36,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  it back in the input.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "⎿ ✗ dropped: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        11,
+        "er"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  The turn ended with an error. ↑ puts it back in the input.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        58,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "⎿ [dropped] dropped: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "b"
+       ],
+       [
+        10,
+        "er"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  The turn ended with an error. ↑ puts it back in the input.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        58,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "⎿ [dropped] dropped: also update",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "b"
+       ],
+       [
+        10,
+        "er"
+       ],
+       [
+        11,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  CHANGELOG.md",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  The turn ended with an error. ↑ puts",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        36,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  it back in the input.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "y|n answer consent",
+   "note": "",
+   "props": {
+    "v": "held"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "⎿ held: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        6,
+        "at"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "⎿ held: then open a draft PR",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        6,
+        "at"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  sends after you answer the consent bar",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "⎿ held: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        6,
+        "at"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "⎿ held: then open a draft PR",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        6,
+        "at"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  sends after you answer the consent bar",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "⎿ held: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        6,
+        "at"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "⎿ held: then open a draft PR",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        6,
+        "at"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  sends after you answer the consent bar",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "⎿ held: also update CHANGELOG.md",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        6,
+        "at"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "⎿ held: then open a draft PR",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        6,
+        "at"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  sends after you answer the consent bar",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

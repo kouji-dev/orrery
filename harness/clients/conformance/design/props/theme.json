@@ -1,0 +1,38 @@
+{
+ "base": {
+  "themes": [
+   {
+    "id": "graphite",
+    "label": "dark · default"
+   },
+   {
+    "id": "paper",
+    "label": "light"
+   },
+   {
+    "id": "ansi-16",
+    "label": "your terminal palette"
+   },
+   {
+    "id": "mono",
+    "label": "no colour · words for marks"
+   }
+  ],
+  "selected": 0
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": 1
+  },
+  "ansi-16": {
+   "selected": 2
+  },
+  "mono": {
+   "selected": 3
+  },
+  "error": {
+   "error": "Theme file ~/.orrery/themes/nord.toml: --sem-add is not a colour. Fix it, or pick another."
+  }
+ }
+}

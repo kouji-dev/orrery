@@ -1,0 +1,134 @@
+{
+ "base": {
+  "keys": [
+   {
+    "key": "enter",
+    "action": "send"
+   },
+   {
+    "key": "shift+enter",
+    "action": "newline"
+   },
+   {
+    "key": "↑ / ↓",
+    "action": "history"
+   },
+   {
+    "key": "ctrl+r",
+    "action": "search history"
+   },
+   {
+    "key": "/",
+    "action": "commands"
+   },
+   {
+    "key": "@",
+    "action": "files"
+   },
+   {
+    "key": "!",
+    "action": "shell"
+   },
+   {
+    "key": "esc",
+    "action": "stop turn"
+   },
+   {
+    "key": "esc esc",
+    "action": "rewind"
+   },
+   {
+    "key": "shift+tab",
+    "action": "mode"
+   },
+   {
+    "key": "ctrl+o",
+    "action": "reasoning"
+   },
+   {
+    "key": "ctrl+k",
+    "action": "palette"
+   },
+   {
+    "key": "pgup/pgdn",
+    "action": "scroll"
+   },
+   {
+    "key": "ctrl+c",
+    "action": "interrupt · quit"
+   }
+  ],
+  "visible": 10
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "filter": "s"
+  },
+  "empty": {
+   "filter": "zz"
+  },
+  "disabled": {
+   "keys": [
+    {
+     "key": "enter",
+     "action": "send"
+    },
+    {
+     "key": "shift+enter",
+     "action": "newline"
+    },
+    {
+     "key": "↑ / ↓",
+     "action": "history"
+    },
+    {
+     "key": "ctrl+r",
+     "action": "search history"
+    },
+    {
+     "key": "/",
+     "action": "commands"
+    },
+    {
+     "key": "@",
+     "action": "files"
+    },
+    {
+     "key": "!",
+     "action": "shell"
+    },
+    {
+     "key": "esc",
+     "action": "stop turn"
+    },
+    {
+     "key": "esc esc",
+     "action": "rewind",
+     "disabled": true
+    },
+    {
+     "key": "shift+tab",
+     "action": "mode"
+    },
+    {
+     "key": "ctrl+o",
+     "action": "reasoning"
+    },
+    {
+     "key": "ctrl+k",
+     "action": "palette"
+    },
+    {
+     "key": "pgup/pgdn",
+     "action": "scroll"
+    },
+    {
+     "key": "ctrl+c",
+     "action": "interrupt · quit"
+    }
+   ],
+   "note": "esc esc is off: no checkpoints in this session"
+  }
+ }
+}

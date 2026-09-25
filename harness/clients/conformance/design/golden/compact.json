@@ -1,0 +1,798 @@
+{
+ "id": "compact",
+ "list": 2,
+ "no": "21",
+ "name": "Compaction marker",
+ "group": "Context, cost & model",
+ "desc": "A full-width rule in the thread where history was summarized. ctrl+o expands the summary the model now sees; scrolling up past it still shows the original turns (dim).",
+ "node": {
+  "type": "compaction",
+  "props": {
+   "turns": "number",
+   "before": "tokens",
+   "after": "tokens",
+   "summary": "string",
+   "state": "\"running\" | \"done\" | \"failed\"",
+   "auto": "boolean"
+  }
+ },
+ "base": {},
+ "states": [
+  {
+   "name": "default",
+   "keys": "ctrl+o view summary",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "── history summarized · 14 turns · 11…──",
+      "c": [
+       [
+        3,
+        "dd"
+       ],
+       [
+        19,
+        "i"
+       ],
+       [
+        16,
+        "d"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "── history summarized · 14 turns · 118k → 2.1k tok · ctrl+o ────────────────────",
+      "c": [
+       [
+        3,
+        "dd"
+       ],
+       [
+        19,
+        "i"
+       ],
+       [
+        37,
+        "d"
+       ],
+       [
+        21,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "── history summarized · 14 turns · 118k → 2.1k tok · ctrl+o ────────────────────",
+      "c": [
+       [
+        3,
+        "dd"
+       ],
+       [
+        19,
+        "i"
+       ],
+       [
+        37,
+        "d"
+       ],
+       [
+        21,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "── history summarized · 14 turns · 11…──",
+      "c": [
+       [
+        3,
+        "dd"
+       ],
+       [
+        19,
+        "i"
+       ],
+       [
+        16,
+        "d"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "enter view summary",
+   "note": "",
+   "props": {
+    "v": "sel"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "── history summarized · 14 turns · 11…──",
+      "c": [
+       [
+        3,
+        "dd sel"
+       ],
+       [
+        19,
+        "i sel"
+       ],
+       [
+        16,
+        "d sel"
+       ],
+       [
+        2,
+        "dd sel"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "── history summarized · 14 turns · 118k → 2.1k tok · ctrl+o ────────────────────",
+      "c": [
+       [
+        3,
+        "dd sel"
+       ],
+       [
+        19,
+        "i sel"
+       ],
+       [
+        37,
+        "d sel"
+       ],
+       [
+        21,
+        "dd sel"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "── history summarized · 14 turns · 118k → 2.1k tok · ctrl+o ────────────────────",
+      "c": [
+       [
+        3,
+        "dd sel"
+       ],
+       [
+        19,
+        "i sel"
+       ],
+       [
+        37,
+        "d sel"
+       ],
+       [
+        21,
+        "dd sel"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "── history summarized · 14 turns · 11…──",
+      "c": [
+       [
+        3,
+        "dd sel"
+       ],
+       [
+        19,
+        "i sel"
+       ],
+       [
+        16,
+        "d sel"
+       ],
+       [
+        2,
+        "dd sel"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "expanded",
+   "keys": "ctrl+o collapse",
+   "note": "",
+   "props": {
+    "v": "open"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "── history summarized · 14 turns · 11…──",
+      "c": [
+       [
+        3,
+        "dd"
+       ],
+       [
+        19,
+        "i"
+       ],
+       [
+        16,
+        "d"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  │ User is fixing PAY-412 on",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        25,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "    fix/stripe-retry. withRetry() added",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        35,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "    in src/webhooks/retry.ts; tests",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        31,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "    pass; not pushed.",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        17,
+        "it d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "── history summarized · 14 turns · 118k → 2.1k tok ─────────────────────────────",
+      "c": [
+       [
+        3,
+        "dd"
+       ],
+       [
+        19,
+        "i"
+       ],
+       [
+        28,
+        "d"
+       ],
+       [
+        30,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  │ User is fixing PAY-412 on fix/stripe-retry. withRetry() added in",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        64,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "    src/webhooks/retry.ts; tests pass; not pushed.",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        46,
+        "it d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "── history summarized · 14 turns · 118k → 2.1k tok ─────────────────────────────",
+      "c": [
+       [
+        3,
+        "dd"
+       ],
+       [
+        19,
+        "i"
+       ],
+       [
+        28,
+        "d"
+       ],
+       [
+        30,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  │ User is fixing PAY-412 on fix/stripe-retry. withRetry() added in",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        64,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "    src/webhooks/retry.ts; tests pass; not pushed.",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        46,
+        "it d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "── history summarized · 14 turns · 11…──",
+      "c": [
+       [
+        3,
+        "dd"
+       ],
+       [
+        19,
+        "i"
+       ],
+       [
+        16,
+        "d"
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  │ User is fixing PAY-412 on",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        25,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "    fix/stripe-retry. withRetry() added",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        35,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "    in src/webhooks/retry.ts; tests",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        31,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "    pass; not pushed.",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        17,
+        "it d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "esc cancel",
+   "note": "",
+   "props": {
+    "v": "load"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "──  summarizing 14 turns… ─────────────",
+      "c": [
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        22,
+        "d"
+       ],
+       [
+        14,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "──  summarizing 14 turns… ─────────────────────────────────────────────────────",
+      "c": [
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        22,
+        "d"
+       ],
+       [
+        54,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "──  summarizing 14 turns… ─────────────────────────────────────────────────────",
+      "c": [
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        22,
+        "d"
+       ],
+       [
+        54,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "──  summarizing 14 turns… ─────────────",
+      "c": [
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        22,
+        "d"
+       ],
+       [
+        14,
+        "dd"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "",
+   "note": "Only placed after a compaction.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "error",
+   "keys": "/compact 8|/new",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "── ✗ compaction failed ─────────────────",
+      "c": [
+       [
+        40,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  History is unchanged. /compact 8 keeps",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  the last 8 turns verbatim; /new starts",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  fresh.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "── ✗ compaction failed ─────────────────────────────────────────────────────────",
+      "c": [
+       [
+        80,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  History is unchanged. /compact 8 keeps the last 8 turns verbatim; /new starts",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        77,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  fresh.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "── [error] compaction failed ───────────────────────────────────────────────────",
+      "c": [
+       [
+        3,
+        "er"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        70,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  History is unchanged. /compact 8 keeps the last 8 turns verbatim; /new starts",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        77,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  fresh.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "── [error] compaction failed ───────────",
+      "c": [
+       [
+        3,
+        "er"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        30,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  History is unchanged. /compact 8 keeps",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  the last 8 turns verbatim; /new starts",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  fresh.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "",
+   "note": "—",
+   "props": null,
+   "na": true
+  }
+ ]
+}

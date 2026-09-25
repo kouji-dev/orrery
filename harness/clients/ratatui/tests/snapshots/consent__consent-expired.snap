@@ -15,6 +15,6 @@ expression: expired
 │ the deadline passed; the kernel used the fallback        │
 └──────────────────────────────────────────────────────────┘
 ╭──────────────────────────────────────────────────────────╮
-│ > answer above: a allow once · s always · d deny         │
+│ > answer above: y allow once · a always · n deny         │
 ╰──────────────────────────────────────────────────────────╯
   esc to interrupt · ^C cancel        no model — /providers

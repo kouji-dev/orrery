@@ -1,0 +1,1457 @@
+{
+ "id": "status",
+ "list": 1,
+ "no": "4",
+ "name": "Agent status pin",
+ "group": "Chrome · Tier 1",
+ "desc": "Pinned to the newest turn. Seven agent states, each with an animated 13-px pixel mark (2 cells) or a spinner glyph, a title, a dim detail line and elapsed time. The row is reserved once a turn exists, so state changes never shift the layout.",
+ "node": {
+  "type": "status",
+  "props": {
+   "state": "\"idle\" | \"loading\" | \"thinking\" | \"executing\" | \"waiting\" | \"done\" | \"error\"",
+   "title": "string",
+   "detail": "string?",
+   "startedAt": "epoch ms",
+   "tokens": "{ in, out }?",
+   "mark": "\"pixel\" | \"spinner\""
+  }
+ },
+ "base": {
+  "st": "thinking",
+  "title": "Thinking",
+  "t": "3s",
+  "det": "planning the retry wrapper",
+  "tok": "↑ 1.2k  ↓ 340"
+ },
+ "states": [
+  {
+   "name": "default",
+   "keys": "enter send|/ commands",
+   "note": "",
+   "props": {
+    "st": "idle",
+    "title": "Ready",
+    "t": "1m 52s ago",
+    "det": "type a prompt · / commands",
+    "tok": ""
+   },
+   "renders": {
+    "40": [
+     {
+      "t": " Ready · 1m 52s ago                   ",
+      "c": [
+       [
+        2,
+        "px:idle"
+       ],
+       [
+        19,
+        "d"
+       ],
+       [
+        19,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "   type a prompt · / commands",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": " Ready · 1m 52s ago                                                           ",
+      "c": [
+       [
+        2,
+        "px:idle"
+       ],
+       [
+        19,
+        "d"
+       ],
+       [
+        59,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "   type a prompt · / commands",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[idle] Ready · 1m 52s ago                                                       ",
+      "c": [
+       [
+        12,
+        "b"
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        55,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": " type a prompt · / commands",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[idle] Ready · 1m 52s ago               ",
+      "c": [
+       [
+        12,
+        "b"
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        15,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": " type a prompt · / commands",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "",
+   "note": "Not focusable. esc stops the turn from anywhere.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "loading",
+   "keys": "esc cancel",
+   "note": "",
+   "props": {
+    "st": "loading",
+    "title": "Loading",
+    "t": "1s",
+    "det": "connecting to anthropic",
+    "tok": ""
+   },
+   "renders": {
+    "40": [
+     {
+      "t": " Loading · 1s                         ",
+      "c": [
+       [
+        2,
+        "px:loading"
+       ],
+       [
+        8,
+        "lv"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        25,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "   connecting to anthropic",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        23,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": " Loading · 1s                                                                 ",
+      "c": [
+       [
+        2,
+        "px:loading"
+       ],
+       [
+        8,
+        "lv"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        65,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "   connecting to anthropic",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        23,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[loading] Loading · 1s                                                          ",
+      "c": [
+       [
+        17,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        58,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": " connecting to anthropic",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        23,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[loading] Loading · 1s                  ",
+      "c": [
+       [
+        17,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        18,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": " connecting to anthropic",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        23,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "thinking",
+   "keys": "esc stop|ctrl+o reasoning",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": " Thinking · 3s           ↑ 1.2k  ↓ 340",
+      "c": [
+       [
+        2,
+        "px:thinking"
+       ],
+       [
+        9,
+        "ac"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        11,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "   planning the retry wrapper",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": " Thinking · 3s                                                   ↑ 1.2k  ↓ 340",
+      "c": [
+       [
+        2,
+        "px:thinking"
+       ],
+       [
+        9,
+        "ac"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        51,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "   planning the retry wrapper",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[thinking] Thinking · 3s                                           ↑ 1.2k  ↓ 340",
+      "c": [
+       [
+        19,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        43,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": " planning the retry wrapper",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[thinking] Thinking · 3s   ↑ 1.2k  ↓ 340",
+      "c": [
+       [
+        19,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": " planning the retry wrapper",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "executing",
+   "keys": "esc stop|ctrl+b background it",
+   "note": "",
+   "props": {
+    "st": "executing",
+    "title": "Running npm test",
+    "t": "8s",
+    "det": "Bash · webhook suite · 14/20 files"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": " Running npm test · 8s   ↑ 1.2k  ↓ 340",
+      "c": [
+       [
+        2,
+        "px:executing"
+       ],
+       [
+        17,
+        "lv"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "   Bash · webhook suite · 14/20 files",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": " Running npm test · 8s                                           ↑ 1.2k  ↓ 340",
+      "c": [
+       [
+        2,
+        "px:executing"
+       ],
+       [
+        17,
+        "lv"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        43,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "   Bash · webhook suite · 14/20 files",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[executing] Running npm test · 8s                                  ↑ 1.2k  ↓ 340",
+      "c": [
+       [
+        28,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        34,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": " Bash · webhook suite · 14/20 files",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[executing] Running npm test · 8s",
+      "c": [
+       [
+        28,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": " Bash · webhook suite · 14/20 files",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "waiting",
+   "keys": "y allow|n deny|esc deny & stop",
+   "note": "",
+   "props": {
+    "st": "waiting",
+    "title": "Waiting for you",
+    "t": "8s",
+    "det": "answer the consent bar below",
+    "tok": ""
+   },
+   "renders": {
+    "40": [
+     {
+      "t": " Waiting for you · 8s                 ",
+      "c": [
+       [
+        2,
+        "px:waiting"
+       ],
+       [
+        16,
+        "at"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        17,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "   answer the consent bar below",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": " Waiting for you · 8s                                                         ",
+      "c": [
+       [
+        2,
+        "px:waiting"
+       ],
+       [
+        16,
+        "at"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        57,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "   answer the consent bar below",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[waiting] Waiting for you · 8s                                                  ",
+      "c": [
+       [
+        25,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        50,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": " answer the consent bar below",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[waiting] Waiting for you · 8s          ",
+      "c": [
+       [
+        25,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        10,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": " answer the consent bar below",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "done",
+   "keys": "enter next prompt",
+   "note": "",
+   "props": {
+    "st": "done",
+    "title": "Done",
+    "t": "1m 52s",
+    "det": "9 tools · 41.2k tokens · $0.46",
+    "tok": ""
+   },
+   "renders": {
+    "40": [
+     {
+      "t": " Done · 1m 52s                        ",
+      "c": [
+       [
+        2,
+        "px:done"
+       ],
+       [
+        5,
+        "ok"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        24,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "   9 tools · 41.2k tokens · $0.46",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        30,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": " Done · 1m 52s                                                                ",
+      "c": [
+       [
+        2,
+        "px:done"
+       ],
+       [
+        5,
+        "ok"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        64,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "   9 tools · 41.2k tokens · $0.46",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        30,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[done] Done · 1m 52s                                                            ",
+      "c": [
+       [
+        11,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        60,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": " 9 tools · 41.2k tokens · $0.46",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        30,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[done] Done · 1m 52s                    ",
+      "c": [
+       [
+        11,
+        "b"
+       ],
+       [
+        9,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": " 9 tools · 41.2k tokens · $0.46",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        30,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "r retry|/model",
+   "note": "",
+   "props": {
+    "st": "error",
+    "title": "Error",
+    "t": "4s",
+    "det": "anthropic 529 overloaded · r retry · /model switch",
+    "tok": ""
+   },
+   "renders": {
+    "40": [
+     {
+      "t": " Error · 4s                           ",
+      "c": [
+       [
+        2,
+        "px:error"
+       ],
+       [
+        6,
+        "er"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        27,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "   anthropic 529 overloaded · r retry ·",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        36,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "   /model switch",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": " Error · 4s                                                                   ",
+      "c": [
+       [
+        2,
+        "px:error"
+       ],
+       [
+        6,
+        "er"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        67,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "   anthropic 529 overloaded · r retry · /model switch",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        50,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[error] Error · 4s                                                              ",
+      "c": [
+       [
+        13,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        62,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": " anthropic 529 overloaded · r retry · /model switch",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        50,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[error] Error · 4s                      ",
+      "c": [
+       [
+        13,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        22,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": " anthropic 529 overloaded · r retry ·",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        36,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": " /model switch",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "spinner",
+   "keys": "esc stop",
+   "note": "Spinner fallback for terminals without truecolor: · ✢ ✳ ∗ ✻ ✽ at 140 ms.",
+   "props": {
+    "spinner": 1
+   },
+   "renders": {
+    "40": [
+     {
+      "t": " Thinking · 3s            ↑ 1.2k  ↓ 340",
+      "c": [
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        9,
+        "ac"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        12,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "   planning the retry wrapper",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": " Thinking · 3s                                                    ↑ 1.2k  ↓ 340",
+      "c": [
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        9,
+        "ac"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        52,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "   planning the retry wrapper",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[thinking] Thinking · 3s                                           ↑ 1.2k  ↓ 340",
+      "c": [
+       [
+        19,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        43,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": " planning the retry wrapper",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[thinking] Thinking · 3s   ↑ 1.2k  ↓ 340",
+      "c": [
+       [
+        19,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": " planning the retry wrapper",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "",
+   "note": "Renders nothing before the first turn. Once a turn exists the two rows stay reserved.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "disabled",
+   "keys": "↑ edit prompt",
+   "note": "",
+   "props": {
+    "st": "idle",
+    "title": "Stopped",
+    "t": "12s",
+    "det": "interrupted with esc · ↑ edits your prompt",
+    "tok": ""
+   },
+   "renders": {
+    "40": [
+     {
+      "t": " Stopped · 12s                        ",
+      "c": [
+       [
+        2,
+        "px:idle"
+       ],
+       [
+        14,
+        "d"
+       ],
+       [
+        24,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "   interrupted with esc · ↑ edits your",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        35,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "   prompt",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": " Stopped · 12s                                                                ",
+      "c": [
+       [
+        2,
+        "px:idle"
+       ],
+       [
+        14,
+        "d"
+       ],
+       [
+        64,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "   interrupted with esc · ↑ edits your prompt",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        42,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[idle] Stopped · 12s                                                            ",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        60,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": " interrupted with esc · ↑ edits your prompt",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        42,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[idle] Stopped · 12s                    ",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        20,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": " interrupted with esc · ↑ edits your",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        35,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": " prompt",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

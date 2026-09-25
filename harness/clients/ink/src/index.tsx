@@ -166,12 +166,25 @@ export async function main(argv = process.argv.slice(2), env = process.env): Pro
     process.stdout.write("\x1b[?1049h");
     process.on("exit", leave);
   }
-  const app = render(<App connection={connection} session={id} />, { exitOnCtrlC: false });
+  // The exit summary (element L2·35) goes to the normal screen, after it is
+  // given back.
+  let summary = "";
+  const app = render(
+    <App
+      connection={connection}
+      session={id}
+      onLeave={(text) => {
+        summary = text;
+      }}
+    />,
+    { exitOnCtrlC: false },
+  );
   try {
     await app.waitUntilExit();
   } finally {
     connection.close();
     leave();
+    if (summary !== "") process.stdout.write(`${summary}\n`);
   }
 }
 

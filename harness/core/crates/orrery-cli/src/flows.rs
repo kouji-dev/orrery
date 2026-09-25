@@ -330,6 +330,87 @@ impl Flows {
         answer
     }
 
+    /// Put one of the design's pickers up in the overlay (decision 0007) and
+    /// wait for the option chosen: a `choose` intent carrying its index (or
+    /// its value), or Esc. `values` are the options' values, in the order the
+    /// element lists them. The overlay closes either way, and the thread keeps
+    /// one line saying what was picked.
+    pub(crate) async fn ask_element(
+        &self,
+        id: &str,
+        el: &str,
+        props: serde_json::Value,
+        values: &[String],
+        labels: &[String],
+        said: &str,
+    ) -> Result<String, FlowError> {
+        // No screen (a script down a pipe): the same choice as a question,
+        // which is what such a script answers.
+        if !self.publisher.declared() {
+            let choices = values.iter().zip(labels).map(|(v, l)| Choice { value: v.clone(), label: l.clone() }).collect();
+            let default = props.get("selected").and_then(serde_json::Value::as_u64).and_then(|i| values.get(usize::try_from(i).ok()?)).cloned();
+            return self.choose(said, choices, default).await;
+        }
+        let (tx, rx) = oneshot::channel();
+        self.waiting_nodes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id.to_owned(), tx);
+        self.publisher.ui_put(
+            crate::view::OVERLAY,
+            id,
+            orrery_proto::Node::new(orrery_proto::NodeKind::Element { el: el.to_owned(), props }),
+        );
+        self.publisher
+            .ui_status(orrery_proto::AgentState::Waiting, "needs your answer", None);
+        self.publisher.ui_input_labelled(
+            orrery_proto::InputMode::Answer,
+            "choose above",
+            None,
+            Some("↑↓ move · enter choose · esc cancel"),
+        );
+        let cancel = self
+            .cancel
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let answer = tokio::select! {
+            answer = rx => answer.map_err(|_| FlowError::Cancelled),
+            () = cancel.cancelled() => Err(FlowError::Cancelled),
+        };
+        self.waiting_nodes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(id);
+        self.publisher.ui_take(crate::view::OVERLAY, id);
+        self.publisher.ui_input_prompt();
+        self.publisher
+            .ui_status(orrery_proto::AgentState::Loading, "working", Some("esc to cancel"));
+        let (_, value) = answer?;
+        let picked = match &value {
+            serde_json::Value::Number(n) => n.as_u64().and_then(|i| values.get(usize::try_from(i).ok()?)).cloned(),
+            serde_json::Value::String(s) if values.contains(s) => Some(s.clone()),
+            _ => None,
+        }
+        .ok_or_else(|| FlowError::Said(format!("`{value}` is not one of the options")))?;
+        let label = values.iter().position(|v| v == &picked).and_then(|i| labels.get(i)).cloned().unwrap_or_else(|| picked.clone());
+        self.say(&format!("✓ {said} {label}"), TextStyle::Muted);
+        Ok(picked)
+    }
+
+    /// Put one of the design's elements in the thread, as what the run shows
+    /// (a listing: servers, skills). It stays, as the transcript's record.
+    pub(crate) fn show_element(&self, id: &str, el: &str, mut props: serde_json::Value) {
+        // A record, not a question: no row is under a cursor.
+        if let Some(o) = props.as_object_mut() {
+            o.insert("selected".into(), serde_json::json!(u32::MAX));
+        }
+        self.publisher.ui_notice(
+            id,
+            orrery_proto::Node::new(orrery_proto::NodeKind::Element { el: el.to_owned(), props }),
+        );
+    }
+
     /// Stop the flow in flight, if there is one.
     pub fn cancel(&self) {
         self.cancel
@@ -378,9 +459,24 @@ impl Flows {
                     .switcher
                     .current()
                     .map(|(id, model)| format!("{id} · {model}")),
+                harness: self
+                    .config
+                    .resolve()
+                    .ok()
+                    .map(|r| r.profile.name.clone())
+                    .filter(|n| !n.is_empty())
+                    .or_else(|| Some("default".to_owned())),
+                branch: crate::view::git_branch(&self.config.workspace),
             },
             commands,
         ));
+        self.publisher.ui_notice(
+            crate::view::WELCOME,
+            orrery_proto::Node::new(orrery_proto::NodeKind::Element {
+                el: "firstrun".to_owned(),
+                props: crate::view::welcome(&self.config.workspace),
+            }),
+        );
     }
 
     /// One flow, in its run envelope, to its end. `echo` when the person typed
@@ -593,40 +689,68 @@ impl Flows {
         )
         .await;
         let current = self.switcher.current();
-        let mut choices = Vec::new();
+        // The design's model picker (element L2·20): one group per provider,
+        // its models under it, and a row to add one it does not list.
+        let mut values: Vec<String> = Vec::new();
+        let mut labels: Vec<String> = Vec::new();
+        let mut groups = Vec::new();
+        let mut selected = 0usize;
         for row in &rows {
+            let mut models = Vec::new();
             for model in row.offered() {
                 let in_use = current
                     .as_ref()
                     .is_some_and(|(id, m)| id == &row.id && m == &model.id);
-                let label = match (&model.label, in_use) {
+                if in_use {
+                    selected = values.len();
+                }
+                labels.push(match (&model.label, in_use) {
                     (Some(label), true) => format!("{} · {}  ({label}) — in use", row.id, model.id),
                     (Some(label), false) => format!("{} · {}  ({label})", row.id, model.id),
                     (None, true) => format!("{} · {} — in use", row.id, model.id),
                     (None, false) => format!("{} · {}", row.id, model.id),
-                };
-                choices.push(Choice {
-                    value: format!("{} {}", row.id, model.id),
-                    label,
                 });
-            }
-            if let Listed::Failed(why) | Listed::Refused(why) = &row.listed {
-                self.say(&format!("{}: {why}", row.id), TextStyle::Warning);
+                models.push(serde_json::json!({
+                    "id": model.id,
+                    "note": if in_use { Some("in use".to_owned()) } else { model.label.clone() },
+                }));
+                values.push(format!("{} {}", row.id, model.id));
             }
             // Every provider, listing or not: a model it does not list yet,
             // or one it cannot list at all, is added by its id and saved.
-            choices.push(Choice {
-                value: format!("{ADD_MODEL}{}", row.id),
-                label: format!("{} · + add a model…", row.id),
-            });
+            models.push(serde_json::json!({ "id": "+ add a model…" }));
+            values.push(format!("{ADD_MODEL}{}", row.id));
+            labels.push(format!("{} · + add a model…", row.id));
+            if let Listed::Failed(why) | Listed::Refused(why) = &row.listed
+                && !self.publisher.declared()
+            {
+                self.say(&format!("{}: {why}", row.id), TextStyle::Warning);
+            }
+            let (status, attention) = match &row.listed {
+                Listed::Failed(why) | Listed::Refused(why) => (why.clone(), true),
+                Listed::CannotList => ("cannot list · add one by id".to_owned(), false),
+                Listed::Models(_) => (row.label.clone(), false),
+            };
+            groups.push(serde_json::json!({ "provider": row.id, "status": status, "attention": attention, "models": models }));
         }
-        choices.push(Choice {
-            value: ADD_PROVIDER.to_owned(),
-            label: "+ set up a provider (/providers)".to_owned(),
-        });
+        groups.push(serde_json::json!({
+            "provider": "+",
+            "status": "another provider",
+            "models": [{ "id": "set up a provider (/providers)" }],
+        }));
+        values.push(ADD_PROVIDER.to_owned());
+        labels.push("+ set up a provider (/providers)".to_owned());
 
-        let default = current.map(|(id, m)| format!("{id} {m}"));
-        let picked = self.choose("Which model?", choices, default).await?;
+        let picked = self
+            .ask_element(
+                "models",
+                "models",
+                serde_json::json!({ "groups": groups, "selected": selected }),
+                &values,
+                &labels,
+                "Which model?",
+            )
+            .await?;
         if picked == ADD_PROVIDER {
             return Box::pin(self.providers(None)).await;
         }

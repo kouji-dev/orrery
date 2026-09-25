@@ -1,0 +1,59 @@
+{
+ "base": {
+  "chips": [
+   {
+    "text": "image #1 · 240 KB"
+   },
+   {
+    "text": "build.log · 12 KB"
+   }
+  ],
+  "typed": "what is wrong in this screenshot?",
+  "hint": "↑ select chips|ctrl+v paste image"
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": 1,
+   "hint": "del remove|←→ move|esc text"
+  },
+  "loading": {
+   "chips": [
+    {
+     "text": "image #1 · 240 KB"
+    },
+    {
+     "text": "image #2 · 40%",
+     "state": "uploading"
+    }
+   ]
+  },
+  "error": {
+   "chips": [
+    {
+     "text": "image #1 · 240 KB"
+    },
+    {
+     "text": "image #3 too big",
+     "state": "rejected"
+    }
+   ],
+   "message": [
+    "error",
+    "image #3 is 24 MB; the limit is 20 MB. del removes it."
+   ]
+  },
+  "disabled": {
+   "chips": [
+    {
+     "text": "image #1 · no vision",
+     "state": "unsupported"
+    }
+   ],
+   "message": [
+    "warn",
+    "claude-haiku-4.5 cannot read images. /model to switch, or del to drop."
+   ]
+  }
+ }
+}

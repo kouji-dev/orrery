@@ -48,7 +48,8 @@ impl Flows {
                 "remove".to_owned()
             }
             _ => {
-                self.say(&self.mcp_listing()?, TextStyle::Plain);
+                // The design's MCP view (element L2·25): one row per server.
+                self.show_element("mcp-servers", "mcp", self.mcp_element()?);
                 self.choose(
                     "MCP servers",
                     vec![
@@ -68,7 +69,36 @@ impl Flows {
         }
     }
 
+    /// The servers as the MCP view draws them: name, transport, whether this
+    /// session connected it.
+    fn mcp_element(&self) -> Result<serde_json::Value, FlowError> {
+        let resolved = self.config.resolve()?;
+        let mut names: Vec<String> = Vec::new();
+        for key in resolved.values.keys_under("mcp_servers") {
+            if let Some(name) = key.split('.').nth(1)
+                && !names.iter().any(|n| n == name)
+            {
+                names.push(name.to_owned());
+            }
+        }
+        let servers: Vec<serde_json::Value> = names
+            .iter()
+            .map(|name| {
+                let http = resolved.values.str(&format!("mcp_servers.{name}.url")).is_some();
+                let live = self.mcp_at_start.contains(name);
+                serde_json::json!({
+                    "name": name,
+                    "transport": if http { "http" } else { "stdio" },
+                    "state": if live { "ok" } else { "off" },
+                    "detail": if live { "connected" } else { "restart to connect" },
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({ "servers": servers, "selected": 0 }))
+    }
+
     /// One line per declared server, and whether this session connected it.
+    #[allow(dead_code, reason = "the text listing, for a client without the MCP view")]
     fn mcp_listing(&self) -> Result<String, FlowError> {
         let resolved = self.config.resolve()?;
         let mut names: Vec<String> = Vec::new();
@@ -181,7 +211,8 @@ impl Flows {
         let add = match arg {
             Some(a) if a.trim_start().starts_with("add") => true,
             _ => {
-                self.say(&self.skills_listing()?, TextStyle::Plain);
+                // The design's skills manager (element L2·26).
+                self.show_element("skills-list", "skills", self.skills_element()?);
                 self.choose(
                     "Skills",
                     vec![choice("add", "+ add a skill"), choice("done", "done")],
@@ -271,6 +302,19 @@ impl Flows {
         Ok(visible.len())
     }
 
+    fn skills_element(&self) -> Result<serde_json::Value, FlowError> {
+        let resolved = self.config.resolve()?;
+        let found = crate::cmd::skills::discover_in(&resolved);
+        let items: Vec<serde_json::Value> = found
+            .skills
+            .for_agent("main")
+            .into_iter()
+            .map(|s| serde_json::json!({ "name": s.name, "version": s.description, "state": "on" }))
+            .collect();
+        Ok(serde_json::json!({ "items": items, "selected": 0 }))
+    }
+
+    #[allow(dead_code, reason = "the text listing, for a client without the skills view")]
     fn skills_listing(&self) -> Result<String, FlowError> {
         let resolved = self.config.resolve()?;
         let found = crate::cmd::skills::discover_in(&resolved);

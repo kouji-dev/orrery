@@ -1,0 +1,46 @@
+{
+ "base": {
+  "buttons": [
+   {
+    "label": "Open PR",
+    "primary": true,
+    "busy": "Opening"
+   },
+   {
+    "label": "Copy diff"
+   },
+   {
+    "label": "Discard"
+   }
+  ]
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "focused": 0
+  },
+  "loading": {
+   "pressed": 0
+  },
+  "error": {
+   "error": "gh is not signed in. Run gh auth login, then press o again."
+  },
+  "disabled": {
+   "buttons": [
+    {
+     "label": "Open PR",
+     "primary": true,
+     "busy": "Opening",
+     "disabled": true
+    },
+    {
+     "label": "Copy diff"
+    },
+    {
+     "label": "Discard"
+    }
+   ],
+   "note": "Open PR needs a pushed branch · p push first"
+  }
+ }
+}

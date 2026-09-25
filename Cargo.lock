@@ -5319,6 +5319,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "orrery-cells"
+version = "0.0.0"
+dependencies = [
+ "orrery-client",
+ "orrery-proto",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "orrery-cli"
 version = "0.0.0"
 dependencies = [
@@ -5413,6 +5423,7 @@ dependencies = [
  "crossterm",
  "insta",
  "orrery-agui",
+ "orrery-cells",
  "orrery-client",
  "orrery-client-host",
  "orrery-ported",

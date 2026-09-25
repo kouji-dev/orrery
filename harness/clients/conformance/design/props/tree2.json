@@ -1,0 +1,53 @@
+{
+ "base": {
+  "turns": [
+   {
+    "lane": "",
+    "n": "1",
+    "prompt": "read the handler"
+   },
+   {
+    "lane": "",
+    "n": "2",
+    "prompt": "add withRetry()"
+   },
+   {
+    "lane": "├─",
+    "n": "3",
+    "prompt": "run tests",
+    "branch": "main"
+   },
+   {
+    "lane": "│ ",
+    "n": "4",
+    "prompt": "fix off-by-one",
+    "branch": "main",
+    "current": true
+   },
+   {
+    "lane": "└─",
+    "n": "3′",
+    "prompt": "try p-retry library",
+    "branch": "fork · 2h"
+   }
+  ],
+  "selected": 3
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": 4
+  },
+  "loading": {
+   "selected": 4,
+   "busy": "switching to fork 3′…"
+  },
+  "empty": {
+   "turns": []
+  },
+  "error": {
+   "selected": 4,
+   "error": "Fork 3′ checkpoint is missing (pruned after 30 days). Chat restores; code does not."
+  }
+ }
+}

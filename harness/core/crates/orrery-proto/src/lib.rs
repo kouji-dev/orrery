@@ -59,7 +59,7 @@ pub use surface::{
 };
 pub use tool::ToolDescriptor;
 pub use ui::{
-    ActionId, AgentState, CommandSpec, InputMode, LayoutMode, ListItem, Node, NodeId, NodeKind,
-    TurnMeta, UiDoc, UiError, UiOp,
+    ActionId, AgentState, CommandSpec, ContextUse, ELEMENTS, InputMode, LayoutMode, ListItem, Node,
+    NodeId, NodeKind, TIER1_ELEMENTS, TurnMeta, UiDoc, UiError, UiOp,
 };
 pub use verdict::Verdict;

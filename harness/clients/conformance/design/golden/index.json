@@ -1,0 +1,443 @@
+[
+ {
+  "id": "banner",
+  "list": 1,
+  "no": "1",
+  "name": "Banner",
+  "states": 6
+ },
+ {
+  "id": "thread",
+  "list": 1,
+  "no": "2",
+  "name": "Thread",
+  "states": 6
+ },
+ {
+  "id": "message",
+  "list": 1,
+  "no": "3",
+  "name": "Message / turn",
+  "states": 7
+ },
+ {
+  "id": "status",
+  "list": 1,
+  "no": "4",
+  "name": "Agent status pin",
+  "states": 11
+ },
+ {
+  "id": "fold",
+  "list": 1,
+  "no": "5",
+  "name": "Reasoning fold",
+  "states": 8
+ },
+ {
+  "id": "dock",
+  "list": 1,
+  "no": "6",
+  "name": "Dock",
+  "states": 7
+ },
+ {
+  "id": "consent",
+  "list": 1,
+  "no": "7",
+  "name": "Consent bar",
+  "states": 7
+ },
+ {
+  "id": "input",
+  "list": 1,
+  "no": "8",
+  "name": "Input",
+  "states": 10
+ },
+ {
+  "id": "slash",
+  "list": 1,
+  "no": "9",
+  "name": "Slash-command completion",
+  "states": 7
+ },
+ {
+  "id": "queue",
+  "list": 1,
+  "no": "10",
+  "name": "Queued messages",
+  "states": 6
+ },
+ {
+  "id": "footer",
+  "list": 1,
+  "no": "11",
+  "name": "Footer",
+  "states": 7
+ },
+ {
+  "id": "text",
+  "list": 1,
+  "no": "12",
+  "name": "text",
+  "states": 6
+ },
+ {
+  "id": "markdown",
+  "list": 1,
+  "no": "13",
+  "name": "markdown",
+  "states": 6
+ },
+ {
+  "id": "table",
+  "list": 1,
+  "no": "14",
+  "name": "table",
+  "states": 6
+ },
+ {
+  "id": "tree",
+  "list": 1,
+  "no": "15",
+  "name": "tree",
+  "states": 6
+ },
+ {
+  "id": "diff",
+  "list": 1,
+  "no": "16",
+  "name": "diff",
+  "states": 6
+ },
+ {
+  "id": "progress",
+  "list": 1,
+  "no": "17",
+  "name": "progress",
+  "states": 6
+ },
+ {
+  "id": "stream",
+  "list": 1,
+  "no": "18",
+  "name": "stream",
+  "states": 6
+ },
+ {
+  "id": "task",
+  "list": 1,
+  "no": "19",
+  "name": "task",
+  "states": 6
+ },
+ {
+  "id": "question",
+  "list": 1,
+  "no": "20",
+  "name": "question",
+  "states": 6
+ },
+ {
+  "id": "form",
+  "list": 1,
+  "no": "21",
+  "name": "form",
+  "states": 7
+ },
+ {
+  "id": "stack",
+  "list": 1,
+  "no": "22",
+  "name": "stack / section",
+  "states": 6
+ },
+ {
+  "id": "list",
+  "list": 1,
+  "no": "23",
+  "name": "list",
+  "states": 6
+ },
+ {
+  "id": "button",
+  "list": 1,
+  "no": "24",
+  "name": "button",
+  "states": 6
+ },
+ {
+  "id": "command",
+  "list": 1,
+  "no": "25",
+  "name": "command",
+  "states": 6
+ },
+ {
+  "id": "collapsible",
+  "list": 1,
+  "no": "26",
+  "name": "collapsible",
+  "states": 6
+ },
+ {
+  "id": "custom",
+  "list": 1,
+  "no": "27",
+  "name": "custom (extension fallback)",
+  "states": 6
+ },
+ {
+  "id": "mention",
+  "list": 2,
+  "no": "1",
+  "name": "@-mention file picker",
+  "states": 6
+ },
+ {
+  "id": "attach",
+  "list": 2,
+  "no": "2",
+  "name": "Attachment chips",
+  "states": 6
+ },
+ {
+  "id": "palette",
+  "list": 2,
+  "no": "3",
+  "name": "Command palette",
+  "states": 6
+ },
+ {
+  "id": "search",
+  "list": 2,
+  "no": "4",
+  "name": "History & transcript search",
+  "states": 6
+ },
+ {
+  "id": "help",
+  "list": 2,
+  "no": "5",
+  "name": "Help & key sheet",
+  "states": 6
+ },
+ {
+  "id": "vim",
+  "list": 2,
+  "no": "6",
+  "name": "Vim-mode indicator",
+  "states": 6
+ },
+ {
+  "id": "actions",
+  "list": 2,
+  "no": "7",
+  "name": "Message actions",
+  "states": 6
+ },
+ {
+  "id": "rewind",
+  "list": 2,
+  "no": "8",
+  "name": "Rewind / checkpoint picker",
+  "states": 6
+ },
+ {
+  "id": "mode",
+  "list": 2,
+  "no": "9",
+  "name": "Permission-mode switcher",
+  "states": 9
+ },
+ {
+  "id": "plan",
+  "list": 2,
+  "no": "10",
+  "name": "Plan-mode proposal card",
+  "states": 6
+ },
+ {
+  "id": "todos",
+  "list": 2,
+  "no": "11",
+  "name": "Pinned todo panel",
+  "states": 7
+ },
+ {
+  "id": "editapprove",
+  "list": 2,
+  "no": "12",
+  "name": "Edit approval",
+  "states": 6
+ },
+ {
+  "id": "toolcard",
+  "list": 2,
+  "no": "13",
+  "name": "Tool call card",
+  "states": 6
+ },
+ {
+  "id": "agents",
+  "list": 2,
+  "no": "14",
+  "name": "Subagents panel",
+  "states": 6
+ },
+ {
+  "id": "bg",
+  "list": 2,
+  "no": "15",
+  "name": "Background processes",
+  "states": 6
+ },
+ {
+  "id": "steer",
+  "list": 2,
+  "no": "16",
+  "name": "Steering / interject",
+  "states": 6
+ },
+ {
+  "id": "ctxmeter",
+  "list": 2,
+  "no": "17",
+  "name": "Context-window meter",
+  "states": 8
+ },
+ {
+  "id": "context",
+  "list": 2,
+  "no": "18",
+  "name": "Context breakdown (/context)",
+  "states": 6
+ },
+ {
+  "id": "cost",
+  "list": 2,
+  "no": "19",
+  "name": "Cost / usage (/cost)",
+  "states": 6
+ },
+ {
+  "id": "models",
+  "list": 2,
+  "no": "20",
+  "name": "Model picker",
+  "states": 6
+ },
+ {
+  "id": "compact",
+  "list": 2,
+  "no": "21",
+  "name": "Compaction marker",
+  "states": 7
+ },
+ {
+  "id": "resume",
+  "list": 2,
+  "no": "22",
+  "name": "Session resume picker",
+  "states": 6
+ },
+ {
+  "id": "tree2",
+  "list": 2,
+  "no": "23",
+  "name": "Session tree / branches",
+  "states": 6
+ },
+ {
+  "id": "oauth",
+  "list": 2,
+  "no": "24",
+  "name": "Provider / OAuth screen",
+  "states": 7
+ },
+ {
+  "id": "mcp",
+  "list": 2,
+  "no": "25",
+  "name": "MCP servers view",
+  "states": 6
+ },
+ {
+  "id": "skills",
+  "list": 2,
+  "no": "26",
+  "name": "Skills / extensions manager",
+  "states": 6
+ },
+ {
+  "id": "trust",
+  "list": 2,
+  "no": "27",
+  "name": "Workspace trust prompt",
+  "states": 6
+ },
+ {
+  "id": "firstrun",
+  "list": 2,
+  "no": "28",
+  "name": "First-run / empty state",
+  "states": 6
+ },
+ {
+  "id": "theme",
+  "list": 2,
+  "no": "29",
+  "name": "Theme picker",
+  "states": 8
+ },
+ {
+  "id": "toast",
+  "list": 2,
+  "no": "30",
+  "name": "Toasts",
+  "states": 9
+ },
+ {
+  "id": "retry",
+  "list": 2,
+  "no": "31",
+  "name": "Retry banner",
+  "states": 7
+ },
+ {
+  "id": "update",
+  "list": 2,
+  "no": "32",
+  "name": "Update-available notice",
+  "states": 7
+ },
+ {
+  "id": "git",
+  "list": 2,
+  "no": "33",
+  "name": "Git status slot",
+  "states": 7
+ },
+ {
+  "id": "statusline",
+  "list": 2,
+  "no": "34",
+  "name": "Customizable status line",
+  "states": 6
+ },
+ {
+  "id": "exit",
+  "list": 2,
+  "no": "35",
+  "name": "Exit summary",
+  "states": 6
+ },
+ {
+  "id": "notify",
+  "list": 2,
+  "no": "36",
+  "name": "Turn-complete notification",
+  "states": 7
+ }
+]

@@ -1,0 +1,65 @@
+{
+ "base": {
+  "items": [
+   {
+    "label": "Anthropic",
+    "detail": "Claude Pro / Max · oauth"
+   },
+   {
+    "label": "OpenAI",
+    "detail": "ChatGPT Plus / Pro · oauth"
+   },
+   {
+    "label": "Google",
+    "detail": "Gemini API key"
+   },
+   {
+    "label": "Azure OpenAI",
+    "detail": "needs an org admin",
+    "disabled": true
+   }
+  ],
+  "selected": 0
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": 2
+  },
+  "loading": {
+   "items": [
+    {
+     "label": "Anthropic",
+     "detail": "Claude Pro / Max · oauth"
+    },
+    {
+     "label": "OpenAI",
+     "detail": "ChatGPT Plus / Pro · oauth"
+    }
+   ],
+   "state": "loading",
+   "note": "detecting local models…"
+  },
+  "empty": {
+   "state": "empty",
+   "note": "no providers installed · /providers add"
+  },
+  "error": {
+   "items": [
+    {
+     "label": "Anthropic",
+     "detail": "Claude Pro / Max · oauth"
+    },
+    {
+     "label": "OpenAI",
+     "detail": "ChatGPT Plus / Pro · oauth"
+    }
+   ],
+   "state": "error",
+   "error": "Could not read providers.toml line 7. Fix it, then r."
+  },
+  "disabled": {
+   "state": "disabled"
+  }
+ }
+}

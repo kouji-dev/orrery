@@ -1,0 +1,2196 @@
+{
+ "id": "message",
+ "list": 1,
+ "no": "3",
+ "name": "Message / turn",
+ "group": "Chrome · Tier 1",
+ "desc": "User prompt echoed as \"> …\" on a tinted band; model prose under a ● gutter; one outcome line closes the turn.",
+ "node": {
+  "type": "turn",
+  "props": {
+   "prompt": "string",
+   "items": "Node[]",
+   "outcome": "\"done\" | \"interrupted\" | \"error\" | null",
+   "meta": "{ ms, tools, cost }",
+   "error": "{ message, action }?",
+   "rewound": "boolean"
+  }
+ },
+ "base": {
+  "k": "done"
+ },
+ "states": [
+  {
+   "name": "default",
+   "keys": "↑ edit last prompt|ctrl+o expand",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "> add retries to the stripe webhook     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        33,
+        "bgp i"
+       ],
+       [
+        5,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "  handler, cap at 5                     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        17,
+        "bgp i"
+       ],
+       [
+        21,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● Fixed. withRetry() makes 5 attempts",
+      "c": [
+       [
+        37,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  with full jitter; the handler still",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  returns 500 if every attempt fails.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "✓ done · 1m 52s · 9 tools · $0.46",
+      "c": [
+       [
+        6,
+        "ok"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "> add retries to the stripe webhook handler, cap at 5                           ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        51,
+        "bgp i"
+       ],
+       [
+        27,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● Fixed. withRetry() makes 5 attempts with full jitter; the handler still",
+      "c": [
+       [
+        73,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  returns 500 if every attempt fails.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "✓ done · 1m 52s · 9 tools · $0.46",
+      "c": [
+       [
+        6,
+        "ok"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "> add retries to the stripe webhook handler, cap at 5                           ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        51,
+        "bgp i"
+       ],
+       [
+        27,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● Fixed. withRetry() makes 5 attempts with full jitter; the handler still",
+      "c": [
+       [
+        73,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  returns 500 if every attempt fails.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "[done] · 1m 52s · 9 tools · $0.46",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "> add retries to the stripe webhook     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        33,
+        "bgp i"
+       ],
+       [
+        5,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "  handler, cap at 5                     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        17,
+        "bgp i"
+       ],
+       [
+        21,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● Fixed. withRetry() makes 5 attempts",
+      "c": [
+       [
+        37,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  with full jitter; the handler still",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  returns 500 if every attempt fails.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "[done] · 1m 52s · 9 tools · $0.46",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "c copy|r retry|e edit & resend|f fork|esc",
+   "note": "Selected with ↑ from an empty input or a click. Actions are element L2·7.",
+   "props": {
+    "k": "sel"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "> add retries to the stripe webhook     ",
+      "c": [
+       [
+        2,
+        "bgp d sel"
+       ],
+       [
+        33,
+        "bgp i sel"
+       ],
+       [
+        5,
+        "bgp sel"
+       ]
+      ]
+     },
+     {
+      "t": "  handler, cap at 5                     ",
+      "c": [
+       [
+        2,
+        "bgp d sel"
+       ],
+       [
+        17,
+        "bgp i sel"
+       ],
+       [
+        21,
+        "bgp sel"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● Fixed. withRetry() makes 5 attempts",
+      "c": [
+       [
+        37,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  with full jitter; the handler still",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  returns 500 if every attempt fails.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "✓ done · 1m 52s · 9 tools · $0.46",
+      "c": [
+       [
+        6,
+        "ok"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy · r retry · e edit · f fork",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "> add retries to the stripe webhook handler, cap at 5                           ",
+      "c": [
+       [
+        2,
+        "bgp d sel"
+       ],
+       [
+        51,
+        "bgp i sel"
+       ],
+       [
+        27,
+        "bgp sel"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● Fixed. withRetry() makes 5 attempts with full jitter; the handler still",
+      "c": [
+       [
+        73,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  returns 500 if every attempt fails.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "✓ done · 1m 52s · 9 tools · $0.46",
+      "c": [
+       [
+        6,
+        "ok"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy · r retry · e edit · f fork · esc",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "> add retries to the stripe webhook handler, cap at 5                           ",
+      "c": [
+       [
+        2,
+        "bgp d sel"
+       ],
+       [
+        51,
+        "bgp i sel"
+       ],
+       [
+        27,
+        "bgp sel"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● Fixed. withRetry() makes 5 attempts with full jitter; the handler still",
+      "c": [
+       [
+        73,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  returns 500 if every attempt fails.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "[done] · 1m 52s · 9 tools · $0.46",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy · r retry · e edit · f fork · esc",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "> add retries to the stripe webhook     ",
+      "c": [
+       [
+        2,
+        "bgp d sel"
+       ],
+       [
+        33,
+        "bgp i sel"
+       ],
+       [
+        5,
+        "bgp sel"
+       ]
+      ]
+     },
+     {
+      "t": "  handler, cap at 5                     ",
+      "c": [
+       [
+        2,
+        "bgp d sel"
+       ],
+       [
+        17,
+        "bgp i sel"
+       ],
+       [
+        21,
+        "bgp sel"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● Fixed. withRetry() makes 5 attempts",
+      "c": [
+       [
+        37,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  with full jitter; the handler still",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  returns 500 if every attempt fails.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "[done] · 1m 52s · 9 tools · $0.46",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  c copy · r retry · e edit · f fork",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "esc stop|ctrl+o reasoning",
+   "note": "Streams in place: the block grows downward; wrapped lines never re-flow above the caret.",
+   "props": {
+    "k": "stream"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "> add retries to the stripe webhook     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        33,
+        "bgp i"
+       ],
+       [
+        5,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "  handler, cap at 5                     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        17,
+        "bgp i"
+       ],
+       [
+        21,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● The handler calls dispatchEvent once",
+      "c": [
+       [
+        38,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  and returns 500 on any throw, so a",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  transient failure waits for ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        27,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "> add retries to the stripe webhook handler, cap at 5                           ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        51,
+        "bgp i"
+       ],
+       [
+        27,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● The handler calls dispatchEvent once and returns 500 on any throw, so a",
+      "c": [
+       [
+        73,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  transient failure waits for ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        27,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "> add retries to the stripe webhook handler, cap at 5                           ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        51,
+        "bgp i"
+       ],
+       [
+        27,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● The handler calls dispatchEvent once and returns 500 on any throw, so a",
+      "c": [
+       [
+        73,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  transient failure waits for ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        27,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "> add retries to the stripe webhook     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        33,
+        "bgp i"
+       ],
+       [
+        5,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "  handler, cap at 5                     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        17,
+        "bgp i"
+       ],
+       [
+        21,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● The handler calls dispatchEvent once",
+      "c": [
+       [
+        38,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  and returns 500 on any throw, so a",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  transient failure waits for ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        27,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "r retry|/model",
+   "note": "",
+   "props": {
+    "k": "empty"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "> add retries to the stripe webhook     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        33,
+        "bgp i"
+       ],
+       [
+        5,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "  handler, cap at 5                     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        17,
+        "bgp i"
+       ],
+       [
+        21,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● (empty response)",
+      "c": [
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  The model returned no text. r retries;",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  /model switches model.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        22,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "> add retries to the stripe webhook handler, cap at 5                           ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        51,
+        "bgp i"
+       ],
+       [
+        27,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● (empty response)",
+      "c": [
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  The model returned no text. r retries; /model switches model.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        61,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "> add retries to the stripe webhook handler, cap at 5                           ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        51,
+        "bgp i"
+       ],
+       [
+        27,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● (empty response)",
+      "c": [
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  The model returned no text. r retries; /model switches model.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        61,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "> add retries to the stripe webhook     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        33,
+        "bgp i"
+       ],
+       [
+        5,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "  handler, cap at 5                     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        17,
+        "bgp i"
+       ],
+       [
+        21,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● (empty response)",
+      "c": [
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  The model returned no text. r retries;",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  /model switches model.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        22,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "r retry|/model|ctrl+o details",
+   "note": "",
+   "props": {
+    "k": "error"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "> add retries to the stripe webhook     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        33,
+        "bgp i"
+       ],
+       [
+        5,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "  handler, cap at 5                     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        17,
+        "bgp i"
+       ],
+       [
+        21,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "✗ error · anthropic 529 overloaded · 4s",
+      "c": [
+       [
+        7,
+        "er"
+       ],
+       [
+        32,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  r retry now · /model switch model ·",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ctrl+o details",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "> add retries to the stripe webhook handler, cap at 5                           ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        51,
+        "bgp i"
+       ],
+       [
+        27,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "✗ error · anthropic 529 overloaded · 4s",
+      "c": [
+       [
+        7,
+        "er"
+       ],
+       [
+        32,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  r retry now · /model switch model · ctrl+o details",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        50,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "> add retries to the stripe webhook handler, cap at 5                           ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        51,
+        "bgp i"
+       ],
+       [
+        27,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "[error] · anthropic 529 overloaded · 4s",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        32,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  r retry now · /model switch model · ctrl+o details",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        50,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "> add retries to the stripe webhook     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        33,
+        "bgp i"
+       ],
+       [
+        5,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "  handler, cap at 5                     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        17,
+        "bgp i"
+       ],
+       [
+        21,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "[error] · anthropic 529 overloaded · 4s",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        32,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  r retry now · /model switch model ·",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ctrl+o details",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "esc×2 restore",
+   "note": "After a rewind, later turns stay visible but dim until the next prompt drops them.",
+   "props": {
+    "k": "rew"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "> add retries to the stripe webhook     ",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  handler, cap at 5                     ",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● Fixed. withRetry() makes 5 attempts",
+      "c": [
+       [
+        37,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  with full jitter; the handler still",
+      "c": [
+       [
+        37,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  returns 500 if every attempt fails.",
+      "c": [
+       [
+        37,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "✓ done · 1m 52s · 9 tools · $0.46",
+      "c": [
+       [
+        33,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  (rewound · esc esc to restore)",
+      "c": [
+       [
+        32,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "> add retries to the stripe webhook handler, cap at 5                           ",
+      "c": [
+       [
+        80,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● Fixed. withRetry() makes 5 attempts with full jitter; the handler still",
+      "c": [
+       [
+        73,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  returns 500 if every attempt fails.",
+      "c": [
+       [
+        37,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "✓ done · 1m 52s · 9 tools · $0.46",
+      "c": [
+       [
+        33,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  (rewound · esc esc to restore)",
+      "c": [
+       [
+        32,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "> add retries to the stripe webhook handler, cap at 5                           ",
+      "c": [
+       [
+        80,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● Fixed. withRetry() makes 5 attempts with full jitter; the handler still",
+      "c": [
+       [
+        73,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  returns 500 if every attempt fails.",
+      "c": [
+       [
+        37,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "[done] · 1m 52s · 9 tools · $0.46",
+      "c": [
+       [
+        33,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  (rewound · esc esc to restore)",
+      "c": [
+       [
+        32,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "> add retries to the stripe webhook     ",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  handler, cap at 5                     ",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● Fixed. withRetry() makes 5 attempts",
+      "c": [
+       [
+        37,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  with full jitter; the handler still",
+      "c": [
+       [
+        37,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  returns 500 if every attempt fails.",
+      "c": [
+       [
+        37,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "[done] · 1m 52s · 9 tools · $0.46",
+      "c": [
+       [
+        33,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  (rewound · esc esc to restore)",
+      "c": [
+       [
+        32,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "interrupted",
+   "keys": "↑ edit prompt|enter resend",
+   "note": "",
+   "props": {
+    "k": "int"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "> add retries to the stripe webhook     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        33,
+        "bgp i"
+       ],
+       [
+        5,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "  handler, cap at 5                     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        17,
+        "bgp i"
+       ],
+       [
+        21,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● I'll read the handler first, then",
+      "c": [
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "× interrupted · 12s · ↑ edits your",
+      "c": [
+       [
+        13,
+        "at"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  prompt",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "> add retries to the stripe webhook handler, cap at 5                           ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        51,
+        "bgp i"
+       ],
+       [
+        27,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● I'll read the handler first, then",
+      "c": [
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "× interrupted · 12s · ↑ edits your prompt",
+      "c": [
+       [
+        13,
+        "at"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "> add retries to the stripe webhook handler, cap at 5                           ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        51,
+        "bgp i"
+       ],
+       [
+        27,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● I'll read the handler first, then",
+      "c": [
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "[interrupted] · 12s · ↑ edits your prompt",
+      "c": [
+       [
+        13,
+        "b"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "> add retries to the stripe webhook     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        33,
+        "bgp i"
+       ],
+       [
+        5,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "  handler, cap at 5                     ",
+      "c": [
+       [
+        2,
+        "bgp d"
+       ],
+       [
+        17,
+        "bgp i"
+       ],
+       [
+        21,
+        "bgp"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "● I'll read the handler first, then",
+      "c": [
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "[interrupted] · 12s · ↑ edits your",
+      "c": [
+       [
+        13,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "prompt",
+      "c": [
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

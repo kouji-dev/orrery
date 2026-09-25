@@ -1,0 +1,1545 @@
+{
+ "id": "ctxmeter",
+ "list": 2,
+ "no": "17",
+ "name": "Context-window meter",
+ "group": "Context, cost & model",
+ "desc": "10-cell bar in the footer. Accent below 80%, attention from 80% with ▲. At 90% a notice row appears above the input; at 95% auto-compact runs and a compaction marker (L2·21) lands in the thread.",
+ "node": {
+  "type": "footer.context",
+  "props": {
+   "used": "number",
+   "limit": "number",
+   "warnAt": "0.8",
+   "compactAt": "0.95",
+   "state": "\"ok\" | \"warn\" | \"compacting\" | \"unknown\""
+  }
+ },
+ "base": {
+  "ctx": 62
+ },
+ "states": [
+  {
+   "name": "default",
+   "keys": "/context breakdown",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "⏵⏵ accept edits  esc stop",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "ctx ━━━━━━━━━━ 62%       claude-opus-4.1",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        6,
+        "ac"
+       ],
+       [
+        4,
+        "dd"
+       ],
+       [
+        4,
+        "d"
+       ],
+       [
+        7,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "⏵⏵ accept edits  esc stop      ctx ━━━━━━━━━━ 62%  124k · $1.82  claude-opus-4.1",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        6,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ],
+       [
+        6,
+        "ac"
+       ],
+       [
+        4,
+        "dd"
+       ],
+       [
+        4,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[accept-edits]  esc stop     ctx [######....] 62%  124k · $1.82  claude-opus-4.1",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        5,
+        ""
+       ],
+       [
+        20,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[accept-edits]  esc stop",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "ctx [######....] 62%     claude-opus-4.1",
+      "c": [
+       [
+        20,
+        "d"
+       ],
+       [
+        5,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "",
+   "note": "Not focusable; /context opens the breakdown.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "warn 82%",
+   "keys": "/compact|/context",
+   "note": "",
+   "props": {
+    "ctx": 82
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "⏵⏵ accept edits  esc stop",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "ctx ━━━━━━━━━━ 82%       claude-opus-4.1",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        8,
+        "at"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        4,
+        "at"
+       ],
+       [
+        7,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "⏵⏵ accept edits  esc stop      ctx ━━━━━━━━━━ 82%  124k · $1.82  claude-opus-4.1",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        6,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ],
+       [
+        8,
+        "at"
+       ],
+       [
+        2,
+        "dd"
+       ],
+       [
+        4,
+        "at"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[accept-edits]  esc stop     ctx [########..] 82%  124k · $1.82  claude-opus-4.1",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        5,
+        ""
+       ],
+       [
+        20,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[accept-edits]  esc stop",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "ctx [########..] 82%     claude-opus-4.1",
+      "c": [
+       [
+        20,
+        "d"
+       ],
+       [
+        5,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "near limit",
+   "keys": "/compact now",
+   "note": "",
+   "props": {
+    "ctx": 92,
+    "v": "near"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "▲ Context 92%. Auto-compact runs at 95%;",
+      "c": [
+       [
+        1,
+        "at"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        38,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "  /compact now keeps you in control.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        34,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "⏵⏵ accept edits  esc stop",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "ctx ━━━━━━━━━━ 92%       claude-opus-4.1",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        9,
+        "at"
+       ],
+       [
+        1,
+        "dd"
+       ],
+       [
+        4,
+        "at"
+       ],
+       [
+        7,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "▲ Context 92%. Auto-compact runs at 95%; /compact now keeps you in control.",
+      "c": [
+       [
+        1,
+        "at"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        73,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "⏵⏵ accept edits  esc stop      ctx ━━━━━━━━━━ 92%  124k · $1.82  claude-opus-4.1",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        6,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ],
+       [
+        9,
+        "at"
+       ],
+       [
+        1,
+        "dd"
+       ],
+       [
+        4,
+        "at"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[warn] Context 92%. Auto-compact runs at 95%; /compact now keeps you in control.",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        73,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "[accept-edits]  esc stop     ctx [#########.] 92%  124k · $1.82  claude-opus-4.1",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        5,
+        ""
+       ],
+       [
+        20,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[warn] Context 92%. Auto-compact runs at",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        33,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "       95%; /compact now keeps you in",
+      "c": [
+       [
+        7,
+        ""
+       ],
+       [
+        30,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "       control.",
+      "c": [
+       [
+        7,
+        ""
+       ],
+       [
+        8,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "[accept-edits]  esc stop",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "ctx [#########.] 92%     claude-opus-4.1",
+      "c": [
+       [
+        20,
+        "d"
+       ],
+       [
+        5,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "esc cancel compaction",
+   "note": "",
+   "props": {
+    "ctx": 95,
+    "v": "run"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": " compacting 14 turns…",
+      "c": [
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "⏵⏵ accept edits  esc stop",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "ctx ━━━━━━━━━━ 95%       claude-opus-4.1",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        14,
+        "at"
+       ],
+       [
+        7,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": " compacting 14 turns…",
+      "c": [
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "⏵⏵ accept edits  esc stop      ctx ━━━━━━━━━━ 95%  124k · $1.82  claude-opus-4.1",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        6,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ],
+       [
+        14,
+        "at"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": " compacting 14 turns…",
+      "c": [
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "[accept-edits]  esc stop     ctx [##########] 95%  124k · $1.82  claude-opus-4.1",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        5,
+        ""
+       ],
+       [
+        20,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": " compacting 14 turns…",
+      "c": [
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "[accept-edits]  esc stop",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "ctx [##########] 95%     claude-opus-4.1",
+      "c": [
+       [
+        20,
+        "d"
+       ],
+       [
+        5,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "—",
+   "note": "Local model with unknown limit: the meter is hidden and the slot collapses; tokens still show.",
+   "props": {
+    "v": "unk"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "⏵⏵ accept edits  esc stop",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "124k                     qwen3-coder:30b",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        21,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "⏵⏵ accept edits  esc stop                          124k · $1.82  qwen3-coder:30b",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        26,
+        ""
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[accept-edits]  esc stop                           124k · $1.82  qwen3-coder:30b",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        27,
+        ""
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[accept-edits]  esc stop",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "124k                     qwen3-coder:30b",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        21,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "/new|/compact 8",
+   "note": "",
+   "props": {
+    "ctx": 96,
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "✗ Compaction failed: summary exceeded",
+      "c": [
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        35,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  the model limit. /new starts fresh;",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  /compact 8 keeps only the last 8",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  turns.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "⏵⏵ accept edits  esc stop",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "ctx ━━━━━━━━━━ 96%       claude-opus-4.1",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        14,
+        "at"
+       ],
+       [
+        7,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "✗ Compaction failed: summary exceeded the model limit. /new starts fresh;",
+      "c": [
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        71,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  /compact 8 keeps only the last 8 turns.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        39,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "⏵⏵ accept edits  esc stop      ctx ━━━━━━━━━━ 96%  124k · $1.82  claude-opus-4.1",
+      "c": [
+       [
+        15,
+        "ac"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        6,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ],
+       [
+        14,
+        "at"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[error] Compaction failed: summary exceeded the model limit. /new starts fresh;",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        71,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        /compact 8 keeps only the last 8 turns.",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        39,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "[accept-edits]  esc stop     ctx [##########] 96%  124k · $1.82  claude-opus-4.1",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        5,
+        ""
+       ],
+       [
+        20,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[error] Compaction failed: summary",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        26,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        exceeded the model limit. /new",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        30,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        starts fresh; /compact 8 keeps",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        30,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        only the last 8 turns.",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        22,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "[accept-edits]  esc stop",
+      "c": [
+       [
+        14,
+        "b"
+       ],
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "ctx [##########] 96%     claude-opus-4.1",
+      "c": [
+       [
+        20,
+        "d"
+       ],
+       [
+        5,
+        ""
+       ],
+       [
+        15,
+        "d2"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "",
+   "note": "Turned off with statusline.context = false.",
+   "props": null,
+   "na": true
+  }
+ ]
+}

@@ -1,6 +1,7 @@
 /**
  * The `fullscreen` layout (decision 0002): the host declares the screen, this
- * client draws it, and interaction leaves as commands and node intents.
+ * client draws it from the design's elements (decision 0007), and interaction
+ * leaves as commands and node intents.
  */
 
 import { render } from "ink-testing-library";
@@ -13,6 +14,8 @@ import { FakeConnection, settle } from "./fake.js";
 
 const DOWN = "\u001B[B";
 const ENTER = "\r";
+const PGUP = "\u001B[5~";
+const PGDN = "\u001B[6~";
 
 function numbered(list: object[]): Frame[] {
   return list.map((f, i) => ({ ...f, seq: i + 1 }) as unknown as Frame);
@@ -51,6 +54,14 @@ function turns(n: number): object[] {
   return out;
 }
 
+async function done(ui: ReturnType<typeof render>, connection: FakeConnection): Promise<void> {
+  connection.close();
+  await settle(4);
+  ui.unmount();
+  await settle(2);
+  ui.cleanup();
+}
+
 describe("the fullscreen layout", () => {
   it("sends a typed command to the host, not to the model", async () => {
     const connection = new FakeConnection(numbered([screen()]));
@@ -62,11 +73,7 @@ describe("the fullscreen layout", () => {
     await settle(4);
     expect(connection.of("command").map((c) => c.args)).toEqual([["model", undefined]]);
     expect(connection.of("submit")).toEqual([]);
-    connection.close();
-    await settle(4);
-    ui.unmount();
-    await settle(2);
-    ui.cleanup();
+    await done(ui, connection);
   });
 
   it("answers a list the host waits on with a node intent", async () => {
@@ -97,46 +104,36 @@ describe("the fullscreen layout", () => {
     );
     const ui = render(<App connection={connection} session="s" width={60} height={24} />);
     await settle(12);
-    expect(ui.lastFrame()).toContain("› Not now");
+    expect(ui.lastFrame()).toContain("❯ Not now");
     ui.stdin.write(DOWN);
     await settle(4);
-    expect(ui.lastFrame()).toContain("› Trust this folder");
+    expect(ui.lastFrame()).toContain("❯ Trust this f");
     ui.stdin.write(ENTER);
     await settle(4);
     expect(connection.of("uiIntent").map((c) => c.args)).toEqual([["trust", "select", "yes"]]);
-    connection.close();
-    await settle(4);
-    ui.unmount();
-    await settle(2);
-    ui.cleanup();
+    await done(ui, connection);
   });
 
-  it("renders only the newest window, and pages back through the rest", async () => {
+  it("draws only the rows in view, and pages back through the rest", async () => {
     const connection = new FakeConnection(numbered([screen(), ...turns(12)]));
-    const ui = render(
-      <App connection={connection} session="s" width={60} height={40} window={4} />,
-    );
+    const ui = render(<App connection={connection} session="s" width={60} height={16} />);
     await settle(12 * 6);
     let out = ui.lastFrame() ?? "";
+    expect(out.split("\n")).toHaveLength(16);
     expect(out).toContain("answer 11");
-    expect(out).toContain("answer 8");
     expect(out).not.toContain("answer 7");
-    expect(out).not.toContain("◆ Orrery");
-    // PgUp moves the window back; PgDn follows again.
-    ui.stdin.write("\u001B[5~");
+    expect(out).not.toContain("orrery");
+    // PgUp scrolls back a page, the `↓ end` row under it; PgDn follows again.
+    ui.stdin.write(PGUP);
     await settle(4);
     out = ui.lastFrame() ?? "";
-    expect(out).toContain("answer 3");
     expect(out).not.toContain("answer 11");
-    expect(out).toContain("more below");
-    ui.stdin.write("\u001B[6~");
+    expect(out).toContain("↓ end");
+    expect(out).toContain("pgup/pgdn scroll");
+    ui.stdin.write(PGDN);
     await settle(4);
     expect(ui.lastFrame()).toContain("answer 11");
-    connection.close();
-    await settle(4);
-    ui.unmount();
-    await settle(2);
-    ui.cleanup();
+    await done(ui, connection);
   });
 });
 
@@ -152,9 +149,7 @@ describe("the composer", () => {
     ui.stdin.write("/model\r");
     await settle(4);
     expect(connection.of("command").map((c) => c.args)).toEqual([["model", undefined]]);
-    connection.close();
-    await settle(4);
-    ui.unmount();
+    await done(ui, connection);
   });
 });
 
@@ -217,7 +212,7 @@ describe("the dock (decision 0004)", () => {
   ];
 
   for (const width of [80, 40]) {
-    it(`draws a flow's question above the input, under its step, at ${width} columns`, async () => {
+    it(`draws a flow's question above the input, under its title, at ${width} columns`, async () => {
       const connection = new FakeConnection(numbered([docked(), ...asking]));
       const ui = render(<App connection={connection} session="s" width={width} height={24} />);
       await settle(16);
@@ -226,21 +221,33 @@ describe("the dock (decision 0004)", () => {
       const header = at("Set up gemini");
       const input = at("Gemini API key ›");
       const hint = at("paste the key");
-      const field = lines.findIndex((l) => l.includes("Gemini API key") && !l.includes("›"));
+      // One field is answered in the input, which carries its label: the
+      // dock only says what is being set up.
       expect(header, lines.join("\n")).toBeGreaterThanOrEqual(0);
-      expect(field, lines.join("\n")).toBeGreaterThan(header);
-      expect(input, lines.join("\n")).toBeGreaterThan(field);
-      expect(hint).toBe(input + 1);
-      expect(lines.filter((l) => l.includes("Gemini API key") && !l.includes("›"))).toHaveLength(1);
-      for (const line of lines) expect(line.length).toBeLessThanOrEqual(width);
-
-      connection.close();
-      await settle(4);
-      ui.unmount();
-      await settle(2);
-      ui.cleanup();
+      expect(input, lines.join("\n")).toBeGreaterThan(header);
+      // The input's box closes under the field, then the host's hint.
+      expect(hint).toBe(input + 2);
+      expect(lines.filter((l) => l.includes("Gemini API key"))).toHaveLength(1);
+      expect(lines).toHaveLength(24);
+      for (const line of lines) expect([...line].length).toBeLessThanOrEqual(width);
+      await done(ui, connection);
     });
   }
+
+  it("types a secret as dots, the last four shown", async () => {
+    const connection = new FakeConnection(numbered([docked(), ...asking]));
+    const ui = render(<App connection={connection} session="s" width={60} height={24} />);
+    await settle(16);
+    ui.stdin.write("sk-123456");
+    await settle(4);
+    const out = ui.lastFrame() ?? "";
+    expect(out).toContain("•••••3456");
+    expect(out).not.toContain("sk-12");
+    ui.stdin.write(ENTER);
+    await settle(4);
+    expect(connection.of("intent").map((c) => c.args)).toEqual([["ask-1", { apiKey: "sk-123456" }]]);
+    await done(ui, connection);
+  });
 
   it("closes an answered question into one line of the thread", async () => {
     const answered = {
@@ -265,11 +272,7 @@ describe("the dock (decision 0004)", () => {
     expect(out).toContain("✓ Gemini API key");
     expect(out).not.toContain("Set up gemini");
     expect(out).not.toContain("paste the key");
-    expect(out).toContain("› Say something");
-    connection.close();
-    await settle(4);
-    ui.unmount();
-    await settle(2);
-    ui.cleanup();
+    expect(out).toMatch(/›\s+Say something/);
+    await done(ui, connection);
   });
 });

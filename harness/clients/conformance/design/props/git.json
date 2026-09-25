@@ -1,0 +1,25 @@
+{
+ "base": {
+  "branch": "fix/stripe-retry",
+  "dirty": 3,
+  "ahead": 2,
+  "behind": 0
+ },
+ "states": {
+  "default": {},
+  "loading": {
+   "state": "loading"
+  },
+  "empty": {
+   "state": "none"
+  },
+  "error": {
+   "state": "error",
+   "error": "index.lock exists · rm .git/index.lock"
+  },
+  "detached": {
+   "state": "detached",
+   "branch": "a1b2c3d"
+  }
+ }
+}

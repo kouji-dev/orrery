@@ -1,0 +1,1873 @@
+{
+ "id": "command",
+ "list": 1,
+ "no": "25",
+ "name": "command",
+ "group": "Content · Tier 2",
+ "desc": "A shell line: $ command, live output tail, exit status and duration. Output is capped at 6 rows inline; the rest is behind ctrl+o.",
+ "node": {
+  "type": "command",
+  "props": {
+   "cmd": "string",
+   "cwd": "string",
+   "state": "\"running\" | \"exited\" | \"blocked\"",
+   "exit": "number?",
+   "ms": "number",
+   "output": "string[]",
+   "tail": "number"
+  }
+ },
+ "base": {},
+ "states": [
+  {
+   "name": "default",
+   "keys": "ctrl+o full output",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "$ npm test -- webhooks   ✓ exit 0 · 2.4s",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        20,
+        "b"
+       ],
+       [
+        3,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/stripe.test.ts (9)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        29,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/retry.test.ts (5)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        28,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  Tests 20 passed (20)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "$ npm test -- webhooks                                           ✓ exit 0 · 2.4s",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        20,
+        "b"
+       ],
+       [
+        43,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/stripe.test.ts (9)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        29,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/retry.test.ts (5)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        28,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  Tests 20 passed (20)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "$ npm test -- webhooks                                    [exit 0] exit 0 · 2.4s",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        20,
+        "b"
+       ],
+       [
+        36,
+        ""
+       ],
+       [
+        8,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/stripe.test.ts (9)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        29,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/retry.test.ts (5)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        28,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  Tests 20 passed (20)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "$ npm test -- we… [exit 0] exit 0 · 2.4s",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        15,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        8,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/stripe.test.ts (9)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        29,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/retry.test.ts (5)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        28,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  Tests 20 passed (20)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "ctrl+o full output|r rerun|c copy",
+   "note": "",
+   "props": {
+    "v": "sel"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "$ npm test -- webhooks   ✓ exit 0 · 2.4s",
+      "c": [
+       [
+        2,
+        "d sel"
+       ],
+       [
+        20,
+        "b sel"
+       ],
+       [
+        3,
+        "sel"
+       ],
+       [
+        1,
+        "ok sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/stripe.test.ts (9)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        29,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/retry.test.ts (5)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        28,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  Tests 20 passed (20)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ctrl+o full output · r rerun · c copy",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "$ npm test -- webhooks                                           ✓ exit 0 · 2.4s",
+      "c": [
+       [
+        2,
+        "d sel"
+       ],
+       [
+        20,
+        "b sel"
+       ],
+       [
+        43,
+        "sel"
+       ],
+       [
+        1,
+        "ok sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/stripe.test.ts (9)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        29,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/retry.test.ts (5)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        28,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  Tests 20 passed (20)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ctrl+o full output · r rerun · c copy",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "$ npm test -- webhooks                                    [exit 0] exit 0 · 2.4s",
+      "c": [
+       [
+        2,
+        "d sel"
+       ],
+       [
+        20,
+        "b sel"
+       ],
+       [
+        36,
+        "sel"
+       ],
+       [
+        8,
+        "i sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/stripe.test.ts (9)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        29,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/retry.test.ts (5)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        28,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  Tests 20 passed (20)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ctrl+o full output · r rerun · c copy",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "$ npm test -- we… [exit 0] exit 0 · 2.4s",
+      "c": [
+       [
+        2,
+        "d sel"
+       ],
+       [
+        15,
+        "b sel"
+       ],
+       [
+        1,
+        "sel"
+       ],
+       [
+        8,
+        "i sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/stripe.test.ts (9)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        29,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/retry.test.ts (5)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        28,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  Tests 20 passed (20)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ctrl+o full output · r rerun · c copy",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "esc stop|ctrl+b background",
+   "note": "",
+   "props": {
+    "v": "run"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "$ npm test -- webhooks             2.1s",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        20,
+        "b"
+       ],
+       [
+        12,
+        ""
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        5,
+        "lv"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/stripe.test.ts (9)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        29,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  webhooks/retry.test.ts ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        22,
+        "d2"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "$ npm test -- webhooks                                                     2.1s",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        20,
+        "b"
+       ],
+       [
+        52,
+        ""
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        5,
+        "lv"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/stripe.test.ts (9)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        29,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  webhooks/retry.test.ts ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        22,
+        "d2"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "$ npm test -- webhooks                                                     2.1s",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        20,
+        "b"
+       ],
+       [
+        52,
+        ""
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        5,
+        "lv"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/stripe.test.ts (9)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        29,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  webhooks/retry.test.ts ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        22,
+        "d2"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "$ npm test -- webhooks             2.1s",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        20,
+        "b"
+       ],
+       [
+        12,
+        ""
+       ],
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        5,
+        "lv"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/stripe.test.ts (9)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        29,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  webhooks/retry.test.ts ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        22,
+        "d2"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "r rerun",
+   "note": "",
+   "props": {
+    "v": "empty"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "$ npm test -- webhooks   ✓ exit 0 · 2.4s",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        20,
+        "b"
+       ],
+       [
+        3,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  (no output)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        11,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "$ npm test -- webhooks                                           ✓ exit 0 · 2.4s",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        20,
+        "b"
+       ],
+       [
+        43,
+        ""
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  (no output)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        11,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "$ npm test -- webhooks                                    [exit 0] exit 0 · 2.4s",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        20,
+        "b"
+       ],
+       [
+        36,
+        ""
+       ],
+       [
+        8,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  (no output)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        11,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "$ npm test -- we… [exit 0] exit 0 · 2.4s",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        15,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        8,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  (no output)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        11,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "ctrl+o full output|r rerun",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "$ npm test -- webhooks   ✗ exit 1 · 2.4s",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        20,
+        "b"
+       ],
+       [
+        3,
+        ""
+       ],
+       [
+        15,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/stripe.test.ts (9)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        29,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✗ retry.test.ts › gives up after 5",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        34,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "    attempts",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        8,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  Tests 1 failed | 19 passed",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "$ npm test -- webhooks                                           ✗ exit 1 · 2.4s",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        20,
+        "b"
+       ],
+       [
+        43,
+        ""
+       ],
+       [
+        15,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/stripe.test.ts (9)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        29,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✗ retry.test.ts › gives up after 5 attempts",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        43,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  Tests 1 failed | 19 passed",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "$ npm test -- webhooks                                    [exit 1] exit 1 · 2.4s",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        20,
+        "b"
+       ],
+       [
+        36,
+        ""
+       ],
+       [
+        8,
+        "b"
+       ],
+       [
+        14,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/stripe.test.ts (9)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        29,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✗ retry.test.ts › gives up after 5 attempts",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        43,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  Tests 1 failed | 19 passed",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "$ npm test -- we… [exit 1] exit 1 · 2.4s",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        15,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        8,
+        "b"
+       ],
+       [
+        14,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✓ webhooks/stripe.test.ts (9)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        29,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "  ✗ retry.test.ts › gives up after 5",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        34,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "    attempts",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        8,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  Tests 1 failed | 19 passed",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        26,
+        "i"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "! run yourself",
+   "note": "",
+   "props": {
+    "v": "dis"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "$ npm test -- webhooks           blocked",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        20,
+        "b"
+       ],
+       [
+        11,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  Network is off in this sandbox. Allow",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        37,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  it with /sandbox net on, or run it",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  yourself with !.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        16,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "$ npm test -- webhooks                                                   blocked",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        20,
+        "b"
+       ],
+       [
+        51,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  Network is off in this sandbox. Allow it with /sandbox net on, or run it",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        72,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  yourself with !.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        16,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "$ npm test -- webhooks                                                   blocked",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        20,
+        "b"
+       ],
+       [
+        51,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  Network is off in this sandbox. Allow it with /sandbox net on, or run it",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        72,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  yourself with !.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        16,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "$ npm test -- webhooks           blocked",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        20,
+        "b"
+       ],
+       [
+        11,
+        ""
+       ],
+       [
+        7,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  Network is off in this sandbox. Allow",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        37,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  it with /sandbox net on, or run it",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  yourself with !.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        16,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

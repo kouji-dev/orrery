@@ -1,0 +1,43 @@
+{
+ "base": {
+  "name": "dev-server",
+  "state": "closed",
+  "status": "exit 0 · 48 lines",
+  "lines": [
+   "ready on http://localhost:3000",
+   "POST /api/webhooks 200 12ms",
+   "POST /api/webhooks 500 3ms"
+  ]
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "state": "running",
+   "status": "running · 12s",
+   "selected": true
+  },
+  "loading": {
+   "state": "running",
+   "status": "running · 12s"
+  },
+  "empty": {
+   "state": "empty",
+   "status": "3s",
+   "lines": []
+  },
+  "error": {
+   "state": "error",
+   "status": "exit 1 · 4s",
+   "lines": [
+    "Error: listen EADDRINUSE :::3000"
+   ],
+   "note": "Port 3000 is taken. Stop the other server (L2·15, k) or set PORT."
+  },
+  "disabled": {
+   "state": "detached",
+   "status": "detached",
+   "lines": [],
+   "note": "Output continues in ~/.orrery/logs/dev-server.log · o open"
+  }
+ }
+}

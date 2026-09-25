@@ -1,0 +1,83 @@
+{
+ "base": {
+  "blocks": [
+   {
+    "b": "tool",
+    "name": "Update",
+    "args": "src/webhooks/retry.ts",
+    "dur": "0.8s"
+   },
+   {
+    "b": "steer",
+    "text": "use the existing sleep() helper"
+   },
+   {
+    "b": "tool",
+    "name": "Update",
+    "args": "src/webhooks/retry.ts",
+    "st": "run",
+    "dur": "0.3s"
+   }
+  ]
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "blocks": [],
+   "input": {
+    "focus": true,
+    "label": "steer",
+    "text": "use the existing sleep() helper",
+    "hint": "ctrl+enter steer now|enter queue instead|esc cancel"
+   }
+  },
+  "loading": {
+   "blocks": [
+    {
+     "b": "tool",
+     "name": "Update",
+     "args": "src/webhooks/retry.ts",
+     "st": "run",
+     "dur": "0.8s"
+    },
+    {
+     "b": "steer",
+     "text": "use the existing sleep() helper",
+     "pending": true
+    },
+    {
+     "b": "note",
+     "text": "delivers when Update finishes"
+    }
+   ]
+  },
+  "error": {
+   "blocks": [
+    {
+     "b": "tool",
+     "name": "Update",
+     "args": "src/webhooks/retry.ts",
+     "st": "run",
+     "dur": "0.8s"
+    },
+    {
+     "b": "queued",
+     "text": "use the existing sleep() helper"
+    },
+    {
+     "b": "alert",
+     "kind": "warn",
+     "text": "This model cannot take input mid-turn, so it was queued instead."
+    }
+   ]
+  },
+  "disabled": {
+   "blocks": [],
+   "input": {
+    "focus": true,
+    "hint": "enter send|ctrl+enter same as enter (no turn)",
+    "placeholder": "No turn running · ctrl+enter sends normally"
+   }
+  }
+ }
+}

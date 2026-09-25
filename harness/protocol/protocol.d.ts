@@ -595,6 +595,18 @@ export type Node1 =
     }
   | {
       /**
+       * The workspace's git branch.
+       */
+      branch?: string | null;
+      /**
+       * What failed, ending with what fixes it.
+       */
+      error?: string | null;
+      /**
+       * The harness running, by name (decision 0007).
+       */
+      harness?: string | null;
+      /**
        * A logo, by URL or a client-known name (`orrery`).
        */
       logo?: string | null;
@@ -606,6 +618,14 @@ export type Node1 =
        * The product's name.
        */
       name: string;
+      /**
+       * The model's provider.
+       */
+      provider?: string | null;
+      /**
+       * `loading` while the model resolves, `error` when the harness failed to load; idle otherwise.
+       */
+      state?: AgentState | null;
       /**
        * Whether that workspace's own configuration is in force.
        */
@@ -654,6 +674,34 @@ export type Node1 =
       [k: string]: unknown;
     }
   | {
+      /**
+       * How full the context window is, when the limit is known.
+       */
+      context?: ContextUse | null;
+      /**
+       * What this session cost, in micro-USD, when the provider says.
+       */
+      micro_usd?: number | null;
+      /**
+       * The permission mode: `default`, `accept`, `plan`, `bypass`.
+       */
+      mode?: string | null;
+      /**
+       * The model.
+       */
+      model?: string | null;
+      /**
+       * The model cannot be reached.
+       */
+      model_error?: boolean;
+      /**
+       * The status line the user declared (`ui.statusline`), in order.
+       */
+      slots?: string[];
+      /**
+       * Tokens used this session.
+       */
+      tokens?: number | null;
       type: "footer";
       [k: string]: unknown;
     }
@@ -674,7 +722,19 @@ export type Node1 =
        * What it is doing: `thinking · 3s` is drawn from this and `since_ms`.
        */
       title: string;
+      /**
+       * Tokens sent so far in this turn.
+       */
+      tokens_in?: number | null;
+      /**
+       * Tokens received so far in this turn.
+       */
+      tokens_out?: number | null;
       type: "status";
+      [k: string]: unknown;
+    }
+  | {
+      type: "overlay";
       [k: string]: unknown;
     }
   | {
@@ -744,19 +804,33 @@ export type Node1 =
       title: string;
       type: "collapsible";
       [k: string]: unknown;
+    }
+  | {
+      /**
+       * The element's id.
+       */
+      el: string;
+      /**
+       * Its view model.
+       */
+      props?: {
+        [k: string]: unknown;
+      };
+      type: "element";
+      [k: string]: unknown;
     };
 /**
  * How the screen is laid out. Declared by the host; every client implements every mode.
  */
 export type LayoutMode = "fullscreen";
 /**
- * What the input box is for right now.
- */
-export type InputMode = "prompt" | "secret" | "answer" | "disabled";
-/**
  * What the agent is doing, as the design's states name it.
  */
 export type AgentState = "idle" | "loading" | "thinking" | "executing" | "waiting" | "done" | "error";
+/**
+ * What the input box is for right now.
+ */
+export type InputMode = "prompt" | "secret" | "answer" | "disabled";
 /**
  * One change to the UI document: RFC 6902, with paths relative to `/ui`.
  *
@@ -1508,6 +1582,20 @@ export interface CommandSpec {
   [k: string]: unknown;
 }
 /**
+ * How full the context window is.
+ */
+export interface ContextUse {
+  /**
+   * Tokens it holds.
+   */
+  limit: number;
+  /**
+   * Tokens in it.
+   */
+  used: number;
+  [k: string]: unknown;
+}
+/**
  * One entry of a [`NodeKind::List`].
  */
 export interface ListItem {
@@ -1537,6 +1625,22 @@ export interface TurnMeta {
    * The line that started it, echoed above it.
    */
   echo?: string | null;
+  /**
+   * What it cost, in micro-USD, when the provider says.
+   */
+  micro_usd?: number | null;
+  /**
+   * How long it took, once settled.
+   */
+  ms?: number | null;
+  /**
+   * Tokens it used.
+   */
+  tokens?: number | null;
+  /**
+   * How many tools it called.
+   */
+  tools?: number | null;
   [k: string]: unknown;
 }
 /**

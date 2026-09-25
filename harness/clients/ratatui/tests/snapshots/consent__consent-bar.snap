@@ -12,9 +12,9 @@ expression: consent
 ┌ consent ─────────────────────────────────────────────────┐
 │ rule     rm -rf target                                   │
 │ asked by the policy engine, not an extension             │
-│ [a] allow once  [s] always  [d] deny                 30s │
+│ [y] allow once  [a] always  [n] deny                 30s │
 └──────────────────────────────────────────────────────────┘
 ╭──────────────────────────────────────────────────────────╮
-│ > answer above: a allow once · s always · d deny         │
+│ > answer above: y allow once · a always · n deny         │
 ╰──────────────────────────────────────────────────────────╯
   esc to interrupt · ^C cancel        no model — /providers

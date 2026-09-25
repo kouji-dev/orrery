@@ -19,6 +19,13 @@ list waits under its title, instead of in the thread; answered, it closes into
 one `✓` line in the thread. `Input` gains `label` and `hint`, and every client
 shows a caret. Built in plan 23, step 4; conformance fixture `ui-dock`.
 
+**Amended by [0007](../decisions/0007-design-elements-are-the-contract.md).**
+The clients no longer draw nodes with widgets of their own: every region is
+one of the design's elements from `orrery-cells` / `@orrery/cells`, checked
+cell by cell against goldens from the design. The layout gains an `overlay`
+region (`banner, thread, overlay, dock, input, footer`), and a design element
+travels as `Element { el, props }`. See [`plans/26`](26-design-elements.md).
+
 **Crates.** `orrery-proto` (`ui` module), `orrery-agui` (snapshot and pointers),
 `orrery-client` (store), `orrery-cli` (the `View`), `clients/ratatui`,
 `clients/json`, `clients/sdk-ts`, `clients/ink`, `clients/conformance`.

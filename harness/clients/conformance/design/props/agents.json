@@ -1,0 +1,96 @@
+{
+ "base": {
+  "items": [
+   {
+    "name": "explore",
+    "state": "running",
+    "step": "Reading src/lib/http.ts",
+    "tokens": "4.2k",
+    "elapsed": "12s"
+   },
+   {
+    "name": "tests",
+    "state": "running",
+    "step": "Running vitest",
+    "tokens": "1.1k",
+    "elapsed": "8s"
+   },
+   {
+    "name": "docs",
+    "state": "done",
+    "step": "done · 2 files",
+    "tokens": "2.0k",
+    "elapsed": "31s"
+   }
+  ]
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": 0
+  },
+  "loading": {
+   "note": [
+    "starting \"review\"…",
+    true
+   ]
+  },
+  "empty": {
+   "items": []
+  },
+  "error": {
+   "items": [
+    {
+     "name": "explore",
+     "state": "running",
+     "step": "Reading src/lib/http.ts",
+     "tokens": "4.2k",
+     "elapsed": "12s"
+    },
+    {
+     "name": "tests",
+     "state": "error",
+     "step": "exit 1 · 1 failed",
+     "tokens": "1.3k",
+     "elapsed": "9s"
+    },
+    {
+     "name": "docs",
+     "state": "done",
+     "step": "done · 2 files",
+     "tokens": "2.0k",
+     "elapsed": "31s"
+    }
+   ],
+   "note": [
+    "enter opens tests to see the failure",
+    false
+   ]
+  },
+  "disabled": {
+   "items": [
+    {
+     "name": "explore",
+     "state": "stopped",
+     "step": "stopped by you",
+     "tokens": "3.0k",
+     "elapsed": "10s"
+    },
+    {
+     "name": "tests",
+     "state": "running",
+     "step": "Running vitest",
+     "tokens": "1.1k",
+     "elapsed": "8s"
+    },
+    {
+     "name": "docs",
+     "state": "done",
+     "step": "done · 2 files",
+     "tokens": "2.0k",
+     "elapsed": "31s"
+    }
+   ]
+  }
+ }
+}
