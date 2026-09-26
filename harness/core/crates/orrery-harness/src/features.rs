@@ -82,6 +82,18 @@ pub fn compiled_in() -> Vec<&'static str> {
     out
 }
 
+/// The id a workflow engine is registered under.
+pub const WORKFLOWS: &str = "workflows";
+
+/// The workflow engine compiled into this build, found by id: what `orrery
+/// workflow check` uses without starting a session.
+#[must_use]
+pub fn workflow_engine() -> Option<Arc<dyn orrery_ext_api::workflow::WorkflowEngine>> {
+    let mut native = orrery_host::NativeRegistry::new();
+    register_native(&mut native);
+    native.workflow_engine(WORKFLOWS)
+}
+
 /// Add every compiled-in native extension to a registry.
 ///
 /// A build without `--features builtin-tools` simply has fewer entries, and
@@ -107,6 +119,17 @@ pub fn register_native(registry: &mut NativeRegistry) {
     registry.register(Arc::new(orrery_ext_git::GitTools::new()));
     #[cfg(feature = "lsp-tools")]
     registry.register(Arc::new(orrery_ext_lsp::LspTools::new()));
+    // The worked example of decision 0010. Compiled in, and offers nothing
+    // until `[extensions.theme]` declares it.
+    #[cfg(feature = "theme")]
+    registry.register(Arc::new(orrery_ext_theme::Theme));
+    // Workflows (decision 0009): the orchestrator is an extension, and its
+    // engine is found by id.
+    #[cfg(feature = "workflows")]
+    registry.register(Arc::new(orrery_orchestrator::Workflows));
+    // Sub-agents (decision 0009): an ordinary extension over core's tree.
+    #[cfg(feature = "subagents")]
+    registry.register(Arc::new(orrery_ext_subagents::Subagents::new()));
     // The providers, the session store, the graders and the node runtime. Each
     // one used to be reached by a function in this module that named its crate
     // and knew what it was — a base URL, a grant, a login, a database engine,
@@ -216,6 +239,27 @@ pub fn providers() -> Vec<ProviderDef> {
 #[must_use]
 pub fn provider(id: &str) -> Option<ProviderDef> {
     registry().provider(id)
+}
+
+/// What the chosen provider's models cost, from the sheet its extension
+/// declared (decision 0019), as the kernel's table. Empty for a provider that
+/// declared none, or one the caller built.
+#[must_use]
+pub fn provider_prices(choice: &crate::ProviderChoice) -> orrery_kernel::PriceTable {
+    let kind = match choice {
+        crate::ProviderChoice::Named { id, settings } => crate::instance::Instance::split(id, settings).kind,
+        crate::ProviderChoice::Fixture { .. } => "fixture".to_owned(),
+        crate::ProviderChoice::Custom(_) => return orrery_kernel::PriceTable::empty(),
+    };
+    let Some(def) = registry().provider(&kind) else {
+        return orrery_kernel::PriceTable::empty();
+    };
+    def.prices
+        .models
+        .iter()
+        .fold(orrery_kernel::PriceTable::empty(), |t, p| {
+            t.with_cached(p.model.clone(), p.input, p.output, p.cached)
+        })
 }
 
 /// What is registered, as a comma-separated list for a message.
@@ -391,6 +435,7 @@ pub fn host_for(
     ext: &orrery_proto::ExtId,
     root: &Path,
     broker: Arc<dyn BrokerFacade>,
+    offers: Option<Arc<orrery_ext_api::offer::ExtRegistry>>,
 ) -> Option<Arc<dyn orrery_host::ExtensionHost>> {
     use orrery_ext_api::RuntimeKind;
     match runtime {
@@ -402,6 +447,9 @@ pub fn host_for(
             let host = orrery_host_rpc::RpcHost::with(def);
             host.install(ext, root);
             host.set_broker(broker);
+            if let Some(offers) = offers {
+                host.set_offers(offers);
+            }
             Some(Arc::new(host))
         }
         #[cfg(not(feature = "rpc-extensions"))]

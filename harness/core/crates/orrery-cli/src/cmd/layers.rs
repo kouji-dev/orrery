@@ -50,6 +50,9 @@ pub fn resolve_with(cli: &Cli, profile: Option<&str>) -> ResolvedConfig {
             .note("until then its own config, extensions and interceptors do not load")
             .eprint();
     }
+    for note in &resolved.manifest.notes {
+        crate::style::Report::warning(note.clone()).eprint();
+    }
     resolved
 }
 

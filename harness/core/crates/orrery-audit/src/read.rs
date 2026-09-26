@@ -230,6 +230,7 @@ mod tests {
             model: "fixture".to_owned(),
             input_tokens: 10,
             output_tokens: 3,
+            micro_usd: None,
         });
         (sink.to_jsonl(), allow, deny)
     }
@@ -281,6 +282,7 @@ mod tests {
             model: "fixture".to_owned(),
             input_tokens: 1,
             output_tokens: 1,
+            micro_usd: None,
         });
         sink.append(AuditEvent::ConsentAnswer {
             prompt: orrery_proto::PromptId::new(),

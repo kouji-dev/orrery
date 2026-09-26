@@ -3,7 +3,7 @@ source: harness/clients/ratatui/tests/conformance.rs
 expression: screen
 ---
 ── live ──
-╭─ ⠲⡧ orrery ──────────────────────────────────── v0.1.0 ─╮
+╭─ ⠲⡧ orrery ────────────────────────── v0.1.0 · ratatui ─╮
 │ orrery                                                  │
 │ ~/projects/app                                          │
 │ ▲ untrusted · tools off · /trust                        │

@@ -17,6 +17,19 @@ pub const LOAD: &str = "ext/load";
 pub const CALL: &str = "tool/call";
 /// Host → guest: "you are going away".
 pub const SHUTDOWN: &str = "ext/shutdown";
+/// Host → guest: "run this action" (decision 0010).
+pub const ACTION_CALL: &str = "action/call";
+/// Guest → host: write one of its state keys.
+pub const STATE_SET: &str = "state/set";
+/// Guest → host: read one of its state keys.
+pub const STATE_GET: &str = "state/get";
+/// Guest → host: watch one key of one extension (decision 0016). Answers
+/// `{ "watch": <id>, "value": <now> }`.
+pub const STATE_WATCH: &str = "state/watch";
+/// Guest → host: stop a watch.
+pub const STATE_UNWATCH: &str = "state/unwatch";
+/// Host → guest, a notification: a watched key changed.
+pub const STATE_CHANGED: &str = "state/changed";
 
 /// Guest → host: list what is under a directory.
 pub const BROKER_LIST: &str = "broker/list";
@@ -94,12 +107,131 @@ impl ToolWire {
     }
 }
 
+/// What a guest offers at runtime (decision 0010): the same state, actions
+/// and commands a native extension registers through `ExtCtx`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct OffersWire {
+    /// Its state keys.
+    #[serde(default)]
+    pub state: Vec<StateWire>,
+    /// Its actions.
+    #[serde(default)]
+    pub actions: Vec<ActionWire>,
+    /// Its commands.
+    #[serde(default)]
+    pub commands: Vec<CommandWire>,
+}
+
+/// One state key a guest registers.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StateWire {
+    /// The key.
+    pub key: String,
+    /// Its first value.
+    #[serde(default)]
+    pub initial: Value,
+    /// `private`, `run` or `public`.
+    #[serde(default = "private")]
+    pub visibility: String,
+}
+
+fn private() -> String {
+    "private".to_owned()
+}
+
+/// One action a guest registers.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ActionWire {
+    /// Its name.
+    pub name: String,
+    /// What it does.
+    #[serde(default)]
+    pub description: String,
+    /// JSON Schema for its arguments.
+    #[serde(default = "open_object")]
+    pub schema: Value,
+    /// Whether others may call it.
+    #[serde(default = "yes")]
+    pub exposed: bool,
+}
+
+/// One command a guest registers.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CommandWire {
+    /// Its name, without the slash.
+    pub name: String,
+    /// The one-line help.
+    #[serde(default)]
+    pub description: String,
+    /// The action it runs.
+    pub action: String,
+}
+
+/// What `action/call` is given.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ActionCallParams {
+    /// Which action.
+    pub action: String,
+    /// Its arguments, checked against its schema by the host.
+    pub args: Value,
+    /// Who called: `agent:<id>`, `person`, `client`, `ext:<id>`.
+    pub caller: String,
+}
+
+/// What `state/set` is given.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StateSetParams {
+    /// The key.
+    pub key: String,
+    /// The value.
+    pub value: Value,
+}
+
+/// What `state/watch` is given.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StateWatchParams {
+    /// The extension whose key it is.
+    pub ext: String,
+    /// The key.
+    pub key: String,
+}
+
+/// What `state/unwatch` is given.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StateUnwatchParams {
+    /// The watch `state/watch` answered with.
+    pub watch: u64,
+}
+
+/// What `state/changed` carries.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StateChangedParams {
+    /// The watch.
+    pub watch: u64,
+    /// The extension.
+    pub ext: String,
+    /// The key.
+    pub key: String,
+    /// Its new value.
+    pub value: Value,
+}
+
+/// What `state/get` is given.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StateGetParams {
+    /// The key.
+    pub key: String,
+}
+
 /// What `ext/load` answers.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct LoadReply {
     /// What the guest actually contributes.
     #[serde(default)]
     pub tools: Vec<ToolWire>,
+    /// What it offers at runtime. Absent from a guest that predates it.
+    #[serde(default)]
+    pub offers: OffersWire,
     /// Anything it could not bring up, in words a person can act on. A guest
     /// that reports its own problems here degrades rather than failing.
     #[serde(default)]

@@ -122,6 +122,11 @@ pub enum AuditEvent {
         input_tokens: u64,
         /// Tokens out.
         output_tokens: u64,
+        /// What it cost, in micro-USD, when the model is priced (decision
+        /// 0019). Absent from a record written before prices, or for a
+        /// model nobody priced.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        micro_usd: Option<u64>,
     },
     /// A consent prompt was answered.
     #[serde(rename = "consent.answer")]

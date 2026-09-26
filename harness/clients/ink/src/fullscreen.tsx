@@ -12,7 +12,7 @@ import { Box, useApp, useInput, useStdin, useStdout } from "ink";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { DETACHED_TURN, type StoreState, type SurfaceStore } from "@orrery/client";
-import { Row, type ThemeKind, paint } from "./paint.js";
+import { Row, type ThemeKind, followPalette, frameKey, paint } from "./paint.js";
 import { type Key, type Out, Screen } from "./screen.js";
 
 /**
@@ -48,6 +48,10 @@ export interface FullscreenProps {
   onExit: () => void;
   /** Called on the way out with what to print to the normal screen. */
   onLeave?: (summary: string) => void;
+  /** The theme extension's `current`, as `<App>`'s watch heard it. */
+  extTheme?: string | null;
+  /** Whether `theme` was named by the person (`ORRERY_THEME`, decision 0017). */
+  themeNamed?: boolean;
 }
 
 /** Ink's key, as the screen reads it. */
@@ -120,10 +124,16 @@ export function Fullscreen({
   onAct,
   onExit,
   onLeave,
+  extTheme,
+  themeNamed = false,
 }: FullscreenProps): ReactElement {
   const ref = useRef<Screen | null>(null);
-  if (ref.current === null) ref.current = new Screen(store, theme);
+  if (ref.current === null) {
+    ref.current = new Screen(store, theme);
+    ref.current.themeNamed = themeNamed;
+  }
   const screen = ref.current;
+  screen.setExtTheme(extTheme ?? null);
   const [, bump] = useState(0);
   const { write } = useStdout();
   useApp();
@@ -206,15 +216,35 @@ export function Fullscreen({
   });
 
   // A spinner, a clock, a toast or an armed ctrl+c moves by itself; the
-  // caret and anything blinking alternate at half a second.
+  // mark and anything blinking alternate at half a second. The caret is
+  // steady (decision 0018), so an idle frame is the same frame.
+  // A tick redraws only when what it would draw differs from what is on
+  // screen: an unchanged fullscreen frame, written again, flashes.
   const moving = screen.moving();
+  const shown = useRef("");
+  const size = useRef({ width, height });
+  size.current = { width, height };
   useEffect(() => {
-    const timer = setInterval(() => bump((n) => n + 1), moving ? 140 : 530);
+    const timer = setInterval(
+      () => {
+        const { width: w, height: h } = size.current;
+        if (frameKey(screen.draw(w, h), w, screen.kind, Date.now()) !== shown.current) bump((n) => n + 1);
+      },
+      moving ? 140 : 530,
+    );
     return () => clearInterval(timer);
-  }, [moving]);
+  }, [moving, screen]);
+
+  // Paper is the terminal's own background too (decision 0017): straight to
+  // a real terminal, never down a pipe or into a test's frames.
+  const { stdout } = useStdout();
+  useEffect(() => {
+    if (stdout.isTTY) followPalette(screen.kind, (s) => stdout.write(s));
+  }, [screen.kind, stdout]);
 
   const rows = screen.draw(width, height);
   const now = Date.now();
+  shown.current = frameKey(rows, width, screen.kind, now);
   return (
     <Box flexDirection="column" width={width} height={height}>
       {rows.map((l, i) => (

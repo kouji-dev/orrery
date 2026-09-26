@@ -51,6 +51,34 @@ export function themeNamed(name: string | undefined | null): ThemeKind | null {
  * mono under `NO_COLOR` or `TERM=dumb`; the design's truecolor graphite
  * otherwise — as the ratatui client's `detect_theme`.
  */
+/**
+ * The escapes that make a palette the terminal's default background and
+ * foreground (OSC 11 / OSC 10), or give the terminal's own back (OSC 111 /
+ * OSC 110), as the ratatui client's `default_colours` (decision 0017). Only
+ * paper sets them: graphite draws on the terminal's own background.
+ */
+export function defaultColours(kind: ThemeKind): string {
+  return kind === "paper" ? "\x1b]11;#f2f2f2\x07\x1b]10;#3b3b3b\x07" : "\x1b]111\x07\x1b]110\x07";
+}
+
+/** Whether this process set the terminal's default colours, and owes them back. */
+let coloured = false;
+
+/** Make the terminal's default colours follow the palette; a change only. */
+export function followPalette(kind: ThemeKind, write: (s: string) => void): void {
+  const paper = kind === "paper";
+  if (paper === coloured) return;
+  coloured = paper;
+  write(defaultColours(kind));
+}
+
+/** Give the terminal's own colours back, if this process set them. */
+export function restoreColours(write: (s: string) => void): void {
+  if (!coloured) return;
+  coloured = false;
+  write(defaultColours("graphite"));
+}
+
 export function detectTheme(env: NodeJS.ProcessEnv = process.env): ThemeKind {
   const named = themeNamed(env["ORRERY_THEME"]);
   if (named) return named;
@@ -108,23 +136,23 @@ const PAPER: Rgb = {
   bg: 0xf2f2f2,
   ink: 0x3b3b3b,
   ink2: 0x515151,
-  ink3: 0x6e6e6e,
-  ink4: 0x8c8c8c,
-  ok: 0x1e7d3e,
-  er: 0xbf4240,
-  at: 0x996100,
-  lv: 0x00788b,
-  ch: 0x1c6dc8,
-  ac: 0x8d4dcc,
+  ink3: 0x636363,
+  ink4: 0x7c7c7c,
+  ok: 0x0f6e4a,
+  er: 0xb42e4d,
+  at: 0x875a00,
+  lv: 0x006e82,
+  ch: 0x1d63b8,
+  ac: 0x7d3fc0,
   panel2: 0xe8e8e8,
   panel3: 0xe4e4e4,
-  accent: 0x752cb3,
+  accent: 0x8d4dcc,
   fill: 0x752cb3,
   on: 0xffffff,
-  addBg: 0xdcebdf,
-  addInk: 0x146b33,
-  delBg: 0xf3dede,
-  delInk: 0xa83234,
+  addBg: 0xd7ebdf,
+  addInk: 0x0f5f36,
+  delBg: 0xf5dcdf,
+  delInk: 0x9e2b3e,
 };
 
 function hex(c: number): string {
@@ -225,8 +253,9 @@ function truecolor(p: Rgb, cls: string, now: number): Look {
     fg = p.bg;
   }
   if (has(cls, "blink") && !lit(now, 1000)) fg = mix(fg, p.bg, 0.25);
-  // The caret blinks: this client has no terminal cursor to put there.
-  if (has(cls, "cur") && lit(now, 1060)) bg = p.ink2;
+  // The caret, drawn because this client has no terminal cursor to put
+  // there. Steady: a blinking one redraws the input every second (decision 0018).
+  if (has(cls, "cur")) bg = p.ink2;
   st.color = hex(fg);
   if (bg !== null) st.backgroundColor = hex(bg);
   return st;
@@ -269,7 +298,7 @@ function ansi(cls: string, now: number): Look {
     fg = "black";
   }
   if (has(cls, "hl2")) st.underline = true;
-  if (has(cls, "inv") || (has(cls, "cur") && lit(now, 1060))) st.inverse = true;
+  if (has(cls, "inv") || has(cls, "cur")) st.inverse = true;
   if (has(cls, "blink") && !lit(now, 1000)) st.dimColor = true;
   if (fg !== undefined) st.color = fg;
   if (bg !== undefined) st.backgroundColor = bg;
@@ -283,7 +312,7 @@ function mono(cls: string, now: number): Look {
   if (has(cls, "it")) st.italic = true;
   if (has(cls, "u") || has(cls, "hl2")) st.underline = true;
   if (has(cls, "st")) st.strikethrough = true;
-  if (["sel", "inv", "btn", "hl", "sel2"].some((k) => has(cls, k)) || (has(cls, "cur") && lit(now, 1060))) {
+  if (["sel", "inv", "btn", "hl", "sel2"].some((k) => has(cls, k)) || has(cls, "cur")) {
     delete st.dimColor;
     st.inverse = true;
   }
@@ -368,6 +397,41 @@ export const PREVIEW = "\u{E020}";
  * One row: `line` cut to `w` cells and painted. A row whose first run is a
  * preview marker (`\u{E020}<theme>`, class `preview`) is painted in that theme.
  */
+/**
+ * What `Row` would draw for these rows at `now`, as one string: two frames with
+ * the same key look the same. The idle clock redraws only when the key moves,
+ * because a fullscreen Ink frame is written whole — a redraw of an unchanged
+ * screen still flashes the terminal (decision 0018).
+ */
+export function frameKey(rows: readonly Line[], w: number, kind: ThemeKind, now: number): string {
+  const out: string[] = [kind, String(w)];
+  for (const line of rows) {
+    let spinAt = 0;
+    for (const s of hfit(line, w)) {
+      switch (s.k) {
+        case "t":
+          if (s.cls.startsWith(PIXEL)) {
+            const [, state, row] = s.cls.split(":");
+            out.push(JSON.stringify(markRow(state ?? "idle", now, Number(row), Array.from(s.text).length, kind === "paper")));
+          } else out.push(s.text, s.cls, has(s.cls, "blink") ? String(lit(now, 1000)) : "");
+          break;
+        case "spin":
+          out.push(SPIN[(Math.floor(now / 140) + spinAt) % SPIN.length]!);
+          spinAt += 1;
+          break;
+        case "px":
+          out.push(JSON.stringify(markTiny(s.state, now, kind === "paper")));
+          break;
+        case "blank":
+          out.push(String(s.w));
+          break;
+      }
+    }
+    out.push("\n");
+  }
+  return out.join("\u0000");
+}
+
 export function Row({ line, w, kind, now }: { line: Line; w: number; kind: ThemeKind; now: number }): ReactElement {
   let k = kind;
   let l = line;
@@ -384,7 +448,7 @@ export function Row({ line, w, kind, now }: { line: Line; w: number; kind: Theme
       case "t":
         if (s.cls.startsWith(PIXEL)) {
           const [, state, row] = s.cls.split(":");
-          kids.push(...cells(k, markRow(state ?? "idle", now, Number(row), Array.from(s.text).length), i));
+          kids.push(...cells(k, markRow(state ?? "idle", now, Number(row), Array.from(s.text).length, k === "paper"), i));
         } else if (s.text !== "") kids.push(<Text key={i} {...styleOf(k, s.cls, now)}>{s.text}</Text>);
         break;
       case "spin": {
@@ -395,7 +459,7 @@ export function Row({ line, w, kind, now }: { line: Line; w: number; kind: Theme
       }
       case "px":
         // The 2-cell mark; mono never reaches here (the element says the word).
-        kids.push(...cells(k, markTiny(s.state, now), i));
+        kids.push(...cells(k, markTiny(s.state, now, k === "paper"), i));
         break;
       case "blank":
         kids.push(<Text key={i}>{" ".repeat(s.w)}</Text>);

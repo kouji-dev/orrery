@@ -9,7 +9,7 @@ use rusqlite::Connection;
 
 /// The schema this build writes. A future migration reads the `meta` row,
 /// compares, and steps forward; there is nothing to step from yet.
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 const DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS sessions (
@@ -54,6 +54,26 @@ CREATE TABLE IF NOT EXISTS events (
 );
 
 CREATE INDEX IF NOT EXISTS turns_branch_seq ON turns(branch, seq);
+
+-- v2 (decisions 0006, 0011): the session's entry log beside the turn tree,
+-- and one writer per session. Additive: a v1 file gains both on open.
+CREATE TABLE IF NOT EXISTS entries (
+    session TEXT    NOT NULL,
+    seq     INTEGER NOT NULL,
+    kind    TEXT    NOT NULL,
+    payload BLOB    NOT NULL,
+    at      INTEGER NOT NULL,
+    PRIMARY KEY (session, seq)
+);
+
+CREATE TABLE IF NOT EXISTS writers (
+    session      TEXT PRIMARY KEY,
+    pid          INTEGER NOT NULL,
+    kind         TEXT NOT NULL,
+    endpoint     TEXT,
+    started_at   INTEGER NOT NULL,
+    heartbeat_at INTEGER NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,

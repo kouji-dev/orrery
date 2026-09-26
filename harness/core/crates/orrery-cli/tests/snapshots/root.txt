@@ -12,14 +12,13 @@ Commands:
   remove       Remove an installed extension
   registry     Author a signed registry index: the pin set an organisation enforces
   ext          Inspect and manage extensions
-  auth         Sign in to a model provider, sign out, or say where you stand
   permissions  Explain a permission decision
   config       Explain resolved configuration
   trust        Decide whether a workspace's own configuration and code may load
   init         Write a starter configuration into the workspace
   import       Import configuration from another harness
   mcp          Inspect the MCP servers this workspace declares
-  providers    List the model providers this build can talk to
+  providers    The model providers: what this build can talk to, what is set up, and setting one up
   models       List every model the providers you set up serve, in one list
   skills       Inspect the skills the discovery pass found
   workflow     Check and run declared workflows
@@ -57,6 +56,12 @@ Options:
 
       --state-dir <PATH>
           Where the session database lives. Defaults to `<workspace>/.orrery`
+
+      --continue
+          Continue this workspace's latest session: its conversation, and a run the last process was cut off in, agents and all (decision 0011)
+
+      --resume <ID>
+          Continue the session with this id, or an unambiguous prefix of it (`orrery session list` shows them)
 
   -h, --help
           Print help (see a summary with '-h')

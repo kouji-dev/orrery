@@ -188,6 +188,32 @@ export type Event =
       seq: Seq;
       t: "ui";
       [k: string]: unknown;
+    }
+  | {
+      /**
+       * The extension.
+       */
+      ext: string;
+      /**
+       * The key.
+       */
+      key: string;
+      /**
+       * Where this sits in the session's order.
+       */
+      seq: Seq;
+      t: "state.changed";
+      /**
+       * Its new value.
+       */
+      value: {
+        [k: string]: unknown;
+      };
+      /**
+       * The watch, as `state.watch` answered.
+       */
+      watch: number;
+      [k: string]: unknown;
     };
 export type Seq = number;
 export type TurnId = string;
@@ -622,6 +648,10 @@ export type Node1 =
        * The model's provider.
        */
       provider?: string | null;
+      /**
+       * The session's id: what `orrery --resume <id>` takes, which the exit summary prints (decision 0019).
+       */
+      session?: string | null;
       /**
        * `loading` while the model resolves, `error` when the harness failed to load; idle otherwise.
        */
@@ -1106,6 +1136,62 @@ export type Request =
        */
       id: ReqId;
       /**
+       * What was sent.
+       */
+      input: UserInput;
+      /**
+       * Which session.
+       */
+      session: SessionId;
+      t: "run.send";
+      /**
+       * Where it lands in a busy run. Absent means `steer`.
+       */
+      target?: SendTarget & string;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The extension.
+       */
+      ext: string;
+      /**
+       * The request id.
+       */
+      id: ReqId;
+      /**
+       * The key.
+       */
+      key: string;
+      /**
+       * Which session.
+       */
+      session: SessionId;
+      t: "state.watch";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The request id.
+       */
+      id: ReqId;
+      /**
+       * Which session.
+       */
+      session: SessionId;
+      t: "state.unwatch";
+      /**
+       * The watch.
+       */
+      watch: number;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The request id.
+       */
+      id: ReqId;
+      /**
        * Which session.
        */
       session: SessionId;
@@ -1217,6 +1303,12 @@ export type Request =
 export type ReqId = string;
 export type SessionId = string;
 export type BranchId = string;
+/**
+ * Where input sent to a busy run lands.
+ *
+ * `steer`, `queue` and `inject` are one `send` with three targets, not three paths (the DeepSeek harness's `followup` / `steer` / `inject`).
+ */
+export type SendTarget = "steer" | "queue" | "inject";
 /**
  * The answer to a [`ConsentPrompt`].
  *
@@ -1633,6 +1725,10 @@ export interface TurnMeta {
    * How long it took, once settled.
    */
   ms?: number | null;
+  /**
+   * Whether input typed while it runs joins it (decision 0008): a kernel run, as opposed to a flow such as a picker. A client sends a prompt at once to a steerable run, and holds it until any other run ends.
+   */
+  steerable?: boolean;
   /**
    * Tokens it used.
    */

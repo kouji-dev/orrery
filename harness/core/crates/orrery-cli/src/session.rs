@@ -4,7 +4,7 @@
 //! # Why wrappers and not a hook
 //!
 //! `orrery run` has to emit AG-UI events *while* the turn runs, and the kernel
-//! does not publish an event stream — it returns a [`TurnOutcome`] and writes
+//! does not publish an event stream — it returns a [`orrery_proto::RunStop`] and writes
 //! rows. Rather than reach inside it, this module wraps the two collaborators
 //! the turn already talks to:
 //!
@@ -36,7 +36,7 @@ use async_trait::async_trait;
 use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
 use orrery_harness::{Harness, ProviderChoice, ResolvedConfig, StoreChoice};
-use orrery_kernel::{KernelConfig, TurnOutcome};
+use orrery_kernel::KernelConfig;
 use orrery_proto::{
     BranchId, Event, Outcome, Seq, SessionId, Surface, SurfaceId, SurfaceKind, SurfacePatch,
     TokenBudget, TurnId, Usage,
@@ -56,11 +56,14 @@ use tokio_util::sync::CancellationToken;
 /// What a turn emitted, and how it ended.
 #[derive(Debug)]
 pub struct Completed {
-    /// How the kernel says it went.
-    pub outcome: TurnOutcome,
+    /// How the run ended (decision 0008).
+    pub stop: orrery_proto::RunStop,
     /// Every tool outcome the turn settled, in order.
     pub tools: Vec<Outcome>,
 }
+
+/// The dock node the agents panel is.
+pub const AGENTS: &str = "agents";
 
 /// Everything a turn publishes, in one place.
 ///
@@ -96,6 +99,10 @@ struct Live {
     /// When the turn began, on the hub's clock: its outcome line says how
     /// long it took (decision 0007).
     started_ms: u64,
+    /// What each sub-agent is doing, as its stream says.
+    agent_steps: std::collections::HashMap<String, String>,
+    /// When each sub-agent first showed in the panel, on the host's clock.
+    agent_started: std::collections::HashMap<String, u64>,
 }
 
 impl std::fmt::Debug for Publisher {
@@ -222,6 +229,28 @@ impl Publisher {
     /// The line a turn was started by.
     pub fn ui_echo(&self, turn: TurnId, line: &str) {
         self.ui(|v| v.echo(&turn.to_string(), line));
+    }
+
+    /// A key a client watches changed (decision 0016): every client of the
+    /// session gets it, and the one that made watch `watch` acts on it.
+    pub fn state_changed(&self, watch: u64, ext: &str, key: &str, value: serde_json::Value) {
+        self.publish(Event::StateChanged {
+            seq: self.next(),
+            watch,
+            ext: ext.to_owned(),
+            key: key.to_owned(),
+            value,
+        });
+    }
+
+    /// The session turns go to changed: the banner names it (decision 0019).
+    pub fn ui_session(&self, session: String) {
+        self.ui(|v| v.session(session));
+    }
+
+    /// Say that input typed while this run works joins it (decision 0008).
+    pub fn ui_steerable(&self, turn: TurnId) {
+        self.ui(|v| v.steerable(&turn.to_string()));
     }
 
     /// A turn began.
@@ -421,6 +450,24 @@ impl Publisher {
         );
     }
 
+    /// Close the message being written, if any: what the model says next
+    /// starts a new one. A new pass does this, and so does input joining the
+    /// run — the answer to a steer is not the tail of the answer before it.
+    pub fn close_message(&self) {
+        let open = self.state.lock().expect("publisher").surface.take();
+        if let Some(id) = open {
+            self.publish(Event::Delta {
+                seq: self.next(),
+                surface: id,
+                patch: SurfacePatch::Set {
+                    id,
+                    path: vec!["complete".to_owned()],
+                    value: serde_json::Value::Bool(true),
+                },
+            });
+        }
+    }
+
     /// The turn is over. Closes any open message first, so no client is left
     /// holding an unterminated one.
     pub fn turn_settled(&self, turn: TurnId, usage: Usage) -> Vec<Outcome> {
@@ -456,6 +503,88 @@ impl Publisher {
         }
         self.ui_input_prompt();
         tools
+    }
+
+    /// What a sub-agent is doing right now, for the agents panel.
+    pub fn agent_step(&self, agent: &str, step: &str) {
+        self.state
+            .lock()
+            .expect("publisher")
+            .agent_steps
+            .insert(agent.to_owned(), step.to_owned());
+    }
+
+    /// The agents panel (the design's `agents` element, L2·14) in the dock,
+    /// while the run has sub-agents; gone when it has none.
+    pub fn ui_agents(&self, agents: &[orrery_proto::AgentInfo]) {
+        let now = self.hub.clock().now_ms();
+        let rows: Vec<serde_json::Value> = {
+            let mut live = self.state.lock().expect("publisher");
+            let mut rows = Vec::new();
+            for a in agents.iter().filter(|a| a.parent.is_some()) {
+                let started = *live.agent_started.entry(a.id.clone()).or_insert(now);
+                let (state, step) = match &a.status {
+                    orrery_proto::AgentStatus::Busy { task } => (
+                        "running",
+                        live.agent_steps.get(&a.id).cloned().unwrap_or_else(|| task.clone()),
+                    ),
+                    orrery_proto::AgentStatus::Waiting { on, why } => {
+                        ("running", format!("waiting on {} ({why})", on.join(", ")))
+                    }
+                    orrery_proto::AgentStatus::Idle => ("done", "idle".to_owned()),
+                    orrery_proto::AgentStatus::Parked => ("done", "parked".to_owned()),
+                    orrery_proto::AgentStatus::Stopped { reason } => match reason.as_str() {
+                        "completed" => ("done", "done".to_owned()),
+                        "cancelled" => ("stopped", "stopped".to_owned()),
+                        other => ("error", other.to_owned()),
+                    },
+                    _ => ("running", String::new()),
+                };
+                let secs = now.saturating_sub(started) / 1000;
+                rows.push(serde_json::json!({
+                    "name": a.id,
+                    "state": state,
+                    "step": step,
+                    "tokens": "—",
+                    "elapsed": format!("{secs}s"),
+                }));
+            }
+            if rows.is_empty() {
+                live.agent_started.clear();
+                live.agent_steps.clear();
+            }
+            rows
+        };
+        if rows.is_empty() {
+            self.ui(|v| v.take(crate::view::DOCK, AGENTS));
+        } else {
+            let node = orrery_proto::Node::new(orrery_proto::NodeKind::Element {
+                el: "agents".to_owned(),
+                props: serde_json::json!({ "items": rows }),
+            });
+            self.ui(|v| v.put(crate::view::DOCK, AGENTS, node));
+        }
+    }
+
+    /// Input that joined the run in flight (decision 0008): drawn inside
+    /// the turn where it arrived, as `↳ steer: …` or `⎿ queued: …`.
+    pub fn run_input(&self, text: &str, target: orrery_proto::SendTarget) {
+        self.close_message();
+        let word = match target {
+            orrery_proto::SendTarget::Queue => "queued",
+            _ => "steer",
+        };
+        let mut surface = Surface::new(SurfaceKind::Custom {
+            kind: "orrery.steer".to_owned(),
+            payload: serde_json::json!({ "text": text, "target": target }),
+            fallback: Box::new(Surface::new(SurfaceKind::Text {
+                value: format!("{word}: {text}"),
+                style: Some(orrery_proto::TextStyle::Muted),
+            })),
+        });
+        surface.id = Some(SurfaceId::new());
+        surface.status = Some(orrery_proto::Status::Done);
+        self.surface(surface);
     }
 
     /// A line of text on the run, told rather than asked: muted, done.
@@ -538,6 +667,24 @@ impl Provider for Narrating {
         cancel: CancellationToken,
     ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
         let publisher = self.publisher.clone();
+        // A sub-agent's stream is not the main agent's message: the agents
+        // panel shows what it is doing, and its answer reaches the main agent
+        // as a report (decision 0008).
+        if let Some(agent) = orrery_kernel::current_agent().filter(|a| a != "main") {
+            let publisher = publisher.clone();
+            return self
+                .inner
+                .stream(req, cancel)
+                .map(move |item| {
+                    if let Ok(ModelEvent::ToolUseStart { name, .. }) = &item {
+                        publisher.agent_step(&agent, &format!("running {name}"));
+                    }
+                    item
+                })
+                .boxed();
+        }
+        // Each pass is its own message.
+        publisher.close_message();
         // A leading `<think>` block is reasoning, not answer (decision 0005);
         // split here so the answer published is the answer the kernel keeps.
         orrery_kernel::split_inline_thinking(self.inner.stream(req, cancel))
@@ -885,7 +1032,10 @@ impl SessionStore for Recording {
     }
 
     async fn append(&self, lease: &BranchLease, turn: NewTurn) -> Result<TurnId, SessionError> {
-        if let TurnKind::ToolResult { call, outcome, .. } = &turn.kind {
+        let sub_agent = orrery_kernel::current_agent().is_some_and(|a| a != "main");
+        if let TurnKind::ToolResult { call, outcome, .. } = &turn.kind
+            && !sub_agent
+        {
             self.publisher.tool_settled(*call, outcome.clone());
         }
         self.inner.append(lease, turn).await
@@ -928,6 +1078,30 @@ impl SessionStore for Recording {
     ) -> Result<Vec<StoredEvent>, SessionError> {
         self.inner.events_since(session, since).await
     }
+
+    async fn record(
+        &self,
+        session: SessionId,
+        kind: orrery_session::EntryKind,
+    ) -> Result<u64, SessionError> {
+        self.inner.record(session, kind).await
+    }
+
+    async fn entries(
+        &self,
+        session: SessionId,
+        since: Option<u64>,
+    ) -> Result<Vec<orrery_session::Entry>, SessionError> {
+        self.inner.entries(session, since).await
+    }
+
+    async fn claim(&self, session: SessionId, holder: orrery_session::Holder) -> Result<(), SessionError> {
+        self.inner.claim(session, holder).await
+    }
+
+    async fn release(&self, session: SessionId) -> Result<(), SessionError> {
+        self.inner.release(session).await
+    }
 }
 
 /// How to build the kernel this process serves.
@@ -956,6 +1130,18 @@ pub struct Setup {
     pub mcp_servers: Vec<orrery_mcp::ServerSpec>,
     /// The skills the discovery pass found, scoped to the agent that will run.
     pub skills: Vec<orrery_skills::SkillRef>,
+    /// Core's ceiling on the agent tree, from `[tree]` (decision 0011).
+    pub tree: orrery_agents::AgentLimits,
+    /// Each extension's `[extensions.<id>]` parameters (decision 0010).
+    pub extension_params: std::collections::BTreeMap<String, serde_json::Value>,
+    /// Which session to open (`--continue`, `--resume`).
+    pub session: orrery_harness::resume::SessionChoice,
+    /// What kind of process this is, for the writer lease.
+    pub holder: String,
+    /// The loop driver, by name (`driver = "<name>"`).
+    pub driver: Option<String>,
+    /// The router, by name (`router = "<name>"`).
+    pub router: Option<String>,
     /// The permission rules the layers on disk resolved to, profile shorthands
     /// included.
     ///
@@ -1007,7 +1193,14 @@ impl Switcher {
         let provider = orrery_harness::provider_for(choice, &self.state_dir)?;
         self.slot.set(provider);
         self.harness.kernel().set_model(model);
+        self.harness.use_prices_of(choice);
         Ok(())
+    }
+
+    /// The session turns go to: what `orrery --resume` takes.
+    #[must_use]
+    pub fn session_id(&self) -> String {
+        self.harness.session().to_string()
     }
 
     /// The provider and model the next turn goes to, or `None` when nothing
@@ -1124,6 +1317,12 @@ impl Session {
         // state directory. `orrery ledger` is what reads it back.
         config.audit = audit;
         config.kernel = setup.kernel.clone();
+        config.tree = setup.tree;
+        config.extension_params = setup.extension_params.clone();
+        config.session = setup.session.clone();
+        config.holder = setup.holder.clone();
+        config.driver = setup.driver.clone();
+        config.router = setup.router.clone();
         config.extensions = setup.extensions.clone();
         // Plan 13 on the run path: the declared servers' tools go into the same
         // registry, behind the same gate, and the discovered `SKILL.md`s into
@@ -1141,6 +1340,11 @@ impl Session {
         config.surfaces = Some(publisher.clone());
 
         let harness = Arc::new(Harness::build(config)?);
+        // The slot hides which provider is in it; price as the chosen one's
+        // sheet says (decision 0019).
+        if let Some(choice) = &setup.provider {
+            harness.use_prices_of(choice);
+        }
         // Tool calls are narrated with the tool they resolve to, by the same
         // registry and scope the kernel dispatches through.
         let registry = harness.registry();
@@ -1148,6 +1352,21 @@ impl Session {
         publisher.resolve_with(Arc::new(move |name| {
             registry.resolve(name, &scope).r#ref().cloned()
         }));
+        // The agents panel follows the tree (decision 0008).
+        {
+            let mut events = harness.agents().subscribe();
+            let agents = harness.agents().clone();
+            let publisher = publisher.clone();
+            harness.handle().spawn(async move {
+                // A lagged receiver only missed events it would have redrawn
+                // from `list()` anyway; a closed one means the tree is gone.
+                while let Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) =
+                    events.recv().await
+                {
+                    publisher.ui_agents(&agents.list());
+                }
+            });
+        }
         Ok(Self {
             harness,
             publisher,
@@ -1201,7 +1420,7 @@ impl Session {
     /// # Errors
     ///
     /// [`orrery_kernel::KernelError`] when the harness itself broke. A ceiling,
-    /// a refusal and a login prompt are [`TurnOutcome`] values.
+    /// a refusal and a login prompt are [`orrery_proto::RunStop`] values.
     pub async fn submit(
         harness: Arc<Harness>,
         publisher: Arc<Publisher>,
@@ -1210,11 +1429,15 @@ impl Session {
         cancel: CancellationToken,
     ) -> Result<Completed, orrery_kernel::KernelError> {
         publisher.turn_started(turn);
+        publisher.ui_steerable(turn);
         // The store is keyed by turn, which is what makes sealing possible; the
         // harness has no other way to know which turn is running.
         harness.surfaces().begin_turn(turn);
-        match harness.submit(prompt, cancel).await {
-            Ok(outcome) => {
+        match harness
+            .run_named(&turn.to_string(), orrery_proto::UserInput::text(prompt), cancel)
+            .await
+        {
+            Ok(stop) => {
                 // Sealed **before** `turn.settled` goes out: a client that has
                 // closed the turn has nowhere to put a later patch, so the
                 // refusal happens once, here, and goes back to the extension.
@@ -1229,17 +1452,32 @@ impl Session {
                         "{elided} earlier turn(s) were left out: the conversation no longer fits the model's context window. /new starts a fresh one"
                     ));
                 }
-                match &outcome {
-                    TurnOutcome::Failed { code, message, .. } => {
+                use orrery_proto::RunStop;
+                match &stop {
+                    RunStop::Failed { code, message, .. } => {
                         publisher.error(code, message, false);
                     }
-                    TurnOutcome::NeedsLogin { reason } => {
+                    RunStop::NeedsLogin { reason } => {
                         publisher.error("provider.needs-login", reason, false);
                     }
-                    TurnOutcome::StoppedByBudget { kind, .. } => {
-                        publisher.error("turn.budget", &stopped_by(*kind), false);
+                    RunStop::BudgetExhausted { budget, .. } => {
+                        publisher.error("turn.budget", &stopped_by(*budget), false);
                     }
-                    TurnOutcome::Cancelled { reason, .. } => {
+                    RunStop::LimitExceeded {
+                        key, asked, limit, ..
+                    } => {
+                        publisher.error(
+                            "run.limit-exceeded",
+                            &format!(
+                                "asked for {asked}, the limit is {limit} — set by {key} in config.toml. Raise it there, or ask for {limit} or fewer"
+                            ),
+                            false,
+                        );
+                    }
+                    RunStop::Denied { reason, .. } => {
+                        publisher.error("run.denied", reason, false);
+                    }
+                    RunStop::Cancelled { reason, .. } => {
                         publisher.cancelled(turn, *reason);
                         if *reason != orrery_proto::CancelReason::User {
                             publisher.error(
@@ -1251,8 +1489,8 @@ impl Session {
                     }
                     _ => {}
                 }
-                let tools = publisher.turn_settled(turn, outcome.usage());
-                Ok(Completed { outcome, tools })
+                let tools = publisher.turn_settled(turn, stop.usage());
+                Ok(Completed { stop, tools })
             }
             Err(e) => {
                 harness.surfaces().seal_turn(turn);
@@ -1261,5 +1499,86 @@ impl Session {
                 Err(e)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod agents_panel {
+    use super::*;
+
+    fn declared() -> (Hub, Publisher) {
+        let hub = Hub::new("test");
+        let publisher = Publisher::new(hub.clone());
+        publisher.declare(crate::view::View::new(
+            crate::view::Banner {
+                name: "Orrery".into(),
+                version: "0.1.0".into(),
+                workspace: "~/w".into(),
+                trusted: true,
+                model: None,
+                harness: None,
+                branch: None,
+                session: None,
+            },
+            Vec::new(),
+        ));
+        (hub, publisher)
+    }
+
+    fn wire(hub: &Hub) -> String {
+        hub.attach(None)
+            .unwrap_or_default()
+            .iter()
+            .map(|f| serde_json::to_string(f).unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn agent(id: &str, status: orrery_proto::AgentStatus) -> orrery_proto::AgentInfo {
+        orrery_proto::AgentInfo {
+            id: id.into(),
+            parent: Some("main".into()),
+            depth: 1,
+            status,
+            availability: orrery_proto::Availability::Open,
+            locked_by: None,
+        }
+    }
+
+    /// Decision 0008: the dock holds the agents panel while the run has
+    /// sub-agents, a waiting one says whom it waits on, and the panel goes
+    /// when none is left. The main agent alone shows no panel.
+    #[test]
+    fn the_panel_follows_the_tree() {
+        let (hub, publisher) = declared();
+        let main = orrery_proto::AgentInfo {
+            parent: None,
+            depth: 0,
+            ..agent("main", orrery_proto::AgentStatus::Busy { task: String::new() })
+        };
+        publisher.ui_agents(std::slice::from_ref(&main));
+        assert!(!wire(&hub).contains("\"el\":\"agents\""), "no sub-agents, no panel");
+
+        publisher.ui_agents(&[
+            main.clone(),
+            agent("sub-1", orrery_proto::AgentStatus::Busy { task: "count the crates".into() }),
+            agent(
+                "sub-2",
+                orrery_proto::AgentStatus::Waiting {
+                    on: vec!["sub-1".into()],
+                    why: "ask".into(),
+                },
+            ),
+        ]);
+        let text = wire(&hub);
+        assert!(text.contains("\"el\":\"agents\""), "{text}");
+        assert!(text.contains("waiting on sub-1 (ask)"), "{text}");
+
+        publisher.ui_agents(&[main]);
+        assert!(wire(&hub).contains("/ui/nodes/agents"), "taken away again");
+        assert!(
+            wire(&hub).contains("\"op\":\"remove\""),
+            "the panel is removed when no sub-agent is left"
+        );
     }
 }

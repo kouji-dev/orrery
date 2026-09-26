@@ -1,0 +1,157 @@
+# 29 · Agent mechanisms in core, shapes in extensions
+
+**Goal.** Any way of arranging agents — a tree, a flat pool, a pipeline, peers
+— can be built as an extension on one core API. Core owns lineage, ceilings,
+lifecycle, messaging, coordination and a deadlock watchdog. Events are
+subscribable from anywhere. An extension that runs agents closes gracefully
+or by force, and decides what to redo on resume. Decision
+[0014](../decisions/0014-core-mechanisms-extensions-shapes.md).
+
+**Covers.** Amends `plans/27` steps 3 (the tree) and 6 (resume). Builds on
+plan 27 (built). Independent of plan 28 (personas), which uses only
+`ctx.agent` and a spawn's `agent` field.
+
+**Crates and packages.** `orrery-agents` (watchdog, lineage naming, events,
+restore on request), `orrery-ext-api` (`ExtCtx` events and the agent
+lifecycle), `orrery-host` and `orrery-host-rpc` (lifecycle calls, events over
+the wire), `@orrery/ext-sdk`, `orrery-harness` (close, force close and resume
+wiring), `orrery-ext-subagents` (implements the lifecycle), a new
+`orrery-ext-pool` (the proof), every client for the panel's labels.
+
+---
+
+## Impact check
+
+| Touches | Holds? |
+| --- | --- |
+| Invariant 13 | **Reworded** by decision 0014 §8: "tree" becomes "lineage"; every guarantee kept, and deadlock breaking named. `vision.md` §4 already changed with the decision |
+| Invariant 6 — every loop terminates | Holds and gains a progress check: ceilings, budget, wait timeouts and the watchdog stop a run no extension stops |
+| Invariant 1, 2 | Holds. Events are observations; gates stay interceptors; extension policies stay narrowing |
+| Invariant 5 — dependency direction | Holds. Shape extensions depend only on published crates; the pool proves it |
+| Invariant 10 — extension API stable | Holds. `ExtCtx` gains calls; the lifecycle hooks have defaults; RPC additions are optional fields |
+| Translation #1 — interceptors do no I/O | Unchanged. Subscribers are not interceptors |
+| Decision 0008 §4 | Clarified: core's agent tools cannot be replaced; built-ins can be shadowed by name |
+| Decision 0011 §4 / 0012 "0011 q1" | Changed: core no longer respawns extension agents on its own; `on_resume` decides |
+
+**UX check.**
+- **Force close:** Esc once cancels the run, as today. Esc again while agents
+  are still closing forces it. The dock says "closing 3 agents… esc again to
+  force", then "stopped". It never hangs.
+- **Watchdog:** a broken cycle or a stopped run names the agents and what each
+  waited on. No bare "deadlock".
+- **Resume:** after `--continue`, the thread shows "3 sub-agents were
+  interrupted: reviewer-1, …" under the main agent's last message. The main
+  agent decides whether to redo them. There is no silent respawn.
+- **Panel:** shows lineage (creator, status, waiting on) for every shape. A
+  pool shows as a flat list under its creator.
+- **80/40 columns, mono:** status words, not only colour; lines truncate the
+  task first.
+
+**DX check.**
+- **Discoverable:** `orrery ext show <id>` lists an extension's subscriptions
+  and whether it implements the lifecycle. The pool extension is the worked
+  example of a second shape.
+- **Loud mistakes:** a subscriber that lags gets a `Lagged { missed }` event.
+  An extension whose `on_close` overruns its deadline is named in the log and
+  the dock. An extension that asks past a ceiling gets the ceiling's key.
+- **Declarative where it can be:** caps and timeouts are config keys; the
+  lifecycle has safe defaults, so a simple extension implements nothing.
+
+---
+
+## How it is built
+
+Each step lands with its tests, run in both modes (the TUI through ConPTY;
+`run -p` / `--json` / `serve` + `attach`), with the fixture provider only.
+
+0. **Docs.**
+   - Invariant 13 in `vision.md` §4 is already reworded, with the decision.
+   - Add "Amended by decision 0014" notes to 0011 §4 and plan 27 steps 3 and 6.
+   - Regenerate the `agent_tools` section so `report` and `escalate` say
+     "creator".
+1. **Name it lineage.**
+   - `AgentInfo.parent` gains a `creator` alias on the wire, and the panel and
+     docs say "created by". The field name stays, for compatibility.
+   - Audit `orrery-agents` for tree-only assumptions in anything an extension
+     reaches through `AgentsFacade`, and remove them.
+   *Tests:* existing `agents.rs` unchanged and green.
+2. **The event bus.**
+   - `ctx.events.subscribe(kinds)` gives a stream of run, agent, message,
+     wait, lock and ext-state events.
+   - Bounded per subscriber; a subscriber that falls behind gets
+     `Lagged { missed }`.
+   - The same over RPC (`events/subscribe` and notifications) and in the Node
+     SDK.
+   *Tests:* a native subscriber sees a spawn, a message and an end in order;
+   an RPC subscriber sees the same; a stalled subscriber lags and the run's
+   timing does not change.
+3. **The watchdog.**
+   - Every wait (`wait_for`, `ask`, a lock) carries a timeout, from config
+     with a ceiling.
+   - The wait-for graph covers waits, asks and locks alike.
+   - A run-level progress check stops a run whose agents all wait with
+     nothing left to wake them, with `RunStop::Failed`. The reason names the
+     agents and their waits.
+   *Tests:* a three-agent cycle across `ask` and a lock is refused, naming
+   it; a wait times out as a value; a run where everything waits on nothing
+   stops with the named reason.
+4. **The lifecycle interface.**
+   - `AgentLifecycle { on_close, on_force_close, on_resume }`, registered
+     with `ctx.agents.lifecycle(...)`, with defaults.
+   - Core records which extension spawned each agent.
+   - On run end or unload: call `on_close` with a deadline
+     (`[agents] close_grace`, default 5 s). Past the deadline, or on a
+     second Esc: `on_force_close`, then cancel everything the extension
+     spawned, down the lineage.
+   *Tests:* an extension that ignores close is force-closed at the deadline;
+   a second Esc forces at once; after force close no agent of that extension
+   is alive.
+5. **Resume as an interface.**
+   - `--continue` restores the main conversation and the lineage record,
+     then calls each extension's `on_resume(session, its entries)`.
+   - The default respawns nothing and puts an "interrupted: …" note to each
+     creator.
+   - `orrery-ext-subagents` implements `on_resume` by respawning nothing, so
+     its model re-delegates. Core's `restore` stays available to an
+     extension that wants it.
+   *Tests:* `orrery-harness/tests/resume.rs` and `orrery-cli/tests/resume.rs`
+   — interrupted sub-agents are reported and not respawned; an extension
+   that calls `restore` gets its agents back; a cut-off tool call is still
+   closed as interrupted.
+6. **Built-in tools can be shadowed, core's agent tools cannot.**
+   - Verify the registry's by-name shadowing for `builtin.*`, and document it.
+   - Registering a tool with a core agent tool's name is refused, naming the
+     tool.
+   *Tests:* a user-layer `builtin.bash` shadows ours; an extension
+   registering `agent_done` is refused.
+7. **The proof: `orrery-ext-pool`.**
+   - A flat pool: `map { tasks, max_parallel }` spawns agents under its caller
+     and joins their results.
+   - Built only on `AgentsFacade` and `ExtCtx`. Its own cap (`max_parallel`)
+     sits under core's ceilings.
+   - If anything it needs is tree-specific, fix the core API in this step and
+     note it in the plan's State section.
+   *Tests:* `orrery-cli/tests/pool.rs` — a fixture stream maps four tasks
+   with `max_parallel = 2`, never more than two run at once, results come
+   back in order, and cancelling the run cancels all four.
+8. **Clients.**
+   - The panel says "created by".
+   - The dock shows "closing N agents… esc again to force".
+   - Resume's interrupted note is a thread line.
+   - The conformance fixture covers a closing run and a resumed one.
+   *Tests:* ratatui and ink snapshots; the ConPTY run of close, force close
+   and `--continue`.
+9. **Verify.**
+   - `cargo xtask deps-check`: the pool depends only on published crates.
+   - Clippy `-D warnings` on every touched crate.
+   - `running-locally.md` gains close, force and resume.
+
+## Open questions
+
+The ones decision 0014 leaves open: the exact line, the run blackboard, the
+watchdog's progress rule, close deadlines, and shadowing built-ins per
+workspace.
+
+## State
+
+Not started. Docs only, 2026-09-26.

@@ -119,11 +119,14 @@ decision that says so (see the rules in [`decisions/`](decisions/README.md)).
     the host; an extension emits Tier 2 content only, so it can never fake
     the chrome. (decisions [0002](decisions/0002-declarative-ui-tree.md),
     [0007](decisions/0007-design-elements-are-the-contract.md))
-13. **Core owns the agent tree.** Whoever spawns an agent, core records its
-    parent, and the child's grant, limits and budget are each a subset of its
-    parent's; cancelling an agent cancels its subtree; every message between
-    agents passes the policy and is logged.
-    ([decision 0009](decisions/0009-core-owns-the-boundary.md))
+13. **Core owns agent lineage and coordination.** Whoever spawns an agent,
+    core records its creator, and the child's grant, limits and budget are
+    each a subset of its creator's; cancelling an agent cancels everything it
+    created; every message, wait and lock between agents passes through core,
+    which enforces policy, logs it and breaks deadlocks. How agents are
+    arranged is an extension's.
+    ([decisions 0009](decisions/0009-core-owns-the-boundary.md),
+    [0014](decisions/0014-core-mechanisms-extensions-shapes.md))
 
 ## 5 · Decisions
 
@@ -142,6 +145,14 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0009](decisions/0009-core-owns-the-boundary.md) | Core owns the boundary; everything else is an extension, sub-agents included; invariant 13 | accepted · 2026-09-26 | `architecture.md` §4.7, §4.10; `plans/11`; §2, §4 |
 | [0010](decisions/0010-extensions-register-at-runtime.md) | Declaring an extension is one line; it registers tools, commands, actions and state at runtime; a config value is a cap | accepted · 2026-09-26 | `plans/06`, `plans/19`, `plans/21`; decision 0003 |
 | [0011](decisions/0011-agent-tree-bounded-and-resumable.md) | The agent tree is bounded, costs nothing while it waits, and resumes whole | accepted · 2026-09-26 | decision 0006, `plans/25` |
+| [0012](decisions/0012-open-questions-as-built.md) | The open questions of 0008–0011 as plan 27 built them: permissions decided by an extension and enforced by core, the driver's contract, automatic resume, default limits | proposed · 2026-09-26 | the open questions of 0008–0011 |
+| [0013](decisions/0013-agent-personas-from-files.md) | Agent personas are Markdown files (`.orrery/agents/*.md`) read by the `agent-personas` extension and registered as agent definitions; a spawn can name one; tool allowlists such as `bash(readonly)` are narrowing policies | accepted · 2026-09-26 | decision 0010 §2, `plans/10`, `plans/27` |
+| [0014](decisions/0014-core-mechanisms-extensions-shapes.md) | Core gives the mechanisms of multi-agent work (lineage, ceilings, lifecycle, messaging, coordination, a deadlock watchdog, events); extensions give its shape. Core's agent tools cannot be replaced, built-ins can be shadowed; resume is an extension interface | accepted · 2026-09-26 | invariant 13, decisions 0008 §4, 0011 §2/§4, 0012 |
+| [0015](decisions/0015-watching-extension-state.md) | Extensions watch one key of another extension (`ctx.watch`); clients watch public extension state mirrored into the UI document (`ext.<id>.<key>`); the theme extension's `/theme [toggle]`; a client's own command yields to the host's | accepted · 2026-09-26 | decision 0010 §3 |
+| [0016](decisions/0016-one-context-api-every-runtime.md) | One context API in every runtime (`protocol/context-api.json`, a conformance test per binding): `state.get/set/watch/unwatch`; `watch` returns its unsubscribe; RPC `state/watch`, control-wire `state.watch`; clients watch instead of a document copy | accepted · 2026-09-26 | decision 0015 §2 |
+| [0017](decisions/0017-light-and-dark-palettes.md) | The theme extension's `light` / `dark` are the design's paper / graphite palettes and pixel frames; mono and ansi-16 are never overridden; `ORRERY_THEME` wins over the extension's first value only | accepted · 2026-09-26 | decisions 0007, 0015 |
+| [0018](decisions/0018-steady-caret.md) | The caret is steady in every client, not blinking | accepted · 2026-09-26 | decision 0004 §3 |
+| [0019](decisions/0019-real-cost-and-resume-on-exit.md) | Each provider declares what its models cost (source and date), `[prices]` overrides, unknown is `—`; cost shown everywhere; every exit names the session and `orrery --resume <id>` | accepted · 2026-09-26 | `plans/10`, `plans/03`, exit summary L2·35 |
 
 ## 6 · Open questions
 

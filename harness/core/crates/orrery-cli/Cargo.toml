@@ -72,9 +72,9 @@ orrery-mcp = { path = "../orrery-mcp" }
 orrery-skills = { path = "../orrery-skills" }
 orrery-policy = { workspace = true }
 orrery-kernel = { path = "../orrery-kernel" }
-# `orrery workflow` is the verb plan 11 needed: `run -p` submits one turn and
-# has nowhere to put a workflow file.
-orrery-orchestrator = { path = "../orrery-orchestrator" }
+orrery-agents = { path = "../orrery-agents" }
+# `orrery workflow` reaches the workflow machine through the facade: it is an
+# extension now (decision 0009), and only the facade may name an extension.
 orrery-harness = { path = "../orrery-harness" }
 orrery-host = { path = "../orrery-host" }
 orrery-transport = { path = "../orrery-transport" }

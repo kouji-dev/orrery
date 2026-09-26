@@ -26,7 +26,7 @@
 
 use async_trait::async_trait;
 use orrery_proto::{AgentScope, BranchId, TurnId, Usage, UserInput};
-use orrery_router::{RoleAgentDef, bind_scope};
+use orrery_proto::{RoleAgentDef, bind_scope};
 use orrery_session::{BranchLease, BranchOutcome, NewTurn, SessionStore, TurnKind};
 
 use crate::step::AgentDefinition;

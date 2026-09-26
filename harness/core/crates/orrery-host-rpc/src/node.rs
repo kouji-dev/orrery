@@ -60,6 +60,8 @@ pub struct RpcHost {
     roots: RwLock<HashMap<ExtId, PathBuf>>,
     broker: RwLock<Arc<dyn BrokerFacade>>,
     loaded: RwLock<HashMap<ExtId, Arc<Loaded>>>,
+    /// Where guests register state, actions and commands (decision 0010).
+    offers: RwLock<Option<Arc<orrery_ext_api::offer::ExtRegistry>>>,
 }
 
 impl std::fmt::Debug for RpcHost {
@@ -84,7 +86,14 @@ impl RpcHost {
             roots: RwLock::new(HashMap::new()),
             broker: RwLock::new(Arc::new(DeniesEverything)),
             loaded: RwLock::new(HashMap::new()),
+            offers: RwLock::new(None),
         }
+    }
+
+    /// Register what each guest offers here, and answer its `state/*` calls
+    /// from it.
+    pub fn set_offers(&self, offers: Arc<orrery_ext_api::offer::ExtRegistry>) {
+        *self.offers.write() = Some(offers);
     }
 
     /// A host for `node` extensions.
@@ -253,9 +262,12 @@ impl ExtensionHost for RpcHost {
             }
         };
 
-        let bridge: Arc<dyn orrery_jsonrpc::Handler> =
-            Arc::new(BrokerBridge::new(ext.clone(), self.broker.read().clone()));
-        let guest = match Guest::start(command, self.framing, bridge) {
+        let bridge = Arc::new(
+            BrokerBridge::new(ext.clone(), self.broker.read().clone())
+                .with_offers(self.offers.read().clone()),
+        );
+        let handler: Arc<dyn orrery_jsonrpc::Handler> = bridge.clone();
+        let guest = match Guest::start(command, self.framing, handler) {
             Ok(guest) => Arc::new(guest),
             Err(e) => {
                 return LoadOutcome::Failed {
@@ -266,6 +278,8 @@ impl ExtensionHost for RpcHost {
             }
         };
 
+        bridge.set_peer(guest.peer.clone());
+        drop(bridge);
         // The guest tells us what it actually has. The manifest said what it
         // promised; the difference is the ledger's business.
         let cancel = tokio_util::sync::CancellationToken::new();
@@ -314,12 +328,16 @@ impl ExtensionHost for RpcHost {
             }
         };
 
+        let offered = reply.offers;
         let tools: Vec<ToolDef> = reply
             .tools
             .into_iter()
             .map(protocol::ToolWire::into_def)
             .collect();
         let mut problems = reply.problems;
+        if let Some(offers) = self.offers.read().clone() {
+            problems.extend(register_offers(&offers, &ext, &guest, offered));
+        }
 
         for promised in &manifest.provides.tools {
             if !tools.iter().any(|t| &t.name == promised) {
@@ -459,6 +477,9 @@ impl ExtensionHost for RpcHost {
     }
 
     async fn unload(&self, ext: &ExtId) -> Result<(), HostError> {
+        if let Some(offers) = self.offers.read().clone() {
+            offers.unload(ext.as_str());
+        }
         let loaded = self.loaded.write().remove(ext);
         let Some(loaded) = loaded else {
             return Ok(());
@@ -498,4 +519,99 @@ impl Loaded {
     ) -> Result<Value, RpcError> {
         self.guest.peer.call(method, params, &ctx.cancel).await
     }
+}
+
+/// An action a guest registered: calling it is an `action/call` to the guest.
+struct GuestAction {
+    guest: std::sync::Weak<Guest>,
+    name: String,
+}
+
+#[async_trait]
+impl orrery_ext_api::offer::ActionHandler for GuestAction {
+    async fn call(
+        &self,
+        args: serde_json::Value,
+        ctx: &orrery_ext_api::offer::ActionCtx,
+    ) -> Result<serde_json::Value, orrery_ext_api::offer::ActionError> {
+        use orrery_ext_api::offer::{ActionError, Caller};
+        let Some(guest) = self.guest.upgrade() else {
+            return Err(ActionError::Failed("the extension is no longer running".into()));
+        };
+        let caller = match &ctx.caller {
+            Caller::Agent(a) => format!("agent:{a}"),
+            Caller::Person => "person".to_owned(),
+            Caller::Client => "client".to_owned(),
+            Caller::Extension(e) | Caller::Own(e) => format!("ext:{e}"),
+        };
+        let params = serde_json::to_value(protocol::ActionCallParams {
+            action: self.name.clone(),
+            args,
+            caller,
+        })
+        .map_err(|e| ActionError::Failed(e.to_string()))?;
+        let cancel = tokio_util::sync::CancellationToken::new();
+        guest
+            .peer
+            .call(protocol::ACTION_CALL, params, &cancel)
+            .await
+            .map_err(|e| ActionError::Failed(e.to_string()))
+    }
+}
+
+/// Register what a guest's `ext/load` reply offers; what does not fit is a
+/// problem that degrades the extension rather than failing it.
+fn register_offers(
+    offers: &Arc<orrery_ext_api::offer::ExtRegistry>,
+    ext: &ExtId,
+    guest: &Arc<Guest>,
+    offered: protocol::OffersWire,
+) -> Vec<String> {
+    use orrery_ext_api::offer::{ActionDef, ExtCtx, Visibility};
+    let mut problems = Vec::new();
+    if offered.state.is_empty() && offered.actions.is_empty() && offered.commands.is_empty() {
+        return problems;
+    }
+    let ctx = ExtCtx::new(offers.clone(), ext.as_str(), offers.config_of(ext.as_str()));
+    for s in offered.state {
+        let visibility = match s.visibility.as_str() {
+            "public" => Visibility::Public,
+            "run" => Visibility::Run,
+            "private" => Visibility::Private,
+            other => {
+                problems.push(format!(
+                    "state `{}`: visibility `{other}` is not private, run or public",
+                    s.key
+                ));
+                continue;
+            }
+        };
+        match ctx.state_shared(&s.key, s.initial, visibility) {
+            Ok(d) => d.keep(),
+            Err(e) => problems.push(e.to_string()),
+        }
+    }
+    for a in offered.actions {
+        let handler = Arc::new(GuestAction {
+            guest: Arc::downgrade(guest),
+            name: a.name.clone(),
+        });
+        let def = ActionDef::new(a.description, handler).with_schema(a.schema);
+        let registered = if a.exposed {
+            ctx.expose(&a.name, def)
+        } else {
+            ctx.private(&a.name, def)
+        };
+        match registered {
+            Ok(d) => d.keep(),
+            Err(e) => problems.push(e.to_string()),
+        }
+    }
+    for c in offered.commands {
+        match ctx.command(&c.name, &c.description, &c.action) {
+            Ok(d) => d.keep(),
+            Err(e) => problems.push(e.to_string()),
+        }
+    }
+    problems
 }

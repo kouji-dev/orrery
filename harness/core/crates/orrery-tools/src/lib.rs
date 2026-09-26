@@ -34,5 +34,5 @@ pub use dispatch::{
 };
 pub use error::ToolError;
 pub use orrery_proto::ToolDescriptor;
-pub use registry::{Entry, ExtState, LedgerEntry, Registry, ToolSpec};
+pub use registry::{Entry, ExtState, LedgerEntry, OfferFilter, Registry, ToolSpec};
 pub use resolve::Resolution;

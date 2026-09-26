@@ -83,6 +83,40 @@ pub enum WriteOp {
         /// Where to answer.
         reply: oneshot::Sender<Result<(), SessionError>>,
     },
+    /// Append one entry to a session's log, allocating the next `seq`.
+    Record {
+        /// Which session.
+        session: SessionId,
+        /// What happened.
+        kind: orrery_session::EntryKind,
+        /// Where to answer: the `seq`.
+        reply: oneshot::Sender<Result<u64, SessionError>>,
+    },
+    /// Take the right to write a session, or refuse naming the holder.
+    Claim {
+        /// Which session.
+        session: SessionId,
+        /// Who asks.
+        holder: orrery_session::Holder,
+        /// Where to answer.
+        reply: oneshot::Sender<Result<(), SessionError>>,
+    },
+    /// Keep a claim alive.
+    Heartbeat {
+        /// Which session.
+        session: SessionId,
+        /// Whose claim.
+        pid: u32,
+    },
+    /// Give a claim back.
+    Release {
+        /// Which session.
+        session: SessionId,
+        /// Whose claim.
+        pid: u32,
+        /// Where to answer.
+        reply: oneshot::Sender<Result<(), SessionError>>,
+    },
     /// Drop a whole session: its events, its turns, its compactions and its
     /// branches, in one transaction. Whole sessions only — see
     /// [`SessionStore::delete`](orrery_session::SessionStore::delete).
@@ -207,6 +241,36 @@ fn run(mut conn: Connection, mut rx: mpsc::UnboundedReceiver<WriteOp>) {
             WriteOp::DeleteSession { session, reply } => {
                 let _ = reply.send(delete_session(&mut conn, session));
             }
+            WriteOp::Record { session, kind, reply } => {
+                let _ = reply.send(record(&mut conn, session, &kind));
+            }
+            WriteOp::Claim {
+                session,
+                holder,
+                reply,
+            } => {
+                let _ = reply.send(claim(&mut conn, session, &holder));
+            }
+            WriteOp::Heartbeat { session, pid } => {
+                let _ = conn.execute(
+                    "UPDATE writers SET heartbeat_at = ?1 WHERE session = ?2 AND pid = ?3",
+                    params![now_ms(), session.to_string(), i64::from(pid)],
+                );
+            }
+            WriteOp::Release {
+                session,
+                pid,
+                reply,
+            } => {
+                let _ = reply.send(
+                    conn.execute(
+                        "DELETE FROM writers WHERE session = ?1 AND pid = ?2",
+                        params![session.to_string(), i64::from(pid)],
+                    )
+                    .map(|_| ())
+                    .map_err(map_err),
+                );
+            }
             WriteOp::Compact {
                 session,
                 branch,
@@ -283,6 +347,10 @@ fn delete_session(conn: &mut Connection, session: SessionId) -> Result<(), Sessi
     )
     .map_err(map_err)?;
     tx.execute("DELETE FROM events WHERE session = ?1", params![id])
+        .map_err(map_err)?;
+    tx.execute("DELETE FROM entries WHERE session = ?1", params![id])
+        .map_err(map_err)?;
+    tx.execute("DELETE FROM writers WHERE session = ?1", params![id])
         .map_err(map_err)?;
     tx.execute("DELETE FROM branches WHERE session = ?1", params![id])
         .map_err(map_err)?;
@@ -437,4 +505,82 @@ fn compact(
         .map_err(map_err)?;
     tx.commit().map_err(map_err)?;
     Ok(covered as u64)
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// One entry, the next `seq`, one transaction.
+fn record(
+    conn: &mut Connection,
+    session: SessionId,
+    kind: &orrery_session::EntryKind,
+) -> Result<u64, SessionError> {
+    let payload = serde_json::to_vec(kind).map_err(SessionError::backend)?;
+    let tx = conn.transaction().map_err(map_err)?;
+    let next: i64 = tx
+        .query_row(
+            "SELECT COALESCE(MAX(seq), 0) + 1 FROM entries WHERE session = ?1",
+            [session.to_string()],
+            |r| r.get(0),
+        )
+        .map_err(map_err)?;
+    tx.execute(
+        "INSERT INTO entries (session, seq, kind, payload, at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![session.to_string(), next, kind.tag(), payload, now_ms()],
+    )
+    .map_err(map_err)?;
+    tx.commit().map_err(map_err)?;
+    Ok(u64::try_from(next).unwrap_or(0))
+}
+
+/// How long a holder may be silent before its claim is taken over.
+const STALE_MS: i64 = 30_000;
+
+fn alive(pid: u32) -> bool {
+    use sysinfo::{Pid, ProcessesToUpdate, System};
+    let mut system = System::new();
+    let pid = Pid::from_u32(pid);
+    system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+    system.process(pid).is_some()
+}
+
+/// Take a session's writer row: free, ours, stale, or held by a dead process.
+/// Never taken from a live holder.
+fn claim(
+    conn: &mut Connection,
+    session: SessionId,
+    holder: &orrery_session::Holder,
+) -> Result<(), SessionError> {
+    let tx = conn.transaction().map_err(map_err)?;
+    let held: Option<(i64, String, i64)> = tx
+        .query_row(
+            "SELECT pid, kind, heartbeat_at FROM writers WHERE session = ?1",
+            [session.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .ok();
+    if let Some((pid, kind, beat)) = held {
+        let pid = u32::try_from(pid).unwrap_or(0);
+        let stale = now_ms() - beat > STALE_MS;
+        if pid != holder.pid && !stale && alive(pid) {
+            return Err(SessionError::WriterHeld { session, pid, kind });
+        }
+    }
+    let now = now_ms();
+    tx.execute(
+        "INSERT INTO writers (session, pid, kind, endpoint, started_at, heartbeat_at)          VALUES (?1, ?2, ?3, ?4, ?5, ?5)          ON CONFLICT(session) DO UPDATE SET pid = excluded.pid, kind = excluded.kind,          endpoint = excluded.endpoint, started_at = excluded.started_at, heartbeat_at = excluded.heartbeat_at",
+        params![
+            session.to_string(),
+            i64::from(holder.pid),
+            holder.kind,
+            holder.endpoint,
+            now
+        ],
+    )
+    .map_err(map_err)?;
+    tx.commit().map_err(map_err)
 }

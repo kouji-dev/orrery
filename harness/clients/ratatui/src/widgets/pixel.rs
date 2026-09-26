@@ -1,7 +1,7 @@
 //! The design's pixel mark and wordmark, drawn in a terminal.
 //!
 //! Everything drawn here comes from [`super::pixel_frames`], which is generated
-//! from `design/orrery-pixel.js` — the same engine `design/Orrery Marks.html`
+//! from `design/ADE/orrery-pixel.js` — the same engine `design/Orrery Marks.html`
 //! draws its "Agent states" and "In a terminal" sections with. Nothing is
 //! re-drawn by hand here, so the TUI shows exactly what the design sheet does.
 //!
@@ -65,6 +65,23 @@ impl AgentState {
             AgentState::Waiting => &frames::SMALL_WAITING,
             AgentState::Done => &frames::SMALL_DONE,
             AgentState::Error => &frames::SMALL_ERROR,
+        }
+    }
+
+    /// Its animation on a light palette (paper): the design's light frames.
+    #[must_use]
+    pub fn anim_on(self, light: bool) -> &'static Anim {
+        if !light {
+            return self.anim();
+        }
+        match self {
+            AgentState::Idle => &frames::LIGHT_IDLE,
+            AgentState::Loading => &frames::LIGHT_LOADING,
+            AgentState::Thinking => &frames::LIGHT_THINKING,
+            AgentState::Executing => &frames::LIGHT_EXECUTING,
+            AgentState::Waiting => &frames::LIGHT_WAITING,
+            AgentState::Done => &frames::LIGHT_DONE,
+            AgentState::Error => &frames::LIGHT_ERROR,
         }
     }
 
@@ -188,10 +205,11 @@ pub fn mark_small(state: AgentState, ms: u64, area: Rect, buf: &mut Buffer) {
 /// the design's 2-cell mark), the 13 px frame pooled to 4 × 4 braille dots.
 /// A dot is lit when enough of its pixels are; each cell takes the colour
 /// its lit pixels are most of, weighted by brightness.
-pub fn mark_tiny(state: AgentState, ms: u64, area: Rect, buf: &mut Buffer) {
+pub fn mark_tiny(state: AgentState, light: bool, ms: u64, area: Rect, buf: &mut Buffer) {
     const DOTS: usize = 4;
-    let rows = frame(state, ms);
-    let palette = state.anim().palette;
+    let anim = state.anim_on(light);
+    let rows = at(anim, ms);
+    let palette = anim.palette;
     let key = |x: usize, y: usize| -> Option<u32> {
         let k = rows.get(y)?.as_bytes().get(x).copied()?;
         if k == b'.' {
@@ -253,9 +271,10 @@ fn at(anim: &'static Anim, ms: u64) -> &'static [&'static str] {
     anim.frames[usize::try_from(at).unwrap_or(0)]
 }
 
-/// Draw the state mark `ms` into its animation.
-pub fn mark(state: AgentState, ms: u64, area: Rect, buf: &mut Buffer) {
-    paint(frame(state, ms), state.anim().palette, area, buf);
+/// Draw the state mark `ms` into its animation; `light` on a light palette.
+pub fn mark(state: AgentState, light: bool, ms: u64, area: Rect, buf: &mut Buffer) {
+    let anim = state.anim_on(light);
+    paint(at(anim, ms), anim.palette, area, buf);
 }
 
 /// Draw a still: the wordmark.
@@ -301,13 +320,38 @@ mod tests {
     fn the_mark_is_fifteen_by_eight_and_floats_on_the_terminal() {
         assert_eq!((MARK_COLS, MARK_ROWS), (15, 8));
         let mut buf = Buffer::empty(Rect::new(0, 0, 20, 10));
-        mark(AgentState::Idle, 0, Rect::new(0, 0, 20, 10), &mut buf);
+        mark(AgentState::Idle, false, 0, Rect::new(0, 0, 20, 10), &mut buf);
         assert_eq!(buf[(0, 0)].symbol(), " ", "the margin is transparent");
         let drawn = (0..8)
             .flat_map(|y| (0..15).map(move |x| (x, y)))
             .filter(|&(x, y)| buf[(x, y)].symbol() != " ")
             .count();
         assert!(drawn > 20, "the curve and core are drawn: {drawn}");
+    }
+
+    /// The design's light frames: the same states and sizes, the core in deep
+    /// violet, and a mark drawn from them on paper.
+    #[test]
+    fn on_paper_the_mark_uses_the_design_s_light_frames() {
+        let names: Vec<&str> = frames::LIGHT_STATES.iter().map(|a| a.name).collect();
+        let dark: Vec<&str> = frames::STATES.iter().map(|a| a.name).collect();
+        assert_eq!(names, dark);
+        for (light, dark) in frames::LIGHT_STATES.iter().zip(frames::STATES) {
+            assert_eq!(light.frames.len(), dark.frames.len(), "{}", light.name);
+            assert!(light.frames.iter().all(|f| f.len() == frames::SIZE + 2));
+        }
+        assert!(frames::LIGHT_IDLE.palette.contains(&0x2b_1450), "the core is deep violet");
+        assert!(!frames::LIGHT_IDLE.palette.contains(&0xff_ffff), "no white core on paper");
+        assert_eq!(AgentState::Idle.anim_on(true).palette, frames::LIGHT_IDLE.palette);
+        assert_eq!(AgentState::Idle.anim_on(false).palette, frames::IDLE.palette);
+        let mut buf = Buffer::empty(Rect::new(0, 0, 20, 10));
+        mark(AgentState::Idle, true, 0, Rect::new(0, 0, 20, 10), &mut buf);
+        let drawn: Vec<Color> = (0..8)
+            .flat_map(|y| (0..15).map(move |x| (x, y)))
+            .flat_map(|p| [buf[p].fg, buf[p].bg])
+            .collect();
+        assert!(drawn.contains(&rgb(0xd4_2f7c)), "drawn in the light gradient");
+        assert!(!drawn.contains(&rgb(0xff_5d9e)), "not the dark one");
     }
 
     #[test]

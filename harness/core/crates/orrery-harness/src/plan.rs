@@ -123,7 +123,7 @@ mod tests {
         ] {
             let broker: Arc<dyn orrery_ext_api::BrokerFacade> =
                 Arc::new(orrery_ext_api::testing::MockBroker::new(Vec::new()));
-            let host = crate::features::host_for(&runtime, &ext, &root, broker);
+            let host = crate::features::host_for(&runtime, &ext, &root, broker, None);
             assert_eq!(
                 host.is_none(),
                 no_host_reason(&runtime).is_some(),

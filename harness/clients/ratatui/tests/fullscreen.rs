@@ -4,6 +4,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use orrery_agui::Frame;
 use orrery_client_ratatui::app::App;
+use orrery_client_ratatui::event::Outgoing;
 use orrery_client_ratatui::scrollback::lines_of;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -511,4 +512,39 @@ fn a_message_queued_behind_a_stopped_turn_is_kept_not_sent() {
     let lines = draw(&mut app);
     assert!(has(&lines, "⎿ kept: next question"), "{}", lines.join("\n"));
     assert!(has(&lines, "× interrupted"), "{}", lines.join("\n"));
+}
+
+/// Decision 0008: a prompt typed while a steerable run works goes to the host
+/// at once — it steers the run — and a steer the host echoes back is drawn
+/// inside the turn as `↳ steer: …`.
+#[test]
+fn a_prompt_typed_while_a_steerable_run_works_steers_it() {
+    let (mut app, mut seq) = session(0);
+    for value in [
+        serde_json::json!({ "type": "RUN_STARTED", "threadId": "s", "runId": "r" }),
+        serde_json::json!({ "type": "STATE_DELTA", "delta": [
+            { "op": "add", "path": "/ui/turns", "value": { "r": { "steerable": true } } }
+        ] }),
+    ] {
+        seq += 1;
+        app.apply(&frame(seq, value));
+    }
+    app.paste("use vitest, not jest");
+    assert_eq!(
+        app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        [Outgoing::Submit("use vitest, not jest".to_owned())],
+        "sent now, not queued behind the run"
+    );
+    seq += 1;
+    app.apply(&frame(seq, serde_json::json!({ "type": "STATE_DELTA", "delta": [
+        { "op": "add", "path": "/surfaces/st-1", "value": {
+            "id": "st-1", "status": "done",
+            "kind": { "t": "custom", "kind": "orrery.steer",
+                      "payload": { "text": "use vitest, not jest", "target": "steer" },
+                      "fallback": { "kind": { "t": "text", "value": "steer: use vitest, not jest" } } }
+        } }
+    ] })));
+    let lines = draw(&mut app);
+    assert!(has(&lines, "↳ steer: use vitest, not jest"), "{}", lines.join("\n"));
+    assert!(!has(&lines, "queued:"), "{}", lines.join("\n"));
 }

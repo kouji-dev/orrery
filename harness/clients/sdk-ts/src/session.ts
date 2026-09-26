@@ -57,9 +57,14 @@ function reqId(): string {
 }
 
 /** A connected session over HTTP + SSE. */
+/** The CUSTOM frame a watched key's change arrives as (decision 0016). */
+export const STATE_CHANGED = "orrery.state.changed";
+
 export class AguiSession {
   private readonly agent: HttpAgent;
   private lastSeq: number | null = null;
+  /** Watch id → callback, for `orrery.state.changed` frames (decision 0016). */
+  private readonly watchers = new Map<number, (value: unknown) => void>();
 
   private constructor(
     private readonly url: string,
@@ -163,6 +168,38 @@ export class AguiSession {
     });
   }
 
+  /**
+   * The context API's `watch(ext, key, onChange)` (decision 0016), the same
+   * call an extension makes in any runtime: `onChange` gets the key's value
+   * now, then every change, picked out of the `events()` stream. Resolves to
+   * `stop()`. Rejects, naming the key, when it does not exist or is private.
+   */
+  async watch(ext: string, key: string, onChange: (value: unknown) => void): Promise<() => Promise<void>> {
+    const answer = (await this.control({
+      t: "state.watch",
+      id: reqId(),
+      session: this.requireSession(),
+      ext,
+      key,
+    })) as { watch: number; value: unknown };
+    this.watchers.set(answer.watch, onChange);
+    onChange(answer.value);
+    let stopped = false;
+    return async () => {
+      if (stopped) return;
+      stopped = true;
+      this.watchers.delete(answer.watch);
+      await this.control({ t: "state.unwatch", id: reqId(), session: this.requireSession(), watch: answer.watch });
+    };
+  }
+
+  /** Hand a frame's `orrery.state.changed` to the watch it names. */
+  private dispatch(frame: Frame): void {
+    const f = frame as { type?: string; name?: string; value?: { watch?: number; value?: unknown } };
+    if (f.type !== "CUSTOM" || f.name !== STATE_CHANGED || typeof f.value?.watch !== "number") return;
+    this.watchers.get(f.value.watch)?.(f.value.value);
+  }
+
   /** Run a command the host owns: `/model`, `/providers`, `/help`. */
   async command(name: string, args?: unknown): Promise<void> {
     await this.control({
@@ -233,6 +270,7 @@ export class AguiSession {
           if (!line.startsWith("data: ")) continue;
           const frame = JSON.parse(line.slice("data: ".length)) as Frame;
           this.lastSeq = frame.seq;
+          this.dispatch(frame);
           yield frame;
         }
         at = buffer.indexOf("\n\n");
@@ -258,7 +296,9 @@ export class AguiSession {
       headers: this.headers(),
       body: JSON.stringify(request),
     });
-    if (!response.ok) throw new Error(`POST /control: ${response.status}`);
+    // The host's refusal says what was wrong ("no state `theme.history`
+    // visible here"): keep it, rather than a bare status.
+    if (!response.ok) throw new Error(`POST /control: ${response.status} ${await response.text().catch(() => "")}`.trim());
     return response.json();
   }
 }

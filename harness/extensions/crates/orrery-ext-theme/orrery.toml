@@ -1,0 +1,16 @@
+api = "orrery-ext/1"
+runtime = "native"
+
+[extension]
+id = "theme"
+version = "0.0.0"
+
+# Nothing under [provides]: everything this extension offers - the `current`
+# state, the `toggle` and `set` actions, the `/theme [toggle]` command - is
+# registered at runtime (decision 0010). Declare it in config.toml with
+#
+#   [extensions.theme]
+#   default = "dark"
+#
+# and `orrery ext show theme` lists what it registered.
+[requires]

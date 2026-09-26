@@ -153,6 +153,9 @@ pub struct Flows {
     mcp_at_start: Vec<String>,
     /// Every command a person can type.
     commands: CommandRegistry,
+    /// What extensions registered at runtime: their commands run here too
+    /// (decision 0010).
+    offers: std::sync::OnceLock<Arc<orrery_ext_api::offer::ExtRegistry>>,
 }
 
 impl std::fmt::Debug for Flows {
@@ -200,7 +203,53 @@ impl Flows {
             notes: std::sync::Mutex::new(Vec::new()),
             mcp_at_start,
             commands: CommandRegistry::builtin(),
+            offers: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Reach what extensions registered: their commands become typeable.
+    pub fn set_offers(&self, offers: Arc<orrery_ext_api::offer::ExtRegistry>) {
+        let _ = self.offers.set(offers);
+    }
+
+    /// An extension's command by its typed name.
+    fn ext_command(&self, name: &str) -> Option<orrery_ext_api::offer::CommandInfo> {
+        let bare = name.trim_start_matches('/');
+        self.offers
+            .get()?
+            .commands()
+            .into_iter()
+            .find(|c| c.name == bare)
+    }
+
+    /// Run an extension's command: its action, called as the person, with
+    /// what followed the name as `arg`.
+    async fn run_ext_command(
+        &self,
+        command: &orrery_ext_api::offer::CommandInfo,
+        arg: Option<&str>,
+    ) -> Result<String, FlowError> {
+        let Some(offers) = self.offers.get() else {
+            return Err(FlowError::Said("no extension registry".to_owned()));
+        };
+        let args = match arg {
+            Some(a) => serde_json::json!({ "arg": a }),
+            None => serde_json::json!({}),
+        };
+        offers
+            .call(
+                &orrery_ext_api::offer::Caller::Person,
+                &command.ext,
+                &command.action,
+                args,
+            )
+            .await
+            .map(|v| match v {
+                serde_json::Value::String(s) => s,
+                serde_json::Value::Null => String::new(),
+                other => other.to_string(),
+            })
+            .map_err(|e| FlowError::Said(e.to_string()))
     }
 
     /// Keep something for the model to be told with the next message.
@@ -424,11 +473,13 @@ impl Flows {
     /// Always the banner. Then, when nothing is set up, `/providers`; when
     /// providers are set up but none is in use, the model picker.
     pub fn start(self: &Arc<Self>, version: &str, trusted: bool) {
+        // The banner is the document's now (decision 0002), not a run. Declared
+        // here, before this returns, so whatever the caller does next — a run
+        // a continued session starts at once — lands on the declared screen
+        // rather than being wiped by it.
+        self.declare(version, trusted);
         let this = Arc::clone(self);
-        let version = version.to_owned();
         self.handle.spawn(async move {
-            // The banner is the document's now (decision 0002), not a run.
-            this.declare(&version, trusted);
             let next = match (this.switcher.current(), this.config.resolve()) {
                 (Some(_), _) | (None, Err(_)) => None,
                 (None, Ok(resolved)) => {
@@ -448,7 +499,14 @@ impl Flows {
     /// The screen (decision 0002): the layout, the banner, an empty thread,
     /// the input and the footer, declared before anything is asked.
     pub fn declare(&self, version: &str, trusted: bool) {
-        let commands = self.commands.specs();
+        let mut commands = self.commands.specs();
+        if let Some(offers) = self.offers.get() {
+            commands.extend(offers.commands().into_iter().map(|c| orrery_proto::CommandSpec {
+                name: format!("/{}", c.name),
+                args: String::new(),
+                summary: c.description,
+            }));
+        }
         self.publisher.declare(crate::view::View::new(
             crate::view::Banner {
                 name: "Orrery".to_owned(),
@@ -467,6 +525,7 @@ impl Flows {
                     .filter(|n| !n.is_empty())
                     .or_else(|| Some("default".to_owned())),
                 branch: crate::view::git_branch(&self.config.workspace),
+                session: Some(self.switcher.session_id()),
             },
             commands,
         ));
@@ -524,6 +583,10 @@ impl Flows {
             .ui_status(orrery_proto::AgentState::Loading, "working", Some("esc to cancel"));
         let outcome = match self.commands.find(name) {
             Some(command) => command.run(self, arg).await,
+            None if self.ext_command(name).is_some() => {
+                let command = self.ext_command(name).expect("just found");
+                self.run_ext_command(&command, arg).await
+            }
             None => Err(FlowError::Said(format!(
                 "`/{name}` is not a command. {}",
                 self.commands

@@ -76,7 +76,9 @@ impl RendererFactory for Factory {
             if let Ok(terminal) = opened {
                 let width = terminal.size().map_or(HEADLESS_WIDTH, |s| s.width);
                 let app = if ctx.interactive {
-                    App::new(width).with_theme_kind(detect_theme())
+                    App::new(width)
+                        .with_theme_kind(detect_theme())
+                        .with_theme_named(std::env::var("ORRERY_THEME").is_ok_and(|v| !v.is_empty()))
                 } else {
                     App::new(width).inline_only()
                 };
@@ -193,6 +195,23 @@ impl Tui {
         // already taken with it: a run's `RUN_STARTED` went missing that way,
         // and the question it put up took no keys.
         let mut next = Some(frames.next_batch());
+        // The context API's `watch`, the same call an extension makes
+        // (decision 0016): the theme extension's `current`. Refused when no
+        // theme extension is declared, which means there is none to follow.
+        let mut watches = orrery_client_host::Watches::default();
+        let theme: Arc<std::sync::Mutex<Option<Option<String>>>> = Arc::default();
+        let heard = theme.clone();
+        let _theme_watch = watches
+            .watch(control, "theme", "current", move |v| {
+                *heard.lock().expect("theme") = Some(v.as_str().map(str::to_owned));
+            })
+            .ok();
+        let follow = |app: &mut crate::app::App| {
+            if let Some(now) = theme.lock().expect("theme").take() {
+                app.follow_ext_theme(now);
+            }
+        };
+        follow(&mut self.app);
         loop {
             let mut ended = None;
             let mut inputs = Vec::new();
@@ -284,6 +303,7 @@ impl Tui {
                         }
                     }
                 }
+                watches.unwatch_all(control);
                 self.flush()?;
                 return Ok(());
             }
@@ -294,10 +314,14 @@ impl Tui {
                     break;
                 }
                 for frame in &batch {
+                    if let orrery_agui::AguiEvent::Custom { name, value } = &frame.event {
+                        watches.dispatch(name, value);
+                    }
                     for out in self.app.apply(frame) {
                         send(control, out);
                     }
                 }
+                follow(&mut self.app);
                 next = Some(frames.next_batch());
             }
             for effect in self.app.take_effects() {
@@ -307,6 +331,8 @@ impl Tui {
                 continue;
             }
             self.flush()?;
+            // Paper is the terminal's own background too (decision 0017).
+            terminal::follow_palette(self.app.theme_kind());
             let app = &mut self.app;
             self.terminal.draw(|f| {
                 app.draw(f.buffer_mut());
@@ -318,6 +344,7 @@ impl Tui {
                 }
             })?;
         }
+        watches.unwatch_all(control);
         self.flush()?;
         Ok(())
     }

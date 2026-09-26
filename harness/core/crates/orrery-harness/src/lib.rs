@@ -40,16 +40,18 @@ pub mod mcp;
 pub mod memory;
 pub mod models;
 pub mod plan;
+pub mod resume;
 pub mod skills;
 pub mod steps;
 pub mod surfaces;
 
+
 use std::sync::Arc;
 
 use orrery_ext_api::Ledger;
-use orrery_kernel::{Kernel, TurnInput, TurnOutcome};
+use orrery_kernel::{Inbox, Kernel, TurnInput, TurnOutcome};
 use orrery_policy::PolicyEngine;
-use orrery_proto::{AgentScope, BranchId, SessionId, UserInput};
+use orrery_proto::{AgentScope, BranchId, InputSource, RunStop, SendTarget, SessionId, UserInput};
 use orrery_session::SessionStore;
 use tokio_util::sync::CancellationToken;
 
@@ -58,7 +60,9 @@ pub use build::{
     BuildError, DEFAULT_RULES, ExtensionSource, ProviderChoice, ResolvedConfig, StoreChoice,
     default_tool_budget, extension_sources, provider_for,
 };
-pub use config::{configured_providers, kernel_config, price_table, saved_models};
+pub use config::{
+    configured_providers, extension_params, kernel_config, price_table, saved_models, tree_limits,
+};
 pub use creds::{FileGrants, UserGrants};
 pub use memory::KernelMemory;
 pub use plan::{Skip, skip_for};
@@ -79,6 +83,24 @@ pub struct Harness {
     /// lock because [`Harness::new_conversation`] starts another.
     conversation: parking_lot::RwLock<(SessionId, BranchId)>,
     scope: AgentScope,
+    /// The inbox of the run in flight, if one is (decision 0008). Input sent
+    /// while it is here joins that run instead of starting another.
+    active: parking_lot::Mutex<Option<Arc<Inbox>>>,
+    /// The agent tree of the run in flight (decision 0008).
+    agents: Arc<orrery_agents::Agents>,
+    /// What extensions registered at runtime (decision 0010).
+    offers: Arc<orrery_ext_api::offer::ExtRegistry>,
+    /// Writes the session's entry log (decisions 0006, 0011).
+    recorder: resume::Recorder,
+    /// What a continued session needs restored when its next run starts.
+    resume: parking_lot::Mutex<Option<resume::ResumePlan>>,
+    /// Whether this session was opened to continue.
+    resumed: bool,
+    /// The workflow engine an extension contributed, by id (decision 0009).
+    workflows: Option<Arc<dyn orrery_ext_api::workflow::WorkflowEngine>>,
+    /// `[prices]` from configuration, laid over whichever provider is in use
+    /// (decision 0019).
+    config_prices: orrery_kernel::PriceTable,
 }
 
 impl std::fmt::Debug for Harness {
@@ -104,7 +126,9 @@ impl Harness {
             .build()
             .map_err(BuildError::Runtime)?;
         let assembled = runtime.block_on(build::assemble(&config))?;
+        let config_prices = config.kernel.prices.clone();
         Ok(Self {
+            config_prices,
             runtime,
             kernel: assembled.kernel,
             registry: assembled.registry,
@@ -115,7 +139,38 @@ impl Harness {
             ledger: assembled.ledger,
             conversation: parking_lot::RwLock::new((assembled.session, assembled.branch)),
             scope: assembled.scope,
+            active: parking_lot::Mutex::new(None),
+            agents: assembled.agents,
+            offers: assembled.offers,
+            recorder: assembled.recorder,
+            resumed: assembled.plan.is_some(),
+            resume: parking_lot::Mutex::new(assembled.plan),
+            workflows: assembled.workflows,
         })
+    }
+
+    /// Price turns as this provider's sheet says, with configuration over
+    /// it: what switching provider does (decision 0019).
+    pub fn use_prices_of(&self, choice: &ProviderChoice) {
+        self.kernel
+            .set_prices(features::provider_prices(choice).overlaid(&self.config_prices));
+    }
+
+    /// Whether the model in use is priced, and if not, the key that would
+    /// price it (decision 0019).
+    ///
+    /// # Errors
+    ///
+    /// The sentence to show when nothing prices the model.
+    pub fn priced(&self) -> Result<(), String> {
+        let model = self.kernel.model();
+        if self.kernel.prices().price(&model).is_some() {
+            Ok(())
+        } else {
+            Err(format!(
+                "no price for `{model}`: set [prices.\"{model}\"] inputPerMillion / outputPerMillion (micro-USD)"
+            ))
+        }
     }
 
     /// The runtime, for an embedder that has none.
@@ -164,8 +219,7 @@ impl Harness {
     /// Everything a workflow's steps reach the system through.
     ///
     /// Separate from [`run_workflow`](Self::run_workflow) so a caller that
-    /// wants to observe the steps can build its own
-    /// [`Runner`](orrery_orchestrator::Runner) over it.
+    /// wants to observe the steps can hand them to an engine of its own.
     #[must_use]
     pub fn steps(&self, cancel: CancellationToken) -> steps::KernelSteps {
         steps::KernelSteps::new(
@@ -178,27 +232,34 @@ impl Harness {
             self.router.clone(),
         )
         .cancelled_by(cancel)
+        // What extensions declared about their agents is bound into every
+        // step that runs one (invariant 8).
+        .with_definitions(self.offers.agent_definitions())
     }
 
-    /// Run a typechecked workflow to its end.
+    /// Run a workflow file to its end, on the engine an extension contributes
+    /// (decision 0009; id `workflows`), over this harness's steps.
     ///
-    /// This is the product's reach into plan 11: `orrery run -p` submits
-    /// exactly one turn and has nowhere to put a workflow, so without this the
-    /// loop machine, its caps and the router were library tests and nothing
-    /// else. A loop that never satisfies its predicate stops at
-    /// `max_iterations` on a counter the orchestrator owns — not on a prompt's
-    /// good behaviour — and the cap is in the answer.
+    /// A loop that never satisfies its predicate stops at `max_iterations`,
+    /// or at the budget, on counters the engine and the kernel own — not on a
+    /// prompt's good behaviour — and the cap is in the answer.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong with the file, or that no workflow engine is registered.
     pub async fn run_workflow(
         &self,
-        workflow: &orrery_orchestrator::Checked,
+        text: &str,
+        file: &str,
         budget: Option<orrery_proto::Budget>,
         cancel: CancellationToken,
-    ) -> orrery_orchestrator::WorkflowRun {
-        let steps = self.steps(cancel.clone());
-        orrery_orchestrator::Runner::new(&steps)
-            .cancelled_by(cancel)
-            .run(workflow, budget)
-            .await
+    ) -> Result<orrery_ext_api::workflow::WorkflowReport, String> {
+        let engine = self.workflows.clone().ok_or_else(|| {
+            "no workflow engine is registered: this build has no `workflows` extension".to_owned()
+        })?;
+        let steps: Arc<dyn orrery_ext_api::workflow::StepCalls> =
+            Arc::new(self.steps(cancel.clone()));
+        engine.run(text, file, budget, steps, cancel).await
     }
 
     /// The policy engine, for `permissions explain` and for a reload.
@@ -240,6 +301,19 @@ impl Harness {
     ) -> Result<SessionId, orrery_session::SessionError> {
         let session = self.store.create(workspace, profile).await?;
         let branch = self.store.open(session).await?.root;
+        let old = self.conversation.read().0;
+        self.store
+            .claim(
+                session,
+                orrery_session::Holder {
+                    pid: std::process::id(),
+                    kind: "interactive".to_owned(),
+                    endpoint: None,
+                },
+            )
+            .await?;
+        let _ = self.store.release(old).await;
+        self.recorder.switch(session);
         *self.conversation.write() = (session, branch);
         Ok(session)
     }
@@ -274,5 +348,176 @@ impl Harness {
                 cancel,
             )
             .await
+    }
+
+    /// Send input to the run in flight (decision 0008).
+    ///
+    /// `true` when it joined that run at `target`; `false` when no run is
+    /// going (or the one going has just stopped taking input), and the caller
+    /// starts one with [`Harness::run`].
+    pub fn send(&self, input: UserInput, source: InputSource, target: SendTarget) -> bool {
+        self.active
+            .lock()
+            .as_ref()
+            .is_some_and(|inbox| inbox.send(input, source, target))
+    }
+
+    /// The agent tree: spawn, messaging, locks, the internal tools' backend.
+    #[must_use]
+    pub fn agents(&self) -> &Arc<orrery_agents::Agents> {
+        &self.agents
+    }
+
+    /// Whether this session was opened to continue an earlier one.
+    #[must_use]
+    pub fn resumed(&self) -> bool {
+        self.resumed
+    }
+
+    /// The first input of the run that was cut off when this session last
+    /// closed, if one was: a caller continues it (decision 0011 section 4).
+    #[must_use]
+    pub fn interrupted(&self) -> Option<String> {
+        self.resume.lock().as_ref().and_then(|p| p.interrupted.clone())
+    }
+
+    /// How many tool calls were closed as interrupted when this session was
+    /// opened.
+    #[must_use]
+    pub fn repaired(&self) -> usize {
+        self.resume.lock().as_ref().map_or(0, |p| p.repaired)
+    }
+
+    /// Where the session's entry log is written from.
+    #[must_use]
+    pub fn recorder(&self) -> &resume::Recorder {
+        &self.recorder
+    }
+
+    /// What extensions registered at runtime: state, actions, commands.
+    #[must_use]
+    pub fn offers(&self) -> &Arc<orrery_ext_api::offer::ExtRegistry> {
+        &self.offers
+    }
+
+    /// Whether a run is in flight.
+    #[must_use]
+    pub fn busy(&self) -> bool {
+        self.active.lock().as_ref().is_some_and(|i| i.is_open())
+    }
+
+    /// The inbox of the run in flight, for whoever needs to take a hold on it.
+    #[must_use]
+    pub fn inbox(&self) -> Option<Arc<Inbox>> {
+        self.active.lock().clone()
+    }
+
+    /// Start a run on the root branch and wait for it to end.
+    ///
+    /// Everything [`Harness::send`] delivers while it works joins it. The run
+    /// ends on a [`RunStop`], whichever way it went.
+    ///
+    /// # Errors
+    ///
+    /// [`orrery_kernel::KernelError`] when the harness itself broke.
+    pub async fn run(
+        &self,
+        input: UserInput,
+        cancel: CancellationToken,
+    ) -> Result<RunStop, orrery_kernel::KernelError> {
+        self.run_named(&orrery_proto::TurnId::new().to_string(), input, cancel)
+            .await
+    }
+
+    /// [`Harness::run`], under the id clients know the run by, so the session
+    /// log and the wire name it the same.
+    ///
+    /// # Errors
+    ///
+    /// As [`Harness::run`].
+    pub async fn run_named(
+        &self,
+        run: &str,
+        input: UserInput,
+        cancel: CancellationToken,
+    ) -> Result<RunStop, orrery_kernel::KernelError> {
+        let (session, branch) = *self.conversation.read();
+        let inbox = Arc::new(Inbox::new());
+        inbox.observe(self.recorder.inbox_observer(orrery_agents::MAIN));
+        self.recorder.record(orrery_session::EntryKind::RunStart {
+            run: run.to_owned(),
+            input: input.text.clone(),
+        });
+        *self.active.lock() = Some(Arc::clone(&inbox));
+        let lease = match self.lease_when_free(branch, &cancel).await {
+            Ok(Some(lease)) => lease,
+            Ok(None) => {
+                inbox.close();
+                return Ok(RunStop::Cancelled {
+                    reason: orrery_proto::CancelReason::User,
+                    usage: orrery_proto::Usage::default(),
+                });
+            }
+            Err(e) => {
+                inbox.close();
+                return Err(e.into());
+            }
+        };
+        self.agents
+            .begin_run(session, self.scope.clone(), Arc::clone(&inbox), cancel.clone());
+        // The first run of a continued session puts back what was cut off.
+        let plan = self.resume.lock().take();
+        if let Some(plan) = plan {
+            self.agents.restore(plan.agents, resume::CONTINUE_NOTE);
+            for pending in plan.main_pending {
+                inbox.send(UserInput::text(pending), InputSource::Person, SendTarget::Queue);
+            }
+        }
+        let stop = self
+            .kernel
+            .run(
+                lease,
+                TurnInput::new(session, input, self.scope.clone()),
+                Arc::clone(&inbox),
+                cancel,
+            )
+            .await;
+        self.agents.end_run();
+        if let Ok(stop) = &stop {
+            self.recorder.record(orrery_session::EntryKind::RunStop {
+                run: run.to_owned(),
+                stop: stop.kind().to_owned(),
+                detail: None,
+            });
+        }
+        let mut active = self.active.lock();
+        if active.as_ref().is_some_and(|a| Arc::ptr_eq(a, &inbox)) {
+            *active = None;
+        }
+        stop
+    }
+
+    /// The root branch's lease, waiting briefly while the run before this one
+    /// lets go of it. `None` when cancelled first.
+    async fn lease_when_free(
+        &self,
+        branch: BranchId,
+        cancel: &CancellationToken,
+    ) -> Result<Option<orrery_session::BranchLease>, orrery_session::SessionError> {
+        // A run that has just closed its inbox still holds the lease for the
+        // few instructions it takes to return. Two seconds is far longer.
+        for _ in 0..200 {
+            match self.store.lease(branch).await {
+                Ok(lease) => return Ok(Some(lease)),
+                Err(orrery_session::SessionError::BranchBusy { .. }) => {
+                    tokio::select! {
+                        () = cancel.cancelled() => return Ok(None),
+                        () = tokio::time::sleep(std::time::Duration::from_millis(10)) => {}
+                    }
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        self.store.lease(branch).await.map(Some)
     }
 }

@@ -58,6 +58,7 @@ fn append_only() {
             model: format!("m{i}"),
             input_tokens: i,
             output_tokens: 0,
+            micro_usd: None,
         });
     }
     let first = sink.records();
@@ -69,6 +70,7 @@ fn append_only() {
         model: "m3".into(),
         input_tokens: 3,
         output_tokens: 0,
+        micro_usd: None,
     });
     let second = sink.records();
     assert_eq!(second.len(), 4);
@@ -84,6 +86,7 @@ fn file_sink_only_ever_grows() {
         model: "a".into(),
         input_tokens: 1,
         output_tokens: 2,
+        micro_usd: None,
     });
     let after_one = std::fs::read_to_string(&path).unwrap();
     sink.append(call_with_secret());

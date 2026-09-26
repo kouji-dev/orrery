@@ -15,6 +15,7 @@ import { render } from "ink";
 import { AguiSession, type Frame } from "@orrery/client";
 
 import { App, type Connection } from "./app.js";
+import { restoreColours } from "./paint.js";
 
 export { App, type AppProps, type Connection } from "./app.js";
 export { registerRenderer, rendererFor, registered, type CustomProps, type CustomRenderer } from "./registry.js";
@@ -136,6 +137,7 @@ export function sessionConnection(session: AguiSession): ProcessConnection {
     intent: (surface, value) => session.intent(surface, value),
     uiIntent: (node, action, value) => session.uiIntent(node, action, value),
     command: (name, args) => session.command(name, args),
+    watch: (ext, key, onChange) => session.watch(ext, key, onChange),
   };
 }
 
@@ -160,6 +162,7 @@ export async function main(argv = process.argv.slice(2), env = process.env): Pro
   // alternate screen, given back on the way out, whatever the way out is.
   const fullscreen = process.stdout.isTTY === true;
   const leave = (): void => {
+    restoreColours((s) => process.stdout.write(s));
     if (fullscreen) process.stdout.write("\x1b[?1049l");
   };
   if (fullscreen) {

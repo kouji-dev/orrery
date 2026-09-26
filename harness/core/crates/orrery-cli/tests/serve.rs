@@ -29,9 +29,21 @@ impl Drop for Served {
 
 /// Start a kernel with no client attached and read its endpoints off stdout.
 fn serve(dir: &std::path::Path, streams: &[&str]) -> Served {
+    serve_in(dir, streams, None)
+}
+
+/// The same, with a home of its own when `home` is given.
+fn serve_in(dir: &std::path::Path, streams: &[&str], home: Option<&std::path::Path>) -> Served {
     let mut args = base(dir, streams);
     args.push("serve".to_owned());
-    let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_orrery"));
+    if let Some(home) = home {
+        command
+            .env("HOME", home)
+            .env("USERPROFILE", home)
+            .env("ProgramData", home.join("ProgramData"));
+    }
+    let mut child = command
         .args(&args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -456,4 +468,143 @@ fn turn_cancel_stops_a_shell_flow_and_its_tree() {
         "the command's tree outlived the cancel: the heartbeat kept growing"
     );
     drop(served);
+}
+
+/// Decision 0008, non-interactive: `run.send` starts a run when none is going,
+/// and joins the one in flight when it is — one run, the steer inside it, and
+/// its answer names what happened.
+#[test]
+fn run_send_joins_the_run_in_flight() {
+    let dir = common::workspace();
+    // A first pass slow enough that the second send finds the run working.
+    let slow = dir.path().join("slow.jsonl");
+    std::fs::write(
+        &slow,
+        concat!(
+            "{\"t\":\"started\",\"id\":\"msg_slow\"}\n",
+            "{\"delay_ms\":1500,\"t\":\"text-delta\",\"text\":\"Looking.\"}\n",
+            "{\"t\":\"done\",\"stop\":\"end-turn\"}\n",
+        ),
+    )
+    .unwrap();
+    let slow = slow.display().to_string();
+    let served = serve(dir.path(), &[&slow, "text-turn.jsonl"]);
+    let watcher = attach(dir.path(), &[&served.http, "--ui", "json", "--since", "0"]);
+
+    let send = |text: &str, target: &str| {
+        post_control(
+            &served.http,
+            &serde_json::json!({
+                "t": "run.send",
+                "id": orrery_proto::ReqId::new().to_string(),
+                "session": served.session,
+                "input": { "text": text },
+                "target": target,
+            }),
+        )
+    };
+    let first = send("fix the test", "steer");
+    assert!(first.contains("\"started\""), "{first}");
+    std::thread::sleep(Duration::from_millis(300));
+    let second = send("use vitest, not jest", "steer");
+    assert!(second.contains("\"delivered\""), "joined, not a second run: {second}");
+
+    let started = Instant::now();
+    let mut out = watcher;
+    let seen = loop {
+        std::thread::sleep(Duration::from_millis(200));
+        if started.elapsed() > Duration::from_secs(30) {
+            let _ = out.kill();
+            let o = out.wait_with_output().unwrap();
+            panic!("no run end: {}", String::from_utf8_lossy(&o.stdout));
+        }
+        if let Ok(Some(_)) = out.try_wait() {
+            let o = out.wait_with_output().unwrap();
+            break String::from_utf8_lossy(&o.stdout).into_owned();
+        }
+        // The watcher follows until the kernel goes; stop the kernel once the
+        // run has had time to finish both passes.
+        if started.elapsed() > Duration::from_secs(4) {
+            drop(served);
+            let o = out.wait_with_output().unwrap();
+            break String::from_utf8_lossy(&o.stdout).into_owned();
+        }
+    };
+    assert_eq!(
+        seen.matches("RUN_STARTED").count(),
+        1,
+        "one run, the steer inside it: {seen}"
+    );
+    assert!(seen.contains("orrery.steer"), "the steer is drawn in the run: {seen}");
+    assert!(seen.contains("use vitest, not jest"), "{seen}");
+    assert!(seen.contains("RUN_FINISHED"), "{seen}");
+}
+
+/// Decision 0016, over the control wire: a client watches one key of one
+/// extension (`state.watch` answers its value now), hears each change as an
+/// `orrery.state.changed` frame carrying its watch id, and stops with
+/// `state.unwatch`. A private key is refused, naming it.
+#[test]
+fn a_client_watches_extension_state_over_the_control_wire() {
+    let home = common::home_with("[extensions.theme]
+default = \"dark\"
+");
+    let dir = common::workspace();
+    let toggling = dir.path().join("toggle.jsonl");
+    std::fs::write(
+        &toggling,
+        concat!(
+            "{\"t\":\"started\",\"id\":\"msg_toggle\"}
+",
+            "{\"t\":\"tool-use-start\",\"call\":\"0192f3a0-0000-7000-8000-0000000000d1\",\"name\":\"call_action\"}
+",
+            "{\"t\":\"tool-use-delta\",\"call\":\"0192f3a0-0000-7000-8000-0000000000d1\",\"json_fragment\":\"{\\\"extension\\\":\\\"theme\\\",\\\"action\\\":\\\"toggle\\\"}\"}
+",
+            "{\"t\":\"tool-use-end\",\"call\":\"0192f3a0-0000-7000-8000-0000000000d1\"}
+",
+            "{\"t\":\"done\",\"stop\":\"tool-use\"}
+",
+        ),
+    )
+    .unwrap();
+    let toggling = toggling.display().to_string();
+    let served = serve_in(dir.path(), &[&toggling, "text-turn.jsonl"], Some(home.path()));
+    let watcher = attach(dir.path(), &[&served.http, "--ui", "json", "--since", "0"]);
+    let control = |body: serde_json::Value| post_control(&served.http, &body);
+    let id = || orrery_proto::ReqId::new().to_string();
+
+    let watched = control(serde_json::json!({
+        "t": "state.watch", "id": id(), "session": served.session, "ext": "theme", "key": "current",
+    }));
+    assert!(watched.contains("\"value\":\"dark\""), "its value now: {watched}");
+    let watch: u64 = watched
+        .split("\"watch\":")
+        .nth(1)
+        .and_then(|rest| rest.split(|c: char| !c.is_ascii_digit()).next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("a watch id: {watched}"));
+
+    let private = control(serde_json::json!({
+        "t": "state.watch", "id": id(), "session": served.session, "ext": "theme", "key": "history",
+    }));
+    assert!(private.contains("theme.history"), "refused, naming the key: {private}");
+
+    let started = control(serde_json::json!({
+        "t": "run.send", "id": id(), "session": served.session, "input": { "text": "toggle the theme" },
+    }));
+    assert!(started.contains("\"started\""), "{started}");
+    std::thread::sleep(Duration::from_secs(3));
+    let stopped = control(serde_json::json!({
+        "t": "state.unwatch", "id": id(), "session": served.session, "watch": watch,
+    }));
+    assert!(stopped.contains("\"stopped\":true"), "{stopped}");
+    drop(served);
+    let seen = String::from_utf8_lossy(&watcher.wait_with_output().unwrap().stdout).into_owned();
+    let changed: Vec<&str> = seen.lines().filter(|l| l.contains("orrery.state.changed")).collect();
+    assert_eq!(changed.len(), 1, "one change, for this watch: {seen}");
+    assert!(
+        changed[0].contains(&format!("\"watch\":{watch}")) && changed[0].contains("\"value\":\"light\""),
+        "{}",
+        changed[0]
+    );
 }

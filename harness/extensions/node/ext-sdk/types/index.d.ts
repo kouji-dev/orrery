@@ -54,6 +54,8 @@ export interface Ctx {
   /** Fires on `$/cancel`. One call, not the connection. */
   signal: AbortSignal;
   ui: Ui;
+  /** Watch one key of one extension (decision 0016). */
+  watch: Watch;
   fs: {
     list(path: string, opts?: { recursive?: boolean; limit?: number }): Promise<Listing>;
     read(path: string, opts?: { limit?: number; offset?: number }): Promise<ReadChunk>;
@@ -104,8 +106,56 @@ export interface ToolDefinition<I = Record<string, unknown>> {
   run(input: I, ctx: Ctx): Promise<Outcome | Surface | unknown>;
 }
 
+/** What an action runs with (decision 0010): who called, and its own state. */
+export interface ActionCtx {
+  /** `agent:<id>`, `person`, `client` or `ext:<id>`. */
+  caller: string;
+  state: {
+    get(key: string): Promise<unknown>;
+    set(key: string, value: unknown): Promise<void>;
+  };
+  watch: Watch;
+}
+
+/**
+ * The context API's `watch` (decision 0016), the same call in every runtime:
+ * `onChange` gets the key's value now, then every change. Resolves to
+ * `stop()`. Rejects, naming the key, when it does not exist or is private.
+ */
+export type Watch = (
+  ext: string,
+  key: string,
+  onChange: (value: unknown) => void,
+) => Promise<() => Promise<void>>;
+
+/** One operation the extension offers to agents, the person and others. */
+export interface ActionDefinition<A = Record<string, unknown>> {
+  description?: string;
+  /** JSON Schema for its arguments; required fields and types are checked. */
+  args?: Record<string, unknown>;
+  /** `false`: only the extension itself may call it. */
+  exposed?: boolean;
+  run(args: A, ctx: ActionCtx): Promise<unknown>;
+}
+
+/** A state key; the extension is its only writer. */
+export interface StateDefinition {
+  initial?: unknown;
+  visibility?: "private" | "run" | "public";
+}
+
+/** A slash command that runs one of its actions. */
+export interface CommandDefinition {
+  description?: string;
+  action: string;
+}
+
 export interface ExtensionDefinition {
-  tools: Record<string, ToolDefinition<never>>;
+  tools?: Record<string, ToolDefinition<never>>;
+  /** Registered at load, beside tools (decision 0010). */
+  state?: Record<string, StateDefinition>;
+  actions?: Record<string, ActionDefinition<never>>;
+  commands?: Record<string, CommandDefinition>;
   /** Anything that did not come up. A guest that says so degrades, not fails. */
   problems?: string[];
   /** `false` declares without serving — for a test that calls a tool directly. */

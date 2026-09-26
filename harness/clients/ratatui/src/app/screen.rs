@@ -194,6 +194,7 @@ impl App {
                     provider: prov,
                     state: state.map_or("idle", state_name).to_owned(),
                     error: error.clone(),
+                    client: Some("ratatui".to_owned()),
                 })
             }
             _ => None,
@@ -531,11 +532,14 @@ impl App {
         let placeholder = match &node {
             _ if consent => "answer the consent bar above to continue".to_owned(),
             Some((_, p)) if p != crate::app::PROMPT && p != "Type a message, or / for commands" => p.clone(),
+            _ if busy && self.asking().is_none() && self.steerable() => "Turn running · enter steers".to_owned(),
             _ if busy && self.asking().is_none() => "Turn running · enter queues".to_owned(),
             _ => "Ask anything · / commands".to_owned(),
         };
         let hint = hint.unwrap_or_else(|| {
-            if busy && self.asking().is_none() {
+            if busy && self.asking().is_none() && self.steerable() {
+                "enter steer|esc stop".into()
+            } else if busy && self.asking().is_none() {
                 "enter queue|esc stop".into()
             } else {
                 "enter send|shift+enter newline|↑ history".into()
@@ -645,7 +649,7 @@ impl App {
             mode: mode.unwrap_or_else(|| "default".into()),
             hints: self.focus_hints(consent, docked),
             tokens: tokens.filter(|t| *t > 0).map(from::kilo),
-            cost: micro.map_or_else(|| "$ —".to_owned(), |c| format!("${:.2}", c as f64 / 1_000_000.0)),
+            cost: micro.map_or_else(|| "$ —".to_owned(), from::usd),
             model,
             model_error,
             ctx: ctx.filter(|c| c.limit > 0).map(|c| u32::try_from(c.used * 100 / c.limit).unwrap_or(100)),
@@ -755,16 +759,21 @@ impl App {
             .unwrap_or_default();
         let mut rows = vec![("duration".to_owned(), secs(self.now_ms.saturating_sub(self.ui_at.unwrap_or(0))))];
         let cost = match (micro, tokens) {
-            (Some(c), Some(t)) => format!("${:.2} · {} tokens", c as f64 / 1_000_000.0, from::kilo(t)),
+            (Some(c), Some(t)) => format!("{} · {} tokens", from::usd(c), from::kilo(t)),
             (None, Some(t)) => format!("$ — · {} tokens", from::kilo(t)),
             _ => "$ — · — tokens".to_owned(),
         };
         rows.push(("cost".to_owned(), cost));
         rows.push(("turns".to_owned(), turns.to_string()));
+        // The exact command that comes back to this session (decision 0019).
+        let resume = doc.nodes.values().find_map(|n| match &n.kind {
+            NodeKind::Banner { session: Some(s), .. } => Some(format!("orrery --resume {s}")),
+            _ => None,
+        });
         let v = orrery_cells::el::feedback::ExitView {
             harness: (turns > 0).then_some(banner.harness),
             rows,
-            resume: None,
+            resume,
             error: None,
         };
         Some(lines_of(orrery_cells::soft(|| orrery_cells::el::feedback::exit(&v, w, self.mono()))))
@@ -813,7 +822,7 @@ impl App {
             let cost = match meta.micro_usd {
                 Some(c) => {
                     micro += c;
-                    CellV::Plain(format!("${:.2}", c as f64 / 1_000_000.0))
+                    CellV::Plain(from::usd(c))
                 }
                 None => {
                     priced = false;
@@ -825,7 +834,7 @@ impl App {
         let total = if micro == 0 && !priced {
             "$ —".to_owned()
         } else {
-            format!("{}${:.2}", if priced { "" } else { "≥ " }, micro as f64 / 1_000_000.0)
+            format!("{}{}", if priced { "" } else { "≥ " }, from::usd(micro))
         };
         orrery_cells::el::context::CostView {
             state: if turns.is_empty() { "empty".into() } else { "ready".into() },
@@ -859,7 +868,10 @@ impl App {
         let consent = self.prompt().is_some();
 
         let (dock, hidden, docked_node) = self.dock_rows(&doc, w);
-        let docked = !dock.is_empty();
+        // Keys go to the dock only when it asks something: a question, or the
+        // node the host waits on. A panel there (the agents, L2·14) is read,
+        // not answered.
+        let docked = hidden.is_some() || docked_node.is_some();
         let mut consent_rows = self.consent_rows(w);
         // Toasts: right-aligned on the rows above the input, three seconds,
         // two at most (element L2·30).

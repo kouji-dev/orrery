@@ -25,20 +25,55 @@ use orrery_proto::{Budget, BudgetKind, Usage};
 
 /// What a model's tokens cost.
 ///
-/// A `[prices.<model>]` table in configuration fills this;
-/// `orrery_harness::price_table` is where the keys are read and
-/// `KernelConfig::prices` is where it arrives. The kernel itself still knows
-/// nothing about layers or profiles: it is handed a table, and prices with it.
+/// Filled from two places (decision 0019): the price sheet of the provider in
+/// use, then `[prices.<model>]` tables in configuration laid **over** it
+/// (`orrery_harness::price_table` reads the keys). The kernel knows nothing
+/// about either: it is handed a table, and prices with it.
 ///
-/// A model **nobody priced** stays unpriced, and [`PriceTable::empty`] leaves
-/// `micro_usd` as `None`, which makes a `maxUsd` ceiling **inert** rather than
-/// wrong — a budget that silently priced everything at zero would report "under
-/// budget" for a session that spent a hundred dollars. That is a documented
-/// state, not a gap: `orrery-cli`'s `tests/budget.rs` asserts both halves
-/// through the binary.
-#[derive(Clone, Debug, Default)]
+/// A model **nobody priced** stays unpriced, and `micro_usd` stays `None`,
+/// which makes a `maxUsd` ceiling **inert** rather than wrong — a budget that
+/// silently priced everything at zero would report "under budget" for a
+/// session that spent a hundred dollars.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PriceTable {
-    entries: Vec<(String, u64, u64)>,
+    entries: Vec<Price>,
+}
+
+/// One model's price, in micro-USD per million tokens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Price {
+    /// A model id, or a prefix ending in `*`.
+    pub pattern: String,
+    /// Per million tokens sent.
+    pub input: u64,
+    /// Per million tokens received.
+    pub output: u64,
+    /// Per million tokens served from the provider's prompt cache; `None`
+    /// prices them as input.
+    pub cached: Option<u64>,
+}
+
+impl Price {
+    /// What this usage cost at this price.
+    #[must_use]
+    pub fn micro_usd(&self, usage: &Usage) -> u64 {
+        let cost = |tokens: u64, per_million: u64| {
+            u64::try_from(u128::from(tokens) * u128::from(per_million) / 1_000_000).unwrap_or(u64::MAX)
+        };
+        // Cache hits are already counted in `input_tokens` (the `Usage`
+        // contract): the rest is billed at the input price.
+        let cached = usage.cache_hits.min(usage.input_tokens);
+        cost(usage.input_tokens - cached, self.input)
+            .saturating_add(cost(cached, self.cached.unwrap_or(self.input)))
+            .saturating_add(cost(usage.output_tokens, self.output))
+    }
+
+    fn matches(&self, model: &str) -> Option<usize> {
+        match self.pattern.strip_suffix('*') {
+            Some(prefix) => model.starts_with(prefix).then_some(prefix.len()),
+            None => (self.pattern == model).then_some(usize::MAX),
+        }
+    }
 }
 
 impl PriceTable {
@@ -50,22 +85,52 @@ impl PriceTable {
 
     /// Price one model, in micro-USD per million tokens in and out.
     #[must_use]
-    pub fn with(mut self, model: impl Into<String>, input: u64, output: u64) -> Self {
-        self.entries.push((model.into(), input, output));
+    pub fn with(self, model: impl Into<String>, input: u64, output: u64) -> Self {
+        self.with_cached(model, input, output, None)
+    }
+
+    /// Price one model (or a `prefix*`), with its cached-input price.
+    #[must_use]
+    pub fn with_cached(mut self, pattern: impl Into<String>, input: u64, output: u64, cached: Option<u64>) -> Self {
+        self.entries.push(Price {
+            pattern: pattern.into(),
+            input,
+            output,
+            cached,
+        });
         self
+    }
+
+    /// `over`'s prices, then this table's for whatever `over` does not price:
+    /// configuration laid over a provider's sheet.
+    #[must_use]
+    pub fn overlaid(self, over: &PriceTable) -> Self {
+        let mut entries = over.entries.clone();
+        entries.extend(self.entries);
+        Self { entries }
+    }
+
+    /// The price this table has for a model: an exact id before a prefix, a
+    /// longer prefix before a shorter one, an earlier table (the overlay)
+    /// before a later one. `models/` (Gemini's spelling) is ignored.
+    #[must_use]
+    pub fn price(&self, model: &str) -> Option<&Price> {
+        let model = model.strip_prefix("models/").unwrap_or(model);
+        let mut best: Option<(usize, &Price)> = None;
+        for p in &self.entries {
+            if let Some(rank) = p.matches(model)
+                && best.is_none_or(|(b, _)| rank > b)
+            {
+                best = Some((rank, p));
+            }
+        }
+        best.map(|(_, p)| p)
     }
 
     /// What this usage cost, when the table knows the model.
     #[must_use]
     pub fn micro_usd(&self, model: &str, usage: &Usage) -> Option<u64> {
-        let (_, per_in, per_out) = self.entries.iter().find(|(m, _, _)| m == model)?;
-        let cost = |tokens: u64, per_million: u64| {
-            tokens
-                .saturating_mul(per_million)
-                .checked_div(1_000_000)
-                .unwrap_or(0)
-        };
-        Some(cost(usage.input_tokens, *per_in).saturating_add(cost(usage.output_tokens, *per_out)))
+        self.price(model).map(|p| p.micro_usd(usage))
     }
 
     /// Whether anything is priced at all.
@@ -232,4 +297,31 @@ mod tests {
         });
         assert_eq!(priced.check(), Some(BudgetKind::Usd));
     }
+
+    #[test]
+    fn a_price_bills_cache_hits_at_the_cached_rate_and_the_rest_as_input() {
+        // $0.50 in, $3.00 out, $0.05 cached, per million.
+        let t = PriceTable::empty().with_cached("gemini-3-flash-preview", 500_000, 3_000_000, Some(50_000));
+        let usage = Usage { input_tokens: 1_000_000, output_tokens: 100_000, cache_hits: 400_000, micro_usd: None };
+        // 600k × 0.50 + 400k × 0.05 + 100k × 3.00 = 0.30 + 0.02 + 0.30
+        assert_eq!(t.micro_usd("gemini-3-flash-preview", &usage), Some(620_000));
+        assert_eq!(t.micro_usd("models/gemini-3-flash-preview", &usage), Some(620_000));
+        assert_eq!(t.micro_usd("gemini-2.5-pro", &usage), None, "unknown stays unknown");
+    }
+
+    #[test]
+    fn exact_beats_prefix_longer_prefix_beats_shorter_and_the_overlay_wins() {
+        let sheet = PriceTable::empty()
+            .with("claude-opus-5*", 5, 25)
+            .with("claude-opus-5-5*", 4, 20)
+            .with("*", 0, 0);
+        assert_eq!(sheet.price("claude-opus-5-20260101").map(|p| p.input), Some(5));
+        assert_eq!(sheet.price("claude-opus-5-5").map(|p| p.input), Some(4));
+        assert_eq!(sheet.price("anything").map(|p| p.input), Some(0));
+        let config = PriceTable::empty().with("claude-opus-5-5", 1, 2);
+        let both = sheet.overlaid(&config);
+        assert_eq!(both.price("claude-opus-5-5").map(|p| p.input), Some(1), "configuration wins");
+        assert_eq!(both.price("claude-opus-5-9").map(|p| p.input), Some(5), "the sheet still prices the rest");
+    }
+
 }

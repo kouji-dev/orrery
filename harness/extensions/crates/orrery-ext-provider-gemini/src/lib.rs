@@ -37,6 +37,7 @@
 pub mod map;
 pub mod memo;
 pub mod oauth;
+pub mod prices;
 pub mod request;
 
 use std::sync::Arc;
@@ -190,6 +191,7 @@ pub fn def() -> ProviderDef {
     .with_auth(auth())
     .with_endpoint(Endpoint::Fixed(BASE_URL.to_owned()))
     .with_key_help(KEY_HELP)
+    .with_prices(prices::sheet())
     .with_setting(
         SettingSpec::new(
             "thinking",

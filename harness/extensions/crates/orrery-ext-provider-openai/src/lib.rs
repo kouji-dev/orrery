@@ -30,6 +30,7 @@
 
 pub mod auth;
 pub mod map;
+pub mod prices;
 pub mod replay;
 pub mod request;
 
@@ -547,6 +548,7 @@ pub fn def() -> ProviderDef {
     .with_auth(build_auth())
     .with_endpoint(Endpoint::Fixed(BASE_URL.to_owned()))
     .with_key_help(KEY_HELP)
+    .with_prices(prices::sheet())
     .with_setting(
         SettingSpec::new(
             EFFORT,

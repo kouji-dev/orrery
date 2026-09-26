@@ -29,6 +29,7 @@
 #![forbid(unsafe_code)]
 
 pub mod budget;
+pub mod engine;
 pub mod expr;
 pub mod join;
 pub mod step;
@@ -37,6 +38,7 @@ pub mod typecheck;
 pub mod workflow;
 
 pub use budget::{Exceeded, WorkflowBudget};
+pub use engine::{Engine, Workflows};
 pub use expr::{Env, ExprError, eval, holds};
 pub use join::{Join, Joined};
 pub use step::{AgentDefinition, Catalogue, NamedStep, OnFail, Step, ToolDefinition, TypeShape};

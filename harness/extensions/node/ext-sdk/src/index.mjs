@@ -17,10 +17,31 @@
 // });
 // ```
 //
+// Besides tools, an extension may offer **state**, **actions** and **commands**
+// (decision 0010), registered with the host when it loads:
+//
+// ```js
+// export default defineExtension({
+//   state: { current: { initial: "light", visibility: "public" } },
+//   actions: {
+//     toggle: {
+//       description: "Switch between light and dark",
+//       async run(args, ctx) {
+//         const now = await ctx.state.get("current");
+//         const next = now === "light" ? "dark" : "light";
+//         await ctx.state.set("current", next);
+//         return `theme is now ${next}`;
+//       },
+//     },
+//   },
+//   commands: { "toggle-theme": { description: "Switch the theme", action: "toggle" } },
+// });
+// ```
+//
 // **Read `README.md` before trusting the loader hook.** Stripping `fs` and
 // `child_process` is an SDK convenience, not a boundary the host enforces.
 
-import { METHOD, makeCtx, outcome } from "./ctx.mjs";
+import { METHOD, makeCtx, outcome, watchOver } from "./ctx.mjs";
 import { BrokerDenied, Cancelled, Peer } from "./rpc.mjs";
 
 export { BrokerDenied, Cancelled, outcome };
@@ -51,6 +72,9 @@ export function defineExtension(definition) {
 /** Serve a definition on a pair of streams. Returns when the host goes away. */
 export async function serve(definition, { input = process.stdin, output = process.stdout } = {}) {
   const inFlight = new Map();
+  // Watch id → callback, for `state/changed` (decision 0016).
+  const watchers = new Map();
+  let watch = () => Promise.reject(new Error("not connected"));
 
   const peer = new Peer(input, output, {
     async request(method, params) {
@@ -66,7 +90,14 @@ export async function serve(definition, { input = process.stdin, output = proces
               ceiling: tool.ceiling ?? null,
             })),
             problems: definition.problems ?? [],
+            offers: offersOf(definition),
           };
+
+        case METHOD.action: {
+          const action = definition.actions?.[params.action];
+          if (!action) throw new Error(`no action \`${params.action}\``);
+          return await action.run(params.args ?? {}, actionCtx(peer, params.caller, watch));
+        }
 
         case METHOD.call: {
           const tool = definition.tools[params.tool];
@@ -76,7 +107,7 @@ export async function serve(definition, { input = process.stdin, output = proces
           const controller = new AbortController();
           inFlight.set(params.call, controller);
           try {
-            return { outcome: await run(peer, tool, params, controller.signal) };
+            return { outcome: await run(peer, tool, params, controller.signal, watch) };
           } finally {
             inFlight.delete(params.call);
           }
@@ -93,6 +124,10 @@ export async function serve(definition, { input = process.stdin, output = proces
     },
 
     notify(method, params) {
+      if (method === METHOD.stateChanged) {
+        watchers.get(params?.watch)?.(params?.value);
+        return;
+      }
       if (method !== METHOD.cancel) return;
       // One call, not the connection.
       const controller = inFlight.get(params?.call ?? params?.id);
@@ -101,16 +136,52 @@ export async function serve(definition, { input = process.stdin, output = proces
     },
   });
 
+  watch = watchOver(peer, watchers);
   await peer.listen();
 }
 
+/** What `ext/load` says the extension offers besides tools. */
+function offersOf(definition) {
+  return {
+    state: Object.entries(definition.state ?? {}).map(([key, s]) => ({
+      key,
+      initial: s?.initial ?? null,
+      visibility: s?.visibility ?? "private",
+    })),
+    actions: Object.entries(definition.actions ?? {}).map(([name, a]) => ({
+      name,
+      description: a.description ?? "",
+      schema: a.args ?? { type: "object", properties: {} },
+      exposed: a.exposed !== false,
+    })),
+    commands: Object.entries(definition.commands ?? {}).map(([name, c]) => ({
+      name,
+      description: c.description ?? "",
+      action: c.action,
+    })),
+  };
+}
+
+/** What an action runs with: who called, and the extension's own state. */
+function actionCtx(peer, caller, watch) {
+  return {
+    caller,
+    state: {
+      get: (key) => peer.request(METHOD.stateGet, { key }),
+      set: (key, value) => peer.request(METHOD.stateSet, { key, value }),
+    },
+    watch,
+  };
+}
+
 /** Run one tool and turn whatever it did into an `Outcome`. */
-async function run(peer, tool, params, signal) {
+async function run(peer, tool, params, signal, watch) {
   const ctx = makeCtx(peer, {
     call: params.call,
     tool: params.tool,
     budget: params.budget,
     signal,
+    watch,
   });
   try {
     const answer = await tool.run(params.input ?? {}, ctx);
@@ -141,8 +212,20 @@ function validate(definition) {
   if (!definition || typeof definition !== "object") {
     throw new TypeError("defineExtension takes an object");
   }
-  if (!definition.tools || typeof definition.tools !== "object") {
-    throw new TypeError("an extension declares `tools`");
+  const offers = definition.actions || definition.state || definition.commands;
+  if (!offers && (!definition.tools || typeof definition.tools !== "object")) {
+    throw new TypeError("an extension declares `tools`, or `actions` / `state` / `commands`");
+  }
+  definition.tools ??= {};
+  for (const [name, action] of Object.entries(definition.actions ?? {})) {
+    if (typeof action?.run !== "function") {
+      throw new TypeError(`action \`${name}\` has no \`run\``);
+    }
+  }
+  for (const [name, command] of Object.entries(definition.commands ?? {})) {
+    if (!definition.actions?.[command?.action]) {
+      throw new TypeError(`command \`${name}\` runs \`${command?.action}\`, which is not an action`);
+    }
   }
   for (const [name, tool] of Object.entries(definition.tools)) {
     if (typeof tool?.run !== "function") {

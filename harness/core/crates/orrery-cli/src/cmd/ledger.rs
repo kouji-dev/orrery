@@ -254,11 +254,15 @@ fn line(record: &AuditRecord) -> String {
             model,
             input_tokens,
             output_tokens,
+            micro_usd,
         } => format!(
             "{} {} {}",
             kind("model"),
             style::id(model),
-            style::quiet(&format!("in={input_tokens} out={output_tokens}"))
+            style::quiet(&format!(
+                "in={input_tokens} out={output_tokens} cost={}",
+                micro_usd.map_or_else(|| "—".to_owned(), crate::cmd::usd)
+            ))
         ),
         AuditEvent::RoutingDecision { chose, signals } => format!(
             "{} {} {}",

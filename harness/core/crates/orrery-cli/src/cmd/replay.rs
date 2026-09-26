@@ -126,6 +126,9 @@ fn encode(profile: &str, rows: &[TurnRow]) -> Vec<Frame> {
                     (row.id, Usage::default())
                 });
                 accumulate(total, usage);
+                // One assistant row is one pass, and a pass is its own
+                // message — as it was when it streamed.
+                publisher.close_message();
                 for block in content {
                     replay_block(&publisher, block);
                 }

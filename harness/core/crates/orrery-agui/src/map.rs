@@ -19,6 +19,10 @@ pub const CONSENT_RESOLVED: &str = "orrery.consent.resolved";
 /// The `Custom` name a turn's cancellation rides under.
 pub const TURN_CANCELLED: &str = "orrery.turn.cancelled";
 
+/// A watched extension state key changed (decision 0016): `{ watch, ext,
+/// key, value }`.
+pub const STATE_CHANGED: &str = "orrery.state.changed";
+
 /// The root the shared state's surfaces hang off.
 pub const SURFACES_ROOT: &str = "/surfaces";
 

@@ -49,6 +49,17 @@ pub struct BannerView {
     /// What failed, with its fix.
     #[serde(default)]
     pub error: Option<String>,
+    /// The client drawing it (`ratatui`, `ink`), shown beside the version.
+    #[serde(default)]
+    pub client: Option<String>,
+}
+
+/// The version, with the client drawing it when it says: `v0.1.0 · ink`.
+fn version_label(p: &BannerView) -> String {
+    match &p.client {
+        Some(c) => format!("v{} · {c}", p.version),
+        None => format!("v{}", p.version),
+    }
 }
 
 fn idle() -> String {
@@ -87,7 +98,7 @@ pub fn banner(p: &BannerView, w: usize, m: bool) -> Vec<Item> {
         let ls: Vec<Line> = vec![
             vec![],
             vec![t("orrery", "b"), t(format!("  {}", p.harness), "i")],
-            vec![t(format!("harness v{}", p.version), "d")],
+            vec![t(format!("harness {}", version_label(p)), "d")],
             vec![],
             where_,
             tl,
@@ -119,7 +130,7 @@ pub fn banner(p: &BannerView, w: usize, m: bool) -> Vec<Item> {
         w,
         &BoxOpts {
             t: Some(title),
-            r: Some(vec![t(format!("v{}", p.version), "d")]),
+            r: Some(vec![t(version_label(p), "d")]),
             c: if p.error.is_some() { "er".into() } else { "dd".into() },
             ..Default::default()
         },

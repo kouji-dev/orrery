@@ -90,6 +90,9 @@ pub struct DiscoveryManifest {
     pub prompts: Vec<Discovered>,
     /// MCP servers.
     pub mcp_servers: Vec<Discovered>,
+    /// What a person should be told about how things were declared: an old
+    /// spelling that still works, with the one to write instead.
+    pub notes: Vec<String>,
 }
 
 impl DiscoveryManifest {
@@ -303,6 +306,36 @@ pub fn discover(roots: &[LayerRoot], values: &Provenanced, walk: &dyn Walk) -> D
                 }
             }
             continue;
+        }
+        // `[extensions.<id>]` tables (decision 0010): the table declares it,
+        // and whatever is inside are its parameters.
+        if kind == ItemKind::Extension {
+            let mut seen = std::collections::BTreeSet::new();
+            for full in values.keys_under(key) {
+                let Some(rest) = full.strip_prefix(&format!("{key}.")) else {
+                    continue;
+                };
+                let name = rest.split('.').next().unwrap_or(rest).to_owned();
+                if !seen.insert(name.clone()) {
+                    continue;
+                }
+                if let Some(slot) = values.winner(full) {
+                    manifest.push(Discovered {
+                        kind,
+                        name,
+                        layer: slot.origin.layer,
+                        source: slot.origin.file.clone(),
+                    });
+                }
+            }
+            let listed = values.strings(key);
+            if !listed.is_empty() {
+                let tables: Vec<String> = listed.iter().map(|n| format!("[extensions.{n}]")).collect();
+                manifest.notes.push(format!(
+                    "`extensions = [...]` still works this release; write {} instead",
+                    tables.join(" ")
+                ));
+            }
         }
         if let Some(slot) = values.winner(key) {
             for name in values.strings(key) {

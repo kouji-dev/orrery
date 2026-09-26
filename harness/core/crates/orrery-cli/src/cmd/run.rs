@@ -14,8 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use orrery_client_host::{NoControl, RenderCtx};
-use orrery_kernel::TurnOutcome;
-use orrery_proto::TurnId;
+use orrery_proto::{RunStop, TurnId};
 use tokio_util::sync::CancellationToken;
 
 use crate::args::Cli;
@@ -61,6 +60,8 @@ pub fn dispatch(cli: &Cli, prompt: &str) -> ! {
     });
 
     let harness = session.harness();
+    let session_id = harness.session().to_string();
+    let priced = harness.priced();
     let publisher = session.publisher();
     let hub = session.hub();
     let turn = TurnId::new();
@@ -94,10 +95,19 @@ pub fn dispatch(cli: &Cli, prompt: &str) -> ! {
         Err(e) => fail(Exit::Kernel, format!("the turn panicked: {e}")),
     };
 
+    let spent = Spent {
+        session: session_id,
+        usage: completed.stop.usage(),
+        unpriced: priced.err(),
+    };
+    // stdout stays the answer, or pure AG-UI with `--json` (whose
+    // `RUN_FINISHED.result` already carries the priced usage): the session
+    // and how to resume it are narration, on stderr, either way.
     if !json {
         report(&completed);
     }
-    Exit::from_turn(&completed.outcome, &completed.tools).exit()
+    spent.eprint();
+    Exit::from_run(&completed.stop, &completed.tools).exit()
 }
 
 /// What a person sees when they did not ask for events.
@@ -105,27 +115,38 @@ pub fn dispatch(cli: &Cli, prompt: &str) -> ! {
 /// The final text on stdout; anything that is not the answer on stderr, so
 /// `orrery run -p … > answer.txt` contains the answer and nothing else.
 fn report(completed: &Completed) {
-    match &completed.outcome {
-        TurnOutcome::Completed { text, .. } => println!("{text}"),
-        TurnOutcome::StoppedByBudget { kind, .. } => {
+    match &completed.stop {
+        RunStop::Completed { text, .. } => println!("{text}"),
+        RunStop::BudgetExhausted { budget: kind, .. } => {
             Report::warning(format!("stopped by a ceiling ({kind:?})"))
                 .step("raise it for one run", "orrery run --max-tokens <n>")
                 .step("or set it once", "a [budget] table in orrery.toml")
                 .eprint();
         }
-        TurnOutcome::Cancelled { reason, .. } => {
+        RunStop::Cancelled { reason, .. } => {
             Report::warning(format!("cancelled ({reason:?})")).eprint();
         }
         // The one ending a person can do something about without reading a
         // stack trace, so it is the one that gets the list.
-        TurnOutcome::NeedsLogin { reason } => {
+        RunStop::NeedsLogin { reason } => {
             Report::failure(format!("sign in first — {reason}"))
                 .step("set a key", "orrery providers add <provider> --api-key <KEY|$VAR>")
                 .step("or in a session", "/providers <provider>")
                 .step("see where each one stands", "orrery providers status")
                 .eprint();
         }
-        TurnOutcome::Failed { code, message, .. } => {
+        RunStop::LimitExceeded {
+            key, asked, limit, ..
+        } => {
+            Report::failure(format!("stopped: asked for {asked}, the limit is {limit}"))
+                .step("raise it", format!("{key} in config.toml"))
+                .step("or ask for less", format!("{limit} or fewer"))
+                .eprint();
+        }
+        RunStop::Denied { reason, .. } => {
+            Report::failure(format!("stopped by a denial: {reason}")).eprint();
+        }
+        RunStop::Failed { code, message, .. } => {
             // The message, not `{code}: {message}`. `code` is the machine tag
             // - `connection`, `no_such_model` - and it goes out on the `--json`
             // path where a parser wants it. Printing both gave a person
@@ -149,6 +170,41 @@ fn report(completed: &Completed) {
                 "the turn ended in a way this build does not print: {other:?}"
             ))
             .eprint();
+        }
+    }
+}
+
+/// What a run spent, and how to come back to its session (decision 0019).
+struct Spent {
+    session: String,
+    usage: orrery_proto::Usage,
+    /// Why the model has no price, when it has none.
+    unpriced: Option<String>,
+}
+
+impl Spent {
+    fn cost(&self) -> String {
+        match self.usage.micro_usd {
+            Some(m) => crate::cmd::usd(m),
+            None if self.usage.total_tokens() == 0 => crate::cmd::usd(0),
+            None => "$ —".to_owned(),
+        }
+    }
+
+    /// On stderr, so stdout stays the answer.
+    fn eprint(&self) {
+        eprintln!(
+            "session {} · {} · {} tokens · resume: orrery --resume {}",
+            self.session,
+            self.cost(),
+            self.usage.total_tokens(),
+            self.session
+        );
+        if self.usage.micro_usd.is_none()
+            && self.usage.total_tokens() > 0
+            && let Some(why) = &self.unpriced
+        {
+            eprintln!("  cost —: {why}");
         }
     }
 }

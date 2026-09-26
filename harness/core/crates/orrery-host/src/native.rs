@@ -92,6 +92,16 @@ impl NativeRegistry {
         }
     }
 
+    /// The workflow engine the extension with this id contributes (decision
+    /// 0009): resolved by id, as a third party's would be.
+    #[must_use]
+    pub fn workflow_engine(&self, id: &str) -> Option<Arc<dyn orrery_ext_api::workflow::WorkflowEngine>> {
+        self.by_ext
+            .iter()
+            .find(|(ext, _)| ext.as_str() == id)
+            .and_then(|(_, r)| r.code.workflow_engine())
+    }
+
     /// One contributed provider, by the id configuration names.
     ///
     /// # Why the registry answers this and not `orrery-harness`
@@ -228,6 +238,8 @@ struct Loaded {
 pub struct NativeHost {
     registry: NativeRegistry,
     loaded: RwLock<HashMap<ExtId, Arc<Loaded>>>,
+    /// Where extensions register what they offer at runtime (decision 0010).
+    offers: Option<Arc<orrery_ext_api::offer::ExtRegistry>>,
 }
 
 impl std::fmt::Debug for NativeHost {
@@ -246,7 +258,17 @@ impl NativeHost {
         Self {
             registry,
             loaded: RwLock::new(HashMap::new()),
+            offers: None,
         }
+    }
+
+    /// Let each extension register state, actions and commands here when it
+    /// loads, with the parameters `[extensions.<id>]` gave it; unloading it
+    /// removes them.
+    #[must_use]
+    pub fn with_offers(mut self, offers: Arc<orrery_ext_api::offer::ExtRegistry>) -> Self {
+        self.offers = Some(offers);
+        self
     }
 
     /// One compiled-in extension's manifest, for the table to load.
@@ -291,6 +313,21 @@ impl ExtensionHost for NativeHost {
 
         if let Err(e) = registered.code.activate().await {
             return failed(&ext, LoadStage::Activate, e.to_string());
+        }
+        if let Some(offers) = &self.offers {
+            let ctx = if offers.is_declared(ext.as_str()) {
+                orrery_ext_api::offer::ExtCtx::new(
+                    offers.clone(),
+                    ext.as_str(),
+                    offers.config_of(ext.as_str()),
+                )
+            } else {
+                orrery_ext_api::offer::ExtCtx::undeclared(offers.clone(), ext.as_str())
+            };
+            if let Err(e) = registered.code.register(&ctx).await {
+                offers.unload(ext.as_str());
+                return failed(&ext, LoadStage::Activate, e.to_string());
+            }
         }
 
         let tools = registered.code.tools();
@@ -403,7 +440,12 @@ impl ExtensionHost for NativeHost {
     async fn unload(&self, ext: &ExtId) -> Result<(), HostError> {
         let loaded = self.loaded.write().remove(ext);
         match loaded {
-            Some(loaded) => loaded.code.deactivate().await,
+            Some(loaded) => {
+                if let Some(offers) = &self.offers {
+                    offers.unload(ext.as_str());
+                }
+                loaded.code.deactivate().await
+            }
             None => Ok(()),
         }
     }

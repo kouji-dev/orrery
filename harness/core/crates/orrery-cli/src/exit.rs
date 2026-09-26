@@ -1,8 +1,7 @@
 //! Process exit codes. A CI script's response to 3, 4 and 5 is different, so
 //! they are distinct (`17-cli.md`, exit-code table).
 
-use orrery_kernel::TurnOutcome;
-use orrery_proto::Outcome;
+use orrery_proto::{Outcome, RunStop};
 
 /// The exit codes the `orrery` binary may return.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,7 +29,7 @@ impl Exit {
         std::process::exit(self as i32)
     }
 
-    /// The code for a turn that ran.
+    /// The code for a run that ended.
     ///
     /// `tools` is every tool outcome the turn settled, in order. It is needed
     /// because a denial is not a turn outcome: the kernel appends
@@ -43,22 +42,25 @@ impl Exit {
     /// had no fallback, and that is exit 4. Anything else would make the code
     /// depend on how many times the model tried.
     #[must_use]
-    pub fn from_turn(outcome: &TurnOutcome, tools: &[Outcome]) -> Exit {
-        match outcome {
-            TurnOutcome::Completed { .. } => {
+    pub fn from_run(stop: &RunStop, tools: &[Outcome]) -> Exit {
+        match stop {
+            RunStop::Completed { .. } => {
                 if matches!(tools.last(), Some(Outcome::Denied { .. })) {
                     Exit::Denied
                 } else {
                     Exit::Ok
                 }
             }
-            TurnOutcome::StoppedByBudget { .. } => Exit::Budget,
-            TurnOutcome::NeedsLogin { .. } => Exit::NeedsLogin,
+            // A cap in config is a ceiling like a budget: raise it or ask for
+            // less (decision 0010).
+            RunStop::BudgetExhausted { .. } | RunStop::LimitExceeded { .. } => Exit::Budget,
+            RunStop::Denied { .. } => Exit::Denied,
+            RunStop::NeedsLogin { .. } => Exit::NeedsLogin,
             // Somebody stopped it, so the task did not get done — but nothing
             // broke. `1`, the same code a grader's "no" gets.
-            TurnOutcome::Cancelled { .. } => Exit::TaskFailed,
-            TurnOutcome::Failed { .. } => Exit::Kernel,
-            // `TurnOutcome` is `#[non_exhaustive]`. An ending this build has
+            RunStop::Cancelled { .. } => Exit::TaskFailed,
+            RunStop::Failed { .. } => Exit::Kernel,
+            // `RunStop` is `#[non_exhaustive]`. An ending this build has
             // not been taught about is not a success.
             _ => Exit::Kernel,
         }
@@ -110,11 +112,10 @@ pub fn fail_with(code: Exit, report: &crate::style::Report) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orrery_proto::{BudgetKind, CancelReason, RuleId, TurnId, Usage};
+    use orrery_proto::{BudgetKind, CancelReason, RuleId, Usage};
 
-    fn completed() -> TurnOutcome {
-        TurnOutcome::Completed {
-            turn: TurnId::new(),
+    fn completed() -> RunStop {
+        RunStop::Completed {
             usage: Usage::default(),
             text: "done".to_owned(),
         }
@@ -122,9 +123,9 @@ mod tests {
 
     #[test]
     fn a_clean_turn_is_zero() {
-        assert_eq!(Exit::from_turn(&completed(), &[]), Exit::Ok);
+        assert_eq!(Exit::from_run(&completed(), &[]), Exit::Ok);
         assert_eq!(
-            Exit::from_turn(&completed(), &[Outcome::ok()]),
+            Exit::from_run(&completed(), &[Outcome::ok()]),
             Exit::Ok,
             "a tool that worked does not change the code"
         );
@@ -132,12 +133,11 @@ mod tests {
 
     #[test]
     fn a_ceiling_is_three() {
-        let outcome = TurnOutcome::StoppedByBudget {
-            turn: TurnId::new(),
-            kind: BudgetKind::Turns,
+        let outcome = RunStop::BudgetExhausted {
+            budget: BudgetKind::Turns,
             usage: Usage::default(),
         };
-        assert_eq!(Exit::from_turn(&outcome, &[]), Exit::Budget);
+        assert_eq!(Exit::from_run(&outcome, &[]), Exit::Budget);
     }
 
     #[test]
@@ -147,11 +147,11 @@ mod tests {
             reason: "no rule allows read(/etc/hosts)".to_owned(),
         };
         assert_eq!(
-            Exit::from_turn(&completed(), std::slice::from_ref(&denied)),
+            Exit::from_run(&completed(), std::slice::from_ref(&denied)),
             Exit::Denied
         );
         assert_eq!(
-            Exit::from_turn(&completed(), &[denied, Outcome::ok()]),
+            Exit::from_run(&completed(), &[denied, Outcome::ok()]),
             Exit::Ok,
             "a denial the model worked around is not a denied turn"
         );
@@ -159,26 +159,41 @@ mod tests {
 
     #[test]
     fn needing_a_login_is_five() {
-        let outcome = TurnOutcome::NeedsLogin {
+        let outcome = RunStop::NeedsLogin {
             reason: "no api key is configured".to_owned(),
         };
-        assert_eq!(Exit::from_turn(&outcome, &[]), Exit::NeedsLogin);
+        assert_eq!(Exit::from_run(&outcome, &[]), Exit::NeedsLogin);
     }
 
     #[test]
     fn a_cancellation_is_one_and_a_break_is_six() {
-        let cancelled = TurnOutcome::Cancelled {
-            turn: TurnId::new(),
+        let cancelled = RunStop::Cancelled {
             reason: CancelReason::User,
             usage: Usage::default(),
         };
-        assert_eq!(Exit::from_turn(&cancelled, &[]), Exit::TaskFailed);
-        let failed = TurnOutcome::Failed {
-            turn: TurnId::new(),
+        assert_eq!(Exit::from_run(&cancelled, &[]), Exit::TaskFailed);
+        let failed = RunStop::Failed {
             code: "provider.unavailable".to_owned(),
             message: "the provider gave up".to_owned(),
             usage: Usage::default(),
         };
-        assert_eq!(Exit::from_turn(&failed, &[]), Exit::Kernel);
+        assert_eq!(Exit::from_run(&failed, &[]), Exit::Kernel);
+    }
+
+    #[test]
+    fn a_cap_is_a_ceiling_and_a_stopping_denial_is_four() {
+        let capped = RunStop::LimitExceeded {
+            key: "extensions.subagents.max_children".to_owned(),
+            asked: 5,
+            limit: 3,
+            usage: Usage::default(),
+        };
+        assert_eq!(Exit::from_run(&capped, &[]), Exit::Budget);
+        let denied = RunStop::Denied {
+            rule: "r1".to_owned(),
+            reason: "no".to_owned(),
+            usage: Usage::default(),
+        };
+        assert_eq!(Exit::from_run(&denied, &[]), Exit::Denied);
     }
 }

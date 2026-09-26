@@ -86,4 +86,33 @@ describe("the app", () => {
     expect(attaches[0]!.args).toEqual(["sess-1", 3]);
     ui.unmount();
   });
+
+  // Decision 0016: the app watches the theme extension's `current` through
+  // the connection's `watch`, the context API every runtime has, and stops
+  // the watch when it unmounts.
+  it("watches_the_theme_and_stops_on_unmount", async () => {
+    const connection = new FakeConnection(frames("tool-call"));
+    const asked: string[] = [];
+    let stopped = false;
+    (connection as unknown as { watch: unknown }).watch = async (
+      ext: string,
+      key: string,
+      onChange: (v: unknown) => void,
+    ) => {
+      asked.push(`${ext}.${key}`);
+      onChange("dark");
+      return async () => {
+        stopped = true;
+      };
+    };
+    const ui = render(<App connection={connection} session="sess-1" />);
+    await settle(8);
+    expect(asked).toEqual(["theme.current"]);
+    connection.close();
+    ui.unmount();
+    await settle(2);
+    expect(stopped).toBe(true);
+    ui.cleanup();
+  });
+
 });

@@ -1,5 +1,7 @@
 # 25 · Sessions as an event thread — resume, continue, list, search
 
+> **Partly built by [plan 27](27-runs-agents-extensions.md) step 1 (2026-09-26):** the entry log beside the turn tree (schema v2 `entries`), the writer lease (`writers`), `--continue` / `--resume`, and the entries runs and agents need. The rest of this plan is still to do.
+
 > **Amended by [decision 0011](../decisions/0011-agent-tree-bounded-and-resumable.md):** the log also carries a run's agents, messages, inboxes, locks, holds and claims, and resume continues every unfinished agent of the run, not only the main thread. Built in [`plans/27`](27-runs-agents-extensions.md) step 6, on steps 1–5 of this plan.
 
 **Goal.** A session is an append-only log of domain events in one user-level

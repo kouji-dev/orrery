@@ -402,6 +402,11 @@ where
     F: FnMut(&[String], toml::Value, usize),
 {
     match item {
+        // An empty table is still a declaration: `[extensions.theme]` with no
+        // keys says "load it" (decision 0010), so it is recorded as a key.
+        toml_edit::Item::Table(t) if t.is_empty() => {
+            sink(path, toml::Value::Table(toml::value::Table::new()), key_start);
+        }
         toml_edit::Item::Table(t) => walk(t, path, sink),
         toml_edit::Item::ArrayOfTables(arr) => {
             for (i, t) in arr.iter().enumerate() {

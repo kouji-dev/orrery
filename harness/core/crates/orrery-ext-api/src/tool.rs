@@ -167,9 +167,23 @@ pub trait NativeExtension: Send + Sync {
         Vec::new()
     }
 
+    /// The workflow engine it contributes (decision 0009). Default: none.
+    fn workflow_engine(&self) -> Option<std::sync::Arc<dyn crate::workflow::WorkflowEngine>> {
+        None
+    }
+
     /// Anything that has to happen before the first call. The default is
     /// nothing, which is what most bundles need.
     async fn activate(&self) -> Result<(), HostError> {
+        Ok(())
+    }
+
+    /// Register what it offers at runtime — state, actions, commands — through
+    /// `ctx` (decision 0010). Called once after [`NativeExtension::activate`];
+    /// everything registered is undone when the extension unloads. Default:
+    /// nothing, so every existing extension compiles unchanged.
+    async fn register(&self, ctx: &crate::offer::ExtCtx) -> Result<(), HostError> {
+        let _ = ctx;
         Ok(())
     }
 

@@ -58,6 +58,13 @@ export interface BannerView {
   /** `idle`, `loading` or `error`; `idle` when absent. */
   state?: string;
   error?: string | null;
+  /** The client drawing it (`ratatui`, `ink`), shown beside the version. */
+  client?: string | null;
+}
+
+/** The version, with the client drawing it when it says: `v0.1.0 · ink`. */
+function versionLabel(p: BannerView): string {
+  return p.client != null ? `v${p.version} · ${p.client}` : `v${p.version}`;
 }
 
 /** The banner: the pixel logo beside the facts at ≥64 columns in colour, a box below that. */
@@ -80,7 +87,7 @@ export function banner(p: BannerView, w: number, m: boolean): Item[] {
     const where: Line = [t(trL(p.path, room), "d2")];
     if (br != null) where.push(t(`  ⎇ ${br}`, "d"));
     const last: Line = p.error != null ? [t(`✗ ${p.error}`, "er")] : [t("/help · /model · /providers · ? keys", "d")];
-    const ls: Line[] = [[], [t("orrery", "b"), t(`  ${p.harness}`, "i")], [t(`harness v${p.version}`, "d")], [], where, tl, ml, last];
+    const ls: Line[] = [[], [t("orrery", "b"), t(`  ${p.harness}`, "i")], [t(`harness ${versionLabel(p)}`, "d")], [], where, tl, ml, last];
     return [{ k: "blk", blk: { w: 17, h: 8, fill: { k: "pixel", state }, lines: ls.map((l) => fit(l, rw)) } }];
   }
   const iw = w - 4;
@@ -90,7 +97,7 @@ export function banner(p: BannerView, w: number, m: boolean): Item[] {
   body.push(ml);
   if (p.error != null) for (const x of wrap(`✗ ${p.error}`, iw)) body.push([t(x, "er")]);
   const title: Line = m ? [t("orrery", "b")] : [px(state), t(" orrery", "b")];
-  return out(boxed(body, w, { t: title, r: [t(`v${p.version}`, "d")], c: p.error != null ? "er" : "dd" }));
+  return out(boxed(body, w, { t: title, r: [t(versionLabel(p), "d")], c: p.error != null ? "er" : "dd" }));
 }
 
 // ── 2 · Thread ──────────────────────────────────────────────────────────────

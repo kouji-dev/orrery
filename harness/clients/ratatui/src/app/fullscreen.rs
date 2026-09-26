@@ -89,6 +89,7 @@ impl App {
         if let Some(model) = model {
             self.model = model;
         }
+
         if status != self.status_seen {
             self.status_seen = status;
             self.status_at = self.now_ms;

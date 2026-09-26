@@ -29,7 +29,7 @@ publish = false
 default = [
   "builtin-tools", "sqlite", "fixture-provider", "views-default", "agents-default",
   "memory-file", "rpc-extensions", "wasm-extensions", "graders",
-  "git-tools", "lsp-tools",
+  "git-tools", "lsp-tools", "theme", "subagents", "workflows",
   "client-ratatui", "client-json",
 ]
 # The two first-party renderers, linked and registered here for the same reason
@@ -58,6 +58,13 @@ builtin-tools = ["dep:orrery-ext-tools-builtin"]
 # Ordinary extensions - manifest, ledger entry, deny rule - which is the point.
 git-tools = ["dep:orrery-ext-git"]
 lsp-tools = ["dep:orrery-ext-lsp"]
+# The worked example of decision 0010: offers nothing until declared.
+theme = ["dep:orrery-ext-theme"]
+# Sub-agents are an extension (decision 0009): the built-in harness ships this
+# one, and a user's harness may ship another over the same core tree.
+subagents = ["dep:orrery-ext-subagents"]
+# Workflows (decision 0009): the orchestrator is an extension.
+workflows = ["dep:orrery-orchestrator"]
 # An OpenAI-compatible endpoint: ollama, vllm, llama.cpp, a gateway. **Off by
 # default, for the same reason `anthropic` is**: its `http` feature links
 # reqwest and rustls, and the default build must pull no TLS stack and reach no
@@ -146,6 +153,7 @@ orrery-registry = { path = "../orrery-registry" }
 orrery-tools = { path = "../orrery-tools" }
 orrery-host = { path = "../orrery-host" }
 orrery-kernel = { path = "../orrery-kernel" }
+orrery-agents = { path = "../orrery-agents" }
 # Plan 11's two crates. This is the crate that may name a kernel *and* an
 # orchestrator, so `TurnRunner` and `StepExecutor` - which nothing implemented -
 # are implemented here in `steps.rs`. Without this the loop machine, its caps
@@ -154,7 +162,7 @@ orrery-router = { path = "../orrery-router" }
 # The kernel-side differ. Named here because this is where the extension table
 # is built, and the table is what hands each call its sink.
 orrery-surface = { path = "../orrery-surface" }
-orrery-orchestrator = { path = "../orrery-orchestrator" }
+orrery-orchestrator = { path = "../../../extensions/crates/orrery-orchestrator", optional = true }
 async-trait = { workspace = true }
 futures-util = { workspace = true }
 parking_lot = { workspace = true }
@@ -187,6 +195,8 @@ orrery-ext-provider-vllm = { path = "../../../extensions/crates/orrery-ext-provi
 orrery-ext-provider-gemini = { path = "../../../extensions/crates/orrery-ext-provider-gemini", optional = true }
 orrery-ext-git = { path = "../../../extensions/crates/orrery-ext-git", optional = true }
 orrery-ext-lsp = { path = "../../../extensions/crates/orrery-ext-lsp", optional = true }
+orrery-ext-theme = { path = "../../../extensions/crates/orrery-ext-theme", optional = true }
+orrery-ext-subagents = { path = "../../../extensions/crates/orrery-ext-subagents", optional = true }
 orrery-ext-graders ={ path = "../../../extensions/crates/orrery-ext-graders", optional = true }
 orrery-ext-views-default = { path = "../../../extensions/crates/orrery-ext-views-default", optional = true }
 orrery-ext-agents-default = { path = "../../../extensions/crates/orrery-ext-agents-default", optional = true }

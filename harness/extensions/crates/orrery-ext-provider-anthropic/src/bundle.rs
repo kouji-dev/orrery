@@ -79,6 +79,7 @@ pub fn def() -> ProviderDef {
         .with_vars(VARS)
         .with_endpoint(Endpoint::Fixed(crate::BASE_URL.to_owned()))
         .with_key_help("https://console.anthropic.com/settings/keys")
+        .with_prices(crate::prices::sheet())
         .with_setting(
             SettingSpec::new(
                 "thinking",

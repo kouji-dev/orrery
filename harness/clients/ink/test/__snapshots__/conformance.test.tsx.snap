@@ -162,11 +162,15 @@ exports[`the conformance fixtures > tree-surface: the store agrees at every chec
 "
 `;
 
+exports[`the conformance fixtures > ui-agents: the store agrees at every checkpoint, then draws 1`] = `""`;
+
 exports[`the conformance fixtures > ui-dock: the store agrees at every checkpoint, then draws 1`] = `
 "── flow-1
 ✓ ✓ Gemini API key: ••••••
 "
 `;
+
+exports[`the conformance fixtures > ui-element: the store agrees at every checkpoint, then draws 1`] = `""`;
 
 exports[`the conformance fixtures > ui-reattach: the store agrees at every checkpoint, then draws 1`] = `
 "── turn-1 …

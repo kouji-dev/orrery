@@ -31,6 +31,7 @@ impl Flows {
             .new_conversation(&workspace, &profile)
             .await
             .map_err(|e| FlowError::Said(e.to_string()))?;
+        self.publisher.ui_session(self.switcher.session_id());
         Ok(
             "New conversation: same model, no history. The previous one is kept; `orrery session list` shows it.\n"
                 .to_owned(),

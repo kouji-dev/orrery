@@ -121,6 +121,94 @@ fn the_theme_picker_previews_as_you_move_and_esc_restores() {
     assert!(s.screen().contains("theme set to paper"), "a toast says so");
 }
 
+/// Decisions 0015/0016: a theme extension registers `/theme`, so the host
+/// runs it (`/theme` says the theme, `/theme toggle` switches it); the host
+/// loop's watch on `theme.current` hands each value to `follow_ext_theme`;
+/// ctrl+k's `ui.theme` still opens the palette picker.
+#[test]
+fn a_theme_extension_owns_slash_theme_and_the_client_follows_its_state() {
+    let mut s = S::new();
+    assert_eq!(s.app.ext_theme(), None, "no theme extension, nothing to follow");
+    s.send(serde_json::json!({ "type": "STATE_DELTA", "delta": [
+        { "op": "add", "path": "/ui/nodes/input/commands/-",
+          "value": { "name": "/theme", "args": "", "summary": "Say the theme · `toggle` switches light and dark" } }
+    ]}));
+    s.app.follow_ext_theme(Some("light".into()));
+    assert_eq!(s.app.ext_theme(), Some("light"));
+    s.app.paste("/theme toggle");
+    assert_eq!(
+        s.key(KeyCode::Enter),
+        [Outgoing::Command { name: "theme".into(), args: Some("toggle".into()) }],
+        "the host runs it"
+    );
+    s.app.follow_ext_theme(Some("dark".into()));
+    assert_eq!(s.app.ext_theme(), Some("dark"), "the change is followed");
+    let _ = s.chord(KeyCode::Char('k'), KeyModifiers::CONTROL);
+    for c in "ui.theme".chars() {
+        let _ = s.key(KeyCode::Char(c));
+    }
+    assert!(s.key(KeyCode::Enter).is_empty());
+    assert!(s.screen().contains("❯ graphite"), "the settings entry still opens the picker");
+}
+
+/// Decision 0017: the theme extension's `light` is paper, `dark` graphite;
+/// mono stays mono; a palette the person named at start is not overridden by
+/// the extension's first value, only by its changes.
+#[test]
+fn the_theme_extension_switches_graphite_and_paper() {
+    let mut s = S::new();
+    assert_eq!(s.app.theme_kind(), ThemeKind::Graphite);
+    s.app.follow_ext_theme(Some("light".into()));
+    assert_eq!(s.app.theme_kind(), ThemeKind::Paper);
+    s.app.follow_ext_theme(Some("dark".into()));
+    assert_eq!(s.app.theme_kind(), ThemeKind::Graphite);
+
+    let mut mono = App::new(80).with_theme_kind(ThemeKind::Mono);
+    mono.follow_ext_theme(Some("light".into()));
+    assert_eq!(mono.theme_kind(), ThemeKind::Mono, "mono is what the terminal can do");
+    let mut ansi = App::new(80).with_theme_kind(ThemeKind::Ansi16);
+    ansi.follow_ext_theme(Some("light".into()));
+    assert_eq!(ansi.theme_kind(), ThemeKind::Ansi16);
+
+    let mut named = App::new(80).with_theme_kind(ThemeKind::Paper).with_theme_named(true);
+    named.follow_ext_theme(Some("dark".into()));
+    assert_eq!(named.theme_kind(), ThemeKind::Paper, "ORRERY_THEME wins at start");
+    named.follow_ext_theme(Some("light".into()));
+    named.follow_ext_theme(Some("dark".into()));
+    assert_eq!(named.theme_kind(), ThemeKind::Graphite, "a later change applies");
+}
+
+/// Decision 0019: the exit names the session and the command that resumes
+/// it, and a cost under a cent keeps its digits.
+#[test]
+fn the_exit_summary_has_the_cost_and_the_command_that_resumes() {
+    let mut s = S::new();
+    s.send(serde_json::json!({ "type": "STATE_DELTA", "delta": [
+        { "op": "add", "path": "/ui/nodes/banner/session", "value": "0192abcd" },
+        { "op": "add", "path": "/ui/nodes/footer/tokens", "value": 823 },
+        { "op": "add", "path": "/ui/nodes/footer/micro_usd", "value": 834 }
+    ]}));
+    s.turn("t1", "hi", "hello");
+    let lines = s.app.exit_summary(80).expect("a summary");
+    let text: Vec<String> = lines.iter().map(|l| orrery_cells::plain(l)).collect();
+    let text = text.join("
+");
+    assert!(text.contains("$0.0008 · 823 tokens"), "{text}");
+    assert!(text.contains("orrery --resume 0192abcd"), "{text}");
+}
+
+/// The footer keeps a cost under a cent whole, beside the model.
+#[test]
+fn the_footer_shows_a_cost_under_a_cent_whole() {
+    let mut s = S::new();
+    s.send(serde_json::json!({ "type": "STATE_DELTA", "delta": [
+        { "op": "add", "path": "/ui/nodes/footer/tokens", "value": 823 },
+        { "op": "add", "path": "/ui/nodes/footer/micro_usd", "value": 834 }
+    ]}));
+    let screen = s.screen();
+    assert!(screen.contains("823 · $0.0008  m"), "{screen}");
+}
+
 #[test]
 fn the_slash_popup_moves_its_cursor_and_tab_completes_the_one_under_it() {
     let mut s = S::new();

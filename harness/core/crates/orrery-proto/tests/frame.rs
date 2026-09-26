@@ -73,6 +73,15 @@ mod frame {
                 },
                 "turn.submit",
             ),
+            (
+                Request::RunSend {
+                    id,
+                    session,
+                    input: UserInput::text("also check the tests"),
+                    target: orrery_proto::SendTarget::Queue,
+                },
+                "run.send",
+            ),
             (Request::TurnCancel { id, session, turn }, "turn.cancel"),
             (
                 Request::Intent {

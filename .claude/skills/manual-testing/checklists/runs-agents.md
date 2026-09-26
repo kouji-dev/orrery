@@ -1,0 +1,45 @@
+# Runs, agents, resume (decisions 0008–0014)
+
+A real model (Gemini) makes these realistic; the fixture makes them
+deterministic. Do both when the change touched this area.
+
+## A · Steer, queue, cancel
+
+- [ ] Ask for something long (`list every file and summarise each`); while it
+  works, type `only .md files` + Enter → `↳ steer: only .md files`, and the
+  next step follows it.
+- [ ] A queued message (steer while the agent is `focused`) shows in the dock
+  until it runs.
+- [ ] `esc` → stops at once; the thread says it was stopped.
+- [ ] Non-interactive: `run.send` over `/control` (see `non-interactive.md` §C).
+
+## B · Sub-agents (extension `subagents`)
+
+- [ ] Ask: `split this into 3 sub-agents: count lines in each .rs file of
+  harness/core/crates/orrery-agents/src` → the model calls `spawn_agents`;
+  the agents panel appears in the dock: one line per agent (name, status,
+  waiting on). Keys stay with the input.
+- [ ] Panel disappears when the run ends.
+- [ ] Each sub-agent's text does **not** leak into the main answer.
+- [ ] Cap: `[extensions.subagents] max_children = 2` then ask for 3 → the run
+  stops naming `extensions.subagents.max_children` and the file; `run -p`
+  exits `3`.
+- [ ] `esc` during sub-agents → all of them stop (cascade).
+- [ ] [narrow] 40 columns → panel lines truncate the task first.
+
+## C · Resume
+
+- [ ] During a long run, close the terminal window (not a kill by name) →
+  `& $orrery --continue` → the run carries on; a tool call cut off is shown
+  answered `interrupted`, not re-run.
+- [ ] `& $orrery --resume <id-prefix>` → that session.
+- [ ] Two `orrery --continue` at once → the second is refused naming the
+  first's pid.
+- [ ] `run -p "…" --continue` → continues with the new prompt.
+- ⚠ known 2026-09-26: a continued session does not redraw its earlier
+  conversation (plan 25 not finished).
+
+## D · Loop driver / router
+
+- [ ] `router = "nope"` in config → start fails listing the routers that exist.
+- [ ] `driver = "nope"` → same, for drivers.

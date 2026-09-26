@@ -17,7 +17,36 @@ export const METHOD = {
   spawn: "broker/spawn",
   fetch: "broker/fetch",
   credential: "broker/credential",
+  // Decision 0010: what an extension offers at runtime.
+  action: "action/call",
+  stateSet: "state/set",
+  stateGet: "state/get",
+  // Decision 0016: the context API's `watch`, as in every runtime.
+  stateWatch: "state/watch",
+  stateUnwatch: "state/unwatch",
+  stateChanged: "state/changed",
 };
+
+/**
+ * The context API's `watch(ext, key, onChange)` over this connection
+ * (decision 0016): `onChange` gets the value now, then every value the host
+ * sends as `state/changed`. Resolves to `stop()`, which ends the watch.
+ * `watchers` is the connection's map of watch id → callback.
+ */
+export function watchOver(peer, watchers) {
+  return async (ext, key, onChange) => {
+    const { watch, value } = await peer.request(METHOD.stateWatch, { ext, key });
+    watchers.set(watch, onChange);
+    onChange(value);
+    let stopped = false;
+    return async () => {
+      if (stopped) return;
+      stopped = true;
+      watchers.delete(watch);
+      await peer.request(METHOD.stateUnwatch, { watch });
+    };
+  };
+}
 
 /** Describes a surface; never draws one. */
 class Ui {
@@ -60,7 +89,7 @@ class Ui {
  * `signal` is an `AbortSignal` that fires on `$/cancel` — `turn.cancel` reaches
  * one call, not the connection.
  */
-export function makeCtx(peer, { call, tool, budget, signal }) {
+export function makeCtx(peer, { call, tool, budget, signal, watch }) {
   const guard = () => {
     if (signal.aborted) throw new DOMException("cancelled", "AbortError");
   };
@@ -71,6 +100,7 @@ export function makeCtx(peer, { call, tool, budget, signal }) {
     budget,
     signal,
     ui: new Ui(),
+    watch,
     fs: {
       /** What is under a directory. What this call may not read is not named. */
       async list(path, { recursive = false, limit = 20000 } = {}) {

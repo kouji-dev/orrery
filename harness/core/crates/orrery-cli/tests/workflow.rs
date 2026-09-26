@@ -272,3 +272,28 @@ fn a_sub_agent_leaves_its_own_branch_behind() {
         "one join row per child, written by the parent: {shown}"
     );
 }
+
+/// Plan 27 go/no-go: with the workflow machine an extension, a loop whose gate
+/// never passes still stops at the budget, even with `max_iterations` set far
+/// past it — the counter is not the only thing that ends it.
+#[test]
+fn a_loop_with_a_huge_cap_still_stops_at_the_budget() {
+    let dir = workspace();
+    let text = NEVER_PASSES
+        .replace("max_iterations = 3", "max_iterations = 1000")
+        .replace("max_turns = 100", "max_turns = 2");
+    let file = write(dir.path(), "verify.toml", &text);
+    let started = std::time::Instant::now();
+    let out = orrery(&args(
+        &base(dir.path(), &["text-turn.jsonl"]),
+        &["--json", "workflow", "run", &file],
+    ));
+    assert!(started.elapsed() < std::time::Duration::from_secs(60), "it did not run 1000 times");
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "the budget ends it: exit 3. stdout: {} stderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

@@ -157,7 +157,19 @@ pub struct Registry {
     host: Arc<dyn ToolHost>,
     pub(crate) policy: Arc<dyn PolicyCheck>,
     pub(crate) interceptors: Vec<Arc<dyn ToolInterceptor>>,
+    /// Whether a registered tool is offered to a given agent right now: the
+    /// internal agent tools are offered only where they apply (decision 0008).
+    pub(crate) offer: Vec<Arc<dyn OfferFilter>>,
     next_order: usize,
+}
+
+/// Decides, per agent and per moment, whether a registered tool is shown.
+///
+/// Narrows only: a tool the scope does not name, or policy denies, stays
+/// hidden whatever a filter says.
+pub trait OfferFilter: Send + Sync {
+    /// Whether this scope's model is offered this tool now.
+    fn offered(&self, scope: &orrery_proto::AgentScope, r#ref: &ToolRef) -> bool;
 }
 
 impl std::fmt::Debug for Registry {
@@ -198,6 +210,7 @@ impl Registry {
             host,
             policy: Arc::new(AllowAll),
             interceptors: Vec::new(),
+            offer: Vec::new(),
             next_order: 0,
         }
     }
@@ -216,6 +229,13 @@ impl Registry {
     #[must_use]
     pub fn with_policy(mut self, policy: Arc<dyn PolicyCheck>) -> Self {
         self.policy = policy;
+        self
+    }
+
+    /// Add a filter on which tools are offered to whom.
+    #[must_use]
+    pub fn with_offer(mut self, filter: Arc<dyn OfferFilter>) -> Self {
+        self.offer.push(filter);
         self
     }
 
@@ -302,6 +322,11 @@ impl Registry {
                 entry.state = state;
             }
         }
+    }
+
+    /// Every registered tool, in registration order.
+    pub fn entries(&self) -> impl Iterator<Item = &Entry> {
+        self.entries.values()
     }
 
     /// The winning entry for a fully-qualified name.

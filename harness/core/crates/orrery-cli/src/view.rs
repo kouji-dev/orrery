@@ -102,6 +102,8 @@ pub struct Banner {
     pub harness: Option<String>,
     /// The workspace's git branch.
     pub branch: Option<String>,
+    /// The session's id, for `orrery --resume` (decision 0019).
+    pub session: Option<String>,
 }
 
 /// The branch a workspace has checked out, from its `HEAD` — `.git` a
@@ -170,6 +172,7 @@ impl View {
                 provider: banner.model.as_deref().and_then(|m| m.split_once(" · ")).map(|(p, _)| p.to_owned()),
                 state: None,
                 error: None,
+                session: banner.session,
             }),
         );
         nodes.insert(id(THREAD), Node::new(NodeKind::Thread {}));
@@ -306,6 +309,7 @@ impl View {
                 branch,
                 state,
                 error,
+                session,
                 ..
             }) => self.set(
                 BANNER,
@@ -321,12 +325,33 @@ impl View {
                     provider,
                     state,
                     error,
+                    session,
                 },
             ),
             _ => Vec::new(),
         };
         ops.extend(self.footer_with(|f| f.model = bare));
         ops
+    }
+
+    /// The session turns go to changed (`/new`): the exit summary names the
+    /// new one (decision 0019).
+    pub fn session(&mut self, session: String) -> Vec<UiOp> {
+        match self.kind(BANNER) {
+            Some(NodeKind::Banner { session: Some(now), .. }) if now == session => Vec::new(),
+            Some(NodeKind::Banner { .. }) => {
+                if let Some(Node { kind: NodeKind::Banner { session: s, .. }, .. }) =
+                    self.doc.nodes.get_mut(&id(BANNER))
+                {
+                    *s = Some(session.clone());
+                }
+                vec![UiOp::Add {
+                    path: orrery_proto::ui::field_path(&id(BANNER), "session"),
+                    value: serde_json::Value::String(session),
+                }]
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// Change the footer's facts.
@@ -539,6 +564,13 @@ impl View {
         self.put_turn(turn, meta)
     }
 
+    /// Mark a run as one that input joins (decision 0008).
+    pub fn steerable(&mut self, turn: &str) -> Vec<UiOp> {
+        let mut meta = self.doc.turns.get(turn).cloned().unwrap_or_default();
+        meta.steerable = true;
+        self.put_turn(turn, meta)
+    }
+
     fn put_turn(&mut self, turn: &str, meta: TurnMeta) -> Vec<UiOp> {
         if self.doc.turns.get(turn) == Some(&meta) {
             return Vec::new();
@@ -576,6 +608,7 @@ mod tests {
                 model: None,
                 harness: None,
                 branch: None,
+                session: None,
             },
             vec![CommandSpec {
                 name: "/model".into(),
@@ -709,4 +742,6 @@ mod tests {
         };
         assert_eq!(since_ms, 1000);
     }
+
+
 }

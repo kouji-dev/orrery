@@ -499,7 +499,8 @@ impl ExtensionTable {
             cancel.clone(),
             broker,
         )
-        .with_ui(self.surfaces.read().for_call(ctx.call));
+        .with_ui(self.surfaces.read().for_call(ctx.call))
+        .with_agent(ctx.scope.agent.clone());
 
         let turn = ctx.cancel().clone();
         let called = instance.host.call(&r#ref.ext, &r#ref.name, input, call_ctx);

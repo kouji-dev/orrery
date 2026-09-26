@@ -55,6 +55,35 @@ static RAW: AtomicBool = AtomicBool::new(false);
 /// and has to give both back.
 static FULLSCREEN: AtomicBool = AtomicBool::new(false);
 
+/// Whether this process set the terminal's default colours to a palette's
+/// (paper), and has to give the terminal's own back.
+static COLOURED: AtomicBool = AtomicBool::new(false);
+
+/// The escapes that make a palette the terminal's default background and
+/// foreground (OSC 11 / OSC 10), or give the terminal's own back (OSC 111 /
+/// OSC 110). Only paper sets them: graphite draws on the terminal's own
+/// background, as it always has, and mono and ansi-16 are the terminal's.
+#[must_use]
+pub fn default_colours(kind: crate::paint::ThemeKind) -> &'static str {
+    match kind {
+        crate::paint::ThemeKind::Paper => "\x1b]11;#f2f2f2\x07\x1b]10;#3b3b3b\x07",
+        _ => "\x1b]111\x07\x1b]110\x07",
+    }
+}
+
+/// Make the terminal's default colours follow the palette (decision 0017):
+/// paper sets them, anything else gives the terminal's own back. A change
+/// only: nothing is written when nothing moves.
+pub fn follow_palette(kind: crate::paint::ThemeKind) {
+    let paper = kind == crate::paint::ThemeKind::Paper;
+    if COLOURED.swap(paper, Ordering::SeqCst) == paper {
+        return;
+    }
+    let mut out = stdout();
+    let _ = out.write_all(default_colours(kind).as_bytes());
+    let _ = out.flush();
+}
+
 /// Install a panic hook that restores the terminal first.
 ///
 /// Idempotent, and cheap when nothing ever enters raw mode: the hook checks
@@ -87,8 +116,8 @@ pub fn setup() -> std::io::Result<Terminal<CrosstermBackend<Stdout>>> {
     enable_raw_mode()?;
     let mut out = stdout();
     out.execute(EnableBracketedPaste)?;
-    // The caret is a blinking bar, where typing goes (decision 0004).
-    out.execute(SetCursorStyle::BlinkingBlock)?;
+    // The caret is a steady block where typing goes (decisions 0004, 0018).
+    out.execute(SetCursorStyle::SteadyBlock)?;
     // **Inline**, not fullscreen. `insert_before` — how a settled turn reaches
     // scrollback — does nothing at all on any other viewport, so a fullscreen
     // terminal dropped every finished turn off the screen the moment it
@@ -158,9 +187,9 @@ pub fn setup_fullscreen() -> std::io::Result<Terminal<CrosstermBackend<Stdout>>>
     // Whether the window has focus: a turn that ends while it is away rings
     // (element L2·36).
     out.execute(EnableFocusChange)?;
-    // The caret is the design's blinking block, where typing goes
-    // (decisions 0004, 0007).
-    out.execute(SetCursorStyle::BlinkingBlock)?;
+    // The caret is the design's block where typing goes, steady: a blinking
+    // one flashes the input every second (decisions 0004, 0007, 0018).
+    out.execute(SetCursorStyle::SteadyBlock)?;
     Terminal::with_options(
         CrosstermBackend::new(out),
         TerminalOptions {
@@ -181,6 +210,10 @@ pub fn live_rows(rows: u16) -> u16 {
 /// Errors are swallowed on purpose: this runs while unwinding from a panic, and
 /// a second failure there would replace the useful message with a useless one.
 pub fn restore() {
+    if COLOURED.swap(false, Ordering::SeqCst) {
+        let mut out = stdout();
+        let _ = out.write_all(default_colours(crate::paint::ThemeKind::Graphite).as_bytes());
+    }
     if FULLSCREEN.swap(false, Ordering::SeqCst) {
         let mut out = stdout();
         let _ = out.execute(DisableMouseCapture);
@@ -284,4 +317,16 @@ mod tests {
         restore();
         assert!(!is_raw());
     }
+
+    /// Decision 0017: paper sets the terminal's default background and
+    /// foreground; every other palette gives the terminal's own back.
+    #[test]
+    fn paper_is_the_terminal_s_default_colours_and_the_rest_restore_them() {
+        use crate::paint::ThemeKind;
+        assert_eq!(default_colours(ThemeKind::Paper), "\x1b]11;#f2f2f2\x07\x1b]10;#3b3b3b\x07");
+        for kind in [ThemeKind::Graphite, ThemeKind::Ansi16, ThemeKind::Mono] {
+            assert_eq!(default_colours(kind), "\x1b]111\x07\x1b]110\x07");
+        }
+    }
+
 }

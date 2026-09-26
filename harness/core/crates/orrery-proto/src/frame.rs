@@ -360,6 +360,46 @@ pub enum Request {
         /// What was submitted.
         input: UserInput,
     },
+    /// Send input to the session's run (decision 0008): it joins a busy run
+    /// at `target`, or starts a run when none is going. `turn.submit` is the
+    /// same request with the default target.
+    #[serde(rename = "run.send")]
+    RunSend {
+        /// The request id.
+        id: ReqId,
+        /// Which session.
+        session: SessionId,
+        /// What was sent.
+        input: UserInput,
+        /// Where it lands in a busy run. Absent means `steer`.
+        #[serde(default)]
+        target: crate::run::SendTarget,
+    },
+    /// Watch one state key of one extension (decision 0016): the answer is
+    /// `{ "watch": <id>, "value": <now> }`, then every later value arrives as
+    /// a `state.changed` event carrying that id. Refused, naming the key, when
+    /// it does not exist or is private.
+    #[serde(rename = "state.watch")]
+    StateWatch {
+        /// The request id.
+        id: ReqId,
+        /// Which session.
+        session: SessionId,
+        /// The extension.
+        ext: String,
+        /// The key.
+        key: String,
+    },
+    /// Stop a watch `state.watch` answered with.
+    #[serde(rename = "state.unwatch")]
+    StateUnwatch {
+        /// The request id.
+        id: ReqId,
+        /// Which session.
+        session: SessionId,
+        /// The watch.
+        watch: u64,
+    },
     /// Cancel a turn in flight.
     #[serde(rename = "turn.cancel")]
     TurnCancel {
@@ -439,6 +479,9 @@ impl Request {
             Request::SessionCreate { id, .. }
             | Request::SessionAttach { id, .. }
             | Request::TurnSubmit { id, .. }
+            | Request::RunSend { id, .. }
+            | Request::StateWatch { id, .. }
+            | Request::StateUnwatch { id, .. }
             | Request::TurnCancel { id, .. }
             | Request::Intent { id, .. }
             | Request::UiIntent { id, .. }
@@ -578,6 +621,21 @@ pub enum Event {
         /// The ops.
         ops: Vec<UiOp>,
     },
+    /// A key a client watches changed (decision 0016). The client that made
+    /// the watch recognises its id; any other ignores it.
+    #[serde(rename = "state.changed")]
+    StateChanged {
+        /// Where this sits in the session's order.
+        seq: Seq,
+        /// The watch, as `state.watch` answered.
+        watch: u64,
+        /// The extension.
+        ext: String,
+        /// The key.
+        key: String,
+        /// Its new value.
+        value: serde_json::Value,
+    },
 }
 
 impl Event {
@@ -596,7 +654,8 @@ impl Event {
             | Event::ReasoningEnd { seq, .. }
             | Event::TurnCancelled { seq, .. }
             | Event::UiSnapshot { seq, .. }
-            | Event::Ui { seq, .. } => *seq,
+            | Event::Ui { seq, .. }
+            | Event::StateChanged { seq, .. } => *seq,
         }
     }
 }

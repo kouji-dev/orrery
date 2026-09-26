@@ -21,6 +21,8 @@
 //! - [`creds`] — the `creds` grant as a store, shared by every provider.
 //! - [`ledger`] — what loaded, degraded, failed or was skipped.
 //! - [`testing`] — the harness `orrery ext test` runs.
+//! - [`offer`] — what an extension registers at runtime: state, actions,
+//!   commands, each with a disposer (decision 0010).
 //! - [`view`] — binding loop events to surfaces: what an extension contributes
 //!   a *view* with, as [`tool`] is what it contributes a *tool* with.
 //!
@@ -41,11 +43,13 @@ pub mod error;
 pub mod instance;
 pub mod ledger;
 pub mod manifest;
+pub mod offer;
 pub mod runtime;
 pub mod sink;
 pub mod testing;
 pub mod tool;
 pub mod view;
+pub mod workflow;
 
 pub use broker::{
     BrokerError, BrokerFacade, BrokerResult, BrokerSource, DeniesEverything, ListEntry,

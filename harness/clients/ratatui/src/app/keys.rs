@@ -124,7 +124,7 @@ impl App {
                         let Some(e) = entry else { return Some(Vec::new()) };
                         match e.line.as_str() {
                             "?" => self.open_help(),
-                            "/theme" => self.open_theme_picker(),
+                            "/theme" if e.group == "settings" || !self.host_runs("/theme") => self.open_theme_picker(),
                             _ if e.runs => {
                                 self.composer.set_text(e.line);
                                 return Some(self.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));

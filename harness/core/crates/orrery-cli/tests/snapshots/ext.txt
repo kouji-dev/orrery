@@ -4,6 +4,7 @@ Usage: orrery ext [OPTIONS] <COMMAND>
 
 Commands:
   list  List loaded extensions, including degraded and skipped ones with reasons
+  show  What one extension registered at runtime: tools, actions, state, commands (decision 0010)
   test  Run an extension's tests against the mock broker, with no model and no network
   help  Print this message or the help of the given subcommand(s)
 
@@ -36,6 +37,12 @@ Options:
 
       --state-dir <PATH>
           Where the session database lives. Defaults to `<workspace>/.orrery`
+
+      --continue
+          Continue this workspace's latest session: its conversation, and a run the last process was cut off in, agents and all (decision 0011)
+
+      --resume <ID>
+          Continue the session with this id, or an unambiguous prefix of it (`orrery session list` shows them)
 
   -h, --help
           Print help (see a summary with '-h')

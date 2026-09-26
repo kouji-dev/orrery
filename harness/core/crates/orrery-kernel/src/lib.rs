@@ -29,10 +29,11 @@ pub mod intercept;
 pub mod lifecycle;
 pub mod phase;
 pub mod retry;
+pub mod run;
 pub mod think;
 pub mod turn;
 
-pub use budget::{PriceTable, TurnBudget};
+pub use budget::{Price, PriceTable, TurnBudget};
 pub use context::{
     CompactError, CompactPlan, Compacted, Compactor, ContextDraft, MemoryRecall, NoCompactor,
     NoMemory, Section,
@@ -47,8 +48,9 @@ pub use phase::{
     SessionStart, ToolAfter, ToolBefore, ToolResolve, TurnEnd, TurnStart,
 };
 pub use retry::RetryPolicy;
+pub use run::{Driver, Hold, Inbox, InboxEvent, InboxObserver, Pending};
 pub use think::{InlineThinking, split_inline_thinking};
 pub use turn::{
-    CallRevoker, Kernel, KernelConfig, NoRevoker, PassId, PassResult, PendingCall,
+    CallRevoker, Kernel, KernelConfig, NoRevoker, PassId, PassResult, PendingCall, current_agent,
     ResolvedManifest, ToolInput, TurnCancel, TurnInput, TurnOutcome, TurnSummary,
 };

@@ -32,6 +32,8 @@ pub mod grant;
 pub mod ids;
 pub mod load;
 pub mod message;
+pub mod roles;
+pub mod run;
 pub mod scope;
 pub mod surface;
 pub mod tool;
@@ -52,6 +54,10 @@ pub use ids::{
 };
 pub use load::{Contribution, ContributionKind, LoadOutcome, LoadStage, SkipReason};
 pub use message::{ContentBlock, Message, MessageRole};
+pub use roles::{RoleAgentDef, bind_scope, covers};
+pub use run::{
+    AgentInfo, AgentStatus, Availability, InputSource, MessageMode, RunStop, SendResult, SendTarget,
+};
 pub use scope::{AgentScope, Layer, Role, Subject, SubjectError};
 pub use surface::{
     Cell, Choice, DiffLine, DiffLineKind, Field, FieldKind, Hunk, StackDir, Status, Surface,

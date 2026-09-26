@@ -166,6 +166,63 @@ pub fn kernel_config(values: &Provenanced, profile: &str, base: KernelConfig) ->
     out
 }
 
+/// Each declared extension's parameters: the keys of its `[extensions.<id>]`
+/// table, as one JSON object per id (decision 0010).
+#[must_use]
+pub fn extension_params(values: &Provenanced) -> std::collections::BTreeMap<String, serde_json::Value> {
+    let mut out: std::collections::BTreeMap<String, serde_json::Value> = std::collections::BTreeMap::new();
+    for key in values.keys_under("extensions") {
+        let Some(rest) = key.strip_prefix("extensions.") else { continue };
+        let mut parts = rest.splitn(2, '.');
+        let Some(id) = parts.next() else { continue };
+        let entry = out
+            .entry(id.to_owned())
+            .or_insert_with(|| serde_json::json!({}));
+        let Some(field) = parts.next() else { continue };
+        let Some(slot) = values.winner(key) else { continue };
+        let value = serde_json::to_value(&slot.value).unwrap_or(serde_json::Value::Null);
+        // `a.b` inside the table becomes nested objects.
+        let mut at = entry;
+        let segments: Vec<&str> = field.split('.').collect();
+        for (i, seg) in segments.iter().enumerate() {
+            if i + 1 == segments.len() {
+                at[*seg] = value.clone();
+            } else {
+                if !at[*seg].is_object() {
+                    at[*seg] = serde_json::json!({});
+                }
+                at = &mut at[*seg];
+            }
+        }
+    }
+    out
+}
+
+/// Core's ceiling on the agent tree (decision 0011 §1), from `[tree]`.
+///
+/// ```toml
+/// [tree]
+/// maxDepth = 2        # levels below the main agent
+/// maxChildren = 4     # children per agent
+/// maxConcurrent = 4   # agents busy at once
+/// maxAgents = 16      # agents in a run
+/// ```
+///
+/// A value can only **lower** the built-in ceiling, never raise it.
+#[must_use]
+pub fn tree_limits(values: &Provenanced, profile: &str) -> orrery_agents::AgentLimits {
+    let keys = Keys::new(values, profile);
+    let ceiling = orrery_agents::AgentLimits::default();
+    ceiling.narrowed(orrery_agents::AgentLimits {
+        max_depth: keys.u32("tree.maxDepth").unwrap_or(ceiling.max_depth),
+        max_children: keys.u32("tree.maxChildren").unwrap_or(ceiling.max_children),
+        max_concurrent: keys
+            .u32("tree.maxConcurrent")
+            .unwrap_or(ceiling.max_concurrent),
+        max_agents: keys.u32("tree.maxAgents").unwrap_or(ceiling.max_agents),
+    })
+}
+
 /// The provider a config names, if it names one.
 ///
 /// ```toml
@@ -406,10 +463,14 @@ pub fn price_table(values: &Provenanced, profile: &str) -> PriceTable {
             let (Some(input), Some(output)) = (input, output) else {
                 continue;
             };
+            // Cache hits, when the table says; else billed as input.
+            let cached = values
+                .int(&format!("{dotted}{model}.cachedPerMillion"))
+                .and_then(|n| u64::try_from(n).ok());
             // A quoted key keeps its quotes in the dotted path; the model id is
             // what is inside them.
             let model = model.trim_matches('"').to_owned();
-            table = table.with(model.clone(), input, output);
+            table = table.with_cached(model.clone(), input, output, cached);
             seen.push(model);
         }
     }

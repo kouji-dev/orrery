@@ -20,9 +20,9 @@
 //! therefore ordinary turn rows on a branch of its own, inspectable and
 //! replayable, rather than one opaque tool result: plan 11's fourth invariant.
 //!
-//! **Why this is not `orrery_orchestrator::subagent::spawn`,** which does
+//! **Why this is not the orchestrator's `subagent::spawn`,** which does
 //! exactly that order and is tested for it: `spawn` drives its child through
-//! [`TurnRunner::run`](orrery_orchestrator::TurnRunner), which takes
+//! its `TurnRunner::run`, which takes
 //! `&BranchLease`, while [`Kernel::run_turn`] takes the lease **by value** and
 //! keeps it for the length of the turn. No implementation of that trait over
 //! this kernel is possible until one of the two signatures moves, so the order
@@ -42,7 +42,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_kernel::{Kernel, TurnInput, TurnOutcome};
-use orrery_orchestrator::{StepExecutor, StepFailure, StepOutput};
+use orrery_ext_api::workflow::{StepCalls, StepError as StepFailure, StepResult as StepOutput};
 use orrery_proto::{
     AgentScope, BranchId, Budget, CallId, SessionId, Subject, ToolRef, TurnId, Usage, UserInput,
 };
@@ -52,7 +52,24 @@ use orrery_tools::{CallCtx, Registry};
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
 
-/// What the orchestrator runs its steps through.
+/// A step that did not work.
+fn fail(code: impl Into<String>, message: impl Into<String>) -> StepFailure {
+    StepFailure {
+        code: code.into(),
+        message: message.into(),
+    }
+}
+
+/// A value that cost nothing: a tool step makes no model call.
+fn free(value: serde_json::Value) -> StepOutput {
+    StepOutput {
+        value,
+        usage: Usage::default(),
+    }
+}
+
+/// What a workflow engine runs its steps through (decision 0009: the engine
+/// is an extension's; these are the host's steps).
 pub struct KernelSteps {
     kernel: Arc<Kernel>,
     store: Arc<dyn SessionStore>,
@@ -65,6 +82,9 @@ pub struct KernelSteps {
     /// What the run has spent, for the signals a routing rule reads. Held here
     /// because [`Router::decide`] is pure and remembers nothing between calls.
     state: Mutex<RunState>,
+    /// What each named agent declares: a step's agent runs with the parent's
+    /// scope **bound** to it — intersected, never widened (invariant 8).
+    definitions: Vec<orrery_proto::RoleAgentDef>,
 }
 
 #[derive(Default)]
@@ -84,6 +104,23 @@ impl std::fmt::Debug for KernelSteps {
 }
 
 impl KernelSteps {
+    /// Bind each named agent's declaration into its step (invariant 8).
+    #[must_use]
+    pub fn with_definitions(mut self, definitions: Vec<orrery_proto::RoleAgentDef>) -> Self {
+        self.definitions = definitions;
+        self
+    }
+
+    /// The scope a step's agent runs with: the parent's, bound to its
+    /// declaration when it has one.
+    #[must_use]
+    pub fn scope_for(&self, subagent: &str) -> AgentScope {
+        match self.definitions.iter().find(|d| d.name == subagent) {
+            Some(def) => orrery_proto::bind_scope(&self.scope, def),
+            None => self.scope.clone(),
+        }
+    }
+
     /// Everything a step needs to reach the rest of the system.
     #[must_use]
     pub fn new(
@@ -105,6 +142,7 @@ impl KernelSteps {
             router,
             cancel: CancellationToken::new(),
             state: Mutex::new(RunState::default()),
+            definitions: Vec::new(),
         }
     }
 
@@ -142,7 +180,7 @@ impl KernelSteps {
             .store
             .lease(branch)
             .await
-            .map_err(|e| StepFailure::new("branch-busy", e.to_string()))?;
+            .map_err(|e| fail("branch-busy", e.to_string()))?;
         let outcome = self
             .kernel
             .run_turn(
@@ -151,22 +189,22 @@ impl KernelSteps {
                 self.cancel.clone(),
             )
             .await
-            .map_err(|e| StepFailure::new("kernel", e.to_string()))?;
+            .map_err(|e| fail("kernel", e.to_string()))?;
         match outcome {
             TurnOutcome::Completed { turn, usage, text } => Ok((turn, text, usage)),
             // Every other ending is the step's failure, with the kernel's own
             // word for it: a step that swallowed a budget ceiling and carried on
             // would be a workflow that cannot be stopped by a budget.
-            TurnOutcome::StoppedByBudget { kind, .. } => Err(StepFailure::new(
+            TurnOutcome::StoppedByBudget { kind, .. } => Err(fail(
                 "budget",
                 format!("the turn stopped on its {kind:?} ceiling"),
             )),
-            TurnOutcome::NeedsLogin { reason } => Err(StepFailure::new("needs-login", reason)),
+            TurnOutcome::NeedsLogin { reason } => Err(fail("needs-login", reason)),
             TurnOutcome::Cancelled { .. } => {
-                Err(StepFailure::new("cancelled", "the turn was cancelled"))
+                Err(fail("cancelled", "the turn was cancelled"))
             }
-            TurnOutcome::Failed { code, message, .. } => Err(StepFailure::new(code, message)),
-            other => Err(StepFailure::new(
+            TurnOutcome::Failed { code, message, .. } => Err(fail(code, message)),
+            other => Err(fail(
                 "unknown-outcome",
                 format!("this build does not know how to report {other:?}"),
             )),
@@ -175,7 +213,7 @@ impl KernelSteps {
 }
 
 #[async_trait]
-impl StepExecutor for KernelSteps {
+impl StepCalls for KernelSteps {
     async fn agent(
         &self,
         subagent: &str,
@@ -192,7 +230,7 @@ impl StepExecutor for KernelSteps {
             Some(Proposal::model(Rung::SubAgent).with_agent(subagent)),
         );
         if let RouteDecision::Deny { reason } = &decided.decision {
-            return Err(StepFailure::new("routed-deny", reason.clone()));
+            return Err(fail("routed-deny", reason.clone()));
         }
 
         // 2 · The parent's row, which is also the point the child forks at.
@@ -207,7 +245,7 @@ impl StepExecutor for KernelSteps {
             .store
             .lease(self.branch)
             .await
-            .map_err(|e| StepFailure::new("branch-busy", e.to_string()))?;
+            .map_err(|e| fail("branch-busy", e.to_string()))?;
         let at = self
             .store
             .append(
@@ -217,7 +255,7 @@ impl StepExecutor for KernelSteps {
                 }),
             )
             .await
-            .map_err(|e| StepFailure::new("append", e.to_string()))?;
+            .map_err(|e| fail("append", e.to_string()))?;
 
         // 3 · Fork. Takes no lease, because forking is a read of the parent —
         //     which is what lets the parent hold its own lease throughout.
@@ -225,8 +263,11 @@ impl StepExecutor for KernelSteps {
             .store
             .branch(at, subagent)
             .await
-            .map_err(|e| StepFailure::new("branch", e.to_string()))?;
-        let mut scope = self.scope.clone();
+            .map_err(|e| fail("branch", e.to_string()))?;
+        // Invariant 8 on the path that actually runs: a declared agent gets the
+        // parent's grant and tools narrowed by its declaration; an undeclared
+        // one gets exactly the parent's.
+        let mut scope = self.scope_for(subagent);
         scope.agent = subagent.to_owned();
         scope.branch = child;
 
@@ -254,7 +295,7 @@ impl StepExecutor for KernelSteps {
                 NewTurn::new(TurnKind::BranchResult { child, outcome }),
             )
             .await
-            .map_err(|e| StepFailure::new("join", e.to_string()))?;
+            .map_err(|e| fail("join", e.to_string()))?;
         drop(parent);
 
         let (_, text, usage) = ran?;
@@ -272,7 +313,7 @@ impl StepExecutor for KernelSteps {
     async fn tool(&self, r#ref: &str, input: serde_json::Value) -> Result<StepOutput, StepFailure> {
         let parsed: ToolRef = r#ref
             .parse()
-            .map_err(|e| StepFailure::new("no-such-tool", format!("`{ref}`: {e}", ref = r#ref)))?;
+            .map_err(|e| fail("no-such-tool", format!("`{ref}`: {e}", ref = r#ref)))?;
         let ctx = CallCtx::new(
             CallId::new(),
             Subject::Agent,
@@ -283,30 +324,30 @@ impl StepExecutor for KernelSteps {
             .registry
             .dispatch(&parsed, input, ctx)
             .await
-            .map_err(|e| StepFailure::new("dispatch", e.to_string()))?;
+            .map_err(|e| fail("dispatch", e.to_string()))?;
         // **No model call, and therefore no usage.** `StepOutput::free` is the
         // whole reason a `tool` step exists: it is where the cost comes out.
         match outcome {
-            orrery_proto::Outcome::Ok { value, surface } => Ok(StepOutput::free(
+            orrery_proto::Outcome::Ok { value, surface } => Ok(free(
                 value
                     .or_else(|| surface.and_then(|s| serde_json::to_value(s).ok()))
                     .unwrap_or(serde_json::Value::Null),
             )),
-            orrery_proto::Outcome::Truncated { surface, .. } => Ok(StepOutput::free(
+            orrery_proto::Outcome::Truncated { surface, .. } => Ok(free(
                 surface
                     .and_then(|s| serde_json::to_value(s).ok())
                     .unwrap_or(serde_json::Value::Null),
             )),
-            orrery_proto::Outcome::Denied { reason, .. } => Err(StepFailure::new("denied", reason)),
+            orrery_proto::Outcome::Denied { reason, .. } => Err(fail("denied", reason)),
             orrery_proto::Outcome::Cancelled { .. } => {
-                Err(StepFailure::new("cancelled", "the call was cancelled"))
+                Err(fail("cancelled", "the call was cancelled"))
             }
-            orrery_proto::Outcome::Unloaded { ext } => Err(StepFailure::new(
+            orrery_proto::Outcome::Unloaded { ext } => Err(fail(
                 "unloaded",
                 format!("`{ext}` is no longer loaded"),
             )),
-            orrery_proto::Outcome::Failed { code, message } => Err(StepFailure::new(code, message)),
-            other => Err(StepFailure::new(
+            orrery_proto::Outcome::Failed { code, message } => Err(fail(code, message)),
+            other => Err(fail(
                 "unknown-outcome",
                 format!("this build does not know how to report {other:?}"),
             )),

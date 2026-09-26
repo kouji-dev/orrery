@@ -67,6 +67,16 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "PATH")]
     pub state_dir: Option<std::path::PathBuf>,
 
+    /// Continue this workspace's latest session: its conversation, and a run
+    /// the last process was cut off in, agents and all (decision 0011).
+    #[arg(long = "continue", global = true, conflicts_with = "resume")]
+    pub continue_session: bool,
+
+    /// Continue the session with this id, or an unambiguous prefix of it
+    /// (`orrery session list` shows them).
+    #[arg(long, global = true, value_name = "ID")]
+    pub resume: Option<String>,
+
     /// The command to run. With none, start an interactive session.
     #[command(subcommand)]
     pub command: Option<Command>,
@@ -364,6 +374,12 @@ pub enum Layer {
 pub enum ExtCommand {
     /// List loaded extensions, including degraded and skipped ones with reasons.
     List,
+    /// What one extension registered at runtime: tools, actions, state,
+    /// commands (decision 0010).
+    Show {
+        /// The extension's id.
+        name: String,
+    },
     /// Run an extension's tests against the mock broker, with no model and no network.
     Test {
         /// An extension's name, or a path written as one: `./dir`, `../dir`,

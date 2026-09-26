@@ -48,6 +48,11 @@ export interface Connection {
   uiIntent?(node: string, action: string, value: unknown): Promise<void>;
   /** Run a command the host owns: `/model`, `/providers`, `/help`. */
   command?(name: string, args?: string): Promise<void>;
+  /**
+   * The context API's `watch` (decision 0016): one key of one extension, its
+   * value now and each change. Resolves to `stop()`.
+   */
+  watch?(ext: string, key: string, onChange: (value: unknown) => void): Promise<() => Promise<void>>;
 }
 
 /** How long ^D waits for a stopped turn to settle, so what it produced is
@@ -91,6 +96,28 @@ export function App({
   const [, bump] = useState(0);
   const [usage, setUsage] = useState<Usage | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The theme extension's `current`, watched like any extension's state
+  // (decision 0016). Refused when none is declared: then there is none.
+  const [extTheme, setExtTheme] = useState<string | null>(null);
+  useEffect(() => {
+    let stop: (() => Promise<void>) | null = null;
+    let alive = true;
+    connection
+      .watch?.("theme", "current", (v) => {
+        if (alive) setExtTheme(typeof v === "string" ? v : null);
+      })
+      .then((s) => {
+        if (alive) stop = s;
+        else void s();
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      void stop?.();
+    };
+    // Once, as the subscription above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -240,6 +267,8 @@ export function App({
         onExit={leave}
         onLeave={onLeave}
         theme={theme ?? detectTheme()}
+        themeNamed={theme !== undefined || Boolean(process.env["ORRERY_THEME"])}
+        extTheme={extTheme}
       />
     );
   }

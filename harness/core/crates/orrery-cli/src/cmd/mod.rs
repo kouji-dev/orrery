@@ -265,6 +265,22 @@ pub fn setup(cli: &Cli) -> Setup {
         // and what a turn is allowed to do have to be the one rule set, or a
         // denial the operator was shown is a denial nothing enforces.
         policy: std::sync::Arc::new(layers::rules(cli, &resolved)),
+        tree: orrery_harness::tree_limits(&resolved.values, &resolved.profile.name),
+        extension_params: orrery_harness::extension_params(&resolved.values),
+        session: if cli.continue_session {
+            orrery_harness::resume::SessionChoice::Continue
+        } else if let Some(id) = &cli.resume {
+            orrery_harness::resume::SessionChoice::Resume(id.clone())
+        } else {
+            orrery_harness::resume::SessionChoice::New
+        },
+        driver: resolved.values.str("driver").map(str::to_owned),
+        router: resolved.values.str("router").map(str::to_owned),
+        holder: match &cli.command {
+            None => "interactive".to_owned(),
+            Some(crate::args::Command::Serve { .. }) => "serve".to_owned(),
+            Some(_) => "run".to_owned(),
+        },
     }
 }
 
@@ -296,6 +312,18 @@ pub fn session(cli: &Cli) -> crate::session::Session {
                 .note("nothing is assumed: a default model would be somebody's money spent without being asked"),
         ),
         Err(e) => fail(Exit::Kernel, e),
+    }
+}
+
+/// Micro-USD as a person reads it (decision 0019): two decimals, or four
+/// under a cent so a real cost never reads `$0.00`.
+pub(crate) fn usd(micro: u64) -> String {
+    #[allow(clippy::cast_precision_loss)]
+    let dollars = micro as f64 / 1_000_000.0;
+    if micro > 0 && micro < 10_000 {
+        format!("${dollars:.4}")
+    } else {
+        format!("${dollars:.2}")
     }
 }
 
@@ -339,3 +367,4 @@ mod tests {
         );
     }
 }
+

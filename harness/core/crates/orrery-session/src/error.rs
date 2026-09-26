@@ -80,6 +80,32 @@ pub enum SessionError {
         /// What the backend said.
         detail: String,
     },
+
+    /// Another process holds the right to write this session (plan 25 step
+    /// 4). Never taken from a live holder.
+    #[error("session {session} is open in another orrery (pid {pid}, {kind}): close it there, or continue a different session")]
+    WriterHeld {
+        /// Which session.
+        session: SessionId,
+        /// The holder's process id.
+        pid: u32,
+        /// `interactive`, `serve`, `run`.
+        kind: String,
+    },
+
+    /// `--resume` named no session, or more than one.
+    #[error("{detail}")]
+    NoMatch {
+        /// What to do instead.
+        detail: String,
+    },
+
+    /// This backend does not keep that: the entry log or writer leases.
+    #[error("this session store does not support {what}")]
+    Unsupported {
+        /// What it cannot do.
+        what: String,
+    },
 }
 
 impl SessionError {

@@ -9,16 +9,16 @@ repository.workspace = true
 publish = false
 
 # **No kernel.** The orchestrator runs steps; a step's passes are run through
-# [`TurnRunner`], which the facade implements over `orrery-kernel`. That keeps
-# the direction one-way — orchestrator → router → proto — and it is why the
-# tests in this crate need no provider and make no network call.
+# [`StepExecutor`], which the facade implements over `orrery-kernel`. That
+# keeps the direction one-way.
+#
+# **An extension now** (decision 0009, plan 27 risk review A): it names only
+# published core crates, each with `version` + `path` (deps-check rule 2).
+# `RoleAgentDef` and `bind_scope` moved into `orrery-proto` for exactly this.
 [dependencies]
 orrery-proto = { workspace = true }
-orrery-session = { workspace = true }
-orrery-audit = { workspace = true }
-# By path, not `workspace = true`: `orrery-router` is `publish = false`, so it
-# is not one of the version+path pairs the root declares for the published half.
-orrery-router = { path = "../orrery-router" }
+orrery-ext-api = { version = "0.2", path = "../../../core/crates/orrery-ext-api" }
+orrery-session = { version = "0.1", path = "../../../core/crates/orrery-session" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }

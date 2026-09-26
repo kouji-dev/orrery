@@ -1,6 +1,6 @@
 // Generate `src/widgets/pixel_frames.rs` from the design's own pixel engine.
 //
-// `design/orrery-pixel.js` is the source of truth for the pixel mark, its seven
+// `design/ADE/orrery-pixel.js` is the source of truth for the pixel mark, its seven
 // agent states and the pixel wordmark (see `design/Orrery Marks.html`, sections
 // 02–05). This runs that file — not a copy of its logic — and exports its
 // frames, so the TUI draws exactly what the design sheet shows. Rerun it when
@@ -15,7 +15,7 @@ import vm from "node:vm";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..", "..", "..");
-const source = join(root, "design", "orrery-pixel.js");
+const source = join(root, "design", "ADE", "orrery-pixel.js");
 const target = join(here, "..", "src", "widgets", "pixel_frames.rs");
 
 // Just enough of a browser for the script to define its components and
@@ -28,6 +28,11 @@ const sandbox = {
   matchMedia: () => ({ matches: false }),
   requestAnimationFrame: () => 0,
   performance: { now: () => 0 },
+  // The script follows the page's `data-theme`; nothing changes it here.
+  document: { documentElement: {} },
+  MutationObserver: class {
+    observe() {}
+  },
 };
 vm.createContext(sandbox);
 vm.runInContext(readFileSync(source, "utf8"), sandbox, { filename: "orrery-pixel.js" });
@@ -123,12 +128,16 @@ function sheet(grid) {
 
 let out = `//! The design's pixel mark, agent states and wordmark, as frames. **Generated**
 //! by \`harness/clients/ratatui/tools/pixel_frames.mjs\` from
-//! \`design/orrery-pixel.js\`; do not edit by hand.
+//! \`design/ADE/orrery-pixel.js\`; do not edit by hand.
 //!
 //! A frame is rows of palette keys: \`.\` is transparent, \`a\`.. index the
 //! frame's state palette. Two rows make one terminal line (\`▀\`). The
 //! \`SMALL_*\` frames are the same states pooled for a text line, four rows
 //! to a line (braille).
+//!
+//! Every frame comes twice: for graphite (dark), and as \`LIGHT_*\` for
+//! paper, where the design inverts the core to deep violet and darkens the
+//! gradient so every lit cell reads on the light background.
 
 /// One animation: its speed, its palette and its frames.
 pub struct Anim {
@@ -162,33 +171,53 @@ const anim = (doc, id, state, { frames, colours }) => {
   return s + `    ],\n};\n\n`;
 };
 
-const names = [];
-for (const state of OP.states) {
-  // A palette shared by the state's frames, so frames stay small.
-  const grids = [];
-  for (let i = 0; i < state.n; i++) grids.push(OP.frame(state.k, SIZE, i));
-  const id = state.k.toUpperCase();
-  names.push(id);
-  out += anim(state.desc, id, state, keyed(grids));
-}
-out += `/// Every state, in the design's order.\npub const STATES: &[&Anim] = &[${names.map((n) => `&${n}`).join(", ")}];\n\n`;
+for (const [theme, pre, what] of [["dark", "", ""], ["light", "LIGHT_", " On paper."]]) {
+  const names = [];
+  for (const state of OP.states) {
+    // A palette shared by the state's frames, so frames stay small.
+    const grids = [];
+    for (let i = 0; i < state.n; i++) grids.push(OP.frame(state.k, SIZE, i, theme));
+    const id = state.k.toUpperCase();
+    names.push(id);
+    out += anim(state.desc + what, pre + id, state, keyed(grids));
+  }
+  out += `/// Every state, in the design's order.${what}
+pub const ${pre}STATES: &[&Anim] = &[${names.map((n) => `&${pre}${n}`).join(", ")}];
 
-const small = bands(SIZE + 2).length;
-out += `/// Dots across and down a small frame: the ${SIZE} px frames pooled for a text\n`;
-out += `/// line, the centre pixel alone and pairs outward from it.\npub const SMALL: usize = ${small};\n\n`;
-for (const state of OP.states) {
-  const grids = [];
-  for (let i = 0; i < state.n; i++) grids.push(pool(OP.frame(state.k, SIZE, i)));
-  const id = state.k.toUpperCase();
-  out += anim(`[\`${id}\`], pooled to [\`SMALL\`] dots a side.`, `SMALL_${id}`, state, keyed(grids));
-}
-out += `/// Every small state, in the design's order.\npub const SMALL_STATES: &[&Anim] = &[${names.map((n) => `&SMALL_${n}`).join(", ")}];\n\n`;
+`;
 
-for (const size of ["sm", "lg"]) {
-  const { rows, colours } = sheet(OP.wordmark(size));
-  out += `/// The pixel wordmark "Orrery", ${size === "sm" ? "small (cap 5px)" : "large (cap 9px)"}.\n`;
-  out += `pub const WORDMARK_${size.toUpperCase()}: Still = Still {\n    palette: &[${colours.map(rgb).join(", ")}],\n`;
-  out += `    rows: &[${rows.map((r) => JSON.stringify(r)).join(", ")}],\n};\n\n`;
+  if (!pre) {
+    const small = bands(SIZE + 2).length;
+    out += `/// Dots across and down a small frame: the ${SIZE} px frames pooled for a text
+`;
+    out += `/// line, the centre pixel alone and pairs outward from it.
+pub const SMALL: usize = ${small};
+
+`;
+  }
+  for (const state of OP.states) {
+    const grids = [];
+    for (let i = 0; i < state.n; i++) grids.push(pool(OP.frame(state.k, SIZE, i, theme)));
+    const id = state.k.toUpperCase();
+    out += anim(`[\`${pre}${id}\`], pooled to [\`SMALL\`] dots a side.`, `${pre}SMALL_${id}`, state, keyed(grids));
+  }
+  out += `/// Every small state, in the design's order.${what}
+pub const ${pre}SMALL_STATES: &[&Anim] = &[${names.map((n) => `&${pre}SMALL_${n}`).join(", ")}];
+
+`;
+
+  for (const size of ["sm", "lg"]) {
+    const { rows, colours } = sheet(OP.wordmark(size, theme));
+    out += `/// The pixel wordmark "Orrery", ${size === "sm" ? "small (cap 5px)" : "large (cap 9px)"}.${what}
+`;
+    out += `pub const ${pre}WORDMARK_${size.toUpperCase()}: Still = Still {
+    palette: &[${colours.map(rgb).join(", ")}],
+`;
+    out += `    rows: &[${rows.map((r) => JSON.stringify(r)).join(", ")}],
+};
+
+`;
+  }
 }
 
 writeFileSync(target, out.trimEnd() + "\n");

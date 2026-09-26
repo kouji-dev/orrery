@@ -26,6 +26,15 @@ use crate::protocol;
 pub struct BrokerBridge {
     ext: ExtId,
     broker: Arc<dyn BrokerFacade>,
+    /// Where its state lives (decision 0010), when the host has a registry.
+    offers: Option<Arc<orrery_ext_api::offer::ExtRegistry>>,
+    /// The connection back to the guest, once it is up: `state/changed`
+    /// goes down it (decision 0016).
+    peer: parking_lot::Mutex<Option<orrery_jsonrpc::Peer>>,
+    /// Its watches, by the id `state/watch` answered. Dropping the bridge —
+    /// the guest went away — disposes every one.
+    watches: parking_lot::Mutex<std::collections::HashMap<u64, orrery_ext_api::offer::Disposer>>,
+    next_watch: std::sync::atomic::AtomicU64,
 }
 
 impl std::fmt::Debug for BrokerBridge {
@@ -40,7 +49,70 @@ impl BrokerBridge {
     /// A bridge for one extension.
     #[must_use]
     pub fn new(ext: ExtId, broker: Arc<dyn BrokerFacade>) -> Self {
-        Self { ext, broker }
+        Self {
+            ext,
+            broker,
+            offers: None,
+            peer: parking_lot::Mutex::new(None),
+            watches: parking_lot::Mutex::new(std::collections::HashMap::new()),
+            next_watch: std::sync::atomic::AtomicU64::new(1),
+        }
+    }
+
+    /// The guest's connection, for the notifications the host sends it.
+    pub fn set_peer(&self, peer: orrery_jsonrpc::Peer) {
+        *self.peer.lock() = Some(peer);
+    }
+
+    /// `state/watch`: the registry's `watch`, as this extension.
+    fn watch(&self, offers: &Arc<orrery_ext_api::offer::ExtRegistry>, p: protocol::StateWatchParams) -> Result<Value, RpcError> {
+        use orrery_ext_api::offer::Caller;
+        let caller = if p.ext == self.ext.as_str() {
+            Caller::Own(p.ext.clone())
+        } else {
+            Caller::Extension(self.ext.as_str().to_owned())
+        };
+        let now = offers
+            .state_read(&caller, &p.ext, &p.key)
+            .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+        let Some(peer) = self.peer.lock().clone() else {
+            return Err(RpcError::internal("the guest's connection is not up yet"));
+        };
+        let watch = self.next_watch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let (ext, key) = (p.ext.clone(), p.key.clone());
+        // The registry tells a new watch its value at once; the guest gets it
+        // in the answer, so only later values are sent.
+        let first = std::sync::atomic::AtomicBool::new(true);
+        let disposer = offers
+            .watch(
+                &caller,
+                &p.ext,
+                &p.key,
+                Arc::new(move |value| {
+                    if !first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                        peer.notify(
+                            protocol::STATE_CHANGED,
+                            serde_json::to_value(protocol::StateChangedParams {
+                                watch,
+                                ext: ext.clone(),
+                                key: key.clone(),
+                                value: value.clone(),
+                            })
+                            .expect("a change always serialises"),
+                        );
+                    }
+                }),
+            )
+            .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+        self.watches.lock().insert(watch, disposer);
+        Ok(serde_json::json!({ "watch": watch, "value": now }))
+    }
+
+    /// Answer `state/set` and `state/get` against this registry, too.
+    #[must_use]
+    pub fn with_offers(mut self, offers: Option<Arc<orrery_ext_api::offer::ExtRegistry>>) -> Self {
+        self.offers = offers;
+        self
     }
 }
 
@@ -66,6 +138,34 @@ fn bad_params(e: serde_json::Error) -> RpcError {
 impl Handler for BrokerBridge {
     async fn request(&self, method: &str, params: Value) -> Result<Value, RpcError> {
         match method {
+            protocol::STATE_WATCH | protocol::STATE_UNWATCH => {
+                let Some(offers) = &self.offers else {
+                    return Err(RpcError::internal("this host keeps no extension state"));
+                };
+                if method == protocol::STATE_WATCH {
+                    let p: protocol::StateWatchParams = serde_json::from_value(params).map_err(bad_params)?;
+                    self.watch(offers, p)
+                } else {
+                    let p: protocol::StateUnwatchParams = serde_json::from_value(params).map_err(bad_params)?;
+                    let gone = self.watches.lock().remove(&p.watch);
+                    Ok(serde_json::json!({ "stopped": gone.map(orrery_ext_api::offer::Disposer::dispose).is_some() }))
+                }
+            }
+            protocol::STATE_SET | protocol::STATE_GET => {
+                let Some(offers) = &self.offers else {
+                    return Err(RpcError::internal("this host keeps no extension state"));
+                };
+                let ctx = orrery_ext_api::offer::ExtCtx::attach(offers.clone(), self.ext.as_str());
+                if method == protocol::STATE_SET {
+                    let p: protocol::StateSetParams = serde_json::from_value(params).map_err(bad_params)?;
+                    ctx.state_set(&p.key, p.value)
+                        .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+                    Ok(Value::Null)
+                } else {
+                    let p: protocol::StateGetParams = serde_json::from_value(params).map_err(bad_params)?;
+                    Ok(ctx.state_get(&p.key).unwrap_or(Value::Null))
+                }
+            }
             protocol::BROKER_LIST => {
                 let p: protocol::ListParams = serde_json::from_value(params).map_err(bad_params)?;
                 let mut request = ListRequest::new(&p.path, p.limit);

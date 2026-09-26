@@ -106,6 +106,8 @@ pub fn def() -> ProviderDef {
     )
     // Asked only under "advanced": vLLM listens where it always does.
     .with_endpoint(Endpoint::Default(BASE_URL.to_owned()))
+    // It runs on the person's machine: every model is free (decision 0019).
+    .with_prices(orrery_ext_api::def::PriceSheet::free())
 }
 
 #[cfg(test)]

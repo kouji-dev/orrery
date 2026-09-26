@@ -111,6 +111,10 @@ pub struct App {
     intro: Option<(String, serde_json::Value, u64)>,
     /// The commands the host can run, as it published them.
     commands: Vec<CommandSpec>,
+    /// The theme extension's `current`, as this client's watch on it last
+    /// heard (decision 0016): `light` or `dark`, `None` when no theme
+    /// extension is declared.
+    ext_theme: Option<String>,
     /// Whether a banner has been seen: only the first one plays.
     greeted: bool,
     /// How the last prompt ended, shown for one play of its state after it
@@ -155,6 +159,10 @@ pub struct App {
     kept: Option<String>,
     /// The palette the elements are drawn in (decision 0007).
     theme_kind: crate::paint::ThemeKind,
+    /// Whether the person named the palette to start in (`ORRERY_THEME`):
+    /// then the theme extension's first value does not override it, only
+    /// its later changes do (decision 0017).
+    theme_named: bool,
     /// Fullscreen: a settled turn's rows, kept between frames.
     rows: screen::RowCache,
     /// Fullscreen: the banner as last drawn, for its logo block.
@@ -260,6 +268,7 @@ impl App {
             queued: std::collections::VecDeque::new(),
             intro: None,
             commands: Vec::new(),
+            ext_theme: None,
             greeted: false,
             ended: None,
             scroll: 0,
@@ -277,6 +286,7 @@ impl App {
             pin_visible: true,
             kept: None,
             theme_kind: crate::paint::ThemeKind::Graphite,
+            theme_named: false,
             rows: screen::RowCache::default(),
             banner_items: None,
             selected_turn: None,
@@ -305,6 +315,13 @@ impl App {
         if kind == crate::paint::ThemeKind::Mono {
             self.theme = Theme::monochrome();
         }
+        self
+    }
+
+    /// Say the start palette was named by the person (`ORRERY_THEME`).
+    #[must_use]
+    pub fn with_theme_named(mut self, named: bool) -> Self {
+        self.theme_named = named;
         self
     }
 
@@ -418,6 +435,18 @@ impl App {
         }
     }
 
+    /// Whether the run in flight is one input joins: the host says so on the
+    /// run (`TurnMeta::steerable`, decision 0008). A flow's run is not.
+    pub(crate) fn steerable(&self) -> bool {
+        let Some(doc) = self.store.ui() else { return false };
+        self.store
+            .state()
+            .turns
+            .iter()
+            .filter(|t| !t.settled && t.id != orrery_client::DETACHED_TURN)
+            .any(|t| doc.turns.get(&t.id).is_some_and(|m| m.steerable))
+    }
+
     /// Whether anything runs that Esc would stop: a turn, a flow, a tool, or
     /// a message sent that has not started yet. Not one flag — a refused run
     /// settling must not make a running one look finished.
@@ -529,6 +558,42 @@ impl App {
             }
         }
         all
+    }
+
+    /// Whether the host runs this command itself, so this client must not.
+    fn host_runs(&self, name: &str) -> bool {
+        self.commands.iter().any(|c| c.name == name)
+    }
+
+    /// The theme the theme extension says is in force, when one is declared.
+    #[must_use]
+    pub fn ext_theme(&self) -> Option<&str> {
+        self.ext_theme.as_deref()
+    }
+
+    /// The theme extension's `current` changed: the host's `state.changed`
+    /// for the watch this client made (decision 0016). `None` when no theme
+    /// extension is declared.
+    pub fn follow_ext_theme(&mut self, theme: Option<String>) {
+        if theme == self.ext_theme {
+            return;
+        }
+        let first = self.ext_theme.is_none();
+        self.ext_theme = theme;
+        // Decision 0017: `light` is paper, `dark` graphite. Only between the
+        // two truecolor palettes: mono and ansi-16 are what this terminal
+        // can do, or what the person picked, and stay. A start palette the
+        // person named keeps the extension's first value from overriding it.
+        use crate::paint::ThemeKind;
+        let follows = matches!(self.theme_kind, ThemeKind::Graphite | ThemeKind::Paper);
+        if follows && !(first && self.theme_named) {
+            match self.ext_theme.as_deref() {
+                Some("light") => self.theme_kind = ThemeKind::Paper,
+                Some("dark") => self.theme_kind = ThemeKind::Graphite,
+                _ => {}
+            }
+        }
+        self.dirty = true;
     }
 
     /// Tell it which commands the host runs. The banner normally does.
@@ -1279,6 +1344,7 @@ impl App {
             Some(orrery_proto::SurfaceKind::Form { .. }) => {
                 "type the value · enter for the next field · esc to cancel"
             }
+            _ if self.busy() && self.steerable() => "type to steer · esc to interrupt",
             _ if self.busy() => "type to queue a message · esc to interrupt",
             _ => "Type a message, or / for commands",
         }
@@ -1446,11 +1512,16 @@ impl App {
             }
             // `/theme` and `/cost` are this client's: view state, and what
             // the host already counted per turn.
-            Action::Send(Outgoing::Command { name, .. }) if name == "theme" && self.fullscreen() => {
+            // …unless an extension registered it, and the host runs it.
+            Action::Send(Outgoing::Command { name, .. })
+                if name == "theme" && self.fullscreen() && !self.host_runs("/theme") =>
+            {
                 self.open_theme_picker();
                 Vec::new()
             }
-            Action::Send(Outgoing::Command { name, .. }) if name == "cost" && self.fullscreen() => {
+            Action::Send(Outgoing::Command { name, .. })
+                if name == "cost" && self.fullscreen() && !self.host_runs("/cost") =>
+            {
                 self.overlay = Some(screen::Overlay::Cost);
                 Vec::new()
             }
@@ -1460,8 +1531,18 @@ impl App {
                 }
                 let line = before.trim().to_owned();
                 self.kept = None;
-                // Typed while something runs: it waits its turn rather than
-                // opening a second run inside the first.
+                // A prompt typed while the run works steers it: the host folds
+                // it into the agent's next step and draws `↳ steer: …` where
+                // it landed (decision 0008). Nothing is queued on this side.
+                if self.footer.in_turn
+                    && self.queued.is_empty()
+                    && matches!(out, Outgoing::Submit(_))
+                    && self.steerable()
+                {
+                    return vec![out];
+                }
+                // A command typed while something runs waits its turn: it is
+                // not input to the run.
                 if self.footer.in_turn || !self.queued.is_empty() {
                     self.queued.push_back((out, line));
                     return Vec::new();

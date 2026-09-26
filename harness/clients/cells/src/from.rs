@@ -171,6 +171,9 @@ fn lines_of(items: Vec<Item>) -> Vec<Line> {
         .collect()
 }
 
+/// The custom surface kind the host uses for input that joined a run.
+pub const STEER_KIND: &str = "orrery.steer";
+
 /// A surface as the element that draws its kind.
 #[must_use]
 pub fn surface_lines(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Line> {
@@ -369,6 +372,17 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
             }
             items(o)
         }
+        // Input that joined the running turn (decision 0008): the design's
+        // `↳ steer: …` (L2·16), or `⎿ queued: …` for a task that runs next.
+        SurfaceKind::Custom { kind, payload, .. } if kind == STEER_KIND => {
+            let text = payload.get("text").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+            let block = if payload.get("target").and_then(serde_json::Value::as_str) == Some("queue") {
+                Block::Queued { text }
+            } else {
+                Block::Steer { text, pending: false }
+            };
+            items(blocks(&[block], w, m))
+        }
         SurfaceKind::Custom { kind, fallback, .. } => {
             let rows = surface_lines(fallback, local, w.saturating_sub(4), m)
                 .into_iter()
@@ -453,7 +467,15 @@ pub struct TurnOpts<'a> {
 }
 
 fn money(micro: u64) -> String {
-    format!("${:.2}", micro as f64 / 1_000_000.0)
+    usd(micro)
+}
+
+/// Micro-USD as a person reads it (decision 0019): two decimals, or four
+/// under a cent, so a real cost never reads `$0.00`.
+#[must_use]
+pub fn usd(micro: u64) -> String {
+    let dollars = micro as f64 / 1_000_000.0;
+    if micro > 0 && micro < 10_000 { format!("${dollars:.4}") } else { format!("${dollars:.2}") }
 }
 
 /// `1.2k`, `41.2k`, `340`.

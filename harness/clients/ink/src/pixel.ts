@@ -20,8 +20,10 @@ export interface PixelCell {
   bg?: number;
 }
 
-function anim(state: string): pixelFrames.Anim {
-  return pixelFrames.STATES.find((a) => a.name === state) ?? pixelFrames.IDLE;
+/** A state's animation; `light` picks the design's frames for paper. */
+function anim(state: string, light = false): pixelFrames.Anim {
+  const states = light ? pixelFrames.LIGHT_STATES : pixelFrames.STATES;
+  return states.find((a) => a.name === state) ?? (light ? pixelFrames.LIGHT_IDLE : pixelFrames.IDLE);
 }
 
 /** The frame of an animation `ms` into it, looping. */
@@ -37,8 +39,8 @@ function colour(rows: readonly string[], palette: readonly number[], x: number, 
 }
 
 /** Terminal row `r` of the banner's mark in `state`, `w` cells wide. */
-export function markRow(state: string, ms: number, r: number, w: number): PixelCell[] {
-  const a = anim(state);
+export function markRow(state: string, ms: number, r: number, w: number, light = false): PixelCell[] {
+  const a = anim(state, light);
   const rows = frameAt(a, ms);
   const out: PixelCell[] = [];
   const width = rows[0]?.length ?? 0;
@@ -66,9 +68,9 @@ const BRAILLE = [
 ];
 
 /** The inline mark: two cells, the frame pooled to 4 × 4 braille dots. */
-export function markTiny(state: string, ms: number): PixelCell[] {
+export function markTiny(state: string, ms: number, light = false): PixelCell[] {
   const DOTS = 4;
-  const a = anim(state);
+  const a = anim(state, light);
   const rows = frameAt(a, ms);
   const n = pixelFrames.SIZE;
   const span = (d: number): [number, number] => [1 + Math.floor((d * n) / DOTS), 1 + Math.floor(((d + 1) * n) / DOTS)];

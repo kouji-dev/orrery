@@ -54,6 +54,7 @@ impl Registry {
             .filter(|e| e.state == ExtState::Live)
             .filter(|e| in_scope(scope, &e.r#ref))
             .filter(|e| !self.policy.categorically_denies(&subject, &e.r#ref))
+            .filter(|e| self.offer.iter().all(|f| f.offered(scope, &e.r#ref)))
             .collect();
         offered.sort_by_key(|e| (std::cmp::Reverse(e.layer), e.order));
 

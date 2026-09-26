@@ -137,6 +137,74 @@ describe("the fullscreen layout", () => {
   });
 });
 
+describe("steering a run (decision 0008)", () => {
+  it("sends a prompt typed while a steerable run works at once, and draws the steer", async () => {
+    const connection = new FakeConnection(
+      numbered([
+        screen(),
+        { type: "RUN_STARTED", threadId: "s", runId: "r" },
+        { type: "STATE_DELTA", delta: [{ op: "add", path: "/ui/turns", value: { r: { steerable: true } } }] },
+        {
+          type: "STATE_DELTA",
+          delta: [
+            {
+              op: "add",
+              path: "/surfaces/st-1",
+              value: {
+                id: "st-1",
+                status: "done",
+                kind: {
+                  t: "custom",
+                  kind: "orrery.steer",
+                  payload: { text: "use vitest", target: "steer" },
+                  fallback: { kind: { t: "text", value: "steer: use vitest" } },
+                },
+              },
+            },
+          ],
+        },
+      ]),
+    );
+    const ui = render(<App connection={connection} session="s" width={60} height={24} />);
+    await settle(12);
+    ui.stdin.write("use vitest");
+    await settle(4);
+    ui.stdin.write(ENTER);
+    await settle(4);
+    expect(connection.of("submit").map((c) => c.args)).toEqual([["use vitest"]]);
+    expect(ui.lastFrame()).toContain("↳ steer: use vitest");
+    await done(ui, connection);
+  });
+});
+
+describe("the agents panel (decision 0008)", () => {
+  it("draws the dock's agents element and leaves the keys with the input", async () => {
+    const doc = screen() as { snapshot: { ui: { nodes: Record<string, unknown> } } };
+    const nodes = doc.snapshot.ui.nodes;
+    (nodes.root as { children: string[] }).children = ["banner", "thread", "dock", "input", "footer"];
+    nodes.dock = { type: "dock", children: ["agents"] };
+    nodes.agents = {
+      type: "element",
+      el: "agents",
+      props: {
+        items: [
+          { name: "sub-1", state: "running", step: "count the crates", tokens: "—", elapsed: "2s" },
+          { name: "sub-2", state: "running", step: "waiting on sub-1 (ask)", tokens: "—", elapsed: "2s" },
+        ],
+      },
+    };
+    const connection = new FakeConnection(numbered([doc]));
+    const ui = render(<App connection={connection} session="s" width={80} height={24} />);
+    await settle(12);
+    const frame = ui.lastFrame() ?? "";
+    expect(frame).toContain("Agents 2");
+    expect(frame).toContain("sub-2");
+    expect(frame).toContain("waiting on sub-1 (ask)");
+    expect(frame).not.toContain("enter choose");
+    await done(ui, connection);
+  });
+});
+
 describe("the composer", () => {
   it("submits a line whose Enter arrived in the same read as the text", async () => {
     const connection = new FakeConnection(numbered([screen()]));

@@ -1,0 +1,203 @@
+//! Decision 0010 over the wire: an out-of-process guest registers state,
+//! actions and a command the same way a native extension does, and an
+//! action call travels back to it as `action/call`.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use orrery_ext_api::ExtensionManifest;
+use orrery_ext_api::offer::{Caller, ExtRegistry};
+use orrery_host::ExtensionTable;
+use orrery_host_rpc::RpcHost;
+use orrery_proto::{ExtId, Grant, Layer, LoadOutcome};
+
+fn node_or_skip() -> bool {
+    let found = std::process::Command::new("node")
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if !found {
+        eprintln!("skipped: no `node` on PATH");
+    }
+    found
+}
+
+fn sdk() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../extensions/node/ext-sdk/src/index.mjs")
+        .canonicalize()
+        .expect("the SDK is in the tree")
+}
+
+/// A guest written with the SDK, offering one state key, one action and one
+/// command, in a directory of its own.
+fn guest(dir: &Path) {
+    let url = format!(
+        "file:///{}",
+        sdk().display().to_string().trim_start_matches(r"\\?\").replace('\\', "/")
+    );
+    std::fs::write(
+        dir.join("orrery.toml"),
+        "api = \"orrery-ext/1\"\nruntime = \"node\"\n\n[extension]\nid = \"lamp\"\nversion = \"0.1.0\"\n\n[requires]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("index.mjs"),
+        format!(
+            r#"import {{ defineExtension }} from "{url}";
+export default defineExtension({{
+  state: {{ on: {{ initial: false, visibility: "public" }} }},
+  actions: {{
+    flip: {{
+      description: "Turn the lamp on or off",
+      async run(_args, ctx) {{
+        const on = await ctx.state.get("on");
+        await ctx.state.set("on", !on);
+        return `lamp ${{!on ? "on" : "off"}} for ${{ctx.caller}}`;
+      }},
+    }},
+  }},
+  commands: {{ lamp: {{ description: "Flip the lamp", action: "flip" }} }},
+}});
+"#
+        ),
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_node_guest_registers_and_answers_an_action() {
+    if !node_or_skip() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    guest(dir.path());
+    let offers = ExtRegistry::new();
+    let host = Arc::new(RpcHost::node());
+    let id: ExtId = "lamp".parse().unwrap();
+    host.install(&id, dir.path().to_path_buf());
+    host.set_offers(offers.clone());
+    let table = ExtensionTable::new();
+    let manifest = Arc::new(ExtensionManifest::from_path(dir.path().join("orrery.toml")).unwrap());
+    let outcome = table.load(host.clone(), manifest, Layer::Project, Grant::nothing()).await;
+    assert!(
+        matches!(outcome, LoadOutcome::Ok { .. }),
+        "{outcome:?} (stderr: {:?})",
+        host.stderr_tail(&id)
+    );
+
+    let (actions, state, commands) = offers.show("lamp").expect("it registered");
+    assert_eq!(actions, vec![("flip".to_owned(), true)]);
+    assert_eq!(state.len(), 1);
+    assert_eq!(commands[0].name, "lamp");
+
+    let said = offers
+        .call(&Caller::Agent("main".into()), "lamp", "flip", serde_json::json!({}))
+        .await
+        .expect("the guest answered");
+    assert_eq!(said, serde_json::json!("lamp on for agent:main"));
+    assert_eq!(
+        offers.state_read(&Caller::Person, "lamp", "on").unwrap(),
+        serde_json::json!(true),
+        "the guest's state/set reached the host"
+    );
+
+    orrery_host::ExtensionHost::unload(host.as_ref(), &id).await.unwrap();
+    assert!(offers.show("lamp").is_none(), "unloading removes what it registered");
+}
+
+/// A guest that watches another extension's key from an action, keeping
+/// what it hears and the `stop()` it was given.
+fn watcher(dir: &Path) {
+    let url = format!(
+        "file:///{}",
+        sdk().display().to_string().trim_start_matches(r"\\?\").replace('\\', "/")
+    );
+    std::fs::write(
+        dir.join("orrery.toml"),
+        "api = \"orrery-ext/1\"\nruntime = \"node\"\n\n[extension]\nid = \"status\"\nversion = \"0.1.0\"\n\n[requires]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("index.mjs"),
+        format!(
+            r#"import {{ defineExtension }} from "{url}";
+const heard = [];
+let stop = null;
+export default defineExtension({{
+  actions: {{
+    follow: {{ async run(_a, ctx) {{ stop = await ctx.watch("theme", "current", (v) => heard.push(v)); return "ok"; }} }},
+    peek: {{ async run(_a, ctx) {{
+      try {{ await ctx.watch("theme", "history", () => {{}}); return "watched"; }}
+      catch (e) {{ return String(e.message ?? e); }}
+    }} }},
+    unfollow: {{ async run() {{ await stop(); return "stopped"; }} }},
+    heard: {{ async run() {{ return heard; }} }},
+  }},
+}});
+"#
+        ),
+    )
+    .unwrap();
+}
+
+/// Decision 0016 over RPC: a Node guest calls `ctx.watch` — the same call a
+/// native extension makes — is told the value now and each change, is
+/// refused a private key by name, and `stop()` ends it.
+#[tokio::test]
+async fn a_node_guest_watches_another_extensions_state() {
+    if !node_or_skip() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    watcher(dir.path());
+    let offers = ExtRegistry::new();
+    let theme = orrery_ext_api::offer::ExtCtx::new(offers.clone(), "theme", serde_json::json!({}));
+    theme
+        .state_shared("current", serde_json::json!("dark"), orrery_ext_api::offer::Visibility::Public)
+        .unwrap()
+        .keep();
+    theme.state_private("history", serde_json::json!([])).unwrap().keep();
+
+    let host = Arc::new(RpcHost::node());
+    let id: ExtId = "status".parse().unwrap();
+    host.install(&id, dir.path().to_path_buf());
+    host.set_offers(offers.clone());
+    let table = ExtensionTable::new();
+    let manifest = Arc::new(ExtensionManifest::from_path(dir.path().join("orrery.toml")).unwrap());
+    let outcome = table.load(host.clone(), manifest, Layer::Project, Grant::nothing()).await;
+    assert!(matches!(outcome, LoadOutcome::Ok { .. }), "{outcome:?} (stderr: {:?})", host.stderr_tail(&id));
+
+    let me = Caller::Person;
+    let call = |action: &'static str| offers.call(&me, "status", action, serde_json::json!({}));
+    assert_eq!(call("follow").await.unwrap(), serde_json::json!("ok"));
+    theme.state_set("current", serde_json::json!("light")).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(call("heard").await.unwrap(), serde_json::json!(["dark", "light"]));
+
+    let refused = call("peek").await.unwrap();
+    assert!(refused.as_str().unwrap_or_default().contains("theme.history"), "{refused}");
+
+    assert_eq!(call("unfollow").await.unwrap(), serde_json::json!("stopped"));
+    theme.state_set("current", serde_json::json!("dark")).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(call("heard").await.unwrap(), serde_json::json!(["dark", "light"]), "stopped: nothing more");
+
+    orrery_host::ExtensionHost::unload(host.as_ref(), &id).await.unwrap();
+}
+
+/// Decision 0016: the RPC wire has a method for every call
+/// `harness/protocol/context-api.json` lists for an extension.
+#[test]
+fn the_rpc_wire_names_every_extension_call() {
+    use orrery_host_rpc::protocol;
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../protocol/context-api.json")).unwrap();
+    let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let methods = [protocol::STATE_GET, protocol::STATE_SET, protocol::STATE_WATCH, protocol::STATE_UNWATCH];
+    for call in doc["calls"].as_array().unwrap().iter().filter(|c| c["extension"] == serde_json::json!(true)) {
+        let wire = call["name"].as_str().unwrap().replace('.', "/");
+        assert!(methods.contains(&wire.as_str()), "`{wire}` is in context-api.json but not on the RPC wire");
+    }
+}

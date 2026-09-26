@@ -61,8 +61,8 @@ pub fn render_at(
 ) {
     let text_area = if theme.colour && area.width > MARK_COLS + GAP + 20 {
         match opening {
-            Some(ms) if ms < INTRO_MS => pixel::mark(AgentState::Loading, ms, area, buf),
-            _ => pixel::mark(AgentState::Idle, 0, area, buf),
+            Some(ms) if ms < INTRO_MS => pixel::mark(AgentState::Loading, false, ms, area, buf),
+            _ => pixel::mark(AgentState::Idle, false, 0, area, buf),
         }
         Rect {
             x: area.x + MARK_COLS + GAP,

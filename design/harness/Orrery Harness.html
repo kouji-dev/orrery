@@ -24,11 +24,11 @@ a{color:var(--ui-link)}a:hover{color:var(--ink)}
 .chips button.on,.seg button.on{color:var(--ink);border-color:var(--hair-2);background:var(--panel-3)}
 .chips button.past{color:var(--ink-2)}
 .ctl{display:flex;gap:6px;margin-left:auto;align-items:center}
-.term{flex:1;min-height:0;display:flex;flex-direction:column;background:#0d0e10;border:1px solid var(--hair);border-radius:var(--r-md);overflow:hidden;box-shadow:var(--shadow)}
+.term{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--t-bg);border:1px solid var(--hair);border-radius:var(--r-md);overflow:hidden;box-shadow:var(--shadow)}
 .top{height:30px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--hair);font-family:var(--font-mono);font-size:11px;color:var(--ink-4)}
 .top i{width:9px;height:9px;border-radius:50%;background:var(--hair-2)}
 .top span{margin-left:6px}
-.mono,.scr,.dock{font-family:var(--font-mono);font-size:13.333px;line-height:16px;color:#c9cacc;font-variant-ligatures:none}
+.mono,.scr,.dock{font-family:var(--font-mono);font-size:13.333px;line-height:16px;color:var(--t-body);font-variant-ligatures:none}
 .scr{flex:1;min-height:0;overflow:auto;padding:16px 16px 0}
 .l{white-space:pre-wrap;min-height:16px;overflow-wrap:anywhere}
 .blk{margin-bottom:16px}
@@ -109,7 +109,7 @@ kbd{font:var(--fs-badge) var(--font-mono);color:var(--ink);background:var(--pane
 .na-box{border:1px dashed var(--hair-2);border-radius:var(--r-md);padding:10px 12px;color:var(--ink-3);font-size:var(--fs-meta);max-width:480px}
 .tf{margin:0;font:13.333px 'JBM TUI',var(--font-mono);display:flex;flex-direction:column;gap:5px;flex:none}
 .tf figcaption{font:var(--fs-micro) var(--font-mono);color:var(--ink-3)}
-.scrn{background:#0d0e10;border:1px solid var(--hair);border-radius:6px;padding:10px 12px;overflow:hidden}
+.scrn{background:var(--t-bg);border:1px solid var(--hair);border-radius:6px;padding:10px 12px;overflow:hidden}
 .rerr{color:var(--sem-del);font:12px var(--font-mono)}
 .t{font-family:'JBM TUI',var(--font-mono);font-size:13.333px;line-height:16px;color:var(--ink);font-variant-ligatures:none;box-shadow:1px 0 0 0 color-mix(in oklch,var(--ink),transparent 90%)}
 .t .ln{height:16px;white-space:pre;overflow:hidden}.t .lnb{display:flex;overflow:hidden}
@@ -119,16 +119,27 @@ kbd{font:var(--fs-badge) var(--font-mono);color:var(--ink);background:var(--pane
 .t .ok{color:var(--sem-add)}.t .er{color:var(--sem-del)}.t .at{color:var(--sem-attn)}.t .lv{color:var(--sem-live)}.t .ch{color:var(--sem-change)}.t .ac{color:var(--ui-ink)}
 .t .it{font-style:italic}.t .u{text-decoration:underline;text-underline-offset:2px}
 .t .bgp{background:var(--panel-2)}.t .code{color:var(--accent-ink);background:var(--panel-3)}
-.t .sel{background:var(--ui-sel)}.t .chip{background:var(--panel-3);color:var(--ink)}.t .sel2{background:var(--ink-2);color:#0d0e10}.t .btn{background:var(--accent-fill);color:var(--accent-on)}
+.t .sel{background:var(--ui-sel)}.t .chip{background:var(--panel-3);color:var(--ink)}.t .sel2{background:var(--ink-2);color:var(--t-bg)}.t .btn{background:var(--accent-fill);color:var(--accent-on)}
 .t .addb{background:var(--code-add-bg);color:var(--code-add-ink)}.t .delb{background:var(--code-del-bg);color:var(--code-del-ink)}
 .t .hl{background:color-mix(in oklch,var(--sem-attn),transparent 45%);color:var(--ink)}.t .hl2{background:color-mix(in oklch,var(--sem-attn),transparent 78%)}
-.t .inv{background:var(--ink);color:#0d0e10}
+.t .inv{background:var(--ink);color:var(--t-bg)}
 .t .cur{background:var(--ink-2);animation:blink 1.06s steps(2) infinite}.t .blink{animation:blink 1s steps(2) infinite}
 .t.m .i,.t.m .d2,.t.m .ok,.t.m .er,.t.m .at,.t.m .lv,.t.m .ch,.t.m .ac,.t.m .code,.t.m .addb,.t.m .delb{color:var(--ink)}
 .t.m .d,.t.m .dd{color:var(--ink-3)}
-.t.m .sel,.t.m .sel *,.t.m .inv,.t.m .btn,.t.m .hl,.t.m .sel2{background:var(--ink);color:#0d0e10}
+.t.m .sel,.t.m .sel *,.t.m .inv,.t.m .btn,.t.m .hl,.t.m .sel2{background:var(--ink);color:var(--t-bg)}
 .t.m .bgp,.t.m .addb,.t.m .delb,.t.m .code,.t.m .chip{background:none}.t.m .hl2{background:none;text-decoration:underline}.t.m .blink{animation:none}
-.t.th-paper{background:#f2f2f2;--ink:#3b3b3b;--ink-2:#515151;--ink-3:#6e6e6e;--ink-4:#8c8c8c;--sem-add:#1e7d3e;--sem-del:#bf4240;--sem-attn:#996100;--sem-live:#00788b;--sem-change:#1c6dc8;--ui-ink:#8d4dcc;--code-add-bg:#dcebdf;--code-add-ink:#146b33;--code-del-bg:#f3dede;--code-del-ink:#a83234}
+/* Terminal palette: the 20 roles a client paints. Scoped to terminal surfaces (run view .term, sheet .scrn) so the
+   chrome keeps the app's Graphite / Paper tokens; aliases are restated because :root resolves them once. */
+:root{--t-bg:#0d0e10;--t-body:#c9cacc}
+.scrn[data-theme="dark"],html[data-theme="dark"] .term{--t-bg:#0d0e10;--t-body:#c9cacc;--ink:#dee0e2;--ink-2:#b0b1b3;--ink-3:#8a8b8c;--ink-4:#68696b;--sem-add:#57c98a;--sem-del:#e06c7a;--sem-attn:#d9a441;--sem-live:#3fb6c4;--sem-change:#5e9cf5;--accent-ink:#c39afc;--panel-2:#1d1e20;--panel-3:#232427;--accent:#a855f7;--accent-fill:#b082f7;--accent-on:#0d0d0f;--code-add-bg:color-mix(in oklch,var(--sem-add),transparent 88%);--code-add-ink:#7fd7a5;--code-del-bg:color-mix(in oklch,var(--sem-del),transparent 88%);--code-del-ink:#ef8a95}
+.scrn[data-theme="light"],html[data-theme="light"] .term,.t.th-paper{--t-bg:#f2f2f2;--t-body:var(--ink);--ink:#3b3b3b;--ink-2:#515151;--ink-3:#636363;--ink-4:#7c7c7c;--sem-add:#0f6e4a;--sem-del:#b42e4d;--sem-attn:#875a00;--sem-live:#006e82;--sem-change:#1d63b8;--accent-ink:#7d3fc0;--panel-2:#e8e8e8;--panel-3:#e4e4e4;--accent:#8d4dcc;--accent-fill:#752cb3;--accent-on:#ffffff;--code-add-bg:#d7ebdf;--code-add-ink:#0f5f36;--code-del-bg:#f5dcdf;--code-del-ink:#9e2b3e}
+.scrn[data-theme],html[data-theme] .term,.t.th-paper{--ui-ink:var(--accent-ink);--ui-link:var(--accent-ink);--ui-sel:color-mix(in oklch,var(--accent),transparent 88%);--ui-line:color-mix(in oklch,var(--accent),transparent 55%);--st-idle:var(--ink-3);--st-running:var(--sem-live);--st-waiting:var(--sem-attn);--st-done:var(--sem-add);--st-blocked:var(--sem-del)}
+.t.th-paper{background:var(--t-bg)}
+.tbtn{display:inline-flex;align-items:center;gap:6px;padding:0 9px;color:var(--ink-2)}.tbtn svg{width:14px;height:14px;flex:none;display:block}.tbtn:hover{border-color:var(--ui-line);color:var(--ui-ink)}
+.lt-row{display:grid;grid-template-columns:repeat(2,max-content);gap:14px;margin-bottom:6px}
+.lt-tb td.hex{font-family:var(--font-mono);font-size:var(--fs-badge);color:var(--ink)}.lt-tb td.cr{font-family:var(--font-mono);font-size:var(--fs-badge)}.lt-tb .lo{color:var(--sem-attn)}
+.lt-code{font:var(--fs-badge)/1.55 var(--font-mono);color:var(--ink);background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-md);padding:12px 14px;max-width:880px;overflow:auto;white-space:pre;margin:0 0 8px}
+.lt-notes{max-width:880px;color:var(--ink-2);line-height:1.55;padding-left:18px;margin:0 0 8px}.lt-notes li{margin-bottom:4px}
 .t.th-ansi{--ink:#e5e5e5;--ink-2:#e5e5e5;--ink-3:#9a9a9a;--ink-4:#7f7f7f;--sem-add:#00cd00;--sem-del:#cd0000;--sem-attn:#cdcd00;--sem-live:#00cdcd;--sem-change:#5c5cff;--ui-ink:#cd00cd;--code-add-bg:transparent;--code-add-ink:#00cd00;--code-del-bg:transparent;--code-del-ink:#cd0000}
 </style>
 </head>
@@ -137,6 +148,7 @@ kbd{font:var(--fs-badge) var(--font-mono);color:var(--ink);background:var(--pane
 <div class="bar">
 <h1><orrery-pixel size="13" scale="1" paused></orrery-pixel>Orrery harness</h1>
 <div class="seg" id="views"></div>
+<button class="btn tbtn" id="tseg" type="button"></button>
 <div class="chips" id="chips"></div>
 <div class="vopt"><div class="seg" id="wseg"></div><div class="seg" id="mseg"></div></div>
 <div class="ctl">

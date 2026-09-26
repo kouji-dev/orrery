@@ -269,6 +269,81 @@ pub struct ProviderDef {
     /// The settings its table takes beyond the model, the endpoint and the
     /// key: what its setup page offers under "advanced".
     pub settings: Vec<SettingSpec>,
+    /// What its models cost (decision 0019). Empty for a provider that
+    /// cannot know: a generic endpoint could be anyone's gateway.
+    pub prices: PriceSheet,
+}
+
+/// What a provider's models cost, and where that was read.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PriceSheet {
+    /// The page the prices were read from.
+    pub source: String,
+    /// When, as `YYYY-MM-DD`.
+    pub as_of: String,
+    /// One price per model or `prefix*`.
+    pub models: Vec<ModelPrice>,
+}
+
+impl PriceSheet {
+    /// Prices read from `source` on `as_of`.
+    #[must_use]
+    pub fn from(source: impl Into<String>, as_of: impl Into<String>) -> Self {
+        Self {
+            source: source.into(),
+            as_of: as_of.into(),
+            models: Vec::new(),
+        }
+    }
+
+    /// Every model this server runs costs nothing: it runs on the person's
+    /// own machine.
+    #[must_use]
+    pub fn free() -> Self {
+        Self::from("runs on your own machine", "").with(ModelPrice::new("*", 0, 0))
+    }
+
+    /// Add one model's price.
+    #[must_use]
+    pub fn with(mut self, price: ModelPrice) -> Self {
+        self.models.push(price);
+        self
+    }
+}
+
+/// One model's price, in **micro-USD per million tokens**: `$0.50 / MTok` is
+/// `500_000`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelPrice {
+    /// The model id, or a prefix ending in `*` for dated ids.
+    pub model: String,
+    /// Per million tokens sent.
+    pub input: u64,
+    /// Per million tokens received.
+    pub output: u64,
+    /// Per million tokens read from the prompt cache; `None` bills them as
+    /// input.
+    pub cached: Option<u64>,
+}
+
+impl ModelPrice {
+    /// A model's input and output price.
+    #[must_use]
+    pub fn new(model: impl Into<String>, input: u64, output: u64) -> Self {
+        Self {
+            model: model.into(),
+            input,
+            output,
+            cached: None,
+        }
+    }
+
+    /// Its price for cached input.
+    #[must_use]
+    pub fn cached(mut self, cached: u64) -> Self {
+        self.cached = Some(cached);
+        self
+    }
 }
 
 impl std::fmt::Debug for ProviderDef {
@@ -299,7 +374,15 @@ impl ProviderDef {
             key_help: None,
             multi: false,
             settings: Vec::new(),
+            prices: PriceSheet::default(),
         }
+    }
+
+    /// Declare what its models cost (decision 0019).
+    #[must_use]
+    pub fn with_prices(mut self, prices: PriceSheet) -> Self {
+        self.prices = prices;
+        self
     }
 
     /// Say whether setting it up asks for an endpoint.

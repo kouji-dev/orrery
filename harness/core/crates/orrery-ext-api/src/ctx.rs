@@ -300,6 +300,9 @@ pub struct CallCtx {
     pub broker: Arc<dyn BrokerFacade>,
     /// `ctx.ui.table(..)`.
     pub ui: SurfaceSink,
+    /// The agent whose model made the call: `main`, `sub-1`. `None` outside
+    /// a run (decision 0008).
+    pub agent: Option<String>,
 }
 
 impl std::fmt::Debug for dyn BrokerFacade {
@@ -327,7 +330,15 @@ impl CallCtx {
             cancel,
             broker,
             ui: SurfaceSink::discarding(),
+            agent: None,
         }
+    }
+
+    /// The agent making the call.
+    #[must_use]
+    pub fn with_agent(mut self, agent: impl Into<String>) -> Self {
+        self.agent = Some(agent.into());
+        self
     }
 
     /// A context that denies everything and records nothing: for a unit test of

@@ -103,6 +103,7 @@ const ORIGIN_W: usize = 9;
 pub fn dispatch(cli: &Cli, command: &ExtCommand) -> ! {
     match command {
         ExtCommand::List => list(cli),
+        ExtCommand::Show { name } => show(cli, name),
         ExtCommand::Test { path } => test(cli, path.as_deref()),
     }
 }
@@ -151,6 +152,63 @@ fn list(cli: &Cli) -> ! {
         );
     }
 
+    Exit::Ok.exit()
+}
+
+/// `orrery ext show <name>`: the live registry, as a session built now sees
+/// it. Nothing in a file lists what an extension offers, so this is where a
+/// person looks (decision 0010 §5).
+fn show(cli: &Cli, name: &str) -> ! {
+    let session = crate::cmd::open_session(cli);
+    let harness = session.harness();
+    let tools: Vec<String> = harness
+        .registry()
+        .entries()
+        .filter(|e| e.r#ref.ext.as_str() == name)
+        .map(|e| format!("{}  {}", e.r#ref.name, e.spec.description))
+        .collect();
+    let offered = harness.offers().show(name);
+    if tools.is_empty() && offered.as_ref().is_none_or(|(a, s, c)| a.is_empty() && s.is_empty() && c.is_empty()) {
+        style::Report::warning(format!("`{name}` registered nothing"))
+            .step("see what is loaded", "orrery ext list")
+            .step("declare it, if it offers on request", format!("[extensions.{name}] in config.toml"))
+            .eprint();
+        Exit::Ok.exit();
+    }
+    println!("{}", style::strong(name));
+    let section = |title: &str, rows: Vec<String>| {
+        if !rows.is_empty() {
+            println!("
+{}", style::strong(title));
+            for r in rows {
+                println!("  {r}");
+            }
+        }
+    };
+    section("TOOLS", tools);
+    if let Some((actions, state, commands)) = offered {
+        section(
+            "ACTIONS",
+            actions
+                .into_iter()
+                .map(|(n, exposed)| format!("{n}  {}", if exposed { "exposed" } else { "private" }))
+                .collect(),
+        );
+        section(
+            "STATE",
+            state
+                .into_iter()
+                .map(|(k, v)| format!("{k}  {}", format!("{v:?}").to_lowercase()))
+                .collect(),
+        );
+        section(
+            "COMMANDS",
+            commands
+                .into_iter()
+                .map(|c| format!("/{}  {} (runs {})", c.name, c.description, c.action))
+                .collect(),
+        );
+    }
     Exit::Ok.exit()
 }
 
@@ -269,7 +327,7 @@ fn activate(manifest: &ExtensionManifest, root: &Path) -> Option<LoadOutcome> {
     let broker: Arc<dyn orrery_ext_api::BrokerFacade> = Arc::new(
         orrery_ext_api::testing::MockBroker::new(manifest.capabilities()),
     );
-    let host = orrery_harness::features::host_for(&manifest.runtime, &ext, root, broker)?;
+    let host = orrery_harness::features::host_for(&manifest.runtime, &ext, root, broker, None)?;
     let grant = Grant {
         capabilities: manifest.capabilities(),
         consent: Consent::Always,

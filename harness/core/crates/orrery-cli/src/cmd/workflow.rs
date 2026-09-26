@@ -18,7 +18,7 @@
 
 use std::path::Path;
 
-use orrery_orchestrator::{Catalogue, Outcome, Workflow, WorkflowRun};
+use orrery_ext_api::workflow::{WorkflowEnding as Outcome, WorkflowReport as WorkflowRun, WorkflowSummary};
 use tokio_util::sync::CancellationToken;
 
 use crate::args::{Cli, WorkflowCommand};
@@ -40,7 +40,7 @@ pub fn dispatch(cli: &Cli, command: &WorkflowCommand) -> ! {
 /// extensions a session loads, and `check` deliberately loads none. What it
 /// still catches is everything structural — a forward reference, a duplicate
 /// name, a loop with no `until`, a path into a shape that has no such key.
-fn load(file: &Path) -> orrery_orchestrator::Checked {
+fn load(file: &Path) -> (String, WorkflowSummary) {
     let text = std::fs::read_to_string(file).unwrap_or_else(|e| {
         fail_with(
             Exit::Usage,
@@ -50,18 +50,26 @@ fn load(file: &Path) -> orrery_orchestrator::Checked {
             ),
         )
     });
-    Workflow::load(&text, &file.display().to_string(), &Catalogue::empty())
-        .unwrap_or_else(|e| fail(Exit::Usage, e))
+    // The engine is an extension's (decision 0009), found by id.
+    let engine = orrery_harness::features::workflow_engine().unwrap_or_else(|| {
+        fail(
+            Exit::Usage,
+            "this build has no workflow engine: the `workflows` extension is not compiled in",
+        )
+    });
+    let summary = engine
+        .check(&text, &file.display().to_string())
+        .unwrap_or_else(|e| fail(Exit::Usage, e));
+    (text, summary)
 }
 
 fn check(cli: &Cli, file: &Path) -> ! {
-    let checked = load(file);
-    let workflow = checked.as_workflow();
+    let (_, workflow) = load(file);
     if crate::cmd::layers::wants_json(cli) {
         let report = serde_json::json!({
             "workflow": workflow.name,
             "file": file.display().to_string(),
-            "steps": workflow.steps.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
+            "steps": workflow.steps.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>(),
             "checked": true,
         });
         println!("{report}");
@@ -74,28 +82,31 @@ fn check(cli: &Cli, file: &Path) -> ! {
             style::quiet(&format!("{} step(s)", workflow.steps.len())),
             style::good("ok")
         );
-        for step in &workflow.steps {
-            println!(
-                "  {}  {}",
-                style::id(&step.name),
-                style::quiet(step.step.kind())
-            );
+        for (name, kind) in &workflow.steps {
+            println!("  {}  {}", style::id(name), style::quiet(kind));
         }
     }
     Exit::Ok.exit()
 }
 
 fn run(cli: &Cli, file: &Path, max_tokens: Option<u64>) -> ! {
-    let checked = load(file);
+    let (text, summary) = load(file);
     let session = crate::cmd::session(cli);
     let harness = session.harness();
     let handle = session.handle();
 
     let budget = max_tokens.map(|max_tokens| orrery_proto::Budget {
         max_tokens,
-        ..checked.as_workflow().budget
+        ..summary.budget
     });
-    let run = handle.block_on(harness.run_workflow(&checked, budget, CancellationToken::new()));
+    let run = handle
+        .block_on(harness.run_workflow(
+            &text,
+            &file.display().to_string(),
+            budget,
+            CancellationToken::new(),
+        ))
+        .unwrap_or_else(|e| fail(Exit::Usage, e));
 
     if crate::cmd::layers::wants_json(cli) {
         println!("{}", report(&run));
@@ -104,7 +115,7 @@ fn run(cli: &Cli, file: &Path, max_tokens: Option<u64>) -> ! {
     }
     // A capped loop is an ordinary ending, so it is 0. Only an outcome that
     // means the work did not get done is not.
-    match &run.outcome {
+    match &run.ending {
         Outcome::Completed => Exit::Ok.exit(),
         Outcome::StoppedByBudget { .. } => Exit::Budget.exit(),
         // A gate that stopped or escalated, and a step that failed, all mean
@@ -117,18 +128,18 @@ fn run(cli: &Cli, file: &Path, max_tokens: Option<u64>) -> ! {
 /// spent, and every loop that ended on its cap.
 fn report(run: &WorkflowRun) -> serde_json::Value {
     let mut out = serde_json::json!({
-        "outcome": word(&run.outcome),
+        "outcome": word(&run.ending),
         "steps_run": run.steps_run,
         "usage": run.usage,
-        "caps": run.caps.iter().map(|c| serde_json::json!({
-            "step": c.step,
-            "iterations": c.iterations,
+        "caps": run.caps.iter().map(|(step, iterations)| serde_json::json!({
+            "step": step,
+            "iterations": iterations,
         })).collect::<Vec<_>>(),
-        "steps": serde_json::to_value(&run.env).unwrap_or(serde_json::Value::Null),
+        "steps": run.steps,
     });
     // The detail of *which* ending, beside the word for it. A client that only
     // reads `outcome` still works; one that wants the reason has it.
-    match &run.outcome {
+    match &run.ending {
         Outcome::StoppedByGate { step } | Outcome::Escalated { step } => {
             out["step"] = serde_json::json!(step);
         }
@@ -166,8 +177,8 @@ fn word(outcome: &Outcome) -> &'static str {
 fn human(run: &WorkflowRun) {
     // The verdict is the first thing on the first line, and it is the only
     // thing on it that is coloured by whether it went well.
-    let verdict = word(&run.outcome);
-    let verdict = match &run.outcome {
+    let verdict = word(&run.ending);
+    let verdict = match &run.ending {
         Outcome::Completed => style::good(verdict),
         Outcome::Failed { .. } => style::bad(verdict),
         _ => style::caution(verdict),
@@ -176,13 +187,12 @@ fn human(run: &WorkflowRun) {
         "{verdict}  {}",
         style::quiet(&format!("{} step(s) run", run.steps_run))
     );
-    for cap in &run.caps {
+    for (step, iterations) in &run.caps {
         println!(
             "  {}  {}",
-            style::id(&format!("`{}`", cap.step)),
+            style::id(&format!("`{step}`")),
             style::caution(&format!(
-                "stopped on its cap after {} iteration(s)",
-                cap.iterations
+                "stopped on its cap after {iterations} iteration(s)"
             ))
         );
     }
@@ -190,7 +200,7 @@ fn human(run: &WorkflowRun) {
         step,
         code,
         message,
-    } = &run.outcome
+    } = &run.ending
     {
         println!(
             "  {}  {}",

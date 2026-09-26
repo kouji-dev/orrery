@@ -119,7 +119,7 @@ describe("the design's screen", () => {
     const lines = t.frame().split("\n");
     const at = (text: string): number => lines.findIndex((l) => l.includes(text));
     const order = [
-      at("harness v0.1.0"),
+      at("harness v0.1.0 · ink"),
       at("● the answer"),
       at("docked note"),
       at("Allow Bash?"),
@@ -190,6 +190,61 @@ describe("the design's screen", () => {
     await t.done();
   });
 
+  // Decisions 0015/0016: a theme extension registers `/theme`, so the host
+  // runs it; `<App>`'s watch on `theme.current` hands values to the screen.
+  it("lets a theme extension own /theme and follows its state", () => {
+    const store = new SurfaceStore();
+    const frames = numbered([
+      screen(),
+      {
+        type: "STATE_DELTA",
+        delta: [
+          { op: "add", path: "/ui/nodes/input/commands/-", value: { name: "/theme", summary: "Say the theme" } },
+        ],
+      },
+    ]);
+    store.apply(frames[0]!);
+    const s = new Screen(store, "graphite");
+    s.sync();
+    expect(s.extTheme()).toBeNull();
+    store.apply(frames[1]!);
+    s.sync();
+    s.setExtTheme("light");
+    expect(s.extTheme()).toBe("light");
+    for (const ch of "/theme toggle") s.key({ code: "char", ch });
+    expect(s.key({ code: "enter" })).toEqual([{ t: "command", name: "theme", args: "toggle" }]);
+    expect(s.overlay).toBeNull();
+    s.setExtTheme("dark");
+    expect(s.extTheme()).toBe("dark");
+  });
+
+  // Decision 0017: `light` is paper, `dark` graphite; mono stays mono; a
+  // palette the person named at start keeps the extension's first value out.
+  it("switches graphite and paper with the theme extension", () => {
+    const s = screenOf([screen()]);
+    s.setExtTheme("light");
+    expect(s.kind).toBe("paper");
+    s.setExtTheme("dark");
+    expect(s.kind).toBe("graphite");
+
+    const store = new SurfaceStore();
+    for (const f of numbered([screen()])) store.apply(f);
+    const mono = new Screen(store, "mono");
+    mono.setExtTheme("light");
+    expect(mono.kind).toBe("mono");
+    const ansi = new Screen(store, "ansi-16");
+    ansi.setExtTheme("light");
+    expect(ansi.kind).toBe("ansi-16");
+
+    const named = new Screen(store, "paper");
+    named.themeNamed = true;
+    named.setExtTheme("dark");
+    expect(named.kind).toBe("paper");
+    named.setExtTheme("light");
+    named.setExtTheme("dark");
+    expect(named.kind).toBe("graphite");
+  });
+
   it("restores the theme it opened on, on esc", () => {
     const s = screenOf([screen()]);
     s.openThemePicker();
@@ -213,6 +268,21 @@ describe("the design's screen", () => {
     expect(left).toContain("session ended");
     expect(left).toContain("turns");
     await t.done();
+  });
+
+  // Decision 0019: the exit names the session and the command that resumes
+  // it, and a cost under a cent keeps its digits.
+  it("ends with the cost and the command that resumes the session", () => {
+    const s = screenOf([
+      screen({
+        banner: { type: "banner", name: "Orrery", version: "0.1.0", workspace: "~/w", trusted: true, model: "local · m", session: "0192abcd" },
+        footer: { type: "footer", children: ["status"], tokens: 823, micro_usd: 834 },
+      }),
+      ...answer,
+    ]);
+    const text = Screen.text(s.exitSummary(80));
+    expect(text).toContain("$0.0008 · 823 tokens");
+    expect(text).toContain("orrery --resume 0192abcd");
   });
 
   it("disarms ctrl+c on any other key", () => {

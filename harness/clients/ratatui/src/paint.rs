@@ -120,23 +120,23 @@ const PAPER: Rgb = Rgb {
     bg: 0xf2f2f2,
     ink: 0x3b3b3b,
     ink2: 0x515151,
-    ink3: 0x6e6e6e,
-    ink4: 0x8c8c8c,
-    ok: 0x1e7d3e,
-    er: 0xbf4240,
-    at: 0x996100,
-    lv: 0x00788b,
-    ch: 0x1c6dc8,
-    ac: 0x8d4dcc,
+    ink3: 0x636363,
+    ink4: 0x7c7c7c,
+    ok: 0x0f6e4a,
+    er: 0xb42e4d,
+    at: 0x875a00,
+    lv: 0x006e82,
+    ch: 0x1d63b8,
+    ac: 0x7d3fc0,
     panel2: 0xe8e8e8,
     panel3: 0xe4e4e4,
-    accent: 0x752cb3,
+    accent: 0x8d4dcc,
     fill: 0x752cb3,
     on: 0xffffff,
-    add_bg: 0xdcebdf,
-    add_ink: 0x146b33,
-    del_bg: 0xf3dede,
-    del_ink: 0xa83234,
+    add_bg: 0xd7ebdf,
+    add_ink: 0x0f5f36,
+    del_bg: 0xf5dcdf,
+    del_ink: 0x9e2b3e,
 };
 
 fn rgb(c: u32) -> Color {
@@ -386,7 +386,9 @@ impl Paint {
                         }
                         if let Some(cell) = buf.cell_mut((cx, y)) {
                             cell.set_char(ch).set_style(st);
-                            if is_cur && self.caret && self.lit(1060) {
+                            // Steady, never blinking: a caret that blinks redraws the
+                            // input on every tick (decision 0018).
+                            if is_cur && self.caret {
                                 let caret_st = match self.kind {
                                     ThemeKind::Graphite => Style::default().bg(rgb(GRAPHITE.ink2)),
                                     ThemeKind::Paper => Style::default().bg(rgb(PAPER.ink2)),
@@ -414,7 +416,13 @@ impl Paint {
                             // Mono never reaches here (the element says the
                             // word), but a stray mark is two blank cells.
                         } else {
-                            pixel::mark_tiny(state_named(state), self.now_ms, Rect::new(cx, y, 2, 1), buf);
+                            pixel::mark_tiny(
+                                state_named(state),
+                                self.kind == ThemeKind::Paper,
+                                self.now_ms,
+                                Rect::new(cx, y, 2, 1),
+                                buf,
+                            );
                         }
                     }
                     cx += 2;
@@ -447,7 +455,13 @@ impl Paint {
                     match &b.fill {
                         Fill::Pixel(state) => {
                             if !self.kind.mono() {
-                                pixel::mark(state_named(state), self.now_ms, Rect::new(area.x, y, bw, visible), buf);
+                                pixel::mark(
+                                    state_named(state),
+                                    self.kind == ThemeKind::Paper,
+                                    self.now_ms,
+                                    Rect::new(area.x, y, bw, visible),
+                                    buf,
+                                );
                             }
                         }
                         Fill::Preview { lines, theme } => {
@@ -548,6 +562,19 @@ mod tests {
         assert_eq!(text(&buf, 0).trim_end(), "› hi");
         assert_eq!(caret, Some(Position::new(4, 0)));
         assert_eq!(buf[(0, 0)].fg, rgb(GRAPHITE.ac));
+    }
+
+    /// Decision 0018: the painted caret is steady, so an idle redraw leaves
+    /// the input exactly as it was.
+    #[test]
+    fn the_caret_is_steady_whatever_the_clock() {
+        for now in [0, 600, 1100, 1700] {
+            let mut buf = Buffer::empty(Rect::new(0, 0, 12, 1));
+            let mut p = Paint::new(ThemeKind::Graphite, now);
+            p.caret = true;
+            let _ = p.row(&vec![t("› ", "ac"), t("hi", "i"), t(" ", "cur")], 0, 0, 12, &mut buf);
+            assert_eq!(buf[(4, 0)].bg, rgb(GRAPHITE.ink2), "at {now} ms");
+        }
     }
 
     #[test]

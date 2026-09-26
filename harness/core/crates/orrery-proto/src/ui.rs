@@ -200,6 +200,10 @@ pub enum NodeKind {
         /// What failed, ending with what fixes it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
+        /// The session's id: what `orrery --resume <id>` takes, which the
+        /// exit summary prints (decision 0019).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
     },
     /// Where the conversation goes. Its items are the session's turns; its own
     /// children are the host's notices.
@@ -443,6 +447,11 @@ pub struct TurnMeta {
     /// What it cost, in micro-USD, when the provider says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub micro_usd: Option<u64>,
+    /// Whether input typed while it runs joins it (decision 0008): a kernel
+    /// run, as opposed to a flow such as a picker. A client sends a prompt at
+    /// once to a steerable run, and holds it until any other run ends.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub steerable: bool,
 }
 
 /// The whole screen.
@@ -625,6 +634,7 @@ mod tests {
                 provider: None,
                 state: None,
                 error: None,
+                session: None,
             }),
         );
         nodes.insert(id("thread"), Node::new(NodeKind::Thread {}));

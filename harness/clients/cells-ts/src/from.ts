@@ -180,6 +180,9 @@ export function toolCall(name: string, status: Status | null | undefined, childr
   return o;
 }
 
+/** The custom surface kind the host uses for input that joined a run. */
+export const STEER_KIND = "orrery.steer";
+
 /** A surface as the element that draws its kind. */
 export function surfaceLines(s: Surface, local: Local, w: number, m: boolean): Line[] {
   return soft(() => linesOf(flowItems(surfaceItems(s, local, w, m), w)));
@@ -328,6 +331,14 @@ function surfaceItems(s: Surface, local: Local, w: number, m: boolean): Item[] {
       return items(o);
     }
     case "custom": {
+      // Input that joined the running turn (decision 0008): `↳ steer: …`
+      // (L2·16), or `⎿ queued: …` for a task that runs next.
+      if (k.kind === STEER_KIND) {
+        const p = (k.payload ?? {}) as { text?: string; target?: string };
+        const text = p.text ?? "";
+        const b: Block = p.target === "queue" ? { b: "queued", text } : { b: "steer", text, pending: false };
+        return items(blocks([b], w, m));
+      }
       const rows = surfaceLines(k.fallback, local, Math.max(w - 4, 0), m).map((l) => {
         const r: [string, string][] = [];
         for (const s of l) if (s.k === "t") r.push([s.text, s.cls]);
@@ -390,7 +401,13 @@ export interface TurnOpts {
 }
 
 function money(micro: number): string {
-  return `$${(micro / 1_000_000).toFixed(2)}`;
+  return usd(micro);
+}
+
+/** Micro-USD as a person reads it (decision 0019): two decimals, or four under a cent, so a real cost never reads `$0.00`. */
+export function usd(micro: number): string {
+  const dollars = micro / 1_000_000;
+  return micro > 0 && micro < 10_000 ? `$${dollars.toFixed(4)}` : `$${dollars.toFixed(2)}`;
 }
 
 /** `1.2k`, `41.2k`, `340`. */

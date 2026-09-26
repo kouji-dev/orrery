@@ -96,6 +96,103 @@ pub trait Control: Send + Sync {
     fn command(&self, _name: &str, _args: Option<serde_json::Value>) {}
     /// A frame was lost; re-attach from here.
     fn reattach(&self, _since: u64) {}
+    /// Watch one state key of one extension (decision 0016): its value now,
+    /// and the id every later `orrery.state.changed` frame for it carries.
+    /// [`Watches`] turns this into the context API's `watch(ext, key,
+    /// on_change)`.
+    ///
+    /// # Errors
+    ///
+    /// The key does not exist or is private, or nobody is listening.
+    fn watch(&self, _ext: &str, _key: &str) -> Result<Watched, String> {
+        Err("this host keeps no extension state".to_owned())
+    }
+    /// Stop a watch.
+    fn unwatch(&self, _watch: u64) {}
+}
+
+/// What [`Control::watch`] answers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Watched {
+    /// The id every change for it carries.
+    pub watch: u64,
+    /// The value now.
+    pub value: serde_json::Value,
+}
+
+/// What a renderer's watch is told each value with.
+pub type OnChange = Box<dyn FnMut(&serde_json::Value) + Send>;
+
+/// The context API's `watch(ext, key, on_change)` for a renderer
+/// (decision 0016): the same call an extension makes on its `ExtCtx`, over
+/// [`Control`], with the changes picked out of the frame stream.
+#[derive(Default)]
+pub struct Watches {
+    by_id: std::collections::HashMap<u64, OnChange>,
+}
+
+impl std::fmt::Debug for Watches {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Watches").field("watching", &self.by_id.len()).finish()
+    }
+}
+
+/// Stops one watch: [`Watches::unwatch`] it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use = "keep it to stop the watch later"]
+pub struct Unwatch(pub u64);
+
+impl Watches {
+    /// Watch `ext`'s `key`: `on_change` is called with its value now, then
+    /// with every value [`Watches::dispatch`] sees for it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Control::watch`].
+    pub fn watch(
+        &mut self,
+        control: &dyn Control,
+        ext: &str,
+        key: &str,
+        mut on_change: impl FnMut(&serde_json::Value) + Send + 'static,
+    ) -> Result<Unwatch, String> {
+        let watched = control.watch(ext, key)?;
+        on_change(&watched.value);
+        self.by_id.insert(watched.watch, Box::new(on_change));
+        Ok(Unwatch(watched.watch))
+    }
+
+    /// Stop one watch.
+    pub fn unwatch(&mut self, control: &dyn Control, watch: Unwatch) {
+        if self.by_id.remove(&watch.0).is_some() {
+            control.unwatch(watch.0);
+        }
+    }
+
+    /// Stop every watch: the renderer is going away.
+    pub fn unwatch_all(&mut self, control: &dyn Control) {
+        for (id, _) in self.by_id.drain() {
+            control.unwatch(id);
+        }
+    }
+
+    /// Hand a frame's `orrery.state.changed` to the watch it names. True when
+    /// it was one of this renderer's.
+    pub fn dispatch(&mut self, name: &str, value: &serde_json::Value) -> bool {
+        if name != "orrery.state.changed" {
+            return false;
+        }
+        let Some(id) = value.get("watch").and_then(serde_json::Value::as_u64) else {
+            return false;
+        };
+        match self.by_id.get_mut(&id) {
+            Some(on_change) => {
+                on_change(value.get("value").unwrap_or(&serde_json::Value::Null));
+                true
+            }
+            None => false,
+        }
+    }
 }
 
 /// A control nobody is listening to. `replay`, and a passive `attach`.

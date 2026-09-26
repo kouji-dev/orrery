@@ -80,6 +80,11 @@ fn linked(cli: &Cli, factory: Arc<dyn RendererFactory>, def_role: orrery_client_
         if greet && let Some(flows) = control.0.flows() {
             flows.start(env!("CARGO_PKG_VERSION"), trusted);
         }
+        // A continued session whose last run was cut off carries on at once,
+        // agents and all (decision 0011 section 4).
+        if session_resumes(&control) {
+            control.0.submit(CONTINUE.to_owned());
+        }
         renderer.render(&mut frames, &control).await
     });
 
@@ -87,6 +92,14 @@ fn linked(cli: &Cli, factory: Arc<dyn RendererFactory>, def_role: orrery_client_
         Ok(()) => Exit::Ok.exit(),
         Err(e) => fail(Exit::Kernel, e),
     }
+}
+
+/// What an interrupted run is continued with.
+pub const CONTINUE: &str = "Continue where you left off.";
+
+/// Whether the session opened on a run the last process was cut off in.
+fn session_resumes(control: &Kernel) -> bool {
+    control.0.harness().interrupted().is_some()
 }
 
 /// The kernel, as something a renderer may ask for things.
@@ -119,6 +132,16 @@ impl Control for Kernel {
 
     fn ui_intent(&self, node: &str, action: &str, value: serde_json::Value) {
         self.0.ui_intent(node, action, value);
+    }
+
+    fn watch(&self, ext: &str, key: &str) -> Result<orrery_client_host::Watched, String> {
+        self.0
+            .watch(ext, key)
+            .map(|(watch, value)| orrery_client_host::Watched { watch, value })
+    }
+
+    fn unwatch(&self, watch: u64) {
+        self.0.unwatch(watch);
     }
 }
 

@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use orrery_proto::{BranchId, Seq, SessionId, TokenBudget, TurnId};
 
 use crate::algebra::{Materialised, TokenCounter};
+use crate::entry::{Entry, EntryKind, Holder};
 use crate::error::SessionError;
 use crate::lease::BranchLease;
 use crate::turn::{
@@ -129,6 +130,43 @@ pub trait SessionStore: Send + Sync + 'static {
         session: SessionId,
         since: Option<Seq>,
     ) -> Result<Vec<StoredEvent>, SessionError>;
+
+    /// Append one entry to the session's log (decision 0006, 0011 §3) and
+    /// return its `seq`.
+    ///
+    /// Default: [`SessionError::Unsupported`] — a backend without the log
+    /// still runs, and a resumed run says it cannot rebuild the agent tree.
+    async fn record(&self, session: SessionId, kind: EntryKind) -> Result<u64, SessionError> {
+        let _ = (session, kind);
+        Err(SessionError::Unsupported {
+            what: "the entry log".to_owned(),
+        })
+    }
+
+    /// The session's entries after `since` (exclusive; `None` from the
+    /// start), in order.
+    async fn entries(&self, session: SessionId, since: Option<u64>) -> Result<Vec<Entry>, SessionError> {
+        let _ = (session, since);
+        Err(SessionError::Unsupported {
+            what: "the entry log".to_owned(),
+        })
+    }
+
+    /// Take the right to write `session` for this process. Refused, naming
+    /// the holder, while another live process has it; a holder whose process
+    /// is gone, or whose heartbeat is stale, is taken over.
+    ///
+    /// Default: granted — a backend with one process per store needs no lease.
+    async fn claim(&self, session: SessionId, holder: Holder) -> Result<(), SessionError> {
+        let _ = (session, holder);
+        Ok(())
+    }
+
+    /// Give the right to write back, at a clean exit.
+    async fn release(&self, session: SessionId) -> Result<(), SessionError> {
+        let _ = session;
+        Ok(())
+    }
 }
 
 /// Convenience so a backend can be handed around as one line.

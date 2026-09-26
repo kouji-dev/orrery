@@ -195,6 +195,8 @@ core spawn (step 3) and extension commands (step 5).
 
 ## How it is built
 
+> **Amended by [decision 0014](../decisions/0014-core-mechanisms-extensions-shapes.md) and [plan 29](29-agent-mechanisms-and-shapes.md):** step 3's tree is lineage plus coordination; step 6's restore becomes an extension's choice through `on_resume`.
+
 Each step ends with its tests written and passing, run in **both modes** of the
 binary (bare `orrery` driven through ConPTY, and `orrery run -p` with `--json`,
 plus `serve` + `attach` where the step reaches the wire), with the fixture
@@ -272,4 +274,40 @@ Collected from the decisions; each is answered there, not here.
 
 ## State
 
-Not started. Docs only (step 0), 2026-09-26.
+Built, 2026-09-26. Every step below landed with its tests, run in both modes
+(the TUI through ConPTY, and `run -p` / `--json` / `serve` + `run.send`), with
+the fixture provider. The answers the build took to the decisions' open
+questions are decision [0012](../decisions/0012-open-questions-as-built.md).
+
+| Step | Where | Tests |
+| --- | --- | --- |
+| 1 · plan 25, as far as resume needs | the entry log beside the turn tree (`orrery-session` `entry.rs`, SQLite schema v2 `entries`), the writer lease (`writers`, pid + heartbeat, never taken from a live holder), the kernel and host writing run, agent, inbox, claim and extension-state entries | `orrery-ext-session-sqlite/tests/entries.rs` |
+| 2 · a run, one agent | `orrery-kernel` `run.rs` (`Inbox`, `Hold`, `Kernel::run`, `Driver`), `RunStop` in `orrery-proto`, `run.send` on the wire, `TurnMeta.steerable`, the `orrery.steer` surface, steering in ratatui and ink | `orrery-harness/tests/run.rs`, `orrery-cli/tests/serve.rs`, ratatui and ink fullscreen tests |
+| 3 · the agent tree in core | new crate `orrery-agents`: spawn with narrowing (tools via `orrery_proto::covers`, grant via `bind_scope`), availability, locks, the wait-for graph, routers, park, stall, cascade | `orrery-harness/tests/agents.rs` |
+| 4 · internal agent tools | `orrery-agents` `tools.rs`, offered only where they apply; `{{agent_tools}}`; the generated `docs/reference/agent-tools.md` | `each_internal_tool_does_what_it_says`, `the_reference_doc_matches_the_code` |
+| 5 · extensions register at runtime | `orrery-ext-api` `offer.rs` (`ExtCtx`: state, actions, commands, drivers, routers, policies, prompt sections, agent definitions, each with a disposer), `[extensions.<id>]`, `orrery ext show`, RPC `offers` + `action/call` + `state/*`, the Node SDK; the `theme` worked example | `offer` unit tests, `orrery-cli/tests/offers.rs`, `orrery-host-rpc/tests/offers.rs`, `orrery-harness/tests/offers_wired.rs` |
+| 6 · run entries and resume | `orrery-harness` `resume.rs` (`--continue`, `--resume`, the plan, the cut-call repair), `Agents::restore` | `orrery-harness/tests/resume.rs`, `orrery-cli/tests/resume.rs` |
+| 7 · sub-agents and workflows as extensions | `orrery-ext-subagents` (`spawn_agents`, argument resolution, caps that stop the run); `orrery-orchestrator` moved to `extensions/` and reached by id as a `WorkflowEngine` | `orrery-cli/tests/subagents.rs`, `orrery-cli/tests/workflow.rs` (all six unchanged, plus the budget criterion), `roles_bound.rs` |
+| 8 · clients | the agents panel (L2·14) in the dock, host-declared; the dock takes keys only when it asks; conformance fixture `ui-agents` in every client | `ui-agents.jsonl`, ratatui snapshot, ink fullscreen test, `agents_panel` |
+| 9 · verify | `cargo xtask deps-check`, clippy `-D warnings` on every touched crate and target | — |
+
+Risk review A's go/no-go, as checked: deps-check passes with the crate under
+`extensions/`; it names only published core crates (`orrery-proto`,
+`orrery-session`, `orrery-ext-api`); its 29 tests and 2 doctests and the six
+CLI tests pass unchanged; `orrery workflow` output and exit codes are the
+same; the invariant 8 clamp holds on the real path; a loop with a huge cap
+stops at the budget. The facade's "wires, never encodes" rule (plan 19) also
+holds: the engine is found by id.
+
+**Not built, and why:**
+
+- **Plan 25 beyond resume** — the v2 trait and schema rewrite, moving the
+  database to `~/.orrery/sessions` and migrating v1, FTS search, blobs, the
+  paged client window, and recording `model.message` / `command` entries. The
+  turn tree still holds what the model saw; the entry log holds the rest.
+  A continued session does not yet draw its earlier conversation.
+- **Async gates** (0012 open question 1), **the run blackboard** (2),
+  **a UI-element registry for extensions** (Tier 2 elements still go through
+  surfaces), **tokens per agent** in the panel (shown as `—`).
+- Three `clients/ink` conformance cases fail independently of this plan (the
+  `@orrery/cells` import against the third-party proof, `cancel-midturn`).

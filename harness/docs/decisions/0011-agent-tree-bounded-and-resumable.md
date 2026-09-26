@@ -71,6 +71,8 @@ On top of decision 0006's entries, a run writes:
 
 ### 4. Resume continues the whole tree
 
+> **Amended by [decision 0014](0014-core-mechanisms-extensions-shapes.md) §7:** core restores the lineage record and calls each extension's `on_resume`; it no longer respawns extension agents on its own.
+
 `orrery --continue` (plan 25) rebuilds the run from the log: its agents, their
 inboxes, locks, claims and extension state. Then, per agent:
 

@@ -49,6 +49,22 @@ use crate::phase::{
 };
 use crate::retry::RetryPolicy;
 
+tokio::task_local! {
+    /// The model one run asks for instead of the session's: a sub-agent
+    /// spawned with `model = "…"`. Scoped to that run's task.
+    pub(crate) static MODEL_OVERRIDE: String;
+    /// The agent whose run this task is (decision 0008): what a narrator
+    /// reads to keep a sub-agent's stream out of the main agent's message.
+    pub(crate) static CURRENT_AGENT: String;
+}
+
+/// The agent whose run the calling task belongs to, when it is one started
+/// with [`Kernel::run_as`]: `sub-1`, `reviewer-3`.
+#[must_use]
+pub fn current_agent() -> Option<String> {
+    CURRENT_AGENT.try_with(Clone::clone).ok()
+}
+
 /// How close to its expiry a credential is renewed before a turn starts on it.
 ///
 /// Five minutes: longer than any one pass streams, short enough that a token
@@ -457,6 +473,8 @@ pub struct Kernel {
     interceptors: Arc<InterceptorSet>,
     lifecycle: Arc<LifecycleSet>,
     compactor: Arc<dyn Compactor>,
+    /// Who decides the next task when one ends (decision 0009 q3).
+    driver: parking_lot::RwLock<Option<Arc<dyn crate::run::Driver>>>,
     memory: Arc<dyn MemoryRecall>,
     revoker: Arc<dyn CallRevoker>,
     audit: Audit,
@@ -464,6 +482,10 @@ pub struct Kernel {
     /// The model a turn asks for. Starts as `config.model`; see
     /// [`Kernel::set_model`].
     model: parking_lot::RwLock<String>,
+    /// What tokens cost: the provider in use's price sheet with
+    /// configuration over it (decision 0019). Starts as `config.prices`; see
+    /// [`Kernel::set_prices`].
+    prices: parking_lot::RwLock<PriceTable>,
     /// The rendered skills section. Starts as `config.skills`; see
     /// [`Kernel::set_skills`].
     skills: parking_lot::RwLock<Vec<String>>,
@@ -499,10 +521,12 @@ impl Kernel {
             interceptors: Arc::new(InterceptorSet::new()),
             lifecycle: Arc::new(LifecycleSet::new()),
             compactor: Arc::new(NoCompactor),
+            driver: parking_lot::RwLock::new(None),
             memory: Arc::new(NoMemory),
             revoker: Arc::new(NoRevoker),
             audit: orrery_audit::null(),
             model: parking_lot::RwLock::new(config.model.clone()),
+            prices: parking_lot::RwLock::new(config.prices.clone()),
             skills: parking_lot::RwLock::new(config.skills.clone()),
             elided: std::sync::atomic::AtomicUsize::new(0),
             config,
@@ -521,6 +545,18 @@ impl Kernel {
     pub fn with_lifecycle(mut self, set: Arc<LifecycleSet>) -> Self {
         self.lifecycle = set;
         self
+    }
+
+    /// Use this loop driver from the next task on; `None` goes back to the
+    /// default, which adds nothing.
+    pub fn set_driver(&self, driver: Option<Arc<dyn crate::run::Driver>>) {
+        *self.driver.write() = driver;
+    }
+
+    /// The loop driver in force, if any.
+    #[must_use]
+    pub fn driver(&self) -> Option<Arc<dyn crate::run::Driver>> {
+        self.driver.read().clone()
     }
 
     /// Compact with this, when the context does not fit.
@@ -572,10 +608,13 @@ impl Kernel {
         &self.config
     }
 
-    /// The model the next turn asks for.
+    /// The model the next turn asks for: a sub-agent's own, when its run was
+    /// started with one (decision 0010 §6), else the session's.
     #[must_use]
     pub fn model(&self) -> String {
-        self.model.read().clone()
+        MODEL_OVERRIDE
+            .try_with(Clone::clone)
+            .unwrap_or_else(|_| self.model.read().clone())
     }
 
     /// How many earlier turns the last turn's context left out to fit the
@@ -618,6 +657,18 @@ impl Kernel {
         *self.model.write() = model.into();
     }
 
+    /// Price turns with this table from the next pass on: what a switch to
+    /// another provider does (decision 0019).
+    pub fn set_prices(&self, prices: PriceTable) {
+        *self.prices.write() = prices;
+    }
+
+    /// The table turns are priced with.
+    #[must_use]
+    pub fn prices(&self) -> PriceTable {
+        self.prices.read().clone()
+    }
+
     /// Run one turn to its end.
     ///
     /// # Errors
@@ -632,6 +683,25 @@ impl Kernel {
         cancel: CancellationToken,
     ) -> Result<TurnOutcome, KernelError> {
         let cancel = TurnCancel::new(cancel);
+        let mut budget =
+            TurnBudget::new(self.config.budget).priced(self.model(), self.prices());
+        self.run_turn_on(&lease, input, &cancel, &mut budget, None)
+            .await
+    }
+
+    /// One turn of a run, on a lease and a budget the run owns.
+    ///
+    /// With an inbox, input sent while the turn works is claimed at every pass
+    /// boundary, and a turn that would end with input still waiting for the
+    /// next step goes round again instead (decision 0008, "data decides").
+    pub(crate) async fn run_turn_on(
+        &self,
+        lease: &BranchLease,
+        input: TurnInput,
+        cancel: &TurnCancel,
+        budget: &mut TurnBudget,
+        inbox: Option<&crate::run::Inbox>,
+    ) -> Result<TurnOutcome, KernelError> {
         let turn = TurnId::new();
         let branch = lease.branch();
 
@@ -656,9 +726,6 @@ impl Kernel {
         if let Some(reason) = login {
             return Ok(TurnOutcome::NeedsLogin { reason });
         }
-
-        let mut budget =
-            TurnBudget::new(self.config.budget).priced(self.model(), self.config.prices.clone());
 
         // 1 · turn.start.
         let pass = PassId { turn, index: 0 };
@@ -689,10 +756,10 @@ impl Kernel {
         // Memory first, and inside the floor so compaction cannot summarise it
         // away mid-turn: recalled content opens the volatile suffix (§4.3), and
         // the row is what makes that reproducible on a replay.
-        self.recall_into_tree(&lease, &input, &cancel).await?;
+        self.recall_into_tree(lease, &input, cancel).await?;
         self.store
             .append(
-                &lease,
+                lease,
                 NewTurn::new(TurnKind::User {
                     input: input.input.clone(),
                 }),
@@ -707,7 +774,7 @@ impl Kernel {
         };
 
         let outcome = self
-            .loop_until_done(&lease, &input, &mut budget, &mut state, floor, &cancel)
+            .loop_until_done(lease, &input, budget, &mut state, floor, cancel, inbox)
             .await?;
 
         // turn.end: a verdict on the summary, then the handlers that may not
@@ -829,6 +896,7 @@ impl Kernel {
         state: &mut TurnState,
         floor: Seq,
         cancel: &TurnCancel,
+        inbox: Option<&crate::run::Inbox>,
     ) -> Result<TurnOutcome, KernelError> {
         loop {
             if cancel.is_cancelled() {
@@ -840,6 +908,22 @@ impl Kernel {
             }
             if let Some(kind) = budget.check() {
                 return Ok(self.stopped(state.turn, kind, budget));
+            }
+
+            // Input sent while the turn worked lands here, at the pass
+            // boundary: in the tree before the context is built, so the next
+            // request sees it.
+            if let Some(inbox) = inbox {
+                for pending in inbox.take_next_step() {
+                    self.store
+                        .append(
+                            lease,
+                            NewTurn::new(TurnKind::User {
+                                input: pending.input,
+                            }),
+                        )
+                        .await?;
+                }
             }
 
             budget.begin_pass();
@@ -905,11 +989,22 @@ impl Kernel {
                     });
                 }
             };
-            budget.charge(&result.usage);
+            // Priced with the model this pass ran on: a sub-agent's own, when
+            // it has one.
+            let model = self.model();
+            let micro_usd = result
+                .usage
+                .micro_usd
+                .or_else(|| self.prices.read().micro_usd(&model, &result.usage));
+            budget.charge(&orrery_proto::Usage {
+                micro_usd,
+                ..result.usage
+            });
             self.audit.append(AuditEvent::ModelRequest {
-                model: self.model(),
+                model,
                 input_tokens: result.usage.input_tokens,
                 output_tokens: result.usage.output_tokens,
+                micro_usd,
             });
 
             // 5 · provider.after.
@@ -945,7 +1040,12 @@ impl Kernel {
                     .await?;
             }
 
-            // 6 · text only ends the turn; tool calls go round again.
+            // 6 · text only ends the turn; tool calls go round again. So does
+            // input that arrived for the next step while this one streamed:
+            // the turn is not over while someone is still talking to it.
+            if result.calls.is_empty() && inbox.is_some_and(crate::run::Inbox::has_next_step) {
+                continue;
+            }
             if result.calls.is_empty() {
                 return Ok(TurnOutcome::Completed {
                     turn: state.turn,

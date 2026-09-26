@@ -24,6 +24,7 @@ pub mod auth;
 pub mod bundle;
 pub mod map;
 pub mod oauth;
+pub mod prices;
 pub mod reasoning;
 pub mod request;
 pub mod sse;

@@ -1,0 +1,19 @@
+api = "orrery-ext/1"
+runtime = "native"
+
+[extension]
+id = "subagents"
+version = "0.0.0"
+
+[provides]
+tools = ["spawn_agents"]
+
+# It holds no capability of its own: a child's grant is its parent's, narrowed
+# by core. Its parameters, all optional, are caps (decision 0010 section 6):
+#
+#   [extensions.subagents]
+#   max_children = 4        # sub-agents one spawn may start
+#   max_depth = 2           # how deep sub-agents may nest
+#   model = "local/small"   # the model a sub-agent asks, when the call says none
+#   effort = "medium"       # the effort it is asked for, when the call says none
+[requires]

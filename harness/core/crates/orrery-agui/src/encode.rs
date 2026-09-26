@@ -185,6 +185,12 @@ impl Encoder {
             Event::Ui { ops, .. } => vec![AguiEvent::StateDelta {
                 delta: ops.iter().filter_map(ui_op).collect(),
             }],
+            Event::StateChanged {
+                watch, ext, key, value, ..
+            } => vec![AguiEvent::Custom {
+                name: map::STATE_CHANGED.to_owned(),
+                value: serde_json::json!({ "watch": watch, "ext": ext, "key": key, "value": value }),
+            }],
             // `Event` is `#[non_exhaustive]`: an unmapped variant becomes a
             // `Custom` rather than nothing, so it is visible instead of lost.
             other => vec![AguiEvent::Custom {

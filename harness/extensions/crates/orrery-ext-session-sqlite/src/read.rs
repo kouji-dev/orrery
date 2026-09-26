@@ -126,6 +126,15 @@ impl Reader {
             .await
     }
 
+    /// The session's entries after `since`, in order (decision 0006).
+    pub async fn entries(
+        &self,
+        session: SessionId,
+        since: Option<u64>,
+    ) -> Result<Vec<orrery_session::Entry>, SessionError> {
+        self.with(move |c| entries_blocking(c, session, since)).await
+    }
+
     /// Every turn on one branch, ignoring ancestry and ignoring watermarks.
     /// This is what a compaction test reads to prove the originals survived.
     pub async fn turns_on(&self, branch: BranchId) -> Result<Vec<TurnRow>, SessionError> {
@@ -355,4 +364,34 @@ pub fn events_since_blocking(
             })
         })
         .collect()
+}
+
+/// See [`Reader::entries`].
+pub fn entries_blocking(
+    c: &Connection,
+    session: SessionId,
+    since: Option<u64>,
+) -> Result<Vec<orrery_session::Entry>, SessionError> {
+    let mut stmt = c
+        .prepare("SELECT seq, at, payload FROM entries WHERE session = ?1 AND seq > ?2 ORDER BY seq")
+        .map_err(map_err)?;
+    let since = i64::try_from(since.unwrap_or(0)).unwrap_or(i64::MAX);
+    let rows = stmt
+        .query_map(params![session.to_string(), since], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Vec<u8>>(2)?))
+        })
+        .map_err(map_err)?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (seq, at, payload) = row.map_err(map_err)?;
+        let kind: orrery_session::EntryKind = serde_json::from_slice(&payload)
+            .map_err(|e| SessionError::corrupt(format!("entry {seq}: {e}")))?;
+        out.push(orrery_session::Entry {
+            session,
+            seq: u64::try_from(seq).unwrap_or(0),
+            at,
+            kind,
+        });
+    }
+    Ok(out)
 }

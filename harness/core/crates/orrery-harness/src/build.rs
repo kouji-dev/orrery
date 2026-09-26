@@ -169,6 +169,21 @@ pub fn extension_sources(resolved: &orrery_config::ResolvedConfig) -> Vec<Extens
         .manifest
         .extensions
         .iter()
+        // A name declared in config (`[extensions.<id>]`) points at the config
+        // file that declared it, not at an install: it names a compiled-in or
+        // installed extension, which is found by its own entry.
+        .filter(|found| {
+            found.source.is_dir()
+                || found
+                    .source
+                    .file_name()
+                    .is_some_and(|n| n == "orrery.toml")
+                || found
+                    .source
+                    .parent()
+                    .and_then(std::path::Path::file_name)
+                    .is_some_and(|d| d == "extensions")
+        })
         .map(|found| {
             let (root, manifest_path) = if found.source.is_dir() {
                 (found.source.clone(), found.source.join("orrery.toml"))
@@ -251,6 +266,20 @@ pub struct ResolvedConfig {
     pub routing_toml: Option<String>,
     /// What the loop runs under.
     pub kernel: KernelConfig,
+    /// Core's ceiling on the agent tree (`[tree]`, decision 0011).
+    pub tree: orrery_agents::AgentLimits,
+    /// Each extension's `[extensions.<id>]` parameters (decision 0010).
+    pub extension_params: std::collections::BTreeMap<String, serde_json::Value>,
+    /// Which session to open: new, the latest (`--continue`), or a named one.
+    pub session: crate::resume::SessionChoice,
+    /// What kind of process holds the session: `interactive`, `serve`, `run`.
+    pub holder: String,
+    /// The loop driver, by name (`driver = "<name>"`, decision 0009 q3).
+    /// `None` is the default loop, which adds nothing.
+    pub driver: Option<String>,
+    /// The router, by name (`router = "<name>"`, decision 0008 section 3).
+    /// `None` is the default, which follows availability and locks.
+    pub router: Option<String>,
     /// Where to record what happened.
     pub audit: Audit,
 }
@@ -298,6 +327,12 @@ impl ResolvedConfig {
             routing_toml: None,
             surfaces: None,
             kernel,
+            tree: crate::config::tree_limits(&resolved.values, &resolved.profile.name),
+            extension_params: crate::config::extension_params(&resolved.values),
+            session: crate::resume::SessionChoice::New,
+            holder: "run".to_owned(),
+            driver: resolved.values.str("driver").map(str::to_owned),
+            router: resolved.values.str("router").map(str::to_owned),
             audit: orrery_audit::null(),
         }
     }
@@ -320,6 +355,12 @@ impl ResolvedConfig {
             routing_toml: None,
             surfaces: None,
             kernel: KernelConfig::default(),
+            tree: orrery_agents::AgentLimits::default(),
+            extension_params: std::collections::BTreeMap::new(),
+            session: crate::resume::SessionChoice::New,
+            holder: "run".to_owned(),
+            driver: None,
+            router: None,
             audit: orrery_audit::null(),
         }
     }
@@ -402,6 +443,11 @@ pub(crate) struct Assembled {
     pub session: SessionId,
     pub branch: BranchId,
     pub scope: AgentScope,
+    pub agents: Arc<orrery_agents::Agents>,
+    pub offers: Arc<orrery_ext_api::offer::ExtRegistry>,
+    pub recorder: crate::resume::Recorder,
+    pub plan: Option<crate::resume::ResumePlan>,
+    pub workflows: Option<Arc<dyn orrery_ext_api::workflow::WorkflowEngine>>,
 }
 
 /// Everything, in the order the diagram shows.
@@ -437,10 +483,29 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             crate::features::named_store(id, settings, &config.state_dir)?
         }
     };
-    let session = store
-        .create(&config.workspace.display().to_string(), &config.profile)
-        .await?;
+    let workspace_text = config.workspace.display().to_string();
+    let (session, resumed) =
+        crate::resume::choose(&store, &config.session, &workspace_text, &config.profile).await?;
     let branch = store.open(session).await?.root;
+    // One writer per session (plan 25 step 4): refused, naming the holder,
+    // while another live orrery has it open.
+    store
+        .claim(
+            session,
+            orrery_session::Holder {
+                pid: std::process::id(),
+                kind: config.holder.clone(),
+                endpoint: None,
+            },
+        )
+        .await?;
+    let recorder =
+        crate::resume::Recorder::spawn(store.clone(), session, &tokio::runtime::Handle::current());
+    recorder.record(orrery_session::EntryKind::SessionStart {
+        workspace: workspace_text.clone(),
+        profile: config.profile.clone(),
+        resumed,
+    });
 
     // 3 · What the **agent** is allowed to be. This is the main agent's own
     //     ceiling, and it is deliberately not narrowed: the rules decide what
@@ -493,9 +558,18 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             .unwrap_or_else(|| Arc::new(crate::surfaces::NoPatches)),
     );
     table.set_surface_source(Arc::new(surfaces.clone()));
+    // Where extensions register state, actions and commands at runtime
+    // (decision 0010), each with the parameters its table declared.
+    let offers = orrery_ext_api::offer::ExtRegistry::new();
+    for (ext, params) in &config.extension_params {
+        offers.set_config(ext, params.clone());
+    }
     let mut native = NativeRegistry::new();
     crate::features::register_native(&mut native);
-    let host = Arc::new(NativeHost::new(native));
+    // The workflow engine, by id: an extension's, reached as a third party's
+    // would be (decision 0009).
+    let workflows = native.workflow_engine(crate::features::WORKFLOWS);
+    let host = Arc::new(NativeHost::new(native).with_offers(offers.clone()));
 
     // 5a · The MCP servers configuration declares. Discovery starts nothing;
     //      what it builds is the host an `mcp.<server>` reference is routed to,
@@ -518,8 +592,55 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         )),
         None => table.clone(),
     };
+    // The internal agent tools (decision 0008 §4) sit in front of every other
+    // host, registered first and at the closest layer, so no extension can
+    // shadow them; they are offered only where they apply.
+    let agent_tools = orrery_agents::AgentTools::new();
+    let tool_host: Arc<dyn orrery_tools::ToolHost> =
+        orrery_agents::WithAgentTools::new(agent_tools.clone(), tool_host);
     let gate = Arc::new(EngineGate::new(engine.clone()));
-    let mut registry = Registry::with_host(tool_host).with_policy(gate.clone());
+    // Enforcement stays core's; an extension's policy can only narrow what
+    // the engine allowed (decision 0009 open question 1).
+    let narrowing: Arc<dyn orrery_tools::PolicyCheck> = Arc::new(NarrowingGate {
+        engine: gate.clone(),
+        offers: offers.clone(),
+    });
+    let mut registry = Registry::with_host(tool_host)
+        .with_policy(narrowing)
+        .with_offer(agent_tools.clone());
+    let agent_ext = orrery_proto::ExtId::new(orrery_agents::TOOLS_EXT)
+        .expect("`agent` is a valid extension id");
+    for spec in orrery_agents::AgentTools::specs() {
+        registry.register(&agent_ext, Layer::Project, spec);
+    }
+    agent_tools.set_offers(offers.clone());
+    // Every action call passes the policy (invariant 2): an action is named
+    // like a tool, `<ext>.<action>`, so `deny = ["tool(theme.*)"]` covers it.
+    {
+        let gate = gate.clone();
+        offers.set_policy(Arc::new(move |caller, ext, action| {
+            let subject = match caller {
+                orrery_ext_api::offer::Caller::Agent(a) if a != orrery_agents::MAIN => {
+                    orrery_proto::Subject::SubAgent(a.clone())
+                }
+                orrery_ext_api::offer::Caller::Extension(e) => orrery_proto::ExtId::new(e.clone())
+                    .map_or(orrery_proto::Subject::Agent, orrery_proto::Subject::Ext),
+                _ => orrery_proto::Subject::Agent,
+            };
+            let Ok(ext_id) = orrery_proto::ExtId::new(ext.to_owned()) else {
+                return Err(format!("`{ext}` is not an extension id"));
+            };
+            let r = orrery_proto::ToolRef {
+                ext: ext_id,
+                name: action.to_owned(),
+            };
+            if orrery_tools::PolicyCheck::categorically_denies(gate.as_ref(), &subject, &r) {
+                Err(format!("a rule denies {subject} the action `{ext}.{action}`"))
+            } else {
+                Ok(())
+            }
+        }));
+    }
     for manifest in host.manifests() {
         let ext = manifest.name.clone();
         // The policy gate, at load. A compiled-in bundle is an ordinary
@@ -623,6 +744,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             &ext,
             &source.root,
             facade.clone() as Arc<dyn orrery_ext_api::BrokerFacade>,
+            Some(offers.clone()),
         ) else {
             // Unreachable while `plan::no_host_reason` and `features::host_for`
             // agree, which `plan::tests::the_two_agree` holds them to.
@@ -695,15 +817,104 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     let provider = provider_for(&config.provider, &config.state_dir)?;
     let registry = Arc::new(registry);
     let mut kernel_config = config.kernel.clone();
+    // What tokens cost: the provider's own sheet, with `[prices]` over it
+    // (decision 0019).
+    kernel_config.prices = crate::features::provider_prices(&config.provider).overlaid(&config.kernel.prices);
     kernel_config
         .skills
         .extend(crate::skills::render(&config.skills));
-    let kernel = Kernel::new(store.clone(), provider, registry.clone(), kernel_config)
-        .with_audit(config.audit.clone())
-        .with_revoker(LedgerRevoker::new(engine.ledger().clone()));
+    // `{{agent_tools}}` in a system prompt is the internal tools' reference
+    // (decision 0008 §4): the harness author decides where it goes.
+    kernel_config.system_prompt = kernel_config
+        .system_prompt
+        .replace("{{agent_tools}}", &orrery_agents::AgentTools::prompt_section());
+    // Sections extensions contributed (decision 0010): after the harness's
+    // own prompt, each under its name.
+    for (ext, name, text) in offers.prompt_sections() {
+        kernel_config
+            .system_prompt
+            .push_str(&format!("\n\n## {name} ({ext})\n{text}"));
+    }
+    let kernel = Arc::new(
+        Kernel::new(store.clone(), provider, registry.clone(), kernel_config)
+            .with_audit(config.audit.clone())
+            .with_revoker(LedgerRevoker::new(engine.ledger().clone())),
+    );
+    // The agent tree runs every agent on this kernel; the internal tools reach
+    // it once both exist.
+    let agents = orrery_agents::Agents::new(kernel.clone(), store.clone(), config.tree);
+    agent_tools.attach(&agents);
+    agents.set_sink(recorder.agent_sink());
+    offers.set_agents(Arc::new(TreeFacade(agents.clone())));
+    // The router the config names, registered by an extension.
+    if let Some(name) = &config.router {
+        match offers.router(name) {
+            Ok(handler) => agents.set_router(Arc::new(RouterAdapter(handler))),
+            Err(known) => {
+                return Err(BuildError::Extension {
+                    ext: name.clone(),
+                    message: if known.is_empty() {
+                        format!("`router = \"{name}\"`: no extension registered a router")
+                    } else {
+                        format!(
+                            "`router = \"{name}\"`: no such router; these exist: {}",
+                            known.join(", ")
+                        )
+                    },
+                });
+            }
+        }
+    }
+    // The loop driver the config names, registered by an extension. A name
+    // nothing registered is refused here, naming what exists.
+    if let Some(name) = &config.driver {
+        match offers.driver(name) {
+            Ok(handler) => kernel.set_driver(Some(Arc::new(DriverAdapter(handler)))),
+            Err(known) => {
+                return Err(BuildError::Extension {
+                    ext: name.clone(),
+                    message: if known.is_empty() {
+                        format!("`driver = \"{name}\"`: no extension registered a driver")
+                    } else {
+                        format!(
+                            "`driver = \"{name}\"`: no such driver; these exist: {}",
+                            known.join(", ")
+                        )
+                    },
+                });
+            }
+        }
+    }
+    {
+        let recorder = recorder.clone();
+        offers.listen(Arc::new(move |event| {
+            if let orrery_ext_api::offer::OfferEvent::State { ext, key, value } = event {
+                recorder.record(orrery_session::EntryKind::ExtState {
+                    ext: ext.clone(),
+                    key: key.clone(),
+                    value: value.clone(),
+                });
+            }
+        }));
+    }
+    // A continued session: what was cut off, what each extension held.
+    let plan = if resumed {
+        let plan = crate::resume::plan(&store, session, branch).await?;
+        for (ext, key, value) in &plan.ext_state {
+            offers.restore_state(ext, key, value.clone());
+        }
+        Some(plan)
+    } else {
+        None
+    };
 
     Ok(Assembled {
-        kernel: Arc::new(kernel),
+        workflows,
+        recorder,
+        plan,
+        offers,
+        agents,
+        kernel,
         registry,
         router,
         surfaces,
@@ -798,4 +1009,132 @@ pub fn provider_for(
 #[must_use]
 pub fn default_tool_budget() -> ToolBudget {
     ToolBudget::new(30_000, 1 << 20)
+}
+
+/// An extension's loop driver, as the kernel's.
+struct DriverAdapter(Arc<dyn orrery_ext_api::offer::DriverHandler>);
+
+#[async_trait::async_trait]
+impl orrery_kernel::Driver for DriverAdapter {
+    async fn after_task(&self, last: &str, tasks: u32) -> Option<orrery_proto::UserInput> {
+        self.0
+            .after_task(last, tasks)
+            .await
+            .map(orrery_proto::UserInput::text)
+    }
+}
+
+/// Core's agent tree, as extensions reach it (decision 0009 section 2).
+struct TreeFacade(Arc<orrery_agents::Agents>);
+
+#[async_trait::async_trait]
+impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
+    async fn spawn(
+        &self,
+        parent: &str,
+        request: orrery_ext_api::offer::SpawnRequest,
+    ) -> Result<String, String> {
+        let limits = match (request.max_depth, request.max_children) {
+            (None, None) => None,
+            (depth, children) => {
+                let open = orrery_agents::AgentLimits::default();
+                Some(orrery_agents::AgentLimits {
+                    max_depth: depth.unwrap_or(open.max_depth),
+                    max_children: children.unwrap_or(open.max_children),
+                    ..open
+                })
+            }
+        };
+        let budget = request.budget_tokens.map(|t| orrery_proto::Budget {
+            max_turns: 0,
+            max_tokens: t,
+            wall_clock_ms: 0,
+            max_micro_usd: None,
+        });
+        self.0
+            .spawn(
+                parent,
+                orrery_agents::SpawnSpec {
+                    task: request.task,
+                    tools: request.tools,
+                    grant: None,
+                    limits,
+                    budget,
+                    name: request.name,
+                    model: request.model,
+                },
+            )
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    fn list(&self) -> Vec<orrery_proto::AgentInfo> {
+        self.0.list()
+    }
+
+    fn limit_exceeded(&self, key: &str, asked: u64, limit: u64) {
+        self.0.stop_run(orrery_proto::RunStop::LimitExceeded {
+            key: key.to_owned(),
+            asked,
+            limit,
+            usage: orrery_proto::Usage::default(),
+        });
+    }
+}
+
+/// The policy engine's gate, then every extension policy: an extension can
+/// refuse what the engine allowed, never allow what it refused.
+struct NarrowingGate {
+    engine: Arc<EngineGate>,
+    offers: Arc<orrery_ext_api::offer::ExtRegistry>,
+}
+
+impl orrery_tools::PolicyCheck for NarrowingGate {
+    fn check(
+        &self,
+        r#ref: &orrery_proto::ToolRef,
+        input: &serde_json::Value,
+        ctx: &orrery_tools::CallCtx,
+    ) -> orrery_tools::PolicyDecision {
+        let decided = self.engine.check(r#ref, input, ctx);
+        if !matches!(decided, orrery_tools::PolicyDecision::Allow) {
+            return decided;
+        }
+        let subject = ctx.subject.to_string();
+        let tool = r#ref.to_string();
+        for (ext, policy) in self.offers.policies() {
+            if let Some(reason) = policy.deny(&subject, &tool, input) {
+                return orrery_tools::PolicyDecision::Deny {
+                    rule: orrery_proto::RuleId::new(),
+                    reason: format!("{reason} (policy of the `{ext}` extension)"),
+                };
+            }
+        }
+        orrery_tools::PolicyDecision::Allow
+    }
+
+    fn categorically_denies(&self, subject: &orrery_proto::Subject, r#ref: &orrery_proto::ToolRef) -> bool {
+        orrery_tools::PolicyCheck::categorically_denies(self.engine.as_ref(), subject, r#ref)
+    }
+}
+
+/// An extension's router, as the agent tree's.
+struct RouterAdapter(Arc<dyn orrery_ext_api::offer::RouterHandler>);
+
+impl orrery_agents::Router for RouterAdapter {
+    fn route(&self, envelope: &orrery_agents::Envelope, run: &orrery_agents::RunView) -> orrery_agents::Route {
+        use orrery_ext_api::offer::RouteAnswer;
+        match self.0.route(
+            &envelope.from,
+            &envelope.to,
+            envelope.mode.as_str(),
+            &envelope.text,
+            &run.agents,
+        ) {
+            RouteAnswer::Deliver => orrery_agents::Route::Deliver,
+            RouteAnswer::Queue => orrery_agents::Route::Queue,
+            RouteAnswer::Redirect(to) => orrery_agents::Route::Redirect(to),
+            RouteAnswer::Reject(reason) => orrery_agents::Route::Reject { reason },
+        }
+    }
 }

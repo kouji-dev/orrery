@@ -405,7 +405,7 @@ the conversation. Once answered it closes into one `✓` line in the thread
 value (`Gemini API key › ••••`), and a **hint** on the line under the box —
 what to type or paste and what the keys do (`paste the key · enter to save ·
 esc cancel`). Esc cancels the whole setup, and nothing is saved until its last
-step. A blinking bar caret sits where typing goes; it is hidden while
+step. A steady caret (decision 0018) sits where typing goes; it is hidden while
 the keys answer a list or a consent prompt instead. The consent bar stays
 directly above the input, the dock above it. Decision
 [0004](decisions/0004-prompt-dock-and-caret.md).
@@ -580,6 +580,104 @@ an OAuth method (whose client id is configuration: `oauthClientId`).
 
 ---
 
+## 9 · Runs, agents and extensions (decisions 0008–0011)
+
+**Steer a run while it works.** Type while the agent is busy and press Enter:
+the line joins the run in flight (`↳ steer: …` in the thread) and lands in the
+agent's next step. The input says `Turn running · enter steers`. A script
+does the same over the control wire:
+
+```
+POST /control {"t":"run.send","session":"<id>","input":{"text":"use vitest"},"target":"steer"}
+```
+
+`target` is `steer` (next step), `queue` (after the current task) or
+`inject` (context, no wake). The answer names what happened: `started` when
+no run was going, `delivered` when it joined one.
+
+**Sub-agents.** The built-in `subagents` extension gives the model a
+`spawn_agents` tool. While they work, the dock shows the agents panel; each
+reports back to its parent when done. Caps are config, and a request above one
+stops the run naming the key (exit 3):
+
+```toml
+[extensions.subagents]
+max_children = 3        # sub-agents one spawn may start (default 4)
+max_depth = 2           # how deep they nest (default 2)
+model = "local/small"   # when the request names none
+effort = "medium"       # when the request names none
+
+[tree]                  # core's ceiling; can only lower the built-in one
+maxDepth = 4
+maxChildren = 8
+maxConcurrent = 8
+maxAgents = 32
+```
+
+**Extensions are declared in one table** and register what they offer when
+they load: `[extensions.theme]` with `default = "dark"`, then
+`orrery ext show theme` lists its actions, state and commands. `/theme` says
+the theme; `/theme toggle` switches it. Its `current` is public state that
+anyone may **watch** — the same call in every runtime (decision 0016):
+`ctx.watch("theme", "current", cb)` in a Rust or Node extension, or
+`session.watch(…)` in a client. Each returns its unsubscribe. Over the wire:
+
+```
+POST /control {"t":"state.watch","id":"…","session":"<id>","ext":"theme","key":"current"}
+→ {"watch":1,"value":"dark"}          then CUSTOM orrery.state.changed {watch,ext,key,value}
+POST /control {"t":"state.unwatch","id":"…","session":"<id>","watch":1}
+```
+
+Ink and ratatui watch `theme.current` at start: `light` draws the paper
+palette, `dark` graphite, pixel mark included (decision 0017). Mono and
+ansi-16 terminals stay as they are, and `ORRERY_THEME` wins over the
+extension's first value, not over its changes. With the extension declared,
+the clients' own palette picker is ctrl+k → `ui.theme`. The old
+`extensions = ["theme"]` still works this release and says what to write.
+`driver = "<name>"` and `router = "<name>"` pick a loop driver and a
+delegation router an extension registered; a name nothing registered fails
+at start, listing what exists. `{{agent_tools}}` in a `systemPrompt` expands
+to the internal agent tools' reference (`docs/reference/agent-tools.md`).
+
+**Continue a session.** `orrery --continue` opens this workspace's latest
+session; `orrery --resume <id-prefix>` a named one. A run the last process
+was cut off in carries on at once — sub-agents included — and a tool call
+that was mid-flight is answered `interrupted`, never re-run. A session open
+in another live `orrery` is refused, naming its pid.
+
+## 10 · What it costs, and coming back (decision 0019)
+
+**Cost is real.** Each provider declares what its models cost, with the page
+it read and the date: Gemini, Anthropic and OpenAI from their pricing pages;
+Ollama and vLLM run on your machine and cost `$0`; a generic
+`openai-compat` endpoint declares nothing (it could be any gateway). The
+footer, each turn's outcome line, `/cost`, `orrery telemetry` (`cost=`) and
+`--json`'s `RUN_FINISHED.result.micro_usd` all show it; under a cent it
+keeps four decimals (`$0.0042`).
+
+A model nothing prices shows `$ —`, never a guess. Price it, or override a
+provider's price, with a key (micro-USD per million tokens):
+
+```toml
+[prices."gemini-3-flash-preview"]
+inputPerMillion = 500000     # $0.50 / MTok
+outputPerMillion = 3000000   # $3.00 / MTok
+cachedPerMillion = 50000     # $0.05 / MTok, cache hits; else billed as input
+```
+
+**Coming back.** Quitting prints the session's id with the exact command:
+
+```
+orrery · default · session ended
+  duration  4m 12s
+  cost      $0.0831 · 41.2k tokens
+  turns     6
+  resume    orrery --resume 01a0df68-2f95-7863-9f0e-034c2be5dde0
+```
+
+`run -p` prints the same on stderr (`session <id> · $0.0008 · 823 tokens ·
+resume: orrery --resume <id>`), so stdout stays the answer.
+
 ## If something goes wrong
 
 | Symptom | Cause |
@@ -597,5 +695,5 @@ an OAuth method (whose client id is configuration: `oauthClientId`).
 | It hangs on a prompt | `--json` refuses to prompt on purpose; run without it to answer interactively. |
 | `degraded` beside a provider in `ext list` | Expected. Each provider asks for `net` (and a hosted one for `creds`) and the default rules grant neither; a local model works regardless. |
 
-**Also known:** `orrery telemetry` reports `in=0 out=0` for Ollama. The turn and
-its text are right; the token counts are not read back from that endpoint yet.
+`orrery telemetry` reads Ollama's token counts back (`prompt_eval_count`,
+`eval_count`) and prices them at `$0` (decision 0019).

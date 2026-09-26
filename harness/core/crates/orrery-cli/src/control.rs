@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use orrery_harness::Harness;
-use orrery_proto::{Request, TurnId};
+use orrery_proto::{InputSource, Request, SendResult, SendTarget, TurnId, UserInput};
 use orrery_transport::listener::ControlHandler;
 use orrery_transport::{Hub, TransportError};
 use tokio_util::sync::CancellationToken;
@@ -27,10 +27,16 @@ pub struct KernelControl {
     hub: Hub,
     handle: tokio::runtime::Handle,
     running: Arc<std::sync::Mutex<HashMap<TurnId, CancellationToken>>>,
+    /// The run in flight, which input joins instead of starting another
+    /// (decision 0008).
+    current: Arc<std::sync::Mutex<Option<TurnId>>>,
     /// How many turns are in flight. A flow will not start beside one.
     turns: Arc<AtomicUsize>,
     /// `/model`, `/providers`, `/help`, when this session can run them.
     flows: Option<Arc<Flows>>,
+    /// What clients watch (decision 0016), by the id `state.watch` answered.
+    watches: std::sync::Mutex<HashMap<u64, orrery_ext_api::offer::Disposer>>,
+    next_watch: std::sync::atomic::AtomicU64,
 }
 
 impl std::fmt::Debug for KernelControl {
@@ -62,15 +68,27 @@ impl KernelControl {
                 turns.clone(),
             )
         });
+        if let Some(flows) = &flows {
+            flows.set_offers(session.harness().offers().clone());
+        }
         Arc::new(Self {
             harness: session.harness(),
             publisher: session.publisher(),
             hub: session.hub(),
             handle: session.handle(),
             running: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            current: Arc::new(std::sync::Mutex::new(None)),
             turns,
             flows,
+            watches: std::sync::Mutex::new(HashMap::new()),
+            next_watch: std::sync::atomic::AtomicU64::new(1),
         })
+    }
+
+    /// The harness this control drives.
+    #[must_use]
+    pub fn harness(&self) -> &Arc<Harness> {
+        &self.harness
     }
 
     /// The flows, for the command that opens the session to start them.
@@ -97,6 +115,45 @@ impl KernelControl {
                     .turn_settled(turn, orrery_proto::Usage::default());
             }
         }
+    }
+
+    /// Watch one state key of one extension, for a client (decision 0016):
+    /// its value now, and an id every later `state.changed` carries.
+    ///
+    /// # Errors
+    ///
+    /// The key does not exist or is private, in words naming it.
+    pub fn watch(&self, ext: &str, key: &str) -> Result<(u64, serde_json::Value), String> {
+        let offers = self.harness.offers().clone();
+        let now = offers
+            .state_read(&orrery_ext_api::offer::Caller::Client, ext, key)
+            .map_err(|e| e.to_string())?;
+        let watch = self.next_watch.fetch_add(1, Ordering::SeqCst);
+        let publisher = self.publisher.clone();
+        let (e, k) = (ext.to_owned(), key.to_owned());
+        // The registry tells a new watch the value at once; the client has it
+        // in the answer already, so only later values go out.
+        let first = std::sync::atomic::AtomicBool::new(true);
+        let disposer = offers
+            .watch(
+                &orrery_ext_api::offer::Caller::Client,
+                ext,
+                key,
+                Arc::new(move |value| {
+                    if !first.swap(false, Ordering::SeqCst) {
+                        publisher.state_changed(watch, &e, &k, value.clone());
+                    }
+                }),
+            )
+            .map_err(|e| e.to_string())?;
+        self.watches.lock().expect("watches").insert(watch, disposer);
+        Ok((watch, now))
+    }
+
+    /// Stop a watch. False when there was none by that id.
+    pub fn unwatch(&self, watch: u64) -> bool {
+        let gone = self.watches.lock().expect("watches").remove(&watch);
+        gone.map(orrery_ext_api::offer::Disposer::dispose).is_some()
     }
 
     /// An answer to a surface. False when nothing was waiting for it.
@@ -155,6 +212,31 @@ impl KernelControl {
     /// the client that asked is still being written to; blocking here would
     /// stall the very connection that is meant to be watching.
     pub fn submit(&self, prompt: String) -> TurnId {
+        self.send(prompt, SendTarget::Steer).0
+    }
+
+    /// Send input to the session's run: it joins the run in flight at
+    /// `target`, or starts a run when none is going (decision 0008). Returns
+    /// the run's id and what happened.
+    ///
+    /// **Never waits for the run**, for the same reason as [`Self::submit`].
+    pub fn send(&self, prompt: String, target: SendTarget) -> (TurnId, SendResult) {
+        let joined = *self.current.lock().expect("current run");
+        if let Some(turn) = joined
+            && self.harness.send(
+                UserInput::text(prompt.clone()),
+                InputSource::Person,
+                target,
+            )
+        {
+            self.publisher.run_input(&prompt, target);
+            return (turn, SendResult::Delivered);
+        }
+        (self.start(prompt), SendResult::Started)
+    }
+
+    /// Start a run with this prompt and return at once with its id.
+    fn start(&self, prompt: String) -> TurnId {
         let turn = TurnId::new();
         // A prompt typed while a flow waits on an answer would open a second
         // run inside the first, and a client settles whichever is live.
@@ -199,11 +281,17 @@ impl KernelControl {
         let publisher = self.publisher.clone();
         let turns = self.turns.clone();
         let running = Arc::clone(&self.running);
+        let current = Arc::clone(&self.current);
+        *current.lock().expect("current run") = Some(turn);
         turns.fetch_add(1, Ordering::SeqCst);
         self.handle.spawn(async move {
             let _ = Session::submit(harness, publisher, turn, prompt, cancel).await;
             turns.fetch_sub(1, Ordering::SeqCst);
             running.lock().expect("running turns").remove(&turn);
+            let mut current = current.lock().expect("current run");
+            if *current == Some(turn) {
+                *current = None;
+            }
         });
         turn
     }
@@ -216,9 +304,20 @@ impl ControlHandler for KernelControl {
                 let turn = self.submit(input.text);
                 Ok(serde_json::json!({ "turn": turn.to_string() }))
             }
+            Request::RunSend { input, target, .. } => {
+                let (turn, result) = self.send(input.text, target);
+                Ok(serde_json::json!({ "turn": turn.to_string(), "result": result }))
+            }
             Request::TurnCancel { turn, .. } => {
                 self.cancel_run(turn);
                 Ok(serde_json::Value::Null)
+            }
+            Request::StateWatch { ext, key, .. } => match self.watch(&ext, &key) {
+                Ok((watch, value)) => Ok(serde_json::json!({ "watch": watch, "value": value })),
+                Err(why) => Err(TransportError::Codec(why)),
+            },
+            Request::StateUnwatch { watch, .. } => {
+                Ok(serde_json::json!({ "stopped": self.unwatch(watch) }))
             }
             Request::SessionAttach { since, .. } => {
                 // The byte-stream listeners replay at the handshake, where the

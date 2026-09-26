@@ -26,6 +26,7 @@
 
 pub mod algebra;
 pub mod conformance;
+pub mod entry;
 pub mod error;
 pub mod lease;
 #[path = "trait.rs"]
@@ -33,6 +34,7 @@ pub mod store;
 pub mod turn;
 
 pub use algebra::{CharsOverFour, Materialised, TokenCounter, materialise};
+pub use entry::{Entry, EntryKind, Holder};
 pub use error::SessionError;
 pub use lease::{BranchLease, BranchState, BranchStatus, LeaseRegistry};
 pub use store::SessionStore;

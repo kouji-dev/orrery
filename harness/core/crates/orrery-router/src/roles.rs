@@ -29,7 +29,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use orrery_audit::AuditEvent;
-use orrery_proto::{AgentScope, Grant, GrantSpec, Layer, Role};
+use orrery_proto::{Layer, Role};
+pub use orrery_proto::{RoleAgentDef, bind_scope};
 
 /// One `[roles]` line, as written.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,44 +126,6 @@ pub struct RoleError {
     pub file: String,
     /// Which line.
     pub line: u32,
-}
-
-/// What an agent a role may be bound to declares.
-///
-/// Only the parts binding cares about: what it may do, and what it may see.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct RoleAgentDef {
-    /// Its name, as a `[roles]` line spells it.
-    pub name: String,
-    /// What it asks for. A declaration narrows; it never substitutes.
-    pub grant: GrantSpec,
-    /// The tools it asks to see. Empty means "whatever the step sees".
-    pub tools: Vec<String>,
-}
-
-impl RoleAgentDef {
-    /// An agent that narrows nothing.
-    #[must_use]
-    pub fn named(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            ..Self::default()
-        }
-    }
-
-    /// Ask for these capabilities.
-    #[must_use]
-    pub fn asking(mut self, grant: GrantSpec) -> Self {
-        self.grant = grant;
-        self
-    }
-
-    /// Ask to see these tools.
-    #[must_use]
-    pub fn seeing(mut self, tools: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.tools = tools.into_iter().map(Into::into).collect();
-        self
-    }
 }
 
 /// Every role binding in force, plus the ones that lost.
@@ -278,33 +241,6 @@ pub fn shadowed_line(winner: &RoleOffer, loser: &RoleOffer) -> String {
         loser.agent,
         loser.origin(),
     )
-}
-
-/// Bind an agent into a step: **intersect, never widen** (invariant 1).
-///
-/// The grant is narrowed through
-/// [`GrantSpec::apply_to`](orrery_proto::GrantSpec::apply_to), which is the one
-/// operation grants have, and the visible tool set is intersected too — a
-/// binding that could add a tool would be a binding that could widen a step by
-/// the back door.
-#[must_use]
-pub fn bind_scope(step: &AgentScope, def: &RoleAgentDef) -> AgentScope {
-    let grant: Grant = def.grant.apply_to(&step.grant);
-    let tools = if def.tools.is_empty() {
-        step.tools.clone()
-    } else {
-        def.tools
-            .iter()
-            .filter(|t| step.tools.iter().any(|s| s == *t))
-            .cloned()
-            .collect()
-    };
-    AgentScope {
-        agent: def.name.clone(),
-        branch: step.branch,
-        tools,
-        grant,
-    }
 }
 
 fn layer_rank(layer: Layer) -> f64 {

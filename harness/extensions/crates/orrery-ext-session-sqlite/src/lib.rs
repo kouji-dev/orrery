@@ -55,6 +55,9 @@ pub struct SqliteSessionStore {
     leases: LeaseRegistry,
     /// One actor per session, spawned on first write.
     writers: DashMap<SessionId, Writer>,
+    /// The sessions this process has claimed, and the switch that stops each
+    /// one's heartbeat.
+    claimed: DashMap<SessionId, std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// The actor that creates sessions, before any per-session actor exists.
     control: Writer,
     /// Which session a branch belongs to. A branch's session never changes, so
@@ -87,6 +90,7 @@ impl SqliteSessionStore {
             reader,
             leases: LeaseRegistry::new(),
             writers: DashMap::new(),
+            claimed: DashMap::new(),
             control,
             branch_session: DashMap::new(),
         })
@@ -335,6 +339,72 @@ impl SessionStore for SqliteSessionStore {
         since: Option<Seq>,
     ) -> Result<Vec<StoredEvent>, SessionError> {
         self.reader.events_since(session, since).await
+    }
+
+    async fn record(
+        &self,
+        session: SessionId,
+        kind: orrery_session::EntryKind,
+    ) -> Result<u64, SessionError> {
+        let (reply, rx) = oneshot::channel();
+        self.writer_for(session)?.send(writer::WriteOp::Record {
+            session,
+            kind,
+            reply,
+        })?;
+        writer::wait(rx).await
+    }
+
+    async fn entries(
+        &self,
+        session: SessionId,
+        since: Option<u64>,
+    ) -> Result<Vec<orrery_session::Entry>, SessionError> {
+        self.reader.entries(session, since).await
+    }
+
+    async fn claim(&self, session: SessionId, holder: orrery_session::Holder) -> Result<(), SessionError> {
+        let pid = holder.pid;
+        let (reply, rx) = oneshot::channel();
+        let w = self.writer_for(session)?;
+        w.send(writer::WriteOp::Claim {
+            session,
+            holder,
+            reply,
+        })?;
+        writer::wait(rx).await?;
+        // A heartbeat every ten seconds while the claim lasts: a holder that
+        // stops beating for thirty is taken over, a live one never is.
+        let alive = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        if let Some(old) = self.claimed.insert(session, alive.clone()) {
+            old.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                while alive.load(std::sync::atomic::Ordering::SeqCst) {
+                    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                    if !alive.load(std::sync::atomic::Ordering::SeqCst)
+                        || w.send(writer::WriteOp::Heartbeat { session, pid }).is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+        }
+        Ok(())
+    }
+
+    async fn release(&self, session: SessionId) -> Result<(), SessionError> {
+        if let Some((_, alive)) = self.claimed.remove(&session) {
+            alive.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+        let (reply, rx) = oneshot::channel();
+        self.writer_for(session)?.send(writer::WriteOp::Release {
+            session,
+            pid: std::process::id(),
+            reply,
+        })?;
+        writer::wait(rx).await
     }
 }
 

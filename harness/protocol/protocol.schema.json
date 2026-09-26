@@ -1399,6 +1399,51 @@
               ]
             }
           }
+        },
+        {
+          "description": "A key a client watches changed (decision 0016). The client that made the watch recognises its id; any other ignores it.",
+          "type": "object",
+          "required": [
+            "ext",
+            "key",
+            "seq",
+            "t",
+            "value",
+            "watch"
+          ],
+          "properties": {
+            "ext": {
+              "description": "The extension.",
+              "type": "string"
+            },
+            "key": {
+              "description": "The key.",
+              "type": "string"
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "state.changed"
+              ]
+            },
+            "value": {
+              "description": "Its new value."
+            },
+            "watch": {
+              "description": "The watch, as `state.watch` answered.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            }
+          }
         }
       ]
     },
@@ -2009,6 +2054,13 @@
             },
             "provider": {
               "description": "The model's provider.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session": {
+              "description": "The session's id: what `orrery --resume <id>` takes, which the exit summary prints (decision 0019).",
               "type": [
                 "string",
                 "null"
@@ -2865,6 +2917,140 @@
           }
         },
         {
+          "description": "Send input to the session's run (decision 0008): it joins a busy run at `target`, or starts a run when none is going. `turn.submit` is the same request with the default target.",
+          "type": "object",
+          "required": [
+            "id",
+            "input",
+            "session",
+            "t"
+          ],
+          "properties": {
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "input": {
+              "description": "What was sent.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/UserInput"
+                }
+              ]
+            },
+            "session": {
+              "description": "Which session.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "run.send"
+              ]
+            },
+            "target": {
+              "description": "Where it lands in a busy run. Absent means `steer`.",
+              "default": "steer",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SendTarget"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "description": "Watch one state key of one extension (decision 0016): the answer is `{ \"watch\": <id>, \"value\": <now> }`, then every later value arrives as a `state.changed` event carrying that id. Refused, naming the key, when it does not exist or is private.",
+          "type": "object",
+          "required": [
+            "ext",
+            "id",
+            "key",
+            "session",
+            "t"
+          ],
+          "properties": {
+            "ext": {
+              "description": "The extension.",
+              "type": "string"
+            },
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "key": {
+              "description": "The key.",
+              "type": "string"
+            },
+            "session": {
+              "description": "Which session.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "state.watch"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Stop a watch `state.watch` answered with.",
+          "type": "object",
+          "required": [
+            "id",
+            "session",
+            "t",
+            "watch"
+          ],
+          "properties": {
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "session": {
+              "description": "Which session.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "state.unwatch"
+              ]
+            },
+            "watch": {
+              "description": "The watch.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            }
+          }
+        },
+        {
           "description": "Cancel a turn in flight.",
           "type": "object",
           "required": [
@@ -3120,6 +3306,32 @@
     "RuleId": {
       "type": "string",
       "format": "uuid"
+    },
+    "SendTarget": {
+      "description": "Where input sent to a busy run lands.\n\n`steer`, `queue` and `inject` are one `send` with three targets, not three paths (the DeepSeek harness's `followup` / `steer` / `inject`).",
+      "oneOf": [
+        {
+          "description": "Folded into the agent's next step. What a person typing while the agent works means, and the default.",
+          "type": "string",
+          "enum": [
+            "steer"
+          ]
+        },
+        {
+          "description": "Runs after the current task, as its own task in the same run.",
+          "type": "string",
+          "enum": [
+            "queue"
+          ]
+        },
+        {
+          "description": "Added to the context of the next step without waking an idle agent.",
+          "type": "string",
+          "enum": [
+            "inject"
+          ]
+        }
+      ]
     },
     "Seq": {
       "type": "integer",
@@ -3965,6 +4177,10 @@
           ],
           "format": "uint64",
           "minimum": 0.0
+        },
+        "steerable": {
+          "description": "Whether input typed while it runs joins it (decision 0008): a kernel run, as opposed to a flow such as a picker. A client sends a prompt at once to a steerable run, and holds it until any other run ends.",
+          "type": "boolean"
         },
         "tokens": {
           "description": "Tokens it used.",

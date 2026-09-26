@@ -210,6 +210,18 @@ export class Screen {
   /** When the newest turn started, and when the last one ended, on this client's clock. */
   private startedMs = 0;
   private endedAt: number | null = null;
+  /**
+   * The theme extension's `current`, as this client's watch on it last heard
+   * (decision 0016): `light` or `dark`, `null` when no theme extension is
+   * declared.
+   */
+  private extThemeSeen: string | null = null;
+  /**
+   * Whether the person named the palette to start in (`ORRERY_THEME`): then
+   * the theme extension's first value does not override it, only its later
+   * changes do (decision 0017).
+   */
+  themeNamed = false;
   private form: FormState | null = null;
   private askAt = 0;
   private asked: string | null = null;
@@ -254,6 +266,18 @@ export class Screen {
   /** Whether any turn runs (the footer's `in_turn`). */
   inTurn(): boolean {
     return this.store.state().turns.some((t) => !t.settled && t.id !== DETACHED_TURN);
+  }
+
+  /**
+   * Whether the run in flight is one input joins: the host says so on the run
+   * (`TurnMeta.steerable`, decision 0008). A flow's run is not.
+   */
+  steerable(): boolean {
+    const doc = this.store.ui();
+    if (!doc) return false;
+    return this.store
+      .state()
+      .turns.some((t) => !t.settled && t.id !== DETACHED_TURN && doc.turns?.[t.id]?.steerable === true);
   }
 
   /** Whether anything runs that Esc would stop, or a line sent has not started yet. */
@@ -396,6 +420,31 @@ export class Screen {
     }
     this.syncAsking();
     return out;
+  }
+
+  /** The theme the theme extension says is in force, when one is declared. */
+  extTheme(): string | null {
+    return this.extThemeSeen;
+  }
+
+  /** The theme extension's `current` changed (decision 0016). */
+  setExtTheme(theme: string | null): void {
+    if (theme === this.extThemeSeen) return;
+    const first = this.extThemeSeen === null;
+    this.extThemeSeen = theme;
+    // Decision 0017: `light` is paper, `dark` graphite. Only between the two
+    // truecolor palettes: mono and ansi-16 are what this terminal can do, or
+    // what the person picked, and stay. A start palette the person named
+    // keeps the extension's first value from overriding it.
+    const follows = this.kind === "graphite" || this.kind === "paper";
+    if (!follows || (first && this.themeNamed)) return;
+    if (theme === "light") this.kind = "paper";
+    else if (theme === "dark") this.kind = "graphite";
+  }
+
+  /** Whether the host runs this command itself, so this client must not. */
+  private hostRuns(name: string): boolean {
+    return this.commands().some((c) => c.name === name);
   }
 
   /** A tool call's clock: started when first seen, stopped when it ends. */
@@ -754,7 +803,7 @@ export class Screen {
         this.overlay = null;
         if (!e) return [];
         if (e.line === "?") this.overlay = { t: "help", filter: "" };
-        else if (e.line === "/theme") this.openThemePicker();
+        else if (e.line === "/theme" && (e.group === "settings" || !this.hostRuns("/theme"))) this.openThemePicker();
         else if (e.runs) {
           this.text = e.line;
           return this.key({ code: "enter" });
@@ -1042,19 +1091,23 @@ export class Screen {
             this.running = false;
             return [{ t: "exit" }];
           }
-          // `/theme` is this client's: the palette is view state.
-          if (parsed.name === "theme") {
+          // `/theme` is this client's: the palette is view state — unless an
+          // extension registered it, and the host runs it (decision 0015).
+          if (parsed.name === "theme" && !this.hostRuns("/theme")) {
             this.openThemePicker();
             return [];
           }
-          if (parsed.name === "cost") {
+          if (parsed.name === "cost" && !this.hostRuns("/cost")) {
             this.overlay = { t: "cost" };
             return [];
           }
           out = parsed.args !== undefined ? { t: "command", name: parsed.name, args: parsed.args } : { t: "command", name: parsed.name };
         } else out = { t: "submit", text: line };
         this.kept = null;
-        // Typed while something runs: it waits its turn.
+        // A prompt typed while the run works steers it: the host folds it into
+        // the agent's next step and draws `↳ steer: …` where it landed.
+        if (this.inTurn() && this.queued.length === 0 && out.t === "submit" && this.steerable()) return [out];
+        // A command typed while something runs waits its turn.
         if (this.inTurn() || this.queued.length > 0) {
           this.queued.push([out, line]);
           return [];
@@ -1099,6 +1152,7 @@ export class Screen {
       provider: prov,
       state: b.state ?? "idle",
       error: b.error ?? null,
+      client: "ink",
     };
   }
 
@@ -1337,9 +1391,12 @@ export class Screen {
       : p !== undefined && p !== PROMPT
         ? p
         : busy && this.asking() === null
-          ? "Turn running · enter queues"
+          ? this.steerable()
+            ? "Turn running · enter steers"
+            : "Turn running · enter queues"
           : "Ask anything · / commands";
-    const hint = (hint0 ?? (busy && this.asking() === null ? "enter queue|esc stop" : "enter send|shift+enter newline|↑ history")).replace(/ · /g, "|");
+    const busyHint = this.steerable() ? "enter steer|esc stop" : "enter queue|esc stop";
+    const hint = (hint0 ?? (busy && this.asking() === null ? busyHint : "enter send|shift+enter newline|↑ history")).replace(/ · /g, "|");
     return {
       focus: !this.threadFocus && this.overlay === null && !consent,
       disabled,
@@ -1406,7 +1463,7 @@ export class Screen {
       mode: f?.mode ?? "default",
       hints: this.focusHints(consent, docked),
       tokens: f?.tokens != null && f.tokens > 0 ? from.kilo(f.tokens) : null,
-      cost: f?.micro_usd != null ? `$${(f.micro_usd / 1_000_000).toFixed(2)}` : "$ —",
+      cost: f?.micro_usd != null ? from.usd(f.micro_usd) : "$ —",
       model,
       model_error: f?.model_error ?? false,
       ctx: ctx != null && ctx.limit > 0 ? Math.min(Math.floor((ctx.used * 100) / ctx.limit), 100) : null,
@@ -1474,14 +1531,14 @@ export class Screen {
       let cost: el.content.CellV;
       if (meta.micro_usd != null) {
         micro += meta.micro_usd;
-        cost = `$${(meta.micro_usd / 1_000_000).toFixed(2)}`;
+        cost = from.usd(meta.micro_usd);
       } else {
         priced = false;
         cost = ["—", "d"];
       }
       turns.push([`${i + 1} ${echo}`, model, from.kilo(tk), cost]);
     });
-    const total = micro === 0 && !priced ? "$ —" : `${priced ? "" : "≥ "}$${(micro / 1_000_000).toFixed(2)}`;
+    const total = micro === 0 && !priced ? "$ —" : `${priced ? "" : "≥ "}${from.usd(micro)}`;
     return {
       state: turns.length === 0 ? "empty" : "ready",
       models: [[model, "", from.kilo(tok), total]],
@@ -1504,7 +1561,7 @@ export class Screen {
     const micro = f?.micro_usd ?? null;
     const cost =
       micro !== null && tokens !== null
-        ? `$${(micro / 1_000_000).toFixed(2)} · ${from.kilo(tokens)} tokens`
+        ? `${from.usd(micro)} · ${from.kilo(tokens)} tokens`
         : tokens !== null
           ? `$ — · ${from.kilo(tokens)} tokens`
           : "$ — · — tokens";
@@ -1513,7 +1570,10 @@ export class Screen {
       ["cost", cost],
       ["turns", String(turns)],
     ];
-    return linesOf(soft(() => el.feedback.exit({ harness: turns > 0 ? banner.harness : null, rows, resume: null, error: null }, w, this.mono())));
+    // The exact command that comes back to this session (decision 0019).
+    const session = nodeOf(doc, "banner")?.session ?? null;
+    const resume = session !== null ? `orrery --resume ${session}` : null;
+    return linesOf(soft(() => el.feedback.exit({ harness: turns > 0 ? banner.harness : null, rows, resume, error: null }, w, this.mono())));
   }
 
   /** The screen as `h` rows of `w` cells. */
@@ -1526,7 +1586,9 @@ export class Screen {
     if (this.armedAt !== null && now - this.armedAt >= 2000) this.armedAt = null;
     const consent = this.prompt() !== null;
     const [dock, hidden, dockedNode] = this.dockRows(doc, w);
-    const docked = dock.length > 0;
+    // Keys go to the dock only when it asks something: a question, or the node
+    // the host waits on. A panel there (the agents, L2·14) is read, not answered.
+    const docked = hidden !== null || dockedNode !== null;
     const consentRows = this.consentRows(w);
     // Toasts: right-aligned on the rows above the input, three seconds, two at most.
     for (const [text, kind] of this.toasts.filter(([, , at]) => now - at < 3000).slice(-2)) {
