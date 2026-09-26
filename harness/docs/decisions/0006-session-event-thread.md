@@ -1,5 +1,7 @@
 # 0006 · A session is an append-only event thread; everything else is a projection; sessions resume, list and search
 
+> **Amended by [decision 0011](0011-agent-tree-bounded-and-resumable.md):** adds run and agent entry kinds (§3 there) and resume of every agent in a run.
+
 **Status.** proposed — the user settled storage, location, command recording and description on 2026-09-24; the rest awaits review
 **Date.** 2026-09-24
 **Amends.** `plans/02-session-store.md` (the turn table, `events`, `materialise`, `list_sessions`, where the database lives); `plans/08-protocol-transport.md` open question 3 (which `seq` is the cursor, how cold replay works); `plans/17-cli.md` (the command tree's `session` noun, Task 7, Task 8 `replay`); `orrery-agui` drift list (`MESSAGES_SNAPSHOT` no longer unemitted); decision [0004](0004-prompt-dock-and-caret.md) (the dock gains the `/resume` picker, no new node)

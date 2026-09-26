@@ -1,5 +1,7 @@
 # 25 · Sessions as an event thread — resume, continue, list, search
 
+> **Amended by [decision 0011](../decisions/0011-agent-tree-bounded-and-resumable.md):** the log also carries a run's agents, messages, inboxes, locks, holds and claims, and resume continues every unfinished agent of the run, not only the main thread. Built in [`plans/27`](27-runs-agents-extensions.md) step 6, on steps 1–5 of this plan.
+
 **Goal.** A session is an append-only log of domain events in one user-level
 SQLite database; the model's context, the thread a client draws and the
 session listing are projections kept current on append. A person can

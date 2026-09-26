@@ -36,16 +36,16 @@ fixed.
 
 | Level | Customizable today | Target |
 | --- | --- | --- |
-| **Loop / flow** | **Fixed.** The shape (`turn.start` → `context.build` → provider → tools → `turn.end`) is the kernel's; the user sets caps, budgets and what runs at each phase (§4.6) | **User-definable.** How is the open question [Q1](#q1--how-does-the-flow-become-user-definable) |
+| **Loop / flow** | **Fixed.** The shape (`turn.start` → `context.build` → provider → tools → `turn.end`) is the kernel's; the user sets caps, budgets and what runs at each phase (§4.6) | **User-definable.** A run with an inbox and an agent tree in core; the loop driver, routers and orchestrators are extensions ([decisions 0008](decisions/0008-run-and-agents.md), [0009](decisions/0009-core-owns-the-boundary.md); [`plans/27`](plans/27-runs-agents-extensions.md)) |
 | Providers | Any, as an extension, one per vendor on its native wire; named instances with a `kind`; each declares its own setup steps ([`plans/03`](plans/03-provider-layer.md), [`plans/23`](plans/23-provider-setup.md), [decision 0003](decisions/0003-config-is-the-setup.md)) | Same |
 | Tools | Which exist, aliases, visible set per agent ([`plans/04`](plans/04-tool-registry.md)) | Same |
 | Context · memory | The whole memory provider, interceptors at `context.build`, compaction strategy ([`plans/12`](plans/12-memory.md)) | Same, and context assembly as a stage of a user's flow |
 | Permissions | Grants, consent mode, scope — under the managed clamp ([`plans/07`](plans/07-policy-broker-audit.md)) | Same: this is the boundary every harness sits behind |
 | Commands · host flows | Slash commands through a `Command` registry ([`plans/21`](plans/21-onboarding-and-model-switching.md)) | Contributed by a harness or an extension |
 | UI | **The host declares the whole UI** as one node tree over AG-UI — layout, banner, thread, overlay, dock, input, footer — and every client draws it with the design's elements, cell for cell ([decisions 0002](decisions/0002-declarative-ui-tree.md), [0007](decisions/0007-design-elements-are-the-contract.md); [`plans/22`](plans/22-declarative-ui-tree.md), [`plans/26`](plans/26-design-elements.md)) | Same, and a harness adds its own elements under the same contract |
-| Extensions | Which load, in which language, at which scope ([`plans/06`](plans/06-extension-host.md), [`plans/20`](plans/20-every-kind-on-the-wire.md)) | A harness is itself something you install |
+| Extensions | Which load, in which language, at which scope ([`plans/06`](plans/06-extension-host.md), [`plans/20`](plans/20-every-kind-on-the-wire.md)) | A harness is itself something you install; declared in one line, it registers what it offers at runtime — tools, commands, actions, state ([decision 0010](decisions/0010-extensions-register-at-runtime.md)) |
 | Config · profiles | Everything above the managed layer; a profile is a named bundle ([`plans/10`](plans/10-config-layers.md)) | A profile can name the harness (flow) it runs |
-| Orchestration | Sub-agents, workflow steps, join and gate strategy ([`plans/11`](plans/11-router-roles-orchestrator.md)) | Same, composable inside a user's flow |
+| Orchestration | Sub-agents, workflow steps, join and gate strategy ([`plans/11`](plans/11-router-roles-orchestrator.md)) | **An extension**, ours or the user's, on core's run and agent APIs; core keeps the tree, its limits and its log ([decisions 0009](decisions/0009-core-owns-the-boundary.md), [0011](decisions/0011-agent-tree-bounded-and-resumable.md)) |
 | Evals | Suites, cases, graders, the run matrix ([`plans/16`](plans/16-eval-runner.md)) | Harnesses compared against each other on the same suite |
 
 ## 3 · Principles
@@ -119,6 +119,11 @@ decision that says so (see the rules in [`decisions/`](decisions/README.md)).
     the host; an extension emits Tier 2 content only, so it can never fake
     the chrome. (decisions [0002](decisions/0002-declarative-ui-tree.md),
     [0007](decisions/0007-design-elements-are-the-contract.md))
+13. **Core owns the agent tree.** Whoever spawns an agent, core records its
+    parent, and the child's grant, limits and budget are each a subset of its
+    parent's; cancelling an agent cancels its subtree; every message between
+    agents passes the policy and is logged.
+    ([decision 0009](decisions/0009-core-owns-the-boundary.md))
 
 ## 5 · Decisions
 
@@ -133,13 +138,22 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0005](decisions/0005-reasoning-folded-and-instant-stop.md) | Reasoning is streamed and folded by default; Esc and Ctrl+D stop at once | accepted · 2026-09-24 | decision 0002; `orrery-agui` drift list |
 | [0006](decisions/0006-session-event-thread.md) | A session is an append-only event thread; everything else is a projection; sessions resume, list and search | proposed · 2026-09-24 | `plans/02`, `plans/25` |
 | [0007](decisions/0007-design-elements-are-the-contract.md) | The design's elements are the UI contract, cell for cell; one drawing per language; `Element` and `Overlay` nodes | accepted · 2026-09-25 | decisions 0002, 0004, 0005 |
+| [0008](decisions/0008-run-and-agents.md) | A run is the task; agents work inside it and talk through core — availability, locks, message modes, routers, internal agent tools; data decides | accepted · 2026-09-26 | decision 0001 (Q1), `architecture.md` §4.6, `plans/05` |
+| [0009](decisions/0009-core-owns-the-boundary.md) | Core owns the boundary; everything else is an extension, sub-agents included; invariant 13 | accepted · 2026-09-26 | `architecture.md` §4.7, §4.10; `plans/11`; §2, §4 |
+| [0010](decisions/0010-extensions-register-at-runtime.md) | Declaring an extension is one line; it registers tools, commands, actions and state at runtime; a config value is a cap | accepted · 2026-09-26 | `plans/06`, `plans/19`, `plans/21`; decision 0003 |
+| [0011](decisions/0011-agent-tree-bounded-and-resumable.md) | The agent tree is bounded, costs nothing while it waits, and resumes whole | accepted · 2026-09-26 | decision 0006, `plans/25` |
 
 ## 6 · Open questions
 
 ### Q1 · How does the flow become user-definable?
 
-Decision 0001 says *that* the loop's flow is the user's; not *how*. Candidates
-to weigh, none decided:
+Decision 0001 says *that* the loop's flow is the user's; not *how*.
+**Answered** by decisions [0008](decisions/0008-run-and-agents.md) and
+[0009](decisions/0009-core-owns-the-boundary.md): core runs a run — inbox,
+agent tree, stop rule, budget on every step — and the loop driver, routers and
+orchestrators are extensions that drive it by sending input. The driver's exact
+contract is settled in [`plans/27`](plans/27-runs-agents-extensions.md) step 2.
+The candidates it was weighed against:
 
 - **A declared flow.** The loop's phases become nodes a profile (or a harness
   package) wires into a graph: which stages, in which order, with which exits.

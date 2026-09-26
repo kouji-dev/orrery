@@ -1,5 +1,7 @@
 # 19 · Extension seams — core knows the trait, never the vendor
 
+> **Amended by [decision 0010](../decisions/0010-extensions-register-at-runtime.md):** every kind an extension offers is registered at runtime through `ExtCtx`, so the facade's hand-wiring listed here goes away kind by kind ([`plans/27`](27-runs-agents-extensions.md) step 5). Sub-agents and workflows join that list until plan 27 moves them (decision 0009).
+
 **Goal.** A third party adds a provider, a client, a runtime, a session store, an eval adapter or a config importer **without editing a core crate, without a cargo feature, and without our knowing what they built**. When this is done, no core crate names an implementation, and every first-party extension is registered through the same door a stranger's would be.
 
 **Covers.** The extensibility objective, as a contract rather than an aspiration. §4.7's distribution step and §6.7's contribution floor already assume this; the code does not yet honour it.

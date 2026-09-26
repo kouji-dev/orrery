@@ -1,5 +1,7 @@
 # 21 · Onboarding and model switching — bare `orrery` always opens
 
+> **Amended by [decision 0010](../decisions/0010-extensions-register-at-runtime.md):** the `Command` registry accepts commands an extension registers at runtime, alongside the built-ins.
+
 > **Amended by [decision 0003](../decisions/0003-config-is-the-setup.md).**
 > Keys may now live in `config.toml` (literal or `$VAR`); `/login`, `/logout`
 > and `orrery auth` are replaced by `/providers` and `orrery providers`;

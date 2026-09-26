@@ -1,5 +1,7 @@
 # 06 · Extension host — the boundary, the manifest, the ledger
 
+> **Amended by [decision 0010](../decisions/0010-extensions-register-at-runtime.md):** `[provides]` is no longer the contract. An extension is declared by an `[extensions.<id>]` table in `config.toml` and registers what it offers at runtime, each registration returning a disposer; `[requires]` stays in the manifest pending 0010's open question 1.
+
 **Goal.** The contract that cannot be changed later without breaking every extension written against it. A manifest, four runtimes (one of which is "compiled in"), a load ledger that reports what loaded, degraded, failed or was skipped, live unload that does not kill the session, and a first-party tool bundle that proves the API carries real work. When this is done, two extensions claiming `search` both work and killing one leaves the session alive.
 
 **Covers.** §4.7 in full · §4.13's manifest half (wasm is plan 14) · the `native` runtime (translation #14).

@@ -374,6 +374,8 @@ interface ProviderAuth {
 
 > **Amended by [decision 0001](decisions/0001-harness-creator-target.md):** the loop below is the *default* harness's. Its shape is no longer fixed — a user may define the flow; termination and caps stay the kernel's (vision.md §4, invariant 6).
 
+> **Amended by [decision 0008](decisions/0008-run-and-agents.md):** the unit of work is a **run** — an inbox (`steer`, `queue`, `inject`), a tree of agents and a stop rule — and the loop below is one agent's default driver inside it. See [`plans/27`](plans/27-runs-agents-extensions.md).
+
 **What it is.** The control flow the other five sit inside. One pass is context, provider, tool calls, results; the loop repeats until the provider asks for no more tools or a budget stops it.
 
 **How it should work.** Two exits, not one, and the second belongs to the kernel: a turn ends because the provider returned text only, or because a ceiling — turns, tokens, wall clock — was reached. Each pass appends its results to the tree before the next begins, so an interrupted loop resumes instead of restarting.
@@ -493,6 +495,8 @@ Four invariants keep this from becoming a second control flow. A role binding is
 That also settles the open question above: a model router is simply the `router` role bound to an agent. Left unbound, routing stays declarative and reproducible, which is what eval comparison needs.
 
 ### 4.7 · Extension host
+
+> **Amended by [decisions 0009](decisions/0009-core-owns-the-boundary.md) and [0010](decisions/0010-extensions-register-at-runtime.md):** core owns the boundary and everything else is an extension; an extension is declared in one line of `config.toml` and registers what it offers — tools, commands, actions, state — at runtime, each registration returning a disposer.
 
 **What it owns.** Process lifecycle for every extension, the RPC bridge, the load ledger.
 
@@ -804,6 +808,8 @@ audit = { sink = "otlp://collector.internal" }
 **Provenance and first run.** `orrery config explain <key>` prints the resolved value and the layer that set it. `orrery init` writes a workspace config from a chosen profile; `orrery import` reads an existing Claude Code or Codex setup — permissions, MCP servers, skills — into the equivalent layers, since we already parse both formats.
 
 ### 4.10 · Orchestrator — sub-agents, workflows, loops
+
+> **Amended by [decisions 0009](decisions/0009-core-owns-the-boundary.md) and [0011](decisions/0011-agent-tree-bounded-and-resumable.md):** sub-agents and workflows are an extension, not core. Core keeps the agent tree (invariant 13), its limits, guards and log; the orchestrator moves under [`plans/27`](plans/27-runs-agents-extensions.md)'s risk review.
 
 **What it owns.** Running bounded agent runs and driving deterministic sequences around them — the running, not the content. Agents and workflows are contributed by extensions or declared in config (§4.7); the orchestrator ships none of its own.
 

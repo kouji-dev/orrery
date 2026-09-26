@@ -1,5 +1,7 @@
 # 05 · Kernel — the turn loop, the phases, the facade
 
+> **Amended by [decision 0008](../decisions/0008-run-and-agents.md):** `run_turn` is no longer the unit of work; the kernel runs a run with an inbox and an agent tree, and this loop becomes the default driver. Rewritten by [`plans/27`](27-runs-agents-extensions.md).
+
 **Goal.** One loop: build context, call the provider, receive tool calls, dispatch them, append results, repeat until stop. Ten phases, typed interceptors that cannot do I/O, budgets the kernel enforces rather than trusts, one cancellation tree, and a facade that assembles the whole thing from a config. When this is done, `orrery run -p "…"` completes a real turn with a real tool call.
 
 **Covers.** §4.1 (kernel, phases, interceptors) · §4.6 (the loop shape; routing and roles are plan 11) · §4.3's `context.build` assembly order.

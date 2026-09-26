@@ -1,5 +1,7 @@
 # 11 · Router, roles and orchestrator — escalation as a decision, not a vibe
 
+> **Amended by [decision 0009](../decisions/0009-core-owns-the-boundary.md):** sub-agents and workflows become an extension; `bind_scope` moves into core's one spawn path. The move and its go/no-go criteria are in [`plans/27`](27-runs-agents-extensions.md), risk review A.
+
 **Goal.** The model proposes, the router disposes. Escalation from one pass to a bounded loop to a sub-agent to five sub-agents to a workflow is a request checked against declared rules and a budget, audited with the signal values behind it. Roles are named by the kernel and bound by config, so "plan with a large model, compact with a cheap one" is configuration. And every loop, everywhere, declares a termination predicate and a hard cap the kernel enforces. When this is done, a verify loop terminates on its own cap.
 
 **Covers.** §4.6's routing, rungs, fan-out, modes and roles · §4.10 in full.
