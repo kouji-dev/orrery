@@ -36,8 +36,31 @@ deterministic. Do both when the change touched this area.
 - [ ] Two `orrery --continue` at once → the second is refused naming the
   first's pid.
 - [ ] `run -p "…" --continue` → continues with the new prompt.
+- [ ] [both clients] Kill a run while sub-agents work, then `--continue` →
+  the thread says `[resumed] These agents were interrupted … sub-1 (created
+  by main) …`; they are **not** re-run (decision 0014 §7).
 - ⚠ known 2026-09-26: a continued session does not redraw its earlier
   conversation (plan 25 not finished).
+
+## C2 · Closing, the watchdog, lineage (decision 0014)
+
+- [ ] [both clients] Sub-agents working → Esc → they stop and the run stops;
+  the panel goes; nothing hangs.
+- [ ] An extension that asks to wind down (`Close::Wait`, none built in yet)
+  → the panel says `closing N agents… esc again to force`; a second Esc
+  forces at once; otherwise it is forced after `[agents] closeGrace`.
+- [ ] An agent created by a sub-agent shows `by sub-1 · …` in the panel.
+- [ ] A run where every agent waits with nothing to wake them stops with
+  `nothing in the run can make progress: … waits on …`.
+
+## C3 · A flat pool (decision 0014, `[extensions.pool]`)
+
+- [ ] Undeclared → the model has no `pool.map`.
+- [ ] `[extensions.pool] max_parallel = 2`, ask to map four tasks → four
+  agents `pool-1`…`pool-4`, never more than two busy in the panel; the tool
+  result lists every report in order.
+- [ ] Ask for 3 at once with the cap at 2 → the run stops naming
+  `extensions.pool.max_parallel`; `run -p` exits 3.
 
 ## D · Loop driver / router
 

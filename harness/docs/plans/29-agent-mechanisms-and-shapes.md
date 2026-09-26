@@ -154,4 +154,37 @@ workspace.
 
 ## State
 
-Not started. Docs only, 2026-09-26.
+Built, 2026-09-26. Each step landed with its tests, checked in both modes (the
+real ratatui and Ink TUIs through ConPTY; `run -p` / `--json`), fixture
+provider only.
+
+| Step | Where | Tests |
+| --- | --- | --- |
+| 0 · docs | `agent_tools` says "creator"; reference regenerated; amended notes (with decision 0014) | `the_reference_doc_matches_the_code` |
+| 1 · lineage | `AgentInfo.parent` reads as `creator` too; the panel names a creator that is not main (`by sub-1 · …`) | proto `an_agent_s_creator_reads_as_parent`; CLI `the_panel_shows_lineage_and_closing` |
+| 2 · event bus | `orrery-ext-api` `events.rs` (`EventBus`, `EventKind`, `Received::Lagged`); `ExtCtx::events()`; the harness publishes every tree event and run start/end/resume; RPC `events/subscribe` · `events/unsubscribe` · `events/event`; Node `ctx.events.subscribe`; `context-api.json` gains both calls | `events` unit tests; `mechanisms.rs` `an_extension_subscribes_…`; host-rpc `a_node_guest_subscribes_…`; the context-API conformance in Rust, RPC and Node |
+| 3 · watchdog | `Timing.progress`; `Agents::watch_progress` stops a run where nothing works and something waits (`RunStop::Failed` `no-progress`, naming the waits); lock events; a stopped run now ends every wait (`until`, `wait_for`) | `a_run_where_nothing_can_make_progress_…`, `a_busy_run_is_left_alone`, `a_cycle_across_asks_and_a_lock_…` |
+| 4 · lifecycle | `orrery-ext-api` `lifecycle.rs` (`AgentLifecycle`, `Close`); `ExtCtx::lifecycle`; spawns recorded by owner (`SPAWN_OWNER`, entry `owner`); `Harness::close_agents`; `[agents] closeGrace`, `waitTimeout`; the CLI's cancel asks first and a second cancel forces | `an_extension_that_lingers_is_forced_at_the_grace`, `forcing_does_not_wait_…`, `by_default_…_cancelled_at_once`; real TUI: Esc stops sub-agents in both clients |
+| 5 · resume interface | the harness restores the lineage as a record, asks each owner's `on_resume`, and tells the creator (inbox and the thread, via the bus); the Ink/external path now auto-continues too | harness `resume.rs` (both cases); real TUI in both clients: kill mid-run, `--continue` names the interrupted |
+| 6 · reserved names | `Registry::reserve`; core's agent tools reserved at build; built-ins still shadowable | tools `built_ins_shadow_by_name_but_reserved_names_are_refused`; `mechanisms.rs` asserts the reservation in a built harness |
+| 7 · the pool | new `extensions/crates/orrery-ext-pool`: `pool.map` over `spawn` + `join` + `limit_exceeded` only; core gained `join` (and `SpawnRequest.joined`, so a fast agent's report is never lost to its creator's inbox) | pool unit tests; CLI `tests/pool.rs`; `the_pool_never_runs_more_than_it_was_asked_at_once` |
+| 8 · clients | the panel's lineage and closing line in both clients; conformance fixture `ui-agents-closing` (27 scenarios) | ratatui snapshot, orrery-client, sdk-ts, Ink conformance |
+| 9 · verify | `cargo xtask deps-check` (the pool depends only on published crates); clippy `-D warnings` on every touched crate | — |
+
+**What the proof found.** The pool needed one mechanism core lacked: waiting
+for one agent and taking its report (`join`), with the report kept for the
+joiner even when the agent ends before the join begins. Nothing
+tree-specific: the pool never names a parent-child rule.
+
+**Not built:**
+
+- `orrery-ext-subagents` registers no lifecycle: the defaults (cancel on
+  close, respawn nothing) are the ones step 5 asks for.
+- A client cannot subscribe to the bus over the control wire; extensions can
+  (native and RPC), and the host itself does.
+- A graceful close that tells the agents to wrap up (a `Close::Wait`
+  extension that steers them) — no built-in extension asks for one yet, so the
+  closing line shows only for such an extension; the default closes at once.
+- Open questions of decision 0014 stay open: the exact line, the run
+  blackboard, the watchdog's rule beyond "nothing works and something waits",
+  per-workspace shadowing of built-ins.

@@ -5505,6 +5505,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "orrery-ext-agent-personas"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "orrery-ext-api",
+ "orrery-proto",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "orrery-ext-agents-default"
 version = "0.0.0"
 dependencies = [
@@ -5593,6 +5606,19 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "orrery-ext-pool"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "orrery-ext-api",
+ "orrery-proto",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -5825,12 +5851,14 @@ dependencies = [
  "orrery-client-json",
  "orrery-client-ratatui",
  "orrery-config",
+ "orrery-ext-agent-personas",
  "orrery-ext-agents-default",
  "orrery-ext-api",
  "orrery-ext-git",
  "orrery-ext-graders",
  "orrery-ext-lsp",
  "orrery-ext-memory-file",
+ "orrery-ext-pool",
  "orrery-ext-provider-anthropic",
  "orrery-ext-provider-fixture",
  "orrery-ext-provider-gemini",

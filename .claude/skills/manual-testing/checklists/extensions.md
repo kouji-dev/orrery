@@ -55,6 +55,18 @@ registered). `degraded` for providers is expected (no `net` grant by default).
 
 - Covered in `runs-agents.md` §B.
 
+## pool (decision 0014)
+
+- Covered in `runs-agents.md` §C3.
+
+## Event bus and lifecycle (for extension authors, decision 0014)
+
+- [ ] A Node extension calling `ctx.events.subscribe(["agent"], cb)` hears
+  `spawned` / `changed`; a bad kind is refused naming the kinds; `stop()`
+  ends it.
+- [ ] An extension registering a tool named `agent_done` → refused (ledger
+  `Reserved`); a closer layer's `builtin.bash` still shadows ours.
+
 ## workflows (orchestrator)
 
 - [ ] `& $orrery workflow` → lists declared workflows; `workflow check`
@@ -91,7 +103,27 @@ registered). `degraded` for providers is expected (no `net` grant by default).
   `docs/plans/18-writing-an-extension.md`), `ext test <id>` boots its guest,
   its tools and offers appear in `ext show`.
 
-## Personas (plan 28, not built yet)
+## agent-personas (decision 0013, plan 28)
 
-- Add steps here when plan 28 lands: `.orrery/agents/*.md`, `/agents`,
-  `spawn_agents { agent: … }`, `bash(readonly)` denial.
+Setup: `[extensions.agent-personas]` in `~/.orrery/config.toml`; copy
+`harness/extensions/crates/orrery-ext-agent-personas/examples/code-reviewer.md`
+to `~/.orrery/agents/`.
+
+- [ ] [both] `/agents` → an aligned table: `code-reviewer  user
+  builtin.read, …, builtin.bash(readonly)  Reviews a change…`.
+- [ ] No persona files → `/agents` says where to put one and shows the header.
+- [ ] Ask "have the code reviewer look at my last change" → the model calls
+  `spawn_agents` with `agent: code-reviewer`; the agents panel shows
+  `code-reviewer-1`; the tool line says ``model … (from agent `code-reviewer`)``
+  when the persona sets one.
+- [ ] The reviewer running `git diff` works; running `rm …` or `ls; rm …` is
+  denied: "`code-reviewer` may run `builtin.bash` only for: readonly".
+- [ ] `spawn_agents { agent: "writer" }` (unknown) → "no agent `writer`; these
+  exist: code-reviewer".
+- [ ] A file with `color: red` → the extension fails to load naming
+  `<file>:<line>` and ``unknown key `color` ``; `orrery ext list` shows it
+  failed, the rest works.
+- [ ] Same name in `~/.orrery/agents` and a trusted workspace's
+  `.orrery/agents` → `/agents` says `workspace`.
+- [ ] Non-interactive: `"/agents" | & $orrery` lists them;
+  `orrery ext show agent-personas` shows `/agents`.

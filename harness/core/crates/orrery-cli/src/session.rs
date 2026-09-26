@@ -103,6 +103,11 @@ struct Live {
     agent_steps: std::collections::HashMap<String, String>,
     /// When each sub-agent first showed in the panel, on the host's clock.
     agent_started: std::collections::HashMap<String, u64>,
+    /// The line under the panel's rows while agents close (decision 0014
+    /// §6): `closing 3 agents… esc again to force`.
+    agents_note: Option<String>,
+    /// The agents as last drawn, so a note redraws them.
+    agents_seen: Vec<orrery_proto::AgentInfo>,
 }
 
 impl std::fmt::Debug for Publisher {
@@ -518,8 +523,9 @@ impl Publisher {
     /// while the run has sub-agents; gone when it has none.
     pub fn ui_agents(&self, agents: &[orrery_proto::AgentInfo]) {
         let now = self.hub.clock().now_ms();
-        let rows: Vec<serde_json::Value> = {
+        let (rows, note): (Vec<serde_json::Value>, Option<String>) = {
             let mut live = self.state.lock().expect("publisher");
+            live.agents_seen = agents.to_vec();
             let mut rows = Vec::new();
             for a in agents.iter().filter(|a| a.parent.is_some()) {
                 let started = *live.agent_started.entry(a.id.clone()).or_insert(now);
@@ -541,6 +547,12 @@ impl Publisher {
                     _ => ("running", String::new()),
                 };
                 let secs = now.saturating_sub(started) / 1000;
+                // Lineage (decision 0014): who created it, when not the main
+                // agent — every agent's creator is visible, whatever the shape.
+                let step = match a.parent.as_deref() {
+                    Some(creator) if creator != "main" => format!("by {creator} · {step}"),
+                    _ => step,
+                };
                 rows.push(serde_json::json!({
                     "name": a.id,
                     "state": state,
@@ -552,18 +564,37 @@ impl Publisher {
             if rows.is_empty() {
                 live.agent_started.clear();
                 live.agent_steps.clear();
+                live.agents_note = None;
             }
-            rows
+            (rows, live.agents_note.clone())
         };
         if rows.is_empty() {
             self.ui(|v| v.take(crate::view::DOCK, AGENTS));
         } else {
+            let mut props = serde_json::json!({ "items": rows });
+            if let Some(note) = note {
+                props["note"] = serde_json::json!([note, true]);
+            }
             let node = orrery_proto::Node::new(orrery_proto::NodeKind::Element {
                 el: "agents".to_owned(),
-                props: serde_json::json!({ "items": rows }),
+                props,
             });
             self.ui(|v| v.put(crate::view::DOCK, AGENTS, node));
         }
+    }
+
+    /// The line under the agents panel while agents close, or none
+    /// (decision 0014 §6): the panel redraws with it.
+    pub fn ui_agents_note(&self, note: Option<String>) {
+        let agents = {
+            let mut live = self.state.lock().expect("publisher");
+            if live.agents_note == note {
+                return;
+            }
+            live.agents_note = note;
+            live.agents_seen.clone()
+        };
+        self.ui_agents(&agents);
     }
 
     /// Input that joined the run in flight (decision 0008): drawn inside
@@ -1132,6 +1163,8 @@ pub struct Setup {
     pub skills: Vec<orrery_skills::SkillRef>,
     /// Core's ceiling on the agent tree, from `[tree]` (decision 0011).
     pub tree: orrery_agents::AgentLimits,
+    /// How long agents wait and close, from `[agents]` (decision 0014).
+    pub timing: orrery_agents::Timing,
     /// Each extension's `[extensions.<id>]` parameters (decision 0010).
     pub extension_params: std::collections::BTreeMap<String, serde_json::Value>,
     /// Which session to open (`--continue`, `--resume`).
@@ -1318,6 +1351,7 @@ impl Session {
         config.audit = audit;
         config.kernel = setup.kernel.clone();
         config.tree = setup.tree;
+        config.timing = setup.timing;
         config.extension_params = setup.extension_params.clone();
         config.session = setup.session.clone();
         config.holder = setup.holder.clone();
@@ -1433,9 +1467,31 @@ impl Session {
         // The store is keyed by turn, which is what makes sealing possible; the
         // harness has no other way to know which turn is running.
         harness.surfaces().begin_turn(turn);
-        match harness
+        // The host subscribes to the run's bus like any extension: a
+        // continued run that left agents interrupted says so in the thread
+        // (decision 0014 §7).
+        let resumed = {
+            let mut runs = harness
+                .offers()
+                .bus()
+                .subscribe(&[orrery_ext_api::events::EventKind::Run]);
+            let publisher = publisher.clone();
+            tokio::spawn(async move {
+                while let Some(r) = runs.next().await {
+                    if let orrery_ext_api::events::Received::Event { event } = r
+                        && event.what == "resumed"
+                        && let Some(note) = event.detail["note"].as_str()
+                    {
+                        publisher.note(note);
+                    }
+                }
+            })
+        };
+        let ran = harness
             .run_named(&turn.to_string(), orrery_proto::UserInput::text(prompt), cancel)
-            .await
+            .await;
+        resumed.abort();
+        match ran
         {
             Ok(stop) => {
                 // Sealed **before** `turn.settled` goes out: a client that has
@@ -1543,6 +1599,24 @@ mod agents_panel {
             availability: orrery_proto::Availability::Open,
             locked_by: None,
         }
+    }
+
+    /// Decision 0014: the panel names an agent's creator when it is not the
+    /// main agent, and says so while agents close.
+    #[test]
+    fn the_panel_shows_lineage_and_closing() {
+        let (hub, publisher) = declared();
+        let grandchild = orrery_proto::AgentInfo {
+            parent: Some("sub-1".into()),
+            depth: 2,
+            ..agent("sub-2", orrery_proto::AgentStatus::Busy { task: "read".into() })
+        };
+        publisher.ui_agents(&[agent("sub-1", orrery_proto::AgentStatus::Busy { task: "plan".into() }), grandchild]);
+        let got = wire(&hub);
+        assert!(got.contains("by sub-1 · read"), "{got}");
+        assert!(!got.contains("by main"), "the main agent is not named: {got}");
+        publisher.ui_agents_note(Some("closing 2 agents… esc again to force".into()));
+        assert!(wire(&hub).contains("closing 2 agents… esc again to force"));
     }
 
     /// Decision 0008: the dock holds the agents panel while the run has

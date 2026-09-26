@@ -25,7 +25,34 @@ export const METHOD = {
   stateWatch: "state/watch",
   stateUnwatch: "state/unwatch",
   stateChanged: "state/changed",
+  // Decision 0014 §5: the run's event bus, by kind.
+  eventsSubscribe: "events/subscribe",
+  eventsUnsubscribe: "events/unsubscribe",
+  eventsEvent: "events/event",
 };
+
+/**
+ * `events.subscribe(kinds, onEvent)` over this connection (decision 0014 §5):
+ * `onEvent` gets each `{ t: "event", event }` of those kinds — `run`,
+ * `agent`, `message`, `wait`, `lock`, `state`; none means all — or
+ * `{ t: "lagged", missed }` when it fell behind. Resolves to `stop()`.
+ * `subscribers` is the connection's map of subscription id → callback.
+ */
+export function eventsOver(peer, subscribers) {
+  return {
+    async subscribe(kinds, onEvent) {
+      const { subscription } = await peer.request(METHOD.eventsSubscribe, { kinds: kinds ?? [] });
+      subscribers.set(subscription, onEvent);
+      let stopped = false;
+      return async () => {
+        if (stopped) return;
+        stopped = true;
+        subscribers.delete(subscription);
+        await peer.request(METHOD.eventsUnsubscribe, { subscription });
+      };
+    },
+  };
+}
 
 /**
  * The context API's `watch(ext, key, onChange)` over this connection
@@ -89,7 +116,7 @@ class Ui {
  * `signal` is an `AbortSignal` that fires on `$/cancel` — `turn.cancel` reaches
  * one call, not the connection.
  */
-export function makeCtx(peer, { call, tool, budget, signal, watch }) {
+export function makeCtx(peer, { call, tool, budget, signal, watch, events }) {
   const guard = () => {
     if (signal.aborted) throw new DOMException("cancelled", "AbortError");
   };
@@ -101,6 +128,7 @@ export function makeCtx(peer, { call, tool, budget, signal, watch }) {
     signal,
     ui: new Ui(),
     watch,
+    events,
     fs: {
       /** What is under a directory. What this call may not read is not named. */
       async list(path, { recursive = false, limit = 20000 } = {}) {

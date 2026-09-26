@@ -370,8 +370,35 @@ impl Kernel {
         budget: Option<orrery_proto::Budget>,
         model: Option<String>,
     ) -> Result<RunStop, KernelError> {
+        self.run_persona(lease, first, inbox, cancel, budget, model, None).await
+    }
+
+    /// [`Kernel::run_as`], as a persona (decision 0013): `persona` is its name
+    /// and its instructions, a section after the harness's own system prompt —
+    /// never in place of it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Kernel::run`].
+    #[allow(clippy::too_many_arguments)]
+    pub async fn run_persona(
+        &self,
+        lease: BranchLease,
+        first: TurnInput,
+        inbox: Arc<Inbox>,
+        cancel: CancellationToken,
+        budget: Option<orrery_proto::Budget>,
+        model: Option<String>,
+        persona: Option<(String, String)>,
+    ) -> Result<RunStop, KernelError> {
         let agent = first.scope.agent.clone();
         let run = crate::turn::CURRENT_AGENT.scope(agent, self.run_inner(lease, first, &inbox, cancel, budget));
+        let run = async move {
+            match persona {
+                Some(p) => crate::turn::PERSONA.scope(p, run).await,
+                None => run.await,
+            }
+        };
         let stop = match model {
             Some(model) => crate::turn::MODEL_OVERRIDE.scope(model, run).await,
             None => run.await,

@@ -8,17 +8,34 @@
 use crate::grant::{Grant, GrantSpec};
 use crate::scope::AgentScope;
 
-/// What an agent a role may be bound to declares.
+/// What an agent a role may be bound to declares — and, for a persona
+/// (decision 0013), who it is: its instructions, when to use it, what it runs
+/// on.
 ///
-/// Only the parts binding cares about: what it may do, and what it may see.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// Binding reads only `grant` and `tools`; the persona fields never widen
+/// anything.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct RoleAgentDef {
-    /// Its name, as a `[roles]` line spells it.
+    /// Its name, as a `[roles]` line or a spawn's `agent` spells it.
     pub name: String,
     /// What it asks for. A declaration narrows; it never substitutes.
     pub grant: GrantSpec,
     /// The tools it asks to see. Empty means "whatever the step sees".
     pub tools: Vec<String>,
+    /// When to use it, for the model that delegates (decision 0013).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Its instructions: a persona file's body. Added to the harness's own
+    /// system prompt, never replacing it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    /// The model it runs on, when the spawn names none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The effort it is asked for, when the spawn names none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 impl RoleAgentDef {
@@ -42,6 +59,34 @@ impl RoleAgentDef {
     #[must_use]
     pub fn seeing(mut self, tools: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.tools = tools.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Say when to use it.
+    #[must_use]
+    pub fn described(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Give it instructions (a persona's body).
+    #[must_use]
+    pub fn prompted(mut self, prompt: impl Into<String>) -> Self {
+        self.prompt = Some(prompt.into());
+        self
+    }
+
+    /// Run it on this model.
+    #[must_use]
+    pub fn on_model(mut self, model: impl Into<String>) -> Self {
+        self.model = Some(model.into());
+        self
+    }
+
+    /// Ask it for this effort.
+    #[must_use]
+    pub fn with_effort(mut self, effort: impl Into<String>) -> Self {
+        self.effort = Some(effort.into());
         self
     }
 }
@@ -117,5 +162,27 @@ mod tests {
         };
         let bound = bind_scope(&step, &RoleAgentDef::named("reviewer").seeing(["builtin.read"]));
         assert_eq!(bound.tools, v(&["builtin.read"]), "not emptied by a pattern");
+    }
+
+    #[test]
+    fn a_persona_round_trips_and_its_fields_do_not_touch_scope() {
+        let def = RoleAgentDef::named("code-reviewer")
+            .seeing(["builtin.read"])
+            .described("Reviews a change")
+            .prompted("You are a code reviewer.")
+            .on_model("small")
+            .with_effort("low");
+        let json = serde_json::to_value(&def).unwrap();
+        assert_eq!(serde_json::from_value::<RoleAgentDef>(json).unwrap(), def);
+        let bare: RoleAgentDef = serde_json::from_value(serde_json::json!({ "name": "x" })).unwrap();
+        assert_eq!(bare, RoleAgentDef::named("x"), "every field but the name is optional");
+        let step = AgentScope {
+            agent: "main".into(),
+            branch: BranchId::new(),
+            tools: v(&["builtin.read", "builtin.write"]),
+            grant: Grant::nothing(),
+        };
+        let plain = RoleAgentDef::named("code-reviewer").seeing(["builtin.read"]);
+        assert_eq!(bind_scope(&step, &def), bind_scope(&step, &plain));
     }
 }

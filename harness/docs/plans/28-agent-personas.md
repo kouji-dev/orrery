@@ -136,4 +136,33 @@ more allowlist presets, and a `/agents new` flow.
 
 ## State
 
-Not started. Docs only, 2026-09-26.
+> **Reworked by [decision 0021](../decisions/0021-the-agents-extension.md) and [plan 31](31-the-agents-extension.md):** the extension becomes `agents`, an agent file is run through core by `agents.spawn` (not `spawn_agents { agent }`), and "persona" is dropped as a concept — an agent's instructions are its system prompt, with one command per agent and `/agents create`.
+
+Built, 2026-09-26. Each step landed with its tests; both modes were run on the
+real binary (ConPTY for ratatui and Ink, `run -p --json` and the stdin pipe),
+fixture provider only.
+
+| Step | Where | Tests |
+| --- | --- | --- |
+| 1 · the definition grows | `orrery-proto` `roles.rs` (`description`, `prompt`, `model`, `effort`; serde), RPC `OffersWire.agents`, Node SDK `agents` | `roles` unit test, `orrery-host-rpc/tests/offers.rs`, `ext-sdk/test/sdk.test.mjs` |
+| 2 · a spawn names a persona | `SpawnRequest.agent` / `.prompt` / `.grant`; the facade fills unset fields from the definition and forces the persona's name as the id prefix; `SpawnSpec.prompt`; kernel `run_persona` + the `PERSONA` task-local (a `## <name>` section after the harness prompt) | `orrery-harness/tests/personas.rs` |
+| 3 · `spawn_agents` takes `agent` | call → persona → `[extensions.subagents]` → default, reported as ``from agent `<name>` ``; unknown names refused, listing what exists | `orrery-ext-subagents` unit test, `orrery-cli/tests/subagents.rs` |
+| 4 · the policy sees the agent | `PolicyHandler::deny_for` (defaults to `deny`); `NarrowingGate` passes `scope.agent` | `offers_wired.rs` (allowlist on a real dispatch) |
+| 5 · discovery finds `agents/` | `ItemKind::Agent`, `*.md` only, closest layer wins per name, workspace only when trusted; the harness hands `$found` / `$workspace` to the extension | `orrery-config` discover tests |
+| 6 · the extension | `extensions/crates/orrery-ext-agent-personas` (parser, registration, prompt section, allowlist policy with the `readonly` preset, `dirs`) | 10 unit tests |
+| 7 · `/agents` | registered by the extension; `ext show agent-personas` | `orrery-cli/tests/subagents.rs` |
+| 8 · end to end | `run -p --json` delegates to `code-reviewer-1`; ratatui and Ink list personas and show `code-reviewer-1` in the agents panel | CLI tests; ConPTY run |
+| 9 · verify | clippy `-D warnings` on every touched crate, `deps-check` | — |
+
+**Not built, and why:**
+
+- **Resume of a persona's instructions.** A persona child restored by
+  `--continue` keeps its model but not its `## <name>` section: the restore
+  record has no field for it, and plan 29 moves restoring into each
+  extension's `on_resume`.
+- **The end-to-end allowlist denial goes through `offers_wired.rs`**, not a
+  `run -p` with the child calling bash: the fixture's passes are shared by the
+  main agent and the child, so which one gets a pass is a race.
+- **`spawn_agents` is not in `docs/reference/agent-tools.md`**: that file lists
+  core's internal agent tools; `spawn_agents` is the sub-agent extension's.
+- Decision 0013's open questions stay open.

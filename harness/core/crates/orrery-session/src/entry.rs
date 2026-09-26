@@ -85,6 +85,9 @@ pub enum EntryKind {
         /// Its limits: depth left, children, concurrent, agents.
         #[serde(default)]
         limits: [u32; 4],
+        /// The extension that spawned it, when one did (decision 0014 §6).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner: Option<String>,
     },
     /// An agent's status or availability changed.
     #[serde(rename = "agent.status")]
@@ -262,6 +265,7 @@ mod tests {
                 grant: orrery_proto::Grant::nothing(),
                 budget: None,
                 limits: [1, 2, 3, 4],
+                owner: Some("subagents".into()),
             },
             EntryKind::AgentStatus {
                 id: "sub-1".into(),

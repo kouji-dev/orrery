@@ -41,7 +41,7 @@
 // **Read `README.md` before trusting the loader hook.** Stripping `fs` and
 // `child_process` is an SDK convenience, not a boundary the host enforces.
 
-import { METHOD, makeCtx, outcome, watchOver } from "./ctx.mjs";
+import { METHOD, eventsOver, makeCtx, outcome, watchOver } from "./ctx.mjs";
 import { BrokerDenied, Cancelled, Peer } from "./rpc.mjs";
 
 export { BrokerDenied, Cancelled, outcome };
@@ -75,6 +75,9 @@ export async function serve(definition, { input = process.stdin, output = proces
   // Watch id → callback, for `state/changed` (decision 0016).
   const watchers = new Map();
   let watch = () => Promise.reject(new Error("not connected"));
+  // Subscription id → callback, for `events/event` (decision 0014 §5).
+  const subscribers = new Map();
+  let events = { subscribe: () => Promise.reject(new Error("not connected")) };
 
   const peer = new Peer(input, output, {
     async request(method, params) {
@@ -96,7 +99,7 @@ export async function serve(definition, { input = process.stdin, output = proces
         case METHOD.action: {
           const action = definition.actions?.[params.action];
           if (!action) throw new Error(`no action \`${params.action}\``);
-          return await action.run(params.args ?? {}, actionCtx(peer, params.caller, watch));
+          return await action.run(params.args ?? {}, actionCtx(peer, params.caller, watch, events));
         }
 
         case METHOD.call: {
@@ -107,7 +110,7 @@ export async function serve(definition, { input = process.stdin, output = proces
           const controller = new AbortController();
           inFlight.set(params.call, controller);
           try {
-            return { outcome: await run(peer, tool, params, controller.signal, watch) };
+            return { outcome: await run(peer, tool, params, controller.signal, watch, events) };
           } finally {
             inFlight.delete(params.call);
           }
@@ -128,6 +131,10 @@ export async function serve(definition, { input = process.stdin, output = proces
         watchers.get(params?.watch)?.(params?.value);
         return;
       }
+      if (method === METHOD.eventsEvent) {
+        subscribers.get(params?.subscription)?.(params?.received);
+        return;
+      }
       if (method !== METHOD.cancel) return;
       // One call, not the connection.
       const controller = inFlight.get(params?.call ?? params?.id);
@@ -137,6 +144,7 @@ export async function serve(definition, { input = process.stdin, output = proces
   });
 
   watch = watchOver(peer, watchers);
+  events = eventsOver(peer, subscribers);
   await peer.listen();
 }
 
@@ -159,11 +167,13 @@ function offersOf(definition) {
       description: c.description ?? "",
       action: c.action,
     })),
+    // Personas (decision 0013): each only narrows what its spawner has.
+    agents: Object.entries(definition.agents ?? {}).map(([name, a]) => ({ ...a, name })),
   };
 }
 
 /** What an action runs with: who called, and the extension's own state. */
-function actionCtx(peer, caller, watch) {
+function actionCtx(peer, caller, watch, events) {
   return {
     caller,
     state: {
@@ -171,17 +181,19 @@ function actionCtx(peer, caller, watch) {
       set: (key, value) => peer.request(METHOD.stateSet, { key, value }),
     },
     watch,
+    events,
   };
 }
 
 /** Run one tool and turn whatever it did into an `Outcome`. */
-async function run(peer, tool, params, signal, watch) {
+async function run(peer, tool, params, signal, watch, events) {
   const ctx = makeCtx(peer, {
     call: params.call,
     tool: params.tool,
     budget: params.budget,
     signal,
     watch,
+    events,
   });
   try {
     const answer = await tool.run(params.input ?? {}, ctx);
@@ -212,9 +224,14 @@ function validate(definition) {
   if (!definition || typeof definition !== "object") {
     throw new TypeError("defineExtension takes an object");
   }
-  const offers = definition.actions || definition.state || definition.commands;
+  const offers = definition.actions || definition.state || definition.commands || definition.agents;
   if (!offers && (!definition.tools || typeof definition.tools !== "object")) {
-    throw new TypeError("an extension declares `tools`, or `actions` / `state` / `commands`");
+    throw new TypeError("an extension declares `tools`, or `actions` / `state` / `commands` / `agents`");
+  }
+  for (const [name, agent] of Object.entries(definition.agents ?? {})) {
+    if (typeof agent?.description !== "string" || agent.description === "") {
+      throw new TypeError(`agent \`${name}\` has no \`description\`: the model that delegates could not choose it`);
+    }
   }
   definition.tools ??= {};
   for (const [name, action] of Object.entries(definition.actions ?? {})) {

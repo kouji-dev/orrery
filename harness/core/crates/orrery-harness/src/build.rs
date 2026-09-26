@@ -268,6 +268,8 @@ pub struct ResolvedConfig {
     pub kernel: KernelConfig,
     /// Core's ceiling on the agent tree (`[tree]`, decision 0011).
     pub tree: orrery_agents::AgentLimits,
+    /// How long agents wait and close (`[agents]`, decision 0014).
+    pub timing: orrery_agents::Timing,
     /// Each extension's `[extensions.<id>]` parameters (decision 0010).
     pub extension_params: std::collections::BTreeMap<String, serde_json::Value>,
     /// Which session to open: new, the latest (`--continue`), or a named one.
@@ -328,7 +330,12 @@ impl ResolvedConfig {
             surfaces: None,
             kernel,
             tree: crate::config::tree_limits(&resolved.values, &resolved.profile.name),
-            extension_params: crate::config::extension_params(&resolved.values),
+            timing: crate::config::agent_timing(&resolved.values, &resolved.profile.name),
+            extension_params: crate::config::with_personas(
+                crate::config::extension_params(&resolved.values),
+                &resolved.manifest,
+                &resolved.root,
+            ),
             session: crate::resume::SessionChoice::New,
             holder: "run".to_owned(),
             driver: resolved.values.str("driver").map(str::to_owned),
@@ -356,6 +363,7 @@ impl ResolvedConfig {
             surfaces: None,
             kernel: KernelConfig::default(),
             tree: orrery_agents::AgentLimits::default(),
+            timing: orrery_agents::Timing::default(),
             extension_params: std::collections::BTreeMap::new(),
             session: crate::resume::SessionChoice::New,
             holder: "run".to_owned(),
@@ -613,6 +621,9 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     for spec in orrery_agents::AgentTools::specs() {
         registry.register(&agent_ext, Layer::Project, spec);
     }
+    // Core's agent tools are fixed: no extension replaces them (decision
+    // 0014 §4). Built-ins such as `builtin.bash` stay shadowable by name.
+    registry.reserve(&agent_ext);
     agent_tools.set_offers(offers.clone());
     // Every action call passes the policy (invariant 2): an action is named
     // like a tool, `<ext>.<action>`, so `deny = ["tool(theme.*)"]` covers it.
@@ -842,10 +853,21 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     );
     // The agent tree runs every agent on this kernel; the internal tools reach
     // it once both exist.
-    let agents = orrery_agents::Agents::new(kernel.clone(), store.clone(), config.tree);
+    let agents = orrery_agents::Agents::with_timing(kernel.clone(), store.clone(), config.tree, config.timing);
     agent_tools.attach(&agents);
-    agents.set_sink(recorder.agent_sink());
-    offers.set_agents(Arc::new(TreeFacade(agents.clone())));
+    // Every tree event goes to the session log, and onto the run's event
+    // bus for whoever subscribed (decision 0014 §5).
+    {
+        let log = recorder.agent_sink();
+        let bus = offers.bus().clone();
+        agents.set_sink(Arc::new(move |event| {
+            log(event);
+            for e in crate::events::of(event) {
+                bus.publish(e);
+            }
+        }));
+    }
+    offers.set_agents(Arc::new(TreeFacade(agents.clone(), Arc::downgrade(&offers))));
     // The router the config names, registered by an extension.
     if let Some(name) = &config.router {
         match offers.router(name) {
@@ -1025,15 +1047,41 @@ impl orrery_kernel::Driver for DriverAdapter {
 }
 
 /// Core's agent tree, as extensions reach it (decision 0009 section 2).
-struct TreeFacade(Arc<orrery_agents::Agents>);
+///
+/// It holds the registry weakly — the registry holds it — to look personas up
+/// (decision 0013).
+struct TreeFacade(Arc<orrery_agents::Agents>, std::sync::Weak<orrery_ext_api::offer::ExtRegistry>);
 
 #[async_trait::async_trait]
 impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
     async fn spawn(
         &self,
         parent: &str,
-        request: orrery_ext_api::offer::SpawnRequest,
+        mut request: orrery_ext_api::offer::SpawnRequest,
     ) -> Result<String, String> {
+        // A persona fills what the request left unset (decision 0013); what it
+        // asks for still only narrows, in the spawn below.
+        if let Some(name) = request.agent.clone() {
+            let found = self.1.upgrade().map(|offers| offers.agent_definition(&name));
+            let def = match found {
+                Some(Ok(def)) => def,
+                Some(Err(known)) if !known.is_empty() => {
+                    return Err(format!("no agent `{name}`; these exist: {}", known.join(", ")));
+                }
+                _ => return Err(format!("no agent `{name}`: no extension registered any agents")),
+            };
+            if request.tools.is_none() && !def.tools.is_empty() {
+                request.tools = Some(def.tools.clone());
+            }
+            if request.grant.is_none() && def.grant != orrery_proto::GrantSpec::default() {
+                request.grant = Some(def.grant.clone());
+            }
+            request.model = request.model.or(def.model.clone());
+            request.prompt = request.prompt.or(def.prompt.clone());
+            // Always the persona's own name: its id (`code-reviewer-2`) is what
+            // its tool allowlist policy recognises it by.
+            request.name = Some(def.name.clone());
+        }
         let limits = match (request.max_depth, request.max_children) {
             (None, None) => None,
             (depth, children) => {
@@ -1057,11 +1105,12 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
                 orrery_agents::SpawnSpec {
                     task: request.task,
                     tools: request.tools,
-                    grant: None,
+                    grant: request.grant,
                     limits,
                     budget,
                     name: request.name,
                     model: request.model,
+                    prompt: request.prompt,
                 },
             )
             .await
@@ -1079,6 +1128,32 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
             limit,
             usage: orrery_proto::Usage::default(),
         });
+    }
+
+    async fn spawn_as(
+        &self,
+        ext: &str,
+        parent: &str,
+        request: orrery_ext_api::offer::SpawnRequest,
+    ) -> Result<String, String> {
+        // Recorded as the extension's (decision 0014 §6): it is asked how to
+        // close and resume what it spawned. A joined agent's report is kept
+        // for the join from the start.
+        let joined = request.joined;
+        orrery_agents::SPAWN_OWNER
+            .scope(
+                ext.to_owned(),
+                orrery_agents::SPAWN_JOINED.scope(joined, self.spawn(parent, request)),
+            )
+            .await
+    }
+
+    async fn join(&self, id: &str) -> Result<String, String> {
+        self.0.join(id).await
+    }
+
+    fn owner(&self, id: &str) -> Option<String> {
+        self.0.owner(id)
     }
 }
 
@@ -1103,7 +1178,7 @@ impl orrery_tools::PolicyCheck for NarrowingGate {
         let subject = ctx.subject.to_string();
         let tool = r#ref.to_string();
         for (ext, policy) in self.offers.policies() {
-            if let Some(reason) = policy.deny(&subject, &tool, input) {
+            if let Some(reason) = policy.deny_for(&ctx.scope.agent, &subject, &tool, input) {
                 return orrery_tools::PolicyDecision::Deny {
                     rule: orrery_proto::RuleId::new(),
                     reason: format!("{reason} (policy of the `{ext}` extension)"),

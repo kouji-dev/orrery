@@ -4,6 +4,8 @@
     { "name": "state.get", "extension": true, "client": false, "does": "read one of its own state keys" },
     { "name": "state.set", "extension": true, "client": false, "does": "write one of its own state keys" },
     { "name": "state.watch", "extension": true, "client": true, "does": "watch one key of one extension: its value now, then every change; answers an id and the value" },
-    { "name": "state.unwatch", "extension": true, "client": true, "does": "stop a watch" }
+    { "name": "state.unwatch", "extension": true, "client": true, "does": "stop a watch" },
+    { "name": "events.subscribe", "extension": true, "client": false, "does": "the run's event bus, by kind (decision 0014): run, agent, message, wait, lock, state; answers an id, then each event or that it lagged" },
+    { "name": "events.unsubscribe", "extension": true, "client": false, "does": "stop a subscription" }
   ]
 }

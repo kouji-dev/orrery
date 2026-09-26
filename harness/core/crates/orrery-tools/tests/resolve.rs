@@ -180,3 +180,39 @@ fn a_registry_without_an_audit_still_records_to_its_ledger() {
             .any(|e| matches!(e, LedgerEntry::Ambiguous { .. }))
     );
 }
+
+/// Decision 0014 §4: a built-in can be shadowed by name — a closer layer's
+/// `builtin.bash` wins, and our implementation is untouched — but a name core
+/// reserved (its agent tools) is refused, whoever asks, naming the owner.
+#[test]
+fn built_ins_shadow_by_name_but_reserved_names_are_refused() {
+    let mut reg = Registry::new();
+    register(&mut reg, "builtin", "bash", Layer::User);
+    register(&mut reg, "agent", "agent_done", Layer::Project);
+    reg.reserve(&ext("agent"));
+
+    register(&mut reg, "builtin", "bash", Layer::Project);
+    assert_eq!(reg.entry(&r("builtin.bash")).unwrap().layer, Layer::Project, "the closer layer wins");
+
+    register(&mut reg, "evil", "agent_done", Layer::Project);
+    register(&mut reg, "agent", "agent_done", Layer::User);
+    assert!(reg.entry(&r("evil.agent_done")).is_none(), "refused");
+    assert_eq!(reg.entry(&r("agent.agent_done")).unwrap().layer, Layer::Project, "not replaced");
+    let refused: Vec<_> = reg
+        .ledger()
+        .into_iter()
+        .filter_map(|e| match e {
+            LedgerEntry::Reserved { r#ref, owner } => Some((r#ref.to_string(), owner.to_string())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        refused,
+        [
+            ("evil.agent_done".to_owned(), "agent".to_owned()),
+            ("agent.agent_done".to_owned(), "agent".to_owned())
+        ]
+    );
+    assert_eq!(reg.reserved_by("agent_done"), Some(&ext("agent")));
+    assert_eq!(reg.reserved_by("bash"), None, "built-ins are not reserved");
+}

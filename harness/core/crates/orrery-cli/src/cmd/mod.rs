@@ -266,7 +266,14 @@ pub fn setup(cli: &Cli) -> Setup {
         // denial the operator was shown is a denial nothing enforces.
         policy: std::sync::Arc::new(layers::rules(cli, &resolved)),
         tree: orrery_harness::tree_limits(&resolved.values, &resolved.profile.name),
-        extension_params: orrery_harness::extension_params(&resolved.values),
+        timing: orrery_harness::agent_timing(&resolved.values, &resolved.profile.name),
+        // Personas discovery found go to the extension that reads them
+        // (decision 0013).
+        extension_params: orrery_harness::with_personas(
+            orrery_harness::extension_params(&resolved.values),
+            &resolved.manifest,
+            &resolved.root,
+        ),
         session: if cli.continue_session {
             orrery_harness::resume::SessionChoice::Continue
         } else if let Some(id) = &cli.resume {

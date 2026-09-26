@@ -219,6 +219,12 @@ fn external(cli: &Cli, spec: &ClientSpec, role: orrery_client_host::Role) -> ! {
         Ok(child) => child,
         Err(e) => fail(Exit::Usage, e),
     };
+    // A continued session whose last run was cut off carries on at once, as
+    // it does for the linked client (decision 0011 section 4, 0014 §7). The
+    // hub replays it to the client when it attaches.
+    if control.harness().interrupted().is_some() {
+        control.submit(CONTINUE.to_owned());
+    }
     match child.wait() {
         Ok(status) if status.success() => Exit::Ok.exit(),
         Ok(_) => Exit::TaskFailed.exit(),

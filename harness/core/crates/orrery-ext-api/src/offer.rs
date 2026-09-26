@@ -199,6 +199,18 @@ pub struct SpawnRequest {
     pub max_children: Option<u32>,
     /// Tokens out of its parent's share.
     pub budget_tokens: Option<u64>,
+    /// A persona to spawn as, by name (decision 0013). Core fills whatever
+    /// this request leaves unset from its definition — tools, grant, model,
+    /// instructions — and refuses a name nothing registered.
+    pub agent: Option<String>,
+    /// Instructions: a section after the harness's system prompt.
+    pub prompt: Option<String>,
+    /// Capabilities it asks for, narrowed against its parent's grant.
+    pub grant: Option<orrery_proto::GrantSpec>,
+    /// The caller will [`AgentsFacade::join`] it: its report goes to the
+    /// joiner, never to its creator's inbox — even if it finishes before the
+    /// join begins (decision 0014 §3).
+    pub joined: bool,
 }
 
 /// Core's agent tree, as an extension reaches it. Implemented by the host.
@@ -214,6 +226,60 @@ pub trait AgentsFacade: Send + Sync {
     /// Stop the whole run because a request exceeded a configured cap
     /// (decision 0010 section 6): `key` names the config key that sets it.
     fn limit_exceeded(&self, key: &str, asked: u64, limit: u64);
+
+    /// Spawn, recorded as `ext`'s (decision 0014 §6). The default forgets who
+    /// asked.
+    async fn spawn_as(&self, ext: &str, parent: &str, request: SpawnRequest) -> Result<String, String> {
+        let _ = ext;
+        self.spawn(parent, request).await
+    }
+
+    /// Wait until `id`'s run ends, and take what it reported: its
+    /// `agent_done` summary, or why it stopped. A joined agent's report
+    /// comes back here instead of being queued to its creator — the caller
+    /// asked for it. Suspended meanwhile; costs nothing.
+    async fn join(&self, id: &str) -> Result<String, String> {
+        Err(format!("this host cannot join `{id}`"))
+    }
+
+    /// The extension that spawned `id`, when one did.
+    fn owner(&self, id: &str) -> Option<String> {
+        let _ = id;
+        None
+    }
+}
+
+/// The tree as one extension reaches it: its spawns are recorded as its.
+struct Owned {
+    tree: Arc<dyn AgentsFacade>,
+    ext: String,
+}
+
+#[async_trait]
+impl AgentsFacade for Owned {
+    async fn spawn(&self, parent: &str, request: SpawnRequest) -> Result<String, String> {
+        self.tree.spawn_as(&self.ext, parent, request).await
+    }
+
+    fn list(&self) -> Vec<orrery_proto::AgentInfo> {
+        self.tree.list()
+    }
+
+    fn limit_exceeded(&self, key: &str, asked: u64, limit: u64) {
+        self.tree.limit_exceeded(key, asked, limit);
+    }
+
+    async fn spawn_as(&self, ext: &str, parent: &str, request: SpawnRequest) -> Result<String, String> {
+        self.tree.spawn_as(ext, parent, request).await
+    }
+
+    async fn join(&self, id: &str) -> Result<String, String> {
+        self.tree.join(id).await
+    }
+
+    fn owner(&self, id: &str) -> Option<String> {
+        self.tree.owner(id)
+    }
 }
 
 /// A permission check an extension contributes (decision 0009 open question
@@ -224,6 +290,15 @@ pub trait PolicyHandler: Send + Sync {
     /// `Some(reason)` refuses this call: `subject` is `agent`, `agent:<id>` or
     /// `ext:<id>`; `tool` is `<ext>.<name>`.
     fn deny(&self, subject: &str, tool: &str, input: &Value) -> Option<String>;
+
+    /// As [`PolicyHandler::deny`], knowing which agent calls: `main`, or a
+    /// spawned one's id such as `code-reviewer-2` (decision 0013). A persona's
+    /// tool allowlist is a policy on the agents spawned as it. By default the
+    /// agent does not matter.
+    fn deny_for(&self, agent: &str, subject: &str, tool: &str, input: &Value) -> Option<String> {
+        let _ = agent;
+        self.deny(subject, tool, input)
+    }
 }
 
 /// A router's answer (decision 0008 section 3).
@@ -257,6 +332,9 @@ pub trait RouterHandler: Send + Sync {
 #[derive(Clone)]
 pub struct AgentsHandle {
     registry: Arc<ExtRegistry>,
+    /// The extension holding it: what it spawns is recorded as its (decision
+    /// 0014 §6), so core knows whom to ask when the run closes.
+    ext: Option<String>,
 }
 
 impl std::fmt::Debug for AgentsHandle {
@@ -269,7 +347,20 @@ impl AgentsHandle {
     /// The tree, when the host has given it.
     #[must_use]
     pub fn get(&self) -> Option<Arc<dyn AgentsFacade>> {
-        self.registry.agents()
+        let tree = self.registry.agents()?;
+        Some(match &self.ext {
+            Some(ext) => Arc::new(Owned { tree, ext: ext.clone() }),
+            None => tree,
+        })
+    }
+
+    /// A persona any extension registered, by name (decision 0013).
+    ///
+    /// # Errors
+    ///
+    /// The names that do exist, when this one does not.
+    pub fn definition(&self, name: &str) -> Result<orrery_proto::RoleAgentDef, Vec<String>> {
+        self.registry.agent_definition(name)
     }
 }
 
@@ -466,6 +557,11 @@ pub struct ExtRegistry {
     /// Who watches which `(extension, key)`.
     watches: Mutex<BTreeMap<(String, String), Vec<Watch>>>,
     next_watch: std::sync::atomic::AtomicU64,
+    /// The run's event bus (decision 0014 §5).
+    bus: crate::events::EventBus,
+    /// How each extension that runs agents closes and resumes (decision 0014
+    /// §6), by extension.
+    lifecycles: RwLock<BTreeMap<String, Arc<dyn crate::lifecycle::AgentLifecycle>>>,
 }
 
 impl std::fmt::Debug for ExtRegistry {
@@ -490,7 +586,21 @@ impl ExtRegistry {
             agents: RwLock::new(None),
             watches: Mutex::new(BTreeMap::new()),
             next_watch: std::sync::atomic::AtomicU64::new(0),
+            bus: crate::events::EventBus::new(),
+            lifecycles: RwLock::new(BTreeMap::new()),
         })
+    }
+
+    /// The run's event bus: core publishes on it, anyone subscribes.
+    #[must_use]
+    pub fn bus(&self) -> &crate::events::EventBus {
+        &self.bus
+    }
+
+    /// How an extension closes and resumes its agents, if it said.
+    #[must_use]
+    pub fn lifecycle_of(&self, ext: &str) -> Option<Arc<dyn crate::lifecycle::AgentLifecycle>> {
+        self.lifecycles.read().get(ext).cloned()
     }
 
     /// Give extensions core's agent tree (the host does, once it exists).
@@ -556,6 +666,7 @@ impl ExtRegistry {
 
     /// Everything an extension registered goes, as if every disposer ran.
     pub fn unload(&self, ext: &str) {
+        self.lifecycles.write().remove(ext);
         for list in self.watches.lock().values_mut() {
             list.retain(|w| w.by != ext);
         }
@@ -704,6 +815,24 @@ impl ExtRegistry {
             .collect()
     }
 
+    /// One agent definition, by name: the first extension's that has it.
+    ///
+    /// # Errors
+    ///
+    /// Every name that exists, sorted, when this one does not.
+    pub fn agent_definition(&self, name: &str) -> Result<orrery_proto::RoleAgentDef, Vec<String>> {
+        let all = self.agent_definitions();
+        match all.iter().find(|d| d.name == name) {
+            Some(d) => Ok(d.clone()),
+            None => {
+                let mut names: Vec<String> = all.into_iter().map(|d| d.name).collect();
+                names.sort();
+                names.dedup();
+                Err(names)
+            }
+        }
+    }
+
     /// Every command extensions registered.
     #[must_use]
     pub fn commands(&self) -> Vec<CommandInfo> {
@@ -810,6 +939,12 @@ impl ExtRegistry {
             key: key.to_owned(),
             value: value.clone(),
         });
+        if self.is_public(ext, key) {
+            self.bus.publish(
+                crate::events::BusEvent::new(crate::events::EventKind::State, "written")
+                    .detail(json!({ "ext": ext, "key": key, "value": value })),
+            );
+        }
         let watchers: Vec<StateWatcher> = self
             .watches
             .lock()
@@ -1235,7 +1370,40 @@ impl ExtCtx {
     pub fn agents_handle(&self) -> AgentsHandle {
         AgentsHandle {
             registry: self.registry.clone(),
+            ext: Some(self.ext.clone()),
         }
+    }
+
+    /// The run's event bus (decision 0014 §5): subscribe by kind.
+    ///
+    /// ```ignore
+    /// let mut sub = ctx.events().subscribe(&[EventKind::Agent]);
+    /// while let Some(Received::Event { event }) = sub.next().await { … }
+    /// ```
+    #[must_use]
+    pub fn events(&self) -> &crate::events::EventBus {
+        &self.registry.bus
+    }
+
+    /// How this extension closes and resumes the agents it spawns (decision
+    /// 0014 §6). Without one, its agents are cancelled when the run stops and
+    /// none is respawned on resume.
+    ///
+    /// # Errors
+    ///
+    /// When it registered one already.
+    pub fn lifecycle(&self, handler: Arc<dyn crate::lifecycle::AgentLifecycle>) -> Result<Disposer, RegisterError> {
+        {
+            let mut all = self.registry.lifecycles.write();
+            if all.contains_key(&self.ext) {
+                return Err(RegisterError::Taken("lifecycle".to_owned()));
+            }
+            all.insert(self.ext.clone(), handler);
+        }
+        let (reg, ext) = (self.registry.clone(), self.ext.clone());
+        Ok(Disposer::new(move || {
+            reg.lifecycles.write().remove(&ext);
+        }))
     }
 
     /// A permission check that can only narrow (decision 0009).

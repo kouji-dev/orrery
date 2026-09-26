@@ -51,6 +51,19 @@ pub use tools::{AgentTools, EXT as TOOLS_EXT, WithAgentTools};
 /// The main agent's id.
 pub const MAIN: &str = "main";
 
+tokio::task_local! {
+    /// The extension a spawn is made for (decision 0014 §6): set by the host
+    /// around an extension's call, read by [`Agents::spawn`].
+    pub static SPAWN_OWNER: String;
+    /// Whether the spawner will join the agent (decision 0014 §3): its report
+    /// is kept for the join, never queued to its creator.
+    pub static SPAWN_JOINED: bool;
+}
+
+fn cancel_of_main(run: &Mutex<Option<RunState>>) -> Option<CancellationToken> {
+    run.lock().as_ref().map(|r| r.main_cancel.clone())
+}
+
 /// Told of every [`AgentEvent`], in order, as it happens.
 pub type AgentSink = Arc<dyn Fn(&AgentEvent) + Send + Sync>;
 
@@ -150,6 +163,8 @@ pub struct RestoredAgent {
     pub availability: Availability,
     /// What was still in its inbox, oldest first.
     pub pending: Vec<String>,
+    /// The extension that spawned it, when one did (decision 0014 §6).
+    pub owner: Option<String>,
 }
 
 /// What a spawn asks for. Every field only narrows the parent's.
@@ -169,6 +184,9 @@ pub struct SpawnSpec {
     pub name: Option<String>,
     /// The model it asks instead of the session's (decision 0010 section 6).
     pub model: Option<String>,
+    /// A persona's instructions (decision 0013): a section after the
+    /// harness's system prompt, under the agent's name. Never replaces it.
+    pub prompt: Option<String>,
 }
 
 /// Something that happened in the tree, for the log, the host and the session
@@ -192,6 +210,8 @@ pub enum AgentEvent {
         budget: Budget,
         /// Its limits.
         limits: AgentLimits,
+        /// The extension that spawned it, when one did (decision 0014 §6).
+        owner: Option<String>,
     },
     /// Something happened to an agent's inbox (decision 0011 §3).
     Inbox {
@@ -220,6 +240,19 @@ pub enum AgentEvent {
     },
     /// The run the tree belonged to ended: every agent is gone.
     RunEnded,
+    /// An agent's lock was taken, or given back (decision 0014 §5).
+    Lock {
+        /// Whose lock.
+        target: String,
+        /// Who holds it now, or `None` when it is free.
+        holder: Option<String>,
+    },
+    /// The run was stopped because nothing in it could make progress
+    /// (decision 0014 §2, the watchdog).
+    NoProgress {
+        /// Who waited on what, in words.
+        waits: Vec<String>,
+    },
     /// A resource was claimed or released.
     Claim {
         /// Which.
@@ -249,6 +282,8 @@ struct Node {
     generation: u64,
     /// The model it asks, when not the session's.
     model: Option<String>,
+    /// Its persona, when spawned as one: the name and the instructions.
+    persona: Option<(String, String)>,
 }
 
 struct Lock {
@@ -270,6 +305,13 @@ struct RunState {
     asks: HashMap<u64, (String, oneshot::Sender<String>)>,
     next_ask: u64,
     slots: Arc<Semaphore>,
+    /// Which extension spawned each agent (decision 0014 §6).
+    owners: HashMap<String, String>,
+    /// Agents someone is joining: their report goes to the joiner, not their
+    /// creator's inbox.
+    joined: std::collections::HashSet<String>,
+    /// Reports of joined agents whose runs ended, by agent.
+    reports: HashMap<String, String>,
 }
 
 /// The agent tree of the session's run in flight.
@@ -402,6 +444,18 @@ impl Agents {
         *self.router.write() = router;
     }
 
+    /// Ticks whenever any agent's status changes: what a closer waits on.
+    #[must_use]
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.changed.subscribe()
+    }
+
+    /// How long agents wait and close.
+    #[must_use]
+    pub fn timing(&self) -> Timing {
+        self.timing
+    }
+
     /// Everything that happened in the tree, from now on.
     #[must_use]
     pub fn subscribe(&self) -> tokio::sync::broadcast::Receiver<AgentEvent> {
@@ -442,6 +496,7 @@ impl Agents {
                 result: None,
                 generation: 1,
                 model: None,
+                persona: None,
             },
         );
         *self.run.lock() = Some(RunState {
@@ -457,8 +512,143 @@ impl Agents {
             asks: HashMap::new(),
             next_ask: 1,
             slots: Arc::new(Semaphore::new(self.ceiling.max_concurrent as usize)),
+            owners: HashMap::new(),
+            joined: std::collections::HashSet::new(),
+            reports: HashMap::new(),
         });
         self.bump(MAIN);
+        self.watch_progress(cancel_of_main(&self.run));
+    }
+
+    /// The watchdog (decision 0014 §2): every `timing.progress`, if no agent
+    /// works and some wait — so nothing is left that could wake them — twice
+    /// in a row, the run is stopped with the waits named. Every wait also has
+    /// its own timeout; this catches what outlives them all.
+    fn watch_progress(&self, main: Option<CancellationToken>) {
+        let (Some(me), Some(main)) = (self.me.upgrade(), main) else {
+            return;
+        };
+        let every = self.timing.progress;
+        tokio::spawn(async move {
+            let mut stuck = 0u32;
+            loop {
+                tokio::select! {
+                    () = main.cancelled() => return,
+                    () = tokio::time::sleep(every) => {}
+                }
+                match me.stuck_waits() {
+                    Some(_) => stuck += 1,
+                    None => stuck = 0,
+                }
+                if stuck >= 2 {
+                    let waits = me.stuck_waits().unwrap_or_default();
+                    me.record(AgentEvent::NoProgress { waits: waits.clone() });
+                    me.stop_run(RunStop::Failed {
+                        code: "no-progress".to_owned(),
+                        message: format!(
+                            "nothing in the run can make progress: {} — nothing left to wake them",
+                            waits.join("; ")
+                        ),
+                        usage: orrery_proto::Usage::default(),
+                    });
+                    return;
+                }
+            }
+        });
+    }
+
+    /// The waits of a run where no agent works and at least one waits.
+    fn stuck_waits(&self) -> Option<Vec<String>> {
+        let run = self.run.lock();
+        let run = run.as_ref()?;
+        let mut waits = Vec::new();
+        for (id, n) in &run.nodes {
+            match &n.status {
+                AgentStatus::Busy { .. } => return None,
+                AgentStatus::Waiting { on, why } => waits.push(format!("{id} waits on {} ({why})", on.join(", "))),
+                _ => {}
+            }
+        }
+        (!waits.is_empty()).then_some(waits)
+    }
+
+    /// The extension that spawned an agent, when one did.
+    #[must_use]
+    pub fn owner(&self, id: &str) -> Option<String> {
+        self.run.lock().as_ref().and_then(|r| r.owners.get(id).cloned())
+    }
+
+    /// The agents an extension spawned that are still working or waiting.
+    #[must_use]
+    pub fn working_owned_by(&self, ext: &str) -> Vec<String> {
+        let run = self.run.lock();
+        let Some(run) = run.as_ref() else { return Vec::new() };
+        run.owners
+            .iter()
+            .filter(|(id, o)| {
+                o.as_str() == ext
+                    && run.nodes.get(*id).is_some_and(|n| {
+                        matches!(n.status, AgentStatus::Busy { .. } | AgentStatus::Waiting { .. })
+                    })
+            })
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// Every extension that has agents working or waiting, and the agents
+    /// no extension owns that are working (spawned by core directly).
+    #[must_use]
+    pub fn working_owners(&self) -> (Vec<String>, Vec<String>) {
+        let run = self.run.lock();
+        let Some(run) = run.as_ref() else { return (Vec::new(), Vec::new()) };
+        let mut owners = std::collections::BTreeSet::new();
+        let mut unowned = Vec::new();
+        for (id, n) in &run.nodes {
+            if id == MAIN || !matches!(n.status, AgentStatus::Busy { .. } | AgentStatus::Waiting { .. }) {
+                continue;
+            }
+            match run.owners.get(id) {
+                Some(o) => {
+                    owners.insert(o.clone());
+                }
+                None => unowned.push(id.clone()),
+            }
+        }
+        (owners.into_iter().collect(), unowned)
+    }
+
+    /// Wait until `id`'s run ends and take its report (decision 0014 §3): its
+    /// `agent_done` summary, or why it stopped. The report comes here instead
+    /// of its creator's inbox. Suspended meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// When there is no such agent, or the run ends first.
+    pub async fn join(&self, id: &str) -> Result<String, String> {
+        {
+            let mut run = self.run.lock();
+            let run = run.as_mut().ok_or_else(|| "no run is going".to_owned())?;
+            if !run.nodes.contains_key(id) {
+                return Err(format!("no agent `{id}` in this run"));
+            }
+            run.joined.insert(id.to_owned());
+        }
+        let mut rx = self.changed.subscribe();
+        loop {
+            {
+                let mut run = self.run.lock();
+                let Some(run) = run.as_mut() else {
+                    return Err(format!("the run ended before `{id}` did"));
+                };
+                if let Some(report) = run.reports.remove(id) {
+                    run.joined.remove(id);
+                    return Ok(report);
+                }
+            }
+            if rx.changed().await.is_err() {
+                return Err(format!("the run ended before `{id}` did"));
+            }
+        }
     }
 
     /// The main agent's run ended: every agent in the tree is cancelled.
@@ -500,6 +690,9 @@ impl Agents {
                 let Some(parent) = run.nodes.get_mut(&a.parent) else {
                     continue;
                 };
+                if let Some(owner) = &a.owner {
+                    run.owners.insert(a.id.clone(), owner.clone());
+                }
                 parent.children.push(a.id.clone());
                 parent.reserved = parent.reserved.saturating_add(a.budget.max_tokens);
                 let cancel = parent.cancel.child_token();
@@ -556,6 +749,7 @@ impl Agents {
                         result: None,
                         generation: 0,
                         model: None,
+                        persona: None,
                     },
                 );
                 run.order.push(a.id);
@@ -631,6 +825,22 @@ impl Agents {
     /// [`SpawnError`] when a limit would be exceeded, the request would widen
     /// what the parent holds, or the store would not fork a branch.
     pub async fn spawn(self: &Arc<Self>, parent: &str, spec: SpawnSpec) -> Result<String, SpawnError> {
+        let owner = SPAWN_OWNER.try_with(Clone::clone).ok();
+        self.spawn_owned(parent, spec, owner).await
+    }
+
+    /// [`Agents::spawn`], recorded as spawned by the extension `owner`
+    /// (decision 0014 §6): it is asked how to close and resume it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Agents::spawn`].
+    pub async fn spawn_owned(
+        self: &Arc<Self>,
+        parent: &str,
+        spec: SpawnSpec,
+        owner: Option<String>,
+    ) -> Result<String, SpawnError> {
         // Everything checkable is checked before anything is created.
         let (id, parent_branch, scope, limits, budget) = {
             let mut run = self.run.lock();
@@ -741,9 +951,18 @@ impl Agents {
                     result: None,
                     generation: 0,
                     model: spec.model.clone(),
+                    persona: spec.prompt.clone().map(|text| {
+                        (spec.name.clone().unwrap_or_else(|| "persona".to_owned()), text)
+                    }),
                 },
             );
             run.order.push(id.clone());
+            if let Some(owner) = &owner {
+                run.owners.insert(id.clone(), owner.clone());
+            }
+            if SPAWN_JOINED.try_with(|j| *j).unwrap_or(false) {
+                run.joined.insert(id.clone());
+            }
             info_of(run, &id).expect("just inserted")
         };
         self.record(AgentEvent::Spawned {
@@ -754,6 +973,7 @@ impl Agents {
             grant: scope.grant.clone(),
             budget,
             limits,
+            owner,
         });
         self.start(&id, UserInput::text(spec.task));
         Ok(id)
@@ -792,16 +1012,16 @@ impl Agents {
                 node.budget,
                 node.generation,
                 hold,
-                node.model.clone(),
+                (node.model.clone(), node.persona.clone()),
             )
         };
-        let (slots, session, inbox, scope, cancel, budget, generation, hold, model) = prepared;
+        let (slots, session, inbox, scope, cancel, budget, generation, hold, (model, persona)) = prepared;
         self.bump(id);
         let me = Arc::clone(self);
         let id = id.to_owned();
         tokio::spawn(async move {
             me.run_agent(
-                id, input, slots, session, inbox, scope, cancel, budget, generation, hold, model,
+                id, input, slots, session, inbox, scope, cancel, budget, generation, hold, model, persona,
             )
             .await;
         });
@@ -821,6 +1041,7 @@ impl Agents {
         generation: u64,
         hold: Option<Hold>,
         model: Option<String>,
+        persona: Option<(String, String)>,
     ) {
         // A slot, or the run's end: whichever first. Waiting costs nothing.
         let permit = tokio::select! {
@@ -844,13 +1065,14 @@ impl Agents {
                             scope,
                         };
                         self.kernel
-                            .run_as(
+                            .run_persona(
                                 lease,
                                 first,
                                 Arc::clone(&inbox),
                                 cancel.clone(),
                                 Some(budget),
                                 model,
+                                persona,
                             )
                             .await
                             .unwrap_or_else(|e| RunStop::Failed {
@@ -909,6 +1131,13 @@ impl Agents {
                 .map(|(t, _)| t.clone())
                 .collect();
             run.claims.retain(|_, holder| holder != id);
+            // Someone joined it: the report is theirs, not the creator's.
+            let parent_inbox = if run.joined.contains(id) {
+                run.reports.insert(id.to_owned(), report.clone());
+                None
+            } else {
+                parent_inbox
+            };
             (report, parent_inbox, held)
         };
         for target in released {
@@ -1184,6 +1413,7 @@ impl Agents {
             }
         }
         let _waiting = self.begin_wait(waiter, targets, "wait")?;
+        let stopped = self.cancel_of(waiter);
         let mut rx = self.changed.subscribe();
         let check = || {
             let run = self.run.lock();
@@ -1212,8 +1442,9 @@ impl Agents {
                 if check()? {
                     return Ok(());
                 }
-                if rx.changed().await.is_err() {
-                    return Err(WaitError::Stopped);
+                tokio::select! {
+                    () = stopped.cancelled() => return Err(WaitError::Stopped),
+                    r = rx.changed() => if r.is_err() { return Err(WaitError::Stopped) },
                 }
             }
         })
@@ -1310,6 +1541,10 @@ impl Agents {
     }
 
     fn granted(self: &Arc<Self>, holder: &str, target: &str) -> LockGuard {
+        self.record(AgentEvent::Lock {
+            target: target.to_owned(),
+            holder: Some(holder.to_owned()),
+        });
         self.bump(target);
         LockGuard {
             agents: Arc::clone(self),
@@ -1342,6 +1577,15 @@ impl Agents {
                 }
             }
         }
+        let holder = self
+            .run
+            .lock()
+            .as_ref()
+            .and_then(|r| r.locks.get(target).map(|l| l.holder.clone()));
+        self.record(AgentEvent::Lock {
+            target: target.to_owned(),
+            holder,
+        });
         self.bump(target);
     }
 
@@ -1448,6 +1692,9 @@ impl Agents {
     /// Await `rx`, unless a deadlock fails this waiter first.
     async fn until<T>(&self, waiter: &str, rx: oneshot::Receiver<T>) -> Result<T, WaitError> {
         let mut changes = self.changed.subscribe();
+        // The waiter's run stopping ends the wait: a stopped run leaves no
+        // wait behind (decision 0014 §2).
+        let stopped = self.cancel_of(waiter);
         tokio::pin!(rx);
         loop {
             if let Some(cycle) = self
@@ -1460,6 +1707,7 @@ impl Agents {
             }
             tokio::select! {
                 got = &mut rx => return got.map_err(|_| WaitError::Stopped),
+                () = stopped.cancelled() => return Err(WaitError::Stopped),
                 changed = changes.changed() => {
                     if changed.is_err() {
                         return Err(WaitError::Stopped);
@@ -1467,6 +1715,22 @@ impl Agents {
                 }
             }
         }
+    }
+
+    /// An agent's cancel token, or one already cancelled when it is gone.
+    fn cancel_of(&self, id: &str) -> CancellationToken {
+        self.run
+            .lock()
+            .as_ref()
+            .and_then(|r| r.nodes.get(id))
+            .map_or_else(
+                || {
+                    let t = CancellationToken::new();
+                    t.cancel();
+                    t
+                },
+                |n| n.cancel.clone(),
+            )
     }
 
     fn bump(&self, id: &str) {
@@ -1629,6 +1893,7 @@ mod tests {
             result: None,
             generation: 0,
             model: None,
+            persona: None,
         };
         let asked = |t| Budget {
             max_turns: 100,

@@ -76,6 +76,12 @@ pub struct Timing {
     /// How long an `ask`, a `wait_for` or a lock waits when the caller did not
     /// say.
     pub wait: Duration,
+    /// How often the watchdog looks (decision 0014 §2): a run where no agent
+    /// works and some wait, at two looks in a row, is stopped.
+    pub progress: Duration,
+    /// How long an extension's agents may take to wind down when the run
+    /// stops, before they are forced (decision 0014 §6, `[agents] closeGrace`).
+    pub close_grace: Duration,
 }
 
 impl Default for Timing {
@@ -84,6 +90,8 @@ impl Default for Timing {
             park_after: Duration::from_secs(5 * 60),
             stall_after: Duration::from_secs(10 * 60),
             wait: Duration::from_secs(10 * 60),
+            progress: Duration::from_secs(30),
+            close_grace: Duration::from_secs(5),
         }
     }
 }

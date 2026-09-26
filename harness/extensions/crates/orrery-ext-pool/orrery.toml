@@ -1,0 +1,14 @@
+api = "orrery-ext/1"
+runtime = "native"
+
+[extension]
+id = "pool"
+version = "0.0.0"
+
+# Nothing under [provides]: its one tool, `map`, is offered only once the
+# extension is declared (decision 0010), so a harness that does not ask for a
+# pool is not given a second way to start agents.
+#
+#   [extensions.pool]
+#   max_parallel = 4    # the most agents one `map` runs at once (a cap)
+[requires]

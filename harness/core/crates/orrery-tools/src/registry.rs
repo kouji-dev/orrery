@@ -127,6 +127,14 @@ pub enum LedgerEntry {
         /// What it was taken to mean.
         chose: ToolRef,
     },
+    /// A tool named like one of core's agent tools was refused (decision
+    /// 0014 §4): those are core's, and no extension replaces them.
+    Reserved {
+        /// What was refused.
+        r#ref: ToolRef,
+        /// Whose name it is.
+        owner: ExtId,
+    },
 }
 
 /// Every tool from every source, under one namespace, behind one dispatch path.
@@ -161,6 +169,9 @@ pub struct Registry {
     /// internal agent tools are offered only where they apply (decision 0008).
     pub(crate) offer: Vec<Arc<dyn OfferFilter>>,
     next_order: usize,
+    /// Names only one extension may register, once it has (decision 0014
+    /// §4): core's agent tools.
+    reserved: IndexMap<String, ExtId>,
 }
 
 /// Decides, per agent and per moment, whether a registered tool is shown.
@@ -212,6 +223,7 @@ impl Registry {
             interceptors: Vec::new(),
             offer: Vec::new(),
             next_order: 0,
+            reserved: IndexMap::new(),
         }
     }
 
@@ -253,6 +265,19 @@ impl Registry {
             ext: ext.clone(),
             name: spec.name.clone(),
         };
+        // A reserved name is fixed: nobody replaces it, at any layer, and no
+        // other extension shares its short name (decision 0014 §4).
+        if let Some(owner) = self.reserved.get(&spec.name) {
+            tracing::warn!(
+                target: "orrery.load.tools",
+                tool = %r#ref,
+                "`{}` is one of core's agent tools; extensions cannot replace it",
+                spec.name
+            );
+            let owner = owner.clone();
+            self.record(LedgerEntry::Reserved { r#ref, owner });
+            return;
+        }
 
         if let Some(existing) = self.entries.get_mut(&r#ref) {
             let held = existing.layer;
@@ -287,6 +312,28 @@ impl Registry {
                 order,
             },
         );
+    }
+
+    /// Reserve every name `ext` has registered so far: from now on, a tool
+    /// of the same name — from any extension, at any layer, `ext` included —
+    /// is refused (decision 0014 §4). Built-in tools are not reserved: a
+    /// closer layer may still shadow `builtin.bash` by name.
+    pub fn reserve(&mut self, ext: &ExtId) {
+        let names: Vec<String> = self
+            .entries
+            .values()
+            .filter(|e| e.r#ref.ext == *ext)
+            .map(|e| e.r#ref.name.clone())
+            .collect();
+        for name in names {
+            self.reserved.insert(name, ext.clone());
+        }
+    }
+
+    /// Whether a name is reserved, and whose.
+    #[must_use]
+    pub fn reserved_by(&self, name: &str) -> Option<&ExtId> {
+        self.reserved.get(name)
     }
 
     /// Register everything an extension contributed, tools only.
@@ -391,6 +438,11 @@ fn audit_event(entry: &LedgerEntry) -> AuditEvent {
                 format!("{ref}@{loser:?}", r#ref = r#ref),
             ],
             chose: format!("{ref}@{winner:?}", r#ref = r#ref),
+        },
+        LedgerEntry::Reserved { r#ref, owner } => AuditEvent::ToolName {
+            name: r#ref.name.clone(),
+            candidates: vec![r#ref.to_string(), format!("{owner}.{}", r#ref.name)],
+            chose: format!("{owner}.{}", r#ref.name),
         },
     }
 }

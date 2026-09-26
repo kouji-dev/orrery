@@ -32,6 +32,7 @@ pub mod broker;
 pub mod build;
 pub mod config;
 pub mod creds;
+mod events;
 pub mod features;
 pub mod instance;
 #[cfg(feature = "fixture-provider")]
@@ -61,7 +62,8 @@ pub use build::{
     default_tool_budget, extension_sources, provider_for,
 };
 pub use config::{
-    configured_providers, extension_params, kernel_config, price_table, saved_models, tree_limits,
+    agent_timing, configured_providers, extension_params, with_personas, kernel_config, price_table, saved_models,
+    tree_limits,
 };
 pub use creds::{FileGrants, UserGrants};
 pub use memory::KernelMemory;
@@ -429,6 +431,150 @@ impl Harness {
             .await
     }
 
+    /// Close the run's agents (decision 0014 §6), before the run itself is
+    /// cancelled: each extension that has agents working is asked first.
+    ///
+    /// - An extension with no lifecycle, or that answers [`Close::Cancel`],
+    ///   has its agents cancelled at once; so do agents no extension owns.
+    /// - One that answers [`Close::Wait`] gets up to `[agents] closeGrace`.
+    /// - When the grace runs out, or `force` is cancelled (the person
+    ///   insisted), each extension still working is told `on_force_close`
+    ///   and its agents are cancelled, down the lineage, whatever it does.
+    ///
+    /// Returns the extensions that were forced.
+    ///
+    /// [`Close::Cancel`]: orrery_ext_api::lifecycle::Close::Cancel
+    /// [`Close::Wait`]: orrery_ext_api::lifecycle::Close::Wait
+    pub async fn close_agents(&self, reason: &str, force: CancellationToken) -> Vec<String> {
+        use orrery_ext_api::lifecycle::Close;
+        let (owners, unowned) = self.agents.working_owners();
+        for id in unowned {
+            self.agents.cancel(&id);
+        }
+        let grace = self.agents.timing().close_grace;
+        let mut waiting = Vec::new();
+        for owner in owners {
+            let answer = match self.offers.lifecycle_of(&owner) {
+                None => Close::Cancel,
+                Some(l) => tokio::select! {
+                    a = l.on_close(reason) => a,
+                    () = tokio::time::sleep(grace) => Close::Wait,
+                    () = force.cancelled() => Close::Wait,
+                },
+            };
+            match answer {
+                Close::Cancel => {
+                    for id in self.agents.working_owned_by(&owner) {
+                        self.agents.cancel(&id);
+                    }
+                }
+                Close::Wait => waiting.push(owner),
+            }
+        }
+        if waiting.is_empty() {
+            return Vec::new();
+        }
+        let mut changes = self.agents.changes();
+        let all_done = |waiting: &[String]| waiting.iter().all(|o| self.agents.working_owned_by(o).is_empty());
+        let _ = tokio::time::timeout(grace, async {
+            loop {
+                if all_done(&waiting) {
+                    return;
+                }
+                tokio::select! {
+                    () = force.cancelled() => return,
+                    r = changes.changed() => if r.is_err() { return },
+                }
+            }
+        })
+        .await;
+        let mut forced = Vec::new();
+        for owner in waiting {
+            let left = self.agents.working_owned_by(&owner);
+            if left.is_empty() {
+                continue;
+            }
+            if let Some(l) = self.offers.lifecycle_of(&owner) {
+                l.on_force_close();
+            }
+            for id in left {
+                self.agents.cancel(&id);
+            }
+            forced.push(owner);
+        }
+        forced
+    }
+
+    /// Resume as an interface (decision 0014 §7): the agents an interrupted
+    /// run left, each extension asked which of its own to bring back. The
+    /// rest are restored as a record — stopped, `interrupted` — and the note
+    /// for their creators names them, so the model re-delegates what it
+    /// still needs.
+    async fn resume_agents(
+        &self,
+        session: SessionId,
+        agents: Vec<orrery_agents::RestoredAgent>,
+    ) -> (Vec<orrery_agents::RestoredAgent>, Option<String>) {
+        let working = |a: &orrery_agents::RestoredAgent| matches!(a.status.as_str(), "busy" | "waiting");
+        let mut by_owner: std::collections::BTreeMap<String, Vec<orrery_ext_api::lifecycle::InterruptedAgent>> =
+            std::collections::BTreeMap::new();
+        for a in agents.iter().filter(|a| working(a)) {
+            if let Some(owner) = &a.owner {
+                by_owner.entry(owner.clone()).or_default().push(orrery_ext_api::lifecycle::InterruptedAgent {
+                    id: a.id.clone(),
+                    creator: a.parent.clone(),
+                    status: a.status.clone(),
+                });
+            }
+        }
+        let mut back = std::collections::HashSet::new();
+        for (owner, mine) in by_owner {
+            let Some(lifecycle) = self.offers.lifecycle_of(&owner) else {
+                continue;
+            };
+            let asked = lifecycle
+                .on_resume(&orrery_ext_api::lifecycle::Resumed {
+                    session: session.to_string(),
+                    agents: mine.clone(),
+                })
+                .await;
+            // An extension brings back only its own.
+            back.extend(asked.into_iter().filter(|id| mine.iter().any(|a| &a.id == id)));
+        }
+        let mut left = Vec::new();
+        let agents = agents
+            .into_iter()
+            .map(|mut a| {
+                if working(&a) && !back.contains(&a.id) {
+                    left.push(format!("{} (created by {})", a.id, a.parent));
+                    a.status = "stopped".to_owned();
+                    a.reason = Some("interrupted".to_owned());
+                    a.pending.clear();
+                }
+                a
+            })
+            .collect();
+        let note = (!left.is_empty()).then(|| {
+            format!(
+                "[resumed] These agents were interrupted when the session closed, and were not restarted: {}. \
+                 Their work may be partly done — check, and delegate again what you still need.",
+                left.join(", ")
+            )
+        });
+        (agents, note)
+    }
+
+    /// How many agents besides the main one are working or waiting now.
+    #[must_use]
+    pub fn agents_working(&self) -> usize {
+        let (owners, unowned) = self.agents.working_owners();
+        unowned.len()
+            + owners
+                .iter()
+                .map(|o| self.agents.working_owned_by(o).len())
+                .sum::<usize>()
+    }
+
     /// [`Harness::run`], under the id clients know the run by, so the session
     /// log and the wire name it the same.
     ///
@@ -465,10 +611,28 @@ impl Harness {
         };
         self.agents
             .begin_run(session, self.scope.clone(), Arc::clone(&inbox), cancel.clone());
-        // The first run of a continued session puts back what was cut off.
+        self.offers.bus().publish(
+            orrery_ext_api::events::BusEvent::new(orrery_ext_api::events::EventKind::Run, "started")
+                .agent(orrery_agents::MAIN)
+                .detail(serde_json::json!({ "run": run, "input": input.text })),
+        );
+        // The first run of a continued session puts back what was cut off:
+        // the lineage as it was, and — decision 0014 §7 — only the agents
+        // their extensions ask back. The creator of the rest is told.
         let plan = self.resume.lock().take();
         if let Some(plan) = plan {
-            self.agents.restore(plan.agents, resume::CONTINUE_NOTE);
+            let (agents, note) = self.resume_agents(session, plan.agents).await;
+            self.agents.restore(agents, resume::CONTINUE_NOTE);
+            if let Some(note) = note {
+                // On the bus too, so a host can show the person (decision
+                // 0014 §7); the model gets it as input.
+                self.offers.bus().publish(
+                    orrery_ext_api::events::BusEvent::new(orrery_ext_api::events::EventKind::Run, "resumed")
+                        .agent(orrery_agents::MAIN)
+                        .detail(serde_json::json!({ "note": note })),
+                );
+                inbox.send(UserInput::text(note), InputSource::Person, SendTarget::Queue);
+            }
             for pending in plan.main_pending {
                 inbox.send(UserInput::text(pending), InputSource::Person, SendTarget::Queue);
             }

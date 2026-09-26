@@ -56,6 +56,8 @@ export interface Ctx {
   ui: Ui;
   /** Watch one key of one extension (decision 0016). */
   watch: Watch;
+  /** The run's event bus, by kind (decision 0014 §5). */
+  events: Events;
   fs: {
     list(path: string, opts?: { recursive?: boolean; limit?: number }): Promise<Listing>;
     read(path: string, opts?: { limit?: number; offset?: number }): Promise<ReadChunk>;
@@ -115,6 +117,31 @@ export interface ActionCtx {
     set(key: string, value: unknown): Promise<void>;
   };
   watch: Watch;
+  events: Events;
+}
+
+/** What happens in a run, by kind. */
+export type EventKind = "run" | "agent" | "message" | "wait" | "lock" | "state";
+
+/** One event of the run's bus. */
+export interface BusEvent {
+  kind: EventKind;
+  /** `spawned`, `changed`, `sent`, `waiting`, `locked`, `written`, `started`, `ended`, … */
+  what: string;
+  agent?: string;
+  detail: unknown;
+}
+
+/**
+ * The run's event bus (decision 0014 §5): observe, never block. `onEvent` gets
+ * each event of the kinds asked (none: all), or `{ t: "lagged", missed }` when
+ * it fell behind. Resolves to `stop()`.
+ */
+export interface Events {
+  subscribe(
+    kinds: EventKind[],
+    onEvent: (received: { t: "event"; event: BusEvent } | { t: "lagged"; missed: number }) => void,
+  ): Promise<() => Promise<void>>;
 }
 
 /**
@@ -150,12 +177,30 @@ export interface CommandDefinition {
   action: string;
 }
 
+/** A persona (decision 0013): an agent others spawn by name. It only narrows. */
+export interface AgentDefinition {
+  /** When to use it; shown to the model that delegates. Required. */
+  description: string;
+  /** Its instructions, added after the harness's own system prompt. */
+  prompt?: string;
+  /** The tools it may see: a subset of its spawner's. */
+  tools?: string[];
+  /** The model it runs on, when the spawn names none. */
+  model?: string;
+  /** The effort it is asked for, when the spawn names none. */
+  effort?: string;
+  /** Capabilities it asks for, narrowed against its spawner's. */
+  grant?: { capabilities?: unknown[]; consent?: string };
+}
+
 export interface ExtensionDefinition {
   tools?: Record<string, ToolDefinition<never>>;
   /** Registered at load, beside tools (decision 0010). */
   state?: Record<string, StateDefinition>;
   actions?: Record<string, ActionDefinition<never>>;
   commands?: Record<string, CommandDefinition>;
+  /** Personas, by name (decision 0013). */
+  agents?: Record<string, AgentDefinition>;
   /** Anything that did not come up. A guest that says so degrades, not fails. */
   problems?: string[];
   /** `false` declares without serving — for a test that calls a tool directly. */

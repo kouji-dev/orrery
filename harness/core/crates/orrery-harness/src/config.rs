@@ -166,6 +166,33 @@ pub fn kernel_config(values: &Provenanced, profile: &str, base: KernelConfig) ->
     out
 }
 
+/// The persona files discovery found (decision 0013), handed to the
+/// `agent-personas` extension when it is declared: `$found` is a list of
+/// `{ path, layer }`, closest layer's per name; `$workspace` is where a
+/// relative `dirs` entry starts. Nothing is added for an undeclared one.
+#[must_use]
+pub fn with_personas(
+    mut params: std::collections::BTreeMap<String, serde_json::Value>,
+    manifest: &orrery_config::discover::DiscoveryManifest,
+    workspace: &std::path::Path,
+) -> std::collections::BTreeMap<String, serde_json::Value> {
+    if let Some(entry) = params.get_mut("agent-personas")
+        && let Some(table) = entry.as_object_mut()
+    {
+        let found: Vec<serde_json::Value> = manifest
+            .agents
+            .iter()
+            .map(|d| serde_json::json!({ "path": d.source.display().to_string(), "layer": format!("{:?}", d.layer).to_lowercase() }))
+            .collect();
+        table.insert("$found".to_owned(), serde_json::Value::Array(found));
+        table.insert(
+            "$workspace".to_owned(),
+            serde_json::Value::String(workspace.display().to_string()),
+        );
+    }
+    params
+}
+
 /// Each declared extension's parameters: the keys of its `[extensions.<id>]`
 /// table, as one JSON object per id (decision 0010).
 #[must_use]
@@ -221,6 +248,31 @@ pub fn tree_limits(values: &Provenanced, profile: &str) -> orrery_agents::AgentL
             .unwrap_or(ceiling.max_concurrent),
         max_agents: keys.u32("tree.maxAgents").unwrap_or(ceiling.max_agents),
     })
+}
+
+/// How long agents wait and close (decision 0014 §2, §6), from `[agents]`:
+///
+/// ```toml
+/// [agents]
+/// closeGrace = 5       # seconds an extension's agents get to wind down
+/// waitTimeout = 600    # seconds an ask, a wait_for or a lock waits at most
+/// ```
+///
+/// Each can only **lower** the built-in value, never raise it.
+#[must_use]
+pub fn agent_timing(values: &Provenanced, profile: &str) -> orrery_agents::Timing {
+    let keys = Keys::new(values, profile);
+    let base = orrery_agents::Timing::default();
+    let secs = |key: &str, ceiling: std::time::Duration| {
+        keys.u32(key)
+            .map(|s| std::time::Duration::from_secs(u64::from(s)).min(ceiling))
+            .unwrap_or(ceiling)
+    };
+    orrery_agents::Timing {
+        close_grace: secs("agents.closeGrace", base.close_grace),
+        wait: secs("agents.waitTimeout", base.wait),
+        ..base
+    }
 }
 
 /// The provider a config names, if it names one.

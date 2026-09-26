@@ -153,6 +153,8 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0017](decisions/0017-light-and-dark-palettes.md) | The theme extension's `light` / `dark` are the design's paper / graphite palettes and pixel frames; mono and ansi-16 are never overridden; `ORRERY_THEME` wins over the extension's first value only | accepted · 2026-09-26 | decisions 0007, 0015 |
 | [0018](decisions/0018-steady-caret.md) | The caret is steady in every client, not blinking | accepted · 2026-09-26 | decision 0004 §3 |
 | [0019](decisions/0019-real-cost-and-resume-on-exit.md) | Each provider declares what its models cost (source and date), `[prices]` overrides, unknown is `—`; cost shown everywhere; every exit names the session and `orrery --resume <id>` | accepted · 2026-09-26 | `plans/10`, `plans/03`, exit summary L2·35 |
+| [0020](decisions/0020-everything-is-a-tool.md) | Everything an extension offers to be called is a tool; a tool may carry a command; actions are retired; every caller goes through the same tool checks; every tool visible to the model until context building is decided | accepted · 2026-09-27 | decisions 0008 §4, 0010 §2/§4/q4, 0015 §3 |
+| [0021](decisions/0021-the-agents-extension.md) | Core runs an agent (attached, context enum, fresh by default; its instructions are its system prompt, no "persona" concept); the `agents` extension manages agent files, one command per agent, `/agents`, `/agents create`, and the spawn tool | accepted · 2026-09-27 | decision 0013 §2/§3, `plans/28` |
 
 ## 6 · Open questions
 

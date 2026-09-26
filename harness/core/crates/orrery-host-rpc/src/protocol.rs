@@ -30,6 +30,13 @@ pub const STATE_WATCH: &str = "state/watch";
 pub const STATE_UNWATCH: &str = "state/unwatch";
 /// Host → guest, a notification: a watched key changed.
 pub const STATE_CHANGED: &str = "state/changed";
+/// Guest → host: subscribe to the run's event bus by kind (decision 0014
+/// §5). Answers `{ "subscription": <id> }`.
+pub const EVENTS_SUBSCRIBE: &str = "events/subscribe";
+/// Guest → host: stop a subscription.
+pub const EVENTS_UNSUBSCRIBE: &str = "events/unsubscribe";
+/// Host → guest, a notification: an event, or that the subscriber lagged.
+pub const EVENTS_EVENT: &str = "events/event";
 
 /// Guest → host: list what is under a directory.
 pub const BROKER_LIST: &str = "broker/list";
@@ -120,6 +127,9 @@ pub struct OffersWire {
     /// Its commands.
     #[serde(default)]
     pub commands: Vec<CommandWire>,
+    /// Its agent definitions: personas (decision 0013). Each only narrows.
+    #[serde(default)]
+    pub agents: Vec<orrery_proto::RoleAgentDef>,
 }
 
 /// One state key a guest registers.
@@ -194,6 +204,31 @@ pub struct StateWatchParams {
     pub ext: String,
     /// The key.
     pub key: String,
+}
+
+/// What `events/subscribe` is given.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct EventsSubscribeParams {
+    /// The kinds: `run`, `agent`, `message`, `wait`, `lock`, `state`. Empty
+    /// means all.
+    #[serde(default)]
+    pub kinds: Vec<String>,
+}
+
+/// What `events/unsubscribe` is given.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct EventsUnsubscribeParams {
+    /// The subscription `events/subscribe` answered with.
+    pub subscription: u64,
+}
+
+/// What `events/event` carries.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct EventsEventParams {
+    /// The subscription.
+    pub subscription: u64,
+    /// An event, or `{ "t": "lagged", "missed": n }`.
+    pub received: orrery_ext_api::events::Received,
 }
 
 /// What `state/unwatch` is given.

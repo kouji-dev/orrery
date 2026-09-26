@@ -3,6 +3,28 @@
 Newest first. One entry per session: date, commit, what was tested, and each
 failure as `area/step: what happened`.
 
+## 2026-09-26 · plan 29 (decision 0014), by Claude via ConPTY
+
+- Fixture provider; `spawn_agents` of two tasks, then `never-ends.jsonl`.
+- ratatui and Ink: agents panel shows both sub-agents; Esc stops them and the
+  run, panel gone — **pass** in both.
+- ratatui and Ink: kill mid-run, `--continue` → `[resumed] … sub-1 (created by
+  main), sub-2 (created by main) …`, not re-run — **pass** in both.
+- Found and fixed on the way: Ink (external clients) never auto-continued a
+  cut-off run on `--continue`; a stopped run left an agent's `ask` waiting for
+  its full timeout; a pool agent that finished before `join` lost its report.
+
+## 2026-09-26 · feat/harness_claude-0917 · agent personas (plan 28), by Claude via ConPTY
+
+- Sandbox home: `[extensions.agent-personas]`, `~/.orrery/agents/code-reviewer.md`;
+  fixture passes: a `spawn_agents { agent: "code-reviewer" }` pass, then text.
+- ratatui and Ink: `/agents` lists `code-reviewer  user  builtin.read,
+  builtin.bash(readonly)  Reviews a change for bugs`; "review my change" →
+  `spawned code-reviewer-1`, and `code-reviewer-1` shows in the agents panel
+  while it runs — **pass** in both.
+- extensions/agent-personas: first run typed `/agents` into the trust prompt
+  of a fresh home — a test-script issue, not the product.
+
 ## 2026-09-26 · feat/harness_claude-0917 · real cost + resume on exit (decision 0019), by Claude
 
 - CLI through the binary (`tests/cost.rs`): priced fixture → `$0.0008`,

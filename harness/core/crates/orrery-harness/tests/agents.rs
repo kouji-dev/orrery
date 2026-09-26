@@ -421,7 +421,7 @@ async fn each_internal_tool_does_what_it_says() {
     let o = tool(&t, &a, "report", serde_json::json!({ "message": "half done" })).await;
     assert!(said(&o).contains(MAIN), "{}", said(&o));
     let o = tool(&t, MAIN, "report", serde_json::json!({ "message": "?" })).await;
-    assert!(format!("{o:?}").contains("no parent"), "{o:?}");
+    assert!(format!("{o:?}").contains("no creator"), "{o:?}");
 
     let o = tool(&t, &b, "set_availability", serde_json::json!({ "availability": "focused" })).await;
     assert_eq!(said(&o), "\"ok\"");

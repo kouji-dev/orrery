@@ -569,7 +569,7 @@ fn register_offers(
 ) -> Vec<String> {
     use orrery_ext_api::offer::{ActionDef, ExtCtx, Visibility};
     let mut problems = Vec::new();
-    if offered.state.is_empty() && offered.actions.is_empty() && offered.commands.is_empty() {
+    if offered.state.is_empty() && offered.actions.is_empty() && offered.commands.is_empty() && offered.agents.is_empty() {
         return problems;
     }
     let ctx = ExtCtx::new(offers.clone(), ext.as_str(), offers.config_of(ext.as_str()));
@@ -609,6 +609,12 @@ fn register_offers(
     }
     for c in offered.commands {
         match ctx.command(&c.name, &c.description, &c.action) {
+            Ok(d) => d.keep(),
+            Err(e) => problems.push(e.to_string()),
+        }
+    }
+    for a in offered.agents {
+        match ctx.agent(a) {
             Ok(d) => d.keep(),
             Err(e) => problems.push(e.to_string()),
         }

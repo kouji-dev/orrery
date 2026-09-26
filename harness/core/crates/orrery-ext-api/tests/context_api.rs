@@ -28,6 +28,7 @@ fn the_native_binding_implements_every_extension_call() {
     me.state_private("seen", json!(0)).unwrap().keep();
     let heard = Arc::new(Mutex::new(Vec::new()));
     let mut watch = None;
+    let mut subscription = None;
     for call in extension_calls() {
         match call.as_str() {
             "state.get" => assert_eq!(me.state_get("seen"), Some(json!(0))),
@@ -41,8 +42,16 @@ fn the_native_binding_implements_every_extension_call() {
                 watch.take().expect("watched first").dispose();
                 theme.state_set("current", json!("dark")).unwrap();
             }
+            "events.subscribe" => {
+                let mut sub = me.events().subscribe(&[orrery_ext_api::events::EventKind::State]);
+                theme.state_set("current", json!("light")).unwrap();
+                assert!(matches!(sub.try_next(), Some(orrery_ext_api::events::Received::Event { .. })));
+                subscription = Some(sub);
+            }
+            // Dropping a subscription is unsubscribing.
+            "events.unsubscribe" => drop(subscription.take().expect("subscribed first")),
             other => panic!("`{other}` is in context-api.json but not in the Rust native binding"),
         }
     }
-    assert_eq!(*heard.lock().unwrap(), vec![json!("dark"), json!("light")]);
+    assert_eq!(heard.lock().unwrap()[..2], [json!("dark"), json!("light")]);
 }

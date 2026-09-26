@@ -56,20 +56,20 @@ struct AgentState {
 const DEFS: &[Def] = &[
     Def {
         name: "agent_done",
-        description: "Finish your task. `summary` is what your parent is told. End your turn after calling it.",
-        schema: || obj(&[("summary", "string", "What you did, for your parent.")], &["summary"]),
+        description: "Finish your task. `summary` is what your creator (the agent that started you) is told. End your turn after calling it.",
+        schema: || obj(&[("summary", "string", "What you did, for your creator.")], &["summary"]),
         applies: |s| !s.is_main,
     },
     Def {
         name: "agent_fail",
-        description: "Give up on your task, saying why. Your parent is told.",
+        description: "Give up on your task, saying why. Your creator is told.",
         schema: || obj(&[("reason", "string", "Why you cannot finish.")], &["reason"]),
         applies: |s| !s.is_main,
     },
     Def {
         name: "report",
-        description: "Send your parent a message; it reads it after its current step.",
-        schema: || obj(&[("message", "string", "What to tell your parent.")], &["message"]),
+        description: "Send your creator a message; it reads it after its current step.",
+        schema: || obj(&[("message", "string", "What to tell your creator.")], &["message"]),
         applies: |s| !s.is_main,
     },
     Def {
@@ -118,7 +118,7 @@ const DEFS: &[Def] = &[
     },
     Def {
         name: "list_agents",
-        description: "The agents of this run: id, parent, status, availability.",
+        description: "The agents of this run: id, creator (`parent`), status, availability.",
         schema: || json!({ "type": "object", "properties": {} }),
         applies: |s| s.others,
     },
@@ -140,7 +140,7 @@ const DEFS: &[Def] = &[
     },
     Def {
         name: "set_availability",
-        description: "open: messages may steer you. focused: steers become queued messages. closed: only your parent or the person reach you.",
+        description: "open: messages may steer you. focused: steers become queued messages. closed: only your creator or the person reach you.",
         schema: || {
             json!({
                 "type": "object",
@@ -463,7 +463,7 @@ async fn dispatch(agents: &Arc<Agents>, me: &str, name: &str, input: &Value) -> 
             let parent = agents
                 .get(me)
                 .and_then(|a| a.parent)
-                .ok_or_else(|| failed("no-parent", "you have no parent to report to"))?;
+                .ok_or_else(|| failed("no-parent", "you have no creator to report to"))?;
             deliver(agents, me, &parent, message, MessageMode::Queue)
         }
         "send_message" => {

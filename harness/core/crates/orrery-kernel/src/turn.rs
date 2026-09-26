@@ -56,6 +56,15 @@ tokio::task_local! {
     /// The agent whose run this task is (decision 0008): what a narrator
     /// reads to keep a sub-agent's stream out of the main agent's message.
     pub(crate) static CURRENT_AGENT: String;
+    /// A persona's instructions (decision 0013): a section after the
+    /// harness's own system prompt, for the run of an agent spawned as one.
+    pub(crate) static PERSONA: (String, String);
+}
+
+/// The persona section this task's run carries, when it is one: its name and
+/// its instructions.
+fn persona() -> Option<(String, String)> {
+    PERSONA.try_with(Clone::clone).ok()
 }
 
 /// The agent whose run the calling task belongs to, when it is one started
@@ -1325,6 +1334,9 @@ impl Kernel {
             if let Some(agent) = &self.config.agent_prompt {
                 system.push(Section::new("agent", agent.clone()));
             }
+            if let Some((name, text)) = persona() {
+                system.push(Section::new("persona", format!("## {name}\n{text}")));
+            }
             system.push(Section::new("tools", tools_section(&tools)));
             if !self.skills().is_empty() {
                 system.push(Section::new("skills", self.skills().join("\n\n")));
@@ -1433,6 +1445,9 @@ impl Kernel {
 ",
             );
             out.push_str(agent);
+        }
+        if let Some((name, text)) = persona() {
+            out.push_str(&format!("\n\n## {name}\n{text}"));
         }
         if tools_supported {
             out.push_str(

@@ -365,3 +365,34 @@ test("the Node binding has every extension call of the context API", async () =>
     assert.ok(wire.has(call.name.replace(".", "/")), `${call.name} is in context-api.json but not in METHOD`);
   }
 });
+
+test("decision 0013: ext/load offers personas, and one with no description is refused", async () => {
+  const ext = defineExtension({
+    serve: false,
+    agents: {
+      "code-reviewer": {
+        description: "Reviews a change",
+        prompt: "You are a code reviewer.",
+        tools: ["builtin.read"],
+        model: "small",
+      },
+    },
+  });
+  const h = host(ext);
+  const load = await h.ask("ext/load", {});
+  assert.deepEqual(load.result.offers.agents, [
+    {
+      name: "code-reviewer",
+      description: "Reviews a change",
+      prompt: "You are a code reviewer.",
+      tools: ["builtin.read"],
+      model: "small",
+    },
+  ]);
+  h.close();
+  await h.served;
+  assert.throws(
+    () => defineExtension({ serve: false, agents: { x: { prompt: "hi" } } }),
+    /agent `x` has no `description`/,
+  );
+});

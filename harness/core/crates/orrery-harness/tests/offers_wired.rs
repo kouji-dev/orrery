@@ -91,3 +91,58 @@ fn a_router_nothing_registered_is_refused_by_name() {
     let err = Harness::build(config).expect_err("refused").to_string();
     assert!(err.contains("router = \"siblings-via-parent\""), "{err}");
 }
+
+/// Decision 0013: a persona file becomes an agent definition, and its
+/// `builtin.bash(readonly)` allowlist refuses — through core's gate, after the
+/// engine — what an agent spawned as it asks outside the list. Another agent
+/// is not affected.
+#[test]
+fn a_personas_allowlist_narrows_a_real_dispatch_for_its_agents_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let agents = dir.path().join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let file = agents.join("code-reviewer.md");
+    std::fs::write(
+        &file,
+        "---\ndescription: Reviews a change\ntools: [builtin.read, builtin.bash(readonly)]\n---\nYou review.\n",
+    )
+    .unwrap();
+    let mut config = ResolvedConfig::fixture(dir.path(), vec![stream()]);
+    config.extension_params.insert(
+        "agent-personas".to_owned(),
+        serde_json::json!({ "$found": [{ "path": file.display().to_string(), "layer": "user" }] }),
+    );
+    let harness = Harness::build(config).expect("builds");
+    let def = harness.offers().agent_definition("code-reviewer").expect("registered");
+    assert_eq!(def.prompt.as_deref(), Some("You review."));
+    let prompt = harness.kernel().config().system_prompt.clone();
+    assert!(prompt.contains("- code-reviewer: Reviews a change"), "{prompt}");
+
+    let registry = harness.registry();
+    let bash = |agent: &str| {
+        let mut scope = harness.scope().clone();
+        scope.agent = agent.to_owned();
+        let call = orrery_tools::CallCtx::new(
+            orrery_proto::CallId::new(),
+            orrery_proto::Subject::SubAgent(agent.to_owned()),
+            scope,
+            orrery_tools::ToolBudget::new(30_000, 1 << 20),
+        );
+        harness
+            .block_on(registry.dispatch(
+                &"builtin.bash".parse().expect("a tool ref"),
+                serde_json::json!({ "command": "rm -rf nothing-here" }),
+                call,
+            ))
+            .unwrap()
+    };
+    match bash("code-reviewer-1") {
+        Outcome::Denied { reason, .. } => {
+            assert!(reason.contains("`code-reviewer` may run `builtin.bash` only for: readonly"), "{reason}");
+        }
+        other => panic!("the allowlist refused it: {other:?}"),
+    }
+    if let Outcome::Denied { reason, .. } = bash("sub-1") {
+        assert!(!reason.contains("may run"), "not a persona's agent: {reason}");
+    }
+}

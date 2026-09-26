@@ -60,6 +60,7 @@ export default defineExtension({{
     }},
   }},
   commands: {{ lamp: {{ description: "Flip the lamp", action: "flip" }} }},
+  agents: {{ electrician: {{ description: "Fixes lamps", prompt: "You fix lamps.", tools: ["builtin.read"] }} }},
 }});
 "#
         ),
@@ -92,6 +93,11 @@ async fn a_node_guest_registers_and_answers_an_action() {
     assert_eq!(actions, vec![("flip".to_owned(), true)]);
     assert_eq!(state.len(), 1);
     assert_eq!(commands[0].name, "lamp");
+    // Decision 0013: a Node guest's persona crosses the wire whole.
+    let persona = offers.agent_definitions().into_iter().find(|d| d.name == "electrician").expect("a persona");
+    assert_eq!(persona.description.as_deref(), Some("Fixes lamps"));
+    assert_eq!(persona.prompt.as_deref(), Some("You fix lamps."));
+    assert_eq!(persona.tools, vec!["builtin.read".to_owned()]);
 
     let said = offers
         .call(&Caller::Agent("main".into()), "lamp", "flip", serde_json::json!({}))
@@ -106,6 +112,7 @@ async fn a_node_guest_registers_and_answers_an_action() {
 
     orrery_host::ExtensionHost::unload(host.as_ref(), &id).await.unwrap();
     assert!(offers.show("lamp").is_none(), "unloading removes what it registered");
+    assert!(offers.agent_definitions().is_empty(), "…its personas too");
 }
 
 /// A guest that watches another extension's key from an action, keeping
@@ -195,9 +202,91 @@ fn the_rpc_wire_names_every_extension_call() {
     use orrery_host_rpc::protocol;
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../protocol/context-api.json")).unwrap();
     let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let methods = [protocol::STATE_GET, protocol::STATE_SET, protocol::STATE_WATCH, protocol::STATE_UNWATCH];
+    let methods = [
+        protocol::STATE_GET,
+        protocol::STATE_SET,
+        protocol::STATE_WATCH,
+        protocol::STATE_UNWATCH,
+        protocol::EVENTS_SUBSCRIBE,
+        protocol::EVENTS_UNSUBSCRIBE,
+    ];
     for call in doc["calls"].as_array().unwrap().iter().filter(|c| c["extension"] == serde_json::json!(true)) {
         let wire = call["name"].as_str().unwrap().replace('.', "/");
         assert!(methods.contains(&wire.as_str()), "`{wire}` is in context-api.json but not on the RPC wire");
     }
+}
+
+/// A guest that subscribes to the run's event bus from an action.
+fn subscriber(dir: &Path) {
+    let url = format!(
+        "file:///{}",
+        sdk().display().to_string().trim_start_matches(r"\\?\").replace('\\', "/")
+    );
+    std::fs::write(
+        dir.join("orrery.toml"),
+        "api = \"orrery-ext/1\"\nruntime = \"node\"\n\n[extension]\nid = \"tracer\"\nversion = \"0.1.0\"\n\n[requires]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("index.mjs"),
+        format!(
+            r#"import {{ defineExtension }} from "{url}";
+const heard = [];
+let stop = null;
+export default defineExtension({{
+  actions: {{
+    follow: {{ async run(_a, ctx) {{ stop = await ctx.events.subscribe(["agent"], (r) => heard.push(r.t === "event" ? r.event.what : "lagged")); return "ok"; }} }},
+    bad: {{ async run(_a, ctx) {{
+      try {{ await ctx.events.subscribe(["nope"], () => {{}}); return "subscribed"; }}
+      catch (e) {{ return String(e.message ?? e); }}
+    }} }},
+    unfollow: {{ async run() {{ await stop(); return "stopped"; }} }},
+    heard: {{ async run() {{ return heard; }} }},
+  }},
+}});
+"#
+        ),
+    )
+    .unwrap();
+}
+
+/// Decision 0014 §5 over RPC: a Node guest subscribes by kind with
+/// `ctx.events.subscribe`, gets only those kinds, a bad kind is refused by
+/// name, and `stop()` ends it.
+#[tokio::test]
+async fn a_node_guest_subscribes_to_the_run_s_events() {
+    if !node_or_skip() {
+        return;
+    }
+    use orrery_ext_api::events::{BusEvent, EventKind};
+    let dir = tempfile::tempdir().unwrap();
+    subscriber(dir.path());
+    let offers = ExtRegistry::new();
+    let host = Arc::new(RpcHost::node());
+    let id: ExtId = "tracer".parse().unwrap();
+    host.install(&id, dir.path().to_path_buf());
+    host.set_offers(offers.clone());
+    let table = ExtensionTable::new();
+    let manifest = Arc::new(ExtensionManifest::from_path(dir.path().join("orrery.toml")).unwrap());
+    let outcome = table.load(host.clone(), manifest, Layer::Project, Grant::nothing()).await;
+    assert!(matches!(outcome, LoadOutcome::Ok { .. }), "{outcome:?} (stderr: {:?})", host.stderr_tail(&id));
+
+    let me = Caller::Person;
+    let call = |action: &'static str| offers.call(&me, "tracer", action, serde_json::json!({}));
+    assert_eq!(call("follow").await.unwrap(), serde_json::json!("ok"));
+    offers.bus().publish(BusEvent::new(EventKind::Agent, "spawned").agent("sub-1"));
+    offers.bus().publish(BusEvent::new(EventKind::Lock, "locked"));
+    offers.bus().publish(BusEvent::new(EventKind::Agent, "changed").agent("sub-1"));
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(call("heard").await.unwrap(), serde_json::json!(["spawned", "changed"]), "only the kinds asked");
+
+    let refused = call("bad").await.unwrap();
+    assert!(refused.as_str().unwrap_or_default().contains("no event kind `nope`"), "{refused}");
+
+    assert_eq!(call("unfollow").await.unwrap(), serde_json::json!("stopped"));
+    offers.bus().publish(BusEvent::new(EventKind::Agent, "spawned").agent("sub-2"));
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(call("heard").await.unwrap(), serde_json::json!(["spawned", "changed"]), "stopped: nothing more");
+
+    orrery_host::ExtensionHost::unload(host.as_ref(), &id).await.unwrap();
 }

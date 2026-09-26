@@ -208,6 +208,7 @@ fn entry_of_agent_event(event: &orrery_agents::AgentEvent) -> Option<EntryKind> 
             grant,
             budget,
             limits,
+            owner,
         } => EntryKind::AgentSpawned {
             id: info.id.clone(),
             parent: info.parent.clone().unwrap_or_default(),
@@ -223,6 +224,7 @@ fn entry_of_agent_event(event: &orrery_agents::AgentEvent) -> Option<EntryKind> 
                 limits.max_concurrent,
                 limits.max_agents,
             ],
+            owner: owner.clone(),
         },
         AgentEvent::Changed { info } => EntryKind::AgentStatus {
             id: info.id.clone(),
@@ -353,6 +355,7 @@ pub async fn plan(
                 grant,
                 budget,
                 limits,
+                owner,
                 ..
             } = &e.kind
             {
@@ -383,6 +386,7 @@ pub async fn plan(
                         _ => Availability::Open,
                     },
                     pending: pending(id),
+                    owner: owner.clone(),
                 });
             }
         }

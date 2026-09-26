@@ -8,15 +8,15 @@ Put `{{agent_tools}}` in a `systemPrompt` to include this list in the prompt.
 
 | Tool | Offered to | Does | Arguments |
 | --- | --- | --- | --- |
-| `agent_done` | sub-agents | Finish your task. `summary` is what your parent is told. End your turn after calling it. | `summary` |
-| `agent_fail` | sub-agents | Give up on your task, saying why. Your parent is told. | `reason` |
-| `report` | sub-agents | Send your parent a message; it reads it after its current step. | `message` |
+| `agent_done` | sub-agents | Finish your task. `summary` is what your creator (the agent that started you) is told. End your turn after calling it. | `summary` |
+| `agent_fail` | sub-agents | Give up on your task, saying why. Your creator is told. | `reason` |
+| `report` | sub-agents | Send your creator a message; it reads it after its current step. | `message` |
 | `send_message` | any agent, once the run has more than one | Send another agent in this run a message. mode: steer (its next step), queue (after its current task) or inject (context, no wake). | `message`, `mode`, `to` |
 | `ask` | any agent, once the run has more than one | Ask another agent a question and wait for its reply. You are suspended meanwhile; it costs nothing. | `question`, `timeout_s`, `to` |
 | `reply` | any agent, once the run has more than one | Answer a question another agent asked you (its id is in the question). | `answer`, `id` |
-| `list_agents` | any agent, once the run has more than one | The agents of this run: id, parent, status, availability. | — |
+| `list_agents` | any agent, once the run has more than one | The agents of this run: id, creator (`parent`), status, availability. | — |
 | `wait_for` | any agent, once the run has more than one | Wait until the given agents are idle (all, or any one). You are suspended meanwhile. | `agents`, `all`, `timeout_s` |
-| `set_availability` | any agent, once the run has more than one | open: messages may steer you. focused: steers become queued messages. closed: only your parent or the person reach you. | `availability` |
+| `set_availability` | any agent, once the run has more than one | open: messages may steer you. focused: steers become queued messages. closed: only your creator or the person reach you. | `availability` |
 | `escalate` | sub-agents | Raise a question for the person. It goes to the main agent, which asks them. | `question` |
 | `list_actions` | any agent, once an extension exposes an action or state | What the extensions in this harness let you do: each action with its description and arguments. | — |
 | `call_action` | any agent, once an extension exposes an action or state | Run an extension's action, e.g. call_action(extension="theme", action="toggle"). See list_actions. | `action`, `args`, `extension` |

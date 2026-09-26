@@ -269,8 +269,10 @@ impl AgentStatus {
 pub struct AgentInfo {
     /// Its id: `main`, `sub-1`, …
     pub id: String,
-    /// Its parent, absent for the main agent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Its creator — the agent that spawned it (lineage, decision 0014) —
+    /// absent for the main agent. Read as `creator` too; the field keeps its
+    /// name for compatibility.
+    #[serde(default, alias = "creator", skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
     /// How deep in the tree: 0 for the main agent.
     pub depth: u32,
@@ -286,6 +288,18 @@ pub struct AgentInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Decision 0014: `parent` is the agent's creator, and reads as
+    /// `creator` on the wire too.
+    #[test]
+    fn an_agent_s_creator_reads_as_parent() {
+        let a: AgentInfo = serde_json::from_value(serde_json::json!({
+            "id": "sub-2", "creator": "sub-1", "depth": 2,
+            "status": { "state": "idle" }, "availability": "open"
+        }))
+        .unwrap();
+        assert_eq!(a.parent.as_deref(), Some("sub-1"));
+    }
 
     #[test]
     fn targets_have_their_wire_words() {

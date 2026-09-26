@@ -37,6 +37,9 @@ pub struct KernelControl {
     /// What clients watch (decision 0016), by the id `state.watch` answered.
     watches: std::sync::Mutex<HashMap<u64, orrery_ext_api::offer::Disposer>>,
     next_watch: std::sync::atomic::AtomicU64,
+    /// Runs whose agents are closing (decision 0014 §6): cancelling one of
+    /// these again forces the close.
+    closing: Arc<std::sync::Mutex<HashMap<TurnId, CancellationToken>>>,
 }
 
 impl std::fmt::Debug for KernelControl {
@@ -82,6 +85,7 @@ impl KernelControl {
             flows,
             watches: std::sync::Mutex::new(HashMap::new()),
             next_watch: std::sync::atomic::AtomicU64::new(1),
+            closing: Arc::new(std::sync::Mutex::new(HashMap::new())),
         })
     }
 
@@ -195,8 +199,39 @@ impl KernelControl {
     /// if one is up — Esc stops whatever runs (decision 0005), and a client
     /// that only knows "the live run" need not tell the two apart.
     pub fn cancel_run(&self, turn: TurnId) {
-        if let Some(cancel) = self.running.lock().expect("running turns").get(&turn) {
-            cancel.cancel();
+        // Asked again while its agents close: force it (decision 0014 §6).
+        if let Some(force) = self.closing.lock().expect("closing").get(&turn) {
+            force.cancel();
+            return;
+        }
+        let cancel = self.running.lock().expect("running turns").get(&turn).cloned();
+        if let Some(cancel) = cancel {
+            let working = self.harness.agents_working();
+            if working == 0 {
+                cancel.cancel();
+                return;
+            }
+            // Agents are working: their extensions are asked to close them
+            // first, and the dock says a second Esc forces it.
+            let force = CancellationToken::new();
+            self.closing
+                .lock()
+                .expect("closing")
+                .insert(turn, force.clone());
+            let plural = if working == 1 { "" } else { "s" };
+            self.publisher
+                .ui_agents_note(Some(format!("closing {working} agent{plural}… esc again to force")));
+            let (harness, publisher, closing) = (
+                Arc::clone(&self.harness),
+                Arc::clone(&self.publisher),
+                Arc::clone(&self.closing),
+            );
+            self.handle.spawn(async move {
+                harness.close_agents("cancelled", force).await;
+                publisher.ui_agents_note(None);
+                cancel.cancel();
+                closing.lock().expect("closing").remove(&turn);
+            });
             return;
         }
         if let Some(flows) = &self.flows

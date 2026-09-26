@@ -35,6 +35,21 @@ pub struct BrokerBridge {
     /// the guest went away — disposes every one.
     watches: parking_lot::Mutex<std::collections::HashMap<u64, orrery_ext_api::offer::Disposer>>,
     next_watch: std::sync::atomic::AtomicU64,
+    /// Its event-bus subscriptions (decision 0014 §5), each a task forwarding
+    /// to the guest. Dropping the bridge stops every one.
+    subscriptions: Subscriptions,
+}
+
+/// Forwarding tasks, stopped when dropped.
+#[derive(Default)]
+struct Subscriptions(parking_lot::Mutex<std::collections::HashMap<u64, tokio::task::AbortHandle>>);
+
+impl Drop for Subscriptions {
+    fn drop(&mut self) {
+        for (_, task) in self.0.lock().drain() {
+            task.abort();
+        }
+    }
 }
 
 impl std::fmt::Debug for BrokerBridge {
@@ -56,7 +71,35 @@ impl BrokerBridge {
             peer: parking_lot::Mutex::new(None),
             watches: parking_lot::Mutex::new(std::collections::HashMap::new()),
             next_watch: std::sync::atomic::AtomicU64::new(1),
+            subscriptions: Subscriptions::default(),
         }
+    }
+
+    /// `events/subscribe`: the bus, by kind, forwarded to the guest as
+    /// `events/event` notifications until it unsubscribes or goes away.
+    fn subscribe(&self, offers: &Arc<orrery_ext_api::offer::ExtRegistry>, p: protocol::EventsSubscribeParams) -> Result<Value, RpcError> {
+        let kinds = p
+            .kinds
+            .iter()
+            .map(|k| orrery_ext_api::events::EventKind::parse(k))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(RpcError::invalid_params)?;
+        let Some(peer) = self.peer.lock().clone() else {
+            return Err(RpcError::internal("the guest's connection is not up yet"));
+        };
+        let subscription = self.next_watch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let mut sub = offers.bus().subscribe(&kinds);
+        let task = tokio::spawn(async move {
+            while let Some(received) = sub.next().await {
+                peer.notify(
+                    protocol::EVENTS_EVENT,
+                    serde_json::to_value(protocol::EventsEventParams { subscription, received })
+                        .expect("an event always serialises"),
+                );
+            }
+        });
+        self.subscriptions.0.lock().insert(subscription, task.abort_handle());
+        Ok(serde_json::json!({ "subscription": subscription }))
     }
 
     /// The guest's connection, for the notifications the host sends it.
@@ -138,6 +181,19 @@ fn bad_params(e: serde_json::Error) -> RpcError {
 impl Handler for BrokerBridge {
     async fn request(&self, method: &str, params: Value) -> Result<Value, RpcError> {
         match method {
+            protocol::EVENTS_SUBSCRIBE | protocol::EVENTS_UNSUBSCRIBE => {
+                let Some(offers) = &self.offers else {
+                    return Err(RpcError::internal("this host has no event bus"));
+                };
+                if method == protocol::EVENTS_SUBSCRIBE {
+                    let p: protocol::EventsSubscribeParams = serde_json::from_value(params).map_err(bad_params)?;
+                    self.subscribe(offers, p)
+                } else {
+                    let p: protocol::EventsUnsubscribeParams = serde_json::from_value(params).map_err(bad_params)?;
+                    let gone = self.subscriptions.0.lock().remove(&p.subscription);
+                    Ok(serde_json::json!({ "stopped": gone.map(|t| t.abort()).is_some() }))
+                }
+            }
             protocol::STATE_WATCH | protocol::STATE_UNWATCH => {
                 let Some(offers) = &self.offers else {
                     return Err(RpcError::internal("this host keeps no extension state"));

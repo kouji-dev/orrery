@@ -641,9 +641,84 @@ to the internal agent tools' reference (`docs/reference/agent-tools.md`).
 
 **Continue a session.** `orrery --continue` opens this workspace's latest
 session; `orrery --resume <id-prefix>` a named one. A run the last process
-was cut off in carries on at once — sub-agents included — and a tool call
-that was mid-flight is answered `interrupted`, never re-run. A session open
-in another live `orrery` is refused, naming its pid.
+was cut off in carries on at once, in every client, and a tool call that was
+mid-flight is answered `interrupted`, never re-run. Sub-agents are **not**
+respawned by default (decision 0014 §7): the thread says which were
+interrupted — `[resumed] … sub-1 (created by main) …` — and the model
+delegates again what it still needs. An extension that wants its agents back
+asks for them (`on_resume`). A session open in another live `orrery` is
+refused, naming its pid.
+
+**Stopping agents (decision 0014 §6).** Esc stops the run. When sub-agents
+are working, each extension that started them is asked first: by default
+they are cancelled at once; one that asks to wind down gets
+`[agents] closeGrace` (5 s), and the panel says `closing N agents… esc again
+to force`. A second Esc forces it. Nothing is left running either way.
+
+```toml
+[agents]
+closeGrace = 5      # seconds an extension's agents get to wind down (lowers only)
+waitTimeout = 600   # seconds an ask, a wait_for or a lock waits at most (lowers only)
+```
+
+**The watchdog.** Every wait has a timeout, a wait that would close a cycle
+(asks, `wait_for` and locks alike) is refused naming the agents in it, and a
+run where every agent waits with nothing left to wake them is stopped:
+`nothing in the run can make progress: main waits on sub-1 (ask) — …`.
+
+**The panel** shows lineage: an agent created by another sub-agent reads
+`by sub-1 · <what it does>`.
+
+**A flat pool (decision 0014, the second shape).** `[extensions.pool]`
+declares it and gives the model a `pool.map` tool: one agent per task, at
+most `max_parallel` at once, every report back in order. `max_parallel` is a
+cap; asking for more stops the run, naming `extensions.pool.max_parallel`
+(exit 3).
+
+```toml
+[extensions.pool]
+max_parallel = 4
+```
+
+**For extension authors.** The same context API everywhere (decision 0016):
+`ctx.events().subscribe(&[EventKind::Agent, …])` (Rust) or
+`ctx.events.subscribe(["agent"], cb)` (Node) observes the run — `run`,
+`agent`, `message`, `wait`, `lock`, `state` — and a subscriber that falls
+behind is told `lagged`. `ctx.lifecycle(…)` says how its agents close
+(`on_close`, `on_force_close`) and resume (`on_resume`). Core's agent tools
+(`agent_done`, `report`, …) cannot be registered by an extension; a
+built-in such as `builtin.bash` can still be shadowed by name from a closer
+layer.
+
+## 9b · Agent personas (decision 0013)
+
+A persona is a Markdown file the main agent can delegate to by name:
+
+```markdown
+---
+name: code-reviewer            # optional: the file's name otherwise
+description: Reviews a change for bugs. Use after code changes.   # required
+tools: [builtin.read, builtin.grep, builtin.bash(readonly)]
+model: small                   # optional
+effort: low                    # optional
+---
+You are a code reviewer…       # its instructions
+```
+
+- Put it in `~/.orrery/agents/<name>.md` or `<workspace>/.orrery/agents/<name>.md`
+  (a trusted workspace's wins over yours), and declare the reader once:
+  `[extensions.agent-personas]` (with `dirs = ["…"]` for more folders).
+- `/agents` (or `orrery ext show agent-personas`) lists them. Ask "have the
+  code reviewer look at this": the model calls
+  `spawn_agents { agent: "code-reviewer", … }` and the panel shows
+  `code-reviewer-1`.
+- A persona only narrows: its tools and grant are a subset of its spawner's.
+  `builtin.bash(git diff *, git log *)` is an allowlist; `readonly` is a
+  shipped one. A command outside it, or any chain (`;`, `|`, `&&`, `>`), is
+  denied: "`code-reviewer` may run `builtin.bash` only for: readonly".
+- A bad file fails the extension's load, naming the file, the line and the
+  key; the rest of the harness starts. A worked example ships in
+  `extensions/crates/orrery-ext-agent-personas/examples/code-reviewer.md`.
 
 ## 10 · What it costs, and coming back (decision 0019)
 

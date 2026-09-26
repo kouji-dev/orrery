@@ -28,7 +28,7 @@ fn config(dir: &Path, session: SessionChoice) -> ResolvedConfig {
     config
 }
 
-fn spawned(id: &str, branch: BranchId) -> EntryKind {
+fn spawned(id: &str, branch: BranchId, owner: Option<&str>) -> EntryKind {
     EntryKind::AgentSpawned {
         id: id.to_owned(),
         parent: "main".to_owned(),
@@ -39,6 +39,7 @@ fn spawned(id: &str, branch: BranchId) -> EntryKind {
         grant: Grant::nothing(),
         budget: None,
         limits: [0, 0, 4, 32],
+        owner: owner.map(str::to_owned),
     }
 }
 
@@ -52,7 +53,7 @@ fn status(id: &str, s: &str) -> EntryKind {
 }
 
 /// Leave the store as a process that died mid-run would.
-fn seed(dir: &Path) -> (orrery_proto::SessionId, BranchId, BranchId, CallId) {
+fn seed(dir: &Path, owner: Option<&str>) -> (orrery_proto::SessionId, BranchId, BranchId, CallId) {
     let first = Harness::build(config(dir, SessionChoice::New)).expect("builds");
     let store = first.store().clone();
     let (session, main) = (first.session(), first.branch());
@@ -107,9 +108,9 @@ fn seed(dir: &Path) -> (orrery_proto::SessionId, BranchId, BranchId, CallId) {
                 run: "r1".into(),
                 input: "split the work".into(),
             },
-            spawned("sub-1", sub1),
+            spawned("sub-1", sub1, owner),
             status("sub-1", "busy"),
-            spawned("sub-2", sub2),
+            spawned("sub-2", sub2, owner),
             status("sub-2", "idle"),
             EntryKind::InboxSent {
                 agent: "main".into(),
@@ -133,12 +134,70 @@ fn seed(dir: &Path) -> (orrery_proto::SessionId, BranchId, BranchId, CallId) {
     (session, main, sub1, call)
 }
 
+/// Brings back what it is asked for (decision 0014 §7).
+struct Keeper;
+
+#[async_trait::async_trait]
+impl orrery_ext_api::lifecycle::AgentLifecycle for Keeper {
+    async fn on_resume(&self, resumed: &orrery_ext_api::lifecycle::Resumed) -> Vec<String> {
+        resumed.agents.iter().map(|a| a.id.clone()).collect()
+    }
+}
+
+/// Decision 0014 §7, the default: a continued session restores the lineage
+/// as a record, respawns nothing, and tells the creator which agents were
+/// interrupted, so the model re-delegates.
 #[test]
-fn a_run_cut_off_mid_way_continues_whole() {
+fn a_continued_run_respawns_nothing_and_names_what_was_interrupted() {
     let dir = tempfile::tempdir().unwrap();
-    let (session, main, sub1, call) = seed(dir.path());
+    let (session, main, sub1, _call) = seed(dir.path(), Some("subagents"));
+    let again = Harness::build(config(dir.path(), SessionChoice::Continue)).expect("resumes");
+    assert_eq!(again.session(), session);
+    let store = again.store().clone();
+    let stop = again
+        .block_on(again.run(UserInput::text("Continue where you left off."), CancellationToken::new()))
+        .unwrap();
+    assert!(matches!(stop, RunStop::Completed { .. }), "{stop:?}");
+
+    let child = again.block_on(store.turns(sub1)).unwrap();
+    assert!(
+        !child.iter().any(|r| matches!(&r.kind, TurnKind::User { input } if input.text.contains(CONTINUE_NOTE))),
+        "nobody asked for it back: it is not re-run"
+    );
+    let sub1_now = again.agents().get("sub-1").map(|a| a.status);
+    assert!(
+        sub1_now.is_none() || matches!(sub1_now, Some(orrery_proto::AgentStatus::Stopped { .. })),
+        "restored as a record, stopped: {sub1_now:?}"
+    );
+    let text = again
+        .block_on(store.materialise(main, TokenBudget { max: 1_000_000, reserve: 0 }, &CharsOverFour))
+        .unwrap()
+        .messages
+        .iter()
+        .flat_map(|m| m.content.iter())
+        .filter_map(|b| match b {
+            ContentBlock::Text { text } => Some(text.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("sub-1 (created by main)"), "the creator is told: {text}");
+    assert!(text.contains("delegate again"), "{text}");
+    assert!(!text.contains("[sub-1 finished"), "it did not run: {text}");
+}
+
+/// Decision 0014 §7: an extension that asks for its agents back gets them,
+/// carrying on from where they were cut off.
+#[test]
+fn a_run_cut_off_mid_way_continues_whole_when_its_extension_asks() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, main, sub1, call) = seed(dir.path(), Some("keeper"));
 
     let again = Harness::build(config(dir.path(), SessionChoice::Continue)).expect("resumes");
+    orrery_ext_api::offer::ExtCtx::new(again.offers().clone(), "keeper", serde_json::json!({}))
+        .lifecycle(std::sync::Arc::new(Keeper))
+        .unwrap()
+        .keep();
     assert_eq!(again.session(), session, "the same session, not a new one");
     assert!(again.resumed());
     assert_eq!(again.interrupted().as_deref(), Some("split the work"));

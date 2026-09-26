@@ -26,6 +26,9 @@ pub enum ItemKind {
     Prompt,
     /// An MCP server.
     McpServer,
+    /// An agent persona: a Markdown file (decision 0013). Discovery reports
+    /// where it is; the `agent-personas` extension reads it.
+    Agent,
 }
 
 impl ItemKind {
@@ -37,6 +40,7 @@ impl ItemKind {
             ItemKind::Skill => "skills",
             ItemKind::Prompt => "prompts",
             ItemKind::McpServer => "mcp",
+            ItemKind::Agent => "agents",
         }
     }
 
@@ -48,17 +52,19 @@ impl ItemKind {
             ItemKind::Skill => "skills",
             ItemKind::Prompt => "prompts",
             ItemKind::McpServer => "mcp_servers",
+            ItemKind::Agent => "agents",
         }
     }
 
     /// The kinds, in a fixed order.
     #[must_use]
-    pub const fn all() -> [ItemKind; 4] {
+    pub const fn all() -> [ItemKind; 5] {
         [
             ItemKind::Extension,
             ItemKind::Skill,
             ItemKind::Prompt,
             ItemKind::McpServer,
+            ItemKind::Agent,
         ]
     }
 }
@@ -90,6 +96,8 @@ pub struct DiscoveryManifest {
     pub prompts: Vec<Discovered>,
     /// MCP servers.
     pub mcp_servers: Vec<Discovered>,
+    /// Agent persona files (decision 0013), the closest layer's for a name.
+    pub agents: Vec<Discovered>,
     /// What a person should be told about how things were declared: an old
     /// spelling that still works, with the one to write instead.
     pub notes: Vec<String>,
@@ -104,6 +112,7 @@ impl DiscoveryManifest {
             .chain(&self.skills)
             .chain(&self.prompts)
             .chain(&self.mcp_servers)
+            .chain(&self.agents)
             .collect()
     }
 
@@ -121,18 +130,26 @@ impl DiscoveryManifest {
             ItemKind::Skill => &self.skills,
             ItemKind::Prompt => &self.prompts,
             ItemKind::McpServer => &self.mcp_servers,
+            ItemKind::Agent => &self.agents,
         }
     }
 
     fn push(&mut self, item: Discovered) {
+        let closest_wins = item.kind == ItemKind::Agent;
         let list = match item.kind {
             ItemKind::Extension => &mut self.extensions,
             ItemKind::Skill => &mut self.skills,
             ItemKind::Prompt => &mut self.prompts,
             ItemKind::McpServer => &mut self.mcp_servers,
+            ItemKind::Agent => &mut self.agents,
         };
-        if !list.iter().any(|d| d.name == item.name) {
-            list.push(item);
+        match list.iter_mut().find(|d| d.name == item.name) {
+            None => list.push(item),
+            // Roots come closest layer last, so a persona a workspace
+            // defines replaces the user's of the same name (decision 0013);
+            // it can still only narrow when spawned.
+            Some(held) if closest_wins => *held = item,
+            Some(_) => {}
         }
     }
 }
@@ -275,6 +292,10 @@ pub fn discover(roots: &[LayerRoot], values: &Provenanced, walk: &dyn Walk) -> D
                 continue;
             }
             for entry in walk.read_dir(&dir) {
+                // A persona is a Markdown file; anything else there is not one.
+                if kind == ItemKind::Agent && entry.extension().is_none_or(|e| e != "md") {
+                    continue;
+                }
                 if let Some(name) = item_name(&entry) {
                     manifest.push(Discovered {
                         kind,
@@ -290,6 +311,11 @@ pub fn discover(roots: &[LayerRoot], values: &Provenanced, walk: &dyn Walk) -> D
     // Declared by name in configuration, closest layer first.
     for kind in ItemKind::all() {
         let key = kind.key();
+        // Personas come from files only; `[extensions.agent-personas] dirs`
+        // adds folders, read by the extension itself.
+        if kind == ItemKind::Agent {
+            continue;
+        }
         if kind == ItemKind::McpServer {
             for full in values.keys_under(key) {
                 let Some(rest) = full.strip_prefix(&format!("{key}.")) else {
@@ -393,6 +419,9 @@ mod tests {
         ] {
             std::fs::create_dir_all(root.join(sub).join(name)).unwrap();
         }
+        std::fs::create_dir_all(root.join("agents")).unwrap();
+        std::fs::write(root.join("agents/code-reviewer.md"), "---\nname: code-reviewer\n---\n").unwrap();
+        std::fs::write(root.join("agents/notes.txt"), "not a persona").unwrap();
         // A directory discovery must not wander into.
         std::fs::create_dir_all(root.join("extensions/git/src")).unwrap();
         (dir, root)
@@ -421,6 +450,8 @@ mod tests {
         assert!(manifest.has(ItemKind::Skill, "review-checklist"));
         assert!(manifest.has(ItemKind::Prompt, "triage"));
         assert!(manifest.has(ItemKind::McpServer, "ripgrep"));
+        assert!(manifest.has(ItemKind::Agent, "code-reviewer"));
+        assert_eq!(manifest.agents.len(), 1, "only Markdown files: {:?}", manifest.agents);
 
         let seen = walk.seen.borrow().clone();
         let mut unique = seen.clone();
@@ -433,8 +464,8 @@ mod tests {
         );
         assert_eq!(
             seen.len(),
-            5,
-            "the layer directory and its four item directories, and nothing else: {seen:?}"
+            6,
+            "the layer directory and its five item directories, and nothing else: {seen:?}"
         );
         assert!(
             !seen.iter().any(|p| p.ends_with("src")),
@@ -467,4 +498,26 @@ mod tests {
         assert!(manifest.has(ItemKind::McpServer, "github"));
         assert_eq!(ledger.entries.len(), manifest.all().len());
     }
+
+    /// Decision 0013: the same persona in two layers — the closest (the
+    /// workspace, walked last) wins.
+    #[test]
+    fn the_closest_layers_persona_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(dir.path()).unwrap();
+        let (user, ws) = (base.join("home/.orrery"), base.join("ws/.orrery"));
+        for root in [&user, &ws] {
+            std::fs::create_dir_all(root.join("agents")).unwrap();
+            std::fs::write(root.join("agents/reviewer.md"), "x").unwrap();
+        }
+        let roots = vec![
+            LayerRoot { layer: Layer::User, dir: user },
+            LayerRoot { layer: Layer::Workspace, dir: ws.clone() },
+        ];
+        let manifest = discover(&roots, &Provenanced::new(), &FsWalk);
+        assert_eq!(manifest.agents.len(), 1);
+        assert_eq!(manifest.agents[0].layer, Layer::Workspace);
+        assert_eq!(manifest.agents[0].source, ws.join("agents/reviewer.md"));
+    }
+
 }
