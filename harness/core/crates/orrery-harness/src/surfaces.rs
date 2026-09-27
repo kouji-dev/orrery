@@ -127,9 +127,16 @@ impl KernelSurfaces {
 impl SurfaceSource for KernelSurfaces {
     fn for_call(&self, call: CallId) -> SurfaceSink {
         let _ = call;
+        // A sub-agent's call reaches the thread as a call (decision 0024):
+        // its line, and its result inside it, folded. What its tool draws
+        // *while it runs* is a separate live surface no client can fold into
+        // the call, so for a sub-agent it is not published — a child's
+        // streaming listing would otherwise fill the thread. The settled
+        // call carries the same surface as its result.
         SurfaceSink::to(Arc::new(CallSurfaces {
             inner: self.inner.clone(),
             id: SurfaceId::new(),
+            live_hidden: orrery_kernel::current_agent().is_some_and(|a| a != "main"),
         }))
     }
 }
@@ -138,6 +145,8 @@ impl SurfaceSource for KernelSurfaces {
 struct CallSurfaces {
     inner: Arc<Inner>,
     id: SurfaceId,
+    /// A sub-agent's call: its live output is not published.
+    live_hidden: bool,
 }
 
 impl SurfaceEmit for CallSurfaces {
@@ -153,6 +162,9 @@ impl SurfaceEmit for CallSurfaces {
         // exists so it can re-emit under one — and when it has, that is the key.
         // Otherwise the call is.
         let id = surface.id.unwrap_or(self.id);
+        if self.live_hidden {
+            return Some(id);
+        }
         let patches = self.inner.store.lock().emit(turn, id, surface.clone());
         match patches {
             Ok(patches) => {

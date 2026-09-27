@@ -1,6 +1,8 @@
-//! Plan 28, step 2: an agent spawned as a persona carries its instructions as
-//! a section after the harness's own system prompt — its own run only, never
-//! its parent's — and still only narrows (decision 0013).
+//! Plan 31, step 1 (decision 0021): core runs an agent. Its own system prompt
+//! comes after the harness's — in its own run only, never its creator's —
+//! it still only narrows, a fresh one starts with none of its creator's
+//! conversation while a forked one sees it, and a context this build does
+//! not run is refused by name.
 
 mod common;
 
@@ -101,7 +103,7 @@ async fn idle(agents: &Agents, id: &str) {
 }
 
 #[tokio::test]
-async fn a_personas_instructions_reach_its_own_run_only() {
+async fn an_agents_system_prompt_reaches_its_own_run_only() {
     let r = run().await;
     let hold = r.inbox.hold("the test spawns first");
     let kernel = r.kernel.clone();
@@ -117,21 +119,24 @@ async fn a_personas_instructions_reach_its_own_run_only() {
             SpawnSpec {
                 task: "look at the diff".into(),
                 name: Some("code-reviewer".into()),
-                prompt: Some("You are a code reviewer. Be terse.".into()),
+                system_prompt: Some("You are a code reviewer. Be terse.".into()),
                 ..SpawnSpec::default()
             },
         )
         .await
         .expect("spawned");
-    assert_eq!(id, "code-reviewer-1", "the persona's name prefixes its id");
+    assert_eq!(id, "code-reviewer-1", "its name prefixes its id");
     idle(&r.agents, &id).await;
     drop(hold);
     tokio::time::timeout(Duration::from_secs(10), main).await.unwrap().unwrap().unwrap();
 
     let systems = r.model.systems.lock().clone();
-    let persona = "## code-reviewer\nYou are a code reviewer. Be terse.";
-    let with: Vec<_> = systems.iter().filter(|s| s.contains(persona)).collect();
-    assert!(!with.is_empty(), "the child was told who it is: {systems:#?}");
+    let own = "You are a code reviewer. Be terse.";
+    let with: Vec<_> = systems.iter().filter(|s| s.contains(own)).collect();
+    assert!(!with.is_empty(), "the child was given its system prompt: {systems:#?}");
+    for s in &with {
+        assert!(!s.contains("## code-reviewer"), "composed like any system prompt, not marked: {s}");
+    }
     for s in &with {
         assert!(
             s.starts_with(KernelConfig::default().system_prompt.as_str()),
@@ -145,7 +150,7 @@ async fn a_personas_instructions_reach_its_own_run_only() {
 }
 
 #[tokio::test]
-async fn a_persona_still_only_narrows() {
+async fn an_agent_still_only_narrows() {
     let r = run().await;
     let _hold = r.inbox.hold("keep the run");
     let narrow = r
@@ -167,7 +172,7 @@ async fn a_persona_still_only_narrows() {
             SpawnSpec {
                 task: "write it".into(),
                 name: Some("writer".into()),
-                prompt: Some("You write.".into()),
+                system_prompt: Some("You write.".into()),
                 tools: Some(vec!["builtin.write".into()]),
                 ..SpawnSpec::default()
             },
@@ -175,6 +180,69 @@ async fn a_persona_still_only_narrows() {
         .await
     {
         Err(SpawnError::Widens(what)) => assert!(what.contains("builtin.write"), "{what}"),
-        other => panic!("a persona cannot see more than its spawner: {other:?}"),
+        other => panic!("an agent cannot see more than its creator: {other:?}"),
     }
+}
+
+/// Only a fresh start is built: `fork` and `summary` are refused, naming the
+/// one that is, rather than quietly run as something else.
+#[test]
+fn a_context_that_is_not_built_is_refused_naming_the_built_ones() {
+    use orrery_ext_api::offer::{SpawnContext, SpawnRequest};
+    let dir = tempfile::tempdir().unwrap();
+    let stream = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../clients/conformance/streams/text-turn.jsonl");
+    let harness = orrery_harness::Harness::build(orrery_harness::ResolvedConfig::fixture(dir.path(), vec![stream]))
+        .expect("builds");
+    let facade = harness.offers().agents().expect("core's tree is reachable");
+    let err = harness
+        .block_on(facade.spawn(MAIN, SpawnRequest { task: "t".into(), context: SpawnContext::Summary, ..SpawnRequest::default() }))
+        .expect_err("not built");
+    assert!(err.contains("summary") && err.contains("`fresh` and `fork`"), "{err}");
+    assert_eq!(SpawnContext::parse("fork"), Ok(SpawnContext::Fork));
+    assert!(SpawnContext::parse("forked").unwrap_err().contains("fresh, fork or summary"));
+}
+
+/// Decision 0021: a fresh agent's branch has none of its creator's turns; a
+/// forked one sees what was said before it.
+#[tokio::test]
+async fn a_fresh_agent_starts_empty_and_a_forked_one_sees_the_conversation() {
+    let r = run().await;
+    let _hold = r.inbox.hold("keep the run");
+    let fresh = r
+        .agents
+        .spawn(MAIN, SpawnSpec { task: "fresh task".into(), fresh: true, ..SpawnSpec::default() })
+        .await
+        .unwrap();
+    let forked = r
+        .agents
+        .spawn(MAIN, SpawnSpec { task: "forked task".into(), ..SpawnSpec::default() })
+        .await
+        .unwrap();
+    idle(&r.agents, &fresh).await;
+    idle(&r.agents, &forked).await;
+    let texts = |id: &str| {
+        let branch = orrery_agents::branch_of(&r.agents, id).expect("a branch");
+        let store = r.rig.store.clone();
+        async move {
+            // What the agent's model is given: its branch and every ancestor.
+            let seen = store
+                .materialise(branch, orrery_proto::TokenBudget { max: 1_000_000, reserve: 0 }, &orrery_session::CharsOverFour)
+                .await
+                .unwrap();
+            seen.messages
+                .iter()
+                .flat_map(|m| m.content.iter())
+                .filter_map(|b| match b {
+                    orrery_proto::ContentBlock::Text { text } => Some(text.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        }
+    };
+    let f = texts(&fresh).await;
+    assert!(!f.iter().any(|t| t == "start"), "the creator's turns stay behind: {f:?}");
+    assert!(f.iter().any(|t| t == "fresh task"), "{f:?}");
+    let k = texts(&forked).await;
+    assert!(k.iter().any(|t| t == "start"), "a fork sees what was said: {k:?}");
 }

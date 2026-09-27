@@ -55,9 +55,9 @@ tokio::task_local! {
     /// The extension a spawn is made for (decision 0014 §6): set by the host
     /// around an extension's call, read by [`Agents::spawn`].
     pub static SPAWN_OWNER: String;
-    /// Whether the spawner will join the agent (decision 0014 §3): its report
-    /// is kept for the join, never queued to its creator.
-    pub static SPAWN_JOINED: bool;
+    /// Whether the agent is attached (decisions 0014 §3, 0021): its creator
+    /// waits for it, so its report is kept for that wait, never queued.
+    pub static SPAWN_ATTACHED: bool;
 }
 
 fn cancel_of_main(run: &Mutex<Option<RunState>>) -> Option<CancellationToken> {
@@ -165,6 +165,10 @@ pub struct RestoredAgent {
     pub pending: Vec<String>,
     /// The extension that spawned it, when one did (decision 0014 §6).
     pub owner: Option<String>,
+    /// The model it asked, when not the session's.
+    pub model: Option<String>,
+    /// Its own system prompt (decision 0021).
+    pub system_prompt: Option<String>,
 }
 
 /// What a spawn asks for. Every field only narrows the parent's.
@@ -184,15 +188,22 @@ pub struct SpawnSpec {
     pub name: Option<String>,
     /// The model it asks instead of the session's (decision 0010 section 6).
     pub model: Option<String>,
-    /// A persona's instructions (decision 0013): a section after the
-    /// harness's system prompt, under the agent's name. Never replaces it.
-    pub prompt: Option<String>,
+    /// Its own system prompt (decision 0021): after the harness's, never in
+    /// place of it.
+    pub system_prompt: Option<String>,
+    /// It starts empty (decision 0021's `fresh`): its branch has none of its
+    /// parent's turns. Otherwise it forks where its parent is now.
+    pub fresh: bool,
 }
 
 /// Something that happened in the tree, for the log, the host and the session
 /// (decision 0011 §3).
+///
+/// `Spawned` is the large one: one per agent, against many small `Changed`
+/// and `Inbox` events — boxing it would buy nothing a person would notice.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum AgentEvent {
     /// An agent joined the tree.
     Spawned {
@@ -212,6 +223,10 @@ pub enum AgentEvent {
         limits: AgentLimits,
         /// The extension that spawned it, when one did (decision 0014 §6).
         owner: Option<String>,
+        /// The model it asks, when not the session's.
+        model: Option<String>,
+        /// Its own system prompt (decision 0021), so a restore gets it back.
+        system_prompt: Option<String>,
     },
     /// Something happened to an agent's inbox (decision 0011 §3).
     Inbox {
@@ -282,8 +297,8 @@ struct Node {
     generation: u64,
     /// The model it asks, when not the session's.
     model: Option<String>,
-    /// Its persona, when spawned as one: the name and the instructions.
-    persona: Option<(String, String)>,
+    /// Its own system prompt, when it was spawned with one (decision 0021).
+    system_prompt: Option<String>,
 }
 
 struct Lock {
@@ -309,7 +324,7 @@ struct RunState {
     owners: HashMap<String, String>,
     /// Agents someone is joining: their report goes to the joiner, not their
     /// creator's inbox.
-    joined: std::collections::HashSet<String>,
+    attached: std::collections::HashSet<String>,
     /// Reports of joined agents whose runs ended, by agent.
     reports: HashMap<String, String>,
 }
@@ -496,7 +511,7 @@ impl Agents {
                 result: None,
                 generation: 1,
                 model: None,
-                persona: None,
+                system_prompt: None,
             },
         );
         *self.run.lock() = Some(RunState {
@@ -513,7 +528,7 @@ impl Agents {
             next_ask: 1,
             slots: Arc::new(Semaphore::new(self.ceiling.max_concurrent as usize)),
             owners: HashMap::new(),
-            joined: std::collections::HashSet::new(),
+            attached: std::collections::HashSet::new(),
             reports: HashMap::new(),
         });
         self.bump(MAIN);
@@ -631,7 +646,7 @@ impl Agents {
             if !run.nodes.contains_key(id) {
                 return Err(format!("no agent `{id}` in this run"));
             }
-            run.joined.insert(id.to_owned());
+            run.attached.insert(id.to_owned());
         }
         let mut rx = self.changed.subscribe();
         loop {
@@ -641,7 +656,7 @@ impl Agents {
                     return Err(format!("the run ended before `{id}` did"));
                 };
                 if let Some(report) = run.reports.remove(id) {
-                    run.joined.remove(id);
+                    run.attached.remove(id);
                     return Ok(report);
                 }
             }
@@ -649,6 +664,12 @@ impl Agents {
                 return Err(format!("the run ended before `{id}` did"));
             }
         }
+    }
+
+    /// Whether a run is going: agents can be spawned into it.
+    #[must_use]
+    pub fn in_run(&self) -> bool {
+        self.run.lock().is_some()
     }
 
     /// The main agent's run ended: every agent in the tree is cancelled.
@@ -748,8 +769,8 @@ impl Agents {
                         children: Vec::new(),
                         result: None,
                         generation: 0,
-                        model: None,
-                        persona: None,
+                        model: a.model,
+                        system_prompt: a.system_prompt,
                     },
                 );
                 run.order.push(a.id);
@@ -842,7 +863,7 @@ impl Agents {
         owner: Option<String>,
     ) -> Result<String, SpawnError> {
         // Everything checkable is checked before anything is created.
-        let (id, parent_branch, scope, limits, budget) = {
+        let (id, parent_branch, scope, limits, budget, session) = {
             let mut run = self.run.lock();
             let run = run
                 .as_mut()
@@ -901,23 +922,24 @@ impl Agents {
                 tools,
                 grant,
             };
-            (id, p.scope.branch, scope, limits, budget)
+            (id, p.scope.branch, scope, limits, budget, run.session)
         };
 
-        // The child's own branch, forked where its parent is now.
+        // The child's own branch: empty for a fresh start, else forked where
+        // its parent is now — a parent with nothing said yet has nothing to
+        // fork, and its child starts empty too.
         let from = self
             .store
             .turns(parent_branch)
             .await
             .map_err(|e| SpawnError::Store(e.to_string()))?
             .last()
-            .map(|t| t.id)
-            .ok_or_else(|| SpawnError::Store("the parent's branch is empty".to_owned()))?;
-        let branch = self
-            .store
-            .branch(from, &id)
-            .await
-            .map_err(|e| SpawnError::Store(e.to_string()))?;
+            .map(|t| t.id);
+        let branch = match from {
+            Some(from) if !spec.fresh => self.store.branch(from, &id).await,
+            _ => self.store.fresh_branch(session, &id).await,
+        }
+        .map_err(|e| SpawnError::Store(e.to_string()))?;
 
         let info = {
             let mut guard = self.run.lock();
@@ -951,17 +973,15 @@ impl Agents {
                     result: None,
                     generation: 0,
                     model: spec.model.clone(),
-                    persona: spec.prompt.clone().map(|text| {
-                        (spec.name.clone().unwrap_or_else(|| "persona".to_owned()), text)
-                    }),
+                    system_prompt: spec.system_prompt.clone(),
                 },
             );
             run.order.push(id.clone());
             if let Some(owner) = &owner {
                 run.owners.insert(id.clone(), owner.clone());
             }
-            if SPAWN_JOINED.try_with(|j| *j).unwrap_or(false) {
-                run.joined.insert(id.clone());
+            if SPAWN_ATTACHED.try_with(|j| *j).unwrap_or(false) {
+                run.attached.insert(id.clone());
             }
             info_of(run, &id).expect("just inserted")
         };
@@ -974,6 +994,8 @@ impl Agents {
             budget,
             limits,
             owner,
+            model: spec.model.clone(),
+            system_prompt: spec.system_prompt.clone(),
         });
         self.start(&id, UserInput::text(spec.task));
         Ok(id)
@@ -1012,16 +1034,16 @@ impl Agents {
                 node.budget,
                 node.generation,
                 hold,
-                (node.model.clone(), node.persona.clone()),
+                (node.model.clone(), node.system_prompt.clone()),
             )
         };
-        let (slots, session, inbox, scope, cancel, budget, generation, hold, (model, persona)) = prepared;
+        let (slots, session, inbox, scope, cancel, budget, generation, hold, (model, system_prompt)) = prepared;
         self.bump(id);
         let me = Arc::clone(self);
         let id = id.to_owned();
         tokio::spawn(async move {
             me.run_agent(
-                id, input, slots, session, inbox, scope, cancel, budget, generation, hold, model, persona,
+                id, input, slots, session, inbox, scope, cancel, budget, generation, hold, model, system_prompt,
             )
             .await;
         });
@@ -1041,7 +1063,7 @@ impl Agents {
         generation: u64,
         hold: Option<Hold>,
         model: Option<String>,
-        persona: Option<(String, String)>,
+        system_prompt: Option<String>,
     ) {
         // A slot, or the run's end: whichever first. Waiting costs nothing.
         let permit = tokio::select! {
@@ -1065,14 +1087,14 @@ impl Agents {
                             scope,
                         };
                         self.kernel
-                            .run_persona(
+                            .run_as_agent(
                                 lease,
                                 first,
                                 Arc::clone(&inbox),
                                 cancel.clone(),
                                 Some(budget),
                                 model,
-                                persona,
+                                system_prompt,
                             )
                             .await
                             .unwrap_or_else(|e| RunStop::Failed {
@@ -1132,7 +1154,7 @@ impl Agents {
                 .collect();
             run.claims.retain(|_, holder| holder != id);
             // Someone joined it: the report is theirs, not the creator's.
-            let parent_inbox = if run.joined.contains(id) {
+            let parent_inbox = if run.attached.contains(id) {
                 run.reports.insert(id.to_owned(), report.clone());
                 None
             } else {
@@ -1893,7 +1915,7 @@ mod tests {
             result: None,
             generation: 0,
             model: None,
-            persona: None,
+            system_prompt: None,
         };
         let asked = |t| Budget {
             max_turns: 100,

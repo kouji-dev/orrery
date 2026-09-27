@@ -162,6 +162,17 @@ exports[`the conformance fixtures > tree-surface: the store agrees at every chec
 "
 `;
 
+exports[`the conformance fixtures > ui-agent-result: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-3
+✓ agents.spawn
+  {"name":"code-reviewer","task":"review the last commit"}
+  orrery.agent-result (no renderer)
+  Two findings.
+  1. retry loop never backs off
+  2. the error is swallowed
+"
+`;
+
 exports[`the conformance fixtures > ui-agents: the store agrees at every checkpoint, then draws 1`] = `""`;
 
 exports[`the conformance fixtures > ui-agents-closing: the store agrees at every checkpoint, then draws 1`] = `""`;

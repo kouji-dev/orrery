@@ -29,6 +29,9 @@ pub struct ToolDef {
     pub ceiling: Option<ToolBudget>,
     /// The aspects this tool cannot work without.
     pub requires: Vec<Aspect>,
+    /// What a person types to call it, without the slash: `theme`,
+    /// `theme toggle` (decision 0020). `None`: it has no command.
+    pub command: Option<String>,
 }
 
 impl ToolDef {
@@ -42,7 +45,31 @@ impl ToolDef {
             atomic: false,
             ceiling: None,
             requires: Vec::new(),
+            command: None,
         }
+    }
+
+    /// Give it a command: `/<command> <text>` calls it, the text going to its
+    /// `arg` field or its one string field (decision 0020).
+    #[must_use]
+    pub fn with_command(mut self, command: impl Into<String>) -> Self {
+        self.command = Some(command.into());
+        self
+    }
+
+    /// Whether its command is well-formed and its input can take a command's
+    /// text.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong, naming the tool.
+    pub fn check_command(&self) -> Result<(), String> {
+        let Some(command) = &self.command else {
+            return Ok(());
+        };
+        orrery_proto::tool::command::check_name(command)
+            .and_then(|()| orrery_proto::tool::command::check_schema(&self.input_schema))
+            .map_err(|e| format!("tool `{}` has the command `/{command}`, but {e}", self.name))
     }
 
     /// Set the description the model is shown.
@@ -196,5 +223,27 @@ pub trait NativeExtension: Send + Sync {
     /// Anything that has to happen before the instance is dropped.
     async fn deactivate(&self) -> Result<(), HostError> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_command_is_checked_against_the_name_and_the_input() {
+        let ok = ToolDef::new("spawn")
+            .with_schema(json!({ "type": "object", "properties": { "task": { "type": "string" } }, "required": ["task"] }))
+            .with_command("agents run");
+        assert!(ok.check_command().is_ok());
+        assert!(ToolDef::new("show").with_command("theme").check_command().is_ok(), "no input at all");
+        let bad_name = ToolDef::new("x").with_command("Theme");
+        assert!(bad_name.check_command().unwrap_err().contains("tool `x`"));
+        let two = ToolDef::new("y")
+            .with_schema(json!({ "type": "object", "properties": { "a": { "type": "string" }, "b": { "type": "string" } } }))
+            .with_command("y");
+        assert!(two.check_command().unwrap_err().contains("`arg`"));
+        assert!(ToolDef::new("z").check_command().is_ok(), "no command, nothing to check");
     }
 }

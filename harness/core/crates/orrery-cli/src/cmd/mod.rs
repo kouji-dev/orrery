@@ -269,7 +269,7 @@ pub fn setup(cli: &Cli) -> Setup {
         timing: orrery_harness::agent_timing(&resolved.values, &resolved.profile.name),
         // Personas discovery found go to the extension that reads them
         // (decision 0013).
-        extension_params: orrery_harness::with_personas(
+        extension_params: orrery_harness::with_agent_files(
             orrery_harness::extension_params(&resolved.values),
             &resolved.manifest,
             &resolved.root,

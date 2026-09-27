@@ -17,8 +17,7 @@ export const METHOD = {
   spawn: "broker/spawn",
   fetch: "broker/fetch",
   credential: "broker/credential",
-  // Decision 0010: what an extension offers at runtime.
-  action: "action/call",
+  // Decision 0010: an extension's own state.
   stateSet: "state/set",
   stateGet: "state/get",
   // Decision 0016: the context API's `watch`, as in every runtime.
@@ -116,7 +115,7 @@ class Ui {
  * `signal` is an `AbortSignal` that fires on `$/cancel` — `turn.cancel` reaches
  * one call, not the connection.
  */
-export function makeCtx(peer, { call, tool, budget, signal, watch, events }) {
+export function makeCtx(peer, { call, tool, budget, caller = null, signal, watch, events }) {
   const guard = () => {
     if (signal.aborted) throw new DOMException("cancelled", "AbortError");
   };
@@ -125,8 +124,15 @@ export function makeCtx(peer, { call, tool, budget, signal, watch, events }) {
     call,
     tool,
     budget,
+    // Who called: `agent:<id>`, `person`, `client`, `ext:<id>` (decision 0020).
+    caller,
     signal,
     ui: new Ui(),
+    // The extension's own state (decision 0010).
+    state: {
+      get: (key) => peer.request(METHOD.stateGet, { key }),
+      set: (key, value) => peer.request(METHOD.stateSet, { key, value }),
+    },
     watch,
     events,
     fs: {

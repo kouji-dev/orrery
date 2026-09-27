@@ -157,30 +157,8 @@ const DEFS: &[Def] = &[
         applies: |s| !s.is_main,
     },
     Def {
-        name: "list_actions",
-        description: "What the extensions in this harness let you do: each action with its description and arguments.",
-        schema: || json!({ "type": "object", "properties": {} }),
-        applies: |s| s.offers,
-    },
-    Def {
-        name: "call_action",
-        description: "Run an extension's action, e.g. call_action(extension=\"theme\", action=\"toggle\"). See list_actions.",
-        schema: || {
-            json!({
-                "type": "object",
-                "properties": {
-                    "extension": { "type": "string" },
-                    "action": { "type": "string" },
-                    "args": { "type": "object" }
-                },
-                "required": ["extension", "action"]
-            })
-        },
-        applies: |s| s.offers,
-    },
-    Def {
         name: "read_state",
-        description: "Read a value an extension shares, e.g. read_state(extension=\"theme\", key=\"current\").",
+        description: "Read a value an extension shares, e.g. read_state(extension=\"theme\", key=\"current\"). An extension's operations are tools of their own: call them directly.",
         schema: || {
             json!({
                 "type": "object",
@@ -295,9 +273,7 @@ impl AgentTools {
         for d in DEFS {
             let who = match d.name {
                 "agent_done" | "agent_fail" | "report" | "escalate" => "sub-agents",
-                "list_actions" | "call_action" | "read_state" => {
-                    "any agent, once an extension exposes an action or state"
-                }
+                "read_state" => "any agent, once an extension shares state",
                 _ => "any agent, once the run has more than one",
             };
             let schema = (d.schema)();
@@ -400,7 +376,7 @@ impl ToolHost for AgentTools {
     }
 }
 
-/// The three tools over what extensions registered; `None` for any other.
+/// `read_state`, over what extensions share; `None` for any other tool.
 async fn offered_call(
     offers: &Arc<orrery_ext_api::offer::ExtRegistry>,
     me: &str,
@@ -410,25 +386,6 @@ async fn offered_call(
     use orrery_ext_api::offer::Caller;
     let caller = Caller::Agent(me.to_owned());
     Some(match name {
-        "list_actions" => Ok(Outcome::Ok {
-            surface: None,
-            value: Some(serde_json::to_value(offers.list_actions(&caller)).unwrap_or(Value::Null)),
-        }),
-        "call_action" => {
-            let (ext, action) = match (arg(input, "extension"), arg(input, "action")) {
-                (Ok(e), Ok(a)) => (e, a),
-                (Err(o), _) | (_, Err(o)) => return Some(Err(o)),
-            };
-            let args = input.get("args").cloned().unwrap_or_else(|| json!({}));
-            offers
-                .call(&caller, ext, action, args)
-                .await
-                .map(|v| Outcome::Ok {
-                    surface: None,
-                    value: Some(v),
-                })
-                .map_err(|e| failed("action", e.to_string()))
-        }
         "read_state" => {
             let (ext, key) = match (arg(input, "extension"), arg(input, "key")) {
                 (Ok(e), Ok(k)) => (e, k),

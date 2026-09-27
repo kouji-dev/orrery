@@ -298,11 +298,17 @@ export function agents(p: AgentsView, w: number, m: boolean): Item[] {
     return out([panelHead(w, "Agents", [t("0", "d")], null, false, m), [sp(1), t("none running · the agent starts them with Task", "d")]]);
   }
   const rows: Line[] = [panelHead(w, "Agents", [t(String(items.length), "d")], "ctrl+a", p.selected != null, m)];
+  // The name column fits the longest name (`agent-creator-1`), never narrower
+  // than the design's 9 and never more than a third of the row, so the step
+  // keeps its room.
+  const longest = Math.max(0, ...items.map((a) => Array.from(a.name).length));
+  // `+ 1`: the gap before the step is inside the column, as in the design.
+  const nw = Math.min(Math.max(longest + 1, 9), Math.max(Math.floor(w / 3), 9));
   items.forEach((a, i) => {
     const on = p.selected === i;
     const right = w >= 64 ? `${pr(a.tokens, 5)}  ${pr(a.elapsed, 4)}` : pr(a.elapsed, 4);
     const l = lr(
-      [arrow(on), runMark(a.state, m), t(` ${ps(a.name, 9)}`, on ? "b" : "i"), t(a.step, a.state === "error" ? "er" : "d")],
+      [arrow(on), runMark(a.state, m), t(` ${ps(a.name, nw)}`, on ? "b" : "i"), t(a.step, a.state === "error" ? "er" : "d")],
       [t(right, "d")],
       w,
       true,

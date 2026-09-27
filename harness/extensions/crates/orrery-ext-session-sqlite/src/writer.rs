@@ -64,10 +64,10 @@ pub enum WriteOp {
         child: BranchId,
         /// Its session.
         session: SessionId,
-        /// Its parent.
-        parent: BranchId,
-        /// The turn it forks at.
-        forked_at: TurnId,
+        /// Its parent: none for a branch that starts empty.
+        parent: Option<BranchId>,
+        /// The turn it forks at: none for a branch that starts empty.
+        forked_at: Option<TurnId>,
         /// What to call it.
         label: String,
         /// Where to answer.
@@ -436,8 +436,8 @@ fn branch(
     conn: &mut Connection,
     child: BranchId,
     session: SessionId,
-    parent: BranchId,
-    forked_at: TurnId,
+    parent: Option<BranchId>,
+    forked_at: Option<TurnId>,
     label: &str,
 ) -> Result<(), SessionError> {
     conn.execute(
@@ -446,8 +446,8 @@ fn branch(
         params![
             convert::id_str(&child),
             convert::id_str(&session),
-            convert::id_str(&parent),
-            convert::id_str(&forked_at),
+            parent.as_ref().map(convert::id_str),
+            forked_at.as_ref().map(convert::id_str),
             label
         ],
     )

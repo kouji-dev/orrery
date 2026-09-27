@@ -251,6 +251,14 @@ impl Tui {
                         self.app.click(col, row);
                         Vec::new()
                     }
+                    Input::Drag(col, row) => {
+                        self.app.drag(col, row);
+                        Vec::new()
+                    }
+                    Input::Release => {
+                        self.app.release();
+                        Vec::new()
+                    }
                     Input::Focus(on) => {
                         self.app.focus(on);
                         Vec::new()
@@ -429,8 +437,13 @@ enum Input {
     Paste(String),
     /// The wheel: rows up (positive) or down.
     Scroll(i32),
-    /// A left click, at a column and row: it opens or folds reasoning.
+    /// A left click, at a column and row: it opens or folds a block, or
+    /// grabs the scrollbar.
     Click(u16, u16),
+    /// The left button moved while held: a drag on the scrollbar.
+    Drag(u16, u16),
+    /// The left button came up.
+    Release,
     /// The window gained (`true`) or lost focus.
     Focus(bool),
 }
@@ -504,6 +517,12 @@ fn key_reader() -> tokio::sync::mpsc::UnboundedReceiver<Input> {
                     crossterm::event::MouseEventKind::Down(
                         crossterm::event::MouseButton::Left,
                     ) => Input::Click(mouse.column, mouse.row),
+                    crossterm::event::MouseEventKind::Drag(
+                        crossterm::event::MouseButton::Left,
+                    ) => Input::Drag(mouse.column, mouse.row),
+                    crossterm::event::MouseEventKind::Up(
+                        crossterm::event::MouseButton::Left,
+                    ) => Input::Release,
                     _ => continue,
                 },
                 _ => continue,

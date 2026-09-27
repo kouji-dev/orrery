@@ -18,7 +18,8 @@ fn a_table_alone_declares_what_ext_show_lists() {
     let out = orrery_in(home.path(), &args(&quiet(dir.path()), &["ext", "show", "theme"]));
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    for want in ["ACTIONS", "toggle  exposed", "STATE", "current  public", "history  private", "/theme"] {
+    // Tools with their commands (decision 0020), and state; no actions.
+    for want in ["TOOLS", "toggle  /theme toggle", "show  /theme", "set  ", "STATE", "current  public", "history  private"] {
         assert!(text.contains(want), "missing `{want}`:\n{text}");
     }
 
@@ -54,10 +55,10 @@ fn a_bad_parameter_is_named() {
     assert!(all.contains("[extensions.theme] default"), "{all}");
 }
 
-/// Non-interactive: a model calls `call_action`, the action runs as that
-/// agent, and its answer comes back as the tool's result.
+/// Non-interactive (decision 0020): a model calls the extension's tool
+/// directly — no `call_action` — and its answer comes back as the result.
 #[test]
-fn an_agent_calls_an_action_in_a_run() {
+fn an_agent_calls_an_extensions_tool_in_a_run() {
     let home = home_with(DECLARED);
     let dir = common::workspace();
     let calling = dir.path().join("call-action.jsonl");
@@ -65,8 +66,8 @@ fn an_agent_calls_an_action_in_a_run() {
         &calling,
         concat!(
             "{\"t\":\"started\",\"id\":\"msg_action\"}\n",
-            "{\"t\":\"tool-use-start\",\"call\":\"0192f3a0-0000-7000-8000-0000000000c1\",\"name\":\"call_action\"}\n",
-            "{\"t\":\"tool-use-delta\",\"call\":\"0192f3a0-0000-7000-8000-0000000000c1\",\"json_fragment\":\"{\\\"extension\\\":\\\"theme\\\",\\\"action\\\":\\\"toggle\\\"}\"}\n",
+            "{\"t\":\"tool-use-start\",\"call\":\"0192f3a0-0000-7000-8000-0000000000c1\",\"name\":\"theme.toggle\"}\n",
+            "{\"t\":\"tool-use-delta\",\"call\":\"0192f3a0-0000-7000-8000-0000000000c1\",\"json_fragment\":\"{}\"}\n",
             "{\"t\":\"tool-use-end\",\"call\":\"0192f3a0-0000-7000-8000-0000000000c1\"}\n",
             "{\"t\":\"done\",\"stop\":\"tool-use\"}\n",
         ),
@@ -129,4 +130,5 @@ fn slash_theme_says_the_theme_and_toggle_switches_it_down_a_pipe() {
     let out = piped_in(home.path(), &base, "/theme pink\n");
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("/theme toggle"), "a wrong argument says what to type: {text}");
+    assert!(text.contains("takes nothing after its name"), "and why: {text}");
 }

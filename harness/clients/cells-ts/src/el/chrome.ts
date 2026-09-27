@@ -484,6 +484,9 @@ export interface SlashView {
 }
 
 /** The completion popup and the input under it. */
+/** How many commands the popup shows at once; the rest scroll. */
+export const SLASH_ROWS = 6;
+
 export function slash(p: SlashView, w: number, m: boolean): Item[] {
   const state = p.state ?? "ready";
   const selected = p.selected ?? 0;
@@ -504,8 +507,11 @@ export function slash(p: SlashView, w: number, m: boolean): Item[] {
     rows.push([g(m, "✗", "none", "d"), t(` no command ${q}`, "d")]);
     rows.push([t("tab clears · ! runs a shell command", "d")]);
   } else {
-    it.slice(0, 6).forEach((c, i) => {
-      const on = i === selected;
+    // A window of `SLASH_ROWS` that follows the cursor, so every command is
+    // reachable. The design has no "more" marker yet.
+    const top = Math.min(Math.max(selected - (SLASH_ROWS - 1), 0), Math.max(it.length - SLASH_ROWS, 0));
+    it.slice(top, top + SLASH_ROWS).forEach((c, j) => {
+      const on = top + j === selected;
       const nl = Array.from(c.name).length;
       const l: Line = [t(on ? "❯ " : "  ", on ? "ac" : "")];
       if (c.disabled) l.push(t(c.name, "dd"));

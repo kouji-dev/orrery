@@ -17,8 +17,6 @@ pub const LOAD: &str = "ext/load";
 pub const CALL: &str = "tool/call";
 /// Host → guest: "you are going away".
 pub const SHUTDOWN: &str = "ext/shutdown";
-/// Host → guest: "run this action" (decision 0010).
-pub const ACTION_CALL: &str = "action/call";
 /// Guest → host: write one of its state keys.
 pub const STATE_SET: &str = "state/set";
 /// Guest → host: read one of its state keys.
@@ -76,6 +74,9 @@ pub struct ToolWire {
     /// A ceiling of its own, in milliseconds and bytes.
     #[serde(default)]
     pub ceiling: Option<CeilingWire>,
+    /// What a person types to call it, without the slash (decision 0020).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
 }
 
 fn open_object() -> Value {
@@ -103,6 +104,9 @@ impl ToolWire {
             .with_schema(self.input_schema)
             .atomic(self.atomic)
             .requiring(self.requires);
+        if let Some(command) = self.command {
+            def = def.with_command(command);
+        }
         if let Some(c) = self.ceiling {
             def = def.with_ceiling(ToolBudget {
                 wall_clock_ms: c.wall_clock_ms,
@@ -114,19 +118,14 @@ impl ToolWire {
     }
 }
 
-/// What a guest offers at runtime (decision 0010): the same state, actions
-/// and commands a native extension registers through `ExtCtx`.
+/// What a guest offers at runtime besides its tools (decision 0010): the
+/// same state and agent definitions a native extension registers through
+/// `ExtCtx`. A command is a tool's (decision 0020): see [`ToolWire::command`].
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct OffersWire {
     /// Its state keys.
     #[serde(default)]
     pub state: Vec<StateWire>,
-    /// Its actions.
-    #[serde(default)]
-    pub actions: Vec<ActionWire>,
-    /// Its commands.
-    #[serde(default)]
-    pub commands: Vec<CommandWire>,
     /// Its agent definitions: personas (decision 0013). Each only narrows.
     #[serde(default)]
     pub agents: Vec<orrery_proto::RoleAgentDef>,
@@ -147,45 +146,6 @@ pub struct StateWire {
 
 fn private() -> String {
     "private".to_owned()
-}
-
-/// One action a guest registers.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ActionWire {
-    /// Its name.
-    pub name: String,
-    /// What it does.
-    #[serde(default)]
-    pub description: String,
-    /// JSON Schema for its arguments.
-    #[serde(default = "open_object")]
-    pub schema: Value,
-    /// Whether others may call it.
-    #[serde(default = "yes")]
-    pub exposed: bool,
-}
-
-/// One command a guest registers.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct CommandWire {
-    /// Its name, without the slash.
-    pub name: String,
-    /// The one-line help.
-    #[serde(default)]
-    pub description: String,
-    /// The action it runs.
-    pub action: String,
-}
-
-/// What `action/call` is given.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ActionCallParams {
-    /// Which action.
-    pub action: String,
-    /// Its arguments, checked against its schema by the host.
-    pub args: Value,
-    /// Who called: `agent:<id>`, `person`, `client`, `ext:<id>`.
-    pub caller: String,
 }
 
 /// What `state/set` is given.
@@ -284,6 +244,10 @@ pub struct CallParams {
     pub input: Value,
     /// The ceiling this call runs under.
     pub budget: CeilingWire,
+    /// Who called: `agent:<id>`, `person`, `client`, `ext:<id>` (decision
+    /// 0020).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caller: Option<String>,
 }
 
 /// What `tool/call` answers.

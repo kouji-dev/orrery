@@ -62,7 +62,7 @@ pub use build::{
     default_tool_budget, extension_sources, provider_for,
 };
 pub use config::{
-    agent_timing, configured_providers, extension_params, with_personas, kernel_config, price_table, saved_models,
+    agent_timing, configured_providers, extension_params, with_agent_files, kernel_config, price_table, saved_models,
     tree_limits,
 };
 pub use creds::{FileGrants, UserGrants};
@@ -70,6 +70,19 @@ pub use memory::KernelMemory;
 pub use plan::{Skip, skip_for};
 pub use steps::KernelSteps;
 pub use surfaces::{KernelSurfaces, NoPatches, SurfacePatches};
+
+/// A tool's command, as a person types it (decision 0020).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolCommand {
+    /// What is typed, without the slash: `theme`, `theme toggle`.
+    pub command: String,
+    /// The tool it calls, `<ext>.<name>`.
+    pub tool: String,
+    /// The tool's description.
+    pub description: String,
+    /// The tool's input schema: where typed text goes.
+    pub schema: serde_json::Value,
+}
 
 /// A built harness: a runtime, a kernel, and the session it opened.
 pub struct Harness {
@@ -83,7 +96,8 @@ pub struct Harness {
     ledger: Ledger,
     /// The conversation turns go to: a session and its root branch. Behind a
     /// lock because [`Harness::new_conversation`] starts another.
-    conversation: parking_lot::RwLock<(SessionId, BranchId)>,
+    /// Shared with core's agent facade (decision 0021).
+    conversation: Arc<parking_lot::RwLock<(SessionId, BranchId)>>,
     scope: AgentScope,
     /// The inbox of the run in flight, if one is (decision 0008). Input sent
     /// while it is here joins that run instead of starting another.
@@ -139,7 +153,7 @@ impl Harness {
             store: assembled.store,
             engine: assembled.engine,
             ledger: assembled.ledger,
-            conversation: parking_lot::RwLock::new((assembled.session, assembled.branch)),
+            conversation: assembled.conversation,
             scope: assembled.scope,
             active: parking_lot::Mutex::new(None),
             agents: assembled.agents,
@@ -203,6 +217,24 @@ impl Harness {
     #[must_use]
     pub fn registry(&self) -> Arc<orrery_tools::Registry> {
         self.registry.clone()
+    }
+
+    /// Every tool that carries a command (decision 0020), from every source
+    /// — a manifest's tools and those registered at runtime.
+    #[must_use]
+    pub fn tool_commands(&self) -> Vec<ToolCommand> {
+        self.registry
+            .entries()
+            .filter(|e| e.state == orrery_tools::ExtState::Live)
+            .filter_map(|e| {
+                e.spec.command.as_ref().map(|command| ToolCommand {
+                    command: command.clone(),
+                    tool: e.r#ref.to_string(),
+                    description: e.spec.description.clone(),
+                    schema: e.spec.input_schema.clone(),
+                })
+            })
+            .collect()
     }
 
     /// The kernel's surface store, for the composition root that has to tell

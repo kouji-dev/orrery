@@ -303,6 +303,9 @@ pub struct CallCtx {
     /// The agent whose model made the call: `main`, `sub-1`. `None` outside
     /// a run (decision 0008).
     pub agent: Option<String>,
+    /// Who called, as the policy names subjects: `agent:main`, `agent:sub-1`,
+    /// `person`, `client`, `ext:<id>` (decision 0020). `None` when unknown.
+    pub caller: Option<String>,
 }
 
 impl std::fmt::Debug for dyn BrokerFacade {
@@ -331,7 +334,15 @@ impl CallCtx {
             broker,
             ui: SurfaceSink::discarding(),
             agent: None,
+            caller: None,
         }
+    }
+
+    /// Who called (decision 0020).
+    #[must_use]
+    pub fn with_caller(mut self, caller: impl Into<String>) -> Self {
+        self.caller = Some(caller.into());
+        self
     }
 
     /// The agent making the call.

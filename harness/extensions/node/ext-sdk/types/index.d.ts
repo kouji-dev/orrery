@@ -51,6 +51,13 @@ export interface Ctx {
   call: string;
   tool: string;
   budget: ToolBudget;
+  /** Who called: `agent:<id>`, `person`, `client`, `ext:<id>` (decision 0020). */
+  caller: string | null;
+  /** The extension's own state (decision 0010). */
+  state: {
+    get(key: string): Promise<unknown>;
+    set(key: string, value: unknown): Promise<void>;
+  };
   /** Fires on `$/cancel`. One call, not the connection. */
   signal: AbortSignal;
   ui: Ui;
@@ -105,19 +112,13 @@ export interface ToolDefinition<I = Record<string, unknown>> {
   atomic?: boolean;
   requires?: Aspect[];
   ceiling?: ToolBudget | null;
+  /**
+   * What a person types to call it, without the slash: `theme`,
+   * `theme toggle` (decision 0020). Typed text goes to the input's `arg`
+   * field, else its one string field.
+   */
+  command?: string;
   run(input: I, ctx: Ctx): Promise<Outcome | Surface | unknown>;
-}
-
-/** What an action runs with (decision 0010): who called, and its own state. */
-export interface ActionCtx {
-  /** `agent:<id>`, `person`, `client` or `ext:<id>`. */
-  caller: string;
-  state: {
-    get(key: string): Promise<unknown>;
-    set(key: string, value: unknown): Promise<void>;
-  };
-  watch: Watch;
-  events: Events;
 }
 
 /** What happens in a run, by kind. */
@@ -155,26 +156,10 @@ export type Watch = (
   onChange: (value: unknown) => void,
 ) => Promise<() => Promise<void>>;
 
-/** One operation the extension offers to agents, the person and others. */
-export interface ActionDefinition<A = Record<string, unknown>> {
-  description?: string;
-  /** JSON Schema for its arguments; required fields and types are checked. */
-  args?: Record<string, unknown>;
-  /** `false`: only the extension itself may call it. */
-  exposed?: boolean;
-  run(args: A, ctx: ActionCtx): Promise<unknown>;
-}
-
 /** A state key; the extension is its only writer. */
 export interface StateDefinition {
   initial?: unknown;
   visibility?: "private" | "run" | "public";
-}
-
-/** A slash command that runs one of its actions. */
-export interface CommandDefinition {
-  description?: string;
-  action: string;
 }
 
 /** A persona (decision 0013): an agent others spawn by name. It only narrows. */
@@ -197,8 +182,6 @@ export interface ExtensionDefinition {
   tools?: Record<string, ToolDefinition<never>>;
   /** Registered at load, beside tools (decision 0010). */
   state?: Record<string, StateDefinition>;
-  actions?: Record<string, ActionDefinition<never>>;
-  commands?: Record<string, CommandDefinition>;
   /** Personas, by name (decision 0013). */
   agents?: Record<string, AgentDefinition>;
   /** Anything that did not come up. A guest that says so degrades, not fails. */

@@ -156,6 +156,8 @@ pub struct Flows {
     /// What extensions registered at runtime: their commands run here too
     /// (decision 0010).
     offers: std::sync::OnceLock<Arc<orrery_ext_api::offer::ExtRegistry>>,
+    /// Every tool that carries a command (decision 0020).
+    tool_commands: std::sync::OnceLock<Vec<orrery_harness::ToolCommand>>,
 }
 
 impl std::fmt::Debug for Flows {
@@ -204,52 +206,134 @@ impl Flows {
             mcp_at_start,
             commands: CommandRegistry::builtin(),
             offers: std::sync::OnceLock::new(),
+            tool_commands: std::sync::OnceLock::new(),
         })
     }
 
-    /// Reach what extensions registered: their commands become typeable.
-    pub fn set_offers(&self, offers: Arc<orrery_ext_api::offer::ExtRegistry>) {
-        let _ = self.offers.set(offers);
-    }
-
-    /// An extension's command by its typed name.
-    fn ext_command(&self, name: &str) -> Option<orrery_ext_api::offer::CommandInfo> {
-        let bare = name.trim_start_matches('/');
-        self.offers
-            .get()?
-            .commands()
-            .into_iter()
-            .find(|c| c.name == bare)
-    }
-
-    /// Run an extension's command: its action, called as the person, with
-    /// what followed the name as `arg`.
-    async fn run_ext_command(
+    /// Reach what extensions registered, and the tools that carry a command
+    /// (decision 0020): those commands become typeable.
+    pub fn set_offers(
         &self,
-        command: &orrery_ext_api::offer::CommandInfo,
-        arg: Option<&str>,
-    ) -> Result<String, FlowError> {
+        offers: Arc<orrery_ext_api::offer::ExtRegistry>,
+        tool_commands: Vec<orrery_harness::ToolCommand>,
+    ) {
+        let _ = self.offers.set(offers);
+        // A built-in command wins: a tool asking for its name is not
+        // typeable by it.
+        let tool_commands = tool_commands
+            .into_iter()
+            .filter(|c| {
+                let first = c.command.split(' ').next().unwrap_or_default();
+                self.commands.find(first).is_none()
+            })
+            .collect();
+        let _ = self.tool_commands.set(tool_commands);
+    }
+
+    /// The tool a typed command calls — the longest command leading the
+    /// line — and the text after it.
+    fn ext_command(&self, name: &str, arg: Option<&str>) -> Option<(orrery_harness::ToolCommand, String)> {
+        let all = self.tool_commands.get()?;
+        let line = match arg {
+            Some(a) => format!("{} {a}", name.trim_start_matches('/')),
+            None => name.trim_start_matches('/').to_owned(),
+        };
+        let (command, rest) = orrery_proto::tool::command::resolve(all.iter().map(|c| c.command.as_str()), &line)?;
+        let found = all.iter().find(|c| c.command == command)?.clone();
+        Some((found, rest))
+    }
+
+    /// Run a tool's command: the tool, called as the person, through every
+    /// check a model's call gets (decision 0020 §2), with the typed text as
+    /// its input.
+    async fn run_ext_command(&self, command: &orrery_harness::ToolCommand, rest: &str) -> Result<String, FlowError> {
         let Some(offers) = self.offers.get() else {
             return Err(FlowError::Said("no extension registry".to_owned()));
         };
-        let args = match arg {
-            Some(a) => serde_json::json!({ "arg": a }),
-            None => serde_json::json!({}),
-        };
-        offers
-            .call(
-                &orrery_ext_api::offer::Caller::Person,
-                &command.ext,
-                &command.action,
-                args,
-            )
+        // A command whose tool takes named fields asks for them, one form in
+        // the dock (decision 0021's `/agents create`); a script answers it
+        // the same way. Typed bare, it asks; with text, a tool that declares
+        // `x-seed` opens the form pre-filled — `/agents create personal
+        // trainer, a coach` opens it with `personal-trainer` and `a coach` —
+        // and any other tool takes the text in its one text field
+        // (`/code-reviewer review the diff`). A JSON object is the whole
+        // input at once, with no form.
+        let asks = rest.trim().is_empty()
+            || (!orrery_proto::tool::command::is_object(rest) && orrery_proto::tool::command::seeds(&command.schema));
+        if asks && let Some(mut fields) = form_fields(&command.schema)
+        {
+            let seeded = orrery_proto::tool::command::seed(&command.schema, rest);
+            for field in &mut fields {
+                if let Some(v) = seeded.get(&field.name).and_then(serde_json::Value::as_str) {
+                    field.default = Some(v.to_owned());
+                }
+            }
+            let names: Vec<(String, Option<String>)> =
+                fields.iter().map(|f| (f.name.clone(), f.default.clone())).collect();
+            let answer = self
+                .ask(Surface::new(SurfaceKind::Form {
+                    fields,
+                    submit: "Run".to_owned(),
+                }))
+                .await?;
+            let mut input = serde_json::Map::new();
+            for (name, default) in names {
+                // A field the answer leaves out keeps what it was pre-filled
+                // with; one it sends empty was cleared on purpose.
+                let given = match answer.get(&name) {
+                    Some(v) => v.as_str().map(str::trim).map(str::to_owned),
+                    None => default,
+                };
+                if let Some(v) = given.filter(|v| !v.is_empty()) {
+                    input.insert(name, serde_json::Value::String(v));
+                }
+            }
+            return self.call_command_tool(offers, command, serde_json::Value::Object(input)).await;
+        }
+        let input = orrery_proto::tool::command::input(&command.schema, rest).map_err(|e| {
+            let first = command.command.split(' ').next().unwrap_or_default();
+            let mut siblings: Vec<String> = self
+                .tool_commands
+                .get()
+                .into_iter()
+                .flatten()
+                .filter(|c| c.command.split(' ').next() == Some(first))
+                .map(|c| format!("/{}", c.command))
+                .collect();
+            siblings.sort();
+            FlowError::Said(format!("`/{}` {e}. Try: {}", command.command, siblings.join(", ")))
+        })?;
+        self.call_command_tool(offers, command, input).await
+    }
+
+    /// Call a command's tool as the person, and show what it gave back.
+    async fn call_command_tool(
+        &self,
+        offers: &Arc<orrery_ext_api::offer::ExtRegistry>,
+        command: &orrery_harness::ToolCommand,
+        input: serde_json::Value,
+    ) -> Result<String, FlowError> {
+        let result = offers
+            .call_tool(&orrery_ext_api::offer::Caller::Person, &command.tool, input)
             .await
-            .map(|v| match v {
-                serde_json::Value::String(s) => s,
-                serde_json::Value::Null => String::new(),
-                other => other.to_string(),
-            })
-            .map_err(|e| FlowError::Said(e.to_string()))
+            .map_err(|e| FlowError::Said(e.to_string()))?;
+        let (value, surface) = orrery_ext_api::offer::split_surface(result);
+        let text = match value {
+            serde_json::Value::String(s) => s,
+            serde_json::Value::Null => String::new(),
+            other => other.to_string(),
+        };
+        let Some(surface) = surface else {
+            return Ok(text);
+        };
+        // What the tool drew — an attached agent's result block — stands for
+        // its text; the main agent is told it with the next message, so the
+        // conversation carries what the agent found (decision 0021).
+        if matches!(&surface.kind, SurfaceKind::Custom { kind, .. } if kind == orrery_ext_api::offer::AGENT_RESULT_KIND) {
+            self.note(format!("[/{} — {}]", command.command, text));
+        }
+        self.publisher.surface(surface);
+        Ok(String::new())
     }
 
     /// Keep something for the model to be told with the next message.
@@ -500,11 +584,11 @@ impl Flows {
     /// the input and the footer, declared before anything is asked.
     pub fn declare(&self, version: &str, trusted: bool) {
         let mut commands = self.commands.specs();
-        if let Some(offers) = self.offers.get() {
-            commands.extend(offers.commands().into_iter().map(|c| orrery_proto::CommandSpec {
-                name: format!("/{}", c.name),
+        if let Some(tool_commands) = self.tool_commands.get() {
+            commands.extend(tool_commands.iter().map(|c| orrery_proto::CommandSpec {
+                name: format!("/{}", c.command),
                 args: String::new(),
-                summary: c.description,
+                summary: c.description.clone(),
             }));
         }
         self.publisher.declare(crate::view::View::new(
@@ -583,9 +667,9 @@ impl Flows {
             .ui_status(orrery_proto::AgentState::Loading, "working", Some("esc to cancel"));
         let outcome = match self.commands.find(name) {
             Some(command) => command.run(self, arg).await,
-            None if self.ext_command(name).is_some() => {
-                let command = self.ext_command(name).expect("just found");
-                self.run_ext_command(&command, arg).await
+            None if self.ext_command(name, arg).is_some() => {
+                let (command, rest) = self.ext_command(name, arg).expect("just found");
+                self.run_ext_command(&command, &rest).await
             }
             None => Err(FlowError::Said(format!(
                 "`/{name}` is not a command. {}",
@@ -1000,6 +1084,40 @@ fn text_of(answer: &serde_json::Value) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// A tool's question to the person (decision 0023), put up in the dock as a
+/// flow's question is, and answered the same way.
+struct FlowAsker(std::sync::Weak<Flows>);
+
+#[async_trait]
+impl orrery_ext_api::offer::PersonAsker for FlowAsker {
+    async fn ask(&self, question: &str, choices: &[String]) -> Result<String, String> {
+        let Some(flows) = self.0.upgrade() else {
+            return Err("the session has ended".to_owned());
+        };
+        let answer = if choices.is_empty() {
+            flows.type_in(question).await
+        } else {
+            let offered = choices
+                .iter()
+                .map(|c| Choice { value: c.clone(), label: c.clone() })
+                .collect();
+            flows.choose(question, offered, None).await
+        };
+        answer.map_err(|e| match e {
+            FlowError::Cancelled => "the person cancelled the question".to_owned(),
+            FlowError::Said(why) => why,
+        })
+    }
+}
+
+impl Flows {
+    /// What lets a tool ask the person, through this session's questions.
+    #[must_use]
+    pub fn asker(self: &Arc<Self>) -> Arc<dyn orrery_ext_api::offer::PersonAsker> {
+        Arc::new(FlowAsker(Arc::downgrade(self)))
+    }
+}
+
 /// A provider's login, answered through the hub: a question by its choices, a
 /// form field by field.
 ///
@@ -1119,8 +1237,68 @@ fn input_for(surface: &Surface) -> InputAsk {
     }
 }
 
+/// The form a command typed bare asks, from its tool's input: each text field
+/// but `arg`, labelled by its description, in `x-order` when the schema says,
+/// required when it is marked `x-required`. `None` when there is nothing to
+/// ask.
+fn form_fields(schema: &serde_json::Value) -> Option<Vec<orrery_proto::Field>> {
+    let props = schema.get("properties").and_then(serde_json::Value::as_object)?;
+    let mut names: Vec<String> = schema
+        .get("x-order")
+        .and_then(serde_json::Value::as_array)
+        .map(|o| o.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+        .unwrap_or_default();
+    for k in props.keys() {
+        if !names.contains(k) {
+            names.push(k.clone());
+        }
+    }
+    let fields: Vec<orrery_proto::Field> = names
+        .into_iter()
+        .filter(|n| n != "arg")
+        .filter_map(|n| {
+            let p = props.get(&n)?;
+            (p.get("type").and_then(serde_json::Value::as_str) == Some("string")).then(|| orrery_proto::Field {
+                label: p
+                    .get("description")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or(&n)
+                    .to_owned(),
+                kind: orrery_proto::FieldKind::Text {},
+                required: p.get("x-required").and_then(serde_json::Value::as_bool).unwrap_or(false),
+                default: None,
+                name: n,
+            })
+        })
+        .collect();
+    (!fields.is_empty()).then_some(fields)
+}
+
 #[cfg(test)]
 mod tests {
+    /// Decision 0021: a command typed bare asks its tool's named text
+    /// fields, in the order the tool says, `arg` aside; nothing to ask, no
+    /// form.
+    #[test]
+    fn a_bare_command_asks_its_tools_named_fields() {
+        let schema = serde_json::json!({
+            "x-order": ["name", "description"],
+            "properties": {
+                "arg": { "type": "string" },
+                "description": { "type": "string", "description": "When to use it", "x-required": true },
+                "name": { "type": "string", "description": "Name", "x-required": true },
+                "count": { "type": "integer" }
+            }
+        });
+        let fields = super::form_fields(&schema).expect("a form");
+        let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["name", "description"]);
+        assert_eq!(fields[1].label, "When to use it");
+        assert!(fields.iter().all(|f| f.required));
+        assert!(super::form_fields(&serde_json::json!({ "properties": { "arg": { "type": "string" } } })).is_none());
+        assert!(super::form_fields(&serde_json::json!({ "type": "object", "properties": {} })).is_none());
+    }
+
     use super::*;
 
     #[test]

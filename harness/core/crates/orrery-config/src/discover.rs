@@ -26,8 +26,8 @@ pub enum ItemKind {
     Prompt,
     /// An MCP server.
     McpServer,
-    /// An agent persona: a Markdown file (decision 0013). Discovery reports
-    /// where it is; the `agent-personas` extension reads it.
+    /// An agent definition: a Markdown file (decisions 0013, 0021). Discovery
+    /// reports where it is; the `agents` extension reads it.
     Agent,
 }
 
@@ -311,7 +311,7 @@ pub fn discover(roots: &[LayerRoot], values: &Provenanced, walk: &dyn Walk) -> D
     // Declared by name in configuration, closest layer first.
     for kind in ItemKind::all() {
         let key = kind.key();
-        // Personas come from files only; `[extensions.agent-personas] dirs`
+        // Personas come from files only; `[extensions.agents] dirs`
         // adds folders, read by the extension itself.
         if kind == ItemKind::Agent {
             continue;

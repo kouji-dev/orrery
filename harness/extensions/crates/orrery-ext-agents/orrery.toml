@@ -1,0 +1,17 @@
+api = "orrery-ext/1"
+runtime = "native"
+
+[extension]
+id = "agents"
+version = "0.0.0"
+
+# Nothing under [provides]: every agent it finds is registered at runtime as
+# an agent definition (decisions 0010, 0013), with a prompt section naming
+# them, the `/agents` command, and a narrowing policy per tool allowlist.
+# Declare it in config.toml with
+#
+#   [extensions.agents]
+#   dirs = ["~/team-agents"]     # optional: more folders of *.md agents
+#
+# Agents live in ~/.orrery/agents/*.md and <workspace>/.orrery/agents/*.md.
+[requires]

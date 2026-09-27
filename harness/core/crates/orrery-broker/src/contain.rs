@@ -88,6 +88,34 @@ impl Drop for Guard {
     }
 }
 
+/// Put this process in a job that kills everything it ever starts when it
+/// goes (Windows), so no child — an MCP server, a language server, a client,
+/// a shell a tool ran — outlives the harness or is left orphaned, and every
+/// one of them is a descendant held by the harness's own job.
+///
+/// Children inherit the job; the per-call jobs of [`contain`] nest inside it
+/// (Windows 8+), so a cancelled call still kills only its own tree. Called
+/// once, at startup. The handle is held for the process's life: when the
+/// process ends, however it ends, the system closes it and the job's
+/// `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` ends the rest.
+///
+/// A no-op elsewhere: on Unix each call already has its own process group.
+///
+/// # Errors
+///
+/// When the job cannot be created or this process cannot join it, e.g. an
+/// outer job forbids it. The caller carries on without it.
+pub fn contain_self() -> Result<(), BrokerError> {
+    #[cfg(windows)]
+    {
+        imp::contain_self()
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(())
+    }
+}
+
 /// Everything the platform needs to do before and after the child starts.
 ///
 /// # Errors
@@ -185,7 +213,7 @@ mod imp {
         JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
     };
     use windows_sys::Win32::System::Threading::{
-        OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+        GetCurrentProcess, OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
     };
 
     use super::{Containment, MemoryEnforcement, Prepared};
@@ -258,6 +286,30 @@ mod imp {
             }
             self.0 = std::ptr::null_mut();
         }
+    }
+
+    /// The process-wide job, created once and held until the process ends.
+    static SELF_JOB: std::sync::OnceLock<OwnedJob> = std::sync::OnceLock::new();
+
+    pub fn contain_self() -> Result<(), BrokerError> {
+        if SELF_JOB.get().is_some() {
+            return Ok(());
+        }
+        let prepared = prepare(super::Containment::default())?;
+        let Some(job) = prepared.job else { return Ok(()) };
+        // SAFETY: the pseudo-handle of the current process needs no closing,
+        // and `job` is a valid job handle we own.
+        let ok = unsafe { AssignProcessToJobObject(job.0, GetCurrentProcess()) };
+        if ok == 0 {
+            return Err(BrokerError::Unsupported(format!(
+                "could not put this process in its job: {}",
+                std::io::Error::last_os_error()
+            )));
+        }
+        // Held for the process's life. Never dropped: dropping closes the
+        // handle, which would kill this process with its children.
+        let _ = SELF_JOB.set(job);
+        Ok(())
     }
 
     pub fn prepare(limits: Containment) -> Result<Prepared, BrokerError> {

@@ -82,6 +82,20 @@ pub trait SessionStore: Send + Sync + 'static {
     /// while holding its own lease.
     async fn branch(&self, from: TurnId, label: &str) -> Result<BranchId, SessionError>;
 
+    /// A new branch in `session` that starts empty: no parent's turns come
+    /// with it. What a spawned agent with a fresh context runs on (decision
+    /// 0021).
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Unsupported`] from a store that cannot, by default.
+    async fn fresh_branch(&self, session: SessionId, label: &str) -> Result<BranchId, SessionError> {
+        let _ = (session, label);
+        Err(SessionError::Unsupported {
+            what: "a branch that starts empty".to_owned(),
+        })
+    }
+
     /// Close a branch. Consumes the lease; writes only the child's own rows.
     async fn close_branch(
         &self,

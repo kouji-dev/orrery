@@ -432,7 +432,8 @@ impl ExtensionTable {
             let mut spec = ToolSpec::new(&tool.name)
                 .described(&tool.description)
                 .with_schema(tool.input_schema.clone())
-                .atomic(tool.atomic);
+                .atomic(tool.atomic)
+                .with_command(tool.command.clone());
             if let Some(ceiling) = tool.ceiling {
                 spec = spec.with_ceiling(budget_of(ceiling));
             }
@@ -500,7 +501,11 @@ impl ExtensionTable {
             broker,
         )
         .with_ui(self.surfaces.read().for_call(ctx.call))
-        .with_agent(ctx.scope.agent.clone());
+        .with_agent(ctx.scope.agent.clone())
+        .with_caller(match &ctx.subject {
+            orrery_proto::Subject::Agent => format!("agent:{}", ctx.scope.agent),
+            other => other.to_string(),
+        });
 
         let turn = ctx.cancel().clone();
         let called = instance.host.call(&r#ref.ext, &r#ref.name, input, call_ctx);

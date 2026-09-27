@@ -370,18 +370,18 @@ impl Kernel {
         budget: Option<orrery_proto::Budget>,
         model: Option<String>,
     ) -> Result<RunStop, KernelError> {
-        self.run_persona(lease, first, inbox, cancel, budget, model, None).await
+        self.run_as_agent(lease, first, inbox, cancel, budget, model, None).await
     }
 
-    /// [`Kernel::run_as`], as a persona (decision 0013): `persona` is its name
-    /// and its instructions, a section after the harness's own system prompt —
+    /// [`Kernel::run_as`], for an agent with its own system prompt (decision
+    /// 0021): composed like any agent's, after the harness's own prompt —
     /// never in place of it.
     ///
     /// # Errors
     ///
     /// As [`Kernel::run`].
     #[allow(clippy::too_many_arguments)]
-    pub async fn run_persona(
+    pub async fn run_as_agent(
         &self,
         lease: BranchLease,
         first: TurnInput,
@@ -389,13 +389,13 @@ impl Kernel {
         cancel: CancellationToken,
         budget: Option<orrery_proto::Budget>,
         model: Option<String>,
-        persona: Option<(String, String)>,
+        system_prompt: Option<String>,
     ) -> Result<RunStop, KernelError> {
         let agent = first.scope.agent.clone();
         let run = crate::turn::CURRENT_AGENT.scope(agent, self.run_inner(lease, first, &inbox, cancel, budget));
         let run = async move {
-            match persona {
-                Some(p) => crate::turn::PERSONA.scope(p, run).await,
+            match system_prompt {
+                Some(p) => crate::turn::AGENT_SYSTEM_PROMPT.scope(p, run).await,
                 None => run.await,
             }
         };

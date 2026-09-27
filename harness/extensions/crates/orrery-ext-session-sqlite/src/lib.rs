@@ -250,13 +250,30 @@ impl SessionStore for SqliteSessionStore {
         self.writer_for(session)?.send(writer::WriteOp::Branch {
             child,
             session,
-            parent,
-            forked_at: from,
+            parent: Some(parent),
+            forked_at: Some(from),
             label: label.to_owned(),
             reply,
         })?;
         wait(rx).await?;
 
+        self.branch_session.insert(child, session);
+        self.leases.register(child, Seq(1), BranchStatus::Open);
+        Ok(child)
+    }
+
+    async fn fresh_branch(&self, session: SessionId, label: &str) -> Result<BranchId, SessionError> {
+        let child = BranchId::new();
+        let (reply, rx) = oneshot::channel();
+        self.writer_for(session)?.send(writer::WriteOp::Branch {
+            child,
+            session,
+            parent: None,
+            forked_at: None,
+            label: label.to_owned(),
+            reply,
+        })?;
+        wait(rx).await?;
         self.branch_session.insert(child, session);
         self.leases.register(child, Seq(1), BranchStatus::Open);
         Ok(child)

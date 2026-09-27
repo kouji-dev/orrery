@@ -6,8 +6,8 @@ id = "theme"
 version = "0.0.0"
 
 # Nothing under [provides]: everything this extension offers - the `current`
-# state, the `toggle` and `set` actions, the `/theme [toggle]` command - is
-# registered at runtime (decision 0010). Declare it in config.toml with
+# state, the tools `show` (`/theme`), `toggle` (`/theme toggle`) and `set` - is
+# registered at runtime (decisions 0010, 0020). Declare it in config.toml with
 #
 #   [extensions.theme]
 #   default = "dark"

@@ -145,9 +145,10 @@ struct CaptureButtons;
 
 impl crossterm::Command for CaptureButtons {
     fn write_ansi(&self, f: &mut impl std::fmt::Write) -> std::fmt::Result {
-        // 1000: press and release, wheel included. 1006: SGR coordinates,
-        // so a wide terminal's columns past 223 still report.
-        f.write_str("\x1b[?1000h\x1b[?1006h")
+        // 1002: press, release, the wheel, and motion only while a button
+        // is held — a drag on the scrollbar, never a hover. 1006: SGR
+        // coordinates, so a wide terminal's columns past 223 still report.
+        f.write_str("\x1b[?1002h\x1b[?1006h")
     }
 
     #[cfg(windows)]

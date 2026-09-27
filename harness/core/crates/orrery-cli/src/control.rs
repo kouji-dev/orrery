@@ -72,7 +72,9 @@ impl KernelControl {
             )
         });
         if let Some(flows) = &flows {
-            flows.set_offers(session.harness().offers().clone());
+            flows.set_offers(session.harness().offers().clone(), session.harness().tool_commands());
+            // A tool may ask the person (decision 0023): there is one here.
+            session.harness().offers().set_asker(flows.asker());
         }
         Arc::new(Self {
             harness: session.harness(),
@@ -297,9 +299,8 @@ impl KernelControl {
             flows.open("model");
             return turn;
         }
-        // The first prompt closes the welcome under the banner (element L2·28).
-        self.publisher.ui_drop(crate::view::WELCOME);
-        // The line as typed goes above the turn, before any notes join it.
+        // The line as typed goes above the turn, before any notes join it; the
+        // first one closes the welcome (`Publisher::ui_echo`).
         self.publisher.ui_echo(turn, &prompt);
         // What `!command` printed goes with this message: the model sees what
         // the person saw.

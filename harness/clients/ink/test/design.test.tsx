@@ -139,14 +139,15 @@ describe("the design's screen", () => {
     const t = await mount([screen()]);
     await t.key("/m");
     expect(t.frame()).toContain("commands");
-    expect(t.frame()).toContain("❯ /model");
+    // Alphabetical: /mcp before /model.
+    expect(t.frame()).toContain("❯ /mcp");
     await t.key(DOWN);
-    expect(t.frame()).toContain("❯ /mcp");
+    expect(t.frame()).toContain("❯ /model");
     await t.key(UP);
     await t.key(UP);
-    expect(t.frame()).toContain("❯ /mcp");
+    expect(t.frame()).toContain("❯ /model");
     await t.key(ENTER);
-    expect(t.connection.of("command").map((c) => c.args)).toEqual([["mcp", undefined]]);
+    expect(t.connection.of("command").map((c) => c.args)).toEqual([["model", undefined]]);
     await t.done();
   });
 
@@ -243,6 +244,112 @@ describe("the design's screen", () => {
     named.setExtTheme("light");
     named.setExtTheme("dark");
     expect(named.kind).toBe("graphite");
+  });
+
+  // Decision 0021: an attached agent's result is drawn inside the call that
+  // waited for it, folded — as ratatui draws it.
+  it("draws an attached agent's result folded in its call", async () => {
+    const { readFileSync } = await import("node:fs");
+    const fixture = readFileSync(new URL("../../conformance/ui-agent-result.jsonl", import.meta.url), "utf8");
+    const events = fixture
+      .split(/\r?\n/)
+      .filter((l) => l.startsWith('{"ev"'))
+      .map((l) => (JSON.parse(l) as { ev: object }).ev);
+    const s = screenOf([screen(), ...events]);
+    const text = Screen.text(s.draw(80, 30));
+    expect(text).toContain("▸ code-reviewer · done · 12s");
+    expect(text).toContain("Two findings.");
+    expect(text).not.toContain("the error is swallowed");
+    expect(text).toContain("+2 lines · ctrl+o");
+  });
+
+  // Decision 0024: every call is one folded line with no output; ctrl+o opens
+  // the last expandable item (the bash call, after the reasoning and the read),
+  // and a click opens the one clicked — as ratatui does.
+  it("folds tool calls to one line; ctrl+o opens the last, a click opens one", () => {
+    const call = (id: string, name: string, args: string, out: string): object[] => [
+      { type: "TOOL_CALL_START", toolCallId: id, toolCallName: name },
+      { type: "TOOL_CALL_ARGS", toolCallId: id, delta: args },
+      { type: "TOOL_CALL_END", toolCallId: id },
+      {
+        type: "TOOL_CALL_RESULT",
+        messageId: `${id}:result`,
+        toolCallId: id,
+        content: out,
+        outcome: { t: "ok", surface: { status: "done", kind: { t: "text", value: out } } },
+      },
+    ];
+    const s = screenOf([
+      screen(),
+      { type: "RUN_STARTED", threadId: "s", runId: "tools-1" },
+      { type: "REASONING_START", messageId: "r1", timestamp: 1000 },
+      { type: "REASONING_MESSAGE_START", messageId: "r1", role: "assistant" },
+      { type: "REASONING_MESSAGE_CONTENT", messageId: "r1", delta: "secret plan of the model" },
+      { type: "REASONING_MESSAGE_END", messageId: "r1" },
+      { type: "REASONING_END", messageId: "r1", timestamp: 2000 },
+      ...call("call-a", "builtin.read", '{"path":"notes.txt"}', "alpha-output\n"),
+      ...call("call-b", "builtin.bash", '{"command":"git status"}', "beta-output\n"),
+      { type: "RUN_FINISHED", threadId: "s", runId: "tools-1" },
+    ]);
+    let text = Screen.text(s.draw(80, 30));
+    expect(text).toContain("read notes.txt");
+    expect(text).toContain("bash git status");
+    expect(text).not.toContain("alpha-output");
+    expect(text).not.toContain("beta-output");
+    s.key({ code: "char", ch: "o", ctrl: true });
+    text = Screen.text(s.draw(80, 30));
+    expect(text).toContain("beta-output");
+    expect(text).not.toContain("alpha-output");
+    expect(text).not.toContain("secret plan");
+    s.key({ code: "char", ch: "o", ctrl: true });
+    const rows = s.draw(80, 30);
+    expect(Screen.text(rows)).not.toContain("beta-output");
+    const row = Screen.text(rows).split("\n").findIndex((l) => l.includes("read notes.txt"));
+    expect(s.click(4, row)).toBe(true);
+    text = Screen.text(s.draw(80, 30));
+    expect(text).toContain("alpha-output");
+    expect(text).not.toContain("beta-output");
+  });
+
+  // Decision 0020's multi-word commands: typed whole, `/agents` runs
+  // `/agents`, not the `/agents create` the host happened to list first.
+  it("runs a command typed whole before the longer ones it leads", () => {
+    const s = screenOf([
+      screen({
+        input: {
+          type: "input",
+          placeholder: "Say something",
+          mode: "prompt",
+          commands: [
+            { name: "/agents create", summary: "write one" },
+            { name: "/agents", summary: "list them" },
+          ],
+        },
+      }),
+    ]);
+    for (const ch of "/agents") s.key({ code: "char", ch });
+    expect(s.key({ code: "enter" })).toEqual([{ t: "command", name: "agents" }]);
+  });
+
+  // The popup lists every command alphabetically and scrolls past the sixth.
+  it("scrolls the slash popup to every command, in alphabetical order", () => {
+    const extra = ["/zeta", "/alpha", "/kappa", "/delta", "/omega", "/beta", "/gamma"];
+    const s = screenOf([
+      screen(),
+      {
+        type: "STATE_DELTA",
+        delta: extra.map((name) => ({ op: "add", path: "/ui/nodes/input/commands/-", value: { name, summary: "x" } })),
+      },
+    ]);
+    s.key({ code: "char", ch: "/" });
+    expect(Screen.text(s.draw(80, 40))).toContain("❯ /alpha");
+    // The doc's three and the seven above, with this client's /cost and /theme.
+    const names = ["/alpha", "/beta", "/cost", "/delta", "/gamma", "/help", "/kappa", "/mcp", "/model", "/omega", "/theme", "/zeta"];
+    for (let i = 1; i < names.length; i++) s.key({ code: "down" });
+    const out = Screen.text(s.draw(80, 40));
+    expect(out).toContain("❯ /zeta");
+    expect(out).not.toContain("/alpha");
+    expect(s.key({ code: "enter" })).toEqual([{ t: "command", name: "zeta" }]);
   });
 
   it("restores the theme it opened on, on esc", () => {
@@ -443,8 +550,9 @@ describe("the overlays ratatui opens (palette, cost, history)", () => {
     s.key({ code: "char", ch: "k", ctrl: true });
     let out = Screen.text(s.draw(80, 30));
     expect(out).toContain("ctrl+k");
-    expect(out).toContain("❯ /model");
-    expect(out).toContain("/cost");
+    // Alphabetical: /cost first.
+    expect(out).toContain("❯ /cost");
+    expect(out).toContain("/model");
     expect(out).toContain("ui.theme");
     expect(out).toContain("type filter · ↑↓ move · enter run · esc close");
     s.key({ code: "char", ch: "h" });

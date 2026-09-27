@@ -24,6 +24,8 @@ pub struct ToolSpec {
     /// The declared ceiling from the tool's manifest, when it names one. Folded
     /// into the effective budget by [`ToolBudget::effective`].
     pub ceiling: Option<ToolBudget>,
+    /// What a person types to call it, without the slash (decision 0020).
+    pub command: Option<String>,
 }
 
 impl ToolSpec {
@@ -36,7 +38,15 @@ impl ToolSpec {
             input_schema: serde_json::json!({ "type": "object" }),
             atomic: false,
             ceiling: None,
+            command: None,
         }
+    }
+
+    /// Give it a command a person can type.
+    #[must_use]
+    pub fn with_command(mut self, command: Option<String>) -> Self {
+        self.command = command;
+        self
     }
 
     /// Set the description shown to the model.

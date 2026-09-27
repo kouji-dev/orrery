@@ -233,7 +233,14 @@ impl Publisher {
 
     /// The line a turn was started by.
     pub fn ui_echo(&self, turn: TurnId, line: &str) {
-        self.ui(|v| v.echo(&turn.to_string(), line));
+        // The first line typed — a prompt or a command — closes the welcome
+        // under the banner (element L2·28): its suggestions and tips are for
+        // an empty session only.
+        self.ui(|v| {
+            let mut ops = v.drop_notice(crate::view::WELCOME);
+            ops.extend(v.echo(&turn.to_string(), line));
+            ops
+        });
     }
 
     /// A key a client watches changed (decision 0016): every client of the
@@ -707,8 +714,18 @@ impl Provider for Narrating {
                 .inner
                 .stream(req, cancel)
                 .map(move |item| {
-                    if let Ok(ModelEvent::ToolUseStart { name, .. }) = &item {
-                        publisher.agent_step(&agent, &format!("running {name}"));
+                    match &item {
+                        // Its calls reach the thread as folded lines, like the
+                        // main agent's: one line each, the output only when
+                        // opened (decision 0024). Its text does not.
+                        Ok(ModelEvent::ToolUseStart { call, name }) => {
+                            publisher.agent_step(&agent, &format!("running {name}"));
+                            publisher.tool_started(*call, name);
+                        }
+                        Ok(ModelEvent::ToolUseDelta { call, json_fragment }) => {
+                            publisher.tool_args(*call, json_fragment);
+                        }
+                        _ => {}
                     }
                     item
                 })
@@ -1063,10 +1080,9 @@ impl SessionStore for Recording {
     }
 
     async fn append(&self, lease: &BranchLease, turn: NewTurn) -> Result<TurnId, SessionError> {
-        let sub_agent = orrery_kernel::current_agent().is_some_and(|a| a != "main");
-        if let TurnKind::ToolResult { call, outcome, .. } = &turn.kind
-            && !sub_agent
-        {
+        // Every agent's call settles in the thread: a folded line whose
+        // output opens on demand (decision 0024).
+        if let TurnKind::ToolResult { call, outcome, .. } = &turn.kind {
             self.publisher.tool_settled(*call, outcome.clone());
         }
         self.inner.append(lease, turn).await
@@ -1074,6 +1090,10 @@ impl SessionStore for Recording {
 
     async fn branch(&self, from: TurnId, label: &str) -> Result<BranchId, SessionError> {
         self.inner.branch(from, label).await
+    }
+
+    async fn fresh_branch(&self, session: SessionId, label: &str) -> Result<BranchId, SessionError> {
+        self.inner.fresh_branch(session, label).await
     }
 
     async fn close_branch(
@@ -1579,6 +1599,24 @@ mod agents_panel {
             Vec::new(),
         ));
         (hub, publisher)
+    }
+
+    /// Element L2·28: the first line typed closes the welcome — a command
+    /// as much as a prompt.
+    #[test]
+    fn the_first_line_typed_closes_the_welcome_even_a_command() {
+        let (hub, publisher) = declared();
+        publisher.ui_notice(
+            crate::view::WELCOME,
+            orrery_proto::Node::new(orrery_proto::NodeKind::Element {
+                el: "firstrun".to_owned(),
+                props: serde_json::json!({ "suggestions": ["Find the riskiest code here and review it"] }),
+            }),
+        );
+        assert!(wire(&hub).contains("\"welcome\""), "the welcome is up");
+        publisher.ui_echo(TurnId::new(), "/agents create reviewer");
+        let doc = publisher.view.lock().unwrap().as_ref().unwrap().doc().clone();
+        assert!(!doc.nodes.contains_key(&orrery_proto::NodeId::new("welcome")), "a command closed it");
     }
 
     fn wire(hub: &Hub) -> String {

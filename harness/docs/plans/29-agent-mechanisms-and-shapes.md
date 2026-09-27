@@ -154,6 +154,8 @@ workspace.
 
 ## State
 
+> **2026-09-27: the pool extension was removed** at the user's request: it was an example, not a feature asked for. Its proof stands in the record below and in decision 0014; core's `join`, which it surfaced, stays (the `agents` extension's attached spawn uses it).
+
 Built, 2026-09-26. Each step landed with its tests, checked in both modes (the
 real ratatui and Ink TUIs through ConPTY; `run -p` / `--json`), fixture
 provider only.

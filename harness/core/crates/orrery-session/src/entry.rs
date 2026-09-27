@@ -88,6 +88,12 @@ pub enum EntryKind {
         /// The extension that spawned it, when one did (decision 0014 §6).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         owner: Option<String>,
+        /// The model it asked, when not the session's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        /// Its own system prompt (decision 0021), so a restore gets it back.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        system_prompt: Option<String>,
     },
     /// An agent's status or availability changed.
     #[serde(rename = "agent.status")]
@@ -266,6 +272,8 @@ mod tests {
                 budget: None,
                 limits: [1, 2, 3, 4],
                 owner: Some("subagents".into()),
+                model: Some("small".into()),
+                system_prompt: Some("You review.".into()),
             },
             EntryKind::AgentStatus {
                 id: "sub-1".into(),

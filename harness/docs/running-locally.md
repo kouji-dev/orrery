@@ -430,8 +430,13 @@ session opens. The frames are generated from `design/orrery-pixel.js` by
 `harness/clients/ratatui/tools/pixel_frames.mjs`; rerun it when the design
 changes.
 
-Tool calls are drawn as they run — `▾ ✓ builtin.read`, the arguments, then what
-it produced — and a tool's output appears once, inside its call.
+Every tool call — the main agent's and every sub-agent's — is **one folded
+line**: its state, its name and its main argument (`● bash git diff --stat`,
+`● read src/lib.rs`, `● glob **/*.rs`), cut with `…` when long. Its output is
+not drawn until you open the line: click it, or press `ctrl+o`, which opens
+or folds the **last** expandable item in the thread — a call, an agent's
+result, or reasoning. Open, a call shows its arguments and its whole output,
+once, inside the call (decision 0024).
 
 `--provider ollama:qwen3:4b` still works, for this session only, and is not saved.
 
@@ -519,8 +524,9 @@ hints, tokens, cost and model.
 | `ctrl+r` | search what you sent before |
 | `1`–`3` on the welcome | put a suggestion in the input |
 | `shift+↑` | select your last prompt: `c` copy, `r` retry, `e` edit |
-| `ctrl+o` · a click | open or fold the newest reasoning |
+| `ctrl+o` · a click | open or fold the last expandable item — a tool call's line, an agent's result, or reasoning; a click on a line or a block's header toggles that one |
 | `pgup` / `pgdn` · `end` · `esc` | scroll the thread · follow again · back to the input |
+| a click · a drag on the scrollbar | jump there · follow the pointer (both clients; shift+drag still selects text in most terminals) |
 | `y` · `a` · `n` · `e` | the consent bar: once, always, deny, the whole request |
 | `esc` · `ctrl+c` · `ctrl+d` | stop · stop (twice on an empty input: quit) · stop and quit |
 
@@ -616,8 +622,20 @@ maxAgents = 32
 
 **Extensions are declared in one table** and register what they offer when
 they load: `[extensions.theme]` with `default = "dark"`, then
-`orrery ext show theme` lists its actions, state and commands. `/theme` says
-the theme; `/theme toggle` switches it. Its `current` is public state that
+`orrery ext show theme` lists its tools — each with its command, when it has
+one — and its state. **Everything callable is a tool** (decision 0020):
+`theme.show` is `/theme`, `theme.toggle` is `/theme toggle`, `theme.set`
+takes `to`. The model calls them like any tool; a person's command goes
+through the same checks (policy, audit, budget), and an `ask` rule is
+answered by the command itself — the person typed it. A command with text
+the tool cannot take says what to type:
+
+```
+/theme pink
+✗ `/theme` takes nothing after its name, not `pink`. Try: /theme, /theme toggle
+```
+
+A built-in command wins a clash with a tool's. Its `current` is public state that
 anyone may **watch** — the same call in every runtime (decision 0016):
 `ctx.watch("theme", "current", cb)` in a Rust or Node extension, or
 `session.watch(…)` in a client. Each returns its unsubscribe. Over the wire:
@@ -669,17 +687,6 @@ run where every agent waits with nothing left to wake them is stopped:
 **The panel** shows lineage: an agent created by another sub-agent reads
 `by sub-1 · <what it does>`.
 
-**A flat pool (decision 0014, the second shape).** `[extensions.pool]`
-declares it and gives the model a `pool.map` tool: one agent per task, at
-most `max_parallel` at once, every report back in order. `max_parallel` is a
-cap; asking for more stops the run, naming `extensions.pool.max_parallel`
-(exit 3).
-
-```toml
-[extensions.pool]
-max_parallel = 4
-```
-
 **For extension authors.** The same context API everywhere (decision 0016):
 `ctx.events().subscribe(&[EventKind::Agent, …])` (Rust) or
 `ctx.events.subscribe(["agent"], cb)` (Node) observes the run — `run`,
@@ -690,9 +697,9 @@ behind is told `lagged`. `ctx.lifecycle(…)` says how its agents close
 built-in such as `builtin.bash` can still be shadowed by name from a closer
 layer.
 
-## 9b · Agent personas (decision 0013)
+## 9b · Agents (decisions 0021, 0022)
 
-A persona is a Markdown file the main agent can delegate to by name:
+An agent is a Markdown file: a header, then its system prompt.
 
 ```markdown
 ---
@@ -701,24 +708,59 @@ description: Reviews a change for bugs. Use after code changes.   # required
 tools: [builtin.read, builtin.grep, builtin.bash(readonly)]
 model: small                   # optional
 effort: low                    # optional
+context: fresh                 # optional: fresh (default) or fork
 ---
-You are a code reviewer…       # its instructions
+You are a code reviewer…       # its system prompt
 ```
 
 - Put it in `~/.orrery/agents/<name>.md` or `<workspace>/.orrery/agents/<name>.md`
-  (a trusted workspace's wins over yours), and declare the reader once:
-  `[extensions.agent-personas]` (with `dirs = ["…"]` for more folders).
-- `/agents` (or `orrery ext show agent-personas`) lists them. Ask "have the
-  code reviewer look at this": the model calls
-  `spawn_agents { agent: "code-reviewer", … }` and the panel shows
-  `code-reviewer-1`.
-- A persona only narrows: its tools and grant are a subset of its spawner's.
+  (a trusted workspace's wins over yours), and declare the extension once:
+  `[extensions.agents]` (with `dirs = ["…"]` for more folders).
+- **Run one yourself:** `/code-reviewer review the last commit`, or
+  `/agents run code-reviewer …` for any agent. It runs attached to the main
+  thread — the main agent waits — and its result comes back folded:
+  `▸ code-reviewer · done · 12s` over its first line (ctrl+o opens it). The
+  main agent is told the result with your next message.
+- **Let the model choose:** "review my code" — the model reads each agent's
+  `description` and calls `agents.spawn { name, task }`.
+- **`fresh`** (default): it starts with its system prompt and the task,
+  none of the conversation. **`fork`**: it sees what was said before it.
+- `/agents` (or `orrery ext show agents`) lists them with their command.
+  `/agent` (singular) is the same everywhere.
+- **`/agents create <what it is for, or its name>`** runs the
+  **agent-creator** (decision 0023), an agent whose system prompt is
+  `orrery-ext-agents/prompts/agent-creator.md`:
+  - it infers the name, the description, the tools this harness really
+    has, and a whole system prompt (role, workflow, input, output, limits,
+    examples);
+  - it asks you only what it cannot decide, "global or local?", as a
+    question in the dock;
+  - it saves the file with `agents.write`, which writes nowhere but the two
+    agent folders and refuses a file that would not load, saying what to
+    fix.
+- **Non-interactive:** its question is refused ("nobody can answer…"), with
+  what to do instead.
+- **Explicit fields, no model:** `agents.create` still writes a file from
+  explicit fields. The main agent uses it when you ask without the command,
+  and a script can type `/agents create {"name":"doc-writer","description":"Writes docs"}`.
+- A new file is an agent from the next session.
+- **The thread shows what an agent returns, never what it did on the way.**
+  Its tool calls and their output stay on its own branch (and in the
+  log); the agents panel shows what it is doing; only its result block
+  reaches the thread. The agent-creator's block opens to its report: the
+  file, the description, the tools, an outline of the system prompt, and
+  how to run it. It does not list or read the project unless the request
+  needs it.
+- `builtin.glob` lists at most 200 paths (`max_results` changes it) and
+  says how many more there were.
+- An agent only narrows: its tools and grant are a subset of its creator's.
   `builtin.bash(git diff *, git log *)` is an allowlist; `readonly` is a
   shipped one. A command outside it, or any chain (`;`, `|`, `&&`, `>`), is
   denied: "`code-reviewer` may run `builtin.bash` only for: readonly".
+- An agent with `subagents` allowed can fan out itself (`spawn_agents`).
 - A bad file fails the extension's load, naming the file, the line and the
   key; the rest of the harness starts. A worked example ships in
-  `extensions/crates/orrery-ext-agent-personas/examples/code-reviewer.md`.
+  `extensions/crates/orrery-ext-agents/examples/code-reviewer.md`.
 
 ## 10 · What it costs, and coming back (decision 0019)
 
@@ -752,6 +794,14 @@ orrery · default · session ended
 
 `run -p` prints the same on stderr (`session <id> · $0.0008 · 823 tokens ·
 resume: orrery --resume <id>`), so stdout stays the answer.
+
+## Child processes
+
+Everything `orrery` starts — a tool's shell, an MCP server, a language
+server, the `--ui` client — is its child in one Windows job that ends
+with it: killed, crashed or closed, nothing is left running on its own,
+and the task manager shows them under `orrery`. A cancelled tool call
+still ends only its own tree.
 
 ## If something goes wrong
 

@@ -131,13 +131,9 @@ pub fn register_native(registry: &mut NativeRegistry) {
     #[cfg(feature = "subagents")]
     registry.register(Arc::new(orrery_ext_subagents::Subagents::new()));
     // Personas (decision 0013): Markdown files, adapted to the agent API.
-    // Offers nothing until `[extensions.agent-personas]` declares it.
-    #[cfg(feature = "agent-personas")]
-    registry.register(Arc::new(orrery_ext_agent_personas::AgentPersonas));
-    // A flat pool (decision 0014): a second shape on the same agent API.
-    // Offers nothing until `[extensions.pool]` declares it.
-    #[cfg(feature = "pool")]
-    registry.register(Arc::new(orrery_ext_pool::Pool::new()));
+    // Offers nothing until `[extensions.agents]` declares it (decision 0021).
+    #[cfg(feature = "agents")]
+    registry.register(Arc::new(orrery_ext_agents::Agents));
     // The providers, the session store, the graders and the node runtime. Each
     // one used to be reached by a function in this module that named its crate
     // and knew what it was — a base URL, a grant, a login, a database engine,

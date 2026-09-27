@@ -111,10 +111,55 @@ pub fn args_summary(raw: &str) -> String {
     }
 }
 
-/// How many result rows a folded tool call previews.
+/// How many result rows a folded tool call previews. Decision 0024 folds a
+/// call to its head row alone; kept for elements that still preview.
 pub const PREVIEW_ROWS: usize = 3;
 
-/// A tool call: its head row, then its result under `⎿`.
+/// The class of the zero-width mark a foldable surface's first row carries:
+/// `fold:<surface id>`. Clients find it to map a click to the fold it opens.
+pub const FOLD_MARK: &str = "fold:";
+
+/// The surface id a row's fold mark names, when it has one.
+#[must_use]
+pub fn fold_mark(l: &[crate::Seg]) -> Option<&str> {
+    l.iter().find_map(|s| match s {
+        crate::Seg::T(text, c) if text.is_empty() => {
+            c.split_whitespace().find_map(|k| k.strip_prefix(FOLD_MARK)).filter(|id| !id.is_empty())
+        }
+        _ => None,
+    })
+}
+
+/// A tool's short name for its line: `builtin.bash` is `bash`.
+#[must_use]
+pub fn tool_name(name: &str) -> &str {
+    name.strip_prefix("builtin.").unwrap_or(name)
+}
+
+/// A call's main argument, for its one line (decision 0024): `bash` → the
+/// command, `read` / `write` / `edit` → the path, `glob` / `grep` → the
+/// pattern, anything else → its first string argument. First line only.
+#[must_use]
+pub fn main_arg(name: &str, raw: &str) -> String {
+    let key = match tool_name(name) {
+        "bash" => Some("command"),
+        "read" | "write" | "edit" => Some("path"),
+        "glob" | "grep" => Some("pattern"),
+        _ => None,
+    };
+    if let Some(k) = key
+        && let Ok(serde_json::Value::Object(o)) = serde_json::from_str::<serde_json::Value>(raw.trim())
+        && let Some(v) = o.get(k).and_then(serde_json::Value::as_str)
+    {
+        return v.lines().next().unwrap_or("").to_owned();
+    }
+    args_summary(raw)
+}
+
+/// A tool call. Folded (the default, decision 0024): one row — its state,
+/// its name, its main argument — and nothing of its output, which is not
+/// even laid out; an attached agent's result block still shows, folded.
+/// Open: the head, the arguments, then the result under `⎿`.
 #[must_use]
 pub fn tool_call(
     name: &str,
@@ -124,29 +169,49 @@ pub fn tool_call(
     w: usize,
     m: bool,
 ) -> Vec<Line> {
-    let args = match children.first().map(|c| &c.kind) {
-        Some(SurfaceKind::Text { value, .. }) => args_summary(value),
-        _ => String::new(),
+    let raw = match children.first().map(|c| &c.kind) {
+        Some(SurfaceKind::Text { value, .. }) => value.as_str(),
+        _ => "",
     };
+    let args = main_arg(name, raw);
     let st = match status {
         Some(Status::Running | Status::Pending) | None => ToolSt::Run,
         Some(Status::Failed) => ToolSt::Err,
         Some(Status::Cancelled) => ToolSt::Deny,
         _ => ToolSt::Ok,
     };
-    let mut o = blocks(&[Block::Tool { name: name.into(), args, st, dur: local.dur.clone(), sel: false }], w, m);
+    let mut o = blocks(&[Block::Tool { name: tool_name(name).into(), args, st, dur: local.dur.clone(), sel: false }], w, m);
     let c = if st == ToolSt::Err { "er" } else { "d" };
+    if local.expanded && !raw.trim().is_empty() {
+        for l in raw.trim().lines() {
+            o.extend(crate::para(vec![sp(4)], l, w, "dd", None));
+        }
+    }
     for (k, r) in children.iter().skip(1).enumerate() {
+        // Folded, a call is its head row: its output is not laid out.
+        let agent = matches!(&r.kind, SurfaceKind::Custom { kind, .. } if kind == AGENT_RESULT_KIND);
+        if !local.expanded && !agent {
+            continue;
+        }
         match &r.kind {
             SurfaceKind::Text { value, style } => {
                 let lines: Vec<&str> = value.trim_end().lines().collect();
                 let cls = cell_class(*style).unwrap_or(c);
-                let cap = if local.expanded { lines.len() } else { PREVIEW_ROWS };
-                for (i, l) in lines.iter().take(cap).enumerate() {
+                for (i, l) in lines.iter().enumerate() {
                     o.extend(crate::res(l, w, cls, i == 0 && k == 0));
                 }
-                if lines.len() > cap {
-                    o.push(vec![sp(4), t(format!("+{} lines · ctrl+o", lines.len() - cap), "d")]);
+            }
+            // An attached agent's result unfolds with its call (decision 0021).
+            SurfaceKind::Custom { kind, payload, .. } if kind == AGENT_RESULT_KIND => {
+                for (i, l) in agent_result(payload, local.expanded, w.saturating_sub(4)).into_iter().enumerate() {
+                    let mut row = vec![t(if i == 0 && k == 0 { "  ⎿ " } else { "    " }, "dd")];
+                    // Its header opens the same fold as the call's line: an
+                    // unnamed mark the turn names (see `marked`).
+                    if i == 0 {
+                        row.insert(0, crate::Seg::T(String::new(), FOLD_MARK.to_owned()));
+                    }
+                    row.extend(l);
+                    o.push(row);
                 }
             }
             _ => {
@@ -173,6 +238,37 @@ fn lines_of(items: Vec<Item>) -> Vec<Line> {
 
 /// The custom surface kind the host uses for input that joined a run.
 pub const STEER_KIND: &str = "orrery.steer";
+
+/// The custom surface kind an attached agent's result is (decision 0021):
+/// `{ name, state, ms, text }`, drawn folded — `▸ code-reviewer · done · 12s`
+/// — over the first line of what it said; unfolded, all of it.
+pub const AGENT_RESULT_KIND: &str = "orrery.agent-result";
+
+/// An attached agent's result, folded or not.
+fn agent_result(payload: &serde_json::Value, expanded: bool, w: usize) -> Vec<Line> {
+    let s = |k: &str| payload.get(k).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+    let (name, state, text) = (s("name"), s("state"), s("text"));
+    let elapsed = payload
+        .get("ms")
+        .and_then(serde_json::Value::as_u64)
+        .map(|ms| format!(" · {}", took(ms)))
+        .unwrap_or_default();
+    let cls = if state == "done" { "d" } else { "er" };
+    let mut o = vec![vec![
+        t(if expanded { "▾ " } else { "▸ " }, "dd"),
+        t(&name, "b"),
+        t(format!(" · {state}{elapsed}"), cls),
+    ]];
+    let lines: Vec<&str> = text.trim_end().lines().collect();
+    let cap = if expanded { lines.len() } else { 1 };
+    for l in lines.iter().take(cap) {
+        o.push(vec![sp(2), t(crate::tr(l, w.saturating_sub(2)), "d")]);
+    }
+    if lines.len() > cap {
+        o.push(vec![sp(2), t(format!("+{} lines · ctrl+o", lines.len() - cap), "dd")]);
+    }
+    o
+}
 
 /// A surface as the element that draws its kind.
 #[must_use]
@@ -372,6 +468,9 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
             }
             items(o)
         }
+        SurfaceKind::Custom { kind, payload, .. } if kind == AGENT_RESULT_KIND => {
+            items(agent_result(payload, local.expanded, w))
+        }
         // Input that joined the running turn (decision 0008): the design's
         // `↳ steer: …` (L2·16), or `⎿ queued: …` for a task that runs next.
         SurfaceKind::Custom { kind, payload, .. } if kind == STEER_KIND => {
@@ -413,7 +512,9 @@ pub fn form_view(fields: &[orrery_proto::Field], submit: &str, local: &Local) ->
             .iter()
             .enumerate()
             .map(|(i, f)| {
-                let typed = local.field.as_ref().filter(|(k, _)| *k == i).map(|(_, v)| v.clone());
+                // Nothing typed yet shows the field's pre-filled value: it is
+                // what Enter keeps (decision 0020, `x-seed`).
+                let typed = local.field.as_ref().filter(|(k, v)| *k == i && !v.is_empty()).map(|(_, v)| v.clone());
                 let value = typed.or_else(|| f.default.clone()).unwrap_or_default();
                 let (kind, options) = match &f.kind {
                     FieldKind::Secret {} => ("secret", vec![]),
@@ -556,7 +657,11 @@ pub fn turn(turn: &TurnView, o: &TurnOpts<'_>, w: usize, m: bool) -> Vec<Line> {
         match &s.kind {
             SurfaceKind::Stack { title: Some(name), children, .. } if is_tool_call(children) => {
                 tools += 1;
-                out.extend(tool_call(name, s.status, children, &local, w, m));
+                out.extend(marked(tool_call(name, s.status, children, &local, w, m), &s.id));
+            }
+            SurfaceKind::Custom { kind, .. } if kind == AGENT_RESULT_KIND => {
+                let surface = Surface { id: None, status: s.status, kind: s.kind.clone() };
+                out.extend(marked(surface_lines(&surface, &local, w, m), &s.id));
             }
             _ => {
                 let surface = Surface { id: None, status: s.status, kind: s.kind.clone() };
@@ -582,6 +687,29 @@ pub fn turn(turn: &TurnView, o: &TurnOpts<'_>, w: usize, m: bool) -> Vec<Line> {
         out.push(crate::keys("c copy|r retry|e edit|f fork|esc", w, 2));
     }
     out
+}
+
+/// A foldable surface's rows, the first carrying the zero-width fold mark
+/// that names it.
+fn marked(mut rows: Vec<Line>, id: &str) -> Vec<Line> {
+    let named = format!("{FOLD_MARK}{id}");
+    // Rows inside it that open the same fold carry an unnamed mark: name it.
+    for row in &mut rows {
+        for s in row.iter_mut() {
+            if let crate::Seg::T(text, c) = s
+                && text.is_empty()
+                && c == FOLD_MARK
+            {
+                c.clone_from(&named);
+            }
+        }
+    }
+    if let Some(first) = rows.first_mut()
+        && fold_mark(first).is_none()
+    {
+        first.insert(0, crate::Seg::T(String::new(), named));
+    }
+    rows
 }
 
 /// Whether a stack is a tool call: its first child is the arguments, as
@@ -723,3 +851,88 @@ pub fn with_cursor(el: &str, props: &serde_json::Value, cursor: Option<&str>) ->
 pub fn children_drawn_inline(kind: &NodeKind) -> bool {
     matches!(kind, NodeKind::Collapsible { .. } | NodeKind::Surface { .. })
 }
+
+#[cfg(test)]
+mod pre_filled {
+    use super::*;
+
+    /// Decision 0020's `x-seed`: a pre-filled field shows its value while
+    /// nothing is typed in it — focused or not — since that is what Enter
+    /// keeps; typing replaces it.
+    #[test]
+    fn a_pre_filled_field_shows_its_value_until_something_is_typed() {
+        let field = orrery_proto::Field {
+            name: "name".into(),
+            label: "Name".into(),
+            kind: FieldKind::Text {},
+            required: true,
+            default: Some("personal-trainer".into()),
+        };
+        let focused = |typed: &str| Local { field: Some((0, typed.to_owned())), ..Local::default() };
+        let fields = std::slice::from_ref(&field);
+        assert_eq!(form_view(fields, "Run", &focused("")).fields[0].value, "personal-trainer");
+        assert_eq!(form_view(fields, "Run", &Local::default()).fields[0].value, "personal-trainer");
+        assert_eq!(form_view(fields, "Run", &focused("coach")).fields[0].value, "coach");
+    }
+}
+
+#[cfg(test)]
+mod folded_calls {
+    use super::*;
+
+    fn call(args: &str, output: &str) -> Vec<Surface> {
+        vec![
+            Surface { id: None, status: None, kind: SurfaceKind::Text { value: args.into(), style: Some(TextStyle::Code) } },
+            Surface { id: None, status: None, kind: SurfaceKind::Text { value: output.into(), style: None } },
+        ]
+    }
+
+    fn rows(lines: &[Line]) -> Vec<String> {
+        lines.iter().map(|l| crate::plain(l).trim_end().to_owned()).collect()
+    }
+
+    /// Decision 0024: each tool's main argument, and the first string
+    /// argument for anything else.
+    #[test]
+    fn the_main_argument_is_the_tools_own() {
+        assert_eq!(main_arg("builtin.bash", r#"{"command":"git diff --stat\nmore","timeout":5}"#), "git diff --stat");
+        assert_eq!(main_arg("builtin.read", r#"{"limit":3,"path":"src/lib.rs"}"#), "src/lib.rs");
+        assert_eq!(main_arg("builtin.glob", r#"{"max_results":9,"pattern":"**/*.rs"}"#), "**/*.rs");
+        assert_eq!(main_arg("agents.spawn", r#"{"name":"code-reviewer","task":"review"}"#), "code-reviewer");
+        assert_eq!(tool_name("builtin.bash"), "bash");
+        assert_eq!(tool_name("agents.spawn"), "agents.spawn");
+    }
+
+    /// Folded, a call is one row and its output is not laid out; open, its
+    /// arguments and its whole output follow.
+    #[test]
+    fn a_call_is_one_row_until_it_is_opened() {
+        let listing: String = (0..300).map(|i| format!("file-{i}.rs\n")).collect();
+        let children = call(r#"{"pattern":"**"}"#, &listing);
+        let folded = rows(&tool_call("builtin.glob", Some(orrery_proto::Status::Done), &children, &Local::default(), 60, false));
+        assert_eq!(folded.len(), 1, "{folded:?}");
+        assert!(folded[0].starts_with("● glob **"), "{folded:?}");
+        let open = Local { expanded: true, ..Local::default() };
+        let opened = rows(&tool_call("builtin.glob", Some(orrery_proto::Status::Done), &children, &open, 60, false));
+        assert!(opened.iter().any(|r| r.contains(r#"{"pattern":"**"}"#)), "the arguments");
+        assert!(opened.iter().any(|r| r.contains("file-299.rs")), "the whole output");
+    }
+
+    /// A long main argument is cut to the row, ending in `…`.
+    #[test]
+    fn a_long_argument_is_cut() {
+        let long = format!(r#"{{"command":"echo {}"}}"#, "x".repeat(200));
+        let folded = rows(&tool_call("builtin.bash", None, &call(&long, "")[..1], &Local::default(), 40, false));
+        assert_eq!(folded.len(), 1);
+        assert!(folded[0].chars().count() <= 40 && folded[0].contains('…'), "{folded:?}");
+    }
+
+    /// The mark a client maps a click by: the call's first row names it.
+    #[test]
+    fn a_call_row_carries_its_fold_mark() {
+        let marked_rows = marked(vec![vec![t("● glob", "b")], vec![t("x", "d")]], "call-7");
+        assert_eq!(fold_mark(&marked_rows[0]), Some("call-7"));
+        assert_eq!(fold_mark(&marked_rows[1]), None);
+    }
+}
+

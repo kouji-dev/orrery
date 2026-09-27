@@ -548,3 +548,144 @@ fn a_prompt_typed_while_a_steerable_run_works_steers_it() {
     assert!(has(&lines, "↳ steer: use vitest, not jest"), "{}", lines.join("\n"));
     assert!(!has(&lines, "queued:"), "{}", lines.join("\n"));
 }
+
+/// Decision 0021: an attached agent's result is drawn inside the call that
+/// waited for it, folded — its name, how it ended and how long it took, over
+/// the first line of what it said.
+#[test]
+fn an_attached_agents_result_is_a_folded_block_in_its_call() {
+    let (mut app, mut seq) = session(0);
+    let fixture = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance/ui-agent-result.jsonl"),
+    )
+    .expect("the fixture");
+    for line in fixture.lines().filter(|l| l.starts_with("{\"ev\"")) {
+        let v: serde_json::Value = serde_json::from_str(line).expect("json");
+        seq += 1;
+        app.apply(&frame(seq, v["ev"].clone()));
+    }
+    let lines = draw(&mut app);
+    assert!(has(&lines, "▸ code-reviewer · done · 12s"), "{}", lines.join("\n"));
+    assert!(has(&lines, "Two findings."), "the first line shows: {}", lines.join("\n"));
+    assert!(!has(&lines, "the error is swallowed"), "the rest waits: {}", lines.join("\n"));
+    assert!(has(&lines, "+2 lines · ctrl+o"), "{}", lines.join("\n"));
+}
+
+/// The scrollbar takes the mouse: a click on it jumps the thread there — its
+/// top row to the oldest, its last to the newest — and a drag that began on
+/// it follows the pointer.
+#[test]
+fn a_click_or_a_drag_on_the_scrollbar_scrolls_the_thread_there() {
+    let (mut app, _) = session(40);
+    let _ = draw(&mut app);
+    let (x, y, th) = app.scrollbar().expect("forty turns overflow twenty rows");
+    assert_eq!(app.scroll_offset(), 0, "following the bottom");
+
+    assert!(app.click(x, y), "a click on the bar is taken");
+    let _ = draw(&mut app);
+    let _ = draw(&mut app);
+    let top = app.scroll_offset();
+    assert!(top > 0, "the top row of the bar is the oldest: {top}");
+    assert!(has(&draw(&mut app), "answer 0"), "the oldest turn is in view");
+
+    app.drag(x, y + th / 2);
+    let _ = draw(&mut app);
+    let mid = app.scroll_offset();
+    assert!(mid > 0 && mid < top, "half way down the bar is half way: {mid} of {top}");
+
+    app.drag(x, y + th + 5);
+    let _ = draw(&mut app);
+    assert_eq!(app.scroll_offset(), 0, "dragged past the end, the newest is in view");
+
+    app.release();
+    app.drag(x, y);
+    let _ = draw(&mut app);
+    assert_eq!(app.scroll_offset(), 0, "released, a move is not a drag");
+    assert!(!app.click(x.saturating_sub(10), y), "a click off the bar is not the bar's");
+}
+
+/// Ctrl+O and a click on its header open and fold the newest foldable block
+/// — here an attached agent's result — not only reasoning.
+#[test]
+fn ctrl_o_and_a_click_open_and_fold_an_agents_result() {
+    let (mut app, mut seq) = session(0);
+    let fixture = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance/ui-agent-result.jsonl"),
+    )
+    .expect("the fixture");
+    for line in fixture.lines().filter(|l| l.starts_with("{\"ev\"")) {
+        let v: serde_json::Value = serde_json::from_str(line).expect("json");
+        seq += 1;
+        app.apply(&frame(seq, v["ev"].clone()));
+    }
+    assert!(has(&draw(&mut app), "+2 lines · ctrl+o"), "folded to begin with");
+    key(&mut app, KeyCode::Char('o'), KeyModifiers::CONTROL);
+    let open = draw(&mut app);
+    assert!(has(&open, "▾ code-reviewer") && has(&open, "the error is swallowed"), "ctrl+o opens it: {}", open.join("
+"));
+    key(&mut app, KeyCode::Char('o'), KeyModifiers::CONTROL);
+    let folded = draw(&mut app);
+    assert!(has(&folded, "▸ code-reviewer") && !has(&folded, "the error is swallowed"), "and folds it: {}", folded.join("
+"));
+
+    let row = u16::try_from(folded.iter().position(|l| l.contains("▸ code-reviewer")).expect("its header")).unwrap();
+    assert!(app.click(3, row), "a click on its header is taken");
+    let clicked = draw(&mut app);
+    assert!(has(&clicked, "the error is swallowed"), "a click opens it: {}", clicked.join("
+"));
+}
+
+/// A turn that thought, then ran two tools, each with output.
+fn tools_session() -> (App, u64) {
+    let (mut app, mut seq) = session(0);
+    let call = |id: &str, name: &str, args: &str, out: &str| {
+        vec![
+            serde_json::json!({ "type": "TOOL_CALL_START", "toolCallId": id, "toolCallName": name }),
+            serde_json::json!({ "type": "TOOL_CALL_ARGS", "toolCallId": id, "delta": args }),
+            serde_json::json!({ "type": "TOOL_CALL_END", "toolCallId": id }),
+            serde_json::json!({ "type": "TOOL_CALL_RESULT", "messageId": format!("{id}:result"), "toolCallId": id, "content": out,
+                "outcome": { "t": "ok", "surface": { "status": "done", "kind": { "t": "text", "value": out } } } }),
+        ]
+    };
+    let mut events = vec![
+        serde_json::json!({ "type": "RUN_STARTED", "threadId": "s", "runId": "tools-1" }),
+        serde_json::json!({ "type": "REASONING_START", "messageId": "r1", "timestamp": 1000 }),
+        serde_json::json!({ "type": "REASONING_MESSAGE_START", "messageId": "r1", "role": "assistant" }),
+        serde_json::json!({ "type": "REASONING_MESSAGE_CONTENT", "messageId": "r1", "delta": "secret plan of the model" }),
+        serde_json::json!({ "type": "REASONING_MESSAGE_END", "messageId": "r1" }),
+        serde_json::json!({ "type": "REASONING_END", "messageId": "r1", "timestamp": 2000 }),
+    ];
+    events.extend(call("call-a", "builtin.read", r#"{"path":"notes.txt"}"#, "alpha-output\n"));
+    events.extend(call("call-b", "builtin.bash", r#"{"command":"git status"}"#, "beta-output\n"));
+    events.push(serde_json::json!({ "type": "RUN_FINISHED", "threadId": "s", "runId": "tools-1" }));
+    for value in events {
+        seq += 1;
+        app.apply(&frame(seq, value));
+    }
+    app.advance(10_000);
+    (app, seq)
+}
+
+/// Decision 0024: every call is one folded line, its output not drawn;
+/// Ctrl+O opens the *last* expandable item — here the bash call, after the
+/// reasoning and the read — and a click opens the one clicked.
+#[test]
+fn tool_calls_are_folded_lines_ctrl_o_opens_the_last_and_a_click_opens_one() {
+    let (mut app, _) = tools_session();
+    let folded = draw(&mut app);
+    assert!(has(&folded, "read notes.txt") && has(&folded, "bash git status"), "{}", folded.join("\n"));
+    assert!(!has(&folded, "alpha-output") && !has(&folded, "beta-output"), "no output: {}", folded.join("\n"));
+
+    key(&mut app, KeyCode::Char('o'), KeyModifiers::CONTROL);
+    let opened = draw(&mut app);
+    assert!(has(&opened, "beta-output"), "ctrl+o opens the last call: {}", opened.join("\n"));
+    assert!(!has(&opened, "alpha-output") && !has(&opened, "secret plan"), "and only it: {}", opened.join("\n"));
+    key(&mut app, KeyCode::Char('o'), KeyModifiers::CONTROL);
+    assert!(!has(&draw(&mut app), "beta-output"), "and folds it again");
+
+    let lines = draw(&mut app);
+    let row = u16::try_from(lines.iter().position(|l| l.contains("read notes.txt")).expect("the read line")).unwrap();
+    assert!(app.click(4, row), "a click on a call's line is taken");
+    let clicked = draw(&mut app);
+    assert!(has(&clicked, "alpha-output") && !has(&clicked, "beta-output"), "it opens that one: {}", clicked.join("\n"));
+}

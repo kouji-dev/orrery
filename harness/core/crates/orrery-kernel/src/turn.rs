@@ -56,15 +56,14 @@ tokio::task_local! {
     /// The agent whose run this task is (decision 0008): what a narrator
     /// reads to keep a sub-agent's stream out of the main agent's message.
     pub(crate) static CURRENT_AGENT: String;
-    /// A persona's instructions (decision 0013): a section after the
-    /// harness's own system prompt, for the run of an agent spawned as one.
-    pub(crate) static PERSONA: (String, String);
+    /// A spawned agent's own system prompt (decision 0021): after the
+    /// harness's own, for that agent's run only.
+    pub(crate) static AGENT_SYSTEM_PROMPT: String;
 }
 
-/// The persona section this task's run carries, when it is one: its name and
-/// its instructions.
-fn persona() -> Option<(String, String)> {
-    PERSONA.try_with(Clone::clone).ok()
+/// The system prompt this task's agent was spawned with, when it has one.
+fn agent_system_prompt() -> Option<String> {
+    AGENT_SYSTEM_PROMPT.try_with(Clone::clone).ok()
 }
 
 /// The agent whose run the calling task belongs to, when it is one started
@@ -1334,8 +1333,8 @@ impl Kernel {
             if let Some(agent) = &self.config.agent_prompt {
                 system.push(Section::new("agent", agent.clone()));
             }
-            if let Some((name, text)) = persona() {
-                system.push(Section::new("persona", format!("## {name}\n{text}")));
+            if let Some(text) = agent_system_prompt() {
+                system.push(Section::new("spawned", text));
             }
             system.push(Section::new("tools", tools_section(&tools)));
             if !self.skills().is_empty() {
@@ -1446,8 +1445,9 @@ impl Kernel {
             );
             out.push_str(agent);
         }
-        if let Some((name, text)) = persona() {
-            out.push_str(&format!("\n\n## {name}\n{text}"));
+        if let Some(text) = agent_system_prompt() {
+            out.push_str("\n\n");
+            out.push_str(&text);
         }
         if tools_supported {
             out.push_str(

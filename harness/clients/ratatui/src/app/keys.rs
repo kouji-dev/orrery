@@ -374,7 +374,8 @@ impl App {
         if !text.starts_with('/') || text.contains(char::is_whitespace) || !self.takes_typing() {
             return None;
         }
-        Some(self.all_commands().iter().filter(|c| c.name.starts_with(text)).count().min(6))
+        // Every match: the popup scrolls to follow the cursor.
+        Some(self.all_commands().iter().filter(|c| c.name.starts_with(text)).count())
     }
 
     fn slash_pick(&self) -> Option<String> {

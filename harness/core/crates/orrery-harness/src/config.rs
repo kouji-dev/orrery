@@ -166,17 +166,18 @@ pub fn kernel_config(values: &Provenanced, profile: &str, base: KernelConfig) ->
     out
 }
 
-/// The persona files discovery found (decision 0013), handed to the
-/// `agent-personas` extension when it is declared: `$found` is a list of
+/// The agent files discovery found (decisions 0013, 0021), handed to the
+/// `agents` extension when it is declared: `$found` is a list of
 /// `{ path, layer }`, closest layer's per name; `$workspace` is where a
-/// relative `dirs` entry starts. Nothing is added for an undeclared one.
+/// relative `dirs` entry starts; `$user` is `~/.orrery`, where `/agents create`
+/// writes. Nothing is added for an undeclared one.
 #[must_use]
-pub fn with_personas(
+pub fn with_agent_files(
     mut params: std::collections::BTreeMap<String, serde_json::Value>,
     manifest: &orrery_config::discover::DiscoveryManifest,
     workspace: &std::path::Path,
 ) -> std::collections::BTreeMap<String, serde_json::Value> {
-    if let Some(entry) = params.get_mut("agent-personas")
+    if let Some(entry) = params.get_mut("agents")
         && let Some(table) = entry.as_object_mut()
     {
         let found: Vec<serde_json::Value> = manifest
@@ -189,6 +190,10 @@ pub fn with_personas(
             "$workspace".to_owned(),
             serde_json::Value::String(workspace.display().to_string()),
         );
+        // Where `/agents create` writes by default (decision 0021).
+        if let Some(user) = orrery_config::layer::user_dir() {
+            table.insert("$user".to_owned(), serde_json::Value::String(user.display().to_string()));
+        }
     }
     params
 }

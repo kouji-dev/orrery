@@ -412,11 +412,17 @@ pub fn agents(p: &AgentsView, w: usize, m: bool) -> Vec<Item> {
         return out(vec![panel_head(w, "Agents", vec![t("0", "d")], None, false, m), vec![sp(1), t("none running · the agent starts them with Task", "d")]]);
     }
     let mut rows = vec![panel_head(w, "Agents", vec![t(p.items.len().to_string(), "d")], Some("ctrl+a"), p.selected.is_some(), m)];
+    // The name column fits the longest name (`agent-creator-1`), never
+    // narrower than the design's 9 and never more than a third of the row,
+    // so the step keeps its room.
+    let longest = p.items.iter().map(|a| a.name.chars().count()).max().unwrap_or(0);
+    // `+ 1`: the gap before the step is inside the column, as in the design.
+    let nw = (longest + 1).clamp(9, (w / 3).max(9));
     for (i, a) in p.items.iter().enumerate() {
         let on = p.selected == Some(i);
         let right = if w >= 64 { format!("{}  {}", pr(&a.tokens, 5), pr(&a.elapsed, 4)) } else { pr(&a.elapsed, 4) };
         let l = lr(
-            vec![arrow(on), run_mark(&a.state, m), t(format!(" {}", ps(&a.name, 9)), if on { "b" } else { "i" }), t(&a.step, if a.state == "error" { "er" } else { "d" })],
+            vec![arrow(on), run_mark(&a.state, m), t(format!(" {}", ps(&a.name, nw)), if on { "b" } else { "i" }), t(&a.step, if a.state == "error" { "er" } else { "d" })],
             vec![t(right, "d")],
             w,
             true,
@@ -522,4 +528,29 @@ pub fn steer(p: &SteerView, w: usize, m: bool) -> Vec<Item> {
         o.extend(input_lines(i, w, m));
     }
     out(o)
+}
+
+#[cfg(test)]
+mod agent_names {
+    use super::*;
+
+    fn row(name: &str, w: usize) -> String {
+        let view: AgentsView = serde_json::from_value(serde_json::json!({
+            "items": [{ "name": name, "state": "running", "step": "Create this agent: code reviewer", "tokens": "", "elapsed": "3s" }]
+        }))
+        .unwrap();
+        match &agents(&view, w, false)[1] {
+            crate::Item::Line(l) => crate::plain(l),
+            _ => String::new(),
+        }
+    }
+
+    /// A long agent name is shown whole when the row has room for it.
+    #[test]
+    fn a_long_name_is_not_cut_when_there_is_room() {
+        let wide = row("agent-creator-1", 120);
+        assert!(wide.contains("agent-creator-1 Create this agent"), "{wide}");
+        let narrow = row("agent-creator-1", 24);
+        assert!(narrow.contains('…'), "a third of a narrow row still cuts it: {narrow}");
+    }
 }

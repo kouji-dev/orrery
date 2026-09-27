@@ -300,15 +300,16 @@ test("framing survives a split read", () => {
   assert.deepEqual(rest.map((m) => m.method), ["a", "b"]);
 });
 
-test("decision 0010: ext/load offers state, actions and commands, and action/call runs one", async () => {
+test("decision 0020: a tool carries its command, and its ctx has the caller and the state", async () => {
   const state = new Map([["current", "light"]]);
   const ext = defineExtension({
     serve: false,
     state: { current: { initial: "light", visibility: "public" } },
-    actions: {
+    tools: {
       toggle: {
         description: "Switch between light and dark",
-        async run(_args, ctx) {
+        command: "theme toggle",
+        async run(_input, ctx) {
           const now = await ctx.state.get("current");
           const next = now === "light" ? "dark" : "light";
           await ctx.state.set("current", next);
@@ -316,7 +317,6 @@ test("decision 0010: ext/load offers state, actions and commands, and action/cal
         },
       },
     },
-    commands: { "toggle-theme": { description: "Switch the theme", action: "toggle" } },
   });
   const h = host(ext);
   h.onGuestRequest(async (method, params) => {
@@ -328,34 +328,40 @@ test("decision 0010: ext/load offers state, actions and commands, and action/cal
     throw new Error(method);
   });
   const load = await h.ask("ext/load", {});
-  assert.deepEqual(load.result.tools, []);
+  assert.equal(load.result.tools[0].name, "toggle");
+  assert.equal(load.result.tools[0].command, "theme toggle");
   assert.deepEqual(load.result.offers.state, [{ key: "current", initial: "light", visibility: "public" }]);
-  assert.equal(load.result.offers.actions[0].name, "toggle");
-  assert.equal(load.result.offers.actions[0].exposed, true);
-  assert.deepEqual(load.result.offers.commands, [
-    { name: "toggle-theme", description: "Switch the theme", action: "toggle" },
-  ]);
-  const called = await h.ask("action/call", { action: "toggle", args: {}, caller: "agent:main" });
-  assert.equal(called.result, "theme is now dark (asked by agent:main)");
+  assert.equal(load.result.offers.actions, undefined, "no actions on the wire");
+  const called = await h.ask("tool/call", {
+    call: "c1",
+    tool: "toggle",
+    input: {},
+    budget: { wall_clock_ms: 1000, output_bytes: 1000 },
+    caller: "person",
+  });
+  assert.equal(called.result.outcome.value, "theme is now dark (asked by person)");
   assert.equal(state.get("current"), "dark");
   h.close();
   await h.served;
 });
 
-test("a command that runs no action is refused at definition, naming both", () => {
+test("actions and commands are refused with what to write instead, and a bad command is named", () => {
   assert.throws(
-    () =>
-      defineExtension({
-        serve: false,
-        actions: { go: { run() {} } },
-        commands: { gogo: { action: "went" } },
-      }),
-    /command `gogo` runs `went`, which is not an action/,
+    () => defineExtension({ serve: false, actions: { go: { run() {} } } }),
+    /`actions` is gone: everything callable is a tool now \(decision 0020\)/,
+  );
+  assert.throws(
+    () => defineExtension({ serve: false, commands: { gogo: { action: "went" } } }),
+    /`commands` is gone/,
+  );
+  assert.throws(
+    () => defineExtension({ serve: false, tools: { go: { command: "Go Now", run() {} } } }),
+    /tool `go`: command `Go Now` is lowercase words/,
   );
 });
 
 // Decision 0016: the Node binding names every call context-api.json lists
-// for an extension, on the wire and on the action context.
+// for an extension, on the wire and on a tool's context.
 test("the Node binding has every extension call of the context API", async () => {
   const { readFileSync } = await import("node:fs");
   const { METHOD } = await import("../src/ctx.mjs");

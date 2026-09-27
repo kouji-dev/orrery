@@ -151,6 +151,16 @@ pub struct App {
     /// Fullscreen: the screen row each visible folded reasoning line is on,
     /// and its turn, as the last draw placed them: what a click is matched to.
     thought_rows: Vec<(u16, String)>,
+    /// Where each foldable block's header landed — an attached agent's
+    /// result — with the surface its fold is kept under, for a click.
+    fold_rows: Vec<(u16, String)>,
+    /// The thread's scrollbar as last drawn, for a click or a drag on it.
+    bar: Option<Bar>,
+    /// A row of the scrollbar to jump to, applied where the thread's whole
+    /// height is known: the next draw.
+    bar_jump: Option<u16>,
+    /// Whether the left button went down on the scrollbar and is still held.
+    bar_drag: bool,
     /// Fullscreen: whether the pinned turn was on screen at the last draw. A
     /// tick that only moves the pin redraws nothing when it is not.
     pin_visible: bool,
@@ -283,6 +293,10 @@ impl App {
             open_thoughts: HashSet::new(),
             thought_clock: HashMap::new(),
             thought_rows: Vec::new(),
+            fold_rows: Vec::new(),
+            bar: None,
+            bar_jump: None,
+            bar_drag: false,
             pin_visible: true,
             kept: None,
             theme_kind: crate::paint::ThemeKind::Graphite,
@@ -506,8 +520,46 @@ impl App {
         self.dirty = true;
     }
 
-    /// Open or fold the newest reasoning: Ctrl+O. `false` when no turn has
-    /// any.
+    /// Open or fold the last expandable item in the thread: a tool call's
+    /// line, an attached agent's result, or reasoning — whichever comes last
+    /// (decision 0024). In a turn the calls and results follow its
+    /// reasoning, so the newest turn's last one of those wins, else its
+    /// reasoning. Ctrl+O. `false` when there is none.
+    pub fn toggle_newest_fold(&mut self) -> bool {
+        let found = self.store.state().turns.iter().rev().find_map(|t| {
+            if let Some(id) = t.surfaces.iter().rev().find(|s| foldable(&s.kind)).map(|s| s.id.clone()) {
+                return Some((Some(id), t.id.clone()));
+            }
+            t.reasoning.is_some().then(|| (None, t.id.clone()))
+        });
+        match found {
+            Some((Some(surface), _)) => {
+                self.toggle_fold(&surface);
+                true
+            }
+            Some((None, turn)) => {
+                self.toggle_thought(&turn);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Open or fold one block, by the surface its fold is kept under.
+    pub fn toggle_fold(&mut self, surface: &str) {
+        if !self.expanded_tools.remove(surface) {
+            self.expanded_tools.insert(surface.to_owned());
+        }
+        self.dirty = true;
+    }
+
+    /// Whether a block is open.
+    #[must_use]
+    pub fn is_open(&self, surface: &str) -> bool {
+        self.expanded_tools.contains(surface)
+    }
+
+    /// Open or fold the newest reasoning. `false` when no turn has any.
     pub fn toggle_newest_thought(&mut self) -> bool {
         let Some(id) = self
             .store
@@ -526,7 +578,21 @@ impl App {
 
     /// A left click at a screen cell: on a folded reasoning line it opens or
     /// folds it. `true` when it did.
-    pub fn click(&mut self, _col: u16, row: u16) -> bool {
+    pub fn click(&mut self, col: u16, row: u16) -> bool {
+        // The scrollbar: a click jumps there, and holding the button drags.
+        if let Some(bar) = self.bar
+            && bar.scrollable
+            && col == bar.x
+            && (bar.y..bar.y + bar.th).contains(&row)
+        {
+            self.bar_drag = true;
+            self.bar_to(row - bar.y);
+            return true;
+        }
+        if let Some(surface) = self.fold_rows.iter().find(|(y, _)| *y == row).map(|(_, s)| s.clone()) {
+            self.toggle_fold(&surface);
+            return true;
+        }
         let Some(turn) = self
             .thought_rows
             .iter()
@@ -537,6 +603,47 @@ impl App {
         };
         self.toggle_thought(&turn);
         true
+    }
+
+    /// The button moved while held: a drag that began on the scrollbar
+    /// follows the pointer, clamped to the bar.
+    pub fn drag(&mut self, _col: u16, row: u16) {
+        if !self.bar_drag {
+            return;
+        }
+        if let Some(bar) = self.bar {
+            let at = row.clamp(bar.y, bar.y + bar.th.saturating_sub(1)) - bar.y;
+            self.bar_to(at);
+        }
+    }
+
+    /// The button came up: a drag ends.
+    pub fn release(&mut self) {
+        self.bar_drag = false;
+    }
+
+    /// Scroll so the thumb sits at `row` of the bar. Following the bottom,
+    /// the thread's height is not known yet: scroll one row to learn it, and
+    /// the draw that learns it lands the jump.
+    fn bar_to(&mut self, row: u16) {
+        self.bar_jump = Some(row);
+        if self.scroll == 0 {
+            self.scroll = 1;
+        }
+        self.dirty = true;
+    }
+
+    /// The thread's scrollbar as last drawn: its column, first row and
+    /// height, when there is anything to scroll to.
+    #[must_use]
+    pub fn scrollbar(&self) -> Option<(u16, u16, u16)> {
+        self.bar.filter(|b| b.scrollable).map(|b| (b.x, b.y, b.th))
+    }
+
+    /// The rows up from the bottom the thread is scrolled; 0 follows it.
+    #[must_use]
+    pub fn scroll_offset(&self) -> u16 {
+        self.scroll
     }
 
     /// Whether any turn has reasoning to open: the footer says Ctrl+O then.
@@ -557,6 +664,10 @@ impl App {
                 all.push(CommandSpec { name: name.into(), args: String::new(), summary: summary.into() });
             }
         }
+        // Alphabetical. A command sorts before the longer ones it leads
+        // (`/agents` before `/agents create`), so typing it whole and
+        // pressing enter runs it.
+        all.sort_by(|a, b| a.name.cmp(&b.name));
         all
     }
 
@@ -1390,7 +1501,7 @@ impl App {
                 .modifiers
                 .contains(crossterm::event::KeyModifiers::CONTROL)
         {
-            self.toggle_newest_thought();
+            self.toggle_newest_fold();
             return Vec::new();
         }
         // A consent bar takes the keys while it is live: it is the client's own
@@ -1873,5 +1984,31 @@ fn consent_key(key: KeyEvent) -> Option<orrery_proto::ConsentAnswerKind> {
         crossterm::event::KeyCode::Char('a') => Some(orrery_proto::ConsentAnswerKind::AllowAlways),
         crossterm::event::KeyCode::Char('n') => Some(orrery_proto::ConsentAnswerKind::Deny),
         _ => None,
+    }
+}
+
+/// The thread's scrollbar, as drawn: its column, first row, height, and
+/// whether there is anything to scroll to.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Bar {
+    pub(crate) x: u16,
+    pub(crate) y: u16,
+    pub(crate) th: u16,
+    pub(crate) scrollable: bool,
+}
+
+/// Whether a surface is, or holds, an attached agent's result block.
+/// Whether a surface opens and folds: a tool call, or one holding an
+/// attached agent's result (decision 0024).
+pub(crate) fn foldable(kind: &orrery_proto::SurfaceKind) -> bool {
+    holds_agent_result(kind)
+        || matches!(kind, orrery_proto::SurfaceKind::Stack { title: Some(_), children, .. } if orrery_cells::from::is_tool_call(children))
+}
+
+pub(crate) fn holds_agent_result(kind: &orrery_proto::SurfaceKind) -> bool {
+    match kind {
+        orrery_proto::SurfaceKind::Custom { kind, .. } => kind == orrery_cells::from::AGENT_RESULT_KIND,
+        orrery_proto::SurfaceKind::Stack { children, .. } => children.iter().any(|c| holds_agent_result(&c.kind)),
+        _ => false,
     }
 }

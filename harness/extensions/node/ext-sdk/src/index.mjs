@@ -17,24 +17,25 @@
 // });
 // ```
 //
-// Besides tools, an extension may offer **state**, **actions** and **commands**
-// (decision 0010), registered with the host when it loads:
+// Everything callable is a tool (decision 0020). A tool may carry a
+// **command** a person types, and an extension may keep **state** (decision
+// 0010), registered with the host when it loads:
 //
 // ```js
 // export default defineExtension({
 //   state: { current: { initial: "light", visibility: "public" } },
-//   actions: {
+//   tools: {
 //     toggle: {
 //       description: "Switch between light and dark",
-//       async run(args, ctx) {
+//       command: "theme toggle",           // `/theme toggle`
+//       async run(_input, ctx) {
 //         const now = await ctx.state.get("current");
 //         const next = now === "light" ? "dark" : "light";
 //         await ctx.state.set("current", next);
-//         return `theme is now ${next}`;
+//         return `theme is now ${next} (asked by ${ctx.caller})`;
 //       },
 //     },
 //   },
-//   commands: { "toggle-theme": { description: "Switch the theme", action: "toggle" } },
 // });
 // ```
 //
@@ -91,16 +92,11 @@ export async function serve(definition, { input = process.stdin, output = proces
               atomic: tool.atomic === true,
               requires: tool.requires ?? [],
               ceiling: tool.ceiling ?? null,
+              command: tool.command ?? null,
             })),
             problems: definition.problems ?? [],
             offers: offersOf(definition),
           };
-
-        case METHOD.action: {
-          const action = definition.actions?.[params.action];
-          if (!action) throw new Error(`no action \`${params.action}\``);
-          return await action.run(params.args ?? {}, actionCtx(peer, params.caller, watch, events));
-        }
 
         case METHOD.call: {
           const tool = definition.tools[params.tool];
@@ -156,32 +152,8 @@ function offersOf(definition) {
       initial: s?.initial ?? null,
       visibility: s?.visibility ?? "private",
     })),
-    actions: Object.entries(definition.actions ?? {}).map(([name, a]) => ({
-      name,
-      description: a.description ?? "",
-      schema: a.args ?? { type: "object", properties: {} },
-      exposed: a.exposed !== false,
-    })),
-    commands: Object.entries(definition.commands ?? {}).map(([name, c]) => ({
-      name,
-      description: c.description ?? "",
-      action: c.action,
-    })),
     // Personas (decision 0013): each only narrows what its spawner has.
     agents: Object.entries(definition.agents ?? {}).map(([name, a]) => ({ ...a, name })),
-  };
-}
-
-/** What an action runs with: who called, and the extension's own state. */
-function actionCtx(peer, caller, watch, events) {
-  return {
-    caller,
-    state: {
-      get: (key) => peer.request(METHOD.stateGet, { key }),
-      set: (key, value) => peer.request(METHOD.stateSet, { key, value }),
-    },
-    watch,
-    events,
   };
 }
 
@@ -191,6 +163,7 @@ async function run(peer, tool, params, signal, watch, events) {
     call: params.call,
     tool: params.tool,
     budget: params.budget,
+    caller: params.caller ?? null,
     signal,
     watch,
     events,
@@ -224,9 +197,18 @@ function validate(definition) {
   if (!definition || typeof definition !== "object") {
     throw new TypeError("defineExtension takes an object");
   }
-  const offers = definition.actions || definition.state || definition.commands || definition.agents;
+  // Decision 0020: actions and commands became tools, and a tool's command.
+  for (const old of ["actions", "commands"]) {
+    if (definition[old]) {
+      throw new TypeError(
+        `\`${old}\` is gone: everything callable is a tool now (decision 0020). ` +
+          "Move each action under `tools` (its `args` become `input`), and give the tool a `command`.",
+      );
+    }
+  }
+  const offers = definition.state || definition.agents;
   if (!offers && (!definition.tools || typeof definition.tools !== "object")) {
-    throw new TypeError("an extension declares `tools`, or `actions` / `state` / `commands` / `agents`");
+    throw new TypeError("an extension declares `tools`, `state` or `agents`");
   }
   for (const [name, agent] of Object.entries(definition.agents ?? {})) {
     if (typeof agent?.description !== "string" || agent.description === "") {
@@ -234,19 +216,14 @@ function validate(definition) {
     }
   }
   definition.tools ??= {};
-  for (const [name, action] of Object.entries(definition.actions ?? {})) {
-    if (typeof action?.run !== "function") {
-      throw new TypeError(`action \`${name}\` has no \`run\``);
-    }
-  }
-  for (const [name, command] of Object.entries(definition.commands ?? {})) {
-    if (!definition.actions?.[command?.action]) {
-      throw new TypeError(`command \`${name}\` runs \`${command?.action}\`, which is not an action`);
-    }
-  }
   for (const [name, tool] of Object.entries(definition.tools)) {
     if (typeof tool?.run !== "function") {
       throw new TypeError(`tool \`${name}\` has no \`run\``);
+    }
+    if (tool.command !== undefined && !/^[a-z0-9-]+( [a-z0-9-]+)*$/.test(tool.command)) {
+      throw new TypeError(
+        `tool \`${name}\`: command \`${tool.command}\` is lowercase words of a-z, 0-9 and \`-\`, one space apart`,
+      );
     }
   }
   return definition;

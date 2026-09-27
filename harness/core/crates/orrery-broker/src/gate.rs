@@ -45,6 +45,15 @@ impl PolicyCheck for EngineGate {
                 }
             }
         }
+        // A command the person typed is their answer (decision 0020 §2): an
+        // `ask` rule asks the person, and they just asked for this call
+        // themselves. Asked before `check`, which settles an unanswered ask
+        // as a refusal. A `deny` still refuses them.
+        if ctx.subject == Subject::Person
+            && self.engine.explain(&call, &ctx.subject).verdict == orrery_policy::Verdict::Ask
+        {
+            return PolicyDecision::Allow;
+        }
         match self.engine.check(&call, &ctx.subject, &ctx.scope) {
             // An `ask` that nobody is there to answer is not an allow. The
             // kernel turns a `Decision::Ask` into a consent frame before it ever

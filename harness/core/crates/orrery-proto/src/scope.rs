@@ -99,6 +99,11 @@ pub enum Subject {
     Ext(ExtId),
     /// A named sub-agent.
     SubAgent(String),
+    /// The person, through a command they typed (decision 0020). Their rules
+    /// sit under the agent's.
+    Person,
+    /// A client, over the wire (decision 0020).
+    Client,
 }
 
 impl std::fmt::Display for Subject {
@@ -107,13 +112,15 @@ impl std::fmt::Display for Subject {
             Subject::Agent => f.write_str("agent"),
             Subject::Ext(ext) => write!(f, "ext:{ext}"),
             Subject::SubAgent(name) => write!(f, "agent:{name}"),
+            Subject::Person => f.write_str("person"),
+            Subject::Client => f.write_str("client"),
         }
     }
 }
 
 /// A string that is not a [`Subject`].
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("`{value}` is not a subject: expected `agent`, `ext:<id>` or `agent:<name>`")]
+#[error("`{value}` is not a subject: expected `agent`, `person`, `client`, `ext:<id>` or `agent:<name>`")]
 pub struct SubjectError {
     /// The offending string.
     pub value: String,
@@ -128,6 +135,8 @@ impl std::str::FromStr for Subject {
         };
         match s.split_once(':') {
             None if s == "agent" => Ok(Subject::Agent),
+            None if s == "person" => Ok(Subject::Person),
+            None if s == "client" => Ok(Subject::Client),
             None => Err(bad()),
             Some(("ext", id)) => ExtId::new(id).map(Subject::Ext).map_err(|_| bad()),
             Some(("agent", name)) if !name.is_empty() => Ok(Subject::SubAgent(name.to_owned())),
@@ -159,7 +168,7 @@ impl schemars::JsonSchema for Subject {
         schemars::schema::SchemaObject {
             instance_type: Some(schemars::schema::InstanceType::String.into()),
             string: Some(Box::new(schemars::schema::StringValidation {
-                pattern: Some("^(agent|ext:[a-z0-9.-]+|agent:.+)$".to_owned()),
+                pattern: Some("^(agent|person|client|ext:[a-z0-9.-]+|agent:.+)$".to_owned()),
                 ..Default::default()
             })),
             ..Default::default()

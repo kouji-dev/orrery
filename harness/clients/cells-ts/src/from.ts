@@ -12,7 +12,7 @@
 import type { SurfaceView, TurnView } from "@orrery/client";
 import type { Field, Status, Surface, SurfaceKind, TextStyle, TreeNode, TurnMeta, UiDoc } from "@orrery/protocol";
 
-import { type Item, type Line, flow, flowItems, g, items, keys, para, res, rule, soft, sp, t, user, sel } from "./cells";
+import { type Item, type Line, flow, flowItems, g, items, keys, para, res, rule, soft, sp, t, tr, user, sel } from "./cells";
 import { type Block, type OutcomeKind, type ToolSt, blocks } from "./el/block";
 import { type FoldView, fold } from "./el/chrome";
 import * as content from "./el/content";
@@ -140,8 +140,49 @@ export function argsSummary(raw0: string): string {
   return JSON.stringify(v);
 }
 
-/** How many result rows a folded tool call previews. */
+/** How many result rows a folded tool call previews. Decision 0024 folds a call to its head row alone. */
 export const PREVIEW_ROWS = 3;
+
+/** The class of the zero-width mark a foldable surface's first row carries: `fold:<surface id>`. */
+export const FOLD_MARK = "fold:";
+
+/** The surface id a row's fold mark names, when it has one. */
+export function foldMark(l: Line): string | null {
+  for (const s of l) {
+    if (s.k !== "t" || s.text !== "") continue;
+    const k = s.cls.split(/\s+/).find((c) => c.startsWith(FOLD_MARK) && c.length > FOLD_MARK.length);
+    if (k !== undefined) return k.slice(FOLD_MARK.length);
+  }
+  return null;
+}
+
+/** A tool's short name for its line: `builtin.bash` is `bash`. */
+export function toolName(name: string): string {
+  return name.startsWith("builtin.") ? name.slice("builtin.".length) : name;
+}
+
+/**
+ * A call's main argument, for its one line (decision 0024): `bash` → the
+ * command, `read` / `write` / `edit` → the path, `glob` / `grep` → the
+ * pattern, anything else → its first string argument. First line only.
+ */
+export function mainArg(name: string, raw: string): string {
+  const short = toolName(name);
+  const key =
+    short === "bash" ? "command" : short === "read" || short === "write" || short === "edit" ? "path" : short === "glob" || short === "grep" ? "pattern" : null;
+  if (key !== null) {
+    try {
+      const v = JSON.parse(raw.trim()) as unknown;
+      if (v !== null && typeof v === "object" && !Array.isArray(v)) {
+        const x = (v as Record<string, unknown>)[key];
+        if (typeof x === "string") return x.split("\n")[0] ?? "";
+      }
+    } catch {
+      // Not JSON: the summary below takes its first line.
+    }
+  }
+  return argsSummary(raw);
+}
 
 function linesOf(its: Item[]): Line[] {
   const o: Line[] = [];
@@ -152,7 +193,8 @@ function linesOf(its: Item[]): Line[] {
 /** A tool call: its head row, then its result under `⎿`. */
 export function toolCall(name: string, status: Status | null | undefined, children: Surface[], local: Local, w: number, m: boolean): Line[] {
   const first = children[0]?.kind;
-  const args = first?.t === "text" ? argsSummary(first.value) : "";
+  const raw = first?.t === "text" ? first.value : "";
+  const args = mainArg(name, raw);
   const st: ToolSt =
     status == null || status === "running" || status === "pending"
       ? "run"
@@ -161,16 +203,26 @@ export function toolCall(name: string, status: Status | null | undefined, childr
         : status === "cancelled"
           ? "deny"
           : "ok";
-  const o = blocks([{ b: "tool", name, args, st, dur: local.dur ?? null, sel: false }], w, m);
+  const o = blocks([{ b: "tool", name: toolName(name), args, st, dur: local.dur ?? null, sel: false }], w, m);
   const c = st === "err" ? "er" : "d";
+  const open = local.expanded === true;
+  if (open && raw.trim() !== "") for (const l of raw.trim().split(/\r?\n/)) o.push(...para([sp(4)], l, w, "dd", null));
   children.slice(1).forEach((r, k) => {
+    // Folded, a call is its head row: its output is not laid out.
+    const agent = r.kind.t === "custom" && r.kind.kind === AGENT_RESULT_KIND;
+    if (!open && !agent) return;
     if (r.kind.t === "text") {
       const lines = r.kind.value.replace(/\s+$/, "").split(/\r?\n/);
       const all = r.kind.value.trim() === "" ? [] : lines;
       const cls = cellClass(r.kind.style) ?? c;
-      const cap = local.expanded ? all.length : PREVIEW_ROWS;
-      all.slice(0, cap).forEach((l, i) => o.push(...res(l, w, cls, i === 0 && k === 0)));
-      if (all.length > cap) o.push([sp(4), t(`+${all.length - cap} lines · ctrl+o`, "d")]);
+      all.forEach((l, i) => o.push(...res(l, w, cls, i === 0 && k === 0)));
+    } else if (r.kind.t === "custom" && r.kind.kind === AGENT_RESULT_KIND) {
+      // An attached agent's result unfolds with its call (decision 0021).
+      agentResult(r.kind.payload, local.expanded === true, Math.max(w - 4, 0)).forEach((l, i) => {
+        // Its header opens the same fold as the call's line: an unnamed mark the turn names (see `marked`).
+        const lead: Line = i === 0 ? [t("", FOLD_MARK)] : [];
+        o.push([...lead, t(i === 0 && k === 0 ? "  ⎿ " : "    ", "dd"), ...l]);
+      });
     } else {
       surfaceLines(r, {}, Math.max(w - 4, 0), m).forEach((l, i) => {
         o.push([t(i === 0 && k === 0 ? "  ⎿ " : "    ", "dd"), ...l]);
@@ -180,8 +232,37 @@ export function toolCall(name: string, status: Status | null | undefined, childr
   return o;
 }
 
+/** A foldable surface's rows, the first carrying the zero-width fold mark that names it. */
+function marked(rows: Line[], id: string): Line[] {
+  const named = `${FOLD_MARK}${id}`;
+  // Rows inside it that open the same fold carry an unnamed mark: name it.
+  const out = rows.map((row) => row.map((s) => (s.k === "t" && s.text === "" && s.cls === FOLD_MARK ? t("", named) : s)));
+  if (out.length > 0 && foldMark(out[0]!) === null) out[0] = [t("", named), ...out[0]!];
+  return out;
+}
+
 /** The custom surface kind the host uses for input that joined a run. */
 export const STEER_KIND = "orrery.steer";
+
+/**
+ * The custom surface kind an attached agent's result is (decision 0021):
+ * `{ name, state, ms, text }`, drawn folded — `▸ code-reviewer · done · 12s` —
+ * over the first line of what it said; unfolded, all of it.
+ */
+export const AGENT_RESULT_KIND = "orrery.agent-result";
+
+/** An attached agent's result, folded or not. */
+function agentResult(payload: unknown, expanded: boolean, w: number): Line[] {
+  const p = (payload ?? {}) as { name?: string; state?: string; ms?: number; text?: string };
+  const state = p.state ?? "";
+  const elapsed = typeof p.ms === "number" ? ` · ${took(p.ms)}` : "";
+  const o: Line[] = [[t(expanded ? "▾ " : "▸ ", "dd"), t(p.name ?? "", "b"), t(` · ${state}${elapsed}`, state === "done" ? "d" : "er")]];
+  const lines = (p.text ?? "").trimEnd().split("\n").filter((l, i, all) => all.length > 1 || l !== "");
+  const cap = expanded ? lines.length : 1;
+  for (const l of lines.slice(0, cap)) o.push([sp(2), t(tr(l, Math.max(w - 2, 0)), "d")]);
+  if (lines.length > cap) o.push([sp(2), t(`+${lines.length - cap} lines · ctrl+o`, "dd")]);
+  return o;
+}
 
 /** A surface as the element that draws its kind. */
 export function surfaceLines(s: Surface, local: Local, w: number, m: boolean): Line[] {
@@ -333,6 +414,7 @@ function surfaceItems(s: Surface, local: Local, w: number, m: boolean): Item[] {
     case "custom": {
       // Input that joined the running turn (decision 0008): `↳ steer: …`
       // (L2·16), or `⎿ queued: …` for a task that runs next.
+      if (k.kind === AGENT_RESULT_KIND) return items(agentResult(k.payload, local.expanded === true, w));
       if (k.kind === STEER_KIND) {
         const p = (k.payload ?? {}) as { text?: string; target?: string };
         const text = p.text ?? "";
@@ -355,7 +437,9 @@ function surfaceItems(s: Surface, local: Local, w: number, m: boolean): Item[] {
 export function formView(fields: Field[], submit: string, local: Local): content.FormView {
   return {
     fields: fields.map((f, i): content.FieldV => {
-      const typed = local.field != null && local.field[0] === i ? local.field[1] : null;
+      // Nothing typed yet shows the field's pre-filled value: it is what
+      // Enter keeps (decision 0020, `x-seed`).
+      const typed = local.field != null && local.field[0] === i && local.field[1] !== "" ? local.field[1] : null;
       const value = typed ?? f.default ?? "";
       let kind = "text";
       let options: content.Opt[] = [];
@@ -473,7 +557,9 @@ export function turn(tv: TurnView, o: TurnOpts, w: number, m: boolean): Line[] {
     const k = s.kind;
     if (k.t === "stack" && k.title != null && isToolCall(k.children)) {
       tools += 1;
-      out.push(...toolCall(k.title, s.status, k.children ?? [], local, w, m));
+      out.push(...marked(toolCall(k.title, s.status, k.children ?? [], local, w, m), s.id));
+    } else if (k.t === "custom" && k.kind === AGENT_RESULT_KIND) {
+      out.push(...marked(surfaceLines({ id: null, status: s.status, kind: k }, local, w, m), s.id));
     } else {
       out.push(...surfaceLines({ id: null, status: s.status, kind: k }, local, w, m));
     }

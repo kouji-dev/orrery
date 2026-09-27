@@ -209,18 +209,64 @@ fn the_footer_shows_a_cost_under_a_cent_whole() {
     assert!(screen.contains("823 · $0.0008  m"), "{screen}");
 }
 
+/// Decision 0020's multi-word commands: typed whole, `/agents` runs
+/// `/agents`, not the `/agents create` the host happened to list first.
+#[test]
+fn a_command_typed_whole_runs_before_the_longer_ones_it_leads() {
+    let mut s = S::new();
+    s.send(serde_json::json!({ "type": "STATE_DELTA", "delta": [
+        { "op": "add", "path": "/ui/nodes/input/commands/-", "value": { "name": "/agents create", "args": "", "summary": "write one" } },
+        { "op": "add", "path": "/ui/nodes/input/commands/-", "value": { "name": "/agents", "args": "", "summary": "list them" } }
+    ]}));
+    for c in "/agents".chars() {
+        let _ = s.key(KeyCode::Char(c));
+    }
+    assert_eq!(s.key(KeyCode::Enter), [Outgoing::Command { name: "agents".into(), args: None }]);
+}
+
 #[test]
 fn the_slash_popup_moves_its_cursor_and_tab_completes_the_one_under_it() {
     let mut s = S::new();
     s.app.paste("/m");
     let screen = s.screen();
     assert!(screen.contains("─ commands ─") && screen.contains("tab complete"), "{screen}");
-    assert!(screen.contains("❯ /model"), "{screen}");
+    assert!(screen.contains("❯ /mcp"), "alphabetical: /mcp before /model\n{screen}");
     let _ = s.key(KeyCode::Down);
-    assert!(s.screen().contains("❯ /mcp"));
+    assert!(s.screen().contains("❯ /model"));
     let _ = s.key(KeyCode::Tab);
-    assert_eq!(s.app.composer().text(), "/mcp ");
+    assert_eq!(s.app.composer().text(), "/model ");
     assert!(!s.screen().contains("─ commands ─"), "a space closes the popup");
+}
+
+/// More commands than the popup shows: they are sorted alphabetically, the
+/// window follows the cursor past the sixth, and Enter runs the one under it.
+#[test]
+fn the_slash_popup_scrolls_to_every_command_in_alphabetical_order() {
+    let mut s = S::new();
+    let delta: Vec<serde_json::Value> = ["/zeta", "/alpha", "/kappa", "/delta", "/omega", "/beta", "/gamma"]
+        .iter()
+        .map(|n| serde_json::json!({ "op": "add", "path": "/ui/nodes/input/commands/-",
+                                     "value": { "name": n, "args": "", "summary": "x" } }))
+        .collect();
+    s.send(serde_json::json!({ "type": "STATE_DELTA", "delta": delta }));
+    let _ = s.key(KeyCode::Char('/'));
+    let screen = s.screen();
+    assert!(screen.contains("❯ /alpha"), "alphabetical, /alpha first:\n{screen}");
+    // The host's (the doc's three and the seven above) and this client's own
+    // (`/cost`, `/theme`), alphabetical.
+    let names = [
+        "/alpha", "/beta", "/cost", "/delta", "/gamma", "/help", "/kappa", "/mcp", "/model", "/omega", "/theme",
+        "/zeta",
+    ];
+    let last = names.len() - 1;
+    for _ in 0..last {
+        let _ = s.key(KeyCode::Down);
+    }
+    let screen = s.screen();
+    assert!(screen.contains(&format!("❯ {}", names[last])), "the last is reachable and shown:\n{screen}");
+    assert!(!screen.contains("❯ /alpha") && !screen.contains("  /alpha "), "the window scrolled:\n{screen}");
+    let bare = names[last].trim_start_matches('/').to_owned();
+    assert_eq!(s.key(KeyCode::Enter), [Outgoing::Command { name: bare, args: None }]);
 }
 
 #[test]

@@ -136,4 +136,47 @@ Decision 0020's open questions:
 
 ## State
 
-Not started. Docs only, 2026-09-27.
+**Typed text after a command, as built (2026-09-27; decision 0020 open
+question 2):**
+
+- Bare, a tool with named fields asks them in one form.
+- A JSON object is the whole input, with no form.
+- Other text goes to the tool's one text field (`arg`, or its only string
+  field) — `/code-reviewer review the diff` — unless the tool declares
+  `x-seed` on its fields.
+- With `x-seed`, the text pre-fills the form instead
+  (`orrery_proto::tool::command::seed`):
+  - `slug` takes the head, up to the first `,` `.` `:` `;`, slugged;
+  - `rest` takes what follows the head;
+  - `text` takes all of it.
+- A field the answer leaves out keeps its pre-filled value.
+- `agents.create` seeds `name` (slug) and `description` (rest):
+  `/agents create personal trainer, a coach` opens the form with
+  `personal-trainer` and `a coach`.
+- A missing name says what was received, never an empty ``.
+
+
+Built, 2026-09-27. Each step landed with its tests. Both modes were run on
+the real binary: ConPTY for ratatui and Ink (`/theme`, `/theme toggle`,
+`/theme pink`, the `/` popup), and `run -p --json`, the stdin pipe, and
+`serve` + `attach`. Fixture provider only.
+
+| Step | Where | Tests |
+| --- | --- | --- |
+| 1 · `ToolDef.command` | `orrery-proto` `tool::command` (`check_name`, `check_schema`, `input`, `resolve`: the longest command leading the line wins, text goes to `arg` or the one string field); `ToolDef::with_command` / `check_command`; `ToolSpec.command`; the RPC `ToolWire.command` | `command` unit tests; `tool::tests` |
+| 2 · `ExtCtx` registers tools | `ctx.tool(def, handler)` → `ToolHandler` / `ToolCtx` / `CallError`; `ctx.call("ext.name", input)`; a command taken by another tool, or one that cannot take text, is refused naming the tool (`RegisterError::BadTool`) | `offer` unit tests rewritten for tools |
+| 3 · one dispatch for every caller | `ExtRegistry::set_dispatch` → the harness's `RegistryDispatch` over `Registry::dispatch`, with `Subject::Person` / `Subject::Client` (new); runtime tools reach their handler through `OfferedTools` only after the checks; the registry now audits every call. An `ask` rule is answered by the person's own command (`EngineGate`); a `deny` still refuses | `offers_wired.rs`: a person's call is audited and narrowed by an extension policy; an `ask` lets the person through and refuses the model |
+| 4 · commands come from tools | `Harness::tool_commands()`; `flows.rs` resolves `/<line>` to the tool whose command leads it and calls it as the person; a built-in wins a clash; a bad argument lists the commands under the same word; `ext show` prints each tool with its command | `orrery-cli/tests/offers.rs` (`/theme`, `/theme toggle`, `/theme pink` down a pipe) |
+| 5 · internal agent tools | `list_actions`, `call_action` removed; `read_state` stays; `agent-tools.md` regenerated | `the_reference_doc_matches_the_code`; the model calls `theme.toggle` directly in `run -p` (`offers.rs`, `serve.rs`) |
+| 6 · wire and Node SDK | RPC: `offers.actions`, `offers.commands`, `action/call` removed; `tool/call` carries `caller`; a guest tool's bad command is dropped and reported. Node: a tool takes `command`, its `ctx` has `caller` and `state`; `actions` / `commands` refused with what to write instead | `orrery-host-rpc/tests/offers.rs` (4, real Node guests); `ext-sdk/test/sdk.test.mjs` (16) |
+| 7 · extensions | Theme: `theme.show` (`/theme`), `theme.toggle` (`/theme toggle`), `theme.set`. `orrery-ext-agents` was ported by plan 31's build; the temporary `ActionDef` / `expose` / `private` / `command` shims that kept it compiling meanwhile are removed | theme unit tests; ConPTY |
+| 8 · docs | `running-locally.md` §9, plan 18 note, the manual-testing checklist | — |
+| 9 · verify | `deps-check` ok; clippy `-D warnings` on the touched crates | — |
+
+**Not built, and why:**
+
+- **Registering a tool after build.** Runtime tools are put in the registry
+  when their extension loads; a tool registered later is not. That is
+  context building (decision 0020 §3), deferred.
+- **Richer command parsing** (positional arguments, flags): one text field
+  only (0020 open question 2).

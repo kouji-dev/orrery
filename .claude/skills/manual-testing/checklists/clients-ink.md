@@ -44,7 +44,8 @@ Open ratatui in one terminal and Ink in another, same provider, same prompt.
 - [ ] Paste a multi-line block → stays one message (no premature send on the
   embedded newline).
 - [ ] Control characters in pasted text are dropped, not echoed.
-- [ ] `ctrl+o` folds / opens the live turn's reasoning.
+- [ ] `ctrl+o` folds / opens the last expandable item (a tool line, an
+  agent's result, or reasoning); a click on a tool line opens that one.
 - [ ] Resize quickly several times → no duplicated lines, no torn frame.
 - [ ] Reattach: kill nothing — close the Ink window only, then start it again
   with the same `--endpoint` and `--session` → the thread comes back from

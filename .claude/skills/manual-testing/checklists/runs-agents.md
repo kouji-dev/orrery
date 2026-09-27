@@ -53,15 +53,6 @@ deterministic. Do both when the change touched this area.
 - [ ] A run where every agent waits with nothing to wake them stops with
   `nothing in the run can make progress: … waits on …`.
 
-## C3 · A flat pool (decision 0014, `[extensions.pool]`)
-
-- [ ] Undeclared → the model has no `pool.map`.
-- [ ] `[extensions.pool] max_parallel = 2`, ask to map four tasks → four
-  agents `pool-1`…`pool-4`, never more than two busy in the panel; the tool
-  result lists every report in order.
-- [ ] Ask for 3 at once with the cap at 2 → the run stops naming
-  `extensions.pool.max_parallel`; `run -p` exits 3.
-
 ## D · Loop driver / router
 
 - [ ] `router = "nope"` in config → start fails listing the routers that exist.

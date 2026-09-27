@@ -1,0 +1,12 @@
+# ui-agent-result - an attached agent's result (decision 0021): the main agent
+# calls `agents.spawn`, waits, and the call returns the agent's result as an
+# `orrery.agent-result` surface. It is drawn inside the call, folded:
+# `▸ code-reviewer · done · 12s` over the first line of what it said. A client
+# without the element draws the fallback, the whole text.
+{"ev":{"seq":1,"type":"RUN_STARTED","threadId":"sess-1","runId":"turn-3"}}
+{"ev":{"seq":2,"type":"TOOL_CALL_START","toolCallId":"call-7","toolCallName":"agents.spawn"}}
+{"ev":{"seq":3,"type":"TOOL_CALL_ARGS","toolCallId":"call-7","delta":"{\"name\":\"code-reviewer\",\"task\":\"review the last commit\"}"}}
+{"ev":{"seq":4,"type":"TOOL_CALL_END","toolCallId":"call-7"}}
+{"ev":{"seq":5,"type":"TOOL_CALL_RESULT","messageId":"call-7:result","toolCallId":"call-7","content":"Two findings.\n1. retry loop never backs off\n2. the error is swallowed","outcome":{"t":"ok","surface":{"kind":{"t":"custom","kind":"orrery.agent-result","payload":{"name":"code-reviewer","state":"done","ms":12000,"text":"Two findings.\n1. retry loop never backs off\n2. the error is swallowed"},"fallback":{"kind":{"t":"markdown","value":"Two findings.\n1. retry loop never backs off\n2. the error is swallowed","complete":true}}}}}}}
+{"ev":{"seq":6,"type":"RUN_FINISHED","threadId":"sess-1","runId":"turn-3"}}
+{"expect":{"last_seq":6,"live":null,"gaps":[],"turns":[{"id":"turn-3","settled":true,"cancelled":false,"error":null,"surfaces":[{"id":"call-7","status":"done","kind":{"t":"stack","dir":"column","title":"agents.spawn","collapsed":false,"children":[{"kind":{"t":"text","value":"{\"name\":\"code-reviewer\",\"task\":\"review the last commit\"}","style":"code"}},{"kind":{"t":"custom","kind":"orrery.agent-result","payload":{"name":"code-reviewer","state":"done","ms":12000,"text":"Two findings.\n1. retry loop never backs off\n2. the error is swallowed"},"fallback":{"kind":{"t":"markdown","value":"Two findings.\n1. retry loop never backs off\n2. the error is swallowed","complete":true}}}}]}}],"prompts":[]}]}}

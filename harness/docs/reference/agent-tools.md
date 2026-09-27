@@ -18,8 +18,6 @@ Put `{{agent_tools}}` in a `systemPrompt` to include this list in the prompt.
 | `wait_for` | any agent, once the run has more than one | Wait until the given agents are idle (all, or any one). You are suspended meanwhile. | `agents`, `all`, `timeout_s` |
 | `set_availability` | any agent, once the run has more than one | open: messages may steer you. focused: steers become queued messages. closed: only your creator or the person reach you. | `availability` |
 | `escalate` | sub-agents | Raise a question for the person. It goes to the main agent, which asks them. | `question` |
-| `list_actions` | any agent, once an extension exposes an action or state | What the extensions in this harness let you do: each action with its description and arguments. | — |
-| `call_action` | any agent, once an extension exposes an action or state | Run an extension's action, e.g. call_action(extension="theme", action="toggle"). See list_actions. | `action`, `args`, `extension` |
-| `read_state` | any agent, once an extension exposes an action or state | Read a value an extension shares, e.g. read_state(extension="theme", key="current"). | `extension`, `key` |
+| `read_state` | any agent, once an extension shares state | Read a value an extension shares, e.g. read_state(extension="theme", key="current"). An extension's operations are tools of their own: call them directly. | `extension`, `key` |
 | `claim` | any agent, once the run has more than one | Claim a file or area before you change it. Refused, naming who holds it, if another agent has it. | `resource` |
 | `release` | any agent, once the run has more than one | Release a claim you hold. | `resource` |

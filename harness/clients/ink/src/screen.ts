@@ -194,6 +194,14 @@ export class Screen {
   threadRows = 1;
   private openThoughts = new Set<string>();
   private expandedTools = new Set<string>();
+  /** The thread's scrollbar as last drawn, for a click or a drag on it. */
+  bar: { x: number; y: number; th: number; scrollable: boolean } | null = null;
+  /** A row of the scrollbar to jump to, landed by the next draw, where the thread's height is known. */
+  private barJump: number | null = null;
+  /** Whether the left button went down on the scrollbar and is still held. */
+  private barDrag = false;
+  /** Where each foldable block's header landed — an attached agent's result — with the surface its fold is kept under. */
+  private foldRows: [number, string][] = [];
   /** Where this client moved a node's cursor, by node id. */
   nodeCursor = new Map<string, string>();
   toasts: [string, string, number][] = [];
@@ -512,10 +520,10 @@ export class Screen {
       this.follow();
       return [];
     }
-    // Ctrl+O opens or folds the newest reasoning (decision 0005).
+    // Ctrl+O opens or folds the last expandable item: a tool call's line, an
+    // attached agent's result, or reasoning (decisions 0005, 0024).
     if (k.ctrl && k.ch === "o") {
-      const id = [...this.store.state().turns].reverse().find((t) => t.reasoning)?.id;
-      if (id) this.toggleThought(id);
+      this.toggleNewestFold();
       return [];
     }
     const p = this.prompt();
@@ -535,6 +543,72 @@ export class Screen {
     const busy = this.busy();
     if (k.code === "esc" && busy) return [{ t: "cancel" }];
     return this.composerKey(k, busy);
+  }
+
+  /**
+   * Open or fold the last expandable item in the thread: a tool call's line, an
+   * agent's result, or reasoning — whichever comes last (decision 0024). In a
+   * turn the calls and results follow its reasoning, so the newest turn's last
+   * one of those wins, else its reasoning. `false` when there is none.
+   */
+  toggleNewestFold(): boolean {
+    for (const turn of [...this.store.state().turns].reverse()) {
+      const block = [...turn.surfaces].reverse().find((s) => foldable(s.kind));
+      if (block) {
+        this.toggleFold(block.id);
+        return true;
+      }
+      if (turn.reasoning) {
+        this.toggleThought(turn.id);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Open or fold one block, by the surface its fold is kept under. */
+  toggleFold(id: string): void {
+    if (!this.expandedTools.delete(id)) this.expandedTools.add(id);
+    this.rowCache.clear();
+  }
+
+  /** Whether a block is open. */
+  isOpen(id: string): boolean {
+    return this.expandedTools.has(id);
+  }
+
+  /** A left click at a cell (0-based): the scrollbar jumps there and a held button drags; a block's header opens or folds it. `true` when taken. */
+  click(col: number, row: number): boolean {
+    const bar = this.bar;
+    if (bar && bar.scrollable && col === bar.x && row >= bar.y && row < bar.y + bar.th) {
+      this.barDrag = true;
+      this.barTo(row - bar.y);
+      return true;
+    }
+    const fold = this.foldRows.find(([y]) => y === row);
+    if (fold) {
+      this.toggleFold(fold[1]);
+      return true;
+    }
+    return false;
+  }
+
+  /** The button moved while held: a drag that began on the scrollbar follows the pointer, clamped to the bar. */
+  drag(_col: number, row: number): void {
+    const bar = this.bar;
+    if (!this.barDrag || !bar) return;
+    this.barTo(Math.min(Math.max(row, bar.y), bar.y + bar.th - 1) - bar.y);
+  }
+
+  /** The button came up: a drag ends. */
+  release(): void {
+    this.barDrag = false;
+  }
+
+  /** Scroll so the thumb sits at `row` of the bar. Following the bottom, the height is not known yet: scroll one row to learn it, and the draw that learns it lands the jump. */
+  private barTo(row: number): void {
+    this.barJump = row;
+    if (this.scroll === 0) this.scroll = 1;
   }
 
   /** Toggle one turn's reasoning open or folded. */
@@ -565,7 +639,10 @@ export class Screen {
     ] as const) {
       if (!all.some((c) => c.name === name)) all.push({ name, args: "", summary });
     }
-    return all;
+    // Alphabetical. A command sorts before the longer ones it leads
+    // (`/agents` before `/agents create`), so typing it whole and pressing
+    // enter runs it.
+    return all.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   }
 
   /** The palette's entries that match what is typed, grouped: commands, then settings. */
@@ -836,7 +913,8 @@ export class Screen {
   private slashMatches(): number | null {
     const text = this.text;
     if (!text.startsWith("/") || /\s/.test(text) || !this.takesTyping()) return null;
-    return Math.min(this.allCommands().filter((c) => c.name.startsWith(text)).length, 6);
+    // Every match: the popup scrolls to follow the cursor.
+    return this.allCommands().filter((c) => c.name.startsWith(text)).length;
   }
 
   private slashPick(): string | null {
@@ -1620,20 +1698,26 @@ export class Screen {
       this.newCount += count - this.seenItems;
       this.seenItems = count;
     }
+    // Which thing each walked row belongs to, for a click on a block's header.
+    let owners: number[] = [];
     const walk = (need: number): [Line[], boolean] => {
       const picked: Line[][] = [];
+      const who: number[][] = [];
       let filled = 0;
       let top = true;
       for (let i = things.length - 1; i >= 0; i -= 1) {
         const r = this.thingRows(doc, things[i]!, cw, hidden);
         filled += r.length;
         picked.push(r);
+        who.push(r.map(() => i));
         if (filled >= need && i > 0) {
           top = false;
           break;
         }
       }
       picked.reverse();
+      who.reverse();
+      owners = who.flat();
       return [picked.flat(), top];
     };
     let scroll = this.scroll;
@@ -1647,7 +1731,16 @@ export class Screen {
         [all, reachedTop] = walk(th + scroll);
       }
       this.lastTotal = total;
+      // A click or a drag on the scrollbar, landed now the height is known:
+      // the bar's top row is the thread's top, its last row the bottom.
+      if (this.barJump !== null) {
+        const span = Math.max(total - th, 0);
+        const row = Math.min(this.barJump, Math.max(th - 1, 0));
+        scroll = span - Math.floor((span * row) / Math.max(th - 1, 1));
+        [all, reachedTop] = walk(th + scroll);
+      }
     } else this.lastTotal = null;
+    this.barJump = null;
     if (reachedTop) scroll = Math.min(scroll, Math.max(all.length - th, 0));
     this.scroll = scroll;
     const end = Math.max(all.length - scroll, 0);
@@ -1661,8 +1754,21 @@ export class Screen {
     }
     // Short of the view: bottom-aligned while there is more above, from the
     // top once the banner is in it.
+    let lead = 0;
     if (reachedTop && !scrolled) while (view.length < th) view.push([]);
-    else while (view.length < th) view.unshift([]);
+    else
+      while (view.length < th) {
+        view.unshift([]);
+        lead += 1;
+      }
+    this.bar = { x: cw, y: 0, th, scrollable: scrolled || !reachedTop };
+    // Where each foldable row landed — a tool call's line, an agent's result
+    // header — by the mark that names its surface (decision 0024).
+    this.foldRows = [];
+    view.forEach((l, i) => {
+      const id = from.foldMark(l);
+      if (id !== null) this.foldRows.push([i, id]);
+    });
     const trk = scrolled ? thumb(Math.max(total - (end - start) - scroll, 0), th, Math.max(total, 1)) : null;
     const dimmed = overlay.length > 0;
     const out: Line[] = view.map((l0, i) => {
@@ -1691,4 +1797,16 @@ export class Screen {
   static text(rows: Line[]): string {
     return rows.map((r) => plain(r).replace(/\s+$/, "")).join("\n");
   }
+}
+
+/** Whether a surface is, or holds, an attached agent's result block. */
+/** Whether a surface opens and folds: a tool call, or one holding an agent's result (decision 0024). */
+export function foldable(kind: SurfaceKind): boolean {
+  return holdsAgentResult(kind) || (kind.t === "stack" && kind.title != null && from.isToolCall(kind.children));
+}
+
+export function holdsAgentResult(kind: SurfaceKind): boolean {
+  if (kind.t === "custom") return kind.kind === from.AGENT_RESULT_KIND;
+  if (kind.t === "stack") return (kind.children ?? []).some((c) => holdsAgentResult(c.kind));
+  return false;
 }

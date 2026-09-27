@@ -42,6 +42,11 @@ use args::{Cli, Command};
 fn main() {
     let cli = Cli::parse();
     install_logging(cli.verbose);
+    // Every child this process ever starts is held by one job and ends with
+    // it: none is orphaned to show up on its own in the task manager.
+    if let Err(e) = orrery_broker::contain::contain_self() {
+        tracing::debug!("children are not held by a job: {e}");
+    }
     // Before anything writes. `--json` stdout is a stream somebody is parsing,
     // and an escape sequence in the middle of a JSON line is a parse error
     // rather than a nicety.

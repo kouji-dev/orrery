@@ -556,9 +556,9 @@ default = \"dark\"
         concat!(
             "{\"t\":\"started\",\"id\":\"msg_toggle\"}
 ",
-            "{\"t\":\"tool-use-start\",\"call\":\"0192f3a0-0000-7000-8000-0000000000d1\",\"name\":\"call_action\"}
+            "{\"t\":\"tool-use-start\",\"call\":\"0192f3a0-0000-7000-8000-0000000000d1\",\"name\":\"theme.toggle\"}
 ",
-            "{\"t\":\"tool-use-delta\",\"call\":\"0192f3a0-0000-7000-8000-0000000000d1\",\"json_fragment\":\"{\\\"extension\\\":\\\"theme\\\",\\\"action\\\":\\\"toggle\\\"}\"}
+            "{\"t\":\"tool-use-delta\",\"call\":\"0192f3a0-0000-7000-8000-0000000000d1\",\"json_fragment\":\"{}\"}
 ",
             "{\"t\":\"tool-use-end\",\"call\":\"0192f3a0-0000-7000-8000-0000000000d1\"}
 ",

@@ -16,6 +16,9 @@ too (`clients-ink.md`).
 - [ ] [both] A model in use → the prompt, with a caret; footer shows mode,
   key hints, tokens, cost, model.
 
+- [ ] [both] The welcome (Try / Tips) goes away on the first line typed —
+  a prompt or a command (`/help`).
+
 ## B · A turn
 
 - [ ] [both] Type `say hi`, Enter → the prompt echoes, `thinking · Ns` with
@@ -24,10 +27,23 @@ too (`clients-ink.md`).
   scrollback.
 - [ ] [both] Reasoning (Gemini thinking models) is folded; `ctrl+o` or a
   click opens / folds the newest.
-- [ ] [both] Ask for a file: `read notes.txt` → `▾ ✓ builtin.read`, its
-  arguments, then the output, once, inside the call.
+- [ ] [both] An agent's result block (`▸ code-reviewer · done`): `ctrl+o`
+  opens and folds the newest; a click on its header toggles it.
+- [ ] [both] Ask for a file: `read notes.txt` → one folded line
+  `● read notes.txt`, no output (decision 0024). A sub-agent's calls show
+  the same way.
+- [ ] [both] Several calls, then `ctrl+o` → the **last** one opens (its
+  arguments and whole output); `ctrl+o` again folds it. A click on an
+  earlier call's line opens that one. A call that listed hundreds of files
+  stays one line until opened — no lag.
 - [ ] [both] Long reply follows its tail; `pgup`/`pgdn` scroll, `end`
   follows again, `esc` returns to the input.
+- [ ] [both] Long thread: a click on the scrollbar (right column) jumps
+  there — its top row to the oldest; a drag follows the pointer; past
+  the bottom it follows again. Shift+drag still selects text.
+- [ ] [both] Task manager (or `Get-CimInstance Win32_Process`): a tool's
+  shell, the Ink `node`, MCP servers sit under `orrery.exe`; killing
+  `orrery` (by its PID) ends them all.
 
 ## C · While busy (decision 0008)
 
@@ -42,6 +58,9 @@ too (`clients-ink.md`).
 
 - [ ] [both] `/` → popup of commands with arguments; `↑↓` move, `tab`
   completes, `enter` runs.
+- [ ] [both] Commands are alphabetical (`/agents` before `/agents create`);
+  with more than 6, `↓` past the sixth scrolls the popup and every command
+  is reachable (the design has no "more" marker).
 - [ ] [both] `/help` lists every command, including extension ones
   (`/theme` when `[extensions.theme]` is declared).
 - [ ] [both] `/model` → the question sits in the **dock** above the input,

@@ -7,7 +7,8 @@ registered). `degraded` for providers is expected (no `net` grant by default).
 ## Declaring (decision 0010)
 
 - [ ] `[extensions.theme]` with `default = "dark"` → `ext show theme` lists
-  its actions (`toggle`, `set`, `command`), state, `/theme`.
+  its TOOLS with their commands (`show  /theme`, `toggle  /theme toggle`,
+  `set`) and STATE — no actions (decision 0020).
 - [ ] Old `extensions = ["theme"]` → still works, warns with the table to
   write.
 - [ ] A bad parameter → start fails naming the key.
@@ -47,17 +48,17 @@ registered). `degraded` for providers is expected (no `net` grant by default).
 - [ ] `NO_COLOR=1` → toggling changes nothing on screen (mono stays mono).
 - [ ] `ORRERY_THEME=paper` with `default = "dark"` → starts paper; the first
   `/theme toggle` then applies (decision 0017).
-- [ ] Ask the model `switch to the light theme` → it calls
-  `call_action(extension="theme", action="toggle")`.
+- [ ] Ask the model `switch to the light theme` → it calls the tool
+  `theme.toggle` directly (there is no `call_action` any more).
+- [ ] `/theme pink` → `✗ /theme takes nothing after its name, not pink. Try:
+  /theme, /theme toggle`.
+- [ ] `/` then `th` → the popup lists `/theme` and `/theme toggle` with the
+  tools' descriptions.
 - [ ] `read_state` of `theme/current` from the model → current value.
 
 ## subagents
 
 - Covered in `runs-agents.md` §B.
-
-## pool (decision 0014)
-
-- Covered in `runs-agents.md` §C3.
 
 ## Event bus and lifecycle (for extension authors, decision 0014)
 
@@ -103,27 +104,50 @@ registered). `degraded` for providers is expected (no `net` grant by default).
   `docs/plans/18-writing-an-extension.md`), `ext test <id>` boots its guest,
   its tools and offers appear in `ext show`.
 
-## agent-personas (decision 0013, plan 28)
+## agents (decisions 0021, 0022, 0023, plan 31)
 
-Setup: `[extensions.agent-personas]` in `~/.orrery/config.toml`; copy
-`harness/extensions/crates/orrery-ext-agent-personas/examples/code-reviewer.md`
+Setup: `[extensions.agents]` in `~/.orrery/config.toml`; copy
+`harness/extensions/crates/orrery-ext-agents/examples/code-reviewer.md`
 to `~/.orrery/agents/`.
 
-- [ ] [both] `/agents` → an aligned table: `code-reviewer  user
-  builtin.read, …, builtin.bash(readonly)  Reviews a change…`.
-- [ ] No persona files → `/agents` says where to put one and shows the header.
-- [ ] Ask "have the code reviewer look at my last change" → the model calls
-  `spawn_agents` with `agent: code-reviewer`; the agents panel shows
-  `code-reviewer-1`; the tool line says ``model … (from agent `code-reviewer`)``
-  when the persona sets one.
+- [ ] [both] `/agents` → an aligned table: `code-reviewer  /code-reviewer
+  user  builtin.read, …, builtin.bash(readonly)  Reviews a change…`.
+- [ ] [both] Typing `/agents` whole and Enter runs `/agents`, not `/agents
+  create` (the popup lists `/agents` first).
+- [ ] No agent files → `/agents` says where to put one, shows the header and
+  offers `/agents create`.
+- [ ] [both] `/code-reviewer review the last commit` → the agent runs attached
+  (panel shows `code-reviewer-1` while it works), then the thread shows
+  `▸ code-reviewer · done · Ns` over its first line; ctrl+o opens all of it.
+  The next prompt: the main agent knows what it found.
+- [ ] `/agents run code-reviewer …` → the same.
+- [ ] Ask "review my code" → the model calls `agents.spawn`; the result is
+  folded inside that call.
 - [ ] The reviewer running `git diff` works; running `rm …` or `ls; rm …` is
   denied: "`code-reviewer` may run `builtin.bash` only for: readonly".
-- [ ] `spawn_agents { agent: "writer" }` (unknown) → "no agent `writer`; these
-  exist: code-reviewer".
+- [ ] [both] `/agents create mycode-reviewer` (real model) → `agent-creator-1`
+  in the panel; it asks "global or local?" in the dock (a choice), nothing
+  else; then `▸ agent-creator · done` with the path and `/mycode-reviewer`.
+  The file has a header **and** a real body (role, how it works, input,
+  output, limits, examples). Next session: `/mycode-reviewer` exists.
+  The thread shows only its block — none of its own tool calls or
+  output; it does not list the whole project. `ctrl+o` opens the block
+  to its report: `Created …`, File, Description, Tools, an outline of
+  the system prompt, Run it.
+- [ ] [both] `/agents create a coach who picks my nutrients` → it infers the
+  name (`nutrition-coach` or similar) and writes the whole agent.
+- [ ] [both] `/agent create …` (singular) → the same; `/agent` lists.
+- [ ] Esc on the question → the creator stops; nothing is written.
+- [ ] Ask the main agent "make me an agent that writes SQL" (no command) →
+  it calls `agents.create` with fields, or `agents.author`.
+- [ ] Non-interactive: `/agents create {"name":"x","description":"d"}` down
+  a pipe writes the file directly (no model); `run -p` where the creator
+  must ask → refused: "nobody can answer … run `orrery` and type `/agents
+  create …`"; no hang. `orrery ext show agents` lists every tool with its
+  command.
 - [ ] A file with `color: red` → the extension fails to load naming
-  `<file>:<line>` and ``unknown key `color` ``; `orrery ext list` shows it
-  failed, the rest works.
+  `<file>:<line>` and ``unknown key `color` ``; the rest works.
+- [ ] `context: fork` in a file → it sees the conversation; `context:
+  summary` → refused naming `fresh` and `fork`.
 - [ ] Same name in `~/.orrery/agents` and a trusted workspace's
   `.orrery/agents` → `/agents` says `workspace`.
-- [ ] Non-interactive: `"/agents" | & $orrery` lists them;
-  `orrery ext show agent-personas` shows `/agents`.

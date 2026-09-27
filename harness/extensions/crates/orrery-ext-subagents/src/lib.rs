@@ -91,15 +91,6 @@ fn from(arg: bool, config: bool) -> &'static str {
     }
 }
 
-/// As [`from`], with a persona between the request and the config
-/// (decision 0013).
-fn from_persona(arg: bool, persona: Option<&str>, config: bool) -> String {
-    match persona {
-        Some(name) if !arg => format!("from agent `{name}`"),
-        _ => from(arg, config).to_owned(),
-    }
-}
-
 #[async_trait]
 impl NativeExtension for Subagents {
     fn manifest(&self) -> &str {
@@ -115,8 +106,7 @@ impl NativeExtension for Subagents {
             ToolDef::new("spawn_agents")
                 .described(
                     "Split work across sub-agents that run in parallel, each on one task. \
-                     Give max_agents, model or effort when the person asked for them, and \
-                     agent to spawn a named persona (see the agents listed in your instructions). \
+                     Give max_agents, model or effort when the person asked for them. \
                      Each sub-agent reports back when done; call wait_for to wait for them.",
                 )
                 .with_schema(json!({
@@ -130,8 +120,7 @@ impl NativeExtension for Subagents {
                         "max_agents": { "type": "integer", "minimum": 1, "description": "The most sub-agents the person asked for." },
                         "model": { "type": "string", "description": "The model the person asked the sub-agents to use." },
                         "effort": { "type": "string", "description": "The effort the person asked for: low, medium, high." },
-                        "name": { "type": "string", "description": "A name for their ids, e.g. reviewer." },
-                        "agent": { "type": "string", "description": "A persona to spawn as, by name: its instructions, tools and model (decision 0013)." }
+                        "name": { "type": "string", "description": "A name for their ids, e.g. reviewer." }
                     },
                     "required": ["tasks"]
                 })),
@@ -218,42 +207,10 @@ impl NativeExtension for Subagents {
             ));
         }
 
-        // A persona, by name (decision 0013): its settings sit between the
-        // call's and this extension's config.
-        let persona_name = input.get("agent").and_then(Value::as_str).map(str::to_owned);
-        let persona = match &persona_name {
-            None => None,
-            Some(n) => {
-                let handle = self.agents.read().clone();
-                match handle.as_ref().map(|h| h.definition(n)) {
-                    Some(Ok(def)) => Some(def),
-                    Some(Err(known)) if !known.is_empty() => {
-                        return Ok(failed(
-                            "no-such-agent",
-                            format!("no agent `{n}`; these exist: {}", known.join(", ")),
-                        ));
-                    }
-                    _ => {
-                        return Ok(failed(
-                            "no-such-agent",
-                            format!(
-                                "no agent `{n}`: no personas are registered — declare [extensions.agent-personas] and add ~/.orrery/agents/{n}.md"
-                            ),
-                        ));
-                    }
-                }
-            }
-        };
         let arg_model = input.get("model").and_then(Value::as_str).map(str::to_owned);
-        let model = arg_model
-            .clone()
-            .or_else(|| persona.as_ref().and_then(|p| p.model.clone()))
-            .or_else(|| config.model.clone());
+        let model = arg_model.clone().or_else(|| config.model.clone());
         let arg_effort = input.get("effort").and_then(Value::as_str).map(str::to_owned);
-        let effort = arg_effort
-            .clone()
-            .or_else(|| persona.as_ref().and_then(|p| p.effort.clone()))
-            .or_else(|| config.effort.clone());
+        let effort = arg_effort.clone().or_else(|| config.effort.clone());
         let name = input.get("name").and_then(Value::as_str).map(str::to_owned);
 
         let mut spawned = Vec::new();
@@ -270,7 +227,6 @@ impl NativeExtension for Subagents {
                         name: name.clone(),
                         model: model.clone(),
                         max_depth: Some(depth_cap.saturating_sub(depth + 1)),
-                        agent: persona_name.clone(),
                         ..SpawnRequest::default()
                     },
                 )
@@ -290,19 +246,11 @@ impl NativeExtension for Subagents {
             }
         }
         let model_line = match &model {
-            Some(m) => format!("model {m} ({})", from_persona(
-                arg_model.is_some(),
-                persona.as_ref().filter(|p| p.model.is_some()).map(|p| p.name.as_str()),
-                config.model.is_some(),
-            )),
+            Some(m) => format!("model {m} ({})", from(arg_model.is_some(), config.model.is_some())),
             None => "the session's model (inherited)".to_owned(),
         };
         let effort_line = match &effort {
-            Some(e) => format!("effort {e} ({})", from_persona(
-                arg_effort.is_some(),
-                persona.as_ref().filter(|p| p.effort.is_some()).map(|p| p.name.as_str()),
-                config.effort.is_some(),
-            )),
+            Some(e) => format!("effort {e} ({})", from(arg_effort.is_some(), config.effort.is_some())),
             None => "no effort named".to_owned(),
         };
         Ok(Outcome::Ok {
@@ -395,54 +343,14 @@ mod tests {
         assert!(spawned[0].1.task.contains("medium effort"));
     }
 
-    /// Decision 0013: a persona's settings sit between the call's and the
-    /// config's; an unknown name is refused, listing the ones that exist.
-    #[tokio::test]
-    async fn a_persona_sits_between_the_request_and_the_config() {
-        let reg = ExtRegistry::new();
-        let tree = Arc::new(FakeTree::default());
-        reg.set_agents(tree.clone());
-        ExtCtx::new(reg.clone(), "agent-personas", json!({}))
-            .agent(
-                orrery_proto::RoleAgentDef::named("code-reviewer")
-                    .described("Reviews")
-                    .on_model("persona-model")
-                    .with_effort("low"),
-            )
-            .unwrap()
-            .keep();
-        let ext = Subagents::new();
-        ext.register(&ExtCtx::new(reg.clone(), ID, json!({ "model": "config-model", "effort": "high" })))
-            .await
-            .unwrap();
-        let text = said(
-            &ext.call("spawn_agents", json!({ "tasks": ["a"], "agent": "code-reviewer" }), &call_ctx())
-                .await
-                .unwrap(),
-        );
-        assert!(text.contains("model persona-model (from agent `code-reviewer`)"), "{text}");
-        assert!(text.contains("effort low (from agent `code-reviewer`)"), "{text}");
-        {
-            let spawned = tree.spawned.lock();
-            assert_eq!(spawned[0].1.agent.as_deref(), Some("code-reviewer"));
-            assert_eq!(spawned[0].1.model.as_deref(), Some("persona-model"));
-        }
-        let text = said(
-            &ext.call(
-                "spawn_agents",
-                json!({ "tasks": ["a"], "agent": "code-reviewer", "model": "asked" }),
-                &call_ctx(),
-            )
-            .await
-            .unwrap(),
-        );
-        assert!(text.contains("model asked (from the request)"), "the call's beats the persona's: {text}");
-        let text = said(
-            &ext.call("spawn_agents", json!({ "tasks": ["a"], "agent": "writer" }), &call_ctx())
-                .await
-                .unwrap(),
-        );
-        assert!(text.contains("no agent `writer`; these exist: code-reviewer"), "{text}");
+    /// Decision 0021: running an agent file is the `agents` extension's
+    /// job, so `spawn_agents` takes no `agent` any more.
+    #[test]
+    fn spawn_agents_names_no_agent_file() {
+        let tools = Subagents::new().tools();
+        let schema = &tools[0].input_schema;
+        assert!(schema["properties"].get("agent").is_none(), "{schema}");
+        assert!(!tools[0].description.contains("persona"), "{}", tools[0].description);
     }
 
     #[tokio::test]

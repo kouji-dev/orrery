@@ -1,6 +1,7 @@
-//! Decision 0010 over the wire: an out-of-process guest registers state,
-//! actions and a command the same way a native extension does, and an
-//! action call travels back to it as `action/call`.
+//! Decisions 0010 and 0020 over the wire: an out-of-process guest registers
+//! state and agent definitions the same way a native extension does, and
+//! everything callable is a tool — one that may carry a command, called with
+//! `tool/call`, told who called.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -9,7 +10,26 @@ use orrery_ext_api::ExtensionManifest;
 use orrery_ext_api::offer::{Caller, ExtRegistry};
 use orrery_host::ExtensionTable;
 use orrery_host_rpc::RpcHost;
-use orrery_proto::{ExtId, Grant, Layer, LoadOutcome};
+use orrery_proto::{ExtId, Grant, Layer, LoadOutcome, Outcome, Subject};
+
+/// Call one of a loaded guest's tools, as `subject`, and return what it said.
+async fn call(table: &ExtensionTable, tool: &str, subject: Subject) -> serde_json::Value {
+    let ctx = orrery_tools::CallCtx::new(
+        orrery_proto::CallId::new(),
+        subject,
+        orrery_proto::AgentScope {
+            agent: "main".into(),
+            branch: orrery_proto::BranchId::new(),
+            tools: vec!["*".into()],
+            grant: Grant::nothing(),
+        },
+        orrery_tools::ToolBudget::new(30_000, 1 << 20),
+    );
+    match table.call_tool(&tool.parse().unwrap(), serde_json::json!({}), &ctx).await.unwrap() {
+        Outcome::Ok { value, .. } => value.unwrap_or_default(),
+        other => panic!("{tool}: {other:?}"),
+    }
+}
 
 fn node_or_skip() -> bool {
     let found = std::process::Command::new("node")
@@ -31,8 +51,8 @@ fn sdk() -> PathBuf {
         .expect("the SDK is in the tree")
 }
 
-/// A guest written with the SDK, offering one state key, one action and one
-/// command, in a directory of its own.
+/// A guest written with the SDK, offering one state key, one tool with a
+/// command, and one agent definition, in a directory of its own.
 fn guest(dir: &Path) {
     let url = format!(
         "file:///{}",
@@ -49,17 +69,17 @@ fn guest(dir: &Path) {
             r#"import {{ defineExtension }} from "{url}";
 export default defineExtension({{
   state: {{ on: {{ initial: false, visibility: "public" }} }},
-  actions: {{
+  tools: {{
     flip: {{
       description: "Turn the lamp on or off",
-      async run(_args, ctx) {{
+      command: "lamp",
+      async run(_input, ctx) {{
         const on = await ctx.state.get("on");
         await ctx.state.set("on", !on);
         return `lamp ${{!on ? "on" : "off"}} for ${{ctx.caller}}`;
       }},
     }},
   }},
-  commands: {{ lamp: {{ description: "Flip the lamp", action: "flip" }} }},
   agents: {{ electrician: {{ description: "Fixes lamps", prompt: "You fix lamps.", tools: ["builtin.read"] }} }},
 }});
 "#
@@ -69,7 +89,7 @@ export default defineExtension({{
 }
 
 #[tokio::test]
-async fn a_node_guest_registers_and_answers_an_action() {
+async fn a_node_guest_registers_and_answers_a_tool_with_a_command() {
     if !node_or_skip() {
         return;
     }
@@ -89,24 +109,26 @@ async fn a_node_guest_registers_and_answers_an_action() {
         host.stderr_tail(&id)
     );
 
-    let (actions, state, commands) = offers.show("lamp").expect("it registered");
-    assert_eq!(actions, vec![("flip".to_owned(), true)]);
+    let (_, state, _) = offers.show("lamp").expect("it registered");
     assert_eq!(state.len(), 1);
-    assert_eq!(commands[0].name, "lamp");
+    // The tool crosses the wire with its command (decision 0020).
+    let mut registry = orrery_tools::Registry::new();
+    table.register_into(&mut registry, &id);
+    let flip = registry.entries().find(|e| e.r#ref.name == "flip").expect("the tool");
+    assert_eq!(flip.spec.command.as_deref(), Some("lamp"));
     // Decision 0013: a Node guest's persona crosses the wire whole.
     let persona = offers.agent_definitions().into_iter().find(|d| d.name == "electrician").expect("a persona");
     assert_eq!(persona.description.as_deref(), Some("Fixes lamps"));
     assert_eq!(persona.prompt.as_deref(), Some("You fix lamps."));
     assert_eq!(persona.tools, vec!["builtin.read".to_owned()]);
 
-    let said = offers
-        .call(&Caller::Agent("main".into()), "lamp", "flip", serde_json::json!({}))
-        .await
-        .expect("the guest answered");
+    let said = call(&table, "lamp.flip", Subject::Agent).await;
     assert_eq!(said, serde_json::json!("lamp on for agent:main"));
+    let said = call(&table, "lamp.flip", Subject::Person).await;
+    assert_eq!(said, serde_json::json!("lamp off for person"), "the guest is told who called");
     assert_eq!(
         offers.state_read(&Caller::Person, "lamp", "on").unwrap(),
-        serde_json::json!(true),
+        serde_json::json!(false),
         "the guest's state/set reached the host"
     );
 
@@ -115,7 +137,7 @@ async fn a_node_guest_registers_and_answers_an_action() {
     assert!(offers.agent_definitions().is_empty(), "…its personas too");
 }
 
-/// A guest that watches another extension's key from an action, keeping
+/// A guest that watches another extension's key from a tool, keeping
 /// what it hears and the `stop()` it was given.
 fn watcher(dir: &Path) {
     let url = format!(
@@ -134,7 +156,7 @@ fn watcher(dir: &Path) {
 const heard = [];
 let stop = null;
 export default defineExtension({{
-  actions: {{
+  tools: {{
     follow: {{ async run(_a, ctx) {{ stop = await ctx.watch("theme", "current", (v) => heard.push(v)); return "ok"; }} }},
     peek: {{ async run(_a, ctx) {{
       try {{ await ctx.watch("theme", "history", () => {{}}); return "watched"; }}
@@ -177,20 +199,19 @@ async fn a_node_guest_watches_another_extensions_state() {
     let outcome = table.load(host.clone(), manifest, Layer::Project, Grant::nothing()).await;
     assert!(matches!(outcome, LoadOutcome::Ok { .. }), "{outcome:?} (stderr: {:?})", host.stderr_tail(&id));
 
-    let me = Caller::Person;
-    let call = |action: &'static str| offers.call(&me, "status", action, serde_json::json!({}));
-    assert_eq!(call("follow").await.unwrap(), serde_json::json!("ok"));
+    let status = |tool: &'static str| call(&table, tool, Subject::Person);
+    assert_eq!(status("status.follow").await, serde_json::json!("ok"));
     theme.state_set("current", serde_json::json!("light")).unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    assert_eq!(call("heard").await.unwrap(), serde_json::json!(["dark", "light"]));
+    assert_eq!(status("status.heard").await, serde_json::json!(["dark", "light"]));
 
-    let refused = call("peek").await.unwrap();
+    let refused = status("status.peek").await;
     assert!(refused.as_str().unwrap_or_default().contains("theme.history"), "{refused}");
 
-    assert_eq!(call("unfollow").await.unwrap(), serde_json::json!("stopped"));
+    assert_eq!(status("status.unfollow").await, serde_json::json!("stopped"));
     theme.state_set("current", serde_json::json!("dark")).unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    assert_eq!(call("heard").await.unwrap(), serde_json::json!(["dark", "light"]), "stopped: nothing more");
+    assert_eq!(status("status.heard").await, serde_json::json!(["dark", "light"]), "stopped: nothing more");
 
     orrery_host::ExtensionHost::unload(host.as_ref(), &id).await.unwrap();
 }
@@ -216,7 +237,7 @@ fn the_rpc_wire_names_every_extension_call() {
     }
 }
 
-/// A guest that subscribes to the run's event bus from an action.
+/// A guest that subscribes to the run's event bus from a tool.
 fn subscriber(dir: &Path) {
     let url = format!(
         "file:///{}",
@@ -234,7 +255,7 @@ fn subscriber(dir: &Path) {
 const heard = [];
 let stop = null;
 export default defineExtension({{
-  actions: {{
+  tools: {{
     follow: {{ async run(_a, ctx) {{ stop = await ctx.events.subscribe(["agent"], (r) => heard.push(r.t === "event" ? r.event.what : "lagged")); return "ok"; }} }},
     bad: {{ async run(_a, ctx) {{
       try {{ await ctx.events.subscribe(["nope"], () => {{}}); return "subscribed"; }}
@@ -271,22 +292,21 @@ async fn a_node_guest_subscribes_to_the_run_s_events() {
     let outcome = table.load(host.clone(), manifest, Layer::Project, Grant::nothing()).await;
     assert!(matches!(outcome, LoadOutcome::Ok { .. }), "{outcome:?} (stderr: {:?})", host.stderr_tail(&id));
 
-    let me = Caller::Person;
-    let call = |action: &'static str| offers.call(&me, "tracer", action, serde_json::json!({}));
-    assert_eq!(call("follow").await.unwrap(), serde_json::json!("ok"));
+    let tracer = |tool: &'static str| call(&table, tool, Subject::Person);
+    assert_eq!(tracer("tracer.follow").await, serde_json::json!("ok"));
     offers.bus().publish(BusEvent::new(EventKind::Agent, "spawned").agent("sub-1"));
     offers.bus().publish(BusEvent::new(EventKind::Lock, "locked"));
     offers.bus().publish(BusEvent::new(EventKind::Agent, "changed").agent("sub-1"));
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    assert_eq!(call("heard").await.unwrap(), serde_json::json!(["spawned", "changed"]), "only the kinds asked");
+    assert_eq!(tracer("tracer.heard").await, serde_json::json!(["spawned", "changed"]), "only the kinds asked");
 
-    let refused = call("bad").await.unwrap();
+    let refused = tracer("tracer.bad").await;
     assert!(refused.as_str().unwrap_or_default().contains("no event kind `nope`"), "{refused}");
 
-    assert_eq!(call("unfollow").await.unwrap(), serde_json::json!("stopped"));
+    assert_eq!(tracer("tracer.unfollow").await, serde_json::json!("stopped"));
     offers.bus().publish(BusEvent::new(EventKind::Agent, "spawned").agent("sub-2"));
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    assert_eq!(call("heard").await.unwrap(), serde_json::json!(["spawned", "changed"]), "stopped: nothing more");
+    assert_eq!(tracer("tracer.heard").await, serde_json::json!(["spawned", "changed"]), "stopped: nothing more");
 
     orrery_host::ExtensionHost::unload(host.as_ref(), &id).await.unwrap();
 }

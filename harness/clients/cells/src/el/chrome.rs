@@ -814,6 +814,9 @@ fn ready() -> String {
     "ready".into()
 }
 
+/// How many commands the popup shows at once; the rest scroll.
+pub const SLASH_ROWS: usize = 6;
+
 /// The completion popup and the input under it.
 #[must_use]
 pub fn slash(p: &SlashView, w: usize, m: bool) -> Vec<Item> {
@@ -835,7 +838,10 @@ pub fn slash(p: &SlashView, w: usize, m: bool) -> Vec<Item> {
         rows.push(vec![g(m, "✗", "none", "d"), t(format!(" no command {q}"), "d")]);
         rows.push(vec![t("tab clears · ! runs a shell command", "d")]);
     } else {
-        for (i, c) in it.iter().take(6).enumerate() {
+        // A window of `SLASH_ROWS` that follows the cursor, so every
+        // command is reachable. The design has no "more" marker yet.
+        let top = p.selected.saturating_sub(SLASH_ROWS - 1).min(it.len().saturating_sub(SLASH_ROWS));
+        for (i, c) in it.iter().enumerate().skip(top).take(SLASH_ROWS) {
             let on = i == p.selected;
             let nl = c.name.chars().count();
             let mut l = vec![t(if on { "❯ " } else { "  " }, if on { "ac" } else { "" })];
@@ -1055,4 +1061,50 @@ pub fn footer_lines(p: &FooterView, w: usize, m: bool) -> Vec<Line> {
 #[must_use]
 pub fn footer(p: &FooterView, w: usize, m: bool) -> Vec<Item> {
     out(footer_lines(p, w, m))
+}
+
+#[cfg(test)]
+mod slash_window {
+    use super::*;
+
+    fn items(n: usize) -> Vec<CmdItem> {
+        (0..n)
+            .map(|i| CmdItem {
+                name: format!("/c{i:02}"),
+                usage: String::new(),
+                desc: String::new(),
+                disabled: false,
+                when: String::new(),
+                when_short: String::new(),
+            })
+            .collect()
+    }
+
+    fn shown(selected: usize) -> String {
+        let view = SlashView {
+            query: "/".into(),
+            items: items(10),
+            selected,
+            state: "ready".into(),
+            error: None,
+            loading: None,
+            shell: None,
+        };
+        slash(&view, 80, false)
+            .iter()
+            .filter_map(|i| match i {
+                crate::Item::Line(l) => Some(crate::plain(l)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn the_window_follows_the_cursor_so_every_command_is_reachable() {
+        let first = shown(0);
+        assert!(first.contains("❯ /c00") && first.contains("/c05") && !first.contains("/c06"), "{first}");
+        let last = shown(9);
+        assert!(last.contains("❯ /c09") && last.contains("/c04") && !last.contains("/c03"), "{last}");
+    }
 }

@@ -23,6 +23,8 @@ and the **`cargo publish --dry-run` half of task 5 is a CI step, not a test** â€
 it resolves against the crates.io index, and nothing in this repository's suite
 may open a socket.
 
+> **Amended by [decision 0020](../decisions/0020-everything-is-a-tool.md) (plan 30):** everything an extension offers to be called is a **tool**, and a tool may carry a **command** a person types â€” `ToolDef::new("toggle").with_command("theme toggle")` registered with `ctx.tool(def, handler)` in Rust, `tools: { toggle: { command: "theme toggle", run } }` in Node. Actions and separate commands are gone; the theme extension (`extensions/crates/orrery-ext-theme`) is the worked example.
+
 ---
 
 ## The five steps, in one place

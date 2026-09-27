@@ -209,6 +209,8 @@ fn entry_of_agent_event(event: &orrery_agents::AgentEvent) -> Option<EntryKind> 
             budget,
             limits,
             owner,
+            model,
+            system_prompt,
         } => EntryKind::AgentSpawned {
             id: info.id.clone(),
             parent: info.parent.clone().unwrap_or_default(),
@@ -225,6 +227,8 @@ fn entry_of_agent_event(event: &orrery_agents::AgentEvent) -> Option<EntryKind> 
                 limits.max_agents,
             ],
             owner: owner.clone(),
+            model: model.clone(),
+            system_prompt: system_prompt.clone(),
         },
         AgentEvent::Changed { info } => EntryKind::AgentStatus {
             id: info.id.clone(),
@@ -356,6 +360,8 @@ pub async fn plan(
                 budget,
                 limits,
                 owner,
+                model,
+                system_prompt,
                 ..
             } = &e.kind
             {
@@ -387,6 +393,8 @@ pub async fn plan(
                     },
                     pending: pending(id),
                     owner: owner.clone(),
+                    model: model.clone(),
+                    system_prompt: system_prompt.clone(),
                 });
             }
         }

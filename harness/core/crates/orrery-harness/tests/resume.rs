@@ -40,6 +40,8 @@ fn spawned(id: &str, branch: BranchId, owner: Option<&str>) -> EntryKind {
         budget: None,
         limits: [0, 0, 4, 32],
         owner: owner.map(str::to_owned),
+        model: (id == "sub-1").then(|| "small".to_owned()),
+        system_prompt: (id == "sub-1").then(|| "You are a code reviewer.".to_owned()),
     }
 }
 
@@ -303,4 +305,23 @@ fn a_session_open_in_a_live_process_is_refused_by_name() {
     assert!(text.contains(&format!("pid {}", child.id())), "{text}");
     child.kill().unwrap();
     let _ = child.wait();
+}
+
+/// Plan 31, step 2 (decision 0021): the spawn records the agent's own system
+/// prompt and model, so an extension that restores it gets them back — and an
+/// agent spawned without one comes back without one.
+#[test]
+fn a_restored_agent_gets_its_system_prompt_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, main, _, _) = seed(dir.path(), Some("keeper"));
+    let again = Harness::build(config(dir.path(), SessionChoice::Continue)).expect("resumes");
+    let store = again.store().clone();
+    let plan = again
+        .block_on(orrery_harness::resume::plan(&store, session, main))
+        .expect("a plan");
+    let sub1 = plan.agents.iter().find(|a| a.id == "sub-1").expect("sub-1");
+    assert_eq!(sub1.system_prompt.as_deref(), Some("You are a code reviewer."));
+    assert_eq!(sub1.model.as_deref(), Some("small"));
+    let sub2 = plan.agents.iter().find(|a| a.id == "sub-2").expect("sub-2");
+    assert_eq!(sub2.system_prompt, None);
 }

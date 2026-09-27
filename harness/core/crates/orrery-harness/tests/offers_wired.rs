@@ -109,7 +109,7 @@ fn a_personas_allowlist_narrows_a_real_dispatch_for_its_agents_only() {
     .unwrap();
     let mut config = ResolvedConfig::fixture(dir.path(), vec![stream()]);
     config.extension_params.insert(
-        "agent-personas".to_owned(),
+        "agents".to_owned(),
         serde_json::json!({ "$found": [{ "path": file.display().to_string(), "layer": "user" }] }),
     );
     let harness = Harness::build(config).expect("builds");
@@ -145,4 +145,84 @@ fn a_personas_allowlist_narrows_a_real_dispatch_for_its_agents_only() {
     if let Outcome::Denied { reason, .. } = bash("sub-1") {
         assert!(!reason.contains("may run"), "not a persona's agent: {reason}");
     }
+}
+
+/// Decision 0020 §2: a person's command is a tool call like the model's —
+/// it is in the registry with its command, it is audited, and an extension
+/// policy narrows it.
+#[test]
+fn a_persons_command_goes_through_every_check() {
+    use orrery_ext_api::offer::Caller;
+    let dir = tempfile::tempdir().unwrap();
+    let audit = orrery_audit::memory();
+    let mut config = ResolvedConfig::fixture(dir.path(), vec![stream()]);
+    config.audit = audit.clone();
+    config
+        .extension_params
+        .insert("theme".to_owned(), serde_json::json!({ "default": "dark" }));
+    let harness = Harness::build(config).expect("builds");
+
+    let commands = harness.tool_commands();
+    let toggle = commands.iter().find(|c| c.command == "theme toggle").expect("the tool carries its command");
+    assert_eq!(toggle.tool, "theme.toggle");
+
+    let said = harness
+        .block_on(harness.offers().call_tool(&Caller::Person, "theme.toggle", serde_json::json!({})))
+        .expect("the person may");
+    assert_eq!(said, serde_json::json!("theme is now light"));
+    assert!(
+        audit.records().iter().any(|r| matches!(
+            &r.event,
+            orrery_audit::AuditEvent::ToolCall { tool, .. } if tool == "theme.toggle"
+        )),
+        "the person's call is audited like the model's"
+    );
+
+    struct NotThePerson;
+    impl PolicyHandler for NotThePerson {
+        fn deny(&self, subject: &str, tool: &str, _input: &serde_json::Value) -> Option<String> {
+            (subject == "person" && tool == "theme.toggle").then(|| "the theme is locked".to_owned())
+        }
+    }
+    let ctx = ExtCtx::new(harness.offers().clone(), "house", serde_json::json!({}));
+    ctx.policy("locked", Arc::new(NotThePerson)).unwrap().keep();
+    let e = harness
+        .block_on(harness.offers().call_tool(&Caller::Person, "theme.toggle", serde_json::json!({})))
+        .expect_err("narrowed");
+    assert!(e.to_string().contains("the theme is locked"), "{e}");
+    assert!(
+        harness
+            .block_on(harness.offers().call_tool(&Caller::Agent("main".into()), "theme.show", serde_json::json!({})))
+            .is_ok(),
+        "the policy narrows what it names, nothing else"
+    );
+}
+
+/// Decision 0020 §2: an `ask` rule asks the person — so a command they typed
+/// is their answer, while the same tool called by the model outside a turn
+/// (nobody to ask) is refused.
+#[test]
+fn a_persons_command_is_their_own_consent() {
+    use orrery_ext_api::offer::Caller;
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = ResolvedConfig::fixture(dir.path(), vec![stream()]);
+    config
+        .extension_params
+        .insert("theme".to_owned(), serde_json::json!({ "default": "dark" }));
+    config.policy = Some(Arc::new(
+        orrery_policy::PolicyBuilder::new(dir.path())
+            .layer_toml(orrery_harness::DEFAULT_RULES, dir.path().join("default.toml"), orrery_proto::Layer::Workspace, true)
+            .unwrap()
+            .layer_toml("[permissions]\nask = [\"tool(theme.toggle)\"]\n", dir.path().join("orrery.toml"), orrery_proto::Layer::Project, true)
+            .unwrap()
+            .build()
+            .unwrap(),
+    ));
+    let harness = Harness::build(config).expect("builds");
+    let said = harness.block_on(harness.offers().call_tool(&Caller::Person, "theme.toggle", serde_json::json!({})));
+    assert!(said.is_ok(), "the person typed it: that is the answer: {said:?}");
+    let e = harness
+        .block_on(harness.offers().call_tool(&Caller::Agent("main".into()), "theme.toggle", serde_json::json!({})))
+        .expect_err("nobody answered for the model");
+    assert!(e.to_string().contains("unanswered ask"), "{e}");
 }

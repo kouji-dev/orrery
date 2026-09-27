@@ -1,11 +1,14 @@
-//! The worked example of decision 0010: an extension declared by one table,
-//! that registers what it offers at runtime.
+//! The worked example of decisions 0010 and 0020: an extension declared by
+//! one table, that registers what it offers at runtime — state, and tools
+//! that carry commands.
 //!
 //! - **State:** `current` (public), the theme in force; `history` (private).
-//! - **Actions:** `toggle` (light and dark) and `set { to }`, exposed to agents
-//!   (`call_action`), the person and other extensions.
-//! - **Command:** `/theme` says the theme in force; `/theme toggle` switches
-//!   it. Clients watch `current` (decision 0015) and redraw.
+//!   Clients watch `current` (decision 0016) and redraw.
+//! - **Tools** (decision 0020), each reached by the model directly, by a
+//!   person through its command, and by other extensions:
+//!   - `theme.show`, command `/theme`: says the theme in force;
+//!   - `theme.toggle`, command `/theme toggle`: switches light and dark;
+//!   - `theme.set { to }`: sets one.
 //! - **Parameters:** `[extensions.theme] default = "light" | "dark"`.
 
 #![deny(missing_docs)]
@@ -14,9 +17,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use orrery_ext_api::offer::{
-    ActionCtx, ActionDef, ActionError, ActionHandler, ExtCtx, RegisterError, Visibility,
-};
+use orrery_ext_api::offer::{CallError, ExtCtx, RegisterError, ToolCtx, ToolHandler, Visibility};
 use orrery_ext_api::{CallCtx, HostError, NativeExtension, ToolDef};
 use orrery_proto::{ExtId, Outcome};
 use serde_json::{Value, json};
@@ -46,50 +47,38 @@ fn light() -> String {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Theme;
 
+/// `theme.show` — `/theme`.
+struct Show;
+
+#[async_trait]
+impl ToolHandler for Show {
+    async fn call(&self, _input: Value, ctx: &ToolCtx) -> Result<Value, CallError> {
+        let now = ctx.state_get("current").unwrap_or_else(|| json!("light"));
+        Ok(json!(format!("theme: {}", now.as_str().unwrap_or("light"))))
+    }
+}
+
+/// `theme.toggle` — `/theme toggle`.
 struct Toggle;
 
 #[async_trait]
-impl ActionHandler for Toggle {
-    async fn call(&self, _args: Value, ctx: &ActionCtx) -> Result<Value, ActionError> {
+impl ToolHandler for Toggle {
+    async fn call(&self, _input: Value, ctx: &ToolCtx) -> Result<Value, CallError> {
         let now = ctx.state_get("current").unwrap_or_else(|| json!("light"));
         let next = if now == json!("light") { "dark" } else { "light" };
         switch(ctx, next)
     }
 }
 
-/// `/theme [toggle]`: say the theme, or switch it.
-struct Command;
-
-#[async_trait]
-impl ActionHandler for Command {
-    async fn call(&self, args: Value, ctx: &ActionCtx) -> Result<Value, ActionError> {
-        match args.get("arg").and_then(Value::as_str).map(str::trim).unwrap_or_default() {
-            "" => {
-                let now = ctx.state_get("current").unwrap_or_else(|| json!("light"));
-                Ok(json!(format!("theme: {}", now.as_str().unwrap_or("light"))))
-            }
-            "toggle" => Toggle.call(json!({}), ctx).await,
-            other => Err(ActionError::BadArgument {
-                field: "arg".into(),
-                message: format!("`{other}`: use `/theme` to see it, `/theme toggle` to switch it"),
-            }),
-        }
-    }
-}
-
+/// `theme.set { to }`.
 struct Set;
 
 #[async_trait]
-impl ActionHandler for Set {
-    async fn call(&self, args: Value, ctx: &ActionCtx) -> Result<Value, ActionError> {
-        // A command passes what was typed as `arg`; an agent passes `to`.
-        let to = args
-            .get("to")
-            .or_else(|| args.get("arg"))
-            .and_then(Value::as_str)
-            .unwrap_or_default();
+impl ToolHandler for Set {
+    async fn call(&self, input: Value, ctx: &ToolCtx) -> Result<Value, CallError> {
+        let to = input.get("to").and_then(Value::as_str).unwrap_or_default();
         if !THEMES.contains(&to) {
-            return Err(ActionError::BadArgument {
+            return Err(CallError::BadArgument {
                 field: "to".into(),
                 message: format!("`{to}`: use {}", THEMES.join(" or ")),
             });
@@ -98,7 +87,7 @@ impl ActionHandler for Set {
     }
 }
 
-fn switch(ctx: &ActionCtx, to: &str) -> Result<Value, ActionError> {
+fn switch(ctx: &ToolCtx, to: &str) -> Result<Value, CallError> {
     let mut history = ctx.state_get("history").unwrap_or_else(|| json!([]));
     if let Some(list) = history.as_array_mut() {
         list.push(json!(to));
@@ -148,19 +137,33 @@ impl NativeExtension for Theme {
             .map_err(bad)?
             .keep();
         ctx.state_private("history", json!([])).map_err(bad)?.keep();
-        ctx.expose(
-            "toggle",
-            ActionDef::new("Switch the theme between light and dark", Arc::new(Toggle)),
+        ctx.tool(
+            ToolDef::new("show")
+                .described("Say the person's theme: light or dark")
+                .with_schema(json!({ "type": "object", "properties": {} }))
+                .with_command("theme"),
+            Arc::new(Show),
         )
         .map_err(bad)?
         .keep();
-        ctx.expose(
-            "set",
-            ActionDef::new("Set the theme", Arc::new(Set)).with_schema(json!({
-                "type": "object",
-                "properties": { "to": { "type": "string", "enum": THEMES } },
-                "required": ["to"]
-            })),
+        ctx.tool(
+            ToolDef::new("toggle")
+                .described("Switch the person's theme between light and dark")
+                .with_schema(json!({ "type": "object", "properties": {} }))
+                .with_command("theme toggle"),
+            Arc::new(Toggle),
+        )
+        .map_err(bad)?
+        .keep();
+        ctx.tool(
+            ToolDef::new("set")
+                .described("Set the person's theme")
+                .with_schema(json!({
+                    "type": "object",
+                    "properties": { "to": { "type": "string", "enum": THEMES } },
+                    "required": ["to"]
+                })),
+            Arc::new(Set),
         )
         .map_err(bad)?
         .keep();
@@ -168,19 +171,10 @@ impl NativeExtension for Theme {
         ctx.prompt_section(
             "theme",
             format!(
-                "The person's theme is {}. To change it, call_action(extension=\"theme\", action=\"toggle\") or action=\"set\" with to=light|dark.",
+                "The person's theme is {}. To change it, call the `theme.toggle` tool, or `theme.set` with to=light|dark.",
                 config.default
             ),
         )
-        .map_err(bad)?
-        .keep();
-        ctx.expose(
-            "command",
-            ActionDef::new("Say the theme, or switch it with `toggle`", Arc::new(Command)),
-        )
-        .map_err(bad)?
-        .keep();
-        ctx.command("theme", "Say the theme · `toggle` switches light and dark", "command")
         .map_err(bad)?
         .keep();
         Ok(())
@@ -207,33 +201,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn it_registers_state_actions_and_a_command_from_one_table() {
+    async fn it_registers_state_and_tools_with_commands_from_one_table() {
         let (reg, r) = loaded(json!({ "default": "dark" })).await;
         r.unwrap();
-        let (actions, state, commands) = reg.show(ID).unwrap();
-        assert_eq!(actions.len(), 3);
+        let (tools, state, commands) = reg.show(ID).unwrap();
+        assert_eq!(tools, vec!["set".to_owned(), "show".to_owned(), "toggle".to_owned()]);
         assert_eq!(state.len(), 2);
-        assert_eq!(commands[0].name, "theme");
+        let mut names: Vec<String> = commands.into_iter().map(|c| c.name).collect();
+        names.sort();
+        assert_eq!(names, vec!["theme".to_owned(), "theme toggle".to_owned()]);
         let main = Caller::Agent("main".into());
         assert_eq!(reg.state_read(&main, ID, "current").unwrap(), json!("dark"));
         assert!(reg.state_read(&main, ID, "history").is_err(), "private");
     }
 
     #[tokio::test]
-    async fn toggle_and_set_change_the_shared_state() {
-        let (reg, _) = loaded(json!({})).await;
+    async fn show_toggle_and_set_are_tools() {
+        let (reg, _) = loaded(json!({ "default": "dark" })).await;
+        let person = Caller::Person;
+        assert_eq!(reg.call_tool(&person, "theme.show", json!({})).await.unwrap(), json!("theme: dark"));
         let main = Caller::Agent("main".into());
-        let said = reg.call(&main, ID, "toggle", json!({})).await.unwrap();
-        assert_eq!(said, json!("theme is now dark"));
-        reg.call(&Caller::Person, ID, "set", json!({ "to": "light" }))
-            .await
-            .unwrap();
-        assert_eq!(
-            reg.state_read(&Caller::Person, ID, "current").unwrap(),
-            json!("light")
-        );
+        let said = reg.call_tool(&main, "theme.toggle", json!({})).await.unwrap();
+        assert_eq!(said, json!("theme is now light"));
+        reg.call_tool(&person, "theme.set", json!({ "to": "dark" })).await.unwrap();
+        assert_eq!(reg.state_read(&person, ID, "current").unwrap(), json!("dark"));
         let e = reg
-            .call(&Caller::Person, ID, "set", json!({ "to": "pink" }))
+            .call_tool(&person, "theme.set", json!({ "to": "pink" }))
             .await
             .unwrap_err();
         assert!(e.to_string().contains("to"), "{e}");
@@ -246,18 +239,4 @@ mod tests {
         let (_, r) = loaded(json!({ "defualt": "dark" })).await;
         assert!(r.unwrap_err().to_string().contains("defualt"));
     }
-
-    #[tokio::test]
-    async fn slash_theme_says_the_theme_and_toggle_switches_it() {
-        let (reg, _) = loaded(json!({ "default": "dark" })).await;
-        let person = Caller::Person;
-        let said = reg.call(&person, ID, "command", json!({})).await.unwrap();
-        assert_eq!(said, json!("theme: dark"));
-        let said = reg.call(&person, ID, "command", json!({ "arg": "toggle" })).await.unwrap();
-        assert_eq!(said, json!("theme is now light"));
-        assert_eq!(reg.state_read(&person, ID, "current").unwrap(), json!("light"));
-        let e = reg.call(&person, ID, "command", json!({ "arg": "pink" })).await.unwrap_err();
-        assert!(e.to_string().contains("/theme toggle"), "{e}");
-    }
-
 }

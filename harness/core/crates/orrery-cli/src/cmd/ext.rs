@@ -165,7 +165,11 @@ fn show(cli: &Cli, name: &str) -> ! {
         .registry()
         .entries()
         .filter(|e| e.r#ref.ext.as_str() == name)
-        .map(|e| format!("{}  {}", e.r#ref.name, e.spec.description))
+        // Each tool, with its command when it has one (decision 0020).
+        .map(|e| match &e.spec.command {
+            Some(c) => format!("{}  /{c}  {}", e.r#ref.name, e.spec.description),
+            None => format!("{}  {}", e.r#ref.name, e.spec.description),
+        })
         .collect();
     let offered = harness.offers().show(name);
     if tools.is_empty() && offered.as_ref().is_none_or(|(a, s, c)| a.is_empty() && s.is_empty() && c.is_empty()) {
@@ -186,26 +190,12 @@ fn show(cli: &Cli, name: &str) -> ! {
         }
     };
     section("TOOLS", tools);
-    if let Some((actions, state, commands)) = offered {
-        section(
-            "ACTIONS",
-            actions
-                .into_iter()
-                .map(|(n, exposed)| format!("{n}  {}", if exposed { "exposed" } else { "private" }))
-                .collect(),
-        );
+    if let Some((_, state, _)) = offered {
         section(
             "STATE",
             state
                 .into_iter()
                 .map(|(k, v)| format!("{k}  {}", format!("{v:?}").to_lowercase()))
-                .collect(),
-        );
-        section(
-            "COMMANDS",
-            commands
-                .into_iter()
-                .map(|c| format!("/{}  {} (runs {})", c.name, c.description, c.action))
                 .collect(),
         );
     }

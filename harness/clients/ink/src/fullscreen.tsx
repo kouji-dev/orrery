@@ -72,6 +72,25 @@ export function keyOf(input: string, key: import("ink").Key): Key {
   return { code: "none", ...base };
 }
 
+/** A mouse report (SGR, 1-based cells), as what the screen does with it. */
+export type Mouse = { t: "press"; col: number; row: number } | { t: "drag"; col: number; row: number } | { t: "release" } | { t: "wheel"; rows: number };
+
+/** Every SGR mouse report in a read (`\x1b[<b;x;yM`), 0-based. Motion without a button never arrives: 1002 reports it only while one is held. */
+export function parseMouse(data: string): Mouse[] {
+  const out: Mouse[] = [];
+  for (const m of data.matchAll(/\u001B\[<(\d+);(\d+);(\d+)([Mm])/g)) {
+    const b = Number(m[1]);
+    const col = Number(m[2]) - 1;
+    const row = Number(m[3]) - 1;
+    if (m[4] === "m") out.push({ t: "release" });
+    else if (b === 64) out.push({ t: "wheel", rows: 3 });
+    else if (b === 65) out.push({ t: "wheel", rows: -3 });
+    else if ((b & 3) === 0 && (b & 32) !== 0) out.push({ t: "drag", col, row });
+    else if ((b & 3) === 0) out.push({ t: "press", col, row });
+  }
+  return out;
+}
+
 /** Home or End, with ctrl, from a raw escape sequence; `null` for anything else. */
 export function homeEnd(data: string): Key | null {
   const m = /^\u001B(?:\[(?:1;(\d))?([HF])|\[([1478])~|O([HF]))$/.exec(data);
@@ -177,6 +196,8 @@ export function Fullscreen({
   });
 
   useInput((input, key) => {
+    // A mouse report is read raw, below; it is never typing.
+    if (/\[<\d+;\d+;\d+[Mm]/.test(input)) return;
     // Home and End are read from the raw input below: Ink names them
     // but does not say which (a bare one arrives as nothing, a ctrl one as
     // the word).
@@ -204,6 +225,17 @@ export function Fullscreen({
   const { internal_eventEmitter: events } = useStdin();
   useEffect(() => {
     const onData = (data: string): void => {
+      const mice = parseMouse(String(data));
+      if (mice.length > 0) {
+        for (const e of mice) {
+          if (e.t === "press") screen.click(e.col, e.row);
+          else if (e.t === "drag") screen.drag(e.col, e.row);
+          else if (e.t === "release") screen.release();
+          else screen.scrollBy(e.rows);
+        }
+        bump((n) => n + 1);
+        return;
+      }
       const k = homeEnd(String(data));
       if (!k) return;
       send(screen.key(k));
@@ -238,6 +270,17 @@ export function Fullscreen({
   // Paper is the terminal's own background too (decision 0017): straight to
   // a real terminal, never down a pipe or into a test's frames.
   const { stdout } = useStdout();
+  // The mouse (1002 + 1006): a click opens a block's header or grabs the
+  // scrollbar, a held button drags it, the wheel scrolls. Motion is reported
+  // only while a button is held, never a hover. Shift+drag still selects text
+  // in most terminals.
+  useEffect(() => {
+    if (!stdout.isTTY) return;
+    stdout.write("[?1002h[?1006h");
+    return () => {
+      stdout.write("[?1002l[?1006l");
+    };
+  }, [stdout]);
   useEffect(() => {
     if (stdout.isTTY) followPalette(screen.kind, (s) => stdout.write(s));
   }, [screen.kind, stdout]);

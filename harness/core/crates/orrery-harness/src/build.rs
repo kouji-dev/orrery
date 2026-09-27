@@ -331,7 +331,7 @@ impl ResolvedConfig {
             kernel,
             tree: crate::config::tree_limits(&resolved.values, &resolved.profile.name),
             timing: crate::config::agent_timing(&resolved.values, &resolved.profile.name),
-            extension_params: crate::config::with_personas(
+            extension_params: crate::config::with_agent_files(
                 crate::config::extension_params(&resolved.values),
                 &resolved.manifest,
                 &resolved.root,
@@ -448,8 +448,9 @@ pub(crate) struct Assembled {
     pub store: Arc<dyn SessionStore>,
     pub engine: Arc<PolicyEngine>,
     pub ledger: orrery_ext_api::Ledger,
-    pub session: SessionId,
-    pub branch: BranchId,
+    /// The session and root branch in use, shared with core's agent facade,
+    /// which opens a run on it for an attached agent a person started.
+    pub conversation: Arc<parking_lot::RwLock<(SessionId, BranchId)>>,
     pub scope: AgentScope,
     pub agents: Arc<orrery_agents::Agents>,
     pub offers: Arc<orrery_ext_api::offer::ExtRegistry>,
@@ -606,6 +607,12 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     let agent_tools = orrery_agents::AgentTools::new();
     let tool_host: Arc<dyn orrery_tools::ToolHost> =
         orrery_agents::WithAgentTools::new(agent_tools.clone(), tool_host);
+    // Tools extensions register at runtime (decision 0020) run their handler
+    // here, once the registry's dispatch has checked the call.
+    let tool_host: Arc<dyn orrery_tools::ToolHost> = Arc::new(OfferedTools {
+        offers: offers.clone(),
+        inner: tool_host,
+    });
     let gate = Arc::new(EngineGate::new(engine.clone()));
     // Enforcement stays core's; an extension's policy can only narrow what
     // the engine allowed (decision 0009 open question 1).
@@ -613,7 +620,9 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         engine: gate.clone(),
         offers: offers.clone(),
     });
+    // Every call is audited, whoever makes it (decision 0020 §2).
     let mut registry = Registry::with_host(tool_host)
+        .with_audit(config.audit.clone())
         .with_policy(narrowing)
         .with_offer(agent_tools.clone());
     let agent_ext = orrery_proto::ExtId::new(orrery_agents::TOOLS_EXT)
@@ -624,34 +633,10 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     // Core's agent tools are fixed: no extension replaces them (decision
     // 0014 §4). Built-ins such as `builtin.bash` stay shadowable by name.
     registry.reserve(&agent_ext);
+    // The same names, refused where an extension registers a tool, so a
+    // clash fails its load naming the tool rather than vanishing.
+    offers.reserve_names(orrery_agents::AgentTools::specs().into_iter().map(|s| s.name));
     agent_tools.set_offers(offers.clone());
-    // Every action call passes the policy (invariant 2): an action is named
-    // like a tool, `<ext>.<action>`, so `deny = ["tool(theme.*)"]` covers it.
-    {
-        let gate = gate.clone();
-        offers.set_policy(Arc::new(move |caller, ext, action| {
-            let subject = match caller {
-                orrery_ext_api::offer::Caller::Agent(a) if a != orrery_agents::MAIN => {
-                    orrery_proto::Subject::SubAgent(a.clone())
-                }
-                orrery_ext_api::offer::Caller::Extension(e) => orrery_proto::ExtId::new(e.clone())
-                    .map_or(orrery_proto::Subject::Agent, orrery_proto::Subject::Ext),
-                _ => orrery_proto::Subject::Agent,
-            };
-            let Ok(ext_id) = orrery_proto::ExtId::new(ext.to_owned()) else {
-                return Err(format!("`{ext}` is not an extension id"));
-            };
-            let r = orrery_proto::ToolRef {
-                ext: ext_id,
-                name: action.to_owned(),
-            };
-            if orrery_tools::PolicyCheck::categorically_denies(gate.as_ref(), &subject, &r) {
-                Err(format!("a rule denies {subject} the action `{ext}.{action}`"))
-            } else {
-                Ok(())
-            }
-        }));
-    }
     for manifest in host.manifests() {
         let ext = manifest.name.clone();
         // The policy gate, at load. A compiled-in bundle is an ordinary
@@ -666,6 +651,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         match &outcome {
             LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. } => {
                 table.register_into(&mut registry, &ext);
+                register_offered(&mut registry, &offers, &ext, Layer::Project);
             }
             LoadOutcome::Failed { message, .. } => {
                 return Err(BuildError::Extension {
@@ -773,6 +759,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         match outcome {
             LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. } => {
                 table.register_into(&mut registry, &ext);
+                register_offered(&mut registry, &offers, &ext, source.layer);
             }
             other => tracing::warn!(
                 target: "orrery.harness.build",
@@ -827,6 +814,14 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     //     the kernel is built once.
     let provider = provider_for(&config.provider, &config.state_dir)?;
     let registry = Arc::new(registry);
+    // Every call made through the extension registry — an extension's, a
+    // person's command, a client's — goes through this registry's dispatch,
+    // with every check a model's call gets (decision 0020 §2).
+    offers.set_dispatch(Arc::new(RegistryDispatch {
+        registry: registry.clone(),
+        scope: scope.clone(),
+        budget: config.kernel.tool_budget,
+    }));
     let mut kernel_config = config.kernel.clone();
     // What tokens cost: the provider's own sheet, with `[prices]` over it
     // (decision 0019).
@@ -867,7 +862,14 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             }
         }));
     }
-    offers.set_agents(Arc::new(TreeFacade(agents.clone(), Arc::downgrade(&offers))));
+    let conversation = Arc::new(parking_lot::RwLock::new((session, branch)));
+    offers.set_agents(Arc::new(TreeFacade {
+        agents: agents.clone(),
+        conversation: Arc::clone(&conversation),
+        scope: scope.clone(),
+        opened: parking_lot::Mutex::new(None),
+        registry: registry.clone(),
+    }));
     // The router the config names, registered by an extension.
     if let Some(name) = &config.router {
         match offers.router(name) {
@@ -943,8 +945,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         store,
         engine,
         ledger: table.ledger().clone(),
-        session,
-        branch,
+        conversation,
         scope,
     })
 }
@@ -1048,9 +1049,41 @@ impl orrery_kernel::Driver for DriverAdapter {
 
 /// Core's agent tree, as extensions reach it (decision 0009 section 2).
 ///
-/// It holds the registry weakly — the registry holds it — to look personas up
-/// (decision 0013).
-struct TreeFacade(Arc<orrery_agents::Agents>, std::sync::Weak<orrery_ext_api::offer::ExtRegistry>);
+/// Core runs an agent (decision 0021): the extension that spawns it says what
+/// it is — its system prompt, tools, grant, model. Core reads no agent file.
+struct TreeFacade {
+    agents: Arc<orrery_agents::Agents>,
+    /// The session in use, to open a run on when none is going.
+    conversation: Arc<parking_lot::RwLock<(SessionId, BranchId)>>,
+    /// The main agent's scope: what an opened run's main agent holds.
+    scope: AgentScope,
+    /// The agent a run was opened for, when this facade opened one: the run
+    /// ends when that agent's result is taken (decision 0021).
+    opened: parking_lot::Mutex<Option<String>>,
+    /// The tools this harness has, for an extension that names them to an
+    /// agent it spawns (decision 0023).
+    registry: Arc<Registry>,
+}
+
+impl TreeFacade {
+    /// An attached agent asked for by the main thread while no run is going
+    /// — a person's `/code-reviewer …` — gets a run of its own, opened on
+    /// the conversation in use: the main agent waits in it, as it would in
+    /// any run, and the run ends when the result is taken.
+    fn open_for_attached(&self, parent: &str, request: &orrery_ext_api::offer::SpawnRequest) -> bool {
+        if !request.attached || parent != orrery_agents::MAIN || self.agents.in_run() {
+            return false;
+        }
+        let (session, _) = *self.conversation.read();
+        self.agents.begin_run(
+            session,
+            self.scope.clone(),
+            Arc::new(orrery_kernel::Inbox::new()),
+            tokio_util::sync::CancellationToken::new(),
+        );
+        true
+    }
+}
 
 #[async_trait::async_trait]
 impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
@@ -1059,28 +1092,18 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
         parent: &str,
         mut request: orrery_ext_api::offer::SpawnRequest,
     ) -> Result<String, String> {
-        // A persona fills what the request left unset (decision 0013); what it
-        // asks for still only narrows, in the spawn below.
-        if let Some(name) = request.agent.clone() {
-            let found = self.1.upgrade().map(|offers| offers.agent_definition(&name));
-            let def = match found {
-                Some(Ok(def)) => def,
-                Some(Err(known)) if !known.is_empty() => {
-                    return Err(format!("no agent `{name}`; these exist: {}", known.join(", ")));
-                }
-                _ => return Err(format!("no agent `{name}`: no extension registered any agents")),
-            };
-            if request.tools.is_none() && !def.tools.is_empty() {
-                request.tools = Some(def.tools.clone());
-            }
-            if request.grant.is_none() && def.grant != orrery_proto::GrantSpec::default() {
-                request.grant = Some(def.grant.clone());
-            }
-            request.model = request.model.or(def.model.clone());
-            request.prompt = request.prompt.or(def.prompt.clone());
-            // Always the persona's own name: its id (`code-reviewer-2`) is what
-            // its tool allowlist policy recognises it by.
-            request.name = Some(def.name.clone());
+        // Only a fresh start is built (decision 0021); the others are refused
+        // by name rather than quietly run as something else.
+        if !request.context.built() {
+            return Err(format!(
+                "context `{}` is not built yet; `fresh` and `fork` are",
+                request.context.as_str()
+            ));
+        }
+        let opened = self.open_for_attached(parent, &request);
+        // How hard it is asked to work rides the task, as it always has.
+        if let Some(effort) = request.effort.take() {
+            request.task = format!("{}\n\n(Work with {effort} effort.)", request.task);
         }
         let limits = match (request.max_depth, request.max_children) {
             (None, None) => None,
@@ -1099,30 +1122,44 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
             wall_clock_ms: 0,
             max_micro_usd: None,
         });
-        self.0
-            .spawn(
-                parent,
-                orrery_agents::SpawnSpec {
-                    task: request.task,
-                    tools: request.tools,
-                    grant: request.grant,
-                    limits,
-                    budget,
-                    name: request.name,
-                    model: request.model,
-                    prompt: request.prompt,
-                },
+        // Attached: its report is kept for the caller's wait from the start,
+        // whichever way it was asked for (decision 0021).
+        let attached = request.attached;
+        let spawned = orrery_agents::SPAWN_ATTACHED
+            .scope(
+                attached,
+                self.agents.spawn(
+                    parent,
+                    orrery_agents::SpawnSpec {
+                        task: request.task,
+                        tools: request.tools,
+                        grant: request.grant,
+                        limits,
+                        budget,
+                        name: request.name,
+                        model: request.model,
+                        system_prompt: request.system_prompt,
+                        fresh: request.context == orrery_ext_api::offer::SpawnContext::Fresh,
+                    },
+                ),
             )
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string());
+        if opened {
+            match &spawned {
+                Ok(id) => *self.opened.lock() = Some(id.clone()),
+                Err(_) => self.agents.end_run(),
+            }
+        }
+        spawned
     }
 
     fn list(&self) -> Vec<orrery_proto::AgentInfo> {
-        self.0.list()
+        self.agents.list()
     }
 
     fn limit_exceeded(&self, key: &str, asked: u64, limit: u64) {
-        self.0.stop_run(orrery_proto::RunStop::LimitExceeded {
+        self.agents.stop_run(orrery_proto::RunStop::LimitExceeded {
             key: key.to_owned(),
             asked,
             limit,
@@ -1139,21 +1176,35 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
         // Recorded as the extension's (decision 0014 §6): it is asked how to
         // close and resume what it spawned. A joined agent's report is kept
         // for the join from the start.
-        let joined = request.joined;
+        let attached = request.attached;
         orrery_agents::SPAWN_OWNER
             .scope(
                 ext.to_owned(),
-                orrery_agents::SPAWN_JOINED.scope(joined, self.spawn(parent, request)),
+                orrery_agents::SPAWN_ATTACHED.scope(attached, self.spawn(parent, request)),
             )
             .await
     }
 
     async fn join(&self, id: &str) -> Result<String, String> {
-        self.0.join(id).await
+        let result = self.agents.join(id).await;
+        // The run opened for this agent ends with its result (decision 0021).
+        let mine = self.opened.lock().as_deref() == Some(id);
+        if mine {
+            *self.opened.lock() = None;
+            self.agents.end_run();
+        }
+        result
     }
 
     fn owner(&self, id: &str) -> Option<String> {
-        self.0.owner(id)
+        self.agents.owner(id)
+    }
+
+    fn tools(&self) -> Vec<(String, String)> {
+        self.registry
+            .entries()
+            .map(|e| (e.r#ref.to_string(), e.spec.description.clone()))
+            .collect()
     }
 }
 
@@ -1210,6 +1261,142 @@ impl orrery_agents::Router for RouterAdapter {
             RouteAnswer::Queue => orrery_agents::Route::Queue,
             RouteAnswer::Redirect(to) => orrery_agents::Route::Redirect(to),
             RouteAnswer::Reject(reason) => orrery_agents::Route::Reject { reason },
+        }
+    }
+}
+
+/// Put the tools an extension registered at runtime (decision 0020) into the
+/// registry, beside its manifest's.
+fn register_offered(
+    registry: &mut Registry,
+    offers: &orrery_ext_api::offer::ExtRegistry,
+    ext: &orrery_proto::ExtId,
+    layer: Layer,
+) {
+    for (owner, def) in offers.tools() {
+        if owner != ext.as_str() {
+            continue;
+        }
+        let mut spec = orrery_tools::ToolSpec::new(&def.name)
+            .described(&def.description)
+            .with_schema(def.input_schema.clone())
+            .atomic(def.atomic)
+            .with_command(def.command.clone());
+        if let Some(c) = def.ceiling {
+            spec = spec.with_ceiling(orrery_tools::ToolBudget::new(c.wall_clock_ms, c.output_bytes));
+        }
+        registry.register(ext, layer, spec);
+    }
+}
+
+/// Who a call's subject is, as the extension registry names callers.
+fn caller_of(ctx: &orrery_tools::CallCtx) -> orrery_ext_api::offer::Caller {
+    use orrery_ext_api::offer::Caller;
+    match &ctx.subject {
+        Subject::Person => Caller::Person,
+        Subject::Client => Caller::Client,
+        Subject::Ext(id) => Caller::Extension(id.to_string()),
+        Subject::SubAgent(name) => Caller::Agent(name.clone()),
+        _ => Caller::Agent(ctx.scope.agent.clone()),
+    }
+}
+
+/// Runtime tools run their extension's handler; everything else goes on to
+/// the host underneath. Reached only through the registry's dispatch, so
+/// every call here has passed the checks.
+struct OfferedTools {
+    offers: Arc<orrery_ext_api::offer::ExtRegistry>,
+    inner: Arc<dyn orrery_tools::ToolHost>,
+}
+
+#[async_trait::async_trait]
+impl orrery_tools::ToolHost for OfferedTools {
+    async fn call(
+        &self,
+        r#ref: &orrery_proto::ToolRef,
+        input: serde_json::Value,
+        ctx: &orrery_tools::CallCtx,
+    ) -> Result<orrery_proto::Outcome, orrery_tools::ToolError> {
+        if !self.offers.has_tool(r#ref.ext.as_str(), &r#ref.name) {
+            return self.inner.call(r#ref, input, ctx).await;
+        }
+        Ok(
+            match self
+                .offers
+                .run(&caller_of(ctx), r#ref.ext.as_str(), &r#ref.name, input)
+                .await
+            {
+                Ok(value) => {
+                    // A tool may give a client something to draw (decision
+                    // 0021's result block) beside what the model reads.
+                    let (value, surface) = orrery_ext_api::offer::split_surface(value);
+                    orrery_proto::Outcome::Ok {
+                        surface,
+                        value: Some(value),
+                    }
+                }
+                Err(e) => orrery_proto::Outcome::Failed {
+                    code: "tool".to_owned(),
+                    message: e.to_string(),
+                },
+            },
+        )
+    }
+}
+
+/// The extension registry's calls, dispatched through the tool registry as
+/// their caller (decision 0020 §2).
+struct RegistryDispatch {
+    registry: Arc<Registry>,
+    scope: AgentScope,
+    budget: ToolBudget,
+}
+
+#[async_trait::async_trait]
+impl orrery_ext_api::offer::ToolDispatch for RegistryDispatch {
+    async fn dispatch(
+        &self,
+        caller: &orrery_ext_api::offer::Caller,
+        tool: &str,
+        input: serde_json::Value,
+    ) -> Result<serde_json::Value, orrery_ext_api::offer::CallError> {
+        use orrery_ext_api::offer::{CallError, Caller};
+        let r#ref: orrery_proto::ToolRef = tool.parse().map_err(|_| CallError::NoSuch {
+            tool: tool.to_owned(),
+            hint: "name a tool as `<extension>.<tool>`".to_owned(),
+        })?;
+        let subject = match caller {
+            Caller::Person => Subject::Person,
+            Caller::Client => Subject::Client,
+            Caller::Extension(e) | Caller::Own(e) => orrery_proto::ExtId::new(e.clone())
+                .map_or(Subject::Agent, Subject::Ext),
+            Caller::Agent(a) if a != orrery_agents::MAIN => Subject::SubAgent(a.clone()),
+            _ => Subject::Agent,
+        };
+        let ctx = orrery_tools::CallCtx::new(orrery_proto::CallId::new(), subject, self.scope.clone(), self.budget);
+        match self.registry.dispatch(&r#ref, input, ctx).await {
+            // A value and a surface travel back together, so a person's
+            // command draws what the model's call would (decision 0021).
+            Ok(orrery_proto::Outcome::Ok { value: Some(value), surface: Some(surface) }) => {
+                Ok(orrery_ext_api::offer::with_surface(value, &surface))
+            }
+            Ok(orrery_proto::Outcome::Ok { value, surface }) => Ok(value.unwrap_or_else(|| {
+                surface.map_or(serde_json::Value::Null, |s| serde_json::to_value(s).unwrap_or_default())
+            })),
+            Ok(orrery_proto::Outcome::Denied { reason, .. }) => Err(CallError::Denied(reason)),
+            Ok(orrery_proto::Outcome::Failed { message, code }) if code == "invalid-input" => {
+                Err(CallError::BadArgument {
+                    field: "input".to_owned(),
+                    message,
+                })
+            }
+            Ok(orrery_proto::Outcome::Failed { message, .. }) => Err(CallError::Failed(message)),
+            Ok(other) => Err(CallError::Failed(format!("{other:?}"))),
+            Err(orrery_tools::ToolError::NoSuchTool { name }) => Err(CallError::NoSuch {
+                tool: name,
+                hint: "no such tool is registered".to_owned(),
+            }),
+            Err(e) => Err(CallError::Failed(e.to_string())),
         }
     }
 }

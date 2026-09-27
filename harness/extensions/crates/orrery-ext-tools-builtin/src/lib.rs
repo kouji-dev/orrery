@@ -190,6 +190,7 @@ impl NativeExtension for BuiltinTools {
                     "type": "object",
                     "properties": {
                         "pattern": { "type": "string" },
+                        "max_results": { "type": "integer", "description": "How many paths to list (default 200); the rest are counted" },
                         "path": { "type": "string" }
                     },
                     "required": ["pattern"]

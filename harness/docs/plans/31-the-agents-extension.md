@@ -159,4 +159,44 @@ Decision 0021's open questions:
 
 ## State
 
-Not started. Docs only, 2026-09-27. Waits on plan 30.
+> **Amended by [decision 0023](../decisions/0023-an-agent-creates-agents.md):** `/agents create` runs an agent-creator instead of the dock form; `agents.create` with explicit fields stays; `/agent` is an alias.
+>
+> **0023 built, 2026-09-27:**
+> - The creator: tool `agents.author` (commands `/agents create`, `/agent create`). Its prompt is `prompts/agent-creator.md`, told the harness's real tools (`AgentsFacade::tools`) and the two folders. Its tools are only read/grep/glob, `agents.ask-person` and `agents.write`.
+> - Asking the person: `ToolCtx::ask_person` → the host's `PersonAsker`, the session's dock question; refused by name when non-interactive.
+> - `agents.write` writes only a new, valid agent file into the two folders.
+> - The dock form is gone (the `x-seed` pre-fill stays generic).
+> - Tests: crate unit tests (the creator's spawn, write refusals, ask), CLI `tests/agents.rs` (creator writes, refusal then fix, the question through a pipe, non-interactive refusal, explicit fields).
+
+Built, 2026-09-27, after plan 30's tool API. Each step landed with its tests;
+both modes were run on the real binary: the ratatui and Ink TUIs through
+ConPTY, and `run -p --json` and the stdin pipe, with the fixture provider only.
+The choices the build had to make are decision
+[0022](../decisions/0022-agents-as-built.md) (proposed).
+
+| Step | Where | Tests |
+| --- | --- | --- |
+| 1 · core runs an agent | `SpawnRequest { name, system_prompt, tools, grant, model, effort, context: SpawnContext, attached }`; `SpawnSpec.system_prompt` / `.fresh`; `run_persona` → `Kernel::run_as_agent`, `PERSONA` → `AGENT_SYSTEM_PROMPT` (a plain section after the harness's); `joined` → `attached` (`SPAWN_ATTACHED`); the facade reads no definitions any more | `orrery-harness/tests/run_agent.rs` (was `personas.rs`): own run only, only narrows, fresh starts empty and fork sees the conversation, `summary` refused naming `fresh` and `fork` |
+| 1b · fresh is fresh (0022) | `SessionStore::fresh_branch` (SQLite: a parentless branch); a fresh spawn runs on one, a fork forks as before | the same file |
+| 2 · resume keeps the system prompt | `AgentEvent::Spawned` and `agent.spawned` carry `model` and `system_prompt`; `RestoredAgent` too; `restore` puts them back | `orrery-harness/tests/resume.rs` `a_restored_agent_gets_its_system_prompt_back` |
+| 3 · rename | `orrery-ext-agent-personas` → `orrery-ext-agents`, id `agents`, feature `agents`, `[extensions.agents]`, `with_agent_files`; the header gains `context` | parser tests |
+| 4 · `agents.spawn` | a tool for the model; attached spawn through core, `own_words` result, `with_surface` + `agent_result_surface`; the prompt section lists names and descriptions | extension unit tests; `orrery-cli/tests/agents.rs` (the main agent runs one, an unknown name is refused) |
+| 5 · one tool per agent | `agents.<name>` with command `/<name>`; a clash keeps the tool without the command and `/agents` flags it; `/agents run <name> <task>`; a person's attached spawn opens a run when none is going (0022) | unit tests; CLI pipe test `/code-reviewer …` and `/agents run …` |
+| 6 · list and create | `agents.list` (`/agents`), `agents.create` (`/agents create`): the host's generic bare-command form in the dock (0022), or all fields / `arg` JSON at once | unit tests (file reads back, bad name, exists, Claude Code tool name); CLI pipe test; flows `form_fields` unit test; ConPTY in both clients |
+| 7 · `spawn_agents { agent }` removed | `orrery-ext-subagents` | `spawn_agents_names_no_agent_file` |
+| 8 · the result block | `orrery.agent-result` in `orrery-cells` and `@orrery/cells` (folded inside the call; unfolded with ctrl+o), conformance fixture `ui-agent-result.jsonl` (scenario count 28); tool surfaces travel through dispatch (`$surface`) | ratatui `an_attached_agents_result_is_a_folded_block_in_its_call` + conformance snapshot; Ink `draws an attached agent's result folded in its call` + conformance snapshot |
+| 9 · verify | clippy `-D warnings` on every touched crate, `deps-check` | — |
+
+Found and fixed on the way: typing a multi-word command's first word whole
+(`/agents`) ran the longer one the host listed first (`/agents create`);
+both clients now sort a command before the ones it leads.
+
+**Not built, and why:**
+
+- `Summary` context (0022 open question 1).
+- Esc on a person's attached agent does not cancel the run opened for it
+  yet (0022 open question 2).
+- A new agent file is an agent from the next session (hot reload is
+  context building, 0020 §3).
+- `/agents` cannot flag a clash with a built-in command: the host hides such
+  a command, and the extension cannot see the built-in list.

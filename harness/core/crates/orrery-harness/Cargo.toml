@@ -29,7 +29,7 @@ publish = false
 default = [
   "builtin-tools", "sqlite", "fixture-provider", "views-default", "agents-default",
   "memory-file", "rpc-extensions", "wasm-extensions", "graders",
-  "git-tools", "lsp-tools", "theme", "subagents", "workflows", "agent-personas", "pool",
+  "git-tools", "lsp-tools", "theme", "subagents", "workflows", "agents",
   "client-ratatui", "client-json",
 ]
 # The two first-party renderers, linked and registered here for the same reason
@@ -63,8 +63,7 @@ theme = ["dep:orrery-ext-theme"]
 # Sub-agents are an extension (decision 0009): the built-in harness ships this
 # one, and a user's harness may ship another over the same core tree.
 subagents = ["dep:orrery-ext-subagents"]
-agent-personas = ["dep:orrery-ext-agent-personas"]
-pool = ["dep:orrery-ext-pool"]
+agents = ["dep:orrery-ext-agents"]
 # Workflows (decision 0009): the orchestrator is an extension.
 workflows = ["dep:orrery-orchestrator"]
 # An OpenAI-compatible endpoint: ollama, vllm, llama.cpp, a gateway. **Off by
@@ -199,8 +198,7 @@ orrery-ext-git = { path = "../../../extensions/crates/orrery-ext-git", optional 
 orrery-ext-lsp = { path = "../../../extensions/crates/orrery-ext-lsp", optional = true }
 orrery-ext-theme = { path = "../../../extensions/crates/orrery-ext-theme", optional = true }
 orrery-ext-subagents = { path = "../../../extensions/crates/orrery-ext-subagents", optional = true }
-orrery-ext-agent-personas = { path = "../../../extensions/crates/orrery-ext-agent-personas", optional = true }
-orrery-ext-pool = { path = "../../../extensions/crates/orrery-ext-pool", optional = true }
+orrery-ext-agents = { path = "../../../extensions/crates/orrery-ext-agents", optional = true }
 orrery-ext-graders ={ path = "../../../extensions/crates/orrery-ext-graders", optional = true }
 orrery-ext-views-default = { path = "../../../extensions/crates/orrery-ext-views-default", optional = true }
 orrery-ext-agents-default = { path = "../../../extensions/crates/orrery-ext-agents-default", optional = true }

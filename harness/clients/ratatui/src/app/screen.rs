@@ -34,7 +34,10 @@ use crate::paint::{Paint, ThemeKind};
 /// What the thread keeps between frames: a settled turn's rows, by turn,
 /// width, fold, selection and theme.
 /// A settled turn's rows are keyed by turn, width, fold, selection and theme.
-type RowKey = (String, u16, bool, bool, bool);
+/// A turn's rows are cached by what shapes them: the turn, the width, its
+/// reasoning open or not, selected or not, mono or not, and which of its
+/// blocks are open (a bit per surface, in order).
+type RowKey = (String, u16, bool, bool, bool, u64);
 
 #[derive(Default)]
 pub(crate) struct RowCache {
@@ -266,7 +269,14 @@ impl App {
                 let turn = &self.store.state().turns[*at];
                 let open = self.open_thoughts.contains(&turn.id);
                 let selected = self.selected_turn == Some(*at);
-                let key = (turn.id.clone(), u16::try_from(cw).unwrap_or(u16::MAX), open, selected, m);
+                let folds = turn
+                    .surfaces
+                    .iter()
+                    .take(64)
+                    .enumerate()
+                    .filter(|(_, s)| self.expanded_tools.contains(&s.id))
+                    .fold(0u64, |acc, (i, _)| acc | (1 << i));
+                let key = (turn.id.clone(), u16::try_from(cw).unwrap_or(u16::MAX), open, selected, m, folds);
                 let stable = turn.settled && hidden.is_none_or(|h| !turn.surfaces.iter().any(|s| s.id == h));
                 if stable && let Some(r) = self.rows.rows.get(&key) {
                     return r.clone();
@@ -992,6 +1002,16 @@ impl App {
         } else {
             self.last_total = None;
         }
+        // A click or a drag on the scrollbar, landed now the height is known:
+        // the bar's top row is the thread's top, its last row the bottom.
+        if let Some(row) = self.bar_jump.take()
+            && scroll > 0
+        {
+            let span = total.saturating_sub(th);
+            let row = usize::from(row).min(th.saturating_sub(1));
+            let top = span * row / th.saturating_sub(1).max(1);
+            scroll = span - top;
+        }
         let all: Vec<&Line> = if scroll > usize::from(self.scroll) {
             // Grown below: walk again, further up.
             let need = th + scroll;
@@ -1032,10 +1052,23 @@ impl App {
             view.insert(0, vec![]);
         }
         let trk = scrolled.then(|| orrery_cells::screen::thumb(total.saturating_sub(end.saturating_sub(start) + scroll), th, total.max(1)));
+        self.bar = Some(crate::app::Bar {
+            x: area.x + u16::try_from(cw).unwrap_or(0),
+            y: area.y,
+            th: u16::try_from(th).unwrap_or(0),
+            scrollable: scrolled || !reached_top,
+        });
         // Where each folded reasoning line landed, for a click on it.
         self.thought_rows.clear();
+        self.fold_rows.clear();
         for (k, l) in view.iter().enumerate() {
             let text = orrery_cells::plain(l);
+            // A foldable surface's first row — a tool call's line, an agent's
+            // result — carries the mark naming it (decision 0024).
+            if let Some(id) = orrery_cells::from::fold_mark(l) {
+                self.fold_rows.push((area.y + u16::try_from(k).unwrap_or(0), id.to_owned()));
+                continue;
+            }
             if !(text.contains(" Thought for ") || text.contains(" Thinking… ") || text.starts_with("[thought]") || text.starts_with("[thinking]")) {
                 continue;
             }
