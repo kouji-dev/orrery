@@ -76,7 +76,7 @@ impl KernelControl {
             // A tool may ask the person (decision 0023): there is one here.
             session.harness().offers().set_asker(flows.asker());
         }
-        Arc::new(Self {
+        let control = Arc::new(Self {
             harness: session.harness(),
             publisher: session.publisher(),
             hub: session.hub(),
@@ -88,7 +88,37 @@ impl KernelControl {
             watches: std::sync::Mutex::new(HashMap::new()),
             next_watch: std::sync::atomic::AtomicU64::new(1),
             closing: Arc::new(std::sync::Mutex::new(HashMap::new())),
-        })
+        });
+        // A sub-agent's report reaching an idle main starts main's next turn
+        // (decision 0032 §1). Weak: the tree must not keep the host alive.
+        let weak = Arc::downgrade(&control);
+        control
+            .harness
+            .agents()
+            .set_main_waker(Arc::new(move |wake| weak.upgrade().is_some_and(|c| c.wake(wake))));
+        control
+    }
+
+    /// A report (or an agent's message) for main while main is idle
+    /// (decision 0032 §1): it joins a run just starting, or opens a turn of
+    /// its own, led by `sub-1 finished · …`. `false` while a flow holds the
+    /// screen or no model is set up: it waits for main's next turn instead.
+    pub fn wake(&self, wake: &orrery_agents::Wake) -> bool {
+        if self.flows.as_ref().is_some_and(|f| f.busy() || f.needs_setup()) {
+            return false;
+        }
+        let joined = self.current.lock().expect("current run").is_some()
+            && self.harness.send(
+                UserInput::text(wake.text.clone()),
+                InputSource::Agent { id: wake.from.clone() },
+                SendTarget::Steer,
+            );
+        if joined {
+            self.publisher.note(&wake.headline);
+        } else {
+            self.start_led(wake.text.clone(), Some(wake.headline.clone()));
+        }
+        true
     }
 
     /// The harness this control drives.
@@ -105,6 +135,15 @@ impl KernelControl {
 
     /// Run a command. Refused in words when this session has no flows.
     pub fn command(&self, name: &str, args: Option<serde_json::Value>) {
+        // `/tasks` on a screen is host chrome, not a run (decision 0027): it
+        // opens, closes and stops rows while a turn works. Down a pipe it is
+        // `tasks.list`'s command like any other, and prints.
+        if self.publisher.declared()
+            && let Some(action) = TasksAction::of(name, args.as_ref())
+        {
+            self.tasks(action);
+            return;
+        }
         match &self.flows {
             Some(flows) => flows.command(name, args),
             None => {
@@ -173,9 +212,63 @@ impl KernelControl {
     /// An action on a node of the UI document. False when nothing was
     /// waiting on it.
     pub fn ui_intent(&self, node: &str, action: &str, value: serde_json::Value) -> bool {
+        // The `/tasks` list (decision 0027): `stop` a row, or `close` it;
+        // `open` from the indicator and `view.switch` from a row (decision
+        // 0031 §3). The switch is on the list's node, one intent.
+        if node == crate::session::TASKS && action == "view.switch" {
+            let Some(target) = crate::session::ViewTarget::of(&value).and_then(|t| self.view_of(t)) else {
+                return false;
+            };
+            self.publisher.view_switch(&target);
+            return true;
+        }
+        if node == crate::session::TASKS {
+            let id = value
+                .as_str()
+                .or_else(|| value.get("id").and_then(serde_json::Value::as_str));
+            let action = match (action, id) {
+                ("stop", Some(id)) => TasksAction::Stop(id.to_owned()),
+                ("close", _) => TasksAction::Close,
+                ("open", _) => TasksAction::Open,
+                _ => return false,
+            };
+            self.tasks(action);
+            return true;
+        }
         self.flows
             .as_ref()
             .is_some_and(|flows| flows.ui_intent(node, action, value))
+    }
+
+    /// What a `view.switch` names, as a view there is (decision 0031 §4):
+    /// main; an agent of the session — one with a task, one in the run, or
+    /// one whose branch was seen; a process by its task id. The switcher
+    /// names every view by one word, so `{ agent: "t3" }` naming a process
+    /// is its log. `None` when it names nothing there is: the intent is
+    /// refused, not drawn empty.
+    fn view_of(&self, target: crate::session::ViewTarget) -> Option<crate::session::ViewTarget> {
+        use crate::session::ViewTarget;
+        let tasks = self.harness.tasks().list();
+        match target {
+            ViewTarget::Main => Some(ViewTarget::Main),
+            ViewTarget::Agent(a) => {
+                let known = tasks.iter().any(|t| t.agent.as_deref() == Some(&a))
+                    || self.harness.agents().get(&a).is_some()
+                    || self.publisher.branch_of(&a).is_some();
+                if known {
+                    Some(ViewTarget::Agent(a))
+                } else {
+                    tasks
+                        .iter()
+                        .find(|t| t.id == a && t.kind == orrery_proto::TaskKind::Process)
+                        .map(|t| ViewTarget::Task(t.id.clone()))
+                }
+            }
+            ViewTarget::Task(t) => tasks.iter().find(|x| x.id == t).map(|x| match &x.agent {
+                Some(agent) => ViewTarget::Agent(agent.clone()),
+                None => ViewTarget::Task(t.clone()),
+            }),
+        }
     }
 
     /// Answer a consent prompt. False when the id does not parse or nothing
@@ -192,7 +285,67 @@ impl KernelControl {
             cancel.cancel();
         }
         if let Some(flows) = &self.flows {
+            if flows.busy() {
+                // An attached task's run ends `cancelled` (decision 0028).
+                self.harness.cancel_attached();
+            }
             flows.cancel();
+        }
+    }
+
+    /// The person is leaving (decision 0028): Ctrl+D, `/quit`, the terminal
+    /// closing, `serve` stopping. What runs is stopped the same way a cancel
+    /// stops it, but it ends `closed`, and a continued session carries it
+    /// on. Nothing is asked to wind down first (decision 0014 §6 is for a
+    /// person who chose to stop).
+    pub fn close_all(&self) {
+        self.harness.close();
+        for cancel in self.running.lock().expect("running turns").values() {
+            cancel.cancel();
+        }
+        for force in self.closing.lock().expect("closing").values() {
+            force.cancel();
+        }
+        if let Some(flows) = &self.flows {
+            flows.cancel();
+        }
+    }
+
+    /// After [`Self::close_all`]: wait, at most `within`, for what ran to
+    /// settle and the killed processes to go, then until the session log
+    /// has everything — the process exits next, and an entry still on its
+    /// way would be lost.
+    pub async fn settle(&self, within: std::time::Duration) {
+        let deadline = tokio::time::Instant::now() + within;
+        while self.turns.load(Ordering::SeqCst) > 0 && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        self.harness
+            .end_tasks(deadline.saturating_duration_since(tokio::time::Instant::now()))
+            .await;
+        self.harness.recorder().flush().await;
+    }
+
+    /// `/tasks` on a screen (decision 0027): the host's list in the dock.
+    /// Stopping a row calls `tasks.stop` as the person, through every check
+    /// a call gets (decision 0020); the list redraws when the task changes.
+    fn tasks(&self, action: TasksAction) {
+        let tasks = self.harness.tasks();
+        match action {
+            TasksAction::Open => self.publisher.ui_tasks_open(&tasks.list()),
+            TasksAction::Close => self.publisher.ui_tasks_close(),
+            TasksAction::Stop(id) => {
+                let offers = self.harness.offers().clone();
+                self.handle.spawn(async move {
+                    let stop = format!("{}.stop", orrery_agents::TASKS_EXT);
+                    if let Err(e) = offers
+                        .call_tool(&orrery_ext_api::offer::Caller::Person, &stop, serde_json::json!({ "id": id }))
+                        .await
+                    {
+                        tracing::debug!(target: "orrery.cli.tasks", error = %e, "a task was not stopped");
+                    }
+                });
+            }
         }
     }
 
@@ -239,6 +392,9 @@ impl KernelControl {
         if let Some(flows) = &self.flows
             && flows.busy()
         {
+            // An attached task's run ends `cancelled`: the person chose to
+            // stop it, and resume leaves it stopped (decision 0028).
+            self.harness.cancel_attached();
             flows.cancel();
         }
     }
@@ -258,6 +414,19 @@ impl KernelControl {
     ///
     /// **Never waits for the run**, for the same reason as [`Self::submit`].
     pub fn send(&self, prompt: String, target: SendTarget) -> (TurnId, SendResult) {
+        // In an agent's view, typing steers that agent (decision 0031 §4):
+        // a message into its inbox, as the person. A process's log is
+        // read-only.
+        match self.publisher.current_view() {
+            crate::session::ViewTarget::Agent(agent) => return self.steer_agent(&agent, &prompt),
+            crate::session::ViewTarget::Task(task) => {
+                self.publisher
+                    .view_note(&format!("{task}'s log is read-only: ↓ to the switcher, then main, to type to the agent"));
+                let turn = self.current.lock().expect("current run").unwrap_or_default();
+                return (turn, SendResult::Rejected);
+            }
+            crate::session::ViewTarget::Main => {}
+        }
         let joined = *self.current.lock().expect("current run");
         if let Some(turn) = joined
             && self.harness.send(
@@ -272,8 +441,42 @@ impl KernelControl {
         (self.start(prompt), SendResult::Started)
     }
 
+    /// Typing in an agent's view: the text goes into that agent's inbox as
+    /// the person's, steering it — or, idle, waking it with it (decision
+    /// 0031 §4). The view draws it pending until the agent's thread shows
+    /// it; a message that cannot go says why, in the view.
+    fn steer_agent(&self, agent: &str, prompt: &str) -> (TurnId, SendResult) {
+        let turn = self.current.lock().expect("current run").unwrap_or_default();
+        match self
+            .harness
+            .agents()
+            .send("person", agent, prompt, orrery_proto::MessageMode::Steer)
+        {
+            Ok(delivery) => {
+                self.publisher.view_sent(prompt);
+                (turn, if delivery.as_asked { SendResult::Delivered } else { SendResult::Queued })
+            }
+            Err(e) => {
+                let why = match e {
+                    orrery_agents::MessageError::NoRun | orrery_agents::MessageError::NoSuchAgent(_) => format!(
+                        "not delivered: {agent} is no longer running. Switch to main (↓, then main) and ask there"
+                    ),
+                    other => format!("not delivered: {other}"),
+                };
+                self.publisher.view_note(&why);
+                (turn, SendResult::Rejected)
+            }
+        }
+    }
+
     /// Start a run with this prompt and return at once with its id.
     fn start(&self, prompt: String) -> TurnId {
+        self.start_led(prompt, None)
+    }
+
+    /// [`Self::start`]; with a `lead`, a turn nobody typed (decision 0032):
+    /// no echo of a typed line, the lead in its place.
+    fn start_led(&self, prompt: String, lead: Option<String>) -> TurnId {
         let turn = TurnId::new();
         // A prompt typed while a flow waits on an answer would open a second
         // run inside the first, and a client settles whichever is live.
@@ -301,10 +504,12 @@ impl KernelControl {
         }
         // The line as typed goes above the turn, before any notes join it; the
         // first one closes the welcome (`Publisher::ui_echo`).
-        self.publisher.ui_echo(turn, &prompt);
+        if lead.is_none() {
+            self.publisher.ui_echo(turn, &prompt);
+        }
         // What `!command` printed goes with this message: the model sees what
         // the person saw.
-        let prompt = match self.flows.as_ref().map(|f| f.take_notes()) {
+        let prompt = match self.flows.as_ref().filter(|_| lead.is_none()).map(|f| f.take_notes()) {
             Some(notes) if !notes.is_empty() => format!("{}\n\n{prompt}", notes.join("\n\n")),
             _ => prompt,
         };
@@ -321,7 +526,7 @@ impl KernelControl {
         *current.lock().expect("current run") = Some(turn);
         turns.fetch_add(1, Ordering::SeqCst);
         self.handle.spawn(async move {
-            let _ = Session::submit(harness, publisher, turn, prompt, cancel).await;
+            let _ = Session::submit_led(harness, publisher, turn, prompt, cancel, lead).await;
             turns.fetch_sub(1, Ordering::SeqCst);
             running.lock().expect("running turns").remove(&turn);
             let mut current = current.lock().expect("current run");
@@ -396,6 +601,39 @@ impl ControlHandler for KernelControl {
     }
 }
 
+/// What a `/tasks` command asks of the list on screen.
+#[derive(Debug, PartialEq)]
+enum TasksAction {
+    Open,
+    Close,
+    Stop(String),
+}
+
+impl TasksAction {
+    /// `/tasks`, `/tasks close`, `/tasks stop <id>` — the name alone, or
+    /// with its text (`"stop t1"`, `{ "arg": "stop t1" }`, `{ "id": "t1" }`
+    /// for `tasks stop`). `None` for anything else, which the command's
+    /// tool then refuses in words.
+    fn of(name: &str, args: Option<&serde_json::Value>) -> Option<Self> {
+        let text = args
+            .and_then(|a| a.as_str().or_else(|| a.get("arg").and_then(serde_json::Value::as_str)))
+            .unwrap_or_default();
+        let id = args.and_then(|a| a.get("id")).and_then(serde_json::Value::as_str);
+        let line = format!("{} {text}", name.trim_start_matches('/'));
+        let mut words = line.split_whitespace();
+        if words.next() != Some("tasks") {
+            return None;
+        }
+        match (words.next(), words.next(), words.next()) {
+            (None | Some("list"), None, None) => Some(Self::Open),
+            (Some("close"), None, None) => Some(Self::Close),
+            (Some("stop"), Some(row), None) => Some(Self::Stop(row.to_owned())),
+            (Some("stop"), None, None) => id.map(|id| Self::Stop(id.to_owned())),
+            _ => None,
+        }
+    }
+}
+
 fn tag(request: &Request) -> String {
     serde_json::to_value(request)
         .ok()
@@ -405,4 +643,30 @@ fn tag(request: &Request) -> String {
                 .map(str::to_owned)
         })
         .unwrap_or_else(|| "request".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TasksAction;
+
+    /// Plan 32 part D's contract: every way a client says `/tasks`.
+    #[test]
+    fn tasks_commands_parse_every_way_a_client_sends_them() {
+        let s = |v: &str| Some(serde_json::Value::String(v.into()));
+        assert_eq!(TasksAction::of("tasks", None), Some(TasksAction::Open));
+        assert_eq!(TasksAction::of("/tasks", s("list").as_ref()), Some(TasksAction::Open));
+        assert_eq!(TasksAction::of("tasks", s("close").as_ref()), Some(TasksAction::Close));
+        assert_eq!(TasksAction::of("tasks", s("stop t3").as_ref()), Some(TasksAction::Stop("t3".into())));
+        assert_eq!(
+            TasksAction::of("tasks", Some(&serde_json::json!({ "arg": "stop t3" }))),
+            Some(TasksAction::Stop("t3".into()))
+        );
+        assert_eq!(TasksAction::of("tasks stop", s("t2").as_ref()), Some(TasksAction::Stop("t2".into())));
+        assert_eq!(
+            TasksAction::of("tasks stop", Some(&serde_json::json!({ "id": "t2" }))),
+            Some(TasksAction::Stop("t2".into()))
+        );
+        assert_eq!(TasksAction::of("tasks", s("frobnicate").as_ref()), None);
+        assert_eq!(TasksAction::of("model", None), None);
+    }
 }

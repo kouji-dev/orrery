@@ -248,8 +248,10 @@ function truecolor(p: Rgb, cls: string, now: number): Look {
     fg = p.ink;
   }
   if (has(cls, "hl2")) bg = mix(p.at, p.bg, 0.22);
+  // Inverse keeps its hue: `inv ok` is green behind the text (the switcher's
+  // open view, decision 0033 §2); plain `inv` is ink.
   if (has(cls, "inv")) {
-    bg = p.ink;
+    bg = fg;
     fg = p.bg;
   }
   if (has(cls, "blink") && !lit(now, 1000)) fg = mix(fg, p.bg, 0.25);

@@ -16,4 +16,11 @@ tools = ["spawn_agents"]
 #   max_depth = 2           # how deep sub-agents may nest
 #   model = "local/small"   # the model a sub-agent asks, when the call says none
 #   effort = "medium"       # the effort it is asked for, when the call says none
+#   briefPrompt = "…"       # what a sub-agent's brief is written with (decision
+#                           # 0026); unset: prompts/brief.md, shipped here
+#   maxTurns = 10           # a sub-agent's turns when neither the call nor its
+#                           # brief says (decision 0029); unset: core's 16
+#   maxUsd = 0.5            # its cost cap in dollars, likewise; unset: none
+#   checkInSecs = 300       # how often wait_for wakes the producer with a
+#                           # digest while it works (decision 0030); unset: 300
 [requires]

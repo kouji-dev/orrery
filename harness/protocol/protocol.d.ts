@@ -214,6 +214,18 @@ export type Event =
        */
       watch: number;
       [k: string]: unknown;
+    }
+  | {
+      /**
+       * Where this sits in the session's order.
+       */
+      seq: Seq;
+      t: "task.changed";
+      /**
+       * The task, now.
+       */
+      task: TaskInfo;
+      [k: string]: unknown;
     };
 export type Seq = number;
 export type TurnId = string;
@@ -705,6 +717,10 @@ export type Node1 =
     }
   | {
       /**
+       * Agents running, attached ones included (decision 0031): the indicator's `2 agents`. Absent at none.
+       */
+      agents?: number | null;
+      /**
        * How full the context window is, when the limit is known.
        */
       context?: ContextUse | null;
@@ -729,10 +745,28 @@ export type Node1 =
        */
       slots?: string[];
       /**
+       * Background tasks running (decision 0027): processes, by kind since decision 0031. Absent at none, so the count is hidden.
+       */
+      tasks?: number | null;
+      /**
        * Tokens used this session.
        */
       tokens?: number | null;
       type: "footer";
+      /**
+       * The view on screen, one of `views`; absent on main's.
+       */
+      view?: string | null;
+      /**
+       * How each view but main's is doing (decision 0033 §2), by name: the switcher draws `running` plain, `done` green, `failed` red, `stopped` dim. A view missing here is running.
+       */
+      view_states?: {
+        [k: string]: ViewState;
+      };
+      /**
+       * The views a person can switch between (decisions 0031 §4, 0033 §1): `main`, then each agent that runs, and the view on screen — a finished agent, a process's log — while it is open. Absent while there is only main's, so the switcher is hidden.
+       */
+      views?: string[];
       [k: string]: unknown;
     }
   | {
@@ -862,6 +896,10 @@ export type AgentState = "idle" | "loading" | "thinking" | "executing" | "waitin
  */
 export type InputMode = "prompt" | "secret" | "answer" | "disabled";
 /**
+ * How a view in the footer's switcher is doing (decision 0033 §2): running is drawn plain, done green (`name ✓`), failed red (`name ✗`), stopped dim (`name ■`).
+ */
+export type ViewState = "running" | "done" | "failed" | "stopped";
+/**
  * One change to the UI document: RFC 6902, with paths relative to `/ui`.
  *
  * `/nodes/<id>` adds, swaps or removes a node; `/nodes/<id>/<field>` changes one prop; `/nodes/<id>/children` swaps the child list, and `/nodes/<id>/children/-` appends one child.
@@ -903,6 +941,14 @@ export type UiOp =
       path: string;
       [k: string]: unknown;
     };
+/**
+ * What a task is.
+ */
+export type TaskKind = "agent" | "process";
+/**
+ * Where a task stands.
+ */
+export type TaskState = "running" | "done" | "stopped" | "killed" | "failed" | "exited" | "lost";
 /**
  * How often the user has to be asked.
  *
@@ -1737,6 +1783,56 @@ export interface TurnMeta {
    * How many tools it called.
    */
   tools?: number | null;
+  [k: string]: unknown;
+}
+/**
+ * One task, as the registry holds it and the wire carries it.
+ */
+export interface TaskInfo {
+  /**
+   * The agent it is, for an agent task.
+   */
+  agent?: string | null;
+  /**
+   * Whether the main thread waits on it (an attached task) rather than working beside it (a background task).
+   */
+  attached?: boolean;
+  /**
+   * How a process ended, when it did by itself.
+   */
+  exit?: number | null;
+  /**
+   * Its id in the session: `t1`, `t2`, …
+   */
+  id: string;
+  /**
+   * What it is.
+   */
+  kind: TaskKind;
+  /**
+   * What a person reads: the agent's id, or the command.
+   */
+  label: string;
+  /**
+   * Where its output goes, for a process task.
+   */
+  log?: string | null;
+  /**
+   * Its process id, for a process task.
+   */
+  pid?: number | null;
+  /**
+   * The port it serves on, when it was started with one.
+   */
+  port?: number | null;
+  /**
+   * When it started, in unix milliseconds.
+   */
+  started_ms: number;
+  /**
+   * Where it stands.
+   */
+  state: TaskState;
   [k: string]: unknown;
 }
 /**

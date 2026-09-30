@@ -230,6 +230,10 @@ fn the_rpc_wire_names_every_extension_call() {
         protocol::STATE_UNWATCH,
         protocol::EVENTS_SUBSCRIBE,
         protocol::EVENTS_UNSUBSCRIBE,
+        protocol::AGENTS_CHILDREN,
+        protocol::AGENTS_INSPECT,
+        protocol::AGENTS_MESSAGE,
+        protocol::AGENTS_STOP,
     ];
     for call in doc["calls"].as_array().unwrap().iter().filter(|c| c["extension"] == serde_json::json!(true)) {
         let wire = call["name"].as_str().unwrap().replace('.', "/");
@@ -307,6 +311,108 @@ async fn a_node_guest_subscribes_to_the_run_s_events() {
     offers.bus().publish(BusEvent::new(EventKind::Agent, "spawned").agent("sub-2"));
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert_eq!(tracer("tracer.heard").await, serde_json::json!(["spawned", "changed"]), "stopped: nothing more");
+
+    orrery_host::ExtensionHost::unload(host.as_ref(), &id).await.unwrap();
+}
+
+/// A tree of two: `sub-1` is the guest's, `sub-2` another extension's.
+#[derive(Default)]
+struct TwoAgents {
+    said: parking_lot::Mutex<Vec<String>>,
+}
+
+#[async_trait::async_trait]
+impl orrery_ext_api::offer::AgentsFacade for TwoAgents {
+    async fn spawn(&self, _parent: &str, _request: orrery_ext_api::offer::SpawnRequest) -> Result<String, String> {
+        Err("not here".into())
+    }
+    fn list(&self) -> Vec<orrery_proto::AgentInfo> {
+        ["sub-1", "sub-2"]
+            .iter()
+            .map(|id| orrery_proto::AgentInfo {
+                id: (*id).to_owned(),
+                parent: Some("main".into()),
+                depth: 1,
+                status: orrery_proto::AgentStatus::Busy { task: "scan".into() },
+                availability: orrery_proto::Availability::Open,
+                locked_by: None,
+            })
+            .collect()
+    }
+    fn limit_exceeded(&self, _key: &str, _asked: u64, _limit: u64) {}
+    fn owner(&self, id: &str) -> Option<String> {
+        Some(if id == "sub-1" { "keeper" } else { "other" }.to_owned())
+    }
+    async fn inspect(&self, id: &str, _thread: bool) -> Result<serde_json::Value, String> {
+        Ok(serde_json::json!({ "agent": id, "state": "busy" }))
+    }
+    fn message(&self, from: &str, id: &str, text: &str) -> Result<serde_json::Value, String> {
+        self.said.lock().push(format!("{from} → {id}: {text}"));
+        Ok(serde_json::json!({ "to": id }))
+    }
+    fn stop(&self, by: &str, id: &str) -> Result<(), String> {
+        self.said.lock().push(format!("{by} stopped {id}"));
+        Ok(())
+    }
+}
+
+/// Decision 0032 §2 over RPC: a Node guest lists, inspects, messages and
+/// stops its own agents through `ctx.agents` — core's checks, as a native
+/// extension gets them — and is refused another extension's agent by name.
+#[tokio::test]
+async fn a_node_guest_reaches_its_own_agents_only() {
+    if !node_or_skip() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let url = format!(
+        "file:///{}",
+        sdk().display().to_string().trim_start_matches(r"\\?\").replace('\\', "/")
+    );
+    std::fs::write(
+        dir.path().join("orrery.toml"),
+        "api = \"orrery-ext/1\"\nruntime = \"node\"\n\n[extension]\nid = \"keeper\"\nversion = \"0.1.0\"\n\n[requires]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("index.mjs"),
+        format!(
+            r#"import {{ defineExtension }} from "{url}";
+export default defineExtension({{
+  tools: {{
+    tend: {{ async run(_a, ctx) {{
+      const kids = await ctx.agents.children();
+      const look = await ctx.agents.inspect(kids[0].id);
+      await ctx.agents.message(kids[0].id, "narrow it");
+      await ctx.agents.stop(kids[0].id);
+      let refused = "";
+      try {{ await ctx.agents.stop("sub-2"); }} catch (e) {{ refused = String(e.message ?? e); }}
+      return {{ kids: kids.map((k) => k.id), state: look.state, refused }};
+    }} }},
+  }},
+}});
+"#
+        ),
+    )
+    .unwrap();
+    let offers = ExtRegistry::new();
+    let tree = Arc::new(TwoAgents::default());
+    offers.set_agents(tree.clone());
+    let host = Arc::new(RpcHost::node());
+    let id: ExtId = "keeper".parse().unwrap();
+    host.install(&id, dir.path().to_path_buf());
+    host.set_offers(offers.clone());
+    let table = ExtensionTable::new();
+    let manifest = Arc::new(ExtensionManifest::from_path(dir.path().join("orrery.toml")).unwrap());
+    let outcome = table.load(host.clone(), manifest, Layer::Project, Grant::nothing()).await;
+    assert!(matches!(outcome, LoadOutcome::Ok { .. }), "{outcome:?} (stderr: {:?})", host.stderr_tail(&id));
+
+    let said = call(&table, "keeper.tend", Subject::Person).await;
+    assert_eq!(said["kids"], serde_json::json!(["sub-1"]), "{said}");
+    assert_eq!(said["state"], "busy");
+    let refused = said["refused"].as_str().unwrap_or_default();
+    assert!(refused.contains("not an agent `keeper` spawned") && refused.contains("sub-1"), "{said}");
+    assert_eq!(*tree.said.lock(), ["ext:keeper → sub-1: narrow it", "ext:keeper stopped sub-1"]);
 
     orrery_host::ExtensionHost::unload(host.as_ref(), &id).await.unwrap();
 }

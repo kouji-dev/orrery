@@ -12,6 +12,12 @@ version = "0.0.0"
 #
 #   [extensions.agents]
 #   dirs = ["~/team-agents"]     # optional: more folders of *.md agents
+#   briefPrompt = "…"            # optional: what an agent's brief is written
+#                                # with (decision 0026); unset: prompts/brief.md
+#   maxTurns = 10                # optional: an agent's turns when neither the
+#                                # call nor its brief says (decision 0029);
+#                                # unset: core's 16
+#   maxUsd = 0.5                 # optional: its cost cap in dollars; unset: none
 #
 # Agents live in ~/.orrery/agents/*.md and <workspace>/.orrery/agents/*.md.
 [requires]

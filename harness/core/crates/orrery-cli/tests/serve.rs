@@ -265,8 +265,14 @@ fn an_unregistered_client_lists_what_is_registered() {
     let mut args = base(dir.path(), &["text-turn.jsonl"]);
     args.push("--ui".to_owned());
     args.push("ink".to_owned());
+    // A sandboxed home: a real `~/.orrery/config.toml` may well describe
+    // `[ui.ink]`, and this build must be asked with nothing registering it.
+    let home = common::sandbox_home();
     let out = Command::new(env!("CARGO_BIN_EXE_orrery"))
         .args(&args)
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("ProgramData", home.join("ProgramData"))
         .stdin(Stdio::null())
         .output()
         .expect("the orrery binary runs");
@@ -607,4 +613,185 @@ default = \"dark\"
         "{}",
         changed[0]
     );
+}
+
+/// Decision 0031 §3, §5, non-interactive: the indicator's `open` and a
+/// row's `view.switch` are intents on the `tasks` node over the control
+/// wire. A switch to something the session does not have, or naming
+/// nothing, is refused rather than drawn empty.
+#[test]
+fn view_switch_is_an_intent_on_the_tasks_list() {
+    let dir = common::workspace();
+    let served = serve(dir.path(), &["text-turn.jsonl"]);
+    let watcher = attach(dir.path(), &[&served.http, "--ui", "json", "--since", "0"]);
+    let intent = |action: &str, value: serde_json::Value| {
+        post_control(
+            &served.http,
+            &serde_json::json!({
+                "t": "ui.intent", "id": orrery_proto::ReqId::new().to_string(), "session": served.session,
+                "node": "tasks", "action": action, "value": value,
+            }),
+        )
+    };
+    assert!(intent("open", serde_json::Value::Null).contains("\"accepted\":true"));
+    let unknown = intent("view.switch", serde_json::json!({ "agent": "sub-1", "task": "t1" }));
+    assert!(unknown.contains("\"accepted\":false"), "no such agent here: {unknown}");
+    let refused = intent("view.switch", serde_json::json!({}));
+    assert!(refused.contains("\"accepted\":false"), "{refused}");
+    let main = intent("view.switch", serde_json::json!({ "agent": "main" }));
+    assert!(main.contains("\"accepted\":true"), "main is always there: {main}");
+    std::thread::sleep(Duration::from_millis(500));
+    drop(served);
+    let seen = String::from_utf8_lossy(&watcher.wait_with_output().unwrap().stdout).into_owned();
+    assert!(seen.contains("\"el\":\"tasks\""), "the list opened: {seen}");
+    assert!(!seen.contains("agentview"), "nothing drawn for a refused switch: {seen}");
+}
+
+/// A pass of the fixture provider, written into `dir`.
+fn pass_file(dir: &std::path::Path, name: &str, lines: &[serde_json::Value]) -> String {
+    let path = dir.join(name);
+    let body: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    std::fs::write(&path, body).unwrap();
+    path.display().to_string()
+}
+
+/// Decision 0031 §4, non-interactive (plan 33 part E): a person's command
+/// runs an agent attached to main's thread. `view.switch` to it draws its
+/// own thread — the `agentview` element, covering main's — from its start,
+/// then live as its branch grows; typing while it is on screen is a message
+/// into the agent's inbox, which its thread then shows; `main` takes the
+/// view away. Main's thread keeps only the agent's block: its tool calls
+/// are in its view, not main's (decision 0024 q1).
+#[test]
+fn an_agents_view_follows_it_live_and_typing_steers_it() {
+    use serde_json::json;
+    let home = common::home_with("[extensions.agents]\n");
+    let agents = home.path().join(".orrery/agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    std::fs::write(
+        agents.join("finder.md"),
+        "---\ndescription: Finds the biggest folders\ntools: [builtin.glob]\ncontext: fresh\n---\nYou find folders.\n",
+    )
+    .unwrap();
+    let dir = common::workspace();
+    let call = "0192f3a0-0000-7000-8000-0000000000f1";
+    let look = pass_file(
+        dir.path(),
+        "look.jsonl",
+        &[
+            json!({ "t": "started", "id": "msg_look" }),
+            json!({ "t": "tool-use-start", "call": call, "name": "builtin.glob" }),
+            json!({ "t": "tool-use-delta", "call": call, "json_fragment": "{\"pattern\":\"*\"}" }),
+            json!({ "t": "tool-use-end", "call": call }),
+            json!({ "t": "done", "stop": "tool-use" }),
+        ],
+    );
+    // Slow enough to switch to it and type while it works.
+    let answer = pass_file(
+        dir.path(),
+        "answer.jsonl",
+        &[
+            json!({ "t": "started", "id": "msg_answer" }),
+            json!({ "delay_ms": 2500, "t": "text-delta", "text": "The biggest folder is src." }),
+            json!({ "t": "done", "stop": "end-turn" }),
+        ],
+    );
+    let served = serve_in(dir.path(), &[&look, &answer], Some(home.path()));
+    let mut watcher = attach(dir.path(), &[&served.http, "--ui", "json", "--since", "0"]);
+    // What the watcher prints, as it prints it.
+    let printed = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let reader = {
+        use std::io::BufRead as _;
+        let out = watcher.stdout.take().expect("stdout is piped");
+        let printed = std::sync::Arc::clone(&printed);
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+                let mut p = printed.lock().unwrap();
+                p.push_str(&line);
+                p.push('\n');
+            }
+        })
+    };
+    let control = |mut body: serde_json::Value| {
+        body["id"] = json!(orrery_proto::ReqId::new().to_string());
+        body["session"] = json!(served.session);
+        post_control(&served.http, &body)
+    };
+    let ran = control(json!({ "t": "command", "name": "finder", "args": "find the biggest folders" }));
+    assert!(ran.starts_with("HTTP/1.1 200"), "{ran}");
+    let switch = |agent: &str| control(json!({ "t": "ui.intent", "node": "tasks", "action": "view.switch", "value": { "agent": agent } }));
+    let started = Instant::now();
+    while !switch("finder-1").contains("\"accepted\":true") {
+        assert!(started.elapsed() < Duration::from_secs(20), "the agent never started");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_millis(600));
+    let sent = control(json!({ "t": "run.send", "input": { "text": "only count src" }, "target": "steer" }));
+    assert!(sent.contains("\"delivered\"") || sent.contains("\"queued\""), "into its inbox: {sent}");
+    // The agent answers, takes the message, and answers again; the json
+    // client leaves when the run ends. (Main taking the view away is the
+    // publisher's test.) Waited for, not slept on: until the view's last
+    // drawing has the typed line in its thread and a header saying `done`
+    // (it may have been done once before, when the line started it again).
+    let drawn_done = |p: &str| {
+        p.rfind(r#""el":"agentview""#).is_some_and(|at| {
+            let last = p[at..].lines().next().unwrap_or_default();
+            last.contains("only count src") && last.contains(r#""state":"done""#)
+        })
+    };
+    let started = Instant::now();
+    while !drawn_done(&printed.lock().unwrap()) {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "its view never showed it done after the typed line:\n{}",
+            printed.lock().unwrap()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // The switcher's entry follows on the same tick.
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(switch("main").contains("\"accepted\":true"));
+    drop(served);
+    let _ = watcher.wait();
+    reader.join().unwrap();
+    let seen = printed.lock().unwrap().clone();
+
+    let frames = common::jsonl(seen.as_bytes());
+    // Every drawing of the view, in order, as its props.
+    let views: Vec<serde_json::Value> = frames
+        .iter()
+        .filter(|f| f["type"] == "STATE_DELTA")
+        .flat_map(|f| f["delta"].as_array().cloned().unwrap_or_default())
+        .filter(|op| op["path"] == "/ui/nodes/agent-view" && op["value"]["el"] == "agentview")
+        .map(|op| op["value"]["props"].clone())
+        .collect();
+    assert!(!views.is_empty(), "the view was drawn: {seen}");
+    assert_eq!(views[0]["name"], "finder-1");
+    // Its first frame may come before its first row is written.
+    let first = views.iter().find(|v| v["items"].as_array().is_some_and(|i| !i.is_empty())).expect("a frame with its thread");
+    assert_eq!(first["items"][0]["t"], "brief", "from its start: {first}");
+    assert!(first["items"][0]["text"].as_str().unwrap().contains("find the biggest folders"), "{first}");
+    let items = |v: &serde_json::Value| v["items"].as_array().cloned().unwrap_or_default();
+    assert!(
+        views.iter().any(|v| items(v).iter().any(|i| i["t"] == "tool" && i["arg"] == "*" && i["state"] == "ok")),
+        "its glob as one folded line, settled: {views:?}"
+    );
+    let answered = views.iter().position(|v| items(v).iter().any(|i| i["text"] == "The biggest folder is src."));
+    assert!(answered.is_some_and(|at| at > 0), "then live: its answer came in a later frame: {views:?}");
+    assert!(
+        views.iter().any(|v| items(v).iter().any(|i| i["t"] == "user" && i["text"] == "only count src")),
+        "what was typed reached its thread: {views:?}"
+    );
+    assert!(views.last().unwrap()["turns"].as_u64().unwrap() >= 3, "{:?}", views.last());
+    assert!(seen.contains("to finder-1"), "the input's label named the agent: {seen}");
+    // Decision 0033: the switcher's entry, with its state.
+    assert!(seen.contains(r#""finder-1":"running""#), "the switcher's entry, running: {seen}");
+    assert_eq!(views.last().unwrap()["state"], "done", "its header followed it to the end: {:?}\n{seen}", views.last());
+    // ... kept while its view was open, `done`.
+    assert!(seen.contains(r#""finder-1":"done""#), "then done, still listed while open: {seen}");
+
+    // Main's thread: the agent's block, and none of the agent's calls.
+    assert!(seen.contains("orrery.agent-result"), "the block is in main's thread: {seen}");
+    let calls: Vec<&str> = frames.iter().filter_map(|e| e.get("toolCallName").and_then(serde_json::Value::as_str)).collect();
+    assert!(!calls.iter().any(|n| n.contains("glob")), "the agent's glob is in its view, not main's: {calls:?}");
 }

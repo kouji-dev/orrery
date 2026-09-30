@@ -177,7 +177,8 @@ fn a_question_widget_is_not_a_consent_bar() {
 }
 
 /// Esc on a consent bar denies and stops the turn (decision 0005); ^D is not
-/// `d`: it denies, stops and quits, and a chord never answers.
+/// `d`: it leaves without answering (decision 0028), and a chord never
+/// answers.
 #[test]
 fn esc_on_consent_denies_and_stops_and_a_chord_is_not_a_letter() {
     use crossterm::event::KeyModifiers;
@@ -189,11 +190,12 @@ fn esc_on_consent_denies_and_stops_and_a_chord_is_not_a_letter() {
     };
     assert_eq!(
         app.key(KeyEvent::from(KeyCode::Esc)),
-        [deny.clone(), Outgoing::Cancel]
+        [deny, Outgoing::Cancel]
     );
     assert_eq!(
         app.key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL)),
-        [deny, Outgoing::Cancel, Outgoing::Exit]
+        [Outgoing::Exit],
+        "^D leaves without answering: the host closes the run (decision 0028)"
     );
     let mut app = app_awaiting_consent();
     assert!(

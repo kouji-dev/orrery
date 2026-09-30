@@ -1,6 +1,6 @@
 # 0022 · The agents extension, as plan 31 built it
 
-**Status.** proposed — the choices plan 31's build had to make that decision 0021 left open; the user confirms or changes them
+**Status.** settled by [0025](0025-agents-as-built-settled.md): §1, §2, §4 and the two smaller choices accepted (§4 with a surface id), §3 dropped
 **Date.** 2026-09-27
 **Amends.** decision [0021](0021-the-agents-extension.md) §2 (`Fork` is built, not refused); the session store trait (a branch that starts empty); plan 30's command runner (a bare command asks its tool's fields; a tool may return a surface)
 

@@ -86,7 +86,9 @@ orrery-registry = { path = "../orrery-registry" }
 orrery-client = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true }
+# `signal`: a quit by the terminal closing or `serve` being stopped ends the
+# run `closed`, not killed (decision 0028).
+tokio = { workspace = true, features = ["signal"] }
 # `[skills.<name>]` settings are read back out of the resolved layers as TOML
 # values and deserialised into `SkillSettings`. One dependency, one direction.
 toml = { workspace = true }

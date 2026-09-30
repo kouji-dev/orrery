@@ -256,7 +256,22 @@ function agentResult(payload: unknown, expanded: boolean, w: number): Line[] {
   const p = (payload ?? {}) as { name?: string; state?: string; ms?: number; text?: string };
   const state = p.state ?? "";
   const elapsed = typeof p.ms === "number" ? ` · ${took(p.ms)}` : "";
-  const o: Line[] = [[t(expanded ? "▾ " : "▸ ", "dd"), t(p.name ?? "", "b"), t(` · ${state}${elapsed}`, state === "done" ? "d" : "er")]];
+  // While it runs the block is `● name · running` over its step; stopped,
+  // `■ name · stopped`; ended, its result, folded (decision 0025: one block
+  // from spawn to end). The state is always a word, for no colour.
+  const fold = expanded ? "▾ " : "▸ ";
+  const [mark, markCls, cls, shown] =
+    state === "running"
+      ? ["● ", "lv", "d", ""]
+      : state === "stopped" || state === "cancelled"
+        ? ["■ ", "dd", "d", elapsed]
+        : [fold, "dd", state === "done" ? "d" : "er", elapsed];
+  const o: Line[] = [[t(mark, markCls), t(p.name ?? "", "b"), t(` · ${state}${shown}`, cls)]];
+  if (state === "running") {
+    const step = (p.text ?? "").trim().split("\n")[0] ?? "";
+    if (step !== "") o.push([sp(2), t(tr(step, Math.max(w - 2, 0)), "d")]);
+    return o;
+  }
   const lines = (p.text ?? "").trimEnd().split("\n").filter((l, i, all) => all.length > 1 || l !== "");
   const cap = expanded ? lines.length : 1;
   for (const l of lines.slice(0, cap)) o.push([sp(2), t(tr(l, Math.max(w - 2, 0)), "d")]);
@@ -637,6 +652,10 @@ export function options(el: string, props: unknown): number | null {
 /** An element's props with this client's cursor put in them. */
 export function withCursor(el: string, props: unknown, cursor: string | null | undefined): unknown {
   if (cursor == null || !/^\d+$/.test(cursor)) return props;
+  // The tasks list (decision 0027) names its cursor `cursor`.
+  if (el === "tasks" && props !== null && typeof props === "object" && !Array.isArray(props)) {
+    return { ...(props as Record<string, unknown>), cursor: Number(cursor) };
+  }
   if (options(el, props) == null) return props;
   if (props === null || typeof props !== "object" || Array.isArray(props)) return props;
   return { ...(props as Record<string, unknown>), selected: Number(cursor) };

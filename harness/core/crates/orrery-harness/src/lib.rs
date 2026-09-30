@@ -45,6 +45,7 @@ pub mod resume;
 pub mod skills;
 pub mod steps;
 pub mod surfaces;
+pub mod tasks;
 
 
 use std::sync::Arc;
@@ -104,6 +105,8 @@ pub struct Harness {
     active: parking_lot::Mutex<Option<Arc<Inbox>>>,
     /// The agent tree of the run in flight (decision 0008).
     agents: Arc<orrery_agents::Agents>,
+    /// The session's tasks (decision 0027).
+    tasks: Arc<orrery_agents::Tasks>,
     /// What extensions registered at runtime (decision 0010).
     offers: Arc<orrery_ext_api::offer::ExtRegistry>,
     /// Writes the session's entry log (decisions 0006, 0011).
@@ -157,6 +160,7 @@ impl Harness {
             scope: assembled.scope,
             active: parking_lot::Mutex::new(None),
             agents: assembled.agents,
+            tasks: assembled.tasks,
             offers: assembled.offers,
             recorder: assembled.recorder,
             resumed: assembled.plan.is_some(),
@@ -402,6 +406,21 @@ impl Harness {
         &self.agents
     }
 
+    /// The session's tasks (decision 0027): agents attached and in the
+    /// background, and the processes core started.
+    #[must_use]
+    pub fn tasks(&self) -> &Arc<orrery_agents::Tasks> {
+        &self.tasks
+    }
+
+    /// The session is exiting: every process task is killed and marked so
+    /// (decision 0027 §4), and this waits, at most `within`, for them to go.
+    pub async fn end_tasks(&self, within: std::time::Duration) {
+        if self.tasks.kill_all() > 0 {
+            self.tasks.settle(within).await;
+        }
+    }
+
     /// Whether this session was opened to continue an earlier one.
     #[must_use]
     pub fn resumed(&self) -> bool {
@@ -596,6 +615,48 @@ impl Harness {
         (agents, note)
     }
 
+    /// The process is being left (decision 0028): the run in flight — a
+    /// person's, or the one an attached task opened — ends `closed`, which a
+    /// continued session carries on, agents and all. Its `run.stop` is
+    /// written first, then the run is stopped. Esc and `turn.cancel` are
+    /// not this: they stay `cancelled`, and resume leaves them stopped.
+    ///
+    /// Returns whether a run was going. The caller waits for it to settle
+    /// and then [`resume::Recorder::flush`]es before exiting.
+    pub fn close(&self) -> bool {
+        let closed = self.recorder.close_run().is_some();
+        // Leaving ends the session: its processes go with it (decision 0027
+        // §4), recorded `killed`.
+        self.tasks.kill_all();
+        let stop = RunStop::Closed {
+            usage: orrery_proto::Usage::default(),
+        };
+        if let Some(inbox) = self.active.lock().as_ref() {
+            inbox.set_stop(stop.clone());
+        }
+        self.agents.stop_run(stop);
+        closed
+    }
+
+    /// Esc on an attached task (decisions 0027 §2, 0028): the agent the
+    /// main thread waits on is cancelled, with every agent under it, and its
+    /// run ends `cancelled`, so a continued session does not carry it on.
+    /// The agents stay in the session, `stopped`. False when no such task
+    /// is going.
+    pub fn cancel_attached(&self) -> bool {
+        match self.recorder.current_run() {
+            Some(run) if run.starts_with(resume::ATTACHED_RUN) => {
+                self.recorder.run_stop(&run, "cancelled");
+                self.agents.stop_run(RunStop::Cancelled {
+                    reason: orrery_proto::CancelReason::User,
+                    usage: orrery_proto::Usage::default(),
+                });
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// How many agents besides the main one are working or waiting now.
     #[must_use]
     pub fn agents_working(&self) -> usize {
@@ -622,15 +683,13 @@ impl Harness {
         let (session, branch) = *self.conversation.read();
         let inbox = Arc::new(Inbox::new());
         inbox.observe(self.recorder.inbox_observer(orrery_agents::MAIN));
-        self.recorder.record(orrery_session::EntryKind::RunStart {
-            run: run.to_owned(),
-            input: input.text.clone(),
-        });
+        self.recorder.run_start(run, &input.text);
         *self.active.lock() = Some(Arc::clone(&inbox));
         let lease = match self.lease_when_free(branch, &cancel).await {
             Ok(Some(lease)) => lease,
             Ok(None) => {
                 inbox.close();
+                self.recorder.run_stop(run, "cancelled");
                 return Ok(RunStop::Cancelled {
                     reason: orrery_proto::CancelReason::User,
                     usage: orrery_proto::Usage::default(),
@@ -678,13 +737,12 @@ impl Harness {
                 cancel,
             )
             .await;
-        self.agents.end_run();
+        // Main's children carry on (decision 0032): the tree ends once they
+        // have, or a child's outcome starts main's next run.
+        self.agents.end_main_run(&inbox);
         if let Ok(stop) = &stop {
-            self.recorder.record(orrery_session::EntryKind::RunStop {
-                run: run.to_owned(),
-                stop: stop.kind().to_owned(),
-                detail: None,
-            });
+            // A run closed by a quit has its `closed` written already.
+            self.recorder.run_stop(run, stop.kind());
         }
         let mut active = self.active.lock();
         if active.as_ref().is_some_and(|a| Arc::ptr_eq(a, &inbox)) {

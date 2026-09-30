@@ -342,12 +342,9 @@ impl Flows {
         // The broker's contained spawn, not a bare `Command`: on Windows a
         // job object holds the whole tree, so Esc ends `cmd`'s grandchildren
         // (`ping -t`, a dev server) with it instead of orphaning them.
-        let spec = if cfg!(windows) {
-            orrery_broker::SpawnSpec::new("cmd").args(["/C", line.as_str()])
-        } else {
-            orrery_broker::SpawnSpec::new("sh").args(["-c", line.as_str()])
-        }
-        .cwd(&self.config.workspace);
+        // A shell line, handed to `cmd` as typed: quotes reach it unescaped
+        // (plan 33 part A), so `!echo "hi"` prints `"hi"`.
+        let spec = orrery_broker::SpawnSpec::shell(line.as_str()).cwd(&self.config.workspace);
         let child = orrery_broker::Child::spawn(&spec, SHELL_TIMEOUT, SHELL_OUTPUT_BYTES, None)
             .map_err(|e| FlowError::Said(format!("could not run `{line}`: {e}")))?;
         let cancel = self.cancel_token();

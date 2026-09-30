@@ -26,6 +26,8 @@ that runs away, deadlocks or leaves agents idling at a cost. Today:
 
 ### 1. Limits, narrowing down the tree
 
+> Amended by [0029](0029-budgets-main-free-children-capped.md): main has no budget by default; a sub-agent is capped at 16 turns unless a level sets otherwise.
+
 | Limit | Meaning |
 | --- | --- |
 | `max_depth` | How deep the tree may grow |
@@ -42,6 +44,8 @@ that runs away, deadlocks or leaves agents idling at a cost. Today:
   Core enforces this on every spawn (invariant 13), whichever extension asks.
 
 ### 2. Guards: nothing blocks, nothing idles at a cost
+
+> Amended by [0030](0030-agents-always-report.md): every wait ends in an outcome carrying the report; a check-in wakes a waiting producer.
 
 | Risk | Guard, in core |
 | --- | --- |

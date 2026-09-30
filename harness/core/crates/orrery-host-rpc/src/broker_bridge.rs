@@ -207,6 +207,27 @@ impl Handler for BrokerBridge {
                     Ok(serde_json::json!({ "stopped": gone.map(orrery_ext_api::offer::Disposer::dispose).is_some() }))
                 }
             }
+            protocol::AGENTS_CHILDREN | protocol::AGENTS_INSPECT | protocol::AGENTS_MESSAGE | protocol::AGENTS_STOP => {
+                let Some(offers) = &self.offers else {
+                    return Err(RpcError::internal("this host runs no agents"));
+                };
+                // The same handle a native extension holds: core's checks
+                // are the same (decision 0016 §1).
+                let agents = orrery_ext_api::offer::ExtCtx::attach(offers.clone(), self.ext.as_str()).agents();
+                if method == protocol::AGENTS_CHILDREN {
+                    return Ok(serde_json::to_value(agents.children()).unwrap_or(Value::Null));
+                }
+                let p: protocol::AgentParams = serde_json::from_value(params).map_err(bad_params)?;
+                let refused = |why: String| RpcError::invalid_params(why);
+                match method {
+                    protocol::AGENTS_INSPECT => agents.inspect(&p.id, p.thread).await.map_err(refused),
+                    protocol::AGENTS_MESSAGE => {
+                        let text = p.text.ok_or_else(|| RpcError::invalid_params("`text` is required: what to say"))?;
+                        agents.message(&p.id, &text).map_err(refused)
+                    }
+                    _ => agents.stop(&p.id).map(|()| serde_json::json!({ "stopped": true })).map_err(refused),
+                }
+            }
             protocol::STATE_SET | protocol::STATE_GET => {
                 let Some(offers) = &self.offers else {
                     return Err(RpcError::internal("this host keeps no extension state"));

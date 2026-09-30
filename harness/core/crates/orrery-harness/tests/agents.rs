@@ -94,10 +94,12 @@ async fn idle(agents: &Agents, id: &str) {
     }
 }
 
-/// A child runs its task on its own branch; the parent's run stays open while
-/// it works and hears its result as a queued message, then completes.
+/// A child runs its task on its own branch. Main's run does not wait for it
+/// (decision 0032 §1): it completes, and the child's report — joining that
+/// run if it was still going, else queued for main's next run, there being
+/// no host waker here — reaches main.
 #[tokio::test]
-async fn a_child_keeps_its_parent_open_and_reports_back() {
+async fn a_child_runs_on_its_own_and_its_report_reaches_main() {
     let t = tree(AgentLimits::default(), "text-turn.jsonl").await;
     let hold = t.inbox.hold("the test spawns first");
     let kernel = t.kernel.clone();
@@ -111,20 +113,36 @@ async fn a_child_keeps_its_parent_open_and_reports_back() {
     drop(hold);
     let stop = tokio::time::timeout(Duration::from_secs(10), main)
         .await
-        .expect("the run ends once the child has reported")
+        .expect("main's run ends without waiting for the child")
         .unwrap()
         .unwrap();
     assert!(matches!(stop, RunStop::Completed { .. }), "{stop:?}");
+    t.agents.end_main_run(&t.inbox);
+    idle(&t.agents, &id).await;
+
+    // Main's next run: the report, if it was not read already, is its queued input.
+    let inbox = Arc::new(Inbox::new());
+    let cancel = CancellationToken::new();
+    t.agents.begin_run(t.rig.session, t.rig.scope(), inbox.clone(), cancel.clone());
+    let lease = t.rig.lease().await;
+    let next = TurnInput::new(t.rig.session, UserInput::text("go on"), t.rig.scope());
+    let stop = tokio::time::timeout(Duration::from_secs(10), t.kernel.run(lease, next, inbox.clone(), cancel))
+        .await
+        .expect("the next run ends")
+        .unwrap();
+    assert!(matches!(stop, RunStop::Completed { .. }), "{stop:?}");
+    let child = orrery_agents::branch_of(&t.agents, &id).unwrap();
+    let info = t.agents.get(&id).unwrap();
+    t.agents.end_main_run(&inbox);
+    assert!(!t.agents.in_run(), "nothing works and nothing is on its way: the tree ended");
 
     let main_text = t.rig.materialised().await;
     assert!(main_text.contains("[sub-1 finished · completed]"), "{main_text}");
-    let child = orrery_agents::branch_of(&t.agents, &id).unwrap();
     let rows = t.rig.sqlite.reader().turns_on(child).await.unwrap();
     assert!(
         rows.iter().any(|r| matches!(&r.kind, TurnKind::User { input } if input.text == "count the crates")),
         "the task is the first row of the child's own branch"
     );
-    let info = t.agents.get(&id).unwrap();
     assert_eq!(info.parent.as_deref(), Some(MAIN));
     assert_eq!(info.depth, 1);
 }
@@ -438,7 +456,12 @@ async fn each_internal_tool_does_what_it_says() {
     assert!(said(&o).contains(MAIN), "escalate goes to the main agent: {}", said(&o));
 
     let o = tool(&t, &a, "wait_for", serde_json::json!({ "agents": [b], "timeout_s": 5 })).await;
-    assert!(said(&o).contains("idle"), "{}", said(&o));
+    assert!(said(&o).contains(r#""outcome":"report""#), "one outcome per agent (decision 0030): {}", said(&o));
+
+    let o = tool(&t, &a, "agent_inspect", serde_json::json!({ "id": b })).await;
+    assert!(said(&o).contains(r#""state":"idle""#), "{}", said(&o));
+    let o = tool(&t, &a, "agent_inspect", serde_json::json!({ "id": "nobody" })).await;
+    assert!(format!("{o:?}").contains("there are"), "names the agents there are: {o:?}");
 
     // ask / reply: the asker is suspended until the answer arrives.
     let asking = {

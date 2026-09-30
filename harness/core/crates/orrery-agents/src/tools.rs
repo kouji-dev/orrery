@@ -124,16 +124,32 @@ const DEFS: &[Def] = &[
     },
     Def {
         name: "wait_for",
-        description: "Wait until the given agents are idle (all, or any one). You are suspended meanwhile.",
+        description: "Usually not needed. Reports reach you on their own: each agent you spawn reports back when it is done, as your next turn or inside this one. Do not wait to gather results for the person: tell them what you started and carry on or end your turn. Wait only when your next step needs a result. Waits until the given agents finish (all, or any one); you are suspended meanwhile, and the person's messages wait too. Returns one outcome per agent: its report, its failure, a budget stop or cancellation with what it found so far, or — at a check-in (every 5 min by default) — where each still-working one is. Before spawning an agent again for the same task, read its outcome or agent_inspect it: a stopped agent's findings are in its outcome.",
         schema: || {
             json!({
                 "type": "object",
                 "properties": {
                     "agents": { "type": "array", "items": { "type": "string" } },
                     "all": { "type": "boolean", "default": true },
-                    "timeout_s": { "type": "integer", "minimum": 1 }
+                    "timeout_s": { "type": "integer", "minimum": 1 },
+                    "check_in_s": { "type": "integer", "minimum": 1, "description": "Wake me with a digest after this many seconds if they are still working." }
                 },
                 "required": ["agents"]
+            })
+        },
+        applies: |s| s.others,
+    },
+    Def {
+        name: "agent_inspect",
+        description: "Look at an agent of this run without disturbing it: its state, the tool call it is on, its last steps, turns and cost so far, and its report if it has one. detail \"thread\" adds its whole thread.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "The agent's id, from list_agents or spawn_agents." },
+                    "detail": { "type": "string", "enum": ["summary", "thread"], "default": "summary" }
+                },
+                "required": ["id"]
             })
         },
         applies: |s| s.others,
@@ -263,9 +279,12 @@ impl AgentTools {
             "an agent alone in its run sees none of them.
 
 ",
-            "Put `{{agent_tools}}` in a `systemPrompt` to include this list in the prompt.
-
-",
+            "Put `{{agent_tools}}` in a `systemPrompt` to include this list in the prompt.\n\n",
+            "An agent is in the run from the moment its spawn returns `started <id>`, its brief still ",
+            "being written in the background (decision [0034](../decisions/0034-briefs-never-block-a-spawn.md)): ",
+            "`list_agents` and `agent_inspect` show it busy `writing its brief`, `wait_for` waits for it as ",
+            "for any agent, and a message to it waits for its first run. A brief that comes back empty ",
+            "twice does not cost the agent: it starts from its task, and its outcome says `no brief: <why>`.\n\n",
             "| Tool | Offered to | Does | Arguments |
 | --- | --- | --- | --- |
 ",
@@ -289,6 +308,8 @@ impl AgentTools {
                 if args.is_empty() { "—".to_owned() } else { args.join(", ") }
             ));
         }
+        out.push('\n');
+        out.push_str(&crate::tasks::reference_markdown());
         out
     }
 
@@ -412,7 +433,7 @@ async fn dispatch(agents: &Arc<Agents>, me: &str, name: &str, input: &Value) -> 
         }
         "agent_fail" => {
             let reason = arg(input, "reason")?;
-            agents.report_result(me, format!("failed: {reason}"));
+            agents.report_failure(me, reason);
             Ok(text("recorded; end your turn now"))
         }
         "report" => {
@@ -471,11 +492,36 @@ async fn dispatch(agents: &Arc<Agents>, me: &str, name: &str, input: &Value) -> 
                 .filter(|v: &Vec<String>| !v.is_empty())
                 .ok_or_else(|| failed("bad-arguments", "`agents` is required: a list of ids"))?;
             let all = input.get("all").and_then(Value::as_bool).unwrap_or(true);
+            let check_in = input.get("check_in_s").and_then(Value::as_u64).map(Duration::from_secs);
             agents
-                .wait_for(me, &targets, all, timeout(input))
+                .wait_for(me, &targets, all, timeout(input), check_in)
                 .await
-                .map(|()| text(format!("{} idle", targets.join(", "))))
+                .map(|report| Outcome::Ok {
+                    surface: None,
+                    value: Some(report.to_value()),
+                })
                 .map_err(|e| failed("wait", e.to_string()))
+        }
+        "agent_inspect" => {
+            let id = arg(input, "id")?;
+            let thread = match input.get("detail").and_then(Value::as_str).unwrap_or("summary") {
+                "summary" => false,
+                "thread" => true,
+                other => {
+                    return Err(failed(
+                        "bad-arguments",
+                        format!("detail `{other}`: use summary or thread"),
+                    ));
+                }
+            };
+            agents
+                .inspect(id, thread)
+                .await
+                .map(|i| Outcome::Ok {
+                    surface: None,
+                    value: Some(serde_json::to_value(i).unwrap_or(Value::Null)),
+                })
+                .map_err(|e| failed("inspect", e))
         }
         "set_availability" => {
             let a = match arg(input, "availability")? {

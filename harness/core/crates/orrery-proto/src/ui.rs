@@ -128,6 +128,49 @@ pub enum AgentState {
     Error,
 }
 
+/// How a view in the footer's switcher is doing (decision 0033 §2): running
+/// is drawn plain, done green (`name ✓`), failed red (`name ✗`), stopped dim
+/// (`name ■`).
+#[non_exhaustive]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ViewState {
+    /// Working.
+    #[default]
+    Running,
+    /// Finished: an agent's report, a process that exited by itself.
+    Done,
+    /// Failed, stopped by a budget, killed, or lost.
+    Failed,
+    /// Stopped by a person.
+    Stopped,
+}
+
+impl ViewState {
+    /// The word on the wire.
+    #[must_use]
+    pub fn word(self) -> &'static str {
+        match self {
+            ViewState::Running => "running",
+            ViewState::Done => "done",
+            ViewState::Failed => "failed",
+            ViewState::Stopped => "stopped",
+        }
+    }
+}
+
+impl From<crate::TaskState> for ViewState {
+    fn from(state: crate::TaskState) -> Self {
+        use crate::TaskState as T;
+        match state {
+            T::Running => ViewState::Running,
+            T::Done | T::Exited => ViewState::Done,
+            T::Stopped => ViewState::Stopped,
+            T::Killed | T::Failed | T::Lost => ViewState::Failed,
+        }
+    }
+}
+
 /// A command the input box can complete and hint.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CommandSpec {
@@ -256,6 +299,28 @@ pub enum NodeKind {
         /// The status line the user declared (`ui.statusline`), in order.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         slots: Vec<String>,
+        /// Background tasks running (decision 0027): processes, by kind
+        /// since decision 0031. Absent at none, so the count is hidden.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tasks: Option<u32>,
+        /// Agents running, attached ones included (decision 0031): the
+        /// indicator's `2 agents`. Absent at none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agents: Option<u32>,
+        /// The views a person can switch between (decisions 0031 §4, 0033
+        /// §1): `main`, then each agent that runs, and the view on screen —
+        /// a finished agent, a process's log — while it is open. Absent
+        /// while there is only main's, so the switcher is hidden.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        views: Vec<String>,
+        /// The view on screen, one of `views`; absent on main's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        view: Option<String>,
+        /// How each view but main's is doing (decision 0033 §2), by name:
+        /// the switcher draws `running` plain, `done` green, `failed` red,
+        /// `stopped` dim. A view missing here is running.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        view_states: BTreeMap<String, ViewState>,
     },
     /// The agent's state, pinned by the client to the thread's newest item.
     Status {
@@ -344,7 +409,7 @@ pub enum NodeKind {
 /// policy engine, so an extension that could emit one could fake them.
 pub const TIER1_ELEMENTS: &[&str] = &[
     "banner", "thread", "message", "status", "dock", "consent", "input", "footer", "trust", "toast", "retry",
-    "update", "exit", "notify", "mode",
+    "update", "exit", "notify", "mode", "agentview",
 ];
 
 /// Every element the design names, Tier 1 and 2. An `Element` naming
@@ -355,7 +420,7 @@ pub const ELEMENTS: &[&str] = &[
     "button", "command", "collapsible", "custom", "mention", "attach", "palette", "search", "help", "vim", "actions",
     "rewind", "mode", "plan", "todos", "editapprove", "toolcard", "agents", "bg", "steer", "ctxmeter", "context",
     "cost", "models", "compact", "resume", "tree2", "oauth", "mcp", "skills", "trust", "firstrun", "theme", "toast",
-    "retry", "update", "git", "statusline", "exit", "notify",
+    "retry", "update", "git", "statusline", "exit", "notify", "tasks", "agentview",
 ];
 
 /// How full the context window is.
@@ -379,6 +444,11 @@ impl NodeKind {
             model_error: false,
             context: None,
             slots: Vec::new(),
+            tasks: None,
+            agents: None,
+            views: Vec::new(),
+            view: None,
+            view_states: BTreeMap::new(),
         }
     }
 

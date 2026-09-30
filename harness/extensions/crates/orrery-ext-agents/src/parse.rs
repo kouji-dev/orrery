@@ -19,8 +19,9 @@ pub struct AgentFile {
     pub def: RoleAgentDef,
     /// Per tool, the command patterns it may run, from `tool(patterns)`.
     pub allow: BTreeMap<String, Vec<String>>,
-    /// What it starts from (decision 0021): `fresh` unless the file says.
-    pub context: SpawnContext,
+    /// What it starts from, when the file says (decision 0021); `None`
+    /// leaves it to the extension, which briefs it (decision 0026).
+    pub context: Option<SpawnContext>,
 }
 
 /// Why a file is not an agent.
@@ -194,9 +195,9 @@ pub fn parse(file: &Path, text: &str) -> Result<AgentFile, ParseError> {
     }
     let context = match fields.get("context") {
         Some((line, v)) => {
-            SpawnContext::parse(v.first().map_or("", String::as_str)).map_err(|e| fail(*line, e))?
+            Some(SpawnContext::parse(v.first().map_or("", String::as_str)).map_err(|e| fail(*line, e))?)
         }
-        None => SpawnContext::Fresh,
+        None => None,
     };
     let body = lines[end + 1..].join("\n").trim().to_owned();
     if !body.is_empty() {
@@ -306,14 +307,14 @@ mod tests {
         let head = "---\nname: r\ndescription: d\n";
         assert_eq!(
             p(&format!("{head}---\nbody")).unwrap().context,
-            SpawnContext::Fresh,
-            "fresh by default"
+            None,
+            "unsaid: the extension's default"
         );
         assert_eq!(
             p(&format!("{head}context: fork\n---\nbody"))
                 .unwrap()
                 .context,
-            SpawnContext::Fork
+            Some(SpawnContext::Fork)
         );
         let e = p(&format!("{head}context: forked\n---\nbody")).unwrap_err();
         assert!(

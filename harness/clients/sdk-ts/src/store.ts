@@ -296,8 +296,8 @@ export class SurfaceStore {
         // A tool that showed its output while it ran and returned the same
         // surface as its result is drawn once, inside its call: the live copy
         // is folded in rather than left beside it.
-        if (result.id !== undefined) {
-          const turn = this.target();
+        if (result.id !== undefined && result.id !== null) {
+          const turn = this.holding(result.id);
           turn.surfaces = turn.surfaces.filter((s) => s.id !== result.id);
         }
         return this.upsert(event.toolCallId, (s) => {
@@ -363,6 +363,22 @@ export class SurfaceStore {
     const detached = newTurn(DETACHED_TURN);
     this.data.turns.push(detached);
     return detached;
+  }
+
+  /**
+   * The turn holding surface `id`: the one new surfaces land in when it is
+   * there, else the newest that has it, else the one it would land in. A
+   * surface id names one block in the thread (decision 0025): a later publish
+   * of it changes that block where it was drawn, whichever turn.
+   */
+  private holding(id: string): TurnView {
+    const target = this.target();
+    if (target.surfaces.some((s) => s.id === id)) return target;
+    for (let i = this.data.turns.length - 1; i >= 0; i -= 1) {
+      const turn = this.data.turns[i]!;
+      if (turn.surfaces.some((s) => s.id === id)) return turn;
+    }
+    return target;
   }
 
   private upsert(id: string, edit: (s: SurfaceView) => void): StoreChange[] {
@@ -448,7 +464,7 @@ export class SurfaceStore {
       return [{ kind: "ignored", what: `patch outside /surfaces: ${op.path}` }];
     }
     const { id, rest } = split;
-    const turn = this.target();
+    const turn = this.holding(id);
 
     if (rest.length === 0) {
       if (op.op === "remove") {

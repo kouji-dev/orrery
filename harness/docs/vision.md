@@ -93,9 +93,12 @@ decision that says so (see the rules in [`decisions/`](decisions/README.md)).
 5. **Dependency direction.** No `core/` crate depends on an `extensions/`
    crate, except `orrery-harness`, the composition root — enforced by
    `cargo xtask deps-check`. (`harness/README.md`, Build)
-6. **Every loop terminates.** Every loop declares a termination predicate and a
-   hard cap the kernel enforces rather than trusting to the model — a
-   user-defined flow included. (`architecture.md` §4.6, §4.10)
+6. **Every loop terminates.** Every loop declares a termination predicate.
+   Every **sub-agent** and every user-defined flow has a hard cap the kernel
+   enforces rather than trusting to the model. The **main agent** is bounded
+   by the person (Esc), the provider's limits, or a configured budget; it has
+   no cap by default. (`architecture.md` §4.6, §4.10; amended by
+   [decision 0029](decisions/0029-budgets-main-free-children-capped.md))
 7. **Memory.** Read down your own chain, never across siblings, never write to
    a scope wider than the one you run in; recalled content is recorded in the
    turn as resolved content, never a pointer. (`architecture.md` §4.3, "Two
@@ -155,9 +158,20 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0019](decisions/0019-real-cost-and-resume-on-exit.md) | Each provider declares what its models cost (source and date), `[prices]` overrides, unknown is `—`; cost shown everywhere; every exit names the session and `orrery --resume <id>` | accepted · 2026-09-26 | `plans/10`, `plans/03`, exit summary L2·35 |
 | [0020](decisions/0020-everything-is-a-tool.md) | Everything an extension offers to be called is a tool; a tool may carry a command; actions are retired; every caller goes through the same tool checks; every tool visible to the model until context building is decided | accepted · 2026-09-27 | decisions 0008 §4, 0010 §2/§4/q4, 0015 §3 |
 | [0021](decisions/0021-the-agents-extension.md) | Core runs an agent (attached, context enum, fresh by default; its instructions are its system prompt, no "persona" concept); the `agents` extension manages agent files, one command per agent, `/agents`, `/agents create`, and the spawn tool | accepted · 2026-09-27 | decision 0013 §2/§3, `plans/28` |
-| [0022](decisions/0022-agents-as-built.md) | Plan 31 as built: a fresh spawn runs on an empty branch (`SessionStore::fresh_branch`), `fork` is built, an attached spawn from the main thread opens a run when none is going, a bare command asks its tool's fields in the dock, a tool may return a surface (`$surface`) | proposed · 2026-09-27 | decision 0021 §2, plan 30's command runner |
+| [0022](decisions/0022-agents-as-built.md) | Plan 31 as built: a fresh spawn runs on an empty branch (`SessionStore::fresh_branch`), `fork` is built, an attached spawn from the main thread opens a run when none is going, a bare command asks its tool's fields in the dock, a tool may return a surface (`$surface`) | settled by 0025 · 2026-09-27 | decision 0021 §2, plan 30's command runner |
 | [0023](decisions/0023-an-agent-creates-agents.md) | `/agents create <text>` runs a built-in agent-creator (tailored system prompt, infers fields, asks only what it must, writes a full agent file); `agents.create` with explicit fields stays; `/agent` alias | accepted · 2026-09-27 | decision 0021 §3, `plans/31` step 6 |
 | [0024](decisions/0024-tool-calls-are-folded-lines.md) | Every tool call (main agent and sub-agents) is one folded line — state, name, main argument; output opens by click or Ctrl+O, which acts on the last expandable item | accepted · 2026-09-27 | decision 0005, the tool-call element |
+| [0025](decisions/0025-agents-as-built-settled.md) | 0022 settled: fresh/fork, attached run, surface and command choices accepted; a surface carries an id and a later publish replaces it in place; the bare-command dock form is dropped | accepted · 2026-09-27 | decision 0022 |
+| [0026](decisions/0026-context-creator-brief.md) | A sub-agent starts from a brief: the creating extension supplies a brief prompt, core runs it on the producer's conversation, the child starts fresh with the brief (`Summary`, now built); permissions only narrow | accepted · 2026-09-27 | decisions 0021 §2/q1, 0022 §1/q1 |
+| [0027](decisions/0027-attached-and-background-tasks.md) | Attached tasks (inline in the thread, the main thread waits, Esc cancels) vs background tasks (sub-agents, processes; status-line count and `/tasks` with ✕); sub-agents die with their producer, marked not erased; processes live until asked; the subagents panel goes | accepted · 2026-09-27 | decisions 0008, 0021 q2, 0022 §2/q2; L2·14 |
+| [0028](decisions/0028-quit-is-not-cancel.md) | Quitting records `closed`, not `cancelled`, and resume continues it; every run (attached tasks too) is recorded; `--continue` skips empty sessions | accepted · 2026-09-27 | decisions 0005 §4, 0011 §3–4; plan 25 |
+| [0029](decisions/0029-budgets-main-free-children-capped.md) | Main has no budget by default (config `[budget]` or `--max-turns` / `--budget <usd>`); a sub-agent is always capped, 16 turns by default, set by the spawn, the brief, the extension or core; core appends an exit condition to every sub-agent; provider limits retry then stop | accepted · 2026-09-28 | invariant 6, decisions 0011 §1, 0026 §1 |
+| [0030](decisions/0030-agents-always-report.md) | Every agent API ends in an outcome the producer gets in the waiting call; `wait_for` returns reports (budget stops say what was found); `agent_inspect`; a 5-minute check-in while waiting | accepted · 2026-09-28 | decisions 0011 §2, 0014 §3 |
+| [0031](decisions/0031-task-indicator-and-agent-views.md) | Footer indicator `2 agents · 1 background task`, reached by ↓ from the input; Enter opens the list; Enter on an agent switches to its own thread view; a view switcher `main · a · b`; typing in an agent's view steers it; a process's view is its log | accepted · 2026-09-28 | decisions 0027 §1/§5, 0024 q1 |
+| [0032](decisions/0032-sub-agents-fire-and-forget.md) | Sub-agents are fire-and-forget: a report starts a new turn of an idle producer or joins a busy one; `wait_for` is optional; extensions reach children through the context; a tool call waits 300 s by default; the brief never invents a budget; reports carry last tool outputs and still-running processes | accepted · 2026-09-28 | decisions 0029 §2, 0030 §3; the kernel's tool budget |
+| [0033](decisions/0033-view-switcher-states.md) | The view switcher holds main, running agents and the open view; a finished agent is green or red while open and leaves when the person does; the cursor is hidden while a frame is drawn | accepted · 2026-09-28 | decisions 0031 §4, 0018 |
+| [0034](decisions/0034-briefs-never-block-a-spawn.md) | A spawn returns at once and briefs are written in the background, in parallel; an empty or failed brief is retried once, then the agent starts on its plain task; briefs read the producer's conversation; a partial spawn is `ok`; `wait_for` described as the model's explicit choice | accepted · 2026-09-28 | decision 0026 §1, 0032 §1; plan 32 part B |
+| [0035](decisions/0035-briefs-as-built.md) | A brief is paid from the new agent's own share; the brief is its own session entry (`agent.briefed`); the producer's conversation did reach the brief (0034's premise corrected) | accepted · 2026-09-30 | decisions 0034, 0026; plan 32 B2 |
 
 ## 6 · Open questions
 

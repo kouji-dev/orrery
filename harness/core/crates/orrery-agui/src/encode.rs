@@ -191,6 +191,10 @@ impl Encoder {
                 name: map::STATE_CHANGED.to_owned(),
                 value: serde_json::json!({ "watch": watch, "ext": ext, "key": key, "value": value }),
             }],
+            Event::TaskChanged { task, .. } => vec![AguiEvent::Custom {
+                name: map::TASK.to_owned(),
+                value: serde_json::to_value(task).unwrap_or(serde_json::Value::Null),
+            }],
             // `Event` is `#[non_exhaustive]`: an unmapped variant becomes a
             // `Custom` rather than nothing, so it is visible instead of lost.
             other => vec![AguiEvent::Custom {

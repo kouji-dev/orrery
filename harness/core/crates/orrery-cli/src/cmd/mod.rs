@@ -224,10 +224,17 @@ pub fn setup(cli: &Cli) -> Setup {
             ..KernelConfig::default()
         },
     );
-    let kernel = match from_flag {
+    let mut kernel = match from_flag {
         Some(model) => KernelConfig { model, ..kernel },
         None => kernel,
     };
+    // The main agent's budget: a flag beats `[budget]` (decision 0029 §1).
+    if let Some(turns) = cli.max_turns {
+        kernel.budget.max_turns = turns;
+    }
+    if let Some(micro) = cli.budget {
+        kernel.budget.max_micro_usd = Some(micro);
+    }
 
     // The `[[route]]` list lives beside `[permissions]`, in the workspace's own
     // `orrery.toml`. One file a person already has, rather than a flag: a

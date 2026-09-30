@@ -159,6 +159,50 @@ impl PolicyBroker {
         }
     }
 
+    /// Start a background process (decision 0027): the same check a tool's
+    /// spawn gets — `spawn(<command>)` against the rules, for `subject` in
+    /// `scope` — and the same containment, but no wall clock and no output
+    /// ceiling: it runs until it ends or is killed, and its caller reads its
+    /// output. Dropping the child ends its tree.
+    ///
+    /// # Errors
+    ///
+    /// The rules refused it, or it would not start.
+    pub async fn spawn_background(
+        &self,
+        req: &SpawnRequest,
+        subject: &Subject,
+        scope: &AgentScope,
+    ) -> BrokerResult<orrery_broker::Child> {
+        let mut spec = SpawnSpec::new(&req.program).args(req.args.clone());
+        spec.shell_line = req.shell_line;
+        spec = spec.cwd(
+            req.cwd
+                .as_ref()
+                .map_or_else(|| self.workspace.clone(), |c| self.resolve(c)),
+        );
+        let mut call = PendingCall::spawn(spec.command_text());
+        if let Some(id) = self.call {
+            call = call.in_call(id);
+        }
+        let token = match self.engine.check(&call, subject, scope) {
+            Decision::Allow { token, .. } => token,
+            Decision::Deny { rule, reason } => return Err(BrokerError::Denied { rule, reason }),
+            other => {
+                return Err(BrokerError::Denied {
+                    rule: other.rule(),
+                    reason: "this command needs consent, and none was given".to_owned(),
+                });
+            }
+        };
+        let budget = ToolBudget {
+            wall_clock_ms: u64::MAX,
+            output_bytes: u64::MAX,
+            memory_bytes: self.budget.memory_bytes,
+        };
+        self.broker.spawn(token, spec, &budget).await.map_err(io)
+    }
+
     /// What a walk needs from this broker, owned, so it can run off the
     /// async runtime.
     fn lister(&self) -> Lister {
@@ -360,16 +404,21 @@ impl BrokerFacade for PolicyBroker {
 
     async fn spawn(&self, req: SpawnRequest) -> BrokerResult<SpawnOutput> {
         let mut spec = SpawnSpec::new(&req.program).args(req.args.clone());
+        spec.shell_line = req.shell_line;
         spec = spec.cwd(
             req.cwd
                 .as_ref()
                 .map_or_else(|| self.workspace.clone(), |c| self.resolve(c)),
         );
         let token = self.allow(PendingCall::spawn(spec.command_text()))?;
+        // `timeout_ms` shortens or lengthens the call's wall clock (decision
+        // 0032 §3): the default is a default, not a ceiling. Esc still stops
+        // the child at once through the cancel below.
         let budget = ToolBudget {
-            wall_clock_ms: req.timeout_ms.map_or(self.budget.wall_clock_ms, |ms| {
-                ms.min(self.budget.wall_clock_ms)
-            }),
+            wall_clock_ms: req
+                .timeout_ms
+                .filter(|ms| *ms > 0)
+                .unwrap_or(self.budget.wall_clock_ms),
             output_bytes: req.output_bytes.map_or(self.budget.output_bytes, |b| {
                 b.min(self.budget.output_bytes)
             }),
@@ -391,6 +440,7 @@ impl BrokerFacade for PolicyBroker {
             stdout: out.stdout,
             stderr: out.stderr,
             truncated: out.truncated,
+            timed_out: out.timed_out,
         })
     }
 

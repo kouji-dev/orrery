@@ -62,8 +62,47 @@ pub struct Completed {
     pub tools: Vec<Outcome>,
 }
 
-/// The dock node the agents panel is.
-pub const AGENTS: &str = "agents";
+/// The dock node `/tasks` opens (decision 0027): the `tasks` element.
+pub const TASKS: &str = "tasks";
+
+/// What `view.switch` asks for (decision 0031 §5): `{ agent }` for an
+/// agent's thread, `{ task }` for a process's log, `{ agent: "main" }` for
+/// main's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ViewTarget {
+    /// Main's thread.
+    #[default]
+    Main,
+    /// An agent's thread, by agent id.
+    Agent(String),
+    /// A process's log, by task id.
+    Task(String),
+}
+
+impl ViewTarget {
+    /// From the intent's value: `{ "agent": "sub-1" }`, `{ "task": "t3" }`,
+    /// or a bare string (an agent). `None` when it names nothing.
+    #[must_use]
+    pub fn of(value: &serde_json::Value) -> Option<Self> {
+        let s = |k: &str| value.get(k).and_then(serde_json::Value::as_str).filter(|s| !s.is_empty());
+        match (value.as_str().filter(|s| !s.is_empty()).or_else(|| s("agent")), s("task")) {
+            (Some(orrery_agents::MAIN), _) => Some(Self::Main),
+            (Some(a), _) => Some(Self::Agent(a.to_owned())),
+            (None, Some(t)) => Some(Self::Task(t.to_owned())),
+            (None, None) => None,
+        }
+    }
+
+    /// The name the switcher shows it by: `main`, the agent, the task.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Main => orrery_agents::MAIN,
+            Self::Agent(a) => a,
+            Self::Task(t) => t,
+        }
+    }
+}
 
 /// Everything a turn publishes, in one place.
 ///
@@ -79,6 +118,13 @@ pub struct Publisher {
     /// nobody drawing — `run -p` — never declares it, and every UI call is a
     /// no-op then.
     view: std::sync::Mutex<Option<crate::view::View>>,
+    /// Wakes the loop that draws an agent's view (decision 0031 §4): a
+    /// switch, a row its branch gained, a message typed into it.
+    view_wake: tokio::sync::Notify,
+    /// Flushes of the view asked for ([`Publisher::flush_view`]), counted.
+    view_flush_asked: AtomicU64,
+    /// The last flush the view loop has drawn for.
+    view_flushed: tokio::sync::watch::Sender<u64>,
 }
 
 /// A model's name for a tool, to the tool: the registry's own resolution.
@@ -101,13 +147,39 @@ struct Live {
     started_ms: u64,
     /// What each sub-agent is doing, as its stream says.
     agent_steps: std::collections::HashMap<String, String>,
-    /// When each sub-agent first showed in the panel, on the host's clock.
+    /// When each attached agent's block was first drawn, on the host's
+    /// clock.
     agent_started: std::collections::HashMap<String, u64>,
-    /// The line under the panel's rows while agents close (decision 0014
-    /// §6): `closing 3 agents… esc again to force`.
+    /// The line saying agents close (decision 0014 §6): `closing 3 agents…
+    /// esc again to force`, in the status while it lasts.
     agents_note: Option<String>,
-    /// The agents as last drawn, so a note redraws them.
-    agents_seen: Vec<orrery_proto::AgentInfo>,
+    /// Attached agents drawn as a block in the thread (decision 0025), and
+    /// the state and step each was last drawn with.
+    agent_blocks: std::collections::HashMap<String, (String, String)>,
+    /// `/tasks` is open (decision 0027).
+    tasks_open: bool,
+    /// The list's props as last drawn, so an unchanged tick sends nothing.
+    tasks_drawn: Option<serde_json::Value>,
+    /// The view on screen (decision 0031 §4): main's thread, an agent's, a
+    /// process's log. Main's on every start, a resumed session's too.
+    view: ViewTarget,
+    /// The view's props as last drawn, so an unchanged redraw sends nothing.
+    view_drawn: Option<serde_json::Value>,
+    /// What the person typed into the agent's view this visit, drawn pending
+    /// until its thread shows it.
+    view_sent: Vec<String>,
+    /// What the view says of itself this visit: a message that could not
+    /// be delivered.
+    view_notes: Vec<String>,
+    /// The agents of the session, in order: the switcher offers those that
+    /// run, and the one whose view is open (decision 0033 §1).
+    view_agents: Vec<String>,
+    /// How each agent (by id) and process (by task id) is doing, for the
+    /// switcher's colours (decision 0033 §2).
+    view_states: std::collections::HashMap<String, orrery_proto::ViewState>,
+    /// Each agent's branch, once known: its view reads it after the run that
+    /// held the agent is over.
+    branches: std::collections::HashMap<String, BranchId>,
 }
 
 impl std::fmt::Debug for Publisher {
@@ -128,6 +200,9 @@ impl Publisher {
             state: std::sync::Mutex::new(Live::default()),
             resolve: std::sync::OnceLock::new(),
             view: std::sync::Mutex::new(None),
+            view_wake: tokio::sync::Notify::new(),
+            view_flush_asked: AtomicU64::new(0),
+            view_flushed: tokio::sync::watch::channel(0).0,
         }
     }
 
@@ -206,9 +281,26 @@ impl Publisher {
         self.ui(|v| v.input_labelled(mode, placeholder, label, hint));
     }
 
-    /// The input box, back to taking a message.
+    /// The input box, back to taking a message — for the view on screen
+    /// (decision 0031 §4): in an agent's, typing goes to that agent, and the
+    /// label says so; a process's log is read-only.
     pub fn ui_input_prompt(&self) {
-        self.ui(crate::view::View::input_prompt);
+        let view = self.current_view();
+        self.ui(|v| match &view {
+            ViewTarget::Main => v.input_prompt(),
+            ViewTarget::Agent(a) => v.input_labelled(
+                orrery_proto::InputMode::Prompt,
+                "Type to steer it",
+                Some(&format!("to {a}")),
+                Some(&format!("enter sends to {a} · ↓ views")),
+            ),
+            ViewTarget::Task(t) => v.input_labelled(
+                orrery_proto::InputMode::Disabled,
+                &format!("{t}'s log is read-only · ↓ to switch views"),
+                Some("log"),
+                None,
+            ),
+        });
     }
 
     /// Put a node in the thread.
@@ -526,15 +618,326 @@ impl Publisher {
             .insert(agent.to_owned(), step.to_owned());
     }
 
-    /// The agents panel (the design's `agents` element, L2·14) in the dock,
-    /// while the run has sub-agents; gone when it has none.
-    pub fn ui_agents(&self, agents: &[orrery_proto::AgentInfo]) {
-        let now = self.hub.clock().now_ms();
-        let (rows, note): (Vec<serde_json::Value>, Option<String>) = {
+    /// While agents close (decision 0014 §6), the status says so and what a
+    /// second Esc does; `None` once they have. The agents panel it used to
+    /// be drawn under is gone (decision 0027 §5).
+    pub fn ui_agents_note(&self, note: Option<String>) {
+        {
             let mut live = self.state.lock().expect("publisher");
-            live.agents_seen = agents.to_vec();
-            let mut rows = Vec::new();
-            for a in agents.iter().filter(|a| a.parent.is_some()) {
+            if live.agents_note == note {
+                return;
+            }
+            live.agents_note.clone_from(&note);
+        }
+        if let Some(note) = note {
+            self.ui_status(orrery_proto::AgentState::Loading, "closing", Some(&note));
+        }
+    }
+
+    /// A task started or changed (decision 0027): `task.changed` on the
+    /// wire, for every client and script.
+    pub fn task_changed(&self, task: &orrery_proto::TaskInfo) {
+        self.publish(Event::TaskChanged {
+            seq: self.next(),
+            task: task.clone(),
+        });
+    }
+
+    /// The tasks, drawn: the indicator's counts by kind (decision 0031 §1:
+    /// every running agent, attached ones included, and every running
+    /// process; each hidden at none) and, while `/tasks` is open, the list.
+    pub fn ui_tasks(&self, tasks: &[orrery_proto::TaskInfo]) {
+        let count = |kind: orrery_proto::TaskKind| {
+            let n = tasks.iter().filter(|t| t.kind == kind && t.state.is_live()).count();
+            (n > 0).then(|| u32::try_from(n).unwrap_or(u32::MAX))
+        };
+        let (agents, processes) = (count(orrery_proto::TaskKind::Agent), count(orrery_proto::TaskKind::Process));
+        // Every agent of the session and how it is doing: the switcher
+        // offers the running ones and the open view (decision 0033 §1).
+        let mut named: Vec<String> = Vec::new();
+        let mut states = std::collections::HashMap::new();
+        for t in tasks {
+            let name = t.agent.as_ref().unwrap_or(&t.id);
+            if t.agent.is_some() && !named.contains(name) {
+                named.push(name.clone());
+            }
+            states.insert(name.clone(), orrery_proto::ViewState::from(t.state));
+        }
+        {
+            let mut live = self.state.lock().expect("publisher");
+            live.view_agents = named;
+            live.view_states = states;
+        }
+        self.ui(|v| {
+            v.footer_with(|f| {
+                f.agents = agents;
+                f.tasks = processes;
+            })
+        });
+        self.ui_views();
+        if self.tasks_open() {
+            self.draw_tasks(tasks);
+        }
+    }
+
+    /// Whether `/tasks` is open.
+    pub fn tasks_open(&self) -> bool {
+        self.state.lock().expect("publisher").tasks_open
+    }
+
+    /// Open `/tasks` in the dock (decision 0027), or draw it again.
+    pub fn ui_tasks_open(&self, tasks: &[orrery_proto::TaskInfo]) {
+        {
+            let mut live = self.state.lock().expect("publisher");
+            live.tasks_open = true;
+            live.tasks_drawn = None;
+        }
+        self.draw_tasks(tasks);
+    }
+
+    /// Close `/tasks`.
+    pub fn ui_tasks_close(&self) {
+        {
+            let mut live = self.state.lock().expect("publisher");
+            live.tasks_open = false;
+            live.tasks_drawn = None;
+        }
+        self.ui(|v| v.take(crate::view::DOCK, TASKS));
+    }
+
+    /// `view.switch` (decision 0031 §4, §5): from the list's row or the
+    /// footer's switcher. The list closes and the whole thread area becomes
+    /// that view — an agent's thread from its start, then live; a process's
+    /// log, followed — drawn by the view loop ([`Session::open`]). `main`
+    /// takes it away and main's thread is back as it was. The input's label
+    /// says who typing goes to; the switcher marks where the person is.
+    pub fn view_switch(&self, target: &ViewTarget) {
+        self.ui_tasks_close();
+        {
+            let mut live = self.state.lock().expect("publisher");
+            live.view = target.clone();
+            live.view_drawn = None;
+            live.view_sent.clear();
+            live.view_notes.clear();
+        }
+        if *target == ViewTarget::Main {
+            self.ui(|v| v.take(crate::view::OVERLAY, crate::agent_view::NODE));
+        }
+        self.ui_input_prompt();
+        self.ui_views();
+        self.view_wake.notify_one();
+    }
+
+    /// The view on screen.
+    pub fn current_view(&self) -> ViewTarget {
+        self.state.lock().expect("publisher").view.clone()
+    }
+
+    /// The footer's switcher (decisions 0031 §4, 0033 §1): `main`, every
+    /// agent that runs, in the session's order, and the view on screen — a
+    /// finished agent stays only while its view is open, and a process only
+    /// while its log is. Shown while there is more than main's; the view on
+    /// screen named; each entry's state for its colour (0033 §2).
+    fn ui_views(&self) {
+        let (views, view, states) = {
+            let live = self.state.lock().expect("publisher");
+            let on = live.view.name().to_owned();
+            let running = |a: &str| live.view_states.get(a).is_none_or(|s| *s == orrery_proto::ViewState::Running);
+            let mut views = vec![orrery_agents::MAIN.to_owned()];
+            views.extend(live.view_agents.iter().filter(|a| **a == on || running(a)).cloned());
+            if !views.contains(&on) {
+                views.push(on.clone());
+            }
+            let view = (live.view != ViewTarget::Main).then_some(on);
+            if views.len() < 2 {
+                (Vec::new(), view, std::collections::BTreeMap::new())
+            } else {
+                let states = views
+                    .iter()
+                    .skip(1)
+                    .filter_map(|v| live.view_states.get(v).map(|s| (v.clone(), *s)))
+                    .collect();
+                (views, view, states)
+            }
+        };
+        self.ui(|v| {
+            v.footer_with(|f| {
+                f.views = views;
+                f.view = view;
+                f.view_states = states;
+            })
+        });
+    }
+
+    /// Wake the view loop: something the view on screen shows may have
+    /// changed.
+    pub fn view_changed(&self) {
+        self.view_wake.notify_one();
+    }
+
+    /// Until something wakes the view loop.
+    pub async fn view_woken(&self) {
+        self.view_wake.notified().await;
+    }
+
+    /// Draw the view on screen — an agent's header, the switcher — from the
+    /// state as it is now, and return once it is out. A run settles only
+    /// after this, so a client that stops at the run's end (`attach`) has
+    /// seen how the agent it watched ended. Nothing to do on main's view;
+    /// never waits more than a second.
+    pub async fn flush_view(&self) {
+        if self.current_view() == ViewTarget::Main {
+            return;
+        }
+        let mut drawn = self.view_flushed.subscribe();
+        let asked = self.view_flush_asked.fetch_add(1, Ordering::SeqCst) + 1;
+        self.view_wake.notify_one();
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            drawn.wait_for(|done| *done >= asked),
+        )
+        .await;
+    }
+
+    /// For the view loop: the flush asked for as a round begins.
+    pub fn view_flush_asked(&self) -> u64 {
+        self.view_flush_asked.load(Ordering::SeqCst)
+    }
+
+    /// For the view loop: a round that began at `asked` is drawn.
+    pub fn view_flush_drawn(&self, asked: u64) {
+        self.view_flushed.send_if_modified(|done| {
+            let newer = asked > *done;
+            if newer {
+                *done = asked;
+            }
+            newer
+        });
+    }
+
+    /// What the person typed into an agent's view reached its inbox: drawn
+    /// pending until the agent's thread shows it.
+    pub fn view_sent(&self, text: &str) {
+        self.state.lock().expect("publisher").view_sent.push(text.to_owned());
+        self.view_wake.notify_one();
+    }
+
+    /// Something the view says of itself: a message it could not deliver.
+    pub fn view_note(&self, text: &str) {
+        self.state.lock().expect("publisher").view_notes.push(text.to_owned());
+        self.view_wake.notify_one();
+    }
+
+    /// What the view on screen has pending: typed messages and notes.
+    pub fn view_extras(&self) -> (Vec<String>, Vec<String>) {
+        let live = self.state.lock().expect("publisher");
+        (live.view_sent.clone(), live.view_notes.clone())
+    }
+
+    /// An agent's branch, once seen, for its view after its run is over.
+    pub fn remember_branch(&self, agent: &str, branch: BranchId) {
+        self.state.lock().expect("publisher").branches.insert(agent.to_owned(), branch);
+    }
+
+    /// The branch an agent ran on, when it was ever seen.
+    pub fn branch_of(&self, agent: &str) -> Option<BranchId> {
+        self.state.lock().expect("publisher").branches.get(agent).copied()
+    }
+
+    /// Draw the view `for_view` with these props: the `agentview` element in
+    /// the overlay, covering the thread. Nothing when the person has moved
+    /// on meanwhile, or when nothing changed.
+    pub fn draw_view(&self, for_view: &ViewTarget, props: serde_json::Value) {
+        {
+            let mut live = self.state.lock().expect("publisher");
+            if live.view != *for_view || *for_view == ViewTarget::Main || live.view_drawn.as_ref() == Some(&props) {
+                return;
+            }
+            live.view_drawn = Some(props.clone());
+        }
+        let node = orrery_proto::Node::new(orrery_proto::NodeKind::Element {
+            el: crate::agent_view::EL.to_owned(),
+            props,
+        });
+        self.ui(|v| v.put(crate::view::OVERLAY, crate::agent_view::NODE, node));
+    }
+
+    fn draw_tasks(&self, tasks: &[orrery_proto::TaskInfo]) {
+        let props = tasks_view(tasks, unix_ms());
+        {
+            let mut live = self.state.lock().expect("publisher");
+            if live.tasks_drawn.as_ref() == Some(&props) {
+                return;
+            }
+            live.tasks_drawn = Some(props.clone());
+        }
+        let node = orrery_proto::Node::new(orrery_proto::NodeKind::Element {
+            el: TASKS.to_owned(),
+            props,
+        });
+        self.ui(|v| v.put(crate::view::DOCK, TASKS, node));
+    }
+
+    /// A spawn asked for an agent the main thread waits on (decisions 0025,
+    /// 0026): its block is drawn now, before its brief is written, so the
+    /// thread is not blank while the brief call runs.
+    pub fn agent_starting(&self, id: &str, parent: &str, attached: bool) {
+        if !attached || parent != orrery_agents::MAIN {
+            return;
+        }
+        let now = self.hub.clock().now_ms();
+        {
+            let mut live = self.state.lock().expect("publisher");
+            live.agent_started.insert(id.to_owned(), now);
+            live.agent_blocks
+                .insert(id.to_owned(), ("running".to_owned(), BRIEFING.to_owned()));
+        }
+        self.agent_block(id, "running", 0, BRIEFING);
+    }
+
+    /// A spawn whose block was drawn did not start: the block says why.
+    pub fn agent_not_started(&self, id: &str, why: &str) {
+        let started = {
+            let mut live = self.state.lock().expect("publisher");
+            if live.agent_blocks.remove(id).is_none() {
+                return;
+            }
+            live.agent_started.remove(id)
+        };
+        let ms = started.map_or(0, |s| self.hub.clock().now_ms().saturating_sub(s));
+        self.agent_block(id, "failed", ms, why);
+    }
+
+    /// One attached agent's block, under the agent's id.
+    fn agent_block(&self, id: &str, state: &str, ms: u64, step: &str) {
+        // The agent's name, without the tree's `-<n>`: `code-reviewer-1`
+        // is drawn `code-reviewer`, as its result will be.
+        let name = id
+            .rsplit_once('-')
+            .filter(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            .map_or(id, |(name, _)| name);
+        let mut block = orrery_ext_api::offer::agent_result_surface(name, state, ms, step);
+        block.id = Some(orrery_ext_api::offer::surface_id(id));
+        self.surface(block);
+    }
+
+    /// Attached agents of the main thread as one block each in the thread
+    /// (decisions 0025, 0027): `orrery.agent-result` under the agent's id,
+    /// `running` with its step while it works, `stopped` when it was
+    /// cancelled. Its end is the tool's result under the same id, which
+    /// replaces the block in place.
+    pub fn agent_blocks(&self, agents: &[orrery_proto::AgentInfo], attached: &dyn Fn(&str) -> bool) {
+        let now = self.hub.clock().now_ms();
+        let mut draw = Vec::new();
+        {
+            let mut live = self.state.lock().expect("publisher");
+            for a in agents {
+                if a.parent.as_deref() == Some("main") && attached(&a.id) && !live.agent_blocks.contains_key(&a.id) {
+                    live.agent_blocks.insert(a.id.clone(), (String::new(), String::new()));
+                }
+                if !live.agent_blocks.contains_key(&a.id) {
+                    continue;
+                }
                 let started = *live.agent_started.entry(a.id.clone()).or_insert(now);
                 let (state, step) = match &a.status {
                     orrery_proto::AgentStatus::Busy { task } => (
@@ -544,64 +947,23 @@ impl Publisher {
                     orrery_proto::AgentStatus::Waiting { on, why } => {
                         ("running", format!("waiting on {} ({why})", on.join(", ")))
                     }
-                    orrery_proto::AgentStatus::Idle => ("done", "idle".to_owned()),
-                    orrery_proto::AgentStatus::Parked => ("done", "parked".to_owned()),
-                    orrery_proto::AgentStatus::Stopped { reason } => match reason.as_str() {
-                        "completed" => ("done", "done".to_owned()),
-                        "cancelled" => ("stopped", "stopped".to_owned()),
-                        other => ("error", other.to_owned()),
-                    },
-                    _ => ("running", String::new()),
+                    orrery_proto::AgentStatus::Stopped { reason } if reason == "cancelled" => {
+                        ("stopped", String::new())
+                    }
+                    // Done or failed: the tool's result says how, in place.
+                    _ => continue,
                 };
-                let secs = now.saturating_sub(started) / 1000;
-                // Lineage (decision 0014): who created it, when not the main
-                // agent — every agent's creator is visible, whatever the shape.
-                let step = match a.parent.as_deref() {
-                    Some(creator) if creator != "main" => format!("by {creator} · {step}"),
-                    _ => step,
-                };
-                rows.push(serde_json::json!({
-                    "name": a.id,
-                    "state": state,
-                    "step": step,
-                    "tokens": "—",
-                    "elapsed": format!("{secs}s"),
-                }));
+                let last = (state.to_owned(), step.clone());
+                if live.agent_blocks.get(&a.id) == Some(&last) {
+                    continue;
+                }
+                live.agent_blocks.insert(a.id.clone(), last);
+                draw.push((a.id.clone(), state, step, now.saturating_sub(started)));
             }
-            if rows.is_empty() {
-                live.agent_started.clear();
-                live.agent_steps.clear();
-                live.agents_note = None;
-            }
-            (rows, live.agents_note.clone())
-        };
-        if rows.is_empty() {
-            self.ui(|v| v.take(crate::view::DOCK, AGENTS));
-        } else {
-            let mut props = serde_json::json!({ "items": rows });
-            if let Some(note) = note {
-                props["note"] = serde_json::json!([note, true]);
-            }
-            let node = orrery_proto::Node::new(orrery_proto::NodeKind::Element {
-                el: "agents".to_owned(),
-                props,
-            });
-            self.ui(|v| v.put(crate::view::DOCK, AGENTS, node));
         }
-    }
-
-    /// The line under the agents panel while agents close, or none
-    /// (decision 0014 §6): the panel redraws with it.
-    pub fn ui_agents_note(&self, note: Option<String>) {
-        let agents = {
-            let mut live = self.state.lock().expect("publisher");
-            if live.agents_note == note {
-                return;
-            }
-            live.agents_note = note;
-            live.agents_seen.clone()
-        };
-        self.ui_agents(&agents);
+        for (id, state, step, ms) in draw {
+            self.agent_block(&id, state, ms, &step);
+        }
     }
 
     /// Input that joined the run in flight (decision 0008): drawn inside
@@ -650,6 +1012,80 @@ impl Publisher {
             },
         });
     }
+}
+
+/// The props of the view on screen (decision 0031 §4), or `None` on main's.
+/// An agent's header reads its task (state, age) or, failing that, the run;
+/// its thread is its branch's rows. A process's is its task and its log's
+/// tail.
+async fn view_props(harness: &Harness, publisher: &Publisher, target: &ViewTarget) -> Option<serde_json::Value> {
+    let now = unix_ms();
+    match target {
+        ViewTarget::Main => None,
+        ViewTarget::Agent(id) => {
+            let branch = orrery_agents::branch_of(harness.agents(), id).or_else(|| publisher.branch_of(id));
+            let rows = match branch {
+                Some(b) => {
+                    publisher.remember_branch(id, b);
+                    harness.store().turns(b).await.unwrap_or_default()
+                }
+                None => Vec::new(),
+            };
+            // Its state read after its thread: an agent that ended while the
+            // thread was read is drawn ended, not with the state from before.
+            let task = harness.tasks().list().into_iter().find(|t| t.agent.as_deref() == Some(id));
+            let (state, age) = match (&task, harness.agents().get(id)) {
+                (Some(t), _) => (t.state.word().to_owned(), orrery_agents::tasks::age(t.started_ms, now)),
+                (None, Some(a)) => (a.status.word().to_owned(), String::new()),
+                (None, None) => ("unknown".to_owned(), String::new()),
+            };
+            let (sent, notes) = publisher.view_extras();
+            Some(crate::agent_view::agent_props(id, &state, &age, &rows, &sent, &notes))
+        }
+        ViewTarget::Task(id) => {
+            let task = harness.tasks().get(id)?;
+            let log = task.log.as_deref().map(|p| crate::agent_view::tail(std::path::Path::new(p))).unwrap_or_default();
+            Some(crate::agent_view::process_props(&task, now, &log))
+        }
+    }
+}
+
+/// What an attached agent's block says while its brief is written.
+const BRIEFING: &str = "writing its brief";
+
+fn unix_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// `/tasks` as the host declares it (decision 0027; plan 32 part D's
+/// contract): every task the indicator counts — attached agents included
+/// since decision 0031 — oldest first, each a `TaskRow`; an agent's row
+/// names its agent, which Enter sends back as `view.switch`. The cursor is
+/// the client's.
+fn tasks_view(tasks: &[orrery_proto::TaskInfo], now_ms: i64) -> serde_json::Value {
+    let items: Vec<serde_json::Value> = tasks
+        .iter()
+        .map(|t| {
+            let mut row = serde_json::json!({
+                "id": t.id,
+                "kind": t.kind.word(),
+                "label": t.label,
+                "state": t.state.word(),
+                "age": orrery_agents::tasks::age(t.started_ms, now_ms),
+                "port": t.port,
+            });
+            if let Some(agent) = &t.agent {
+                row["agent"] = serde_json::json!(agent);
+            }
+            if t.attached {
+                row["attached"] = serde_json::json!(true);
+            }
+            row
+        })
+        .collect();
+    serde_json::json!({ "items": items, "cursor": null })
 }
 
 /// **A surface the kernel produced, reaching the client.**
@@ -705,27 +1141,19 @@ impl Provider for Narrating {
         cancel: CancellationToken,
     ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
         let publisher = self.publisher.clone();
-        // A sub-agent's stream is not the main agent's message: the agents
-        // panel shows what it is doing, and its answer reaches the main agent
-        // as a report (decision 0008).
+        // A sub-agent's stream is not the main agent's message: its block
+        // says what it is doing, and its answer reaches the main agent as a
+        // report (decision 0008). Its calls and its text live in its own view
+        // (decision 0031 §4, answering 0024's first question): main's thread
+        // keeps only the block.
         if let Some(agent) = orrery_kernel::current_agent().filter(|a| a != "main") {
             let publisher = publisher.clone();
             return self
                 .inner
                 .stream(req, cancel)
                 .map(move |item| {
-                    match &item {
-                        // Its calls reach the thread as folded lines, like the
-                        // main agent's: one line each, the output only when
-                        // opened (decision 0024). Its text does not.
-                        Ok(ModelEvent::ToolUseStart { call, name }) => {
-                            publisher.agent_step(&agent, &format!("running {name}"));
-                            publisher.tool_started(*call, name);
-                        }
-                        Ok(ModelEvent::ToolUseDelta { call, json_fragment }) => {
-                            publisher.tool_args(*call, json_fragment);
-                        }
-                        _ => {}
+                    if let Ok(ModelEvent::ToolUseStart { name, .. }) = &item {
+                        publisher.agent_step(&agent, &format!("running {name}"));
                     }
                     item
                 })
@@ -951,9 +1379,11 @@ impl ProviderAuth for NoModel {
 fn stopped_by(kind: orrery_proto::BudgetKind) -> String {
     match kind {
         orrery_proto::BudgetKind::Tokens => "the conversation no longer fits the model's context window. /new starts a fresh one; a provider that takes `contextLength` in its [providers.<id>] table can be given a bigger window".to_owned(),
-        orrery_proto::BudgetKind::Turns => "the turn reached its limit of model passes (budget.maxTurns). Ask again to carry on".to_owned(),
-        orrery_proto::BudgetKind::WallClock => "the turn ran past its time limit (budget.wallClockMs)".to_owned(),
-        orrery_proto::BudgetKind::Usd => "the turn reached its spending limit (budget.maxUsd)".to_owned(),
+        // Decision 0029: say which limit, and the flag and the key that set
+        // it, as `run -p`'s stop does.
+        orrery_proto::BudgetKind::Turns => "stopped by the turns limit. Ask again to carry on; raise it for a session with `orrery --max-turns <n>`, or once with `[budget] maxTurns` in ~/.orrery/config.toml".to_owned(),
+        orrery_proto::BudgetKind::WallClock => "stopped by the time limit. Raise it with `[budget] wallClockMs` in ~/.orrery/config.toml".to_owned(),
+        orrery_proto::BudgetKind::Usd => "stopped by the cost limit. Raise it for a session with `orrery --budget <usd>`, or once with `[budget] maxUsd` in ~/.orrery/config.toml".to_owned(),
         other => format!("the turn reached a limit: {other:?}"),
     }
 }
@@ -1080,12 +1510,20 @@ impl SessionStore for Recording {
     }
 
     async fn append(&self, lease: &BranchLease, turn: NewTurn) -> Result<TurnId, SessionError> {
-        // Every agent's call settles in the thread: a folded line whose
-        // output opens on demand (decision 0024).
-        if let TurnKind::ToolResult { call, outcome, .. } = &turn.kind {
+        // Main's calls settle in main's thread: a folded line whose output
+        // opens on demand (decision 0024). A sub-agent's settle in its own
+        // view, which reads its branch (decision 0031 §4).
+        let sub_agent = orrery_kernel::current_agent().filter(|a| a != orrery_agents::MAIN);
+        if sub_agent.is_none()
+            && let TurnKind::ToolResult { call, outcome, .. } = &turn.kind
+        {
             self.publisher.tool_settled(*call, outcome.clone());
         }
-        self.inner.append(lease, turn).await
+        let appended = self.inner.append(lease, turn).await;
+        if sub_agent.is_some() {
+            self.publisher.view_changed();
+        }
+        appended
     }
 
     async fn branch(&self, from: TurnId, label: &str) -> Result<BranchId, SessionError> {
@@ -1406,18 +1844,115 @@ impl Session {
         publisher.resolve_with(Arc::new(move |name| {
             registry.resolve(name, &scope).r#ref().cloned()
         }));
-        // The agents panel follows the tree (decision 0008).
+        // An attached agent is a block in the thread (decision 0025), drawn
+        // from the moment its spawn is asked for.
         {
             let mut events = harness.agents().subscribe();
             let agents = harness.agents().clone();
             let publisher = publisher.clone();
             harness.handle().spawn(async move {
-                // A lagged receiver only missed events it would have redrawn
-                // from `list()` anyway; a closed one means the tree is gone.
-                while let Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) =
-                    events.recv().await
-                {
-                    publisher.ui_agents(&agents.list());
+                loop {
+                    match events.recv().await {
+                        Ok(orrery_agents::AgentEvent::Starting { id, parent, attached }) => {
+                            publisher.agent_starting(&id, &parent, attached);
+                        }
+                        Ok(orrery_agents::AgentEvent::NotStarted { id, why }) => {
+                            publisher.agent_not_started(&id, &why);
+                        }
+                        // A report joining main's turn in flight (decision
+                        // 0032 §1) says so in it; one that woke main opens
+                        // its own turn instead (`submit_led`).
+                        Ok(orrery_agents::AgentEvent::Reported { to, headline, woke: false, .. })
+                            if to == orrery_agents::MAIN =>
+                        {
+                            publisher.note(&headline);
+                        }
+                        // A lagged receiver only missed events it redraws
+                        // from `list()` anyway.
+                        Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                        // The tree is gone.
+                        Err(_) => return,
+                    }
+                    let list = agents.list();
+                    // Each agent's branch, kept for its view (decision 0031
+                    // §4): the run that holds it ends before a person may
+                    // look.
+                    for a in list.iter().filter(|a| a.id != orrery_agents::MAIN) {
+                        if publisher.branch_of(&a.id).is_none()
+                            && let Some(b) = orrery_agents::branch_of(&agents, &a.id)
+                        {
+                            publisher.remember_branch(&a.id, b);
+                        }
+                    }
+                    publisher.agent_blocks(&list, &|id| agents.is_attached(id));
+                    publisher.view_changed();
+                }
+            });
+        }
+        // The view on screen (decision 0031 §4): an agent's thread from its
+        // start, then live — redrawn when its branch gains a row, when the
+        // person types into it, and each half second for its header's age;
+        // a process's log, followed the same way. Nothing goes out when
+        // nothing changed.
+        {
+            // Weak: the loop must not keep the harness alive past its session.
+            let (weak, publisher) = (Arc::downgrade(&harness), publisher.clone());
+            harness.handle().spawn(async move {
+                let mut tick = tokio::time::interval(std::time::Duration::from_millis(500));
+                tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                loop {
+                    tokio::select! {
+                        () = publisher.view_woken() => {}
+                        _ = tick.tick() => {}
+                    }
+                    let Some(harness) = weak.upgrade() else { return };
+                    // A flush (a run settling) draws the switcher too, from
+                    // the tasks as they are now, not as the tasks loop last
+                    // drew them.
+                    let asked = publisher.view_flush_asked();
+                    if asked > *publisher.view_flushed.borrow() {
+                        publisher.ui_tasks(&harness.tasks().list());
+                    }
+                    let target = publisher.current_view();
+                    if let Some(props) = view_props(&harness, &publisher, &target).await {
+                        publisher.draw_view(&target, props);
+                    }
+                    publisher.view_flush_drawn(asked);
+                }
+            });
+        }
+        // Tasks (decision 0027): every change on the wire, the status line's
+        // count, and `/tasks` while it is open — whose ages tick each second.
+        {
+            let tasks = harness.tasks().clone();
+            let mut events = tasks.subscribe();
+            let publisher = publisher.clone();
+            publisher.ui_tasks(&tasks.list());
+            harness.handle().spawn(async move {
+                let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
+                tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                loop {
+                    tokio::select! {
+                        event = events.recv() => match event {
+                            Ok(event) => {
+                                publisher.task_changed(event.task());
+                                publisher.ui_tasks(&tasks.list());
+                                // An agent's view header reads its task's
+                                // state: redrawn now, not on the next tick,
+                                // which may come after its run has ended.
+                                publisher.view_changed();
+                            }
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                                publisher.ui_tasks(&tasks.list());
+                            }
+                            Err(_) => return,
+                        },
+                        _ = tick.tick() => {
+                            if publisher.tasks_open() {
+                                publisher.ui_tasks(&tasks.list());
+                            }
+                        }
+                    }
                 }
             });
         }
@@ -1482,8 +2017,29 @@ impl Session {
         prompt: String,
         cancel: CancellationToken,
     ) -> Result<Completed, orrery_kernel::KernelError> {
+        Self::submit_led(harness, publisher, turn, prompt, cancel, None).await
+    }
+
+    /// [`Session::submit`], for a turn nobody typed: a sub-agent's report
+    /// that woke main (decision 0032 §1). `lead` opens the turn in place of
+    /// the typed line — `sub-1 finished · completed` — then main answers.
+    ///
+    /// # Errors
+    ///
+    /// As [`Session::submit`].
+    pub async fn submit_led(
+        harness: Arc<Harness>,
+        publisher: Arc<Publisher>,
+        turn: TurnId,
+        prompt: String,
+        cancel: CancellationToken,
+        lead: Option<String>,
+    ) -> Result<Completed, orrery_kernel::KernelError> {
         publisher.turn_started(turn);
         publisher.ui_steerable(turn);
+        if let Some(lead) = &lead {
+            publisher.note(lead);
+        }
         // The store is keyed by turn, which is what makes sealing possible; the
         // harness has no other way to know which turn is running.
         harness.surfaces().begin_turn(turn);
@@ -1553,6 +2109,11 @@ impl Session {
                     RunStop::Denied { reason, .. } => {
                         publisher.error("run.denied", reason, false);
                     }
+                    // Left, not stopped (decision 0028): drawn as cut off by
+                    // the harness going away; `--continue` carries it on.
+                    RunStop::Closed { .. } => {
+                        publisher.cancelled(turn, orrery_proto::CancelReason::Shutdown);
+                    }
                     RunStop::Cancelled { reason, .. } => {
                         publisher.cancelled(turn, *reason);
                         if *reason != orrery_proto::CancelReason::User {
@@ -1565,6 +2126,7 @@ impl Session {
                     }
                     _ => {}
                 }
+                publisher.flush_view().await;
                 let tools = publisher.turn_settled(turn, stop.usage());
                 Ok(Completed { stop, tools })
             }
@@ -1628,69 +2190,259 @@ mod agents_panel {
             .join("\n")
     }
 
-    fn agent(id: &str, status: orrery_proto::AgentStatus) -> orrery_proto::AgentInfo {
-        orrery_proto::AgentInfo {
+    fn task(
+        id: &str,
+        kind: orrery_proto::TaskKind,
+        state: orrery_proto::TaskState,
+        attached: bool,
+    ) -> orrery_proto::TaskInfo {
+        orrery_proto::TaskInfo {
             id: id.into(),
-            parent: Some("main".into()),
-            depth: 1,
-            status,
-            availability: orrery_proto::Availability::Open,
-            locked_by: None,
+            kind,
+            label: format!("{id} label"),
+            state,
+            started_ms: unix_ms() - 12_000,
+            attached,
+            agent: None,
+            port: (kind == orrery_proto::TaskKind::Process).then_some(5173),
+            log: None,
+            pid: None,
+            exit: None,
         }
     }
 
-    /// Decision 0014: the panel names an agent's creator when it is not the
-    /// main agent, and says so while agents close.
+    /// Decisions 0027 and 0031: the indicator counts what runs by kind —
+    /// every running agent, attached ones included, and every running
+    /// process — each hidden at none; `/tasks` is the `tasks` element in the
+    /// dock, listing every task with its agent, and goes when closed. No
+    /// agents panel.
     #[test]
-    fn the_panel_shows_lineage_and_closing() {
+    fn the_indicator_counts_by_kind_and_tasks_opens_the_list() {
+        use orrery_proto::{TaskKind, TaskState};
         let (hub, publisher) = declared();
-        let grandchild = orrery_proto::AgentInfo {
-            parent: Some("sub-1".into()),
-            depth: 2,
-            ..agent("sub-2", orrery_proto::AgentStatus::Busy { task: "read".into() })
+        let mut tasks = vec![
+            task("t1", TaskKind::Agent, TaskState::Running, true),
+            task("t2", TaskKind::Agent, TaskState::Running, false),
+            task("t3", TaskKind::Process, TaskState::Running, false),
+            task("t4", TaskKind::Process, TaskState::Lost, false),
+            task("t5", TaskKind::Agent, TaskState::Done, false),
+        ];
+        tasks[1].agent = Some("sub-1".into());
+        publisher.ui_tasks(&tasks);
+        let doc = || publisher.view.lock().unwrap().as_ref().unwrap().doc().clone();
+        let footer = |d: &orrery_proto::UiDoc| match &d.nodes[&orrery_proto::NodeId::new("footer")].kind {
+            orrery_proto::NodeKind::Footer { tasks, agents, .. } => (*agents, *tasks),
+            _ => panic!("the footer"),
         };
-        publisher.ui_agents(&[agent("sub-1", orrery_proto::AgentStatus::Busy { task: "plan".into() }), grandchild]);
-        let got = wire(&hub);
-        assert!(got.contains("by sub-1 · read"), "{got}");
-        assert!(!got.contains("by main"), "the main agent is not named: {got}");
-        publisher.ui_agents_note(Some("closing 2 agents… esc again to force".into()));
-        assert!(wire(&hub).contains("closing 2 agents… esc again to force"));
+        assert_eq!(footer(&doc()), (Some(2), Some(1)), "2 agents, the attached one counted; 1 process, the lost one not");
+        assert!(!doc().nodes.contains_key(&orrery_proto::NodeId::new(TASKS)), "closed until asked");
+
+        publisher.ui_tasks_open(&tasks);
+        let d = doc();
+        let orrery_proto::NodeKind::Element { el, props } = &d.nodes[&orrery_proto::NodeId::new(TASKS)].kind else {
+            panic!("an element")
+        };
+        assert_eq!(el, "tasks");
+        let ids: Vec<&str> = props["items"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["t1", "t2", "t3", "t4", "t5"], "every task, attached included: {props}");
+        assert_eq!(props["items"][0]["attached"], true);
+        assert_eq!(props["items"][1]["agent"], "sub-1", "an agent's row names its agent for view.switch");
+        assert_eq!(props["items"][2]["kind"], "process");
+        assert_eq!(props["items"][2]["state"], "running");
+        assert_eq!(props["items"][2]["port"], 5173);
+        assert_eq!(props["items"][2]["age"], "12s");
+        assert_eq!(props["items"][3]["state"], "lost");
+        assert!(props["cursor"].is_null());
+
+        publisher.ui_tasks(&tasks[3..]);
+        assert_eq!(footer(&doc()), (None, None), "hidden at none");
+        publisher.ui_tasks(&tasks[2..3]);
+        assert_eq!(footer(&doc()), (None, Some(1)), "processes alone");
+        publisher.ui_tasks_close();
+        assert!(!doc().nodes.contains_key(&orrery_proto::NodeId::new(TASKS)));
+        assert!(!wire(&hub).contains(r#""el":"agents""#), "no agents panel");
     }
 
-    /// Decision 0008: the dock holds the agents panel while the run has
-    /// sub-agents, a waiting one says whom it waits on, and the panel goes
-    /// when none is left. The main agent alone shows no panel.
+    /// Decision 0031 §3, §5: `view.switch` names an agent, a task, or main.
     #[test]
-    fn the_panel_follows_the_tree() {
+    fn view_switch_reads_an_agent_a_task_or_main() {
+        use serde_json::json;
+        assert_eq!(ViewTarget::of(&json!({ "agent": "sub-1", "task": "t1" })), Some(ViewTarget::Agent("sub-1".into())));
+        assert_eq!(ViewTarget::of(&json!({ "task": "t3" })), Some(ViewTarget::Task("t3".into())));
+        assert_eq!(ViewTarget::of(&json!("sub-2")), Some(ViewTarget::Agent("sub-2".into())));
+        assert_eq!(ViewTarget::of(&json!({ "agent": "main" })), Some(ViewTarget::Main));
+        assert_eq!(ViewTarget::of(&json!({})), None);
+        assert_eq!(ViewTarget::of(&json!({ "agent": "" })), None);
+    }
+
+    /// Decision 0031 §4: `view.switch` closes the list and the view covers
+    /// the thread — the `agentview` element in the overlay, drawn when the
+    /// view loop has its props; the input's label names the agent typing
+    /// goes to; the switcher lists main and every agent, the one on screen
+    /// named. A process's log is read-only. `main` takes the view away and
+    /// the input is a plain prompt again. A redraw with nothing new sends
+    /// nothing, and props for a view the person left are dropped.
+    #[test]
+    fn view_switch_covers_the_thread_labels_the_input_and_names_the_view() {
+        use orrery_proto::{NodeId, NodeKind, TaskKind, TaskState};
         let (hub, publisher) = declared();
-        let main = orrery_proto::AgentInfo {
-            parent: None,
-            depth: 0,
-            ..agent("main", orrery_proto::AgentStatus::Busy { task: String::new() })
+        let mut tasks = vec![
+            task("t1", TaskKind::Agent, TaskState::Running, false),
+            task("t2", TaskKind::Agent, TaskState::Done, true),
+            task("t3", TaskKind::Process, TaskState::Running, false),
+        ];
+        tasks[0].agent = Some("dir-finder-1".into());
+        tasks[1].agent = Some("code-reviewer-1".into());
+        publisher.ui_tasks(&tasks);
+        let doc = || publisher.view.lock().unwrap().as_ref().unwrap().doc().clone();
+        let footer = |d: &orrery_proto::UiDoc| match &d.nodes[&NodeId::new("footer")].kind {
+            NodeKind::Footer { views, view, .. } => (views.clone(), view.clone()),
+            _ => panic!("the footer"),
         };
-        publisher.ui_agents(std::slice::from_ref(&main));
-        assert!(!wire(&hub).contains("\"el\":\"agents\""), "no sub-agents, no panel");
-
-        publisher.ui_agents(&[
-            main.clone(),
-            agent("sub-1", orrery_proto::AgentStatus::Busy { task: "count the crates".into() }),
-            agent(
-                "sub-2",
-                orrery_proto::AgentStatus::Waiting {
-                    on: vec!["sub-1".into()],
-                    why: "ask".into(),
-                },
-            ),
-        ]);
-        let text = wire(&hub);
-        assert!(text.contains("\"el\":\"agents\""), "{text}");
-        assert!(text.contains("waiting on sub-1 (ask)"), "{text}");
-
-        publisher.ui_agents(&[main]);
-        assert!(wire(&hub).contains("/ui/nodes/agents"), "taken away again");
-        assert!(
-            wire(&hub).contains("\"op\":\"remove\""),
-            "the panel is removed when no sub-agent is left"
+        assert_eq!(
+            footer(&doc()),
+            (vec!["main".to_owned(), "dir-finder-1".into()], None),
+            "main and the agent that runs, not the finished one (decision 0033 §1); main's on screen"
         );
+        publisher.ui_tasks_open(&tasks);
+        let target = ViewTarget::Agent("dir-finder-1".into());
+        publisher.view_switch(&target);
+        let d = doc();
+        assert!(!d.nodes.contains_key(&NodeId::new(TASKS)), "the list closed");
+        assert_eq!(footer(&d).1.as_deref(), Some("dir-finder-1"), "the switcher names the view");
+        let NodeKind::Input { label, placeholder, mode, .. } = &d.nodes[&NodeId::new("input")].kind else { panic!("input") };
+        assert_eq!(label.as_deref(), Some("to dir-finder-1"), "the label names who typing goes to");
+        assert!(placeholder.contains("steer") && *mode == orrery_proto::InputMode::Prompt);
+        publisher.ui_input_prompt();
+        let NodeKind::Input { label, .. } = &doc().nodes[&NodeId::new("input")].kind else { panic!("input") };
+        assert_eq!(label.as_deref(), Some("to dir-finder-1"), "a turn settling keeps the view's label");
+
+        let props = serde_json::json!({ "kind": "agent", "id": "dir-finder-1", "name": "dir-finder-1", "state": "running", "age": "3m", "turns": 8, "items": [] });
+        publisher.draw_view(&target, props.clone());
+        let d = doc();
+        let NodeKind::Element { el, props: drawn } = &d.nodes[&NodeId::new(crate::agent_view::NODE)].kind else { panic!("the view") };
+        assert_eq!((el.as_str(), drawn), ("agentview", &props));
+        assert_eq!(d.nodes[&NodeId::new("overlay")].children, [NodeId::new(crate::agent_view::NODE)], "it covers the thread");
+        let frames = wire(&hub).lines().count();
+        publisher.draw_view(&target, props.clone());
+        assert_eq!(wire(&hub).lines().count(), frames, "nothing new, nothing sent");
+        publisher.draw_view(&ViewTarget::Agent("code-reviewer-1".into()), props.clone());
+        assert_eq!(wire(&hub).lines().count(), frames, "props for a view not on screen are dropped");
+
+        publisher.view_switch(&ViewTarget::Task("t3".into()));
+        let d = doc();
+        let NodeKind::Input { mode, label, .. } = &d.nodes[&NodeId::new("input")].kind else { panic!("input") };
+        assert_eq!((*mode, label.as_deref()), (orrery_proto::InputMode::Disabled, Some("log")), "a log is read-only");
+        assert_eq!(footer(&d).0.last().map(String::as_str), Some("t3"), "an open log joins the switcher");
+
+        publisher.view_switch(&ViewTarget::Main);
+        let d = doc();
+        assert!(!d.nodes.contains_key(&NodeId::new(crate::agent_view::NODE)), "main's thread is back");
+        assert_eq!(footer(&d), (vec!["main".to_owned(), "dir-finder-1".into()], None), "the log left with its view");
+        assert!(matches!(&d.nodes[&NodeId::new("input")].kind, NodeKind::Input { label: None, .. }));
+        publisher.ui_tasks(&tasks[2..]);
+        assert_eq!(footer(&doc()).0, Vec::<String>::new(), "only main's: no switcher");
+    }
+
+    /// Decision 0033 §1–§2: the switcher holds main, the agents that run and
+    /// the view on screen, each with its state. An agent that finishes while
+    /// its view is open stays, in its place, `done`; one that ends while
+    /// nobody looks goes at once; leaving a finished agent's view takes it
+    /// out. Budget stops and kills are `failed`, a person's stop `stopped`.
+    #[test]
+    fn the_switcher_holds_what_runs_and_the_open_view_with_their_states() {
+        use orrery_proto::{NodeId, NodeKind, TaskKind, TaskState, ViewState};
+        let (_hub, publisher) = declared();
+        let doc = || publisher.view.lock().unwrap().as_ref().unwrap().doc().clone();
+        let footer = || match &doc().nodes[&NodeId::new("footer")].kind {
+            NodeKind::Footer { views, view, view_states, .. } => (views.clone(), view.clone(), view_states.clone()),
+            _ => panic!("the footer"),
+        };
+        let agent = |id: &str, name: &str, state| {
+            let mut t = task(id, TaskKind::Agent, state, false);
+            t.agent = Some(name.into());
+            t
+        };
+        let states = |pairs: &[(&str, ViewState)]| pairs.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect::<std::collections::BTreeMap<_, _>>();
+
+        let mut tasks = vec![agent("t1", "sub-1", TaskState::Running), agent("t2", "sub-2", TaskState::Running)];
+        publisher.ui_tasks(&tasks);
+        publisher.view_switch(&ViewTarget::Agent("sub-1".into()));
+        assert_eq!(
+            footer(),
+            (
+                vec!["main".to_owned(), "sub-1".into(), "sub-2".into()],
+                Some("sub-1".into()),
+                states(&[("sub-1", ViewState::Running), ("sub-2", ViewState::Running)])
+            )
+        );
+
+        tasks[0].state = TaskState::Done;
+        publisher.ui_tasks(&tasks);
+        let (views, _, st) = footer();
+        assert_eq!(views, ["main", "sub-1", "sub-2"], "finished while open: it stays, in its place");
+        assert_eq!(st["sub-1"], ViewState::Done);
+
+        tasks[1].state = TaskState::Failed;
+        publisher.ui_tasks(&tasks);
+        assert_eq!(footer().0, ["main", "sub-1"], "ended while nobody looked: gone at once");
+
+        tasks.push(agent("t3", "sub-3", TaskState::Running));
+        publisher.ui_tasks(&tasks);
+        publisher.view_switch(&ViewTarget::Agent("sub-3".into()));
+        assert_eq!(footer().0, ["main", "sub-3"], "leaving a finished agent's view takes it out");
+
+        tasks[2].state = TaskState::Stopped;
+        publisher.ui_tasks(&tasks);
+        assert_eq!(footer().2, states(&[("sub-3", ViewState::Stopped)]), "stopped by a person");
+        tasks[2].state = TaskState::Killed;
+        publisher.ui_tasks(&tasks);
+        assert_eq!(footer().2, states(&[("sub-3", ViewState::Failed)]), "a kill is a failure");
+
+        publisher.view_switch(&ViewTarget::Agent("sub-2".into()));
+        assert_eq!(footer().0, ["main", "sub-2"], "a finished agent is reached again from the list");
+        assert_eq!(footer().2, states(&[("sub-2", ViewState::Failed)]));
+
+        publisher.view_switch(&ViewTarget::Main);
+        assert_eq!(footer(), (Vec::new(), None, states(&[])), "nothing runs, main's on screen: no switcher");
+        let wire = serde_json::to_value(&doc().nodes[&NodeId::new("footer")]).unwrap();
+        assert!(wire.get("view_states").is_none(), "absent when empty: {wire}");
+    }
+
+    /// Decision 0025 with 0026: an attached agent's block is drawn when its
+    /// spawn is asked for, before the brief; one that never starts says why
+    /// under the same id. A background agent has no block.
+    #[test]
+    fn an_attached_agents_block_is_drawn_before_its_brief() {
+        let (hub, publisher) = declared();
+        publisher.agent_starting("code-reviewer-1", "main", true);
+        publisher.agent_starting("sub-1", "main", false);
+        publisher.agent_not_started("code-reviewer-1", "the brief failed");
+        let got = wire(&hub);
+        let id = orrery_ext_api::offer::surface_id("code-reviewer-1").to_string();
+        assert_eq!(got.matches(&format!("/surfaces/{id}")).count(), 2, "drawn, then replaced: {got}");
+        assert!(got.contains("writing its brief") && got.contains("the brief failed"), "{got}");
+        assert!(
+            !got.contains(&orrery_ext_api::offer::surface_id("sub-1").to_string()),
+            "a background agent has no block"
+        );
+    }
+
+    /// Decision 0029, interactive: a budget stop names the limit, the flag
+    /// and the config key, as `run -p`'s does.
+    #[test]
+    fn a_budget_stop_names_the_flag_and_the_key() {
+        let turns = stopped_by(orrery_proto::BudgetKind::Turns);
+        assert!(turns.contains("turns limit") && turns.contains("--max-turns") && turns.contains("[budget] maxTurns"), "{turns}");
+        let usd = stopped_by(orrery_proto::BudgetKind::Usd);
+        assert!(usd.contains("cost limit") && usd.contains("--budget") && usd.contains("[budget] maxUsd"), "{usd}");
+    }
+
+    /// Decision 0014 §6: while agents close, the status says so.
+    #[test]
+    fn closing_agents_are_said_in_the_status() {
+        let (hub, publisher) = declared();
+        publisher.ui_agents_note(Some("closing 2 agents… esc again to force".into()));
+        assert!(wire(&hub).contains("closing 2 agents… esc again to force"));
     }
 }

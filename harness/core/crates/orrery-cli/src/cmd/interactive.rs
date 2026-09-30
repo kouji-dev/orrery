@@ -85,13 +85,74 @@ fn linked(cli: &Cli, factory: Arc<dyn RendererFactory>, def_role: orrery_client_
         if session_resumes(&control) {
             control.0.submit(CONTINUE.to_owned());
         }
-        renderer.render(&mut frames, &control).await
+        // The renderer returns when the person leaves: Ctrl+D, `/quit`. The
+        // terminal closing does not wait for it.
+        let outcome = tokio::select! {
+            outcome = renderer.render(&mut frames, &control) => outcome,
+            () = quit_signal(false) => Ok(()),
+        };
+        // Leaving is not cancelling (decision 0028): what still runs ends
+        // `closed`, and `--continue` carries it on.
+        control.0.close_all();
+        control.0.settle(SETTLE).await;
+        outcome
     });
 
     match outcome {
         Ok(()) => Exit::Ok.exit(),
         Err(e) => fail(Exit::Kernel, e),
     }
+}
+
+/// How long a quit waits for what runs to settle before the process exits.
+pub(crate) const SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The process is asked to go away from outside: the terminal window closing,
+/// a logoff or shutdown, `SIGHUP` / `SIGTERM` — and Ctrl+C when `ctrl_c`, for
+/// a host whose terminal is not in raw mode (`serve`, `run -p`). Never
+/// resolves when none of them can be listened for.
+pub(crate) async fn quit_signal(ctrl_c: bool) {
+    // Each listened for on its own: one this process cannot have is not a
+    // reason to miss the others.
+    macro_rules! on {
+        ($listener:expr) => {
+            async {
+                match $listener {
+                    Ok(mut l) => {
+                        l.recv().await;
+                    }
+                    Err(_) => std::future::pending::<()>().await,
+                }
+            }
+        };
+    }
+    let interrupt = async {
+        if !ctrl_c || tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    #[cfg(windows)]
+    {
+        use tokio::signal::windows;
+        tokio::select! {
+            () = on!(windows::ctrl_close()) => {}
+            () = on!(windows::ctrl_shutdown()) => {}
+            () = on!(windows::ctrl_logoff()) => {}
+            () = on!(windows::ctrl_break()) => {}
+            () = interrupt => {}
+        }
+    }
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        tokio::select! {
+            () = on!(signal(SignalKind::hangup())) => {}
+            () = on!(signal(SignalKind::terminate())) => {}
+            () = interrupt => {}
+        }
+    }
+    #[cfg(not(any(windows, unix)))]
+    interrupt.await;
 }
 
 /// What an interrupted run is continued with.
@@ -225,7 +286,13 @@ fn external(cli: &Cli, spec: &ClientSpec, role: orrery_client_host::Role) -> ! {
     if control.harness().interrupted().is_some() {
         control.submit(CONTINUE.to_owned());
     }
-    match child.wait() {
+    let waited = child.wait();
+    // The client left (decision 0028): what still runs ends `closed`.
+    session.harness().block_on(async {
+        control.close_all();
+        control.settle(SETTLE).await;
+    });
+    match waited {
         Ok(status) if status.success() => Exit::Ok.exit(),
         Ok(_) => Exit::TaskFailed.exit(),
         Err(e) => fail(

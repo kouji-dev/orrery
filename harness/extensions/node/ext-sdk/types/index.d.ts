@@ -65,6 +65,8 @@ export interface Ctx {
   watch: Watch;
   /** The run's event bus, by kind (decision 0014 §5). */
   events: Events;
+  /** The agents this extension spawned (decision 0032 §2). */
+  agents: Agents;
   fs: {
     list(path: string, opts?: { recursive?: boolean; limit?: number }): Promise<Listing>;
     read(path: string, opts?: { limit?: number; offset?: number }): Promise<ReadChunk>;
@@ -143,6 +145,45 @@ export interface Events {
     kinds: EventKind[],
     onEvent: (received: { t: "event"; event: BusEvent } | { t: "lagged"; missed: number }) => void,
   ): Promise<() => Promise<void>>;
+}
+
+/** One agent of the run, as `agents.children()` lists it. */
+export interface AgentInfo {
+  id: string;
+  /** Its creator; absent for main. */
+  parent?: string;
+  depth: number;
+  status: { t: "busy"; task: string } | { t: "waiting"; on: string[]; why: string } | { t: string; [k: string]: unknown };
+  availability: "open" | "focused" | "closed";
+}
+
+/** What `agents.inspect` answers (decision 0030 §2). */
+export interface Inspection {
+  agent: string;
+  parent?: string;
+  /** busy, waiting, idle, parked, stopped. */
+  state: string;
+  /** Where it is, or how it ended: its report, why it failed, what it found so far. */
+  outcome: Record<string, unknown>;
+  current?: string;
+  last_steps: string[];
+  turns: number;
+  cost?: string;
+  thread?: string;
+}
+
+/**
+ * The agents this extension spawned (decision 0032 §2), through core's checks:
+ * an extension reaches only its own; any other id is refused, naming the ones
+ * it has.
+ */
+export interface Agents {
+  children(): Promise<AgentInfo[]>;
+  inspect(id: string, opts?: { thread?: boolean }): Promise<Inspection>;
+  /** Steers a working agent; wakes an idle one. */
+  message(id: string, text: string): Promise<{ to: string; mode: string; asAsked: boolean }>;
+  /** Stops it and everything under it. */
+  stop(id: string): Promise<{ stopped: true }>;
 }
 
 /**

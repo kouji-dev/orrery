@@ -93,8 +93,8 @@ fn a_config_ceiling_stops_a_turn() {
         "a budget stop is exit 3. stderr was: {stderr}"
     );
     assert!(
-        stderr.contains("Usd"),
-        "and it says which ceiling: {stderr}"
+        stderr.contains("cost limit") && stderr.contains("--budget"),
+        "and it says which ceiling, and how to raise it: {stderr}"
     );
 }
 
@@ -155,5 +155,78 @@ fn a_turn_ceiling_comes_from_config_too() {
 
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(3), "stderr was: {stderr}");
-    assert!(stderr.contains("Turns"), "{stderr}");
+    assert!(stderr.contains("turns limit") && stderr.contains("--max-turns"), "{stderr}");
+}
+
+/// Decision 0029 §1: the main agent has no cap by default — twenty passes of
+/// tool calls, past the 16 every run used to stop at, then the answer.
+#[test]
+fn main_has_no_turn_cap_by_default() {
+    let home = home_with("");
+    let ws = workspace();
+    let mut streams = vec!["tool-call.jsonl"; 20];
+    streams.push("text-turn.jsonl");
+
+    let out = run(home.path(), ws.path(), &streams, &["run", "-p", "read the manifest"]);
+
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "stderr was: {stderr}");
+}
+
+/// Decision 0029 §1, the flag route: `--max-turns` caps the main agent for
+/// one run, and beats the file.
+#[test]
+fn max_turns_flag_caps_a_run() {
+    let home = home_with("[budget]
+maxTurns = 40
+");
+    let ws = workspace();
+
+    let out = run(
+        home.path(),
+        ws.path(),
+        &["tool-call.jsonl", "text-turn.jsonl"],
+        &["--max-turns", "1", "run", "-p", "read the manifest"],
+    );
+
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(3), "stderr was: {stderr}");
+    assert!(stderr.contains("turns limit"), "{stderr}");
+}
+
+/// `--budget <usd>` is dollars (`3.5` is $3.50), enforced from priced usage;
+/// `[budget] maxUsd` in dollars does the same from the file.
+#[test]
+fn a_dollar_budget_by_flag_or_by_file_stops_a_run() {
+    const PRICES: &str = "[prices.fixture]
+inputPerMillion = 1000000
+outputPerMillion = 1000000
+";
+    let ws = workspace();
+    for (config, flags) in [
+        (PRICES.to_owned(), vec!["--budget", "0.0001"]),
+        (format!("[budget]
+maxUsd = 0.0001
+
+{PRICES}"), vec![]),
+    ] {
+        let home = home_with(&config);
+        let mut rest = flags.clone();
+        rest.extend(["run", "-p", "read the manifest"]);
+        let out = run(home.path(), ws.path(), &["tool-call.jsonl", "text-turn.jsonl"], &rest);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(3), "{flags:?}: stderr was: {stderr}");
+        assert!(stderr.contains("cost limit"), "{stderr}");
+    }
+}
+
+/// A budget that is not an amount fails before anything runs, saying the form.
+#[test]
+fn a_bad_budget_flag_says_the_form() {
+    let home = home_with("");
+    let ws = workspace();
+    let out = run(home.path(), ws.path(), &["text-turn.jsonl"], &["--budget", "lots", "run", "-p", "x"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("--budget 3.5"), "{stderr}");
 }

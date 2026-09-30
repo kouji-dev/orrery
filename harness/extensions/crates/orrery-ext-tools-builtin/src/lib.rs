@@ -161,13 +161,23 @@ impl NativeExtension for BuiltinTools {
                 .atomic(true)
                 .requiring([Aspect::Read, Aspect::Write]),
             ToolDef::new("bash")
-                .described("Run a shell command, contained and under the call's wall clock.")
+                .described(bash::description())
                 .with_schema(serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "command": { "type": "string" },
+                        "command": {
+                            "type": "string",
+                            "description": if cfg!(windows) {
+                                "One cmd.exe command line, passed as written."
+                            } else {
+                                "One /bin/sh command line, passed as written."
+                            }
+                        },
                         "cwd": { "type": "string" },
-                        "timeout_ms": { "type": "integer" }
+                        "timeout_ms": {
+                            "type": "integer",
+                            "description": "Milliseconds before it is stopped: shorter or longer than the call's wall clock (5 minutes unless configured), which is the default."
+                        }
                     },
                     "required": ["command"]
                 }))

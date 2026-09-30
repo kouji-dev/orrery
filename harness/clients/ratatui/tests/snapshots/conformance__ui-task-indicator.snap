@@ -3,17 +3,17 @@ source: harness/clients/ratatui/tests/conformance.rs
 expression: screen
 ---
 ── live ──
-│ ~/projects/app                                          │
 │ ✓ trusted workspace                                     │
 │ ▲ none · /model to pick one                             │
 ╰─────────────────────────────────────────────────────────╯
 
-── Agents 2 ────────────────────────────────────── ctrl+a ──
-  ✓ sub-1    done                                         5s
-  ✗ sub-2    failed                                       5s
+── Tasks 3 ──────────────────────────────────── esc close ──
+❯ ● agent code-reviewer-1                             20s  ✕
+  ✓ agent dir-finder-1 · find the top 3 folders       14s
+  ● proc  pnpm dev                            :5173    3m  ✕
 ╭──────────────────────────────────────────────────────────╮
 │ ›  Ask anything · / commands                             │
 ╰──────────────────────────────────────────────────────────╯
   enter send · shift+enter newline · ↑ history
-default  ? keys · / commands · shift+tab mode
-— tok                                               no model
+default  ↑↓ move · enter view · x stop · esc close
+1a · 1bg  — tok                                     no model

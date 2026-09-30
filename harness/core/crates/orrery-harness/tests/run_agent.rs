@@ -1,8 +1,10 @@
 //! Plan 31, step 1 (decision 0021): core runs an agent. Its own system prompt
 //! comes after the harness's — in its own run only, never its creator's —
 //! it still only narrows, a fresh one starts with none of its creator's
-//! conversation while a forked one sees it, and a context this build does
-//! not run is refused by name.
+//! conversation while a forked one sees it. Plan 32 part B (decision 0026):
+//! a summary agent starts fresh from a brief its creator's model wrote —
+//! with the creator's brief prompt, or core's default — charged to its own
+//! share (decision 0034), and a brief never widens what it may do.
 
 mod common;
 
@@ -21,10 +23,18 @@ use orrery_session::{NewTurn, TurnKind};
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
 
-/// The fixture model, keeping every system prompt it was sent.
+/// The fixture model, keeping every system prompt it was sent, and the text
+/// of every request's messages.
 struct Recording {
     inner: Arc<Passes>,
     systems: Mutex<Vec<String>>,
+    texts: Mutex<Vec<Vec<String>>>,
+}
+
+impl Recording {
+    fn over(inner: Arc<Passes>) -> Arc<Self> {
+        Arc::new(Self { inner, systems: Mutex::new(Vec::new()), texts: Mutex::new(Vec::new()) })
+    }
 }
 
 impl Provider for Recording {
@@ -44,6 +54,7 @@ impl Provider for Recording {
         self.systems
             .lock()
             .push(req.system.as_deref().unwrap_or_default().to_owned());
+        self.texts.lock().push(texts_of(&req.messages));
         self.inner.stream(req, cancel)
     }
 
@@ -74,10 +85,7 @@ async fn run() -> Run {
             .await
             .unwrap();
     }
-    let model = Arc::new(Recording {
-        inner: Passes::repeating(fixture("text-turn.jsonl")),
-        systems: Mutex::new(Vec::new()),
-    });
+    let model = Recording::over(Passes::repeating(fixture("text-turn.jsonl")));
     let kernel = Arc::new(Kernel::new(
         rig.store.clone(),
         model.clone(),
@@ -184,23 +192,226 @@ async fn an_agent_still_only_narrows() {
     }
 }
 
-/// Only a fresh start is built: `fork` and `summary` are refused, naming the
-/// one that is, rather than quietly run as something else.
+/// Decision 0026: `summary` is built. A spawn through core's facade that asks
+/// for it with no brief prompt of its own gets core's default one — the whole
+/// system prompt of one model call on the creator's conversation — and the
+/// agent starts from the answer.
 #[test]
-fn a_context_that_is_not_built_is_refused_naming_the_built_ones() {
+fn a_summary_spawn_without_a_prompt_uses_cores_default() {
     use orrery_ext_api::offer::{SpawnContext, SpawnRequest};
     let dir = tempfile::tempdir().unwrap();
-    let stream = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../clients/conformance/streams/text-turn.jsonl");
-    let harness = orrery_harness::Harness::build(orrery_harness::ResolvedConfig::fixture(dir.path(), vec![stream]))
-        .expect("builds");
+    let model = Recording::over(Passes::repeating(fixture("text-turn.jsonl")));
+    let mut config = orrery_harness::ResolvedConfig::fixture(dir.path(), Vec::new());
+    config.provider = orrery_harness::ProviderChoice::Custom(model.clone());
+    let harness = orrery_harness::Harness::build(config).expect("builds");
+    // The creator has said something: there is a conversation to brief from.
+    harness.block_on(async {
+        let lease = harness.store().lease(harness.branch()).await.unwrap();
+        harness
+            .store()
+            .append(&lease, NewTurn::new(TurnKind::User { input: UserInput::text("the todo app needs a due date") }))
+            .await
+            .unwrap();
+    });
     let facade = harness.offers().agents().expect("core's tree is reachable");
-    let err = harness
-        .block_on(facade.spawn(MAIN, SpawnRequest { task: "t".into(), context: SpawnContext::Summary, ..SpawnRequest::default() }))
-        .expect_err("not built");
-    assert!(err.contains("summary") && err.contains("`fresh` and `fork`"), "{err}");
-    assert_eq!(SpawnContext::parse("fork"), Ok(SpawnContext::Fork));
+    let request = SpawnRequest {
+        task: "add a due date to a todo item".into(),
+        context: SpawnContext::Summary,
+        attached: true,
+        ..SpawnRequest::default()
+    };
+    let id = harness.block_on(facade.spawn(MAIN, request)).expect("summary is built");
+    let report = harness.block_on(facade.join(&id)).expect("it reports");
+    assert!(report.contains("three crates"), "{report}");
+
+    let systems = model.systems.lock().clone();
+    let texts = model.texts.lock().clone();
+    let at = systems
+        .iter()
+        .position(|s| s == orrery_agents::DEFAULT_BRIEF_PROMPT)
+        .unwrap_or_else(|| panic!("core's default prompt, alone, wrote the brief: {systems:#?}"));
+    assert!(
+        texts[at].iter().any(|t| t == "the todo app needs a due date"),
+        "the brief call reads the creator's conversation: {:?}",
+        texts[at]
+    );
+    assert!(texts[at].last().is_some_and(|t| t.contains("add a due date")), "and is told the task: {:?}", texts[at]);
+    let child = &texts[at + 1];
+    assert!(
+        child.iter().any(|t| t.starts_with("The workspace has three crates") && t.contains("## Your task")),
+        "the agent starts from the brief, then its task: {child:?}"
+    );
+    assert!(
+        !child.iter().any(|t| t == "the todo app needs a due date"),
+        "and nothing else of the conversation: {child:?}"
+    );
+    assert_eq!(SpawnContext::parse("summary"), Ok(SpawnContext::Summary));
     assert!(SpawnContext::parse("forked").unwrap_err().contains("fresh, fork or summary"));
+}
+
+/// Decision 0026 through the tree: the brief is written with the creator's
+/// prompt on its conversation, recorded with the spawn, and seeds a branch
+/// that starts empty — the brief, then the task.
+#[tokio::test]
+async fn a_summary_agent_starts_from_the_brief_its_creator_wrote() {
+    let r = run().await;
+    let _hold = r.inbox.hold("keep the run");
+    let prompt = "Brief a todo-list worker: task, files, what not to touch, how to report.";
+    let id = r
+        .agents
+        .spawn(
+            MAIN,
+            SpawnSpec {
+                task: "add a due date".into(),
+                fresh: true,
+                brief_prompt: Some(prompt.into()),
+                ..SpawnSpec::default()
+            },
+        )
+        .await
+        .expect("spawned");
+    idle(&r.agents, &id).await;
+
+    let systems = r.model.systems.lock().clone();
+    let texts = r.model.texts.lock().clone();
+    assert_eq!(systems.iter().filter(|s| *s == prompt).count(), 1, "one brief call: {systems:#?}");
+    let at = systems.iter().position(|s| s == prompt).unwrap();
+    assert!(texts[at].iter().any(|t| t == "start"), "on the creator's conversation: {:?}", texts[at]);
+
+    let brief = orrery_agents::brief_of(&r.agents, &id).expect("the brief is kept");
+    assert_eq!(brief, "The workspace has three crates: proto, provider and kernel.");
+    assert!(
+        r.agents.log().iter().any(|e| matches!(
+            e,
+            orrery_agents::AgentEvent::Briefed { brief: Some(b), task, .. } if *b == brief && task == "add a due date"
+        )),
+        "the start records the brief beside the task"
+    );
+
+    let branch = orrery_agents::branch_of(&r.agents, &id).expect("a branch");
+    let seen = r
+        .rig
+        .store
+        .materialise(branch, orrery_proto::TokenBudget { max: 1_000_000, reserve: 0 }, &orrery_session::CharsOverFour)
+        .await
+        .unwrap();
+    let seen = texts_of(&seen.messages);
+    assert!(!seen.iter().any(|t| t == "start"), "fresh: the conversation stays behind: {seen:?}");
+    assert_eq!(
+        seen.first().map(String::as_str),
+        Some(format!("{brief}\n\n## Your task\n\nadd a due date").as_str()),
+        "its first input is the brief, then its task"
+    );
+}
+
+/// A creator that has said nothing yet has nothing to brief: no model call,
+/// and the agent starts with its task alone (as a fork of nothing does).
+#[tokio::test]
+async fn nothing_said_yet_means_no_brief_call() {
+    let rig = Rig::open().await;
+    let model = Recording::over(Passes::repeating(fixture("text-turn.jsonl")));
+    let kernel = Arc::new(Kernel::new(
+        rig.store.clone(),
+        model.clone(),
+        Arc::new(registry(TestHost::echoing())),
+        KernelConfig::default(),
+    ));
+    let agents = Agents::new(kernel, rig.store.clone(), AgentLimits::default());
+    let inbox = Arc::new(Inbox::new());
+    agents.begin_run(rig.session, rig.scope(), inbox.clone(), CancellationToken::new());
+    let _hold = inbox.hold("keep the run");
+    let id = agents
+        .spawn(MAIN, SpawnSpec { task: "t".into(), fresh: true, brief_prompt: Some("P".into()), ..SpawnSpec::default() })
+        .await
+        .unwrap();
+    idle(&agents, &id).await;
+    assert!(!model.systems.lock().iter().any(|s| s == "P"), "no brief call");
+    assert_eq!(orrery_agents::brief_of(&agents, &id), None);
+}
+
+/// Invariant 1 (decision 0026 §3): a brief never widens. A spawn that asks
+/// for more than its creator has is refused before any brief is written — it
+/// costs nothing — and a briefed agent holds exactly its creator's grant.
+#[tokio::test]
+async fn a_brief_never_widens_and_a_refused_spawn_writes_none() {
+    let r = run().await;
+    let _hold = r.inbox.hold("keep the run");
+    let narrow = r
+        .agents
+        .spawn(MAIN, SpawnSpec { task: "read only".into(), tools: Some(vec!["builtin.read".into()]), fresh: true, ..SpawnSpec::default() })
+        .await
+        .unwrap();
+    idle(&r.agents, &narrow).await;
+    let served = r.model.inner.served();
+    match r
+        .agents
+        .spawn(
+            &narrow,
+            SpawnSpec {
+                task: "write it".into(),
+                tools: Some(vec!["builtin.write".into()]),
+                brief_prompt: Some("brief".into()),
+                ..SpawnSpec::default()
+            },
+        )
+        .await
+    {
+        Err(SpawnError::Widens(what)) => assert!(what.contains("builtin.write"), "{what}"),
+        other => panic!("a brief does not buy a wider tool set: {other:?}"),
+    }
+    assert_eq!(r.model.inner.served(), served, "refused before any brief was written");
+
+    let briefed = r
+        .agents
+        .spawn(MAIN, SpawnSpec { task: "t".into(), fresh: true, brief_prompt: Some("brief".into()), ..SpawnSpec::default() })
+        .await
+        .unwrap();
+    // Recorded as spawned once its brief is written (decision 0034 §1).
+    idle(&r.agents, &briefed).await;
+    let grant = r.agents.log().into_iter().find_map(|e| match e {
+        orrery_agents::AgentEvent::Spawned { info, grant, .. } if info.id == briefed => Some(grant),
+        _ => None,
+    });
+    assert_eq!(grant, Some(r.rig.scope().grant), "the creator's grant, no wider");
+}
+
+/// Decision 0026, as amended by 0034 §1: the brief call counts against its
+/// creator's share. It is written after the spawn returned — the call that
+/// spawned has nothing left to charge — so it comes out of the agent's own
+/// share, which is carved from its creator's: its budget starts one brief
+/// lower.
+#[tokio::test]
+async fn a_brief_is_charged_to_the_agents_own_share() {
+    let r = run().await;
+    let _hold = r.inbox.hold("keep the run");
+    let share = orrery_proto::Budget { max_turns: 0, max_tokens: 10_000, wall_clock_ms: 0, max_micro_usd: None };
+    let id = r
+        .agents
+        .spawn(
+            MAIN,
+            SpawnSpec { task: "count".into(), fresh: true, brief_prompt: Some("brief it".into()), budget: Some(share), ..SpawnSpec::default() },
+        )
+        .await
+        .unwrap();
+    idle(&r.agents, &id).await;
+    let budget = r.agents.log().into_iter().find_map(|e| match e {
+        orrery_agents::AgentEvent::Briefed { id: of, budget, .. } if of == id => Some(budget),
+        _ => None,
+    });
+    // text-turn.jsonl reports 812 in, 11 out: one brief.
+    assert_eq!(budget.map(|b| b.max_tokens), Some(10_000 - 812 - 11), "{budget:?}");
+}
+
+/// The text blocks of some messages, in order.
+fn texts_of(messages: &[orrery_proto::Message]) -> Vec<String> {
+    messages
+        .iter()
+        .flat_map(|m| m.content.iter())
+        .filter_map(|b| match b {
+            orrery_proto::ContentBlock::Text { text } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Decision 0021: a fresh agent's branch has none of its creator's turns; a

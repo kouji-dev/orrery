@@ -4,7 +4,7 @@
 use serde::Deserialize;
 
 use crate::{
-    Blk, BoxKind, BoxOpts, Fill, Item, Line, boxed, center, dim, fit, g, keys, len, lr, pad, para, ps, rule_d, sel,
+    Blk, BoxKind, BoxOpts, Fill, Item, Line, Seg, boxed, center, dim, fit, g, keys, len, lr, pad, para, ps, rule_d, sel,
     sp, spin, t, tr_l, wrap,
 };
 
@@ -973,6 +973,171 @@ pub struct FooterView {
     /// ctrl+c pressed once on an empty input.
     #[serde(default, deserialize_with = "de_flag")]
     pub armed: bool,
+    /// Background tasks running — processes (decisions 0027, 0031).
+    #[serde(default)]
+    pub tasks: Option<u32>,
+    /// Agents running, attached ones included (decision 0031).
+    #[serde(default)]
+    pub agents: Option<u32>,
+    /// The indicator has focus (the client's): drawn inverse, or `›` in mono.
+    #[serde(default, deserialize_with = "de_flag")]
+    pub indicator: bool,
+    /// The views the switcher offers (decisions 0031 §4, 0033 §1), from the
+    /// host: `main`, the agents that run, the view on screen; empty (or
+    /// main's alone) hides it.
+    #[serde(default)]
+    pub views: Vec<String>,
+    /// The view on screen, from the host; `None` is main's.
+    #[serde(default)]
+    pub view: Option<String>,
+    /// How each view is doing, by name (decision 0033 §2), from the host:
+    /// `running`, `done`, `failed`, `stopped`; missing is running.
+    #[serde(default)]
+    pub view_states: std::collections::HashMap<String, String>,
+    /// The switcher has focus, with its cursor on this view (the client's).
+    #[serde(default)]
+    pub switcher: Option<usize>,
+}
+
+/// How a view's state is drawn (decision 0033 §2), for the switcher and the
+/// view's header: its class and its no-colour glyph. Running is plain, done
+/// green `✓`, failed — a budget stop, a kill, a lost process — red `✗`,
+/// stopped by a person dim `■`.
+#[must_use]
+pub fn view_state(state: &str) -> (&'static str, &'static str) {
+    match state {
+        "" | "running" => ("i", ""),
+        "done" | "exited" => ("ok", "✓"),
+        "stopped" => ("dd", "■"),
+        "failed" | "error" | "killed" | "lost" => ("er", "✗"),
+        _ => ("d", ""),
+    }
+}
+
+/// How many characters of a view's name the switcher keeps under 64
+/// columns (plan 34 part C).
+pub const SWITCHER_NARROW: usize = 8;
+
+/// The view switcher (decisions 0031 §4, 0033 §2): every view in its
+/// state's colour — running plain, done green, failed red, stopped dim; in
+/// mono `name ✓`, `name ✗`, `name ■` — the one on screen selected: inverse,
+/// `›name` in mono. While it has focus the cursor is underlined, `[name]` in
+/// mono. Under 64 columns each name keeps its first 8 characters; when even
+/// that does not fit, only the cursor's (or the screen's) view is drawn,
+/// between `‹ ›`, with where it is in the list. `None` while there is one
+/// view.
+#[must_use]
+pub fn switcher(
+    views: &[String],
+    view: Option<&str>,
+    states: &std::collections::HashMap<String, String>,
+    cursor: Option<usize>,
+    w: usize,
+    m: bool,
+) -> Option<Line> {
+    if views.len() < 2 {
+        return None;
+    }
+    let on = view.unwrap_or("main");
+    let at = views.iter().position(|v| v == on).unwrap_or(0);
+    let narrow = w < 64;
+    let seg = |i: usize, v: &str| {
+        let (c, glyph) = view_state(states.get(v).map_or("running", String::as_str));
+        let name: String = if narrow { v.chars().take(SWITCHER_NARROW).collect() } else { v.to_owned() };
+        let (open, focused) = (i == at, cursor == Some(i));
+        if m {
+            let mut x = if glyph.is_empty() { name } else { format!("{name} {glyph}") };
+            if open {
+                x = format!("›{x}");
+            }
+            if focused {
+                x = format!("[{x}]");
+            }
+            return t(x, if open || focused { "b" } else { c });
+        }
+        let mut cls = if open { format!("inv {c}") } else { c.to_owned() };
+        if focused {
+            cls.push_str(" u b");
+        }
+        t(name, &cls)
+    };
+    let head = t("views ", if cursor.is_some() { "ac" } else { "dd" });
+    let mut l = vec![head.clone()];
+    for (i, v) in views.iter().enumerate() {
+        if i > 0 {
+            l.push(t(" · ", "dd"));
+        }
+        l.push(seg(i, v));
+    }
+    if !narrow || len(&l) <= w {
+        // Its keys are the footer's hints while it has focus.
+        return Some(fit(l, w));
+    }
+    let i = cursor.unwrap_or(at).min(views.len() - 1);
+    let edge = if cursor.is_some() { "ac" } else { "dd" };
+    let l = vec![
+        head,
+        t("‹ ", edge),
+        seg(i, &views[i]),
+        t(" ›", edge),
+        t(format!("  {}/{}", i + 1, views.len()), "dd"),
+    ];
+    Some(fit(l, w))
+}
+
+/// The zero-width run in front of the task indicator, so a client finds it
+/// for a click (decision 0031 §3).
+pub const INDICATOR_MARK: &str = "open:tasks";
+
+/// Where the task indicator is on a row: its column and its width.
+#[must_use]
+pub fn indicator_mark(l: &[Seg]) -> Option<(usize, usize)> {
+    let mut col = 0;
+    let mut at = None;
+    for s in l {
+        if let Some(start) = at {
+            if matches!(s, Seg::T(x, c) if x.is_empty() && c == INDICATOR_MARK) {
+                continue;
+            }
+            return Some((start, s.width()));
+        }
+        if let Seg::T(x, c) = s
+            && x.is_empty()
+            && c.split_whitespace().any(|k| k == INDICATOR_MARK)
+        {
+            at = Some(col);
+        }
+        col += s.width();
+    }
+    None
+}
+
+/// The task indicator (decision 0031 §1): what runs, by kind —
+/// `2 agents · 1 background task`, `2a · 1bg` under 64 columns — hidden when
+/// nothing does. Focused, it is inverse, or `›` in mono.
+#[must_use]
+pub fn indicator(agents: Option<u32>, tasks: Option<u32>, w: usize, focused: bool, m: bool) -> Option<Line> {
+    let a = agents.unwrap_or(0);
+    let b = tasks.unwrap_or(0);
+    if a == 0 && b == 0 {
+        return None;
+    }
+    let wide = w >= 64;
+    let s = |n: u32| if n == 1 { "" } else { "s" };
+    let mut parts = Vec::new();
+    if a > 0 {
+        parts.push(if wide { format!("{a} agent{}", s(a)) } else { format!("{a}a") });
+    }
+    if b > 0 {
+        parts.push(if wide { format!("{b} background task{}", s(b)) } else { format!("{b}bg") });
+    }
+    let text = parts.join(" · ");
+    let seg = match (focused, m) {
+        (true, true) => t(format!("› {text}"), "b"),
+        (true, false) => t(text, "inv"),
+        (false, _) => t(text, "i"),
+    };
+    Some(vec![Seg::T(String::new(), INDICATOR_MARK.to_owned()), seg])
 }
 
 fn default_mode() -> String {
@@ -1007,9 +1172,18 @@ pub fn ctx_meter(pct: u32, m: bool) -> Line {
     }
 }
 
-/// The footer rows: one at ≥64 columns, two below.
+/// The footer rows: one at ≥64 columns, two below; the view switcher's row
+/// above them while there is more than one view (decision 0031 §4).
 #[must_use]
 pub fn footer_lines(p: &FooterView, w: usize, m: bool) -> Vec<Line> {
+    let mut rows = footer_rows(p, w, m);
+    if let Some(l) = switcher(&p.views, p.view.as_deref(), &p.view_states, p.switcher, w, m) {
+        rows.insert(0, l);
+    }
+    rows
+}
+
+fn footer_rows(p: &FooterView, w: usize, m: bool) -> Vec<Line> {
     let (glyph, c, word) = mode_badge(&p.mode);
     let badge = if m { t(format!("[{word}]"), "b") } else { t(glyph, c) };
     let tok = match &p.tokens {
@@ -1028,6 +1202,7 @@ pub fn footer_lines(p: &FooterView, w: usize, m: bool) -> Vec<Line> {
         right.push(model_seg());
     }
     let extra = p.ctx.map(|x| ctx_meter(x, m)).unwrap_or_default();
+    let count = indicator(p.agents, p.tasks, w, p.indicator, m);
     if p.armed {
         let q = vec![t("press ctrl+c again to quit", "at")];
         return if w >= 64 { vec![lr(q, right, w, true)] } else { vec![q, lr(vec![], right, w, true)] };
@@ -1035,6 +1210,10 @@ pub fn footer_lines(p: &FooterView, w: usize, m: bool) -> Vec<Line> {
     if w >= 64 {
         let left = vec![badge, sp(2)];
         let mut rr = Vec::new();
+        if let Some(c) = count {
+            rr.extend(c);
+            rr.push(sp(2));
+        }
         if !extra.is_empty() {
             rr.extend(extra);
             rr.push(sp(2));
@@ -1049,11 +1228,16 @@ pub fn footer_lines(p: &FooterView, w: usize, m: bool) -> Vec<Line> {
     let bw = badge.width();
     let mut first = vec![badge, sp(2)];
     first.extend(keys(&p.hints, (w as isize - bw as isize - 2).max(0) as usize, 0));
-    let left = if extra.is_empty() {
+    let mut left = if extra.is_empty() {
         vec![t(if p.tokens.is_none() { "— tok".to_owned() } else { p.tokens.clone().unwrap_or_default() }, "d")]
     } else {
         extra
     };
+    // At 40 columns the count leads the second row: the model is cut first.
+    if let Some(mut c) = count {
+        c.push(sp(2));
+        left.splice(0..0, c);
+    }
     vec![fit(first, w), lr(left, vec![model_seg()], w, true)]
 }
 
@@ -1106,5 +1290,105 @@ mod slash_window {
         assert!(first.contains("❯ /c00") && first.contains("/c05") && !first.contains("/c06"), "{first}");
         let last = shown(9);
         assert!(last.contains("❯ /c09") && last.contains("/c04") && !last.contains("/c03"), "{last}");
+    }
+}
+
+#[cfg(test)]
+mod task_indicator {
+    use super::*;
+
+    fn row(v: serde_json::Value, w: usize, m: bool) -> Vec<Line> {
+        footer_lines(&serde_json::from_value(v).unwrap(), w, m)
+    }
+
+    /// Decision 0031 §1–2: by kind, hidden at none, short under 64 columns,
+    /// inverse when focused or `›` in mono, findable for a click.
+    #[test]
+    fn the_indicator_counts_by_kind_and_shows_focus() {
+        let base = serde_json::json!({ "model": "m" });
+        assert!(!crate::plain(&row(base.clone(), 80, false)[0]).contains("agent"), "hidden at none");
+        let v = serde_json::json!({ "model": "m", "agents": 2, "tasks": 1 });
+        let wide = &row(v.clone(), 100, false)[0];
+        assert!(crate::plain(wide).contains("2 agents · 1 background task"), "{}", crate::plain(wide));
+        let (col, w) = indicator_mark(wide).expect("marked");
+        assert_eq!(w, "2 agents · 1 background task".chars().count());
+        assert_eq!(crate::plain(wide).chars().skip(col).take(w).collect::<String>(), "2 agents · 1 background task");
+        let narrow = row(v.clone(), 40, false);
+        assert!(crate::plain(&narrow[1]).starts_with("2a · 1bg"), "{}", crate::plain(&narrow[1]));
+        assert!(crate::plain(&row(serde_json::json!({ "agents": 1 }), 100, false)[0]).contains("1 agent "));
+        let mut f = v.clone();
+        f["indicator"] = serde_json::json!(true);
+        let on = &row(f.clone(), 100, false)[0];
+        assert!(on.iter().any(|s| matches!(s, Seg::T(x, c) if x.starts_with("2 agents") && c == "inv")), "inverse");
+        let mono = &row(f, 100, true)[0];
+        assert!(crate::plain(mono).contains("› 2 agents · 1 background task"), "{}", crate::plain(mono));
+    }
+}
+
+#[cfg(test)]
+mod view_switcher {
+    use super::*;
+
+    fn rows(v: serde_json::Value, w: usize, m: bool) -> Vec<String> {
+        footer_lines(&serde_json::from_value(v).unwrap(), w, m).iter().map(|l| crate::plain(l)).collect()
+    }
+
+    /// Decision 0031 §4: the switcher's row sits over the footer while
+    /// there is more than one view; decision 0033 §2: the view on screen is
+    /// inverse (`›name` in mono), the cursor underlined (`[name]` in mono);
+    /// under 64 columns names keep their first 8 characters, and when even
+    /// that does not fit, `‹ view ›  i/n`.
+    #[test]
+    fn the_switcher_names_every_view_and_marks_the_one_on_screen() {
+        assert_eq!(rows(serde_json::json!({ "model": "m", "views": ["main"] }), 100, false).len(), 1, "one view: no switcher");
+        let v = serde_json::json!({ "model": "m", "views": ["main", "dir-finder-1", "dir-finder-win-2"], "view": "dir-finder-1" });
+        let wide = rows(v.clone(), 100, false);
+        assert_eq!(wide.len(), 2);
+        assert!(wide[0].starts_with("views main · dir-finder-1 · dir-finder-win-2"), "{}", wide[0]);
+        let line = &footer_lines(&serde_json::from_value(v.clone()).unwrap(), 100, false)[0];
+        assert!(line.iter().any(|s| matches!(s, Seg::T(x, c) if x == "dir-finder-1" && c == "inv i")), "the view on screen: {line:?}");
+        assert!(rows(v.clone(), 100, true)[0].contains("›dir-finder-1 "), "mono marks it with `›`");
+        let mut f = v.clone();
+        f["switcher"] = serde_json::json!(2);
+        let line = &footer_lines(&serde_json::from_value(f.clone()).unwrap(), 100, false)[0];
+        assert!(line.iter().any(|s| matches!(s, Seg::T(x, c) if x == "dir-finder-win-2" && c == "i u b")), "the cursor");
+        assert!(rows(f.clone(), 100, true)[0].contains("[dir-finder-win-2]"), "mono focus");
+        let narrow = rows(f.clone(), 40, true);
+        assert_eq!(narrow.len(), 3, "the switcher, then the footer's two rows");
+        assert_eq!(narrow[0], "views main · ›dir-find · [dir-find]", "cut to 8 characters");
+        assert!(narrow.iter().all(|r| r.chars().count() <= 40));
+        let mut many = f;
+        many["views"] = serde_json::json!(["main", "alpha-agent-1", "beta-agent-2", "gamma-agent-3", "delta-agent-4"]);
+        many["view"] = serde_json::json!("beta-agent-2");
+        many["switcher"] = serde_json::Value::Null;
+        assert_eq!(rows(many, 40, false)[0], "views ‹ beta-age ›  3/5", "too many to fit: the one on screen");
+    }
+
+    /// Decision 0033 §2: each entry in its state's colour — running plain,
+    /// done green, failed red, stopped dim — and in mono its glyph; the
+    /// open view keeps its state's colour under the inverse.
+    #[test]
+    fn each_view_is_drawn_in_its_state() {
+        let v = serde_json::json!({
+            "model": "m",
+            "views": ["main", "run-1", "ok-2", "bad-3", "halt-4"],
+            "view": "ok-2",
+            "view_states": { "run-1": "running", "ok-2": "done", "bad-3": "failed", "halt-4": "stopped" },
+        });
+        let line = &footer_lines(&serde_json::from_value(v.clone()).unwrap(), 100, false)[0];
+        let cls = |name: &str| {
+            line.iter()
+                .find_map(|s| match s {
+                    Seg::T(x, c) if x == name => Some(c.clone()),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(
+            [cls("main"), cls("run-1"), cls("ok-2"), cls("bad-3"), cls("halt-4")],
+            ["i", "i", "inv ok", "er", "dd"].map(String::from)
+        );
+        assert_eq!(rows(v.clone(), 100, true)[0], "views main · run-1 · ›ok-2 ✓ · bad-3 ✗ · halt-4 ■");
+        assert_eq!(rows(v, 40, true)[0], "views ‹ ›ok-2 ✓ ›  3/5", "too many for 40 columns: the one on screen");
     }
 }

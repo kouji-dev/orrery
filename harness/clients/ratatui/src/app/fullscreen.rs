@@ -46,6 +46,19 @@ fn state_of(state: HostState) -> AgentState {
     }
 }
 
+/// What stops a task: the command a person would type, `/tasks stop <id>`
+/// (decision 0027).
+pub(crate) fn stop_task(id: &str) -> crate::event::Outgoing {
+    crate::event::Outgoing::Command {
+        name: "tasks".to_owned(),
+        args: Some(serde_json::Value::String(format!("stop {id}"))),
+    }
+}
+
+/// A row of the tasks list as the keys need it: its task id, its state,
+/// and its agent when it is one (decision 0031 §3).
+pub(crate) type TaskRowRef = (String, String, Option<String>);
+
 impl App {
     /// Whether the host declared a fullscreen layout.
     pub(super) fn fullscreen(&self) -> bool {
@@ -167,6 +180,8 @@ impl App {
             return Some(at.clone());
         }
         match doc.nodes.get(id).map(|n| &n.kind) {
+            // The tasks list starts on its first row (decision 0027).
+            Some(NodeKind::Element { el, .. }) if el == "tasks" => Some("0".into()),
             Some(NodeKind::List {
                 items, selected, ..
             }) => selected
@@ -218,6 +233,282 @@ impl App {
                     _ => None,
                 }
             })
+    }
+
+    /// The tasks list `/tasks` put in the dock (decision 0027): its node and
+    /// its rows' ids, states and agents.
+    pub(crate) fn tasks_node(&self) -> Option<(NodeId, Vec<TaskRowRef>)> {
+        let doc = self.store.ui()?;
+        let overlay = doc
+            .nodes
+            .values()
+            .find(|n| matches!(n.kind, NodeKind::Overlay {}))
+            .map(|n| n.children.clone())
+            .unwrap_or_default();
+        Self::dock_children(doc).into_iter().chain(overlay).find_map(|id| match &doc.nodes.get(&id)?.kind {
+            NodeKind::Element { el, props } if el == "tasks" => {
+                let rows = props
+                    .get("items")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .map(|r| {
+                                let s = |k: &str| r.get(k).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+                                (s("id"), s("state"), Some(s("agent")).filter(|a| !a.is_empty()))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Some((id, rows))
+            }
+            _ => None,
+        })
+    }
+
+    /// Whether the footer shows the task indicator: anything running
+    /// (decision 0031 §1).
+    pub(crate) fn indicator_shown(&self) -> bool {
+        self.store.ui().is_some_and(|doc| {
+            doc.nodes.values().any(|n| match &n.kind {
+                NodeKind::Footer { tasks, agents, .. } => tasks.unwrap_or(0) + agents.unwrap_or(0) > 0,
+                _ => false,
+            })
+        })
+    }
+
+    /// Whether the indicator has focus now: it was given it and is still
+    /// there to hold it.
+    pub(crate) fn indicator_focused(&self) -> bool {
+        self.indicator_focus && self.indicator_shown() && self.tasks_node().is_none()
+    }
+
+    /// The view on screen when it is not main's (decision 0031 §4): the
+    /// `agentview` element the host put over the thread, and its props.
+    pub(crate) fn agent_view(&self) -> Option<(NodeId, orrery_cells::el::agent::AgentViewV)> {
+        let doc = self.store.ui()?;
+        let overlay = doc.nodes.values().find(|n| matches!(n.kind, NodeKind::Overlay {}))?;
+        overlay.children.iter().find_map(|id| match &doc.nodes.get(id)?.kind {
+            NodeKind::Element { el, props } if el == "agentview" => {
+                serde_json::from_value(props.clone()).ok().map(|p| (id.clone(), p))
+            }
+            _ => None,
+        })
+    }
+
+    /// The views the footer's switcher offers and the one on screen, as the
+    /// host declared them (decision 0031 §4).
+    pub(crate) fn views(&self) -> (Vec<String>, Option<String>) {
+        self.store
+            .ui()
+            .and_then(|doc| {
+                doc.nodes.values().find_map(|n| match &n.kind {
+                    NodeKind::Footer { views, view, .. } => Some((views.clone(), view.clone())),
+                    _ => None,
+                })
+            })
+            .unwrap_or_default()
+    }
+
+    /// How each view in the switcher is doing (decision 0033 §2), by name,
+    /// as the host declared it: `running`, `done`, `failed`, `stopped`.
+    pub(crate) fn view_states(&self) -> std::collections::HashMap<String, String> {
+        self.store
+            .ui()
+            .and_then(|doc| {
+                doc.nodes.values().find_map(|n| match &n.kind {
+                    NodeKind::Footer { view_states, .. } => {
+                        Some(view_states.iter().map(|(k, v)| (k.clone(), v.word().to_owned())).collect())
+                    }
+                    _ => None,
+                })
+            })
+            .unwrap_or_default()
+    }
+
+    /// Where the switcher's cursor is while it has focus: still shown, the
+    /// list closed.
+    pub(crate) fn switcher_cursor(&self) -> Option<usize> {
+        let n = self.views().0.len();
+        self.switcher_focus.filter(|_| n > 1 && self.tasks_node().is_none()).map(|i| i.min(n - 1))
+    }
+
+    /// Give the keys back to the input from the footer.
+    fn unfocus_footer(&mut self) {
+        self.indicator_focus = false;
+        self.switcher_focus = None;
+        self.dirty = true;
+    }
+
+    /// Focus the switcher, its cursor on the view on screen.
+    fn focus_switcher(&mut self) -> bool {
+        let (views, view) = self.views();
+        if views.len() < 2 {
+            return false;
+        }
+        let on = view.as_deref().unwrap_or("main");
+        self.switcher_focus = Some(views.iter().position(|v| v == on).unwrap_or(0));
+        self.indicator_focus = false;
+        self.dirty = true;
+        true
+    }
+
+    /// Keys while the switcher has focus (decision 0031 §4): ←→ move along
+    /// it, Enter switches to the view under the cursor (`view.switch`), ↑
+    /// goes to the indicator when it shows, else to the input, Esc to the
+    /// input. Anything else gives the keys back and is typed as usual.
+    fn switcher_key(&mut self, key: crossterm::event::KeyEvent) -> Option<Vec<crate::event::Outgoing>> {
+        use crossterm::event::KeyCode;
+        let at = self.switcher_cursor()?;
+        let (views, _) = self.views();
+        let n = views.len();
+        match key.code {
+            KeyCode::Left | KeyCode::Right => {
+                let next = if key.code == KeyCode::Left { at.checked_sub(1).unwrap_or(n - 1) } else { (at + 1) % n };
+                self.switcher_focus = Some(next);
+                self.dirty = true;
+                Some(Vec::new())
+            }
+            KeyCode::Enter => {
+                self.unfocus_footer();
+                // A new view starts at its newest line.
+                self.scroll = 0;
+                self.thread_focus = false;
+                Some(vec![crate::event::Outgoing::UiIntent {
+                    node: "tasks".to_owned(),
+                    action: "view.switch".to_owned(),
+                    value: serde_json::json!({ "agent": views[at] }),
+                }])
+            }
+            KeyCode::Up => {
+                self.switcher_focus = None;
+                self.indicator_focus = self.indicator_shown();
+                self.dirty = true;
+                Some(Vec::new())
+            }
+            KeyCode::Esc => {
+                self.unfocus_footer();
+                Some(Vec::new())
+            }
+            KeyCode::Down => Some(Vec::new()),
+            _ => {
+                self.unfocus_footer();
+                None
+            }
+        }
+    }
+
+    /// Open the tasks list from the indicator: Enter or a click (decision
+    /// 0031 §3). The list takes the keys; Esc gives them to the input.
+    pub(crate) fn open_tasks_list(&mut self) -> Vec<crate::event::Outgoing> {
+        self.indicator_focus = false;
+        self.dirty = true;
+        vec![crate::event::Outgoing::UiIntent {
+            node: "tasks".to_owned(),
+            action: "open".to_owned(),
+            value: serde_json::Value::Null,
+        }]
+    }
+
+    /// The focus order's last stop (decision 0031 §2): ↓ from the input
+    /// reaches the indicator only with the caret on the input's last line
+    /// and history at its newest entry, and only while it shows; ↑ goes
+    /// back. Focused, Enter opens the list and Esc gives the keys back;
+    /// anything else gives them back and is typed as usual.
+    pub(super) fn indicator_key(&mut self, key: crossterm::event::KeyEvent) -> Option<Vec<crate::event::Outgoing>> {
+        use crossterm::event::{KeyCode, KeyModifiers};
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            if self.indicator_focus || self.switcher_focus.is_some() {
+                self.unfocus_footer();
+            }
+            return None;
+        }
+        if self.switcher_cursor().is_some() {
+            return self.switcher_key(key);
+        }
+        self.switcher_focus = None;
+        if self.indicator_focused() {
+            return match key.code {
+                KeyCode::Enter => Some(self.open_tasks_list()),
+                KeyCode::Up | KeyCode::Esc => {
+                    self.unfocus_footer();
+                    Some(Vec::new())
+                }
+                // On down the footer, to the view switcher (decision 0031 §4).
+                KeyCode::Down => {
+                    self.focus_switcher();
+                    Some(Vec::new())
+                }
+                _ => {
+                    self.unfocus_footer();
+                    None
+                }
+            };
+        }
+        self.indicator_focus = false;
+        // A process's log takes no typing, but ↓ still reaches the footer:
+        // the way back is there.
+        if key.code == KeyCode::Down
+            && !key.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT)
+            && self.composer.at_bottom()
+            && self.overlay.is_none()
+            && (self.takes_typing() || self.agent_view().is_some())
+        {
+            if self.indicator_shown() {
+                self.indicator_focus = true;
+                self.dirty = true;
+                return Some(Vec::new());
+            }
+            if self.focus_switcher() {
+                return Some(Vec::new());
+            }
+        }
+        None
+    }
+
+    /// Keys while the tasks list is open: ↑↓ move, Enter asks for the row's
+    /// view (`view.switch`, decision 0031 §3), `x` stops the row under the
+    /// cursor, Esc closes it and the input has the keys again. Other typing
+    /// is swallowed: the list has the keys until it closes. Ctrl chords fall
+    /// through.
+    pub(super) fn tasks_key(&mut self, key: crossterm::event::KeyEvent) -> Option<Vec<crate::event::Outgoing>> {
+        use crossterm::event::{KeyCode, KeyModifiers};
+        let (id, rows) = self.tasks_node()?;
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            return None;
+        }
+        let n = rows.len();
+        let at = self.node_cursor.get(id.as_str()).and_then(|c| c.parse::<usize>().ok()).unwrap_or(0).min(n.saturating_sub(1));
+        match key.code {
+            KeyCode::Up | KeyCode::Down if n > 0 => {
+                let next = if key.code == KeyCode::Up { at.checked_sub(1).unwrap_or(n - 1) } else { (at + 1) % n };
+                self.node_cursor.insert(id.as_str().to_owned(), next.to_string());
+                self.dirty = true;
+                Some(Vec::new())
+            }
+            KeyCode::Char('x') => Some(rows.get(at).filter(|(_, st, _)| st == "running").map(|(task, _, _)| vec![stop_task(task)]).unwrap_or_default()),
+            KeyCode::Enter if n > 0 => {
+                self.node_cursor.remove(id.as_str());
+                let (task, _, agent) = &rows[at];
+                let value = match agent {
+                    Some(agent) => serde_json::json!({ "agent": agent, "task": task }),
+                    None => serde_json::json!({ "task": task }),
+                };
+                Some(vec![crate::event::Outgoing::UiIntent {
+                    node: id.as_str().to_owned(),
+                    action: "view.switch".to_owned(),
+                    value,
+                }])
+            }
+            KeyCode::Esc | KeyCode::Enter => {
+                self.node_cursor.remove(id.as_str());
+                Some(vec![crate::event::Outgoing::UiIntent {
+                    node: id.as_str().to_owned(),
+                    action: "close".to_owned(),
+                    value: serde_json::Value::Null,
+                }])
+            }
+            _ => Some(Vec::new()),
+        }
     }
 
     /// Keys for the active node: ↑↓ move a list's cursor over what can be

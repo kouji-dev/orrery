@@ -35,6 +35,15 @@ pub const EVENTS_SUBSCRIBE: &str = "events/subscribe";
 pub const EVENTS_UNSUBSCRIBE: &str = "events/unsubscribe";
 /// Host → guest, a notification: an event, or that the subscriber lagged.
 pub const EVENTS_EVENT: &str = "events/event";
+/// Guest → host: the agents this extension spawned (decision 0032 §2).
+/// Answers a list of `{ id, parent, depth, status, availability }`.
+pub const AGENTS_CHILDREN: &str = "agents/children";
+/// Guest → host: look at one of its agents, `{ id, thread? }`.
+pub const AGENTS_INSPECT: &str = "agents/inspect";
+/// Guest → host: message one of its agents, `{ id, text }`.
+pub const AGENTS_MESSAGE: &str = "agents/message";
+/// Guest → host: stop one of its agents, `{ id }`. Answers `{ "stopped": true }`.
+pub const AGENTS_STOP: &str = "agents/stop";
 
 /// Guest → host: list what is under a directory.
 pub const BROKER_LIST: &str = "broker/list";
@@ -180,6 +189,19 @@ pub struct EventsSubscribeParams {
 pub struct EventsUnsubscribeParams {
     /// The subscription `events/subscribe` answered with.
     pub subscription: u64,
+}
+
+/// What `agents/inspect`, `agents/message` and `agents/stop` are given.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AgentParams {
+    /// The agent.
+    pub id: String,
+    /// `agents/message`: what to say.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// `agents/inspect`: add its thread.
+    #[serde(default)]
+    pub thread: bool,
 }
 
 /// What `events/event` carries.

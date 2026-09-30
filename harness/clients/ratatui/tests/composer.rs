@@ -40,10 +40,10 @@ fn ctrl_c_cancels_without_exiting() {
     );
 
     // ^D is the exit, and it is a different key on purpose. With the turn
-    // still running it stops it first (decision 0005), so what it produced
-    // is kept.
+    // still running it only leaves: quitting is not cancelling (decision
+    // 0028) — the host closes the run, and `--continue` carries it on.
     let out = app.key(ctrl('d'));
-    assert_eq!(out, vec![Outgoing::Cancel, Outgoing::Exit]);
+    assert_eq!(out, vec![Outgoing::Exit]);
     assert!(!app.running());
 }
 

@@ -136,7 +136,13 @@ pub fn dispatch(cli: &Cli, listen: Option<&str>) -> ! {
         .note("^C to stop; sessions outlive clients")
         .eprint();
 
-    // Sessions outlive clients.
-    session.harness().block_on(std::future::pending::<()>());
+    // Sessions outlive clients. Stopping `serve` — ^C, the terminal closing,
+    // `SIGTERM` — is leaving (decision 0028): what runs ends `closed`, and
+    // `orrery --continue` carries it on.
+    session.harness().block_on(async {
+        crate::cmd::interactive::quit_signal(true).await;
+        control.close_all();
+        control.settle(crate::cmd::interactive::SETTLE).await;
+    });
     Exit::Ok.exit()
 }

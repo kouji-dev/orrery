@@ -185,3 +185,56 @@ impl SurfaceEmit for CallSurfaces {
         Some(id)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use orrery_proto::SurfaceKind;
+
+    #[derive(Debug, Default)]
+    struct Recorded(Mutex<Vec<(SurfaceId, SurfacePatch)>>);
+
+    impl SurfacePatches for Recorded {
+        fn patch(&self, surface: SurfaceId, patch: SurfacePatch) {
+            self.0.lock().push((surface, patch));
+        }
+    }
+
+    fn block(state: &str) -> Surface {
+        orrery_ext_api::offer::agent_result_surface("code-reviewer", state, 0, "reading")
+    }
+
+    /// Decision 0025: a surface with an id is one block, whoever publishes
+    /// it and from whichever call. The first publish draws it; a later one
+    /// with the same id changes that block in place — a patch on the same
+    /// id, never a second surface. Without an id, each call is its own.
+    #[test]
+    fn a_surface_with_the_same_id_is_replaced_in_place() {
+        let sink = Arc::new(Recorded::default());
+        let surfaces = KernelSurfaces::new(sink.clone());
+        let id = orrery_ext_api::offer::surface_id("code-reviewer-1");
+        let mut first = block("running");
+        first.id = Some(id);
+        let mut second = block("done");
+        second.id = Some(id);
+
+        assert_eq!(surfaces.for_call(CallId::new()).emit(first).id, Some(id));
+        assert_eq!(surfaces.for_call(CallId::new()).emit(second).id, Some(id));
+        let patches = std::mem::take(&mut *sink.0.lock());
+        assert!(patches.iter().all(|(on, _)| *on == id), "one block: {patches:?}");
+        assert!(matches!(patches[0].1, SurfacePatch::Replace { .. }), "drawn first: {patches:?}");
+        assert!(
+            patches[1..].iter().all(|(_, p)| !matches!(p, SurfacePatch::Replace { .. })),
+            "then changed in place, not drawn again: {patches:?}"
+        );
+        let turn = *surfaces.inner.turn.lock();
+        let held = surfaces.of_turn(turn);
+        assert_eq!(held.len(), 1, "one surface in the turn");
+        assert!(matches!(&held[0].1.kind, SurfaceKind::Custom { payload, .. } if payload["state"] == "done"));
+
+        // No id: each call's surface is its own, drawn once.
+        let a = surfaces.for_call(CallId::new()).emit(block("done")).id;
+        let b = surfaces.for_call(CallId::new()).emit(block("done")).id;
+        assert!(a.is_some() && b.is_some() && a != b);
+    }
+}

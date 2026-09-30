@@ -155,6 +155,9 @@ enum Thing {
     Notice(orrery_proto::NodeId),
     Pin,
     Queue,
+    /// An agent's thread, or a process's log, in place of main's (decision
+    /// 0031 §4): the `agentview` element's body; its header is pinned.
+    View(orrery_proto::NodeId),
 }
 
 impl App {
@@ -315,6 +318,13 @@ impl App {
                 }
                 Rc::new(rows)
             }
+            Thing::View(id) => {
+                let Some(NodeKind::Element { props, .. }) = doc.nodes.get(id).map(|n| &n.kind) else { return Rc::new(vec![]) };
+                let Ok(p) = serde_json::from_value::<orrery_cells::el::agent::AgentViewV>(props.clone()) else { return Rc::new(vec![]) };
+                let mut rows = orrery_cells::soft(|| orrery_cells::el::agent::agent_view_body(&p, cw, m));
+                rows.push(vec![]);
+                Rc::new(rows)
+            }
             Thing::Pin => {
                 let Some(v) = self.status_view(doc) else { return Rc::new(vec![]) };
                 Rc::new(lines_of(orrery_cells::soft(|| chrome::status(&v, cw, m))))
@@ -341,6 +351,10 @@ impl App {
     }
 
     fn things(&self, doc: &UiDoc, docked_node: Option<&orrery_proto::NodeId>) -> Vec<Thing> {
+        // An agent's view covers main's whole thread (decision 0031 §4).
+        if let Some((id, _)) = self.agent_view() {
+            return vec![Thing::View(id)];
+        }
         let mut out = vec![Thing::Banner];
         for (i, t) in self.store.state().turns.iter().enumerate() {
             if t.id == orrery_client::DETACHED_TURN && t.surfaces.is_empty() {
@@ -625,6 +639,19 @@ impl App {
         if self.selected_turn.is_some() {
             return "c copy|r retry|e edit|esc".into();
         }
+        if let Some((_, rows)) = self.tasks_node() {
+            return match (rows.is_empty(), rows.iter().any(|(_, st, _)| st == "running")) {
+                (true, _) => "esc close".into(),
+                (false, true) => "↑↓ move|enter view|x stop|esc close".into(),
+                (false, false) => "↑↓ move|enter view|esc close".into(),
+            };
+        }
+        if self.switcher_cursor().is_some() {
+            return "←→ move|enter switch|↑ back|esc input".into();
+        }
+        if self.indicator_focused() {
+            return if self.views().0.len() > 1 { "enter tasks|↓ views|↑ input".into() } else { "enter tasks|↑ input".into() };
+        }
         if docked {
             return match self.asking().map(|(_, s)| s.kind) {
                 Some(SurfaceKind::Question { choices, .. }) if choices.is_empty() => "enter answer|esc cancel".into(),
@@ -644,12 +671,12 @@ impl App {
     }
 
     fn footer_view(&self, doc: &UiDoc, consent: bool, docked: bool) -> FooterView {
-        let (mode, tokens, micro, model, model_error, ctx) = doc
+        let (mode, tokens, micro, model, model_error, ctx, (tasks, agents)) = doc
             .nodes
             .values()
             .find_map(|n| match &n.kind {
-                NodeKind::Footer { mode, tokens, micro_usd, model, model_error, context, .. } => {
-                    Some((mode.clone(), *tokens, *micro_usd, model.clone(), *model_error, *context))
+                NodeKind::Footer { mode, tokens, micro_usd, model, model_error, context, tasks, agents, .. } => {
+                    Some((mode.clone(), *tokens, *micro_usd, model.clone(), *model_error, *context, (*tasks, *agents)))
                 }
                 _ => None,
             })
@@ -664,6 +691,13 @@ impl App {
             model_error,
             ctx: ctx.filter(|c| c.limit > 0).map(|c| u32::try_from(c.used * 100 / c.limit).unwrap_or(100)),
             armed: self.armed_at.is_some_and(|at| self.now_ms.saturating_sub(at) < 2000),
+            tasks,
+            agents,
+            indicator: self.indicator_focused(),
+            views: self.views().0,
+            view: self.views().1,
+            view_states: self.view_states(),
+            switcher: self.switcher_cursor(),
         }
     }
 
@@ -748,7 +782,13 @@ impl App {
             };
         }
         let Some(ov) = doc.nodes.values().find(|n| matches!(n.kind, NodeKind::Overlay {})) else { return vec![] };
-        ov.children.iter().flat_map(|id| from::node(doc, id, self.node_cursor.get(id.as_str()).map(String::as_str), w, m)).collect()
+        // An agent's view is not drawn over the thread's foot: it is the
+        // thread (decision 0031 §4).
+        ov.children
+            .iter()
+            .filter(|id| !matches!(doc.nodes.get(*id).map(|n| &n.kind), Some(NodeKind::Element { el, .. }) if el == "agentview"))
+            .flat_map(|id| from::node(doc, id, self.node_cursor.get(id.as_str()).map(String::as_str), w, m))
+            .collect()
     }
 
     /// What goes to the normal screen on the way out (element L2·35): how
@@ -879,8 +919,8 @@ impl App {
 
         let (dock, hidden, docked_node) = self.dock_rows(&doc, w);
         // Keys go to the dock only when it asks something: a question, or the
-        // node the host waits on. A panel there (the agents, L2·14) is read,
-        // not answered.
+        // node the host waits on. The tasks list takes its own keys
+        // (decision 0027).
         let docked = hidden.is_some() || docked_node.is_some();
         let mut consent_rows = self.consent_rows(w);
         // Toasts: right-aligned on the rows above the input, three seconds,
@@ -929,6 +969,15 @@ impl App {
 {}", self.asking_view(), dump.join("
 ")));
         }
+        // An agent's view pins its header over the thread (decision 0031
+        // §4): the thread's rows start under it.
+        let head = self.agent_view().map(|(_, p)| orrery_cells::el::agent::agent_view_head(&p, w, m)).unwrap_or_default();
+        let full = area;
+        let hh = u16::try_from(head.len()).unwrap_or(0).min(full.height.saturating_sub(1));
+        for (i, l) in head.iter().take(usize::from(hh)).enumerate() {
+            self.paint_row(&paint, l, full.x, full.y + u16::try_from(i).unwrap_or(0), full.width, buf);
+        }
+        let area = Rect { y: full.y + hh, height: full.height - hh, ..full };
         let below = dock.len() + consent_rows.len() + input_rows.len() + footer.len();
         let th = usize::from(area.height).saturating_sub(below).max(1);
         let th = th.min(usize::from(area.height));
@@ -1111,7 +1160,16 @@ impl App {
         }
         let mut y = area.y + u16::try_from(th).unwrap_or(0);
         let mut caret = None;
-        for l in dock.iter().chain(consent_rows.iter()) {
+        // Where each running task's `✕` lands, for a click on it.
+        self.stop_rows.clear();
+        for l in &dock {
+            if let Some((col, id)) = orrery_cells::el::agent::stop_mark(l) {
+                self.stop_rows.push((y, area.x + u16::try_from(col).unwrap_or(0), id.to_owned()));
+            }
+            self.paint_row(&paint, l, area.x, y, area.width, buf);
+            y += 1;
+        }
+        for l in &consent_rows {
             self.paint_row(&paint, l, area.x, y, area.width, buf);
             y += 1;
         }
@@ -1122,7 +1180,12 @@ impl App {
             }
             y += 1;
         }
+        // Where the task indicator lands, for a click on it (decision 0031).
+        self.indicator_at = None;
         for l in &footer {
+            if let Some((col, w)) = orrery_cells::el::chrome::indicator_mark(l) {
+                self.indicator_at = Some((y, area.x + u16::try_from(col).unwrap_or(0), u16::try_from(w).unwrap_or(0)));
+            }
             self.paint_row(&paint, l, area.x, y, area.width, buf);
             y += 1;
         }

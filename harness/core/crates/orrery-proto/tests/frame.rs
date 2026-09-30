@@ -192,6 +192,25 @@ mod frame {
                 },
                 "error",
             ),
+            (
+                Event::TaskChanged {
+                    seq: Seq(8),
+                    task: orrery_proto::TaskInfo {
+                        id: "t1".into(),
+                        kind: orrery_proto::TaskKind::Process,
+                        label: "pnpm dev".into(),
+                        state: orrery_proto::TaskState::Running,
+                        started_ms: 1,
+                        attached: false,
+                        agent: None,
+                        port: Some(5173),
+                        log: Some("t1.log".into()),
+                        pid: Some(42),
+                        exit: None,
+                    },
+                },
+                "task.changed",
+            ),
         ];
         for (event, wire) in &events {
             let json = serde_json::to_value(event).unwrap();

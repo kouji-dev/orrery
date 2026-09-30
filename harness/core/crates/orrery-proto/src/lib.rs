@@ -36,6 +36,7 @@ pub mod roles;
 pub mod run;
 pub mod scope;
 pub mod surface;
+pub mod task;
 pub mod tool;
 pub mod ui;
 pub mod verdict;
@@ -63,9 +64,10 @@ pub use surface::{
     Cell, Choice, DiffLine, DiffLineKind, Field, FieldKind, Hunk, StackDir, Status, Surface,
     SurfaceError, SurfaceKind, SurfacePatch, TaskItem, TextStyle, TreeNode,
 };
+pub use task::{TaskInfo, TaskKind, TaskState};
 pub use tool::ToolDescriptor;
 pub use ui::{
     ActionId, AgentState, CommandSpec, ContextUse, ELEMENTS, InputMode, LayoutMode, ListItem, Node,
-    NodeId, NodeKind, TIER1_ELEMENTS, TurnMeta, UiDoc, UiError, UiOp,
+    NodeId, NodeKind, TIER1_ELEMENTS, TurnMeta, UiDoc, UiError, UiOp, ViewState,
 };
 pub use verdict::Verdict;

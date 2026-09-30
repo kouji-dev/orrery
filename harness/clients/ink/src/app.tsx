@@ -55,10 +55,6 @@ export interface Connection {
   watch?(ext: string, key: string, onChange: (value: unknown) => void): Promise<() => Promise<void>>;
 }
 
-/** How long ^D waits for a stopped turn to settle, so what it produced is
- * saved, before leaving (decision 0005). */
-export const SETTLE_MS = 300;
-
 /** What `<App>` needs. */
 export interface AppProps {
   connection: Connection;
@@ -188,43 +184,21 @@ export function App({
     for (const id of ids) void connection.cancel(id);
   }, [connection, live, store]);
 
-  // ^D: stop what runs, give it a moment to settle, then leave. Idle, leave.
+  // ^D, `/quit`: leave. Leaving is not cancelling (decision 0028): nothing
+  // is stopped from here — the host closes what runs, it ends `closed`, and
+  // `orrery --continue` carries it on.
   const { exit } = useApp();
   const leaving = useRef(false);
-  // Leave once what runs has settled, or after `SETTLE_MS`: the cancel has
-  // already been sent.
   const leave = useCallback(() => {
     if (leaving.current) return;
     leaving.current = true;
-    if (!anyRunning(store.state())) {
-      exit();
-      return;
-    }
-    const started = Date.now();
-    const timer = setInterval(() => {
-      if (!anyRunning(store.state()) || Date.now() - started >= SETTLE_MS) {
-        clearInterval(timer);
-        exit();
-      }
-    }, 20);
-  }, [exit, store]);
+    exit();
+  }, [exit]);
   const fullscreen = declaresFullscreen(state);
   // Fullscreen, the screen has every key, ^D included.
   useInput((input, key) => {
-    if (fullscreen || !(key.ctrl && input === "d") || leaving.current) return;
-    leaving.current = true;
-    if (!anyRunning(store.state())) {
-      exit();
-      return;
-    }
-    onCancel();
-    const started = Date.now();
-    const timer = setInterval(() => {
-      if (!anyRunning(store.state()) || Date.now() - started >= SETTLE_MS) {
-        clearInterval(timer);
-        exit();
-      }
-    }, 20);
+    if (fullscreen || !(key.ctrl && input === "d")) return;
+    leave();
   });
 
   // Ctrl+O, outside fullscreen: the live turn's reasoning, open or folded.

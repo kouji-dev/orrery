@@ -6,6 +6,10 @@
     { "name": "state.watch", "extension": true, "client": true, "does": "watch one key of one extension: its value now, then every change; answers an id and the value" },
     { "name": "state.unwatch", "extension": true, "client": true, "does": "stop a watch" },
     { "name": "events.subscribe", "extension": true, "client": false, "does": "the run's event bus, by kind (decision 0014): run, agent, message, wait, lock, state; answers an id, then each event or that it lagged" },
-    { "name": "events.unsubscribe", "extension": true, "client": false, "does": "stop a subscription" }
+    { "name": "events.unsubscribe", "extension": true, "client": false, "does": "stop a subscription" },
+    { "name": "agents.children", "extension": true, "client": false, "does": "the agents this extension spawned (decision 0032 §2): id, parent, depth, status" },
+    { "name": "agents.inspect", "extension": true, "client": false, "does": "look at one of its agents: state, current call, last steps, turns, cost, outcome; `thread` adds its thread" },
+    { "name": "agents.message", "extension": true, "client": false, "does": "send one of its agents a message through core's router and log: it steers a working agent and wakes an idle one" },
+    { "name": "agents.stop", "extension": true, "client": false, "does": "stop one of its agents and everything under it; its producer is told who stopped it" }
   ]
 }

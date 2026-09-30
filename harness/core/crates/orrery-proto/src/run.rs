@@ -96,6 +96,14 @@ pub enum RunStop {
         /// What it cost.
         usage: Usage,
     },
+    /// The process it ran in was left — Ctrl+D, `/quit`, the terminal
+    /// closing, `serve` stopping — while it worked (decision 0028). Unlike
+    /// [`RunStop::Cancelled`] nobody chose to stop the work: a continued
+    /// session carries it on.
+    Closed {
+        /// What it cost.
+        usage: Usage,
+    },
     /// A budget ran out.
     BudgetExhausted {
         /// Which one.
@@ -148,6 +156,7 @@ impl RunStop {
         match self {
             RunStop::Completed { usage, .. }
             | RunStop::Cancelled { usage, .. }
+            | RunStop::Closed { usage }
             | RunStop::BudgetExhausted { usage, .. }
             | RunStop::LimitExceeded { usage, .. }
             | RunStop::Denied { usage, .. }
@@ -162,6 +171,7 @@ impl RunStop {
         match self {
             RunStop::Completed { .. } => "completed",
             RunStop::Cancelled { .. } => "cancelled",
+            RunStop::Closed { .. } => "closed",
             RunStop::BudgetExhausted { .. } => "budget-exhausted",
             RunStop::LimitExceeded { .. } => "limit-exceeded",
             RunStop::Denied { .. } => "denied",

@@ -253,12 +253,22 @@ fn agent_result(payload: &serde_json::Value, expanded: bool, w: usize) -> Vec<Li
         .and_then(serde_json::Value::as_u64)
         .map(|ms| format!(" · {}", took(ms)))
         .unwrap_or_default();
-    let cls = if state == "done" { "d" } else { "er" };
-    let mut o = vec![vec![
-        t(if expanded { "▾ " } else { "▸ " }, "dd"),
-        t(&name, "b"),
-        t(format!(" · {state}{elapsed}"), cls),
-    ]];
+    // While it runs the block is `● name · running` over its step; stopped,
+    // `■ name · stopped`; ended, its result, folded (decision 0025: one
+    // block from spawn to end). The state is always a word, for no colour.
+    let (mark, mark_cls, cls, elapsed) = match state.as_str() {
+        "running" => ("● ", "lv", "d", String::new()),
+        "stopped" | "cancelled" => ("■ ", "dd", "d", elapsed),
+        "done" => (if expanded { "▾ " } else { "▸ " }, "dd", "d", elapsed),
+        _ => (if expanded { "▾ " } else { "▸ " }, "dd", "er", elapsed),
+    };
+    let mut o = vec![vec![t(mark, mark_cls), t(&name, "b"), t(format!(" · {state}{elapsed}"), cls)]];
+    if state == "running" {
+        if let Some(step) = text.trim().lines().next() {
+            o.push(vec![sp(2), t(crate::tr(step, w.saturating_sub(2)), "d")]);
+        }
+        return o;
+    }
     let lines: Vec<&str> = text.trim_end().lines().collect();
     let cap = if expanded { lines.len() } else { 1 };
     for l in lines.iter().take(cap) {
@@ -836,6 +846,14 @@ pub fn options(el: &str, props: &serde_json::Value) -> Option<usize> {
 #[must_use]
 pub fn with_cursor(el: &str, props: &serde_json::Value, cursor: Option<&str>) -> serde_json::Value {
     let Some(at) = cursor.and_then(|c| c.parse::<usize>().ok()) else { return props.clone() };
+    // The tasks list (decision 0027) names its cursor `cursor`.
+    if el == "tasks" {
+        let mut p = props.clone();
+        if let Some(o) = p.as_object_mut() {
+            o.insert("cursor".into(), serde_json::json!(at));
+        }
+        return p;
+    }
     if options(el, props).is_none() {
         return props.clone();
     }

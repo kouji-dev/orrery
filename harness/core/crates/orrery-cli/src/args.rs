@@ -77,9 +77,33 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "ID")]
     pub resume: Option<String>,
 
+    /// Stop the main agent after this many model passes in a run. Unset:
+    /// no limit (decision 0029). Same as `[budget] maxTurns`.
+    #[arg(long, global = true, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
+    pub max_turns: Option<u32>,
+
+    /// Stop the main agent once a run has cost this many US dollars
+    /// (`--budget 3.5` is $3.50), priced from the provider's usage. Unset: no
+    /// limit. Same as `[budget] maxUsd`.
+    #[arg(long, global = true, value_name = "USD", value_parser = parse_usd)]
+    pub budget: Option<u64>,
+
     /// The command to run. With none, start an interactive session.
     #[command(subcommand)]
     pub command: Option<Command>,
+}
+
+/// `--budget 3.5` → 3 500 000 micro-USD.
+fn parse_usd(s: &str) -> Result<u64, String> {
+    let usd: f64 = s
+        .trim()
+        .trim_start_matches('$')
+        .parse()
+        .map_err(|_| format!("`{s}` is not an amount in dollars, e.g. --budget 3.5"))?;
+    if !usd.is_finite() || usd <= 0.0 {
+        return Err(format!("`{s}`: a budget is more than $0, e.g. --budget 3.5"));
+    }
+    Ok((usd * 1_000_000.0).round() as u64)
 }
 
 /// When the harness asks before acting.
@@ -344,6 +368,10 @@ pub enum SessionCommand {
         /// The session id.
         #[arg(value_name = "ID")]
         id: String,
+        /// Show a sub-agent's own thread instead of the main one, e.g.
+        /// `--agent dir-finder-1` (decision 0030).
+        #[arg(long, value_name = "AGENT")]
+        agent: Option<String>,
     },
     /// Delete one session. History cannot be reconstructed, so this asks first.
     Rm {

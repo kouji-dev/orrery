@@ -475,7 +475,7 @@ fn esc_stops_a_run_a_refused_run_settled_beside() {
 }
 
 #[test]
-fn ctrl_d_stops_then_quits_while_busy_and_just_quits_when_idle() {
+fn ctrl_d_quits_without_cancelling_busy_or_idle() {
     use orrery_client_ratatui::event::Outgoing;
     let (mut idle, _) = session(0);
     assert_eq!(
@@ -486,7 +486,8 @@ fn ctrl_d_stops_then_quits_while_busy_and_just_quits_when_idle() {
     app.apply(&frame(seq + 1, serde_json::json!({ "type": "RUN_STARTED", "threadId": "s", "runId": "r" })));
     assert_eq!(
         app.key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL)),
-        [Outgoing::Cancel, Outgoing::Exit]
+        [Outgoing::Exit],
+        "leaving is not cancelling: the host closes the run (decision 0028)"
     );
 }
 
@@ -569,6 +570,66 @@ fn an_attached_agents_result_is_a_folded_block_in_its_call() {
     assert!(has(&lines, "Two findings."), "the first line shows: {}", lines.join("\n"));
     assert!(!has(&lines, "the error is swallowed"), "the rest waits: {}", lines.join("\n"));
     assert!(has(&lines, "+2 lines · ctrl+o"), "{}", lines.join("\n"));
+}
+
+/// Decision 0025: an attached agent is one block from spawn to end. The
+/// host's `running` block under the agent's id is replaced in place as its
+/// step changes, then by its result — folded into the call — and a block
+/// published again in a later turn changes where it was drawn.
+#[test]
+fn an_attached_agent_is_one_block_from_spawn_to_end() {
+    let (mut app, mut seq) = session(0);
+    let fixture = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance/ui-agent-block.jsonl"),
+    )
+    .expect("the fixture");
+    let events: Vec<serde_json::Value> = fixture
+        .lines()
+        .filter(|l| l.starts_with("{\"ev\""))
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).expect("json")["ev"].clone())
+        .collect();
+    let blocks = |lines: &[String]| lines.iter().filter(|l| l.contains("code-reviewer ·")).count();
+    // Apply the fixture's events up to `upto`, its own `seq`.
+    let mut at = 0;
+    let mut step = |app: &mut App, upto: u64| {
+        while at < events.len() && events[at]["seq"].as_u64().unwrap_or(0) <= upto {
+            seq += 1;
+            app.apply(&frame(seq, events[at].clone()));
+            at += 1;
+        }
+    };
+
+    step(&mut app, 5);
+    let lines = draw(&mut app);
+    assert!(has(&lines, "● code-reviewer · running"), "drawn running: {}", lines.join("
+"));
+    assert!(has(&lines, "review the diff"), "over its step: {}", lines.join("
+"));
+
+    step(&mut app, 6);
+    let lines = draw(&mut app);
+    assert!(has(&lines, "running read"), "its new step: {}", lines.join("
+"));
+    assert_eq!(blocks(&lines), 1, "the same block, not a second: {}", lines.join("
+"));
+
+    step(&mut app, 8);
+    let lines = draw(&mut app);
+    assert!(has(&lines, "▸ code-reviewer · done · 12s"), "ends as its result: {}", lines.join("
+"));
+    assert!(!has(&lines, "· running"), "no running block left: {}", lines.join("
+"));
+    assert_eq!(blocks(&lines), 1, "{}", lines.join("
+"));
+
+    step(&mut app, 14);
+    let lines = draw(&mut app);
+    assert!(has(&lines, "■ code-reviewer · stopped · 4s"), "replaced where it was drawn: {}", lines.join("
+"));
+    assert!(!has(&lines, "review the tests"), "its running step is gone: {}", lines.join("
+"));
+    assert_eq!(blocks(&lines), 2, "one per agent: {}", lines.join("
+"));
 }
 
 /// The scrollbar takes the mouse: a click on it jumps the thread there — its
@@ -688,4 +749,418 @@ fn tool_calls_are_folded_lines_ctrl_o_opens_the_last_and_a_click_opens_one() {
     assert!(app.click(4, row), "a click on a call's line is taken");
     let clicked = draw(&mut app);
     assert!(has(&clicked, "alpha-output") && !has(&clicked, "beta-output"), "it opens that one: {}", clicked.join("\n"));
+}
+
+// ── Tasks (decision 0027) ───────────────────────────────────────────────────
+
+/// A screen whose footer counts `running` background tasks and, when `open`,
+/// whose dock holds the `/tasks` list: an agent and a dev server running, an
+/// agent done.
+fn tasks_session(width: u16, open: bool, running: u32, mono: bool) -> App {
+    let mut app = App::new(width);
+    if mono {
+        app = app.with_theme_kind(orrery_client_ratatui::paint::ThemeKind::Mono);
+    }
+    let mut doc = docked_doc();
+    doc["nodes"]["footer"]["tasks"] = running.into();
+    if open {
+        doc["nodes"]["dock"]["children"] = serde_json::json!(["tasks"]);
+        doc["nodes"]["tasks"] = serde_json::json!({ "type": "element", "el": "tasks", "props": { "cursor": null, "items": [
+            { "id": "t1", "kind": "agent", "label": "sub-1 · count the crates in the workspace", "state": "running", "age": "12s" },
+            { "id": "t2", "kind": "process", "label": "pnpm dev", "state": "running", "age": "3m", "port": 5173 },
+            { "id": "t3", "kind": "agent", "label": "sub-2 · read the tests", "state": "done", "age": "40s" }
+        ]}});
+    }
+    app.apply(&frame(1, serde_json::json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": doc } })));
+    app.advance(10_000);
+    app
+}
+
+#[test]
+fn the_footer_counts_running_tasks_hidden_at_none_and_kept_at_40() {
+    let mut app = tasks_session(80, false, 2, false);
+    let (lines, _) = draw_at(&mut app, 80, 20);
+    assert!(lines.last().is_some_and(|l| l.contains("2 background tasks")), "{}", lines.join("\n"));
+    let mut app = tasks_session(40, false, 1, false);
+    let (lines, _) = draw_at(&mut app, 40, 20);
+    assert!(has(&lines, "1bg"), "40 columns keep the count, short:\n{}", lines.join("\n"));
+    let mut app = tasks_session(80, false, 0, false);
+    let (lines, _) = draw_at(&mut app, 80, 20);
+    assert!(!has(&lines, " task"), "nothing running, nothing counted:\n{}", lines.join("\n"));
+}
+
+#[test]
+fn the_tasks_list_moves_stops_the_selected_row_and_closes() {
+    let mut app = tasks_session(80, true, 2, false);
+    let (lines, _) = draw_at(&mut app, 80, 24);
+    let head = row_of(&lines, "Tasks 3").expect("the list is in the dock");
+    assert!(lines[head + 1].starts_with("❯ ") && lines[head + 2].contains(":5173"), "{}", lines.join("\n"));
+    assert!(has(&lines, "x stop") && has(&lines, "esc close"), "the footer says the keys");
+    // Typing goes nowhere while the list has the keys.
+    assert!(app.key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE)).is_empty());
+    assert_eq!(app.composer().text(), "");
+    assert!(app.key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).is_empty());
+    let (lines, _) = draw_at(&mut app, 80, 24);
+    assert!(lines[head + 2].starts_with("❯ "), "the cursor moved:\n{}", lines.join("\n"));
+    assert_eq!(
+        app.key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE)),
+        [Outgoing::Command { name: "tasks".into(), args: Some(serde_json::json!("stop t2")) }]
+    );
+    // A task that is done has nothing to stop.
+    app.key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    assert!(app.key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE)).is_empty());
+    let close = [Outgoing::UiIntent { node: "tasks".into(), action: "close".into(), value: serde_json::Value::Null }];
+    assert_eq!(app.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)), close, "esc closes the list, it never cancels");
+}
+
+// ── The task indicator (decision 0031 §1–§3) ────────────────────────────────
+
+/// A screen whose footer says `agents` agents and `procs` background tasks
+/// run, with one line already sent (so there is history to walk).
+fn indicator_session(width: u16, agents: u32, procs: u32, mono: bool) -> App {
+    let mut app = tasks_session(width, false, procs, mono);
+    let mut doc = docked_doc();
+    doc["nodes"]["footer"]["tasks"] = procs.into();
+    doc["nodes"]["footer"]["agents"] = agents.into();
+    app.apply(&frame(2, serde_json::json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": doc } })));
+    app.paste("hello");
+    app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    app
+}
+
+fn press(app: &mut App, code: KeyCode) -> Vec<Outgoing> {
+    app.key(KeyEvent::new(code, KeyModifiers::NONE))
+}
+
+#[test]
+fn the_indicator_counts_agents_and_background_tasks_by_kind() {
+    let mut app = indicator_session(100, 2, 1, false);
+    let (lines, _) = draw_at(&mut app, 100, 20);
+    assert!(has(&lines, "2 agents · 1 background task"), "{}", lines.join("\n"));
+    let mut app = indicator_session(40, 2, 1, false);
+    let (lines, _) = draw_at(&mut app, 40, 20);
+    assert!(has(&lines, "2a · 1bg"), "40 columns:\n{}", lines.join("\n"));
+    let mut app = indicator_session(100, 1, 0, false);
+    let (lines, _) = draw_at(&mut app, 100, 20);
+    assert!(has(&lines, "1 agent ") && !has(&lines, "background"), "{}", lines.join("\n"));
+}
+
+/// Decision 0031 §2: ↓ walks history first; only at the newest entry does
+/// it reach the indicator. ↑ gives the keys back to the input.
+#[test]
+fn down_reaches_the_indicator_only_from_the_newest_history_and_up_returns() {
+    let mut app = indicator_session(100, 2, 1, false);
+    assert!(press(&mut app, KeyCode::Up).is_empty());
+    assert_eq!(app.composer().text(), "hello", "↑ walks history");
+    assert!(press(&mut app, KeyCode::Down).is_empty());
+    assert_eq!(app.composer().text(), "", "↓ comes back to the newest first");
+    let (lines, _) = draw_at(&mut app, 100, 20);
+    assert!(!has(&lines, "enter tasks"), "not yet on the indicator:\n{}", lines.join("\n"));
+    assert!(press(&mut app, KeyCode::Down).is_empty());
+    let (lines, buf) = draw_at(&mut app, 100, 20);
+    assert!(has(&lines, "enter tasks") && has(&lines, "↑ input"), "the footer says the keys:\n{}", lines.join("\n"));
+    let row = row_of(&lines, "2 agents").expect("the indicator");
+    let col = lines[row].find("2 agents").map(|b| lines[row][..b].chars().count()).unwrap();
+    let cell = &buf[(u16::try_from(col).unwrap(), u16::try_from(row).unwrap())];
+    let plain = &buf[(0, u16::try_from(row).unwrap())];
+    assert!(cell.bg != plain.bg && cell.fg != cell.bg, "focused: drawn inverse ({:?} on {:?})", cell.fg, cell.bg);
+    assert!(press(&mut app, KeyCode::Up).is_empty(), "↑ back to the input");
+    let (lines, _) = draw_at(&mut app, 100, 20);
+    assert!(!has(&lines, "enter tasks"));
+    press(&mut app, KeyCode::Char('a'));
+    assert_eq!(app.composer().text(), "a", "the input has the keys again");
+    // Text in the input does not stop ↓: the caret is on its last line.
+    assert!(press(&mut app, KeyCode::Down).is_empty());
+    let (lines, _) = draw_at(&mut app, 100, 20);
+    assert!(has(&lines, "enter tasks"), "{}", lines.join("\n"));
+    // Typing while it has focus gives the keys back and is typed.
+    press(&mut app, KeyCode::Char('b'));
+    assert_eq!(app.composer().text(), "ab");
+}
+
+#[test]
+fn down_does_nothing_when_nothing_runs() {
+    let mut app = indicator_session(100, 0, 0, false);
+    assert!(press(&mut app, KeyCode::Down).is_empty());
+    let (lines, _) = draw_at(&mut app, 100, 20);
+    assert!(!has(&lines, "enter tasks"), "{}", lines.join("\n"));
+}
+
+#[test]
+fn enter_or_a_click_on_the_indicator_opens_the_list() {
+    let open = [Outgoing::UiIntent { node: "tasks".into(), action: "open".into(), value: serde_json::Value::Null }];
+    let mut app = indicator_session(100, 2, 1, false);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(press(&mut app, KeyCode::Enter), open);
+    let mut app = indicator_session(100, 2, 1, false);
+    let (lines, _) = draw_at(&mut app, 100, 20);
+    let row = row_of(&lines, "2 agents").expect("the indicator");
+    let col = lines[row].find("2 agents").map(|b| lines[row][..b].chars().count()).unwrap();
+    assert_eq!(app.click_at(u16::try_from(col + 3).unwrap(), u16::try_from(row).unwrap()), open);
+}
+
+#[test]
+fn the_focused_indicator_without_colour_is_marked() {
+    let mut app = indicator_session(100, 2, 1, true);
+    press(&mut app, KeyCode::Down);
+    let (lines, _) = draw_at(&mut app, 100, 20);
+    assert!(has(&lines, "› 2 agents · 1 background task"), "{}", lines.join("\n"));
+}
+
+/// Decision 0031 §3: Enter on a row is `view.switch` — the agent for an
+/// agent's row, the task for a process's.
+#[test]
+fn enter_on_a_row_asks_for_its_view() {
+    let mut app = tasks_session(80, true, 2, false);
+    let mut doc = docked_doc();
+    doc["nodes"]["dock"]["children"] = serde_json::json!(["tasks"]);
+    doc["nodes"]["tasks"] = serde_json::json!({ "type": "element", "el": "tasks", "props": { "cursor": null, "items": [
+        { "id": "t1", "kind": "agent", "agent": "sub-1", "label": "sub-1 · count the crates", "state": "running", "age": "12s" },
+        { "id": "t2", "kind": "process", "label": "pnpm dev", "state": "running", "age": "3m" }
+    ]}});
+    app.apply(&frame(2, serde_json::json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": doc } })));
+    let (lines, _) = draw_at(&mut app, 80, 24);
+    assert!(has(&lines, "enter view"), "the footer says the keys:\n{}", lines.join("\n"));
+    assert_eq!(
+        press(&mut app, KeyCode::Enter),
+        [Outgoing::UiIntent { node: "tasks".into(), action: "view.switch".into(), value: serde_json::json!({ "agent": "sub-1", "task": "t1" }) }]
+    );
+    press(&mut app, KeyCode::Down);
+    assert_eq!(
+        press(&mut app, KeyCode::Enter),
+        [Outgoing::UiIntent { node: "tasks".into(), action: "view.switch".into(), value: serde_json::json!({ "task": "t2" }) }]
+    );
+}
+
+#[test]
+fn a_click_on_a_running_rows_cross_stops_it() {
+    let mut app = tasks_session(80, true, 2, false);
+    let (lines, _) = draw_at(&mut app, 80, 24);
+    let head = row_of(&lines, "Tasks 3").expect("the list");
+    let row = u16::try_from(head + 1).unwrap();
+    let col = u16::try_from(lines[head + 1].chars().position(|c| c == '✕').expect("a running row has ✕")).unwrap();
+    assert_eq!(app.click_at(col, row), [Outgoing::Command { name: "tasks".into(), args: Some(serde_json::json!("stop t1")) }]);
+    assert!(app.click_at(4, row).is_empty(), "elsewhere on the row stops nothing");
+    assert!(app.click_at(col, row + 2).is_empty(), "a done row has no ✕");
+}
+
+#[test]
+fn the_tasks_list_at_40_columns_and_without_colour() {
+    let mut app = tasks_session(40, true, 2, false);
+    let (lines, _) = draw_at(&mut app, 40, 24);
+    let head = row_of(&lines, "Tasks 3").expect("the list");
+    assert!(lines[head + 1].contains('…') && lines[head + 1].trim_end().ends_with('✕'), "the label is cut, the stop kept:\n{}", lines.join("\n"));
+    assert!(lines[head + 2].contains("proc") && lines[head + 2].contains(":5173"));
+    let mut app = tasks_session(80, true, 2, true);
+    let (lines, _) = draw_at(&mut app, 80, 24);
+    assert!(has(&lines, "[running]") && has(&lines, "[done]"), "no colour: state words:\n{}", lines.join("\n"));
+}
+
+#[test]
+fn an_empty_tasks_list_says_so_and_esc_closes_it() {
+    let mut app = tasks_session(60, false, 0, false);
+    let mut doc = docked_doc();
+    doc["nodes"]["dock"]["children"] = serde_json::json!(["tasks"]);
+    doc["nodes"]["tasks"] = serde_json::json!({ "type": "element", "el": "tasks", "props": { "items": [], "cursor": null } });
+    app.apply(&frame(2, serde_json::json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": doc } })));
+    let (lines, _) = draw_at(&mut app, 60, 20);
+    assert!(has(&lines, "no tasks running"), "{}", lines.join("\n"));
+    assert!(app.key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE)).is_empty());
+    assert_eq!(
+        app.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        [Outgoing::UiIntent { node: "tasks".into(), action: "close".into(), value: serde_json::Value::Null }]
+    );
+}
+
+#[test]
+fn tasks_typed_while_a_run_works_goes_at_once_not_queued() {
+    let (mut app, seq) = session(0);
+    app.apply(&frame(seq + 1, serde_json::json!({ "type": "RUN_STARTED", "threadId": "s", "runId": "r" })));
+    app.paste("/tasks");
+    assert_eq!(
+        app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        [Outgoing::Command { name: "tasks".into(), args: None }],
+        "host chrome, not a run: never queued behind the one working"
+    );
+    assert!(!has(&draw(&mut app), "queued:"));
+}
+
+// ── A view per agent (decision 0031 §4) ─────────────────────────────────────
+
+/// A screen on `dir-finder-1`'s view: main's thread holds one answered turn,
+/// the host's `agentview` covers it, the input is labelled for the agent,
+/// and the footer's switcher offers main and two agents; `agents` run.
+fn view_session(width: u16, agents: u32, mono: bool, process: bool) -> App {
+    let (mut app, seq) = session(1);
+    if mono {
+        app = app.with_theme_kind(orrery_client_ratatui::paint::ThemeKind::Mono);
+        app.apply(&frame(seq + 1, serde_json::json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": screen_doc() } })));
+    }
+    let _ = width;
+    let mut doc = docked_doc();
+    doc["nodes"]["root"]["children"] = serde_json::json!(["banner", "thread", "overlay", "dock", "input", "footer"]);
+    doc["nodes"]["overlay"] = serde_json::json!({ "type": "overlay", "children": ["agent-view"] });
+    doc["nodes"]["footer"]["agents"] = agents.into();
+    doc["nodes"]["footer"]["views"] = serde_json::json!(["main", "dir-finder-1", "code-reviewer-1"]);
+    let props = if process {
+        doc["nodes"]["footer"]["views"] = serde_json::json!(["main", "dir-finder-1", "t3"]);
+        doc["nodes"]["footer"]["view"] = "t3".into();
+        doc["nodes"]["input"] = serde_json::json!({ "type": "input", "placeholder": "t3's log is read-only · ↓ to switch views", "mode": "disabled", "commands": [], "label": "log" });
+        serde_json::json!({ "kind": "process", "id": "t3", "name": "pnpm dev", "state": "running", "age": "2m", "port": 5173,
+            "items": [{ "t": "log", "text": "ready in 300ms" }, { "t": "log", "text": "GET / 200" }] })
+    } else {
+        doc["nodes"]["footer"]["view"] = "dir-finder-1".into();
+        doc["nodes"]["input"] = serde_json::json!({ "type": "input", "placeholder": "Message dir-finder-1 · it steers the agent", "mode": "prompt", "commands": [],
+            "label": "to dir-finder-1", "hint": "enter sends to dir-finder-1 · ↓ views" });
+        serde_json::json!({ "kind": "agent", "id": "dir-finder-1", "name": "dir-finder-1", "state": "running", "age": "3m", "turns": 8,
+            "items": [
+                { "t": "brief", "text": "find the top 3 folders" },
+                { "t": "tool", "name": "builtin.bash", "arg": "dir /s", "state": "ok" },
+                { "t": "tool", "name": "builtin.glob", "arg": "**/*", "state": "running" },
+                { "t": "text", "text": "Counting the sizes now." }
+            ] })
+    };
+    doc["nodes"]["agent-view"] = serde_json::json!({ "type": "element", "el": "agentview", "props": props });
+    app.apply(&frame(seq + 2, serde_json::json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": doc } })));
+    app
+}
+
+/// Decision 0031 §4: the view covers main's whole thread — its header
+/// pinned on the top row, its thread under it, main's turn gone — the input
+/// names who typing goes to, and the switcher over the footer names the view.
+#[test]
+fn an_agents_view_covers_the_thread_under_its_pinned_header() {
+    let mut app = view_session(100, 1, false, false);
+    let (lines, _) = draw_at(&mut app, 100, 24);
+    let all = lines.join("\n");
+    assert!(lines[0].starts_with("dir-finder-1 · running · 3m · 8 turns"), "{all}");
+    assert!(lines[1].starts_with("───"), "{all}");
+    assert!(has(&lines, "> find the top 3 folders") && has(&lines, "dir /s") && has(&lines, "Counting the sizes now."), "{all}");
+    assert!(!has(&lines, "answer 0"), "main's thread is covered:\n{all}");
+    assert!(has(&lines, "to dir-finder-1"), "the input names the agent:\n{all}");
+    assert!(has(&lines, "views main · dir-finder-1 · code-reviewer-1"), "the switcher:\n{all}");
+    // Typing in it is an ordinary message: the host routes it to the agent.
+    app.paste("only count src");
+    assert_eq!(press(&mut app, KeyCode::Enter), [Outgoing::Submit("only count src".into())]);
+    // 40 columns, no colour: nothing overflows, the state is a word, the
+    // switcher's names keep 8 characters, the open view `›` (decision 0033).
+    let mut app = view_session(40, 1, true, false);
+    let (lines, _) = draw_at(&mut app, 40, 24);
+    assert!(lines[0].starts_with("dir-finder-1 · running"), "{}", lines.join("\n"));
+    assert!(has(&lines, "views main · ›dir-find · code-rev"), "{}", lines.join("\n"));
+    assert!(lines.iter().all(|l| l.chars().count() <= 40));
+}
+
+/// Decision 0031 §4: the switcher is reached like the indicator — ↓ from the
+/// input to the indicator, ↓ again to the switcher (straight there when
+/// nothing runs); ←→ move, Enter switches, ↑ goes back.
+#[test]
+fn down_reaches_the_switcher_arrows_move_and_enter_switches() {
+    let switch = |agent: &str| [Outgoing::UiIntent { node: "tasks".into(), action: "view.switch".into(), value: serde_json::json!({ "agent": agent }) }];
+    let mut app = view_session(100, 1, false, false);
+    assert!(press(&mut app, KeyCode::Down).is_empty());
+    let (lines, _) = draw_at(&mut app, 100, 24);
+    assert!(has(&lines, "↓ views"), "on the indicator, the way on:\n{}", lines.join("\n"));
+    assert!(press(&mut app, KeyCode::Down).is_empty());
+    let (lines, _) = draw_at(&mut app, 100, 24);
+    assert!(has(&lines, "←→ move · enter switch · ↑ back"), "on the switcher, the footer says its keys:\n{}", lines.join("\n"));
+    assert!(press(&mut app, KeyCode::Left).is_empty());
+    assert_eq!(press(&mut app, KeyCode::Enter), switch("main"), "back to main");
+    // Nothing runs: ↓ goes straight to the switcher; → wraps along it.
+    let mut app = view_session(100, 0, false, false);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Right);
+    assert_eq!(press(&mut app, KeyCode::Enter), switch("code-reviewer-1"));
+    // ↑ gives the keys back; typing is typed.
+    let mut app = view_session(100, 0, false, false);
+    press(&mut app, KeyCode::Down);
+    assert!(press(&mut app, KeyCode::Up).is_empty());
+    press(&mut app, KeyCode::Char('a'));
+    assert_eq!(app.composer().text(), "a");
+    // Without colour the open view is `›`, the cursor `[ ]` (decision 0033).
+    let mut app = view_session(100, 0, true, false);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Right);
+    let (lines, _) = draw_at(&mut app, 100, 24);
+    assert!(has(&lines, "›dir-finder-1 · [code-reviewer-1]"), "{}", lines.join("\n"));
+}
+
+/// Decision 0033 §2: each view in the switcher is drawn in its state —
+/// running plain, done green, failed red, stopped dim — the open one
+/// inverse in its colour; the view's header the same. Without colour,
+/// `name ✓`, `name ✗`, `name ■` and `›name`. When the host drops a finished
+/// agent (its view left), the switcher does too.
+#[test]
+fn the_switcher_draws_each_view_in_its_state() {
+    let states = |app: &mut App, seq: u64| {
+        app.apply(&frame(seq, serde_json::json!({ "type": "STATE_DELTA", "delta": [
+            { "op": "add", "path": "/ui/nodes/footer/views", "value": ["main", "dir-finder-1", "run-2", "bad-3", "halt-4"] },
+            { "op": "add", "path": "/ui/nodes/footer/view_states", "value": { "dir-finder-1": "done", "run-2": "running", "bad-3": "failed", "halt-4": "stopped" } },
+            { "op": "replace", "path": "/ui/nodes/agent-view/props/state", "value": "done" },
+        ] })));
+    };
+    let mut app = view_session(100, 1, false, false).with_theme_kind(orrery_client_ratatui::paint::ThemeKind::Ansi16);
+    states(&mut app, 100);
+    let (lines, buf) = draw_at(&mut app, 100, 24);
+    let all = lines.join("\n");
+    let row = row_of(&lines, "views main").expect("the switcher");
+    let cell = |text: &str| {
+        let col = lines[row].find(text).map(|b| lines[row][..b].chars().count()).unwrap_or_else(|| panic!("{text}:\n{all}"));
+        buf[(u16::try_from(col).unwrap(), u16::try_from(row).unwrap())].clone()
+    };
+    use ratatui::style::{Color, Modifier};
+    let open = cell("dir-finder-1");
+    assert_eq!(open.fg, Color::Green, "done, open: green");
+    assert!(open.modifier.contains(Modifier::REVERSED), "the open view is inverse");
+    assert_eq!(cell("run-2").fg, Color::Reset, "running: plain");
+    assert_eq!(cell("bad-3").fg, Color::Red, "failed: red");
+    assert_eq!(cell("halt-4").fg, Color::DarkGray, "stopped: dim");
+    assert!(lines[0].starts_with("dir-finder-1 · done"), "{all}");
+    let head = buf[(u16::try_from("dir-finder-1 · ".chars().count()).unwrap(), 0)].clone();
+    assert_eq!(head.fg, Color::Green, "the header: the same state, the same colour");
+
+    let mut app = view_session(100, 1, true, false);
+    states(&mut app, 100);
+    let (lines, _) = draw_at(&mut app, 100, 24);
+    assert!(has(&lines, "views main · ›dir-finder-1 ✓ · run-2 · bad-3 ✗ · halt-4 ■"), "{}", lines.join("\n"));
+    assert!(lines[0].starts_with("dir-finder-1 · done ✓"), "{}", lines.join("\n"));
+    let (lines, _) = draw_at(&mut app, 40, 24);
+    assert!(lines.iter().all(|l| l.chars().count() <= 40), "{}", lines.join("\n"));
+
+    // Left for main: the host drops the finished agent, and so does the switcher.
+    app.apply(&frame(101, serde_json::json!({ "type": "STATE_DELTA", "delta": [
+        { "op": "add", "path": "/ui/nodes/footer/views", "value": ["main", "run-2"] },
+        { "op": "add", "path": "/ui/nodes/footer/view_states", "value": { "run-2": "running" } },
+        { "op": "remove", "path": "/ui/nodes/footer/view" },
+    ] })));
+    let (lines, _) = draw_at(&mut app, 100, 24);
+    assert!(has(&lines, "views ›main · run-2") && !has(&lines, "dir-finder-1 ✓"), "{}", lines.join("\n"));
+}
+
+/// A process's view is its log, read-only; ↓ still reaches the switcher,
+/// which is the way back.
+#[test]
+fn a_process_view_is_its_log_and_down_still_reaches_the_switcher() {
+    let mut app = view_session(100, 0, false, true);
+    let (lines, _) = draw_at(&mut app, 100, 24);
+    assert!(lines[0].starts_with("pnpm dev · running · 2m · :5173 · log"), "{}", lines.join("\n"));
+    assert!(has(&lines, "ready in 300ms") && has(&lines, "GET / 200"));
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Left);
+    press(&mut app, KeyCode::Left);
+    assert_eq!(
+        press(&mut app, KeyCode::Enter),
+        [Outgoing::UiIntent { node: "tasks".into(), action: "view.switch".into(), value: serde_json::json!({ "agent": "main" }) }]
+    );
+}
+
+/// Typing in an agent's view goes at once while a run works — never queued
+/// behind main's run: the host sends it into the agent's inbox.
+#[test]
+fn typing_in_an_agents_view_is_sent_at_once_while_a_run_works() {
+    let mut app = view_session(100, 1, false, false);
+    app.apply(&frame(50, serde_json::json!({ "type": "RUN_STARTED", "threadId": "s", "runId": "attached" })));
+    app.paste("only count src");
+    assert_eq!(press(&mut app, KeyCode::Enter), [Outgoing::Submit("only count src".into())]);
+    assert!(!has(&draw(&mut app), "queued:"));
 }

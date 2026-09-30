@@ -154,6 +154,19 @@ pub struct App {
     /// Where each foldable block's header landed — an attached agent's
     /// result — with the surface its fold is kept under, for a click.
     fold_rows: Vec<(u16, String)>,
+    /// Where each running task's `✕` landed in the tasks list — row, column,
+    /// task id — for a click on it (decision 0027).
+    stop_rows: Vec<(u16, u16, String)>,
+    /// Where the task indicator landed in the footer — row, first column,
+    /// width — for a click on it (decision 0031 §3).
+    indicator_at: Option<(u16, u16, u16)>,
+    /// Fullscreen: the task indicator has focus (decision 0031 §2): ↓ from
+    /// the input put it there, ↑ gives it back.
+    indicator_focus: bool,
+    /// Fullscreen: the view switcher has focus, its cursor on this view
+    /// (decision 0031 §4): reached like the indicator, ←→ move, Enter
+    /// switches.
+    switcher_focus: Option<usize>,
     /// The thread's scrollbar as last drawn, for a click or a drag on it.
     bar: Option<Bar>,
     /// A row of the scrollbar to jump to, applied where the thread's whole
@@ -294,6 +307,10 @@ impl App {
             thought_clock: HashMap::new(),
             thought_rows: Vec::new(),
             fold_rows: Vec::new(),
+            stop_rows: Vec::new(),
+            indicator_at: None,
+            indicator_focus: false,
+            switcher_focus: None,
             bar: None,
             bar_jump: None,
             bar_drag: false,
@@ -603,6 +620,23 @@ impl App {
         };
         self.toggle_thought(&turn);
         true
+    }
+
+    /// A left click, and what it sends: on a running task's `✕` in the tasks
+    /// list, the stop (decision 0027); anywhere else what [`App::click`] does.
+    pub fn click_at(&mut self, col: u16, row: u16) -> Vec<Outgoing> {
+        if let Some((_, _, id)) = self.stop_rows.iter().find(|(y, x, _)| *y == row && (x.saturating_sub(1)..=x + 1).contains(&col)) {
+            return vec![fullscreen::stop_task(id)];
+        }
+        // A click on the task indicator opens the list (decision 0031 §3).
+        if let Some((y, x, w)) = self.indicator_at
+            && y == row
+            && (x..x + w).contains(&col)
+        {
+            return self.open_tasks_list();
+        }
+        self.click(col, row);
+        Vec::new()
     }
 
     /// The button moved while held: a drag that began on the scrollbar
@@ -1511,7 +1545,8 @@ impl App {
             let remaining = self.remaining_ms(&prompt);
             if widgets::question::accepts_answer(&prompt, remaining) {
                 // Stopping outranks answering (decision 0005): Esc denies and
-                // stops, ^C stops, ^D stops and quits.
+                // stops, ^C stops. ^D leaves (decision 0028): the question
+                // stays unanswered, and the host closes the run.
                 let ctrl = key
                     .modifiers
                     .contains(crossterm::event::KeyModifiers::CONTROL);
@@ -1526,7 +1561,7 @@ impl App {
                     }
                     crossterm::event::KeyCode::Char('d') if ctrl => {
                         self.running = false;
-                        return vec![deny, Outgoing::Cancel, Outgoing::Exit];
+                        return vec![Outgoing::Exit];
                     }
                     _ => {}
                 }
@@ -1573,6 +1608,19 @@ impl App {
                 return Vec::new();
             }
         }
+        // The tasks list has the keys while it is open (decision 0027).
+        if self.fullscreen()
+            && let Some(out) = self.tasks_key(key)
+        {
+            return out;
+        }
+        // The task indicator, focused or reached from the input (decision
+        // 0031 §2).
+        if self.fullscreen()
+            && let Some(out) = self.indicator_key(key)
+        {
+            return out;
+        }
         if let Some(out) = self.answer_key(key) {
             return out;
         }
@@ -1610,16 +1658,12 @@ impl App {
                 self.dirty = true;
                 Vec::new()
             }
-            // ^D stops what runs and quits (decision 0005): the host gets the
-            // cancel first, and the loop gives the turn a moment to settle so
-            // what it produced is kept.
+            // ^D quits (decisions 0005, 0028). Leaving is not cancelling: no
+            // cancel goes out, and the host closes what runs — it ends
+            // `closed`, and `--continue` carries it on.
             Action::Send(Outgoing::Exit) => {
                 self.running = false;
-                if busy {
-                    vec![Outgoing::Cancel, Outgoing::Exit]
-                } else {
-                    vec![Outgoing::Exit]
-                }
+                vec![Outgoing::Exit]
             }
             // `/theme` and `/cost` are this client's: view state, and what
             // the host already counted per turn.
@@ -1642,6 +1686,12 @@ impl App {
                 }
                 let line = before.trim().to_owned();
                 self.kept = None;
+                // In an agent's view typing goes to that agent (decision 0031
+                // §4): at once, busy or not, and not echoed in main's thread —
+                // the host puts it in the agent's inbox and its view shows it.
+                if matches!(out, Outgoing::Submit(_)) && self.fullscreen() && self.agent_view().is_some() {
+                    return vec![out];
+                }
                 // A prompt typed while the run works steers it: the host folds
                 // it into the agent's next step and draws `↳ steer: …` where
                 // it landed (decision 0008). Nothing is queued on this side.
@@ -1650,6 +1700,11 @@ impl App {
                     && matches!(out, Outgoing::Submit(_))
                     && self.steerable()
                 {
+                    return vec![out];
+                }
+                // `/tasks` is host chrome, not a run (decision 0027): it goes
+                // at once, busy or not, and echoes nothing.
+                if matches!(&out, Outgoing::Command { name, .. } if name == "tasks" || name.starts_with("tasks ")) {
                     return vec![out];
                 }
                 // A command typed while something runs waits its turn: it is
@@ -1692,6 +1747,7 @@ impl App {
             Some(_) => true,
             None => {
                 self.active_node().is_none()
+                    && self.tasks_node().is_none()
                     && !matches!(
                         self.input_node(),
                         Some((orrery_proto::InputMode::Disabled, _))

@@ -24,6 +24,16 @@ pub struct SpawnSpec {
     pub cwd: Option<PathBuf>,
     /// The environment, which is the whole environment and not an overlay.
     pub env: BTreeMap<String, String>,
+    /// The arguments are a shell's flag and one command line the shell parses
+    /// itself: `cmd /C <line>` on Windows, `/bin/sh -c <line>` elsewhere
+    /// ([`SpawnSpec::shell`]).
+    ///
+    /// On Windows the line reaches `cmd` **as written**: not escaped for the C
+    /// runtime (which turns `"` into `\"`, and cmd does not undo it), and
+    /// wrapped in one pair of quotes with `/S`, so cmd strips exactly that
+    /// pair and keeps every quote the line has. Elsewhere nothing changes: the
+    /// line is one argument to `sh -c`.
+    pub shell_line: bool,
 }
 
 impl SpawnSpec {
@@ -33,6 +43,18 @@ impl SpawnSpec {
         Self {
             program: program.into(),
             ..Self::default()
+        }
+    }
+
+    /// One command line, for the platform's shell: `cmd /C <line>` on
+    /// Windows, `/bin/sh -c <line>` elsewhere. The line reaches the shell as
+    /// written (see [`SpawnSpec::shell_line`]).
+    #[must_use]
+    pub fn shell(line: impl Into<String>) -> Self {
+        let (program, flag) = shell_program();
+        Self {
+            shell_line: true,
+            ..Self::new(program).args([flag.to_owned(), line.into()])
         }
     }
 
@@ -65,6 +87,35 @@ impl SpawnSpec {
             .collect::<Vec<_>>()
             .join(" ")
     }
+}
+
+/// The platform's shell, and the flag that makes it take one command line.
+#[must_use]
+pub fn shell_program() -> (&'static str, &'static str) {
+    if cfg!(windows) {
+        ("cmd", "/C")
+    } else {
+        ("/bin/sh", "-c")
+    }
+}
+
+/// Hand the arguments to the command: escaped for the C runtime, or — for a
+/// shell line on Windows — as written (see [`SpawnSpec::shell_line`]).
+fn add_args(command: &mut tokio::process::Command, spec: &SpawnSpec) {
+    #[cfg(windows)]
+    if spec.shell_line {
+        if let Some((line, flags)) = spec.args.split_last() {
+            // `/S` first: cmd then strips the outer pair of quotes and nothing
+            // else, whatever the line holds.
+            command.raw_arg("/S");
+            for flag in flags {
+                command.raw_arg(flag);
+            }
+            command.raw_arg(format!("\"{line}\""));
+            return;
+        }
+    }
+    command.args(&spec.args);
 }
 
 /// How the grace window between "stop" and "die" is spent.
@@ -112,8 +163,8 @@ impl Child {
         memory_bytes: Option<u64>,
     ) -> Result<Self, BrokerError> {
         let mut command = tokio::process::Command::new(&spec.program);
+        add_args(&mut command, spec);
         command
-            .args(&spec.args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -158,6 +209,33 @@ impl Child {
         self.guard.kill_tree();
     }
 
+    /// Its output pipes, for a caller that reads them itself — a background
+    /// task writing them to a log (decision 0027) — instead of [`Self::wait`].
+    /// Taken once; `None` after.
+    pub fn take_output(
+        &mut self,
+    ) -> (
+        Option<tokio::process::ChildStdout>,
+        Option<tokio::process::ChildStderr>,
+    ) {
+        (self.stdout.take(), self.stderr.take())
+    }
+
+    /// Wait for it to exit, with **no** wall clock: a background task runs
+    /// until it ends or is killed ([`Self::kill_tree`]). Its exit code, when
+    /// it had one. Dropping the child still ends its tree.
+    ///
+    /// # Errors
+    ///
+    /// When the wait itself fails.
+    pub async fn wait_exit(&mut self) -> Result<Option<i32>, BrokerError> {
+        self.inner
+            .wait()
+            .await
+            .map(|s| s.code())
+            .map_err(|e| BrokerError::io("<child>", e))
+    }
+
     /// Wait for it, bounded on both axes.
     ///
     /// Output is read **while** the child runs and stops at the ceiling; the
@@ -180,23 +258,33 @@ impl Child {
         // Both pipes at once. Reading stdout to its end first stalls a child
         // that fills the stderr pipe meanwhile: it blocks on a write nobody
         // reads, stdout never closes, and the call waits out its whole window.
-        let pump = async move {
-            let (out, err) = tokio::join!(drain(out_pipe, ceiling), drain(err_pipe, ceiling));
-            let (out, out_cut) = out?;
-            let (err, err_cut) = err?;
-            Ok::<_, BrokerError>((out, err, out_cut || err_cut))
+        //
+        // Into buffers that outlive the pump: when the wall clock ends it, what
+        // the child printed before is still here to report.
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let pumped = {
+            let pump = async {
+                let (out, err) = tokio::join!(
+                    drain(out_pipe, ceiling, &mut stdout),
+                    drain(err_pipe, ceiling, &mut stderr)
+                );
+                Ok::<_, BrokerError>(out? || err?)
+            };
+            tokio::time::timeout(self.wall_clock, pump).await
         };
 
-        let (stdout, stderr, truncated) = match tokio::time::timeout(self.wall_clock, pump).await {
+        let truncated = match pumped {
             Ok(result) => result?,
             Err(_) => {
                 self.guard.kill_tree();
                 let _ = self.inner.start_kill();
+                let cap = usize::try_from(ceiling).unwrap_or(usize::MAX);
                 return Ok(Output {
                     code: None,
-                    stdout: Vec::new(),
-                    stderr: Vec::new(),
-                    truncated: true,
+                    truncated: stdout.len() >= cap || stderr.len() >= cap,
+                    stdout,
+                    stderr,
                     timed_out: true,
                     memory: self.guard.memory_enforcement(),
                 });
@@ -230,17 +318,18 @@ impl Child {
     }
 }
 
-/// Read one pipe up to the ceiling, then let go of it.
+/// Read one pipe up to the ceiling into `into`, then let go of it. Whether
+/// the ceiling cut it short.
 ///
 /// Dropping the reader closes our end of the pipe. That is the backpressure:
 /// the child's next write fails instead of our buffer growing.
-async fn drain<R>(pipe: Option<R>, ceiling: u64) -> Result<(Vec<u8>, bool), BrokerError>
+async fn drain<R>(pipe: Option<R>, ceiling: u64, into: &mut Vec<u8>) -> Result<bool, BrokerError>
 where
     R: tokio::io::AsyncRead + Unpin + Send,
 {
     let Some(pipe) = pipe else {
-        return Ok((Vec::new(), false));
+        return Ok(false);
     };
     let mut reader = LimitedReader::new(pipe, ceiling);
-    reader.take_bytes().await
+    reader.take_into(into).await
 }

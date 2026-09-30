@@ -59,7 +59,7 @@ pub use fs::WriteHandle;
 pub use gate::{EngineGate, grant_for};
 pub use limit::{LimitedReader, PullCounter};
 pub use net::{NetRequest, NetResponse, NetTransport, NoTransport};
-pub use proc::{Child, Output, SpawnSpec};
+pub use proc::{Child, Output, SpawnSpec, shell_program};
 
 /// Everything that reaches outside the process.
 ///

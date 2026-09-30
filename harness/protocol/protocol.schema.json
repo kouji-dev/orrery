@@ -1444,6 +1444,39 @@
               "minimum": 0.0
             }
           }
+        },
+        {
+          "description": "A task started or changed (decision 0027): the whole row, every time.",
+          "type": "object",
+          "required": [
+            "seq",
+            "t",
+            "task"
+          ],
+          "properties": {
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "task.changed"
+              ]
+            },
+            "task": {
+              "description": "The task, now.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TaskInfo"
+                }
+              ]
+            }
+          }
         }
       ]
     },
@@ -2185,6 +2218,15 @@
             "type"
           ],
           "properties": {
+            "agents": {
+              "description": "Agents running, attached ones included (decision 0031): the indicator's `2 agents`. Absent at none.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0.0
+            },
             "context": {
               "description": "How full the context window is, when the limit is known.",
               "anyOf": [
@@ -2230,6 +2272,15 @@
                 "type": "string"
               }
             },
+            "tasks": {
+              "description": "Background tasks running (decision 0027): processes, by kind since decision 0031. Absent at none, so the count is hidden.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0.0
+            },
             "tokens": {
               "description": "Tokens used this session.",
               "type": [
@@ -2244,6 +2295,27 @@
               "enum": [
                 "footer"
               ]
+            },
+            "view": {
+              "description": "The view on screen, one of `views`; absent on main's.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "view_states": {
+              "description": "How each view but main's is doing (decision 0033 §2), by name: the switcher draws `running` plain, `done` green, `failed` red, `stopped` dim. A view missing here is running.",
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/definitions/ViewState"
+              }
+            },
+            "views": {
+              "description": "The views a person can switch between (decisions 0031 §4, 0033 §1): `main`, then each agent that runs, and the view on screen — a finished agent, a process's log — while it is open. Absent while there is only main's, so the switcher is hidden.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           }
         },
@@ -3442,7 +3514,7 @@
     },
     "Subject": {
       "type": "string",
-      "pattern": "^(agent|ext:[a-z0-9.-]+|agent:.+)$"
+      "pattern": "^(agent|person|client|ext:[a-z0-9.-]+|agent:.+)$"
     },
     "Surface": {
       "description": "A surface, with the handle a patch addresses it by and how far along it is.",
@@ -4000,6 +4072,92 @@
         }
       ]
     },
+    "TaskInfo": {
+      "description": "One task, as the registry holds it and the wire carries it.",
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "label",
+        "started_ms",
+        "state"
+      ],
+      "properties": {
+        "agent": {
+          "description": "The agent it is, for an agent task.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "attached": {
+          "description": "Whether the main thread waits on it (an attached task) rather than working beside it (a background task).",
+          "type": "boolean"
+        },
+        "exit": {
+          "description": "How a process ended, when it did by itself.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "id": {
+          "description": "Its id in the session: `t1`, `t2`, …",
+          "type": "string"
+        },
+        "kind": {
+          "description": "What it is.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/TaskKind"
+            }
+          ]
+        },
+        "label": {
+          "description": "What a person reads: the agent's id, or the command.",
+          "type": "string"
+        },
+        "log": {
+          "description": "Where its output goes, for a process task.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pid": {
+          "description": "Its process id, for a process task.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "port": {
+          "description": "The port it serves on, when it was started with one.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0.0
+        },
+        "started_ms": {
+          "description": "When it started, in unix milliseconds.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "state": {
+          "description": "Where it stands.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/TaskState"
+            }
+          ]
+        }
+      }
+    },
     "TaskItem": {
       "description": "One entry of a [`SurfaceKind::Task`] list.",
       "type": "object",
@@ -4026,6 +4184,79 @@
           ]
         }
       }
+    },
+    "TaskKind": {
+      "description": "What a task is.",
+      "oneOf": [
+        {
+          "description": "An agent of the tree.",
+          "type": "string",
+          "enum": [
+            "agent"
+          ]
+        },
+        {
+          "description": "A process core started.",
+          "type": "string",
+          "enum": [
+            "process"
+          ]
+        }
+      ]
+    },
+    "TaskState": {
+      "description": "Where a task stands.",
+      "oneOf": [
+        {
+          "description": "Working.",
+          "type": "string",
+          "enum": [
+            "running"
+          ]
+        },
+        {
+          "description": "An agent finished its task.",
+          "type": "string",
+          "enum": [
+            "done"
+          ]
+        },
+        {
+          "description": "Stopped by whoever may: the person, the main thread, Esc.",
+          "type": "string",
+          "enum": [
+            "stopped"
+          ]
+        },
+        {
+          "description": "Ended by the session going away.",
+          "type": "string",
+          "enum": [
+            "killed"
+          ]
+        },
+        {
+          "description": "An agent failed, or a process exited with a failure code.",
+          "type": "string",
+          "enum": [
+            "failed"
+          ]
+        },
+        {
+          "description": "A process ended by itself, successfully.",
+          "type": "string",
+          "enum": [
+            "exited"
+          ]
+        },
+        {
+          "description": "A process that was running when the session last closed: its pid is gone, and it is not restarted (decision 0027).",
+          "type": "string",
+          "enum": [
+            "lost"
+          ]
+        }
+      ]
     },
     "TextStyle": {
       "description": "A hint about how a run of text is meant, never a colour.",
@@ -4371,6 +4602,39 @@
           "type": "string"
         }
       }
+    },
+    "ViewState": {
+      "description": "How a view in the footer's switcher is doing (decision 0033 §2): running is drawn plain, done green (`name ✓`), failed red (`name ✗`), stopped dim (`name ■`).",
+      "oneOf": [
+        {
+          "description": "Working.",
+          "type": "string",
+          "enum": [
+            "running"
+          ]
+        },
+        {
+          "description": "Finished: an agent's report, a process that exited by itself.",
+          "type": "string",
+          "enum": [
+            "done"
+          ]
+        },
+        {
+          "description": "Failed, stopped by a budget, killed, or lost.",
+          "type": "string",
+          "enum": [
+            "failed"
+          ]
+        },
+        {
+          "description": "Stopped by a person.",
+          "type": "string",
+          "enum": [
+            "stopped"
+          ]
+        }
+      ]
     }
   }
 }

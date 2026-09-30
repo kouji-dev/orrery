@@ -56,7 +56,7 @@ pub mod workflow;
 pub use broker::{
     BrokerError, BrokerFacade, BrokerResult, BrokerSource, DeniesEverything, ListEntry,
     ListRequest, Listing, NetRequest, NetResponse, ReadChunk, ReadRequest, SharedBroker,
-    SpawnOutput, SpawnRequest, WriteRequest,
+    SpawnOutput, SpawnRequest, WriteRequest, shell_program,
 };
 pub use creds::{BrokerCredStore, CredStore, EnvCredStore, MemoryCredStore};
 pub use ctx::{

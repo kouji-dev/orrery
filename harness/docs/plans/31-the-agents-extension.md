@@ -159,6 +159,8 @@ Decision 0021's open questions:
 
 ## State
 
+> **Amended by decisions [0025](../decisions/0025-agents-as-built-settled.md)–[0028](../decisions/0028-quit-is-not-cancel.md); the follow-up build is [plan 32](32-tasks-briefs-resume.md).**
+
 > **Amended by [decision 0023](../decisions/0023-an-agent-creates-agents.md):** `/agents create` runs an agent-creator instead of the dock form; `agents.create` with explicit fields stays; `/agent` is an alias.
 >
 > **0023 built, 2026-09-27:**

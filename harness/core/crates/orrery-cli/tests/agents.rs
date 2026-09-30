@@ -71,14 +71,15 @@ fn piped_in(home: &std::path::Path, args: &[String], lines: &str) -> std::proces
 
 /// Non-interactive: the main agent calls `agents.spawn`; the agent runs as
 /// `code-reviewer-1`, the main agent waits, and the result — with its block —
-/// is the tool's result. The main agent then answers.
+/// is the tool's result. The main agent then answers. The agent starts from a
+/// brief (decision 0026): one model call before its own, the second pass here.
 #[test]
 fn the_main_agent_runs_an_agent_attached_and_gets_its_result() {
     let home = agents_home();
     let dir = common::workspace();
     let first = calling(dir.path(), &serde_json::json!({ "name": "code-reviewer", "task": "review the diff" }));
     let review = reviewing(dir.path());
-    let base = base(dir.path(), &[&first, &review, "text-turn.jsonl"]);
+    let base = base(dir.path(), &[&first, "text-turn.jsonl", &review, "text-turn.jsonl"]);
     let out = orrery_in(home.path(), &args(&base, &["run", "-p", "review my code", "--json"]));
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
@@ -355,12 +356,12 @@ fn agents_create_with_fields_still_writes_directly() {
     assert!(dir.path().join(".orrery/agents/doc-writer.md").exists(), "{text}");
 }
 
-/// Decision 0024: a child's tool calls reach the thread like the main
-/// agent's — as calls, which every client draws as one folded line and lays
-/// out only when opened — and its result block follows. (Decision 0024
-/// replaced the filter that kept them off the thread entirely.)
+/// Decision 0031 §4, answering 0024's first question: main's thread keeps
+/// only the agent's block — running, then its result. The agent's own tool
+/// calls live in its view (drawn from its branch), not as calls in main's
+/// stream; `orrery session show <id> --agent <agent>` prints them.
 #[test]
-fn an_agents_tool_calls_reach_the_thread_as_calls() {
+fn an_agents_tool_calls_stay_out_of_mains_thread() {
     let home = agents_home();
     let dir = common::workspace();
     for i in 0..40 {
@@ -384,8 +385,8 @@ fn an_agents_tool_calls_reach_the_thread_as_calls() {
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
         .filter_map(|e| e.get("toolCallName").and_then(serde_json::Value::as_str).map(str::to_owned))
         .collect();
-    assert!(names.iter().any(|n| n.contains("glob")), "the child's glob is a call in the thread: {names:?}");
-    assert!(names.iter().any(|n| n.contains("agents.write")), "and so is its write: {names:?}");
+    assert!(!names.iter().any(|n| n.contains("glob")), "the child's glob is in its view, not main's thread: {names:?}");
+    assert!(!names.iter().any(|n| n.contains("agents.write")), "nor its write: {names:?}");
 }
 
 /// Decision 0023: the agent-creator's report is what the person reads — its
@@ -416,11 +417,84 @@ fn the_agent_creators_report_is_its_block() {
     let block = text
         .lines()
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-        .find_map(|e| {
+        .filter_map(|e| {
             (e.get("kind").and_then(serde_json::Value::as_str) == Some("orrery.agent-result"))
                 .then(|| e["payload"]["text"].as_str().unwrap_or_default().to_owned())
         })
+        // The last publish of the block: the running one before it is
+        // replaced in place (decision 0025).
+        .next_back()
         .unwrap_or_else(|| panic!("the creator's block: {text}"));
     assert_eq!(block.trim(), report_text, "the block holds the whole report");
     assert!(block.lines().next().unwrap().starts_with("Created `mycode-reviewer`"), "folded, its first line says what was made");
+}
+
+/// Every `orrery.agent-result` block on stdout, in order, as `(surface id,
+/// state)`: a replace at `/surfaces/<id>`, or a call's result surface.
+fn agent_blocks(stdout: &str) -> Vec<(String, String)> {
+    let block = |s: &serde_json::Value| {
+        (s["kind"]["kind"] == "orrery.agent-result").then(|| {
+            (
+                s["id"].as_str().unwrap_or_default().to_owned(),
+                s["kind"]["payload"]["state"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+    };
+    stdout
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .flat_map(|e| match e["type"].as_str() {
+            Some("STATE_DELTA") => e["delta"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|op| block(&op["value"]))
+                .collect(),
+            Some("TOOL_CALL_RESULT") => block(&e["outcome"]["surface"]).into_iter().collect(),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+/// Decision 0025: an attached agent is one block from spawn to end — drawn
+/// `running` under the agent's id while it works, then replaced in place by
+/// its result under the same id. Both ways in: the model's call (`run -p
+/// --json`) and a person's command down a pipe.
+#[test]
+fn an_attached_agent_is_one_block_from_spawn_to_end() {
+    let home = agents_home();
+    let dir = common::workspace();
+    let first = calling(dir.path(), &serde_json::json!({ "name": "code-reviewer", "task": "review the diff" }));
+    let review = reviewing(dir.path());
+    let model = base(dir.path(), &[&first, &review, "text-turn.jsonl"]);
+    let out = orrery_in(home.path(), &args(&model, &["run", "-p", "review my code", "--json"]));
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    let person = base(dir.path(), &[&review]);
+    let piped = String::from_utf8_lossy(&piped_in(home.path(), &person, "/code-reviewer review the diff\n").stdout).into_owned();
+    for (way, out) in [("the model's call", &text), ("a person's command", &piped)] {
+        let blocks = agent_blocks(out);
+        assert!(blocks.len() >= 2, "{way}: drawn, then its result: {blocks:?}\n{out}");
+        let id = &blocks[0].0;
+        assert!(!id.is_empty() && blocks.iter().all(|(b, _)| b == id), "{way}: one block, one id: {blocks:?}");
+        assert_eq!(blocks[0].1, "running", "{way}: running first: {blocks:?}");
+        assert_eq!(blocks.last().unwrap().1, "done", "{way}: its result last: {blocks:?}");
+    }
+}
+
+/// Decision 0025: a bare command never asks in a form. One whose tool
+/// requires a field it was not given is refused with its usage line, down
+/// a pipe as in the TUI, and nothing runs.
+#[test]
+fn a_bare_command_missing_its_task_prints_its_usage() {
+    let home = agents_home();
+    let dir = common::workspace();
+    let review = reviewing(dir.path());
+    let base = base(dir.path(), &[&review]);
+    let out = piped_in(home.path(), &base, "/code-reviewer\n");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(text.contains("usage: /code-reviewer <task> · task: What it should do"), "its usage: {text}");
+    assert!(!text.contains("\"t\":\"form\""), "no form: {text}");
+    assert!(!text.contains("orrery.agent-result"), "nothing ran: {text}");
 }

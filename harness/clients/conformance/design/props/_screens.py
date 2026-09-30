@@ -42,10 +42,5 @@ S={
    pin(state='error',title='Error',elapsed='3m 10s',detail='anthropic 529 overloaded · r retry · /model switch',tokens='')],
    "dock":[E('retry',state='gave-up',text='Gave up after 5 attempts (network unreachable). Check your connection; r tries again, /model switches provider.')],
    "input":[inp()],"footer":foot(hints='r retry|/model switch|? keys',model_error=True,tokens='22.4k',cost='$0.25',ctx=44)},
- "agents":{"thread":[BL(U('audit every webhook handler for the same bug, fix and test each'),B,P("Three handlers share the pattern. I'll split the work across agents."),B,
-     T('Task','explore · find dispatch call sites',st='run',dur='12s'),T('Task','tests · run webhook suites',st='run',dur='8s'),T('Task','docs · update retry notes',dur='31s'),R('2 files changed'),B),
-   pin(state='executing',title='Waiting on 2 agents',elapsed='31s',detail='explore · tests running · enter on a row opens it')],
-   "dock":[E('agents')],"input":[inp(placeholder='Turn running · enter queues, ctrl+enter steers',hint='enter queue|ctrl+a agents|esc stop all')],
-   "footer":foot(hints='ctrl+a agents|esc stop all|ctrl+o thinking',tokens='64.0k',cost='$0.71',ctx=31)},
 }
 json.dump(S,open('screens.json','w',encoding='utf8'),ensure_ascii=False,indent=1)

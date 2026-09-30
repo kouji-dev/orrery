@@ -153,6 +153,29 @@ pub enum AuditEvent {
         #[serde(default)]
         signals: BTreeMap<String, f64>,
     },
+    /// A brief came back empty, or its call failed (decision 0034 §2): what
+    /// the provider said, so the cause can be read afterwards. Never the
+    /// conversation or the brief.
+    #[serde(rename = "agent.brief")]
+    Brief {
+        /// The agent it was written for.
+        agent: String,
+        /// Which try: 1, then 2 (it is retried once).
+        attempt: u32,
+        /// `empty` (the call answered, with no text) or `failed`.
+        result: String,
+        /// Why, in words.
+        why: String,
+        /// The provider's stop reason, when the call answered.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stop: Option<String>,
+        /// Tokens the provider billed as output, thinking included.
+        output_tokens: u64,
+        /// Of those, the ones that were not visible text: thinking.
+        thinking_tokens: u64,
+        /// How much thinking the provider exposed, in characters.
+        thinking_chars: u64,
+    },
     /// Something recorded by reference: a memory entry, a surface payload, a
     /// prompt body. Never the content itself.
     #[serde(rename = "content.ref")]

@@ -63,6 +63,8 @@ someone opens it, so the lag does not return.
 
 ## Open questions
 
+> Question 1 answered by [0031](0031-task-indicator-and-agent-views.md) §4: a sub-agent's lines live in its own view.
+
 1. **Where a sub-agent's lines go:** flat in the thread (as built now), or
    inside the agent's block. Deferred by the user.
 2. **Per-tool line format:** each tool declaring how its line looks.

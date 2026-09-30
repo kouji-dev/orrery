@@ -412,7 +412,7 @@ impl SurfaceStore {
                 // same surface as its result is drawn once, inside its call:
                 // the live copy is folded in rather than left beside it.
                 if let Some(id) = result.id {
-                    let at = self.target();
+                    let at = self.holding(&id.to_string());
                     let id = id.to_string();
                     self.state.turns[at].surfaces.retain(|s| s.id != id);
                 }
@@ -486,6 +486,22 @@ impl SurfaceStore {
         }
         self.state.turns.push(TurnView::new(DETACHED_TURN));
         self.state.turns.len() - 1
+    }
+
+    /// The turn holding surface `id`: the one new surfaces land in when it
+    /// is there, else the newest that has it, else the one it would land in.
+    /// A surface id names one block in the thread (decision 0025): a later
+    /// publish of it changes that block where it was drawn, whichever turn.
+    fn holding(&mut self, id: &str) -> usize {
+        let at = self.target();
+        if self.state.turns[at].surface(id).is_some() {
+            return at;
+        }
+        self.state
+            .turns
+            .iter()
+            .rposition(|t| t.surface(id).is_some())
+            .unwrap_or(at)
     }
 
     fn upsert(&mut self, id: &str, edit: impl FnOnce(&mut SurfaceView)) -> Vec<StoreChange> {
@@ -637,7 +653,7 @@ impl SurfaceStore {
                 what: format!("patch outside /surfaces: {}", op.path()),
             }];
         };
-        let at = self.target();
+        let at = self.holding(&id);
         let turn_id = self.state.turns[at].id.clone();
 
         if rest.is_empty() {

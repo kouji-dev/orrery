@@ -90,6 +90,47 @@ impl RetryPolicy {
     }
 }
 
+/// The longest a provider's own "retry after" is waited out inside a turn.
+/// Past it — a quota that resets in an hour — the run stops at once and
+/// says when to try again, rather than sitting silent (decision 0029 §1).
+pub const LONGEST_WAIT_MS: u64 = 60_000;
+
+impl RetryPolicy {
+    /// Whether a wait is one to sit out, or one to stop and report.
+    #[must_use]
+    pub fn too_long(&self, wait: Duration) -> bool {
+        wait.as_millis() > u128::from(LONGEST_WAIT_MS.max(self.max_ms))
+    }
+
+    /// What a run that gave up says (decision 0029 §1). A rate limit names
+    /// the provider, the retries and the wait —
+    /// `rate-limited by gemini · retried 2× · try again in 40s`; anything
+    /// else says what failed and how many attempts it took.
+    #[must_use]
+    pub fn gave_up(&self, provider: &str, attempts: u32, error: &ProviderError) -> String {
+        match error {
+            ProviderError::RateLimited { retry_after_ms } => {
+                let plain = self
+                    .base_ms
+                    .saturating_mul(1u64 << attempts.min(16))
+                    .min(self.max_ms);
+                let wait_ms = retry_after_ms.unwrap_or(plain);
+                let secs = wait_ms.div_ceil(1_000).max(1);
+                let wait = if secs >= 120 {
+                    format!("{}m", secs.div_ceil(60))
+                } else {
+                    format!("{secs}s")
+                };
+                format!(
+                    "rate-limited by {provider} · retried {}× · try again in {wait}",
+                    attempts.saturating_sub(1)
+                )
+            }
+            other => format!("{other} (after {attempts} attempt(s))"),
+        }
+    }
+}
+
 /// Full jitter, from the clock rather than from a random-number dependency.
 ///
 /// The requirement is "two sessions do not come back in the same millisecond",
@@ -137,6 +178,21 @@ mod tests {
             },
         );
         assert_eq!(waited.as_millis(), 1_200);
+    }
+
+    #[test]
+    fn a_rate_limit_that_ends_the_run_names_the_provider_and_the_wait() {
+        let policy = RetryPolicy { max_attempts: 3, base_ms: 250, max_ms: 8_000, jitter: true };
+        let said = policy.gave_up("gemini", 3, &ProviderError::RateLimited { retry_after_ms: Some(40_000) });
+        assert_eq!(said, "rate-limited by gemini · retried 2× · try again in 40s");
+        let said = policy.gave_up("gemini", 1, &ProviderError::RateLimited { retry_after_ms: Some(3_600_000) });
+        assert_eq!(said, "rate-limited by gemini · retried 0× · try again in 60m");
+        let said = policy.gave_up("fixture", 2, &ProviderError::RateLimited { retry_after_ms: None });
+        assert!(said.ends_with("try again in 1s"), "{said}");
+        assert!(policy.too_long(std::time::Duration::from_secs(3_600)));
+        assert!(!policy.too_long(std::time::Duration::from_secs(40)));
+        let other = policy.gave_up("gemini", 1, &ProviderError::Auth("no key".into()));
+        assert!(other.contains("1 attempt"), "{other}");
     }
 
     #[test]

@@ -51,6 +51,7 @@ impl BrokerFacade for ExitsWith {
             stdout: self.stdout.as_bytes().to_vec(),
             stderr: Vec::new(),
             truncated: false,
+            timed_out: false,
         })
     }
 }

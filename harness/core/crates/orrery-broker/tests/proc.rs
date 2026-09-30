@@ -143,3 +143,90 @@ async fn cancel_kills_the_tree() {
         "the grandchild outlived the cancelled call: the heartbeat kept growing"
     );
 }
+
+/// Run one shell line through the broker, the way `builtin.bash` hands it
+/// over, and return what it printed.
+async fn run_line(line: &str, wall_clock: u64) -> Option<orrery_broker::Output> {
+    let fx = Fixture::new();
+    let spec = SpawnSpec::shell(line);
+    let token = spawn_token(&fx, &spec);
+    let Ok(child) = fx
+        .broker
+        .spawn(token, spec, &ToolBudget::new(wall_clock, 1 << 20))
+        .await
+    else {
+        eprintln!("skipped: could not spawn a shell here");
+        return None;
+    };
+    Some(child.wait().await.expect("it finishes"))
+}
+
+/// Session `01a0e778`: a shell line was escaped for the C runtime, so
+/// `echo "hello"` printed `\"hello\"`. It reaches the shell as written.
+#[tokio::test]
+async fn a_shell_line_keeps_its_quotes() {
+    let Some(out) = run_line(r#"echo "hello""#, 30_000).await else {
+        return;
+    };
+    let said = String::from_utf8_lossy(&out.stdout);
+    #[cfg(windows)]
+    assert_eq!(
+        said.trim_end(),
+        r#""hello""#,
+        "cmd echoes the quotes it was given"
+    );
+    #[cfg(not(windows))]
+    assert_eq!(said.trim_end(), "hello");
+}
+
+/// A line that starts with a quoted program keeps working: cmd strips the
+/// one pair `/S` puts round the line, and no other.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_shell_line_may_start_with_a_quoted_program() {
+    let Some(out) = run_line(r#""cmd" /C echo "a b""#, 30_000).await else {
+        return;
+    };
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim_end(), r#""a b""#);
+}
+
+/// PowerShell through cmd gets its script whole: `$x` is a variable, not a
+/// string a C runtime escaped.
+#[cfg(windows)]
+#[tokio::test]
+async fn powershell_through_the_shell_line_runs_its_script() {
+    let Some(out) = run_line(r#"powershell -NoProfile -Command "$x=1; $x""#, 60_000).await else {
+        return;
+    };
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// A timeout keeps what the child printed before it: the model reads that,
+/// not an empty "truncated".
+#[tokio::test]
+async fn a_timeout_keeps_the_output_so_far() {
+    #[cfg(windows)]
+    let line = "echo before& ping -n 30 127.0.0.1 > NUL";
+    #[cfg(not(windows))]
+    let line = "echo before; sleep 30";
+    let started = Instant::now();
+    let Some(out) = run_line(line, 2_000).await else {
+        return;
+    };
+    assert!(out.timed_out, "{out:?}");
+    assert!(!out.truncated, "a timeout is not a cut: {out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("before"),
+        "what it printed before the timeout: {out:?}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "took {:?}",
+        started.elapsed()
+    );
+}

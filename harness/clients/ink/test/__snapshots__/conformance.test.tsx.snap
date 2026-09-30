@@ -162,6 +162,21 @@ exports[`the conformance fixtures > tree-surface: the store agrees at every chec
 "
 `;
 
+exports[`the conformance fixtures > ui-agent-block: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-1
+✓ agents.spawn
+  {"name":"code-reviewer","task":"review the diff"}
+  orrery.agent-result (no renderer)
+  Two findings.
+  1. retry loop never backs off
+
+── turn-2
+  orrery.agent-result (no renderer)
+
+── turn-3
+"
+`;
+
 exports[`the conformance fixtures > ui-agent-result: the store agrees at every checkpoint, then draws 1`] = `
 "── turn-3
 ✓ agents.spawn
@@ -173,9 +188,7 @@ exports[`the conformance fixtures > ui-agent-result: the store agrees at every c
 "
 `;
 
-exports[`the conformance fixtures > ui-agents: the store agrees at every checkpoint, then draws 1`] = `""`;
-
-exports[`the conformance fixtures > ui-agents-closing: the store agrees at every checkpoint, then draws 1`] = `""`;
+exports[`the conformance fixtures > ui-agent-view: the store agrees at every checkpoint, then draws 1`] = `""`;
 
 exports[`the conformance fixtures > ui-dock: the store agrees at every checkpoint, then draws 1`] = `
 "── flow-1
@@ -195,4 +208,10 @@ exports[`the conformance fixtures > ui-screen: the store agrees at every checkpo
 
 exports[`the conformance fixtures > ui-status-states: the store agrees at every checkpoint, then draws 1`] = `""`;
 
+exports[`the conformance fixtures > ui-task-indicator: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > ui-tasks: the store agrees at every checkpoint, then draws 1`] = `""`;
+
 exports[`the conformance fixtures > ui-tier2: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > ui-view-switcher-states: the store agrees at every checkpoint, then draws 1`] = `""`;

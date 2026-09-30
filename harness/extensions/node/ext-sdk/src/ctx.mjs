@@ -28,7 +28,30 @@ export const METHOD = {
   eventsSubscribe: "events/subscribe",
   eventsUnsubscribe: "events/unsubscribe",
   eventsEvent: "events/event",
+  // Decision 0032 §2: the agents this extension spawned.
+  agentsChildren: "agents/children",
+  agentsInspect: "agents/inspect",
+  agentsMessage: "agents/message",
+  agentsStop: "agents/stop",
 };
+
+/**
+ * `ctx.agents` (decision 0032 §2): the agents this extension spawned — list
+ * them, look at one, message one, stop one. Core checks each call: an
+ * extension reaches only its own agents, and a refusal names the ones it has.
+ */
+export function agentsOver(peer) {
+  return {
+    /** Its agents: `{ id, parent, depth, status, availability }` each. */
+    children: () => peer.request(METHOD.agentsChildren, {}),
+    /** State, current call, last steps, turns, cost, outcome; `thread` adds its thread. */
+    inspect: (id, { thread = false } = {}) => peer.request(METHOD.agentsInspect, { id, thread }),
+    /** Steers a working agent, wakes an idle one. Answers where it landed. */
+    message: (id, text) => peer.request(METHOD.agentsMessage, { id, text }),
+    /** Stops it and everything under it; its producer is told who stopped it. */
+    stop: (id) => peer.request(METHOD.agentsStop, { id }),
+  };
+}
 
 /**
  * `events.subscribe(kinds, onEvent)` over this connection (decision 0014 §5):
@@ -135,6 +158,7 @@ export function makeCtx(peer, { call, tool, budget, caller = null, signal, watch
     },
     watch,
     events,
+    agents: agentsOver(peer),
     fs: {
       /** What is under a directory. What this call may not read is not named. */
       async list(path, { recursive = false, limit = 20000 } = {}) {

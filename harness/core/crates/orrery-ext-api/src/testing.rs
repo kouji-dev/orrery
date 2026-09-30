@@ -157,8 +157,15 @@ impl MockBroker {
                 stdout: stdout.into(),
                 stderr: Vec::new(),
                 truncated: false,
+                timed_out: false,
             },
         );
+    }
+
+    /// What a program should appear to leave behind, whole: an exit code, a
+    /// timeout, a cut.
+    pub fn add_spawn_output(&self, program: impl Into<String>, output: SpawnOutput) {
+        self.spawns.lock().insert(program.into(), output);
     }
 
     /// What a URL should appear to answer.
@@ -439,6 +446,13 @@ impl TestHarness {
         stdout: impl Into<Vec<u8>>,
     ) -> Self {
         self.broker.add_spawn_response(program, stdout);
+        self
+    }
+
+    /// Declare everything a program leaves behind: a timeout, say.
+    #[must_use]
+    pub fn with_spawn_output(self, program: impl Into<String>, output: SpawnOutput) -> Self {
+        self.broker.add_spawn_output(program, output);
         self
     }
 

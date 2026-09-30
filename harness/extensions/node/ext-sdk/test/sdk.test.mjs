@@ -372,6 +372,67 @@ test("the Node binding has every extension call of the context API", async () =>
   }
 });
 
+// Decision 0032 §2: `ctx.agents` reaches the host's `agents/*` calls, and a
+// refusal (not one of its agents) reaches the tool as an error it can read.
+test("ctx.agents lists, inspects, messages and stops the extension's agents", async () => {
+  const ext = defineExtension({
+    serve: false,
+    tools: {
+      manage: {
+        async run(_input, ctx) {
+          const kids = await ctx.agents.children();
+          const look = await ctx.agents.inspect(kids[0].id, { thread: true });
+          const sent = await ctx.agents.message(kids[0].id, "narrow it to src/");
+          const stopped = await ctx.agents.stop(kids[0].id);
+          let refused = null;
+          try {
+            await ctx.agents.inspect("sub-9");
+          } catch (e) {
+            refused = e.message;
+          }
+          return { kids: kids.map((k) => k.id), state: look.state, to: sent.to, stopped: stopped.stopped, refused };
+        },
+      },
+    },
+  });
+  const h = host(ext);
+  h.onGuestRequest(async (method, params) => {
+    switch (method) {
+      case "agents/children":
+        return [{ id: "sub-1", parent: "main", depth: 1, status: { t: "busy", task: "scan" }, availability: "open" }];
+      case "agents/inspect":
+        if (params.id !== "sub-1") {
+          throw Object.assign(new Error("`sub-9` is not an agent `x` spawned; its agents are: sub-1"), { code: -32602 });
+        }
+        return { agent: params.id, state: "busy", thread: params.thread ? "…" : undefined, last_steps: [], turns: 2, outcome: {} };
+      case "agents/message":
+        return { to: params.id, mode: "steer", asAsked: true };
+      case "agents/stop":
+        return { stopped: true };
+      default:
+        return null;
+    }
+  });
+  const reply = await h.ask("tool/call", { call: "c1", tool: "manage", input: {}, budget: BUDGET });
+  assert.deepEqual(reply.result.outcome.value, {
+    kids: ["sub-1"],
+    state: "busy",
+    to: "sub-1",
+    stopped: true,
+    refused: "`sub-9` is not an agent `x` spawned; its agents are: sub-1",
+  });
+  const asked = h.requests.filter((r) => r.method.startsWith("agents/")).map((r) => [r.method, r.params]);
+  assert.deepEqual(asked, [
+    ["agents/children", {}],
+    ["agents/inspect", { id: "sub-1", thread: true }],
+    ["agents/message", { id: "sub-1", text: "narrow it to src/" }],
+    ["agents/stop", { id: "sub-1" }],
+    ["agents/inspect", { id: "sub-9", thread: false }],
+  ]);
+  h.close();
+  await h.served;
+});
+
 test("decision 0013: ext/load offers personas, and one with no description is refused", async () => {
   const ext = defineExtension({
     serve: false,

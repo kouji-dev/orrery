@@ -28,7 +28,7 @@ export const ELEMENTS: readonly string[] = [
   // List 2 · input & navigation
   "mention", "attach", "palette", "search", "help", "vim", "actions", "rewind",
   // List 2 · agent work & control
-  "mode", "plan", "todos", "editapprove", "toolcard", "agents", "bg", "steer",
+  "mode", "plan", "todos", "editapprove", "toolcard", "bg", "steer",
   // List 2 · context, cost & model
   "ctxmeter", "context", "cost", "models", "compact",
   // List 2 · sessions & setup
@@ -91,7 +91,6 @@ const REGISTRY: Record<string, El> = {
   todos: agent.todos,
   editapprove: agent.editApproval,
   toolcard: agent.toolcard,
-  agents: agent.agents,
   bg: agent.background,
   steer: agent.steer,
   ctxmeter: context.ctxmeter,
@@ -114,6 +113,11 @@ const REGISTRY: Record<string, El> = {
   statusline: feedback.statusline,
   exit: feedback.exit,
   notify: feedback.notify,
+  // Host chrome from decision 0027, which the design sheet does not draw (so
+  // not in `ELEMENTS`): the background tasks, `/tasks`.
+  tasks: agent.tasks,
+  // A view per agent (decision 0031 §4): an agent's thread, or a process's log, over the whole thread area.
+  agentview: agent.agentView,
   blocks: (p: { blocks: Block[] }, w, m) => out(blocks(p.blocks, w, m)),
 };
 

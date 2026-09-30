@@ -89,7 +89,8 @@ telemetry    Query the telemetry stream: model requests and routing decisions
 ```
 
 These global flags are on **every** subcommand: `--workspace`, `--state-dir`,
-`--profile`, `--provider`, `--consent`, `--ui` / `--json` and `-v`.
+`--profile`, `--provider`, `--consent`, `--ui` / `--json`, `--max-turns`,
+`--budget` and `-v`.
 
 **Which providers does *this* build have?** Ask it — the list is generated from
 what is registered, so it cannot lie:
@@ -602,9 +603,14 @@ POST /control {"t":"run.send","session":"<id>","input":{"text":"use vitest"},"ta
 no run was going, `delivered` when it joined one.
 
 **Sub-agents.** The built-in `subagents` extension gives the model a
-`spawn_agents` tool. While they work, the dock shows the agents panel; each
-reports back to its parent when done. Caps are config, and a request above one
-stops the run naming the key (exit 3):
+`spawn_agents` tool. They run **in the background** (decision 0032): the
+call returns at once, main's turn ends, and you keep talking to main. Each
+reports back to its producer when done — joining main's turn if one is
+running, or opening a turn of its own (`sub-1 finished · completed`, then
+main's answer). `wait_for` is only for when the model cannot go on without
+the result. `run -p` stays open until every sub-agent has reported and main
+has answered. Caps are config, and a request above one stops the run naming
+the key (exit 3):
 
 ```toml
 [extensions.subagents]
@@ -612,6 +618,8 @@ max_children = 3        # sub-agents one spawn may start (default 4)
 max_depth = 2           # how deep they nest (default 2)
 model = "local/small"   # when the request names none
 effort = "medium"       # when the request names none
+maxTurns = 10           # a sub-agent's turns when neither the call nor its brief says (default 16)
+maxUsd = 0.5            # its cost cap in dollars, likewise (default: none)
 
 [tree]                  # core's ceiling; can only lower the built-in one
 maxDepth = 4
@@ -691,7 +699,11 @@ run where every agent waits with nothing left to wake them is stopped:
 `ctx.events().subscribe(&[EventKind::Agent, …])` (Rust) or
 `ctx.events.subscribe(["agent"], cb)` (Node) observes the run — `run`,
 `agent`, `message`, `wait`, `lock`, `state` — and a subscriber that falls
-behind is told `lagged`. `ctx.lifecycle(…)` says how its agents close
+behind is told `lagged`. `ctx.agents()` (Rust) / `ctx.agents` (Node) reaches
+the agents the extension spawned (decision 0032 §2): `children()`,
+`inspect(id)` (`{ thread: true }` adds its thread), `message(id, text)`
+(steers a working one, wakes an idle one) and `stop(id)`; any other id is
+refused, naming the ones it has. `ctx.lifecycle(…)` says how its agents close
 (`on_close`, `on_force_close`) and resume (`on_resume`). Core's agent tools
 (`agent_done`, `report`, …) cannot be registered by an extension; a
 built-in such as `builtin.bash` can still be shadowed by name from a closer
@@ -794,6 +806,53 @@ orrery · default · session ended
 
 `run -p` prints the same on stderr (`session <id> · $0.0008 · 823 tokens ·
 resume: orrery --resume <id>`), so stdout stays the answer.
+
+**Budgets (decision 0029).** The main agent has **no limit** unless you set
+one; you stop it with Esc, or the provider's own limits do. Set one per run
+with a flag, or once in `~/.orrery/config.toml` — the flag wins:
+
+```powershell
+& $orrery --max-turns 40 run -p "…"     # model passes per run (one prompt)
+& $orrery --budget 3.5                  # $3.50 per run, priced from real usage
+```
+
+```toml
+[budget]
+maxTurns = 40
+maxUsd = 3.5          # dollars; maxMicroUsd = 3500000 is the exact form
+# maxTokens, wallClockMs
+toolTimeoutMs = 600000   # one tool call's wall clock; 300000 (5 min) by default
+```
+
+A cost cap needs a price: on a model nothing prices (`$ —`) it is inert.
+A budget stop is exit 3 and says which limit and how to raise it.
+
+**One tool call** (a `bash` command, say) runs for up to **5 minutes** by
+default (decision 0032 §3); `[budget] toolTimeoutMs` changes that for every
+call, and the model may pass `timeout_ms` to shorten or lengthen one call.
+Esc stops a call at once. A command still running at its limit is stopped
+with everything it started and reported as `timed out after …`, with what it
+printed so far. A misspelt key (`toolTimeoutMS`) fails at load with its file,
+its line and the keys there are.
+
+A **sub-agent** is always capped: 16 turns, no cost cap, unless a level says
+otherwise — most specific first: the spawn call (`max_turns`, `max_usd` on
+`spawn_agents` / `agents.spawn`), a closing `budget: max_turns=8 max_usd=0.5`
+line in its brief, then `[extensions.subagents]` / `[extensions.agents]`
+`maxTurns` / `maxUsd`. The brief states a budget line only when the
+producer asked for a limit; it never picks one (decision 0032 §4). It never
+gets more than a capped parent: its turns
+narrow to the parent's, its money to what the parent has left. Every
+sub-agent is told when to stop and to report with `agent_done` /
+`agent_fail`, saying what it found. One that wrote no message reports its
+last tool outputs (trimmed) as `found so far`, and a report lists the
+background processes it started that still run (task id and log file), so the
+producer can read the log or stop them (decision 0032 §5).
+
+A **rate limit or quota** (429, `RESOURCE_EXHAUSTED`) is retried with
+back-off (`[retry] maxAttempts`, default 3); a wait the provider asks for
+beyond a minute is not sat out. The run then stops with, e.g.,
+`rate-limited by gemini · retried 2× · try again in 40s`.
 
 ## Child processes
 

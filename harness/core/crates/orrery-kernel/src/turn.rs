@@ -59,6 +59,19 @@ tokio::task_local! {
     /// A spawned agent's own system prompt (decision 0021): after the
     /// harness's own, for that agent's run only.
     pub(crate) static AGENT_SYSTEM_PROMPT: String;
+    /// What a tool call spent on model calls of its own — a brief written
+    /// for an agent it spawns (decision 0026) — charged to the turn that made
+    /// the call once it returns.
+    static CALL_CHARGES: Arc<Mutex<Usage>>;
+}
+
+/// Charge `usage` to the turn whose tool call is running on this task: a
+/// model call a tool made on its caller's behalf. `false` when no tool call
+/// is (a person's command outside a run): nothing is charged.
+pub fn charge_call(usage: &Usage) -> bool {
+    CALL_CHARGES
+        .try_with(|c| *c.lock() += *usage)
+        .is_ok()
 }
 
 /// The system prompt this task's agent was spawned with, when it has one.
@@ -443,6 +456,10 @@ pub struct KernelConfig {
     pub prices: PriceTable,
 }
 
+/// How long one tool call may run when nothing says otherwise: 300 s
+/// (decision 0032 §3; was 30 s).
+pub const DEFAULT_TOOL_TIMEOUT_MS: u64 = 300_000;
+
 impl Default for KernelConfig {
     fn default() -> Self {
         Self {
@@ -450,13 +467,15 @@ impl Default for KernelConfig {
             system_prompt: "You are Orrery, a coding harness.".to_owned(),
             agent_prompt: None,
             skills: Vec::new(),
-            budget: Budget {
-                max_turns: 16,
-                max_tokens: 0,
-                wall_clock_ms: 0,
-                max_micro_usd: None,
-            },
-            tool_budget: ToolBudget::new(30_000, 1 << 20),
+            // The main agent has no cap unless one is set (decision 0029
+            // §1): the person (Esc), the provider's limits or a configured
+            // `[budget]` / `--max-turns` / `--budget` bound it. A sub-agent's
+            // cap is resolved on the spawn path (`orrery_agents::budget`).
+            budget: Budget::default(),
+            // One tool call waits 5 minutes (decision 0032 §3); the model may
+            // pass `timeout_ms` to shorten or lengthen it, `[budget]
+            // toolTimeoutMs` sets it, and Esc stops any call at once.
+            tool_budget: ToolBudget::new(DEFAULT_TOOL_TIMEOUT_MS, 1 << 20),
             max_output_tokens: 4_096,
             temperature: None,
             stop: Vec::new(),
@@ -992,7 +1011,7 @@ impl Kernel {
                     return Ok(TurnOutcome::Failed {
                         turn: state.turn,
                         code: error.code().to_owned(),
-                        message: format!("{error} (after {attempts} attempt(s))"),
+                        message: self.config.retry.gave_up(self.provider.id(), attempts, &error),
                         usage: *budget.spent(),
                     });
                 }
@@ -1219,6 +1238,7 @@ impl Kernel {
             self.config.tool_budget,
         )
         .with_cancel(call_cancel.token().clone());
+        let charges = Arc::new(Mutex::new(Usage::default()));
         let outcome = tokio::select! {
             biased;
             () = call_cancel.token().cancelled() => {
@@ -1228,7 +1248,10 @@ impl Kernel {
                 self.revoker.revoke(call.call);
                 Outcome::Cancelled { reason: cancel.reason() }
             }
-            dispatched = self.registry.dispatch(&tool_input.r#ref, tool_input.input.clone(), call_ctx) => {
+            dispatched = CALL_CHARGES.scope(
+                Arc::clone(&charges),
+                self.registry.dispatch(&tool_input.r#ref, tool_input.input.clone(), call_ctx),
+            ) => {
                 dispatched?
             }
         };
@@ -1246,6 +1269,11 @@ impl Kernel {
 
         let cancelled = matches!(outcome, Outcome::Cancelled { .. });
         let outcome = self.after(&ctx, &matching, outcome);
+        // What the call spent on the model for its caller (a brief).
+        let spent = *charges.lock();
+        if spent != Usage::default() {
+            budget.charge(&spent);
+        }
         self.append_result(lease, call.call, tool_input.r#ref, outcome)
             .await?;
 
@@ -1588,6 +1616,149 @@ impl Kernel {
         }
     }
 
+    /// Write a brief (decision 0026): one model call over `branch`'s
+    /// conversation — its producer's — with `prompt` as the whole system
+    /// prompt and no tools, asked for a new agent whose task is `task`. The
+    /// answer is the brief the agent starts from.
+    ///
+    /// Nothing is written to the branch. The call is priced with the model
+    /// this task asks for, audited, and charged through [`charge_call`] to
+    /// the tool call it runs inside, when it runs inside one. Its stream is
+    /// `for_agent`'s (see [`current_agent`]), so a client never narrates the
+    /// brief as the producer's own message.
+    ///
+    /// An empty answer or a failed call is audited as
+    /// [`AuditEvent::Brief`] (decision 0034 §2): `attempt` says which try
+    /// it was, with the provider's stop reason and how much of its output
+    /// was thinking.
+    ///
+    /// # Errors
+    ///
+    /// Why no brief came back, in words, and what the call spent (nothing
+    /// when it never answered): the store, the provider, a stop, or an empty
+    /// answer.
+    pub async fn write_brief(
+        &self,
+        branch: orrery_proto::BranchId,
+        prompt: &str,
+        task: &str,
+        for_agent: &str,
+        attempt: u32,
+        cancel: CancellationToken,
+    ) -> Result<(String, Usage), (String, Usage)> {
+        let capabilities = *self.provider.capabilities();
+        let counter = self.provider.counter();
+        let reserve = self
+            .reserve_for(capabilities.max_context)
+            .saturating_add(counter.count_text(prompt))
+            .saturating_add(counter.count_text(task));
+        let seen = self
+            .store
+            .materialise(
+                branch,
+                TokenBudget {
+                    max: capabilities.max_context,
+                    reserve,
+                },
+                &CounterAdapter(counter.clone()),
+            )
+            .await
+            .map_err(|e| (format!("the producer's conversation could not be read: {e}"), Usage::default()))?;
+        let mut messages = closed_calls_only(seen.messages);
+        messages.push(Message::text(
+            MessageRole::User,
+            format!("Write the brief for a new agent. Its task:\n\n{task}"),
+        ));
+        let model = self.model();
+        let request = ModelRequest {
+            model: model.clone(),
+            system: Some(Arc::from(prompt)),
+            messages: Arc::from(messages),
+            tools: Arc::from(Vec::new()),
+            max_output_tokens: self
+                .config
+                .max_output_tokens
+                .min(self.reserve_for(capabilities.max_context).max(256))
+                .min(capabilities.max_output),
+            temperature: self.config.temperature,
+            stop: self.config.stop.clone(),
+            cache_breakpoint: None,
+        };
+        let pass = PassId {
+            turn: TurnId::new(),
+            index: 1,
+        };
+        let budget = TurnBudget::new(self.config.budget).priced(model.clone(), self.prices());
+        let result = match CURRENT_AGENT
+            .scope(
+                for_agent.to_owned(),
+                self.stream_pass(request, pass, &budget, &TurnCancel::new(cancel)),
+            )
+            .await
+        {
+            Ok(result) => result,
+            Err(PassFailure::Cancelled { .. }) => {
+                return Err(("stopped before the brief was written".to_owned(), Usage::default()));
+            }
+            Err(PassFailure::Provider { error, attempts }) => {
+                let why = format!("{error} (after {attempts} attempt(s))");
+                self.audit.append(AuditEvent::Brief {
+                    agent: for_agent.to_owned(),
+                    attempt,
+                    result: "failed".to_owned(),
+                    why: why.clone(),
+                    stop: None,
+                    output_tokens: 0,
+                    thinking_tokens: 0,
+                    thinking_chars: 0,
+                });
+                return Err((why, Usage::default()));
+            }
+        };
+        let micro_usd = result
+            .usage
+            .micro_usd
+            .or_else(|| self.prices.read().micro_usd(&model, &result.usage));
+        let usage = Usage {
+            micro_usd,
+            ..result.usage
+        };
+        self.audit.append(AuditEvent::ModelRequest {
+            model,
+            input_tokens: usage.input_tokens,
+            output_tokens: usage.output_tokens,
+            micro_usd,
+        });
+        charge_call(&usage);
+        let brief = result.text.trim().to_owned();
+        if brief.is_empty() {
+            // What the provider said, so why it wrote nothing can be read
+            // afterwards (decision 0034 §2): billed output that was not
+            // visible text was thinking.
+            let stop = result
+                .stop
+                .and_then(|s| serde_json::to_value(s).ok())
+                .and_then(|v| v.as_str().map(str::to_owned));
+            let why = match &stop {
+                Some(stop) => format!("the model wrote an empty brief (stop: {stop})"),
+                None => "the model wrote an empty brief".to_owned(),
+            };
+            let visible = if result.text.is_empty() { 0 } else { counter.count_text(&result.text) };
+            self.audit.append(AuditEvent::Brief {
+                agent: for_agent.to_owned(),
+                attempt,
+                result: "empty".to_owned(),
+                why: why.clone(),
+                stop,
+                output_tokens: usage.output_tokens,
+                thinking_tokens: usage.output_tokens.saturating_sub(visible),
+                thinking_chars: result.thinking.chars().count() as u64,
+            });
+            return Err((why, usage));
+        }
+        Ok((brief, usage))
+    }
+
     /// One pass's stream, retried while the provider says it is worth it.
     async fn stream_pass(
         &self,
@@ -1632,6 +1803,11 @@ impl Kernel {
                     // The wait is charged to the turn's wall clock: it is
                     // measured from one `Instant` and sleeping does not stop it.
                     let wait = self.config.retry.backoff(attempts, &error);
+                    // A wait past the longest one worth sitting out (a quota
+                    // that resets in an hour) stops now and says when.
+                    if self.config.retry.too_long(wait) {
+                        return Err(PassFailure::Provider { error, attempts });
+                    }
                     if let Some(left) = budget.remaining_ms() {
                         if wait.as_millis() as u64 >= left {
                             return Err(PassFailure::Provider { error, attempts });
@@ -1910,6 +2086,29 @@ fn unresolved(name: &str) -> ToolRef {
 
 /// The store counts messages; the provider counts tokens. One adapter, because
 /// the store must not know which provider is bound.
+/// A conversation without the tool calls still open in it: the producer's
+/// own spawn is one, and a provider refuses a call with no result.
+fn closed_calls_only(messages: Vec<Message>) -> Vec<Message> {
+    let closed: std::collections::HashSet<CallId> = messages
+        .iter()
+        .flat_map(|m| m.content.iter())
+        .filter_map(|b| match b {
+            ContentBlock::ToolResult { call, .. } => Some(*call),
+            _ => None,
+        })
+        .collect();
+    messages
+        .into_iter()
+        .filter_map(|mut m| {
+            m.content.retain(|b| match b {
+                ContentBlock::ToolUse { call, .. } => closed.contains(call),
+                _ => true,
+            });
+            (!m.content.is_empty()).then_some(m)
+        })
+        .collect()
+}
+
 struct CounterAdapter(Arc<dyn orrery_provider::TokenCounter>);
 
 impl orrery_session::TokenCounter for CounterAdapter {
@@ -1922,4 +2121,16 @@ impl orrery_session::TokenCounter for CounterAdapter {
 #[must_use]
 pub fn assistant_text(text: impl Into<String>) -> Message {
     Message::text(MessageRole::Assistant, text)
+}
+
+#[cfg(test)]
+mod tool_budget_tests {
+    use super::*;
+
+    /// Decision 0032 §3: one tool call waits 5 minutes by default, not 30 s.
+    #[test]
+    fn a_tool_call_waits_five_minutes_by_default() {
+        assert_eq!(DEFAULT_TOOL_TIMEOUT_MS, 300_000);
+        assert_eq!(KernelConfig::default().tool_budget.wall_clock_ms, 300_000);
+    }
 }

@@ -80,6 +80,17 @@ pub struct FooterFacts {
     pub context: Option<orrery_proto::ContextUse>,
     /// The status line's slots.
     pub slots: Vec<String>,
+    /// Background tasks running (decision 0027): processes since decision
+    /// 0031; `None` hides the count.
+    pub tasks: Option<u32>,
+    /// Agents running, attached ones included (decision 0031).
+    pub agents: Option<u32>,
+    /// The views the switcher offers (decision 0031 §4); empty hides it.
+    pub views: Vec<String>,
+    /// The view on screen; `None` is main's.
+    pub view: Option<String>,
+    /// How each view but main's is doing (decision 0033 §2).
+    pub view_states: std::collections::BTreeMap<String, orrery_proto::ViewState>,
 }
 
 /// What the empty input box says when a message can be typed.
@@ -198,6 +209,11 @@ impl View {
                 model_error: false,
                 context: None,
                 slots: Vec::new(),
+                tasks: None,
+                agents: None,
+                views: Vec::new(),
+                view: None,
+                view_states: std::collections::BTreeMap::new(),
             })
             .with_children([id(STATUS)]),
         );
@@ -364,6 +380,11 @@ impl View {
             model_error,
             context,
             slots,
+            tasks,
+            agents,
+            views,
+            view,
+            view_states,
         }) = self.kind(FOOTER)
         else {
             return Vec::new();
@@ -376,6 +397,11 @@ impl View {
             model_error,
             context,
             slots,
+            tasks,
+            agents,
+            views,
+            view,
+            view_states,
         };
         edit(&mut f);
         self.set(
@@ -388,6 +414,11 @@ impl View {
                 model_error: f.model_error,
                 context: f.context,
                 slots: f.slots,
+                tasks: f.tasks,
+                agents: f.agents,
+                views: f.views,
+                view: f.view,
+                view_states: f.view_states,
             },
         )
     }

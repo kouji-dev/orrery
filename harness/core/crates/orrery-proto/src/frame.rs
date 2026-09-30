@@ -636,6 +636,14 @@ pub enum Event {
         /// Its new value.
         value: serde_json::Value,
     },
+    /// A task started or changed (decision 0027): the whole row, every time.
+    #[serde(rename = "task.changed")]
+    TaskChanged {
+        /// Where this sits in the session's order.
+        seq: Seq,
+        /// The task, now.
+        task: crate::task::TaskInfo,
+    },
 }
 
 impl Event {
@@ -655,7 +663,8 @@ impl Event {
             | Event::TurnCancelled { seq, .. }
             | Event::UiSnapshot { seq, .. }
             | Event::Ui { seq, .. }
-            | Event::StateChanged { seq, .. } => *seq,
+            | Event::StateChanged { seq, .. }
+            | Event::TaskChanged { seq, .. } => *seq,
         }
     }
 }

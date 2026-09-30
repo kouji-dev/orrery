@@ -240,8 +240,10 @@ impl Paint {
         if has("hl2") {
             bg = Some(mix(p.at, p.bg, 0.22));
         }
+        // Inverse keeps its hue: `inv ok` is green behind the text (the
+        // switcher's open view, decision 0033 §2); plain `inv` is ink.
         if has("inv") {
-            bg = Some(p.ink);
+            bg = Some(fg);
             fg = p.bg;
         }
         if has("blink") && !self.lit(1000) {
@@ -585,6 +587,16 @@ mod tests {
         assert!(s.add_modifier.contains(Modifier::BOLD));
         assert_eq!(p.style("chip er").fg, Some(rgb(GRAPHITE.ink)), "a chip's ink wins");
         assert_eq!(p.style("bgp d").bg, Some(rgb(GRAPHITE.panel2)));
+    }
+
+    /// Decision 0033 §2: the switcher's open view is inverse in its state's
+    /// colour — `inv ok` is green behind the text; plain `inv` is ink.
+    #[test]
+    fn inverse_keeps_its_hue() {
+        let p = Paint::new(ThemeKind::Graphite, 0);
+        assert_eq!(p.style("inv ok").bg, Some(rgb(GRAPHITE.ok)));
+        assert_eq!(p.style("inv ok").fg, Some(rgb(GRAPHITE.bg)));
+        assert_eq!(p.style("inv").bg, Some(rgb(GRAPHITE.ink)));
     }
 
     #[test]

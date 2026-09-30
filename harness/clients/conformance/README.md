@@ -71,7 +71,7 @@ client detects a lost frame by arithmetic.
 
 Every client asserts the **same** count, from one named constant per language —
 `orrery_client::conformance::SCENARIO_COUNT` and `@orrery/client`'s
-`conformance.SCENARIO_COUNT`, both currently **25**. It is an equality, not a floor.
+`conformance.SCENARIO_COUNT`, both currently **31**. It is an equality, not a floor.
 Floors were how this drifted: ratatui asked for at least 16 and Ink for at least 10, so
 deleting six fixtures would have turned one suite red and left the other quiet. Adding a
 scenario means adding a row below and bumping both constants in the same commit; the set is
@@ -117,6 +117,11 @@ events alone.
 | `ui-dock` | — (decision 0004) | The layout's `dock`; the input's `label` and `hint` come and go with a flow's question. |
 | `ui-element` | — (decision 0007) | A design element on the wire: a picker in the `overlay` region and out again; the footer's, the status's and a turn's facts; an element left in the thread. |
 | `reasoning-folded` | — (decision 0005) | Reasoning is the turn's, held apart from its surfaces; the time a tool took between two blocks is not counted as thinking. |
+| `ui-agent-block` | `tool-call` (decision 0025) | A surface id is one block: a later publish of the id replaces it in place — within its turn, from a later turn, and folded into a call whose result carries the id. |
+| `ui-tasks` | — (decision 0027) | The background tasks: the footer's `tasks` count (absent at 0) and the `/tasks` list in the dock — rows with kind, label, state, age and port, a stop changing one row's state and the count. Replaces `ui-agents` and `ui-agents-closing` (the subagents panel, L2·14, removed). |
+| `ui-task-indicator` | — (decision 0031) | The task indicator by kind: the footer's `agents` (attached included) and `tasks` (processes), each absent at 0, drawn `2 agents · 1 background task` / `2a · 1bg`; the list's rows carry `agent` and `attached`, so Enter on a row sends `ui.intent {node: "tasks", action: "view.switch", value: {agent, task}}`. Focus (thread → input → indicator) is the client's. |
+| `ui-agent-view` | — (decision 0031 §4–§5) | A view per agent: `view.switch` puts the host's `agentview` element in the `overlay`, and a client draws it over the whole thread area, main's thread covered, its header (`dir-finder-1 · running · 12s · 1 turn`) pinned. The props are the agent's thread from its start — brief, folded tool lines, what it said, a message typed into the view `sent` until its thread shows it as `user` — redrawn live by replacing the node. The input's `label` names the agent typing goes to; the footer's `views` / `view` are the switcher. |
+| `ui-view-switcher-states` | — (decision 0033 §1–§2) | The switcher holds main, the agents that run and the view on screen; the footer's `view_states` names each entry's state — `running` plain, `done` green (`name ✓` in mono), `failed` red (`name ✗`: a budget stop, a kill), `stopped` dim (`name ■`) — and the open view is inverse (`›name`); under 64 columns names keep 8 characters. An agent finishing while open stays; one ending unseen leaves at once; leaving a finished agent's view drops it. The view's header takes the same state and colour. |
 
 ### One scenario per core surface
 

@@ -250,45 +250,22 @@ impl Flows {
         let Some(offers) = self.offers.get() else {
             return Err(FlowError::Said("no extension registry".to_owned()));
         };
-        // A command whose tool takes named fields asks for them, one form in
-        // the dock (decision 0021's `/agents create`); a script answers it
-        // the same way. Typed bare, it asks; with text, a tool that declares
-        // `x-seed` opens the form pre-filled — `/agents create personal
-        // trainer, a coach` opens it with `personal-trainer` and `a coach` —
-        // and any other tool takes the text in its one text field
-        // (`/code-reviewer review the diff`). A JSON object is the whole
-        // input at once, with no form.
-        let asks = rest.trim().is_empty()
-            || (!orrery_proto::tool::command::is_object(rest) && orrery_proto::tool::command::seeds(&command.schema));
-        if asks && let Some(mut fields) = form_fields(&command.schema)
+        // Typed text goes in the tool's one text field (`/code-reviewer
+        // review the diff`); a tool that declares `x-seed` has it pre-fill
+        // its named fields instead (`personal trainer, a coach` → a slug and
+        // the rest). A JSON object is the whole input at once. A command
+        // never asks in a form (decision 0025): one missing a required field
+        // is refused with its usage line.
+        let text = rest.trim();
+        if !text.is_empty()
+            && !orrery_proto::tool::command::is_object(text)
+            && orrery_proto::tool::command::seeds(&command.schema)
         {
-            let seeded = orrery_proto::tool::command::seed(&command.schema, rest);
-            for field in &mut fields {
-                if let Some(v) = seeded.get(&field.name).and_then(serde_json::Value::as_str) {
-                    field.default = Some(v.to_owned());
-                }
+            let input = serde_json::Value::Object(orrery_proto::tool::command::seed(&command.schema, text));
+            if let Some(usage) = usage_when_missing(&command.command, &command.schema, &input) {
+                return Err(FlowError::Said(usage));
             }
-            let names: Vec<(String, Option<String>)> =
-                fields.iter().map(|f| (f.name.clone(), f.default.clone())).collect();
-            let answer = self
-                .ask(Surface::new(SurfaceKind::Form {
-                    fields,
-                    submit: "Run".to_owned(),
-                }))
-                .await?;
-            let mut input = serde_json::Map::new();
-            for (name, default) in names {
-                // A field the answer leaves out keeps what it was pre-filled
-                // with; one it sends empty was cleared on purpose.
-                let given = match answer.get(&name) {
-                    Some(v) => v.as_str().map(str::trim).map(str::to_owned),
-                    None => default,
-                };
-                if let Some(v) = given.filter(|v| !v.is_empty()) {
-                    input.insert(name, serde_json::Value::String(v));
-                }
-            }
-            return self.call_command_tool(offers, command, serde_json::Value::Object(input)).await;
+            return self.call_command_tool(offers, command, input).await;
         }
         let input = orrery_proto::tool::command::input(&command.schema, rest).map_err(|e| {
             let first = command.command.split(' ').next().unwrap_or_default();
@@ -303,6 +280,9 @@ impl Flows {
             siblings.sort();
             FlowError::Said(format!("`/{}` {e}. Try: {}", command.command, siblings.join(", ")))
         })?;
+        if let Some(usage) = usage_when_missing(&command.command, &command.schema, &input) {
+            return Err(FlowError::Said(usage));
+        }
         self.call_command_tool(offers, command, input).await
     }
 
@@ -696,6 +676,8 @@ impl Flows {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
+        // An agent's view on screen shows how it ended before the run does.
+        self.publisher.flush_view().await;
         self.publisher.turn_settled(turn, Usage::default());
         self.running.store(false, Ordering::SeqCst);
     }
@@ -1237,66 +1219,65 @@ fn input_for(surface: &Surface) -> InputAsk {
     }
 }
 
-/// The form a command typed bare asks, from its tool's input: each text field
-/// but `arg`, labelled by its description, in `x-order` when the schema says,
-/// required when it is marked `x-required`. `None` when there is nothing to
-/// ask.
-fn form_fields(schema: &serde_json::Value) -> Option<Vec<orrery_proto::Field>> {
+/// A command's usage line when `input` leaves out a field its tool requires
+/// (`required`, or `x-required` on the field), `None` when nothing is
+/// missing: `usage: /code-reviewer <task> · task: What it should do`
+/// (decision 0025 — a bare command no longer asks in a form).
+fn usage_when_missing(command: &str, schema: &serde_json::Value, input: &serde_json::Value) -> Option<String> {
     let props = schema.get("properties").and_then(serde_json::Value::as_object)?;
-    let mut names: Vec<String> = schema
-        .get("x-order")
+    let mut required: Vec<String> = schema
+        .get("required")
         .and_then(serde_json::Value::as_array)
-        .map(|o| o.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+        .map(|r| r.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
         .unwrap_or_default();
-    for k in props.keys() {
-        if !names.contains(k) {
-            names.push(k.clone());
+    for (name, p) in props {
+        if p.get("x-required").and_then(serde_json::Value::as_bool) == Some(true) && !required.contains(name) {
+            required.push(name.clone());
         }
     }
-    let fields: Vec<orrery_proto::Field> = names
-        .into_iter()
-        .filter(|n| n != "arg")
-        .filter_map(|n| {
-            let p = props.get(&n)?;
-            (p.get("type").and_then(serde_json::Value::as_str) == Some("string")).then(|| orrery_proto::Field {
-                label: p
-                    .get("description")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or(&n)
-                    .to_owned(),
-                kind: orrery_proto::FieldKind::Text {},
-                required: p.get("x-required").and_then(serde_json::Value::as_bool).unwrap_or(false),
-                default: None,
-                name: n,
-            })
+    let given = |name: &str| match input.get(name) {
+        None | Some(serde_json::Value::Null) => false,
+        Some(serde_json::Value::String(s)) => !s.trim().is_empty(),
+        Some(_) => true,
+    };
+    if required.iter().all(|r| given(r)) {
+        return None;
+    }
+    let mut line = format!("usage: /{command}");
+    for r in &required {
+        line.push_str(&format!(" <{r}>"));
+    }
+    let said: Vec<String> = required
+        .iter()
+        .filter_map(|r| {
+            let d = props.get(r)?.get("description")?.as_str()?;
+            Some(format!("{r}: {d}"))
         })
         .collect();
-    (!fields.is_empty()).then_some(fields)
+    if !said.is_empty() {
+        line.push_str(&format!(" · {}", said.join(" · ")));
+    }
+    Some(line)
 }
 
 #[cfg(test)]
 mod tests {
-    /// Decision 0021: a command typed bare asks its tool's named text
-    /// fields, in the order the tool says, `arg` aside; nothing to ask, no
-    /// form.
+    /// Decision 0025: a bare command never asks in a form; one missing a
+    /// field its tool requires is refused with its usage line, and one
+    /// given everything runs.
     #[test]
-    fn a_bare_command_asks_its_tools_named_fields() {
+    fn a_command_missing_a_required_field_prints_its_usage() {
         let schema = serde_json::json!({
-            "x-order": ["name", "description"],
-            "properties": {
-                "arg": { "type": "string" },
-                "description": { "type": "string", "description": "When to use it", "x-required": true },
-                "name": { "type": "string", "description": "Name", "x-required": true },
-                "count": { "type": "integer" }
-            }
+            "type": "object",
+            "properties": { "task": { "type": "string", "description": "What it should do", "x-required": true } },
+            "required": ["task"]
         });
-        let fields = super::form_fields(&schema).expect("a form");
-        let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, ["name", "description"]);
-        assert_eq!(fields[1].label, "When to use it");
-        assert!(fields.iter().all(|f| f.required));
-        assert!(super::form_fields(&serde_json::json!({ "properties": { "arg": { "type": "string" } } })).is_none());
-        assert!(super::form_fields(&serde_json::json!({ "type": "object", "properties": {} })).is_none());
+        let usage = super::usage_when_missing("code-reviewer", &schema, &serde_json::json!({})).expect("refused");
+        assert_eq!(usage, "usage: /code-reviewer <task> · task: What it should do");
+        assert!(super::usage_when_missing("code-reviewer", &schema, &serde_json::json!({ "task": "  " })).is_some());
+        assert!(super::usage_when_missing("code-reviewer", &schema, &serde_json::json!({ "task": "review it" })).is_none());
+        let nothing = serde_json::json!({ "type": "object", "properties": {} });
+        assert!(super::usage_when_missing("agents", &nothing, &serde_json::json!({})).is_none());
     }
 
     use super::*;

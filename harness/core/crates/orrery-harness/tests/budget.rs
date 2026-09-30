@@ -57,6 +57,28 @@ async fn max_turns_stops() {
     );
 }
 
+/// Decision 0029 §1: the main agent has no cap by default. Twenty passes of
+/// tool calls — past the 16 every run used to stop at — then an answer.
+#[tokio::test]
+async fn the_default_budget_has_no_turn_cap() {
+    assert_eq!(KernelConfig::default().budget, Budget::default(), "zero is no limit");
+    let rig = Rig::open().await;
+    let mut streams: Vec<_> = (0..20).map(|_| fixture("tool-call.jsonl")).collect();
+    streams.push(fixture("text-turn.jsonl"));
+    let provider = Passes::of(streams);
+    let kernel = Kernel::new(
+        rig.store.clone(),
+        provider.clone(),
+        Arc::new(registry(TestHost::echoing())),
+        KernelConfig::default(),
+    );
+    match run(&rig, &kernel).await {
+        TurnOutcome::Completed { .. } => {}
+        other => panic!("main is not capped unless configured: {other:?}"),
+    }
+    assert_eq!(provider.served(), 21);
+}
+
 /// The wall clock stops it too, and the partial work is in the tree.
 #[tokio::test]
 async fn wall_clock_stops() {

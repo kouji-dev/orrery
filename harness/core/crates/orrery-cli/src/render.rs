@@ -38,6 +38,10 @@ pub struct HubFrames {
     /// True for `run` and `attach`, which watch one turn. False for an
     /// interactive session, where the next prompt starts another.
     until_run_finished: bool,
+    /// `run -p` whose main is woken by sub-agents' reports (decision 0032):
+    /// how many runs there are once that is known, and how many ended so
+    /// far. The frames end after that many.
+    runs: Option<(tokio::sync::watch::Receiver<Option<usize>>, usize)>,
     done: bool,
     pending: VecDeque<Frame>,
 }
@@ -49,8 +53,20 @@ impl HubFrames {
         Self {
             stream,
             until_run_finished,
+            runs: None,
             done: false,
             pending: VecDeque::new(),
+        }
+    }
+
+    /// Frames of several runs in a row: they end after the `total`-th run
+    /// has, `total` being sent once the last run is known (decision 0032 —
+    /// `run -p` stays open for every sub-agent's report and main's answer).
+    #[must_use]
+    pub fn runs(stream: ClientStream, total: tokio::sync::watch::Receiver<Option<usize>>) -> Self {
+        Self {
+            runs: Some((total, 0)),
+            ..Self::new(stream, false)
         }
     }
 
@@ -58,6 +74,38 @@ impl HubFrames {
     async fn pull(&mut self) -> Vec<Frame> {
         if self.done {
             return Vec::new();
+        }
+        if let Some((total, ended)) = &mut self.runs {
+            loop {
+                let known = *total.borrow();
+                if known.is_some_and(|t| *ended >= t) {
+                    self.done = true;
+                    return Vec::new();
+                }
+                // Until the count is known, a run ending may have been the
+                // last: wait for more frames or for the count, whichever
+                // first. Once known, only frames are left to wait for.
+                let batch = if known.is_some() {
+                    self.stream.next_batch().await
+                } else {
+                    tokio::select! {
+                        batch = self.stream.next_batch() => batch,
+                        changed = total.changed() => {
+                            if changed.is_err() {
+                                self.done = true;
+                                return Vec::new();
+                            }
+                            continue;
+                        }
+                    }
+                };
+                let Some(batch) = batch else {
+                    self.done = true;
+                    return Vec::new();
+                };
+                *ended += batch.iter().filter(|f| is_run_finished(f)).count();
+                return batch;
+            }
         }
         let Some(batch) = self.stream.next_batch().await else {
             self.done = true;

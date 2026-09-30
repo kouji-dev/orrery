@@ -34,7 +34,7 @@ use crate::style;
 pub fn dispatch(cli: &Cli, command: &SessionCommand) -> ! {
     match command {
         SessionCommand::List => list(cli),
-        SessionCommand::Show { id } => show(cli, id),
+        SessionCommand::Show { id, agent } => show(cli, id, agent.as_deref()),
         SessionCommand::Rm { id, yes } => rm(cli, id, *yes),
     }
 }
@@ -169,8 +169,43 @@ fn summary_json(s: &SessionSummary) -> serde_json::Value {
     })
 }
 
-/// The session's header and its transcript.
-fn show(cli: &Cli, id: &str) -> ! {
+/// The branch a sub-agent's thread lives on, from the session's
+/// `agent.spawned` entries, with its creator and task.
+///
+/// Refused, naming the agents there are, when the session has none by that
+/// name: a person who typed the id wrong is told what to type instead.
+fn agent_branch(
+    rt: &tokio::runtime::Runtime,
+    store: &dyn SessionStore,
+    session: SessionId,
+    agent: &str,
+) -> (orrery_proto::BranchId, String, String) {
+    let entries = rt.block_on(store.entries(session, None)).unwrap_or_default();
+    let mut known = Vec::new();
+    for e in entries {
+        if let orrery_session::EntryKind::AgentSpawned { id, parent, branch, task, .. } = e.kind {
+            if id == agent {
+                return (branch, parent, task);
+            }
+            known.push(id);
+        }
+    }
+    let report = style::Report::failure(format!("no agent `{agent}` in session {session}"));
+    let report = if known.is_empty() {
+        report.note("this session spawned no sub-agents: drop --agent for the main thread")
+    } else {
+        report.step(
+            "show one of its agents",
+            format!("orrery session show {session} --agent {}", known[0]),
+        )
+        .note(format!("its agents: {}", known.join(", ")))
+    };
+    fail_with(Exit::Usage, &report)
+}
+
+/// The session's header and its transcript — the main thread, or with
+/// `--agent` a sub-agent's own (decision 0030).
+fn show(cli: &Cli, id: &str, agent: Option<&str>) -> ! {
     let session: SessionId = id
         .parse()
         .unwrap_or_else(|e| fail(Exit::Usage, format!("`{id}` is not a session id: {e}")));
@@ -185,9 +220,11 @@ fn show(cli: &Cli, id: &str) -> ! {
     let handle = rt
         .block_on(store.open(session))
         .unwrap_or_else(|e| fail(Exit::Usage, e));
+    let spawned = agent.map(|a| (a, agent_branch(&rt, &*store, handle.session, a)));
+    let branch = spawned.as_ref().map_or(handle.root, |(_, (b, _, _))| *b);
     let view = rt
         .block_on(store.materialise(
-            handle.root,
+            branch,
             TokenBudget {
                 max: u64::MAX,
                 reserve: 0,
@@ -197,17 +234,18 @@ fn show(cli: &Cli, id: &str) -> ! {
         .unwrap_or_else(|e| fail(Exit::Kernel, e));
 
     if layers::wants_json(cli) {
-        println!(
-            "{}",
-            serde_json::json!({
-                "session": handle.session.to_string(),
-                "workspace": handle.workspace,
-                "profile": handle.profile,
-                "branches": handle.branches.len(),
-                "watermark": view.watermark.map(|s| s.0),
-                "messages": view.messages,
-            })
-        );
+        let mut out = serde_json::json!({
+            "session": handle.session.to_string(),
+            "workspace": handle.workspace,
+            "profile": handle.profile,
+            "branches": handle.branches.len(),
+            "watermark": view.watermark.map(|s| s.0),
+            "messages": view.messages,
+        });
+        if let Some((agent, (_, parent, task))) = &spawned {
+            out["agent"] = serde_json::json!({ "id": agent, "parent": parent, "task": task });
+        }
+        println!("{out}");
         Exit::Ok.exit();
     }
 
@@ -227,6 +265,15 @@ fn show(cli: &Cli, id: &str) -> ! {
         field("branches"),
         style::quiet(&handle.branches.len().to_string())
     );
+    if let Some((agent, (_, parent, task))) = &spawned {
+        println!(
+            "{} {} {}",
+            field("agent"),
+            style::id(agent),
+            style::quiet(&format!("(spawned by {parent})"))
+        );
+        println!("{} {}", field("task"), task.lines().next().unwrap_or_default());
+    }
     if let Some(mark) = view.watermark {
         println!(
             "{} {}",
@@ -243,15 +290,17 @@ fn show(cli: &Cli, id: &str) -> ! {
         for block in &message.content {
             match block {
                 ContentBlock::Text { text } => println!("{role}  {text}"),
-                ContentBlock::ToolUse { name, call, .. } => println!(
-                    "{role}  {} {} {}",
+                ContentBlock::ToolUse { name, call, input } => println!(
+                    "{role}  {} {} {} {}",
                     style::quiet("tool"),
                     style::id(name),
+                    one_line(&input.to_string(), 120),
                     style::quiet(&call.to_string())
                 ),
-                ContentBlock::ToolResult { call, .. } => println!(
-                    "{role}  {} {}",
+                ContentBlock::ToolResult { call, outcome } => println!(
+                    "{role}  {} {} {}",
                     style::quiet("result"),
+                    outcome_line(outcome),
                     style::quiet(&call.to_string())
                 ),
                 other => println!("{role}  {}", style::quiet(block_word(other))),
@@ -259,6 +308,33 @@ fn show(cli: &Cli, id: &str) -> ! {
         }
     }
     Exit::Ok.exit()
+}
+
+/// `text` on one line, at most `max` characters.
+fn one_line(text: &str, max: usize) -> String {
+    let flat = text.replace(['\r', '\n'], " ");
+    if flat.chars().count() > max {
+        format!("{}…", flat.chars().take(max - 1).collect::<String>())
+    } else {
+        flat
+    }
+}
+
+/// How a tool call went, in a few words: `ok: …`, `failed: …`.
+fn outcome_line(outcome: &orrery_proto::Outcome) -> String {
+    use orrery_proto::Outcome;
+    match outcome {
+        Outcome::Ok { value: Some(v), .. } => {
+            let text = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+            format!("ok: {}", one_line(&text, 120))
+        }
+        Outcome::Ok { .. } => "ok".to_owned(),
+        Outcome::Failed { code, message } => format!("failed ({code}): {}", one_line(message.trim(), 120)),
+        Outcome::Denied { .. } => "denied".to_owned(),
+        Outcome::Truncated { .. } => "truncated".to_owned(),
+        Outcome::Cancelled { .. } => "cancelled".to_owned(),
+        _ => "ended".to_owned(),
+    }
 }
 
 fn block_word(block: &ContentBlock) -> &'static str {

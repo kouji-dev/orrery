@@ -145,6 +145,8 @@ every ceiling and the one run budget still apply.
 
 ## Open questions
 
+> Amended by [0026](0026-context-creator-brief.md) (`Summary` is the brief) and [0027](0027-attached-and-background-tasks.md) (background tasks).
+
 1. **`Fork` and `Summary`:** built when needed; the enum is in place.
 2. **Background agents:** an unattached spawn whose result arrives later.
    Not decided.

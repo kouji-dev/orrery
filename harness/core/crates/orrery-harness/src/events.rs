@@ -51,6 +51,11 @@ pub(crate) fn of(event: &AgentEvent) -> Vec<BusEvent> {
                 .detail(json!({ "event": format!("{event:?}") })),
         ],
         AgentEvent::RunEnded => vec![BusEvent::new(EventKind::Run, "ended")],
+        AgentEvent::Reported { from, to, headline, woke } => vec![
+            BusEvent::new(EventKind::Agent, "reported")
+                .agent(from)
+                .detail(json!({ "to": to, "headline": headline, "woke": woke })),
+        ],
         AgentEvent::NoProgress { waits } => vec![
             BusEvent::new(EventKind::Run, "no-progress").detail(json!({ "waits": waits })),
         ],

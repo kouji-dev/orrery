@@ -33,7 +33,9 @@ told its call was cancelled, only dropped.
 3. **Esc stops, at once.** Esc cancels whatever runs — a turn, a tool, a flow —
    in every client, whatever else is on screen; on a consent bar it denies and
    stops. The partial answer stays, marked `⨯ interrupted`.
-4. **Ctrl+D stops and quits.** It cancels whatever runs, gives the turn a
+4. > Amended by [0028](0028-quit-is-not-cancel.md): the stop is recorded as `closed`, and resume continues it.
+
+   **Ctrl+D stops and quits.** It cancels whatever runs, gives the turn a
    moment to settle so what was produced is saved, and exits.
 5. **A tool is told.** A call's cancellation reaches the tool (`CallCtx`), and
    an out-of-process tool gets `$/cancel`.

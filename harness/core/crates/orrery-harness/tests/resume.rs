@@ -42,6 +42,7 @@ fn spawned(id: &str, branch: BranchId, owner: Option<&str>) -> EntryKind {
         owner: owner.map(str::to_owned),
         model: (id == "sub-1").then(|| "small".to_owned()),
         system_prompt: (id == "sub-1").then(|| "You are a code reviewer.".to_owned()),
+        brief: (id == "sub-1").then(|| "Review src/lib.rs only; report findings.".to_owned()),
     }
 }
 
@@ -324,4 +325,253 @@ fn a_restored_agent_gets_its_system_prompt_back() {
     assert_eq!(sub1.model.as_deref(), Some("small"));
     let sub2 = plan.agents.iter().find(|a| a.id == "sub-2").expect("sub-2");
     assert_eq!(sub2.system_prompt, None);
+}
+
+/// Plan 32 B·3 (decision 0026): `agent.spawned` records the brief an agent
+/// started from, and a restore puts it back; one spawned without a brief
+/// comes back without one.
+#[test]
+fn a_restored_agent_gets_its_brief_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, main, _, _) = seed(dir.path(), Some("keeper"));
+    let again = Harness::build(config(dir.path(), SessionChoice::Continue)).expect("resumes");
+    let store = again.store().clone();
+    let plan = again
+        .block_on(orrery_harness::resume::plan(&store, session, main))
+        .expect("a plan");
+    let sub1 = plan.agents.iter().find(|a| a.id == "sub-1").expect("sub-1");
+    assert_eq!(sub1.brief.as_deref(), Some("Review src/lib.rs only; report findings."));
+    let sub2 = plan.agents.iter().find(|a| a.id == "sub-2").expect("sub-2");
+    assert_eq!(sub2.brief, None);
+}
+
+// ── Decision 0028: quitting is not cancelling ──────────────────────────────
+
+/// A harness whose model never finishes: whatever runs stays busy until it
+/// is stopped.
+fn busy(dir: &Path, session: SessionChoice) -> std::sync::Arc<Harness> {
+    let mut config = ResolvedConfig::fixture(dir, vec![stream("never-ends.jsonl")]);
+    config.session = session;
+    std::sync::Arc::new(Harness::build(config).expect("builds"))
+}
+
+/// The main run, going in the background, with one agent working in it.
+fn working(h: &std::sync::Arc<Harness>, cancel: &CancellationToken) -> tokio::task::JoinHandle<RunStop> {
+    let run = {
+        let (cancel, harness) = (cancel.clone(), std::sync::Arc::clone(h));
+        h.handle().spawn(async move {
+            harness
+                .run(UserInput::text("split the work"), cancel)
+                .await
+                .expect("the run ends on a stop")
+        })
+    };
+    let ctx = orrery_ext_api::offer::ExtCtx::new(h.offers().clone(), "keeper", serde_json::json!({}));
+    h.block_on(async {
+        for _ in 0..300 {
+            if !h.agents().list().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        ctx.agents_handle()
+            .get()
+            .expect("a tree")
+            .spawn(
+                "main",
+                orrery_ext_api::offer::SpawnRequest {
+                    task: "sub-1's task".into(),
+                    ..orrery_ext_api::offer::SpawnRequest::default()
+                },
+            )
+            .await
+            .expect("spawned");
+    });
+    run
+}
+
+fn stops(h: &Harness) -> Vec<String> {
+    h.block_on(h.store().entries(h.session(), None))
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| match e.kind {
+            EntryKind::RunStop { stop, .. } => Some(stop),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Quit mid-run (Ctrl+D, `/quit`, `serve` stopping): the run ends `closed`,
+/// once, and a continued session carries it on with its agent as it was when
+/// the person left — not as the close left it.
+#[test]
+fn a_closed_run_is_continued_with_its_agents_as_they_were() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = busy(dir.path(), SessionChoice::New);
+    let session = first.session();
+    let run = working(&first, &CancellationToken::new());
+    assert!(first.close(), "a run was going");
+    let stop = first.block_on(run).unwrap();
+    assert!(matches!(stop, RunStop::Closed { .. }), "{stop:?}");
+    first.block_on(first.recorder().flush());
+    assert_eq!(stops(&first), ["closed"], "one stop, and it is `closed`");
+    drop(first);
+
+    let again = busy(dir.path(), SessionChoice::Continue);
+    assert_eq!(again.session(), session);
+    assert_eq!(again.interrupted().as_deref(), Some("split the work"), "cut off, so continued");
+    let plan = again
+        .block_on(orrery_harness::resume::plan(again.store(), session, again.branch()))
+        .unwrap();
+    let agent = plan.agents.first().expect("the agent is in the plan");
+    assert_eq!(agent.status, "busy", "as it was when the person left: {agent:?}");
+    assert!(
+        !plan.main_pending.iter().any(|p| p.contains("finished")),
+        "its report of being stopped by the close is not input: {:?}",
+        plan.main_pending
+    );
+}
+
+/// Esc: the person chose to stop. The run ends `cancelled`, and a continued
+/// session does not start it again.
+#[test]
+fn a_cancelled_run_is_not_continued() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = busy(dir.path(), SessionChoice::New);
+    let cancel = CancellationToken::new();
+    let run = working(&first, &cancel);
+    cancel.cancel();
+    let stop = first.block_on(run).unwrap();
+    assert!(matches!(stop, RunStop::Cancelled { .. }), "{stop:?}");
+    first.block_on(first.recorder().flush());
+    assert_eq!(stops(&first), ["cancelled"]);
+    assert!(!first.close(), "nothing left to close");
+    drop(first);
+
+    let again = busy(dir.path(), SessionChoice::Continue);
+    assert!(again.resumed());
+    assert_eq!(again.interrupted(), None, "a stop somebody chose stays stopped");
+}
+
+/// An attached task a person started (`/code-reviewer …`) opens a run of
+/// its own: it is recorded like any run — `run.start`, then `closed` on a
+/// quit — so `--continue` sees it.
+#[test]
+fn an_attached_tasks_run_is_recorded_and_a_quit_continues_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = busy(dir.path(), SessionChoice::New);
+    let session = first.session();
+    let facade = first.offers().agents().expect("core's agent facade");
+    let id = first
+        .block_on(facade.spawn(
+            "main",
+            orrery_ext_api::offer::SpawnRequest {
+                task: "review the diff".into(),
+                name: Some("code-reviewer".into()),
+                attached: true,
+                ..orrery_ext_api::offer::SpawnRequest::default()
+            },
+        ))
+        .expect("spawned");
+    // Quit once the agent has started working: its first turn is written.
+    // A session with no turn is not one `--continue` picks (0028 §3).
+    first.block_on(async {
+        for _ in 0..500 {
+            let listed = first.store().list_sessions().await.unwrap();
+            if listed.iter().any(|s| s.session == session && s.turns > 0) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("the agent never wrote its first turn");
+    });
+    assert!(first.close(), "the attached task's run was going");
+    first.block_on(first.recorder().flush());
+    let log = first.block_on(first.store().entries(session, None)).unwrap();
+    assert!(
+        log.iter().any(|e| matches!(&e.kind, EntryKind::RunStart { run, input }
+            if run.starts_with(orrery_harness::resume::ATTACHED_RUN) && input == "review the diff")),
+        "run.start recorded"
+    );
+    assert_eq!(stops(&first), ["closed"]);
+    drop(first);
+
+    let again = busy(dir.path(), SessionChoice::Continue);
+    assert_eq!(again.session(), session, "continue picked it");
+    assert_eq!(again.interrupted().as_deref(), Some("review the diff"));
+    let plan = again
+        .block_on(orrery_harness::resume::plan(again.store(), session, again.branch()))
+        .unwrap();
+    assert!(plan.agents.iter().any(|a| a.id == id), "{:?}", plan.agents);
+}
+
+/// An attached task that finishes ends its run `completed`.
+#[test]
+fn an_attached_task_that_finishes_ends_its_run_completed() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = Harness::build(config(dir.path(), SessionChoice::New)).expect("builds");
+    let facade = h.offers().agents().expect("core's agent facade");
+    h.block_on(async {
+        let id = facade
+            .spawn(
+                "main",
+                orrery_ext_api::offer::SpawnRequest {
+                    task: "review the diff".into(),
+                    attached: true,
+                    ..orrery_ext_api::offer::SpawnRequest::default()
+                },
+            )
+            .await
+            .expect("spawned");
+        facade.join(&id).await.expect("its result");
+        h.recorder().flush().await;
+    });
+    assert_eq!(stops(&h), ["completed"]);
+    assert!(!h.close(), "nothing left to close");
+}
+
+/// `--continue` skips a session with nothing in it: a bare `orrery` makes one
+/// at once. `--resume <id>` still opens it by name.
+#[test]
+fn continue_skips_an_empty_session_and_resume_still_opens_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, _, _, _) = seed(dir.path(), None);
+    let empty = Harness::build(config(dir.path(), SessionChoice::New)).expect("builds");
+    let empty_id = empty.session();
+    drop(empty);
+    let again = Harness::build(config(dir.path(), SessionChoice::Continue)).expect("resumes");
+    assert_eq!(again.session(), session, "the one with turns, not the newest");
+    drop(again);
+    let named = Harness::build(config(dir.path(), SessionChoice::Resume(empty_id.to_string())))
+        .expect("opens by name");
+    assert_eq!(named.session(), empty_id);
+}
+
+/// A run that started but wrote no turn yet — a quit right after
+/// `/code-reviewer …` — still makes its session the one `--continue` picks
+/// (decision 0028 §3): only a session where nothing ran is skipped.
+#[test]
+fn continue_picks_a_session_whose_run_started_before_any_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let (older, _, _, _) = seed(dir.path(), None);
+    let started = Harness::build(config(dir.path(), SessionChoice::New)).expect("builds");
+    let started_id = started.session();
+    let store = started.store().clone();
+    started.block_on(async {
+        store
+            .record(
+                started_id,
+                orrery_session::EntryKind::RunStart {
+                    run: "r1".into(),
+                    input: "/code-reviewer check it".into(),
+                },
+            )
+            .await
+            .unwrap();
+    });
+    drop(started);
+    let again = Harness::build(config(dir.path(), SessionChoice::Continue)).expect("resumes");
+    assert_ne!(again.session(), older, "not the older session with turns");
+    assert_eq!(again.session(), started_id, "the one whose run started");
+    assert_eq!(again.interrupted().as_deref(), Some("/code-reviewer check it"), "and its run is continued");
 }

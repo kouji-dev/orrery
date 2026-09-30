@@ -1,0 +1,28 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── scrollback ──
+▾ ✓ agents.spawn
+{"name":"code-reviewer","task":"review the diff"}
+<orrery.agent-result>
+Two findings.
+1. retry loop never backs off
+<orrery.agent-result>
+review the tests
+
+── live ──
+
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────╮
+│ > Type a message, or / for commands                      │
+╰──────────────────────────────────────────────────────────╯
+  / for commands · ^D exit            no model — /providers

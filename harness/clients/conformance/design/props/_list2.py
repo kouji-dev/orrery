@@ -112,14 +112,6 @@ w('toolcard',{"name":"Bash","args":"npm test -- webhooks","state":"ok","dur":"2.
   "error":{"state":"err","output":[["Tests 1 failed | 19 passed","er"],["× gives up after 5 attempts","er"]],"more":"+31 lines · ctrl+o"},
   "disabled":{"state":"deny","args":"rm -rf dist/","dur":None,"output":["denied by you · the agent was told"],"more":None}})
 
-# ── L2·14 agents
-AG=[{"name":"explore","state":"running","step":"Reading src/lib/http.ts","tokens":"4.2k","elapsed":"12s"},{"name":"tests","state":"running","step":"Running vitest","tokens":"1.1k","elapsed":"8s"},{"name":"docs","state":"done","step":"done · 2 files","tokens":"2.0k","elapsed":"31s"}]
-age=copy.deepcopy(AG);age[1]={"name":"tests","state":"error","step":"exit 1 · 1 failed","tokens":"1.3k","elapsed":"9s"}
-agd=copy.deepcopy(AG);agd[0]={"name":"explore","state":"stopped","step":"stopped by you","tokens":"3.0k","elapsed":"10s"}
-w('agents',{"items":AG},
- {"default":{},"focused":{"selected":0},"loading":{"note":['starting "review"…',True]},"empty":{"items":[]},
-  "error":{"items":age,"note":["enter opens tests to see the failure",False]},"disabled":{"items":agd}})
-
 # ── L2·15 background
 P=[{"cmd":"npm run dev","port":":3000","uptime":"14m","last":"ready on :3000","state":"running"},{"cmd":"tsc --watch","port":"","uptime":"14m","last":"0 errors","state":"running"}]
 pe=copy.deepcopy(P);pe[0]["last"]="exit 1 · EADDRINUSE";pe[0]["state"]="exited"

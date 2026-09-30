@@ -290,6 +290,16 @@ fn statuses_classify_like_every_other_provider() {
         classify(400, None, r#"{"error":{"message":"Invalid JSON payload"}}"#),
         ProviderError::BadRequest(m) if m == "Invalid JSON payload"
     ));
+    // Decision 0029 §1: a quota is a rate limit whatever status carried it
+    // — a mid-stream error chunk may say only `RESOURCE_EXHAUSTED`.
+    assert!(matches!(
+        classify(
+            500,
+            None,
+            r#"{"error":{"message":"Quota exceeded","status":"RESOURCE_EXHAUSTED","details":[{"retryDelay":"40s"}]}}"#
+        ),
+        ProviderError::RateLimited { retry_after_ms: Some(40_000) }
+    ));
 }
 
 #[tokio::test]

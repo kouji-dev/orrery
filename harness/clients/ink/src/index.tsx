@@ -15,6 +15,7 @@ import { render } from "ink";
 import { AguiSession, type Frame } from "@orrery/client";
 
 import { App, type Connection } from "./app.js";
+import { framed } from "./cursor.js";
 import { restoreColours } from "./paint.js";
 
 export { App, type AppProps, type Connection } from "./app.js";
@@ -161,12 +162,18 @@ export async function main(argv = process.argv.slice(2), env = process.env): Pro
   // The whole screen, the layout the host declares (decision 0002): the
   // alternate screen, given back on the way out, whatever the way out is.
   const fullscreen = process.stdout.isTTY === true;
+  // The cursor hidden through every frame, each frame one synchronized update
+  // (decision 0033 §3); given back, shown, on the way out.
+  let unframe: (() => void) | null = null;
   const leave = (): void => {
+    unframe?.();
+    unframe = null;
     restoreColours((s) => process.stdout.write(s));
     if (fullscreen) process.stdout.write("\x1b[?1049l");
   };
   if (fullscreen) {
     process.stdout.write("\x1b[?1049h");
+    unframe = framed(process.stdout);
     process.on("exit", leave);
   }
   // The exit summary (element L2·35) goes to the normal screen, after it is
@@ -193,14 +200,20 @@ export async function main(argv = process.argv.slice(2), env = process.env): Pro
 
 /* c8 ignore start — the process wrapper, exercised by the smoke test. */
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  main().catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`orrery ink: ${message}\n`);
-    if (process.env["ORRERY_DEBUG"] && error instanceof Error) {
-      process.stderr.write(`${error.stack ?? ""}\n`);
-    }
-    // 2 is "you configured it wrong"; 1 is "the kernel would not talk to me".
-    process.exit(error instanceof Misconfigured ? 2 : 1);
-  });
+  main().then(
+    // Leaving is leaving (decision 0028): an open subscription must not keep
+    // the process — and the host waiting on it to close the run — alive.
+    // Exit once what was written is flushed.
+    () => process.stdout.write("", () => process.exit(0)),
+    (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      process.stderr.write(`orrery ink: ${message}\n`);
+      if (process.env["ORRERY_DEBUG"] && error instanceof Error) {
+        process.stderr.write(`${error.stack ?? ""}\n`);
+      }
+      // 2 is "you configured it wrong"; 1 is "the kernel would not talk to me".
+      process.exit(error instanceof Misconfigured ? 2 : 1);
+    },
+  );
 }
 /* c8 ignore stop */

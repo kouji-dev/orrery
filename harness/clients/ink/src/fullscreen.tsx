@@ -228,7 +228,7 @@ export function Fullscreen({
       const mice = parseMouse(String(data));
       if (mice.length > 0) {
         for (const e of mice) {
-          if (e.t === "press") screen.click(e.col, e.row);
+          if (e.t === "press") send(screen.clickAt(e.col, e.row));
           else if (e.t === "drag") screen.drag(e.col, e.row);
           else if (e.t === "release") screen.release();
           else screen.scrollBy(e.rows);

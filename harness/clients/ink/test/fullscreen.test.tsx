@@ -177,30 +177,47 @@ describe("steering a run (decision 0008)", () => {
   });
 });
 
-describe("the agents panel (decision 0008)", () => {
-  it("draws the dock's agents element and leaves the keys with the input", async () => {
+describe("the tasks list (decision 0027)", () => {
+  it("draws the dock's tasks element and sends a stop for x", async () => {
     const doc = screen() as { snapshot: { ui: { nodes: Record<string, unknown> } } };
     const nodes = doc.snapshot.ui.nodes;
     (nodes.root as { children: string[] }).children = ["banner", "thread", "dock", "input", "footer"];
-    nodes.dock = { type: "dock", children: ["agents"] };
-    nodes.agents = {
+    nodes.dock = { type: "dock", children: ["tasks"] };
+    nodes.footer = { type: "footer", children: ["status"], agents: 1 };
+    nodes.tasks = {
       type: "element",
-      el: "agents",
-      props: {
-        items: [
-          { name: "sub-1", state: "running", step: "count the crates", tokens: "—", elapsed: "2s" },
-          { name: "sub-2", state: "running", step: "waiting on sub-1 (ask)", tokens: "—", elapsed: "2s" },
-        ],
-      },
+      el: "tasks",
+      props: { items: [{ id: "t1", kind: "agent", label: "sub-1 · count the crates", state: "running", age: "2s" }], cursor: null },
     };
     const connection = new FakeConnection(numbered([doc]));
     const ui = render(<App connection={connection} session="s" width={80} height={24} />);
     await settle(12);
     const frame = ui.lastFrame() ?? "";
-    expect(frame).toContain("Agents 2");
-    expect(frame).toContain("sub-2");
-    expect(frame).toContain("waiting on sub-1 (ask)");
-    expect(frame).not.toContain("enter choose");
+    expect(frame).toContain("Tasks 1");
+    expect(frame).toContain("sub-1 · count the crates");
+    expect(frame).toContain("1 agent");
+    ui.stdin.write("x");
+    await settle(4);
+    expect(connection.of("command").map((c) => c.args)).toEqual([["tasks", "stop t1"]]);
+    await done(ui, connection);
+  });
+
+  it("reaches the indicator with ↓, opens the list with enter (decision 0031)", async () => {
+    const doc = screen() as { snapshot: { ui: { nodes: Record<string, unknown> } } };
+    const nodes = doc.snapshot.ui.nodes;
+    (nodes.root as { children: string[] }).children = ["banner", "thread", "dock", "input", "footer"];
+    nodes.dock = { type: "dock" };
+    nodes.footer = { type: "footer", children: ["status"], agents: 2, tasks: 1 };
+    const connection = new FakeConnection(numbered([doc]));
+    const ui = render(<App connection={connection} session="s" width={100} height={24} />);
+    await settle(12);
+    expect(ui.lastFrame() ?? "").toContain("2 agents · 1 background task");
+    ui.stdin.write(DOWN);
+    await settle(4);
+    expect(ui.lastFrame() ?? "").toContain("enter tasks");
+    ui.stdin.write(ENTER);
+    await settle(4);
+    expect(connection.of("uiIntent").map((c) => c.args)).toEqual([["tasks", "open", null]]);
     await done(ui, connection);
   });
 });

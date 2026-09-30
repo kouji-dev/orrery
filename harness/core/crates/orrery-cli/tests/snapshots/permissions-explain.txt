@@ -47,5 +47,11 @@ Options:
       --resume <ID>
           Continue the session with this id, or an unambiguous prefix of it (`orrery session list` shows them)
 
+      --max-turns <N>
+          Stop the main agent after this many model passes in a run. Unset: no limit (decision 0029). Same as `[budget] maxTurns`
+
+      --budget <USD>
+          Stop the main agent once a run has cost this many US dollars (`--budget 3.5` is $3.50), priced from the provider's usage. Unset: no limit. Same as `[budget] maxUsd`
+
   -h, --help
           Print help (see a summary with '-h')

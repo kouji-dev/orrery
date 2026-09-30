@@ -37,7 +37,7 @@ pub const ELEMENTS: &[&str] = &[
     // List 2 · input & navigation
     "mention", "attach", "palette", "search", "help", "vim", "actions", "rewind",
     // List 2 · agent work & control
-    "mode", "plan", "todos", "editapprove", "toolcard", "agents", "bg", "steer",
+    "mode", "plan", "todos", "editapprove", "toolcard", "bg", "steer",
     // List 2 · context, cost & model
     "ctxmeter", "context", "cost", "models", "compact",
     // List 2 · sessions & setup
@@ -118,7 +118,6 @@ pub fn render(id: &str, v: Value, w: usize, m: bool) -> Result<Vec<Item>, BadPro
         "todos" => el!(agent::todos),
         "editapprove" => el!(agent::edit_approval),
         "toolcard" => el!(agent::toolcard),
-        "agents" => el!(agent::agents),
         "bg" => el!(agent::background),
         "steer" => el!(agent::steer),
         "ctxmeter" => el!(context::ctxmeter),
@@ -141,6 +140,12 @@ pub fn render(id: &str, v: Value, w: usize, m: bool) -> Result<Vec<Item>, BadPro
         "statusline" => el!(feedback::statusline),
         "exit" => el!(feedback::exit),
         "notify" => el!(feedback::notify),
+        // Host chrome from decision 0027, which the design sheet does not
+        // draw (so not in [`ELEMENTS`]): the background tasks, `/tasks`.
+        "tasks" => el!(agent::tasks),
+        // A view per agent (decision 0031 §4): an agent's thread, or a
+        // process's log, over the whole thread area.
+        "agentview" => el!(agent::agent_view),
         "blocks" => {
             #[derive(serde::Deserialize)]
             struct B {

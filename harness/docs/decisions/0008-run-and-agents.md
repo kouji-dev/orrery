@@ -50,7 +50,9 @@ A **run** starts on an input ("work on spec X") and lasts until a stop reason.
   | `Denied{rule}` | A denial the policy marks as stopping the run |
   | `Failed{code, message}` | Anything else that blocks the run |
 
-- **A hold** keeps a run alive while something works outside a model step — a
+- > Amended by [0027](0027-attached-and-background-tasks.md) §4: a background process belongs to the session and is not a hold.
+
+  **A hold** keeps a run alive while something works outside a model step — a
   sub-agent, a background process, a timer. Whoever takes it releases it;
   cancelling the run releases every hold.
 - **Data decides.** Nothing returns "continue". A hook, a driver or an agent

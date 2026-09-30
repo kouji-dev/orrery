@@ -17,16 +17,20 @@
 //!   locks suspend the waiting agent's run inside one tool call; every wait has
 //!   a timeout; a cycle of waits fails every wait in it.
 //! - **Every message passes a router, availability and locks**, and is logged.
-//! - **Cancelling an agent cancels its subtree**; a parent's run stays open
-//!   while a child works (a hold), and the child's result reaches it as a
-//!   queued message.
+//! - **Cancelling an agent cancels its subtree.** A sub-agent's run stays
+//!   open while its children work (a hold); main's does not (decision 0032):
+//!   its turn ends, the children carry on, and a child's outcome joins main's
+//!   run in flight or starts its next one through the host's [`MainWaker`].
 
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod budget;
 pub mod graph;
 pub mod limits;
+pub mod report;
 pub mod router;
+pub mod tasks;
 pub mod tools;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -45,7 +49,9 @@ use tokio_util::sync::CancellationToken;
 
 pub use graph::WaitGraph;
 pub use limits::{AgentLimits, Timing};
+pub use report::{AgentOutcome, DEFAULT_CHECK_IN, Inspection, OutcomeKind, WaitReport, Woke};
 pub use router::{DefaultRouter, Envelope, Route, Router, RunView, SiblingsViaParent};
+pub use tasks::{EXT as TASKS_EXT, Launched, LaunchRequest, Launcher, Process, TaskEvent, TaskSink, Tasks, WithTaskTools};
 pub use tools::{AgentTools, EXT as TOOLS_EXT, WithAgentTools};
 
 /// The main agent's id.
@@ -60,12 +66,49 @@ tokio::task_local! {
     pub static SPAWN_ATTACHED: bool;
 }
 
-fn cancel_of_main(run: &Mutex<Option<RunState>>) -> Option<CancellationToken> {
-    run.lock().as_ref().map(|r| r.main_cancel.clone())
-}
+/// Core's brief prompt (decision 0026): what a `Summary` spawn writes its
+/// brief with when the extension that asked gave none. The bare minimum —
+/// the task, what it owns, what not to touch, how to report — and nothing
+/// about other agents: the producer reconciles their results.
+pub const DEFAULT_BRIEF_PROMPT: &str = "You are writing the brief a new agent starts from. \
+It sees nothing of this conversation: only its own instructions, your brief and its task. \
+Write only what it needs, in a few short lines:
+- The task: what to do, and what done looks like.
+- What it owns: the files or areas it works in.
+- What not to touch.
+- How to report: what to say when it is done.
+- When to stop: when the task counts as done, and when to give up and say what it found.
+Leave out everything else, including what any other agent is doing. \
+Write the brief itself, addressed to the agent, with no preamble. \
+It gets 16 turns unless a limit was asked for. Only when the task or the spawn call asked for \
+a turn or cost limit, end with one line `budget: max_turns=<n>` (or `max_usd=<dollars>`, or both) \
+stating that limit; never pick a limit on your own.";
+
+/// What an agent is doing while its brief is written (decision 0034 §1).
+pub const BRIEFING: &str = "writing its brief";
+
+/// How many times a brief is asked for before the agent starts from its
+/// plain task (decision 0034 §2): once, and once more.
+pub const BRIEF_TRIES: u32 = 2;
 
 /// Told of every [`AgentEvent`], in order, as it happens.
 pub type AgentSink = Arc<dyn Fn(&AgentEvent) + Send + Sync>;
+
+/// A child's outcome, or a message, for a main agent that is idle (decision
+/// 0032 §1): the host starts a new main run with `text` as its input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wake {
+    /// Who it comes from: `sub-1`.
+    pub from: String,
+    /// One line for the person: `sub-1 finished · completed`.
+    pub headline: String,
+    /// What main reads.
+    pub text: String,
+}
+
+/// Starts a main run for a [`Wake`], or joins one in flight. `false`: it
+/// could not now, and the text waits for main's next run instead.
+pub type MainWaker = Arc<dyn Fn(&Wake) -> bool + Send + Sync>;
 
 /// Why a spawn was refused.
 #[non_exhaustive]
@@ -90,6 +133,10 @@ pub enum SpawnError {
     /// The session store would not fork a branch.
     #[error("the session store refused: {0}")]
     Store(String),
+    /// The brief could not be written. No longer returned: since decision
+    /// 0034 a brief never stops a spawn, and the agent starts from its task.
+    #[error("no brief was written, so nothing was spawned: {0}")]
+    Brief(String),
 }
 
 /// Why a message was not delivered.
@@ -169,6 +216,8 @@ pub struct RestoredAgent {
     pub model: Option<String>,
     /// Its own system prompt (decision 0021).
     pub system_prompt: Option<String>,
+    /// The brief it started from (decision 0026), when it was given one.
+    pub brief: Option<String>,
 }
 
 /// What a spawn asks for. Every field only narrows the parent's.
@@ -194,6 +243,19 @@ pub struct SpawnSpec {
     /// It starts empty (decision 0021's `fresh`): its branch has none of its
     /// parent's turns. Otherwise it forks where its parent is now.
     pub fresh: bool,
+    /// Write it a brief with this prompt (decision 0026): one model call on
+    /// its parent's conversation, whose answer is its first input, before its
+    /// task, on a branch of its own that starts empty (as `fresh`). A parent
+    /// that has said nothing yet has nothing to brief: the child starts with
+    /// its task alone.
+    pub brief_prompt: Option<String>,
+    /// Its cap as the spawn call asked (decision 0029 §2, level 1).
+    pub call_cap: orrery_ext_api::offer::SpawnCap,
+    /// Its creating extension's configured cap (decision 0029 §2, level 3).
+    pub config_cap: orrery_ext_api::offer::SpawnCap,
+    /// How often a producer waiting on it is woken with a digest (decision
+    /// 0030 §3). `None`: [`DEFAULT_CHECK_IN`].
+    pub check_in: Option<Duration>,
 }
 
 /// Something that happened in the tree, for the log, the host and the session
@@ -205,7 +267,31 @@ pub struct SpawnSpec {
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum AgentEvent {
-    /// An agent joined the tree.
+    /// A spawn passed every check and the agent is in the tree: it has its
+    /// id, and — when it gets one — its brief is being written in the
+    /// background (decisions 0026, 0034), its status `writing its brief`.
+    /// [`AgentEvent::Spawned`] follows once it starts. A host draws its
+    /// block from here, so the brief call is not a blank (decision 0025).
+    Starting {
+        /// The id it will have.
+        id: String,
+        /// Its creator.
+        parent: String,
+        /// Whether its creator waits for it.
+        attached: bool,
+    },
+    /// A spawn that got as far as [`AgentEvent::Starting`] did not create
+    /// the agent. Not sent since decision 0034: a brief that fails falls
+    /// back to the plain task, and the branch is made before `Starting`.
+    NotStarted {
+        /// The id it would have had.
+        id: String,
+        /// Why, in words.
+        why: String,
+    },
+    /// An agent joined the tree. One whose brief is still being written
+    /// (status `writing its brief`) is recorded here at once, with no brief:
+    /// [`AgentEvent::Briefed`] follows when it starts.
     Spawned {
         /// Who, where.
         info: AgentInfo,
@@ -227,6 +313,25 @@ pub enum AgentEvent {
         model: Option<String>,
         /// Its own system prompt (decision 0021), so a restore gets it back.
         system_prompt: Option<String>,
+        /// The brief it started from (decision 0026), so a restore gets it
+        /// back.
+        brief: Option<String>,
+    },
+    /// A spawned agent's brief was written — or, empty or failed twice, was
+    /// not, and it starts from its plain task (decision 0034 §2) — and its
+    /// first run starts. Follows its [`AgentEvent::Spawned`], which is
+    /// recorded as soon as it is in the tree.
+    Briefed {
+        /// Who.
+        id: String,
+        /// Its task.
+        task: String,
+        /// The brief it starts from; `None` when it starts from its task.
+        brief: Option<String>,
+        /// Its budget share, with the brief's own cap and cost in it.
+        budget: Budget,
+        /// `no brief: <why>` when it has none.
+        note: Option<String>,
     },
     /// Something happened to an agent's inbox (decision 0011 §3).
     Inbox {
@@ -275,6 +380,18 @@ pub enum AgentEvent {
         /// By whom, or `None` when released.
         by: Option<String>,
     },
+    /// A child's outcome reached its producer (decision 0032 §1).
+    Reported {
+        /// The child.
+        from: String,
+        /// Its producer.
+        to: String,
+        /// One line for the person: `sub-1 finished · completed`.
+        headline: String,
+        /// `true`: the producer was idle and the report starts its next run;
+        /// `false`: it joins the run in flight.
+        woke: bool,
+    },
 }
 
 struct Node {
@@ -299,6 +416,10 @@ struct Node {
     model: Option<String>,
     /// Its own system prompt, when it was spawned with one (decision 0021).
     system_prompt: Option<String>,
+    /// The brief it started from, when it was written one (decision 0026).
+    brief: Option<String>,
+    /// What its producer is told about it (decision 0030).
+    watch: report::Watch,
 }
 
 struct Lock {
@@ -309,6 +430,21 @@ struct Lock {
 struct RunState {
     session: SessionId,
     main_cancel: CancellationToken,
+    /// The tree's own token (decision 0032): it outlives main's runs, and
+    /// is cancelled when the tree ends. The watchdog runs until then.
+    tree: CancellationToken,
+    /// What reached main while it was idle and no waker took it: the next
+    /// main run's queued input, oldest first.
+    main_pending: Vec<(String, InputSource)>,
+    /// The headlines of reports among them, by who sent each: told as
+    /// joining main's run when that run begins, so a report queued while
+    /// main's woken run is starting is drawn like any other.
+    main_heads: Vec<(String, String)>,
+    /// A waker took a report and a main run is on its way.
+    waking: bool,
+    /// The tree was stopped (`stop_run`): nothing wakes main any more, and
+    /// it ends once its agents have.
+    stopping: bool,
     nodes: BTreeMap<String, Node>,
     order: Vec<String>,
     next: u32,
@@ -327,6 +463,13 @@ struct RunState {
     attached: std::collections::HashSet<String>,
     /// Reports of joined agents whose runs ended, by agent.
     reports: HashMap<String, String>,
+    /// Each sub-agent's resolved cap and where it came from (decision 0029).
+    caps: HashMap<String, budget::Cap>,
+    /// Micro-USD promised to children, by parent, out of its cost cap.
+    usd_reserved: HashMap<String, u64>,
+    /// Spawns past their checks and not yet in the tree, by id: their
+    /// parent. They count against every limit (decision 0034 §1).
+    spawning: HashMap<String, String>,
 }
 
 /// The agent tree of the session's run in flight.
@@ -343,6 +486,12 @@ pub struct Agents {
     /// Told of every event, in order, synchronously: what the session log is
     /// written from.
     sink: RwLock<Option<AgentSink>>,
+    /// The session's tasks, once attached: a report names the processes an
+    /// agent left running (decision 0032 §5).
+    tasks: std::sync::OnceLock<std::sync::Weak<Tasks>>,
+    /// Starts a main run for a report that reached an idle main (decision
+    /// 0032 §1): the host's.
+    waker: RwLock<Option<MainWaker>>,
     me: std::sync::Weak<Agents>,
 }
 
@@ -372,6 +521,7 @@ impl Drop for Waiting<'_> {
                 node.status = AgentStatus::Busy {
                     task: String::new(),
                 };
+                node.watch.waiting_since = None;
             }
         }
         drop(run);
@@ -429,6 +579,8 @@ impl Agents {
             log: Mutex::new(Vec::new()),
             events,
             sink: RwLock::new(None),
+            tasks: std::sync::OnceLock::new(),
+            waker: RwLock::new(None),
             me: me.clone(),
         })
     }
@@ -436,6 +588,26 @@ impl Agents {
     /// Be told of every event, in order, as it happens.
     pub fn set_sink(&self, sink: AgentSink) {
         *self.sink.write() = Some(sink);
+    }
+
+    /// Who starts a main run when a child's outcome, or a message, reaches
+    /// main while it is idle (decision 0032 §1). Without one, it waits for
+    /// main's next run, as queued input.
+    pub fn set_main_waker(&self, waker: MainWaker) {
+        *self.waker.write() = Some(waker);
+    }
+
+    /// Whether main's last run ended with the tree still going: agents at
+    /// work, or a report on its way to main. What `run -p` stays open for.
+    #[must_use]
+    pub fn has_background(&self) -> bool {
+        let run = self.run.lock();
+        let Some(run) = run.as_ref() else { return false };
+        let main_idle = run.nodes.get(MAIN).is_none_or(|m| m.inbox.is_none());
+        main_idle
+            && (run.waking
+                || !run.main_pending.is_empty()
+                || run.nodes.iter().any(|(id, n)| id != MAIN && is_working(&n.status)))
     }
 
     /// An observer for an agent's inbox that turns its events into
@@ -483,7 +655,10 @@ impl Agents {
         self.log.lock().clone()
     }
 
-    /// The main agent's run began: it is the root of a new tree.
+    /// The main agent's run began: it is the root of a new tree — or, when
+    /// agents of the session's tree outlived main's last run (decision 0032
+    /// §1), main joins that tree again, and what reached it while it was
+    /// idle is queued in this run.
     pub fn begin_run(
         &self,
         session: SessionId,
@@ -491,6 +666,45 @@ impl Agents {
         inbox: Arc<Inbox>,
         cancel: CancellationToken,
     ) {
+        let rejoined = {
+            let mut guard = self.run.lock();
+            match guard.as_mut() {
+                Some(run) if run.session == session && !run.stopping => {
+                    run.main_cancel = cancel.clone();
+                    run.waking = false;
+                    let pending = std::mem::take(&mut run.main_pending);
+                    let heads = std::mem::take(&mut run.main_heads);
+                    if let Some(main) = run.nodes.get_mut(MAIN) {
+                        main.scope = scope.clone();
+                        main.inbox = Some(Arc::clone(&inbox));
+                        main.cancel = cancel.clone();
+                        main.status = AgentStatus::Busy { task: String::new() };
+                        main.generation += 1;
+                    }
+                    Some((pending, heads))
+                }
+                _ => None,
+            }
+        };
+        if let Some((pending, heads)) = rejoined {
+            for (text, source) in pending {
+                inbox.send(UserInput::text(text), source, SendTarget::Queue);
+            }
+            // They join this run: said so in it, as a report joining a run
+            // in flight is (decision 0032 §1).
+            for (from, headline) in heads {
+                self.record(AgentEvent::Reported {
+                    from,
+                    to: MAIN.to_owned(),
+                    headline,
+                    woke: false,
+                });
+            }
+            self.bump(MAIN);
+            return;
+        }
+        // Another session's tree, or one that was stopped: it ends first.
+        self.end_tree();
         let mut nodes = BTreeMap::new();
         nodes.insert(
             MAIN.to_owned(),
@@ -512,11 +726,19 @@ impl Agents {
                 generation: 1,
                 model: None,
                 system_prompt: None,
+                brief: None,
+                watch: report::Watch::default(),
             },
         );
+        let tree = CancellationToken::new();
         *self.run.lock() = Some(RunState {
             session,
             main_cancel: cancel,
+            tree: tree.clone(),
+            main_pending: Vec::new(),
+            main_heads: Vec::new(),
+            waking: false,
+            stopping: false,
             nodes,
             order: vec![MAIN.to_owned()],
             next: 1,
@@ -530,9 +752,12 @@ impl Agents {
             owners: HashMap::new(),
             attached: std::collections::HashSet::new(),
             reports: HashMap::new(),
+            caps: HashMap::new(),
+            usd_reserved: HashMap::new(),
+            spawning: HashMap::new(),
         });
         self.bump(MAIN);
-        self.watch_progress(cancel_of_main(&self.run));
+        self.watch_progress(Some(tree));
     }
 
     /// The watchdog (decision 0014 §2): every `timing.progress`, if no agent
@@ -666,33 +891,112 @@ impl Agents {
         }
     }
 
-    /// Whether a run is going: agents can be spawned into it.
+    /// Whether a tree is going — main's run, or agents that outlived it
+    /// (decision 0032): agents can be spawned into it.
     #[must_use]
     pub fn in_run(&self) -> bool {
         self.run.lock().is_some()
     }
 
-    /// The main agent's run ended: every agent in the tree is cancelled.
+    /// The main agent's run ended. Its children carry on (decision 0032 §1):
+    /// main is idle, and a child's outcome starts its next run. The tree ends
+    /// — every agent in it cancelled — once nothing in it works and nothing
+    /// is on its way to main.
     pub fn end_run(&self) {
-        let run = self.run.lock().take();
-        if let Some(run) = run {
-            for node in run.nodes.values() {
-                node.cancel.cancel();
+        self.unbind_main(None);
+    }
+
+    /// [`Agents::end_run`] for the run whose inbox this is: when main has
+    /// joined another run meanwhile — a report started it as this one
+    /// closed — that run is left alone.
+    pub fn end_main_run(&self, inbox: &Arc<Inbox>) {
+        self.unbind_main(Some(inbox));
+    }
+
+    fn unbind_main(&self, only: Option<&Arc<Inbox>>) {
+        {
+            let mut guard = self.run.lock();
+            let Some(run) = guard.as_mut() else { return };
+            let Some(main) = run.nodes.get_mut(MAIN) else { return };
+            if let (Some(only), Some(bound)) = (only, &main.inbox)
+                && !Arc::ptr_eq(only, bound)
+            {
+                return;
             }
+            main.inbox = None;
+            main.status = AgentStatus::Idle;
+        }
+        if !self.close_if_settled() {
+            self.bump(MAIN);
+        }
+    }
+
+    /// End the tree if main is idle, no agent works or is joined, and no
+    /// report is on its way to main. `true` when it ended.
+    fn close_if_settled(&self) -> bool {
+        let settled = self.run.lock().as_ref().is_some_and(|run| {
+            run.nodes.get(MAIN).is_none_or(|m| m.inbox.is_none())
+                && !run.waking
+                && run.attached.is_empty()
+                && (run.main_pending.is_empty() || run.stopping)
+                && !run.nodes.iter().any(|(id, n)| id != MAIN && is_working(&n.status))
+        });
+        if settled {
+            self.end_tree();
+        }
+        settled
+    }
+
+    /// The tree is over: every agent in it cancelled.
+    fn end_tree(&self) {
+        let Some(run) = self.run.lock().take() else { return };
+        run.tree.cancel();
+        for node in run.nodes.values() {
+            node.cancel.cancel();
         }
         self.changed.send_modify(|g| *g += 1);
         self.record(AgentEvent::RunEnded);
     }
 
     /// Stop the whole run with this reason: a cap exceeded, a denial marked
-    /// fatal. The run reports it instead of a plain cancellation.
+    /// fatal, the session closing. The run reports it instead of a plain
+    /// cancellation; every agent of the tree is cancelled with it, and none
+    /// wakes main any more.
     pub fn stop_run(&self, stop: RunStop) {
-        let run = self.run.lock();
-        if let Some(run) = run.as_ref() {
-            if let Some(inbox) = run.nodes.get(MAIN).and_then(|n| n.inbox.clone()) {
-                inbox.set_stop(stop);
+        let (idle, stopped) = {
+            let mut run = self.run.lock();
+            let Some(run) = run.as_mut() else { return };
+            run.stopping = true;
+            let stopped: Vec<String> = run
+                .order
+                .iter()
+                .filter(|id| *id != MAIN && run.nodes.get(*id).is_some_and(|n| is_working(&n.status)))
+                .cloned()
+                .collect();
+            let main_inbox = run.nodes.get(MAIN).and_then(|n| n.inbox.clone());
+            if let Some(inbox) = &main_inbox {
+                inbox.set_stop(stop.clone());
             }
             run.main_cancel.cancel();
+            run.tree.cancel();
+            // Children spawned in an earlier main run hang from that run's
+            // token, which nobody cancels now: each is cancelled here.
+            for node in run.nodes.values() {
+                node.cancel.cancel();
+            }
+            (main_inbox.is_none(), stopped)
+        };
+        if idle {
+            // Main is idle (decision 0032 §1): no run of its own hears the
+            // stop, and its agents end quietly. It is told why, as any
+            // outcome reaches its producer (decision 0030 §1).
+            if let Some(wake) = stopped_wake(&stop, &stopped) {
+                let waker = self.waker.read().clone();
+                if let Some(waker) = waker {
+                    waker(&wake);
+                }
+            }
+            self.close_if_settled();
         }
     }
 
@@ -771,6 +1075,8 @@ impl Agents {
                         generation: 0,
                         model: a.model,
                         system_prompt: a.system_prompt,
+                        brief: a.brief,
+                        watch: report::Watch::default(),
                     },
                 );
                 run.order.push(a.id);
@@ -813,6 +1119,13 @@ impl Agents {
         })
     }
 
+    /// Whether someone waits on the agent (an attached spawn, decision
+    /// 0021): the host draws it as one block in the thread (decision 0025).
+    #[must_use]
+    pub fn is_attached(&self, id: &str) -> bool {
+        self.run.lock().as_ref().is_some_and(|run| run.attached.contains(id))
+    }
+
     /// Change an agent's own availability.
     pub fn set_availability(&self, id: &str, availability: Availability) -> bool {
         let changed = {
@@ -836,6 +1149,16 @@ impl Agents {
     pub fn report_result(&self, id: &str, text: impl Into<String>) {
         if let Some(node) = self.run.lock().as_mut().and_then(|r| r.nodes.get_mut(id)) {
             node.result = Some(text.into());
+            node.watch.failed = false;
+        }
+    }
+
+    /// Record that an agent gave up (`agent_fail`), saying why: its producer
+    /// receives a failure with what it found so far (decision 0030 §1).
+    pub fn report_failure(&self, id: &str, reason: &str) {
+        if let Some(node) = self.run.lock().as_mut().and_then(|r| r.nodes.get_mut(id)) {
+            node.result = Some(format!("failed: {reason}"));
+            node.watch.failed = true;
         }
     }
 
@@ -862,13 +1185,16 @@ impl Agents {
         spec: SpawnSpec,
         owner: Option<String>,
     ) -> Result<String, SpawnError> {
-        // Everything checkable is checked before anything is created.
+        // Everything checkable is checked before anything is created. An id
+        // is taken only by an agent that starts (decision 0034 §1); until it
+        // is in the tree, it counts against every limit as `spawning`.
         let (id, parent_branch, scope, limits, budget, session) = {
             let mut run = self.run.lock();
             let run = run
                 .as_mut()
                 .ok_or_else(|| SpawnError::NoSuchAgent(parent.to_owned()))?;
-            let total = run.nodes.len() as u64;
+            let total = (run.nodes.len() + run.spawning.len()) as u64;
+            let spawning = run.spawning.values().filter(|p| *p == parent).count() as u64;
             let p = run
                 .nodes
                 .get(parent)
@@ -880,10 +1206,11 @@ impl Agents {
                     limit: u64::from(p.depth),
                 });
             }
-            if p.children.len() as u64 >= u64::from(p.limits.max_children) {
+            let children = p.children.len() as u64 + spawning;
+            if children >= u64::from(p.limits.max_children) {
                 return Err(SpawnError::LimitExceeded {
                     key: AgentLimits::CHILDREN_KEY.to_owned(),
-                    asked: p.children.len() as u64 + 1,
+                    asked: children + 1,
                     limit: u64::from(p.limits.max_children),
                 });
             }
@@ -913,100 +1240,347 @@ impl Agents {
                 .limits
                 .map_or(p.limits.for_child(), |l| p.limits.for_child().narrowed(l));
             let budget = child_budget(p, spec.budget)?;
+            // A capped parent with no money left to share spawns nothing
+            // (decisions 0011 §1, 0029 §2): refused before the brief is paid for.
+            budget::narrow(
+                budget::resolve(spec.call_cap, orrery_ext_api::offer::SpawnCap::default(), spec.config_cap),
+                p.budget.max_turns,
+                usd_left(run, parent, &p.budget),
+            )
+            .map_err(|(asked, limit)| SpawnError::LimitExceeded {
+                key: "budget.maxUsd".to_owned(),
+                asked,
+                limit,
+            })?;
             let base = spec.name.clone().unwrap_or_else(|| "sub".to_owned());
             let id = format!("{base}-{}", run.next);
-            run.next += 1;
             let scope = AgentScope {
                 agent: id.clone(),
                 branch: p.scope.branch,
                 tools,
                 grant,
             };
-            (id, p.scope.branch, scope, limits, budget, run.session)
+            let parent_branch = p.scope.branch;
+            run.next += 1;
+            run.spawning.insert(id.clone(), parent.to_owned());
+            (id, parent_branch, scope, limits, budget, run.session)
         };
 
         // The child's own branch: empty for a fresh start, else forked where
         // its parent is now — a parent with nothing said yet has nothing to
         // fork, and its child starts empty too.
-        let from = self
-            .store
-            .turns(parent_branch)
-            .await
-            .map_err(|e| SpawnError::Store(e.to_string()))?
-            .last()
-            .map(|t| t.id);
-        let branch = match from {
-            Some(from) if !spec.fresh => self.store.branch(from, &id).await,
-            _ => self.store.fresh_branch(session, &id).await,
+        let made: Result<(bool, BranchId), SpawnError> = async {
+            let from = self
+                .store
+                .turns(parent_branch)
+                .await
+                .map_err(|e| SpawnError::Store(e.to_string()))?
+                .last()
+                .map(|t| t.id);
+            // A brief (decision 0026) is written from the parent's
+            // conversation: a parent that has said nothing has nothing to
+            // brief, and its child starts with its task alone.
+            let briefed = spec.brief_prompt.is_some() && from.is_some();
+            let fork = !spec.fresh && spec.brief_prompt.is_none();
+            let branch = match from {
+                Some(from) if fork => self.store.branch(from, &id).await,
+                _ => self.store.fresh_branch(session, &id).await,
+            }
+            .map_err(|e| SpawnError::Store(e.to_string()))?;
+            Ok((briefed, branch))
         }
-        .map_err(|e| SpawnError::Store(e.to_string()))?;
-
-        let info = {
-            let mut guard = self.run.lock();
-            let run = guard
-                .as_mut()
-                .ok_or_else(|| SpawnError::NoSuchAgent(parent.to_owned()))?;
-            let Some(p) = run.nodes.get_mut(parent) else {
-                return Err(SpawnError::NoSuchAgent(parent.to_owned()));
-            };
-            p.children.push(id.clone());
-            p.reserved = p.reserved.saturating_add(budget.max_tokens);
-            let depth = p.depth + 1;
-            let cancel = p.cancel.child_token();
-            run.nodes.insert(
-                id.clone(),
-                Node {
-                    parent: Some(parent.to_owned()),
-                    depth,
-                    scope: AgentScope {
-                        branch,
-                        ..scope.clone()
-                    },
-                    limits,
-                    budget,
-                    reserved: 0,
-                    status: AgentStatus::Idle,
-                    availability: Availability::Open,
-                    inbox: None,
-                    cancel,
-                    children: Vec::new(),
-                    result: None,
-                    generation: 0,
-                    model: spec.model.clone(),
-                    system_prompt: spec.system_prompt.clone(),
-                },
-            );
-            run.order.push(id.clone());
-            if let Some(owner) = &owner {
-                run.owners.insert(id.clone(), owner.clone());
+        .await;
+        let placed = made.and_then(|(briefed, branch)| {
+            self.place(parent, &id, branch, &scope, limits, budget, &spec, owner.as_ref(), briefed)
+                .map(|cancel| (briefed, branch, cancel))
+        });
+        let (briefed, branch, cancel) = match placed {
+            Ok(p) => p,
+            Err(e) => {
+                if let Some(run) = self.run.lock().as_mut() {
+                    run.spawning.remove(&id);
+                }
+                return Err(e);
             }
-            if SPAWN_ATTACHED.try_with(|j| *j).unwrap_or(false) {
-                run.attached.insert(id.clone());
-            }
-            info_of(run, &id).expect("just inserted")
         };
+        // In the tree: a host draws it from here (decision 0025), and while
+        // its brief is written it says so (decision 0034 §1).
+        self.record(AgentEvent::Starting {
+            id: id.clone(),
+            parent: parent.to_owned(),
+            attached: SPAWN_ATTACHED.try_with(|j| *j).unwrap_or(false),
+        });
+        // Recorded at once, so a session left while its brief is written
+        // still has it (decision 0028).
+        self.record_spawned(&id, &spec, owner.clone(), branch);
+        self.changed.send_modify(|g| *g += 1);
+        if briefed {
+            // Written in the background, every agent's at once (decision
+            // 0034 §1): the spawn returns now.
+            let me = Arc::clone(self);
+            let id = id.clone();
+            tokio::spawn(async move {
+                me.brief_then_start(id, parent_branch, spec, cancel).await;
+            });
+        } else {
+            self.begin(&id, &spec, None);
+        }
+        Ok(id)
+    }
+
+    /// Put a spawned agent in the tree, under `parent`: its cap resolved
+    /// from every level known yet (decision 0029 §2), and — when its brief is
+    /// still to be written — busy `writing its brief`. Its cancel token.
+    #[allow(clippy::too_many_arguments)]
+    fn place(
+        &self,
+        parent: &str,
+        id: &str,
+        branch: BranchId,
+        scope: &AgentScope,
+        limits: AgentLimits,
+        budget: Budget,
+        spec: &SpawnSpec,
+        owner: Option<&String>,
+        briefed: bool,
+    ) -> Result<CancellationToken, SpawnError> {
+        let mut guard = self.run.lock();
+        let run = guard
+            .as_mut()
+            .ok_or_else(|| SpawnError::NoSuchAgent(parent.to_owned()))?;
+        run.spawning.remove(id);
+        if !run.nodes.contains_key(parent) {
+            return Err(SpawnError::NoSuchAgent(parent.to_owned()));
+        }
+        let budget = reserve_cap(run, parent, id, spec, orrery_ext_api::offer::SpawnCap::default(), budget);
+        let Some(p) = run.nodes.get_mut(parent) else {
+            return Err(SpawnError::NoSuchAgent(parent.to_owned()));
+        };
+        p.children.push(id.to_owned());
+        p.reserved = p.reserved.saturating_add(budget.max_tokens);
+        let depth = p.depth + 1;
+        // Cancelling the run it was spawned in cancels it (invariant
+        // 13); that run ending does not (decision 0032 §1).
+        let cancel = p.cancel.child_token();
+        run.nodes.insert(
+            id.to_owned(),
+            Node {
+                parent: Some(parent.to_owned()),
+                depth,
+                scope: AgentScope {
+                    branch,
+                    ..scope.clone()
+                },
+                limits,
+                budget,
+                reserved: 0,
+                status: if briefed {
+                    AgentStatus::Busy {
+                        task: BRIEFING.to_owned(),
+                    }
+                } else {
+                    AgentStatus::Idle
+                },
+                availability: Availability::Open,
+                inbox: None,
+                cancel: cancel.clone(),
+                children: Vec::new(),
+                result: None,
+                generation: 0,
+                model: spec.model.clone(),
+                system_prompt: spec.system_prompt.clone(),
+                brief: None,
+                watch: report::Watch {
+                    check_in: spec.check_in,
+                    briefing: briefed.then(Vec::new),
+                    ..report::Watch::default()
+                },
+            },
+        );
+        run.order.push(id.to_owned());
+        if let Some(owner) = owner {
+            run.owners.insert(id.to_owned(), owner.clone());
+        }
+        if SPAWN_ATTACHED.try_with(|j| *j).unwrap_or(false) {
+            run.attached.insert(id.to_owned());
+        }
+        Ok(cancel)
+    }
+
+    /// Write an agent's brief, then start it (decision 0034): an empty or
+    /// failed brief is tried once more, then the agent starts from its plain
+    /// task, its report saying `no brief: <why>`. A brief never stops a
+    /// spawn; a stop while it is written ends the agent as any stop does.
+    async fn brief_then_start(
+        self: Arc<Self>,
+        id: String,
+        producer_branch: BranchId,
+        spec: SpawnSpec,
+        cancel: CancellationToken,
+    ) {
+        let prompt = spec.brief_prompt.clone().unwrap_or_default();
+        let mut written = None;
+        let mut why = None;
+        let mut spent = orrery_proto::Usage::default();
+        for attempt in 1..=BRIEF_TRIES {
+            if cancel.is_cancelled() {
+                break;
+            }
+            match self
+                .kernel
+                .write_brief(producer_branch, &prompt, &spec.task, &id, attempt, cancel.clone())
+                .await
+            {
+                Ok((text, usage)) => {
+                    spent += usage;
+                    written = Some(text);
+                    break;
+                }
+                Err((w, usage)) => {
+                    spent += usage;
+                    why = Some(w);
+                }
+            }
+        }
+        // Its closing `budget:` line, if the writer added one, is a cap
+        // (decision 0029 §2), not something the child reads.
+        let (brief, brief_cap) = match &written {
+            Some(w) => {
+                let (brief, cap) = budget::split_brief(w);
+                (Some(brief), cap)
+            }
+            None => (None, orrery_ext_api::offer::SpawnCap::default()),
+        };
+        // A stop while it was briefed is not a failed brief.
+        let note = match (&written, cancel.is_cancelled()) {
+            (None, false) => why.map(|w| format!("no brief: {w}")),
+            _ => None,
+        };
+        let budget = {
+            let mut guard = self.run.lock();
+            let Some(run) = guard.as_mut() else { return };
+            let Some(parent) = run.nodes.get(&id).and_then(|n| n.parent.clone()) else { return };
+            // Every level known now: the brief's may set the cap.
+            if brief_cap != orrery_ext_api::offer::SpawnCap::default() {
+                unreserve_cap(run, &parent, &id);
+                let before = run.nodes.get(&id).map_or_else(Budget::default, |n| n.budget);
+                let budget = reserve_cap(run, &parent, &id, &spec, brief_cap, before);
+                if let Some(n) = run.nodes.get_mut(&id) {
+                    n.budget = budget;
+                }
+            }
+            let Some(node) = run.nodes.get_mut(&id) else { return };
+            // What the brief cost comes out of the agent's own share, which
+            // is its producer's (decision 0026): the call that spawned it
+            // has returned long before.
+            node.budget = charged(node.budget, &spent);
+            node.brief.clone_from(&brief);
+            node.watch.note.clone_from(&note);
+            node.budget
+        };
+        self.record(AgentEvent::Briefed {
+            id: id.clone(),
+            task: spec.task.clone(),
+            brief: brief.clone(),
+            budget,
+            note,
+        });
+        self.begin(&id, &spec, brief);
+    }
+
+    /// Record a placed agent as spawned (decision 0011 §3).
+    fn record_spawned(&self, id: &str, spec: &SpawnSpec, owner: Option<String>, branch: BranchId) {
+        let found = {
+            let guard = self.run.lock();
+            guard.as_ref().and_then(|run| {
+                let info = info_of(run, id)?;
+                let node = run.nodes.get(id)?;
+                Some((info, node.budget, node.scope.clone(), node.limits))
+            })
+        };
+        let Some((info, budget, scope, limits)) = found else { return };
         self.record(AgentEvent::Spawned {
             info,
             task: spec.task.clone(),
             branch,
-            tools: scope.tools.clone(),
-            grant: scope.grant.clone(),
+            tools: scope.tools,
+            grant: scope.grant,
             budget,
             limits,
             owner,
             model: spec.model.clone(),
             system_prompt: spec.system_prompt.clone(),
+            brief: None,
         });
-        self.start(&id, UserInput::text(spec.task));
-        Ok(id)
+    }
+
+    /// Start a placed agent's first run: its brief, then its task — or its
+    /// task alone. What reached it while its brief was written follows,
+    /// queued.
+    fn begin(self: &Arc<Self>, id: &str, spec: &SpawnSpec, brief: Option<String>) {
+        let pending = {
+            let mut guard = self.run.lock();
+            let Some(node) = guard.as_mut().and_then(|r| r.nodes.get_mut(id)) else { return };
+            node.watch.briefing.take().unwrap_or_default()
+        };
+        let first = match brief {
+            Some(brief) => format!("{brief}\n\n## Your task\n\n{}", spec.task),
+            None => spec.task.clone(),
+        };
+        self.start(id, UserInput::text(first));
+        if pending.is_empty() {
+            return;
+        }
+        let inbox = self
+            .run
+            .lock()
+            .as_ref()
+            .and_then(|r| r.nodes.get(id))
+            .and_then(|n| n.inbox.clone());
+        if let Some(inbox) = inbox {
+            for (text, source) in pending {
+                inbox.send(UserInput::text(text), source, SendTarget::Queue);
+            }
+        }
+    }
+
+    /// Keep a message for an agent whose brief is being written, for its
+    /// first run. `false` when it is not being briefed any more.
+    fn hold_for_brief(&self, id: &str, body: &str, source: &InputSource) -> bool {
+        let mut guard = self.run.lock();
+        match guard
+            .as_mut()
+            .and_then(|r| r.nodes.get_mut(id))
+            .and_then(|n| n.watch.briefing.as_mut())
+        {
+            Some(held) => {
+                held.push((body.to_owned(), source.clone()));
+                true
+            }
+            None => false,
+        }
     }
 
     /// Start a run for an agent that has none: its first task, or a message
     /// that wakes it from idle or parked.
     fn start(self: &Arc<Self>, id: &str, input: UserInput) {
+        self.start_when(id, input, false);
+    }
+
+    /// [`Agents::start`], only if the agent is idle or parked — checked with
+    /// the start itself — and the tree is not stopping (decision 0032 §1).
+    fn start_if_idle(self: &Arc<Self>, id: &str, input: UserInput) -> bool {
+        self.start_when(id, input, true)
+    }
+
+    fn start_when(self: &Arc<Self>, id: &str, input: UserInput, only_if_idle: bool) -> bool {
         let prepared = {
             let mut guard = self.run.lock();
-            let Some(run) = guard.as_mut() else { return };
+            let Some(run) = guard.as_mut() else { return false };
+            let idle = |n: &Node| matches!(n.status, AgentStatus::Idle | AgentStatus::Parked);
+            if only_if_idle && (run.stopping || !run.nodes.get(id).is_some_and(idle)) {
+                return false;
+            }
             let slots = Arc::clone(&run.slots);
             let session = run.session;
             let parent_inbox = run
@@ -1015,7 +1589,7 @@ impl Agents {
                 .and_then(|n| n.parent.clone())
                 .and_then(|p| run.nodes.get(&p))
                 .and_then(|p| p.inbox.clone());
-            let Some(node) = run.nodes.get_mut(id) else { return };
+            let Some(node) = run.nodes.get_mut(id) else { return false };
             let inbox = Arc::new(Inbox::new());
             inbox.observe(self.inbox_observer(id));
             node.inbox = Some(Arc::clone(&inbox));
@@ -1023,8 +1597,14 @@ impl Agents {
             node.status = AgentStatus::Busy {
                 task: first_line(&input.text),
             };
-            // The parent's run stays open while this one works.
-            let hold = parent_inbox.map(|i| i.hold(format!("{id} is working")));
+            node.watch.started = Some(std::time::Instant::now());
+            node.watch.stopped_by = None;
+            // A sub-agent's run stays open while its children work: it
+            // reports once, for everything under it. Main's does not
+            // (decision 0032 §1): its turn ends, and a report starts the next.
+            let hold = parent_inbox
+                .filter(|_| node.parent.as_deref() != Some(MAIN))
+                .map(|i| i.hold(format!("{id} is working")));
             (
                 slots,
                 session,
@@ -1047,6 +1627,7 @@ impl Agents {
             )
             .await;
         });
+        true
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1065,10 +1646,14 @@ impl Agents {
         model: Option<String>,
         system_prompt: Option<String>,
     ) {
+        let branch = scope.branch;
         // A slot, or the run's end: whichever first. Waiting costs nothing.
+        // A stop that came first wins: a run stopped while its brief was
+        // written never starts (decision 0034 §2).
         let permit = tokio::select! {
-            p = slots.acquire_owned() => p.ok(),
+            biased;
             () = cancel.cancelled() => None,
+            p = slots.acquire_owned() => p.ok(),
         };
         let stall = self.stall_watch(&id, generation);
         let stop = match permit {
@@ -1077,7 +1662,6 @@ impl Agents {
                 usage: orrery_proto::Usage::default(),
             },
             Some(_permit) => {
-                let branch = scope.branch;
                 match self.store.lease(branch).await {
                     Ok(lease) => {
                         let first = TurnInput {
@@ -1094,7 +1678,9 @@ impl Agents {
                                 cancel.clone(),
                                 Some(budget),
                                 model,
-                                system_prompt,
+                                // Core's exit section, always last (decision
+                                // 0029 §3): an extension cannot remove it.
+                                Some(budget::with_exit_section(system_prompt.as_deref())),
                             )
                             .await
                             .unwrap_or_else(|e| RunStop::Failed {
@@ -1112,14 +1698,25 @@ impl Agents {
             }
         };
         stall.abort();
-        self.finished(&id, generation, &stop);
+        // What it found and did, from its own branch (decision 0030 §1).
+        let look = report::Look::of(&*self.store, branch).await;
+        self.finished(&id, generation, &stop, &look);
         drop(hold);
     }
 
     /// An agent's run ended: say so to its parent, release what it held, and
     /// start the clock that parks it.
-    fn finished(self: &Arc<Self>, id: &str, generation: u64, stop: &RunStop) {
-        let (report, parent_inbox, released) = {
+    ///
+    /// The outcome (decision 0030 §1) carries what it found so far and what
+    /// it did when it did not report. It is queued for its creator, and kept
+    /// on the node so a `wait_for` hands it over and withdraws it from the
+    /// queue. The status changes only once the report is queued, so a waiter
+    /// woken by it always finds it there.
+    fn finished(self: &Arc<Self>, id: &str, generation: u64, stop: &RunStop, look: &report::Look) {
+        // What it started that runs on (decision 0032 §5), read before the
+        // run lock: the task registry has its own.
+        let left = self.tasks.get().and_then(std::sync::Weak::upgrade).map(|t| t.left_running(id)).unwrap_or_default();
+        let (outcome, report, parent, parent_inbox, attached, released, quiet) = {
             let mut guard = self.run.lock();
             let Some(run) = guard.as_mut() else { return };
             let Some(node) = run.nodes.get_mut(id) else { return };
@@ -1128,22 +1725,24 @@ impl Agents {
             }
             node.inbox = None;
             let result = node.result.take();
-            node.status = match stop {
-                RunStop::Completed { .. } => AgentStatus::Idle,
-                other => AgentStatus::Stopped {
-                    reason: other.kind().to_owned(),
-                },
-            };
-            let summary = match (stop, result) {
-                (_, Some(r)) => r,
-                (RunStop::Completed { text, .. }, None) => text.clone(),
-                (other, None) => describe(other),
-            };
-            let report = format!("[{id} finished · {}] {summary}", stop.kind());
-            let parent_inbox = node
-                .parent
-                .clone()
-                .and_then(|p| run.nodes.get(&p))
+            let mut outcome = report::ended(id, stop, result, &node.watch, &node.budget, look);
+            outcome.processes = left;
+            outcome.note.clone_from(&node.watch.note);
+            // Decision 0029: a budget stop names the level that set the cap.
+            if let (RunStop::BudgetExhausted { budget: kind, .. }, Some(cap)) = (stop, run.caps.get(id)) {
+                outcome.why = outcome.why.take().map(|why| report::with_level(why, *kind, cap));
+            }
+            node.watch.failed = false;
+            // Cancelled with nobody named — its creator's run was, or the
+            // tree is closing: the producer is not woken for it (decision
+            // 0032 §1). A named stop (the task list, an extension) is told.
+            let quiet = matches!(stop, RunStop::Cancelled { .. } | RunStop::Closed { .. })
+                && node.watch.stopped_by.is_none();
+            let report = format!("[{id} finished · {}] {}", stop.kind(), outcome.body());
+            let parent = node.parent.clone();
+            let parent_inbox = parent
+                .as_ref()
+                .and_then(|p| run.nodes.get(p))
                 .and_then(|p| p.inbox.clone());
             // Locks and claims die with the run that took them.
             let held: Vec<String> = run
@@ -1153,27 +1752,129 @@ impl Agents {
                 .map(|(t, _)| t.clone())
                 .collect();
             run.claims.retain(|_, holder| holder != id);
-            // Someone joined it: the report is theirs, not the creator's.
-            let parent_inbox = if run.attached.contains(id) {
-                run.reports.insert(id.to_owned(), report.clone());
-                None
-            } else {
-                parent_inbox
-            };
-            (report, parent_inbox, held)
+            let attached = run.attached.contains(id);
+            (outcome, report, parent, parent_inbox, attached, held, quiet)
         };
         for target in released {
             self.unlock(&target, id);
         }
-        if let Some(inbox) = parent_inbox {
-            inbox.send(
-                UserInput::text(report),
-                InputSource::Agent { id: id.to_owned() },
-                SendTarget::Queue,
-            );
-        }
+        // Someone joined it: the report is theirs, not the creator's. A busy
+        // creator gets it in the run in flight, at its next step (decision
+        // 0032 §1); an idle one, after the status below, as its next run.
+        let queued = match (attached, &parent, parent_inbox) {
+            (false, Some(parent), Some(inbox)) => inbox
+                .send_tracked(
+                    UserInput::text(report.clone()),
+                    InputSource::Agent { id: id.to_owned() },
+                    SendTarget::Steer,
+                )
+                .map(|pid| (parent.clone(), inbox, pid)),
+            _ => None,
+        };
+        let joined = queued.is_some();
+        // An idle producer is woken with it (decision 0032 §1), routed while
+        // this agent still counts as working, so the tree cannot end in
+        // between and lose it: a sub-agent is started here; main's route is
+        // taken under the lock that marks this one done.
+        let idle_producer = parent.clone().filter(|_| !attached && !joined && !quiet);
+        let woke_sub = idle_producer
+            .as_deref()
+            .filter(|p| *p != MAIN)
+            .is_some_and(|p| self.start_if_idle(p, UserInput::text(report.clone())));
+        let waker = self.waker.read().clone();
+        let source = InputSource::Agent { id: id.to_owned() };
+        let to_main = {
+            let mut guard = self.run.lock();
+            let Some(run) = guard.as_mut() else { return };
+            if attached {
+                run.reports.insert(id.to_owned(), report.clone());
+            }
+            let to_main = idle_producer
+                .as_deref()
+                .filter(|p| *p == MAIN)
+                .map(|_| {
+                    let to_main = route_to_main(run, waker.is_some(), &report, &source);
+                    // Queued for main's next run — one on its way, or one to
+                    // come: told when that run begins (`begin_run`), with the
+                    // report, under the same lock, so a run beginning now
+                    // takes both or neither.
+                    if to_main == ToMain::Queued {
+                        run.main_heads.push((id.to_owned(), format!("{id} finished · {}", stop.kind())));
+                    }
+                    to_main
+                });
+            let Some(node) = run.nodes.get_mut(id) else { return };
+            if node.generation != generation {
+                return;
+            }
+            node.status = match stop {
+                RunStop::Completed { .. } => AgentStatus::Idle,
+                other => AgentStatus::Stopped {
+                    reason: other.kind().to_owned(),
+                },
+            };
+            node.watch.ended = Some(outcome);
+            node.watch.queued = queued;
+            node.watch.started = None;
+            to_main
+        };
         self.bump(id);
+        if let (false, Some(parent)) = (attached, parent) {
+            let headline = format!("{id} finished · {}", stop.kind());
+            let woke = woke_sub || to_main == Some(ToMain::Wake);
+            if joined || woke {
+                self.record(AgentEvent::Reported {
+                    from: id.to_owned(),
+                    to: parent,
+                    headline: headline.clone(),
+                    woke,
+                });
+            }
+            if to_main == Some(ToMain::Wake) {
+                let wake = Wake {
+                    from: id.to_owned(),
+                    headline,
+                    text: report,
+                };
+                self.call_waker(waker, wake, source);
+            }
+        }
+        self.close_if_settled();
         self.park_later(id, generation);
+    }
+
+    /// Input for an idle main (an agent's message): the host's waker starts
+    /// main's next run with it, or — no waker, or one on its way already —
+    /// it is queued for that run. `false` when the tree is stopping and
+    /// nothing will run.
+    fn to_main(&self, wake: Wake, source: InputSource) -> bool {
+        let waker = self.waker.read().clone();
+        let route = {
+            let mut guard = self.run.lock();
+            let Some(run) = guard.as_mut() else { return false };
+            route_to_main(run, waker.is_some(), &wake.text, &source)
+        };
+        match route {
+            ToMain::Wake => {
+                self.call_waker(waker, wake, source);
+                true
+            }
+            ToMain::Queued => true,
+            ToMain::Nobody => false,
+        }
+    }
+
+    /// Hand `wake` to the host's waker; one it could not take waits for
+    /// main's next run. The tree stays while `waking` is set, so it is there.
+    fn call_waker(&self, waker: Option<MainWaker>, wake: Wake, source: InputSource) {
+        if !waker.is_some_and(|w| w(&wake)) {
+            let mut guard = self.run.lock();
+            if let Some(run) = guard.as_mut() {
+                run.waking = false;
+                run.main_pending.push((wake.text, source));
+                run.main_heads.push((wake.from, wake.headline));
+            }
+        }
     }
 
     fn park_later(self: &Arc<Self>, id: &str, generation: u64) {
@@ -1283,7 +1984,7 @@ impl Agents {
             }
         }
         let asked = mode;
-        let (inbox, is_main) = {
+        let inbox = {
             let guard = self.run.lock();
             let run = guard.as_ref().ok_or(MessageError::NoRun)?;
             let node = run
@@ -1312,23 +2013,48 @@ impl Agents {
                 }
                 _ => {}
             }
-            (node.inbox.clone(), target == MAIN)
+            // Its brief is being written (decision 0034 §1): nothing runs
+            // to steer, so the message waits for its first run.
+            let briefing = node.watch.briefing.is_some();
+            if briefing {
+                mode = MessageMode::Queue;
+            }
+            (node.inbox.clone(), target == MAIN, briefing)
         };
+        let (inbox, is_main, briefing) = inbox;
         let body = if from == "person" {
             text.to_owned()
         } else {
             format!("[message from {from} · {}] {text}", mode.as_str())
         };
         let source = source_of(from);
-        let delivered = inbox
-            .as_ref()
-            .is_some_and(|i| i.send(UserInput::text(body.clone()), source.clone(), mode.target()));
+        let held = briefing && self.hold_for_brief(&target, &body, &source);
+        // It started in between: its run's inbox takes it.
+        let inbox = if briefing && !held {
+            self.run.lock().as_ref().and_then(|r| r.nodes.get(&target)).and_then(|n| n.inbox.clone())
+        } else {
+            inbox
+        };
+        let delivered = held
+            || inbox
+                .as_ref()
+                .is_some_and(|i| i.send(UserInput::text(body.clone()), source.clone(), mode.target()));
         if !delivered {
             if is_main {
-                return Err(MessageError::NoRun);
+                // Main is idle: an agent's message starts its next run, as a
+                // report does (decision 0032 §1).
+                let wake = Wake {
+                    from: from.to_owned(),
+                    headline: format!("message from {from}"),
+                    text: body,
+                };
+                if from == "person" || !self.to_main(wake, source.clone()) {
+                    return Err(MessageError::NoRun);
+                }
+            } else {
+                // Idle or parked: the message wakes it, as its next task.
+                self.start(&target, UserInput::text(body));
             }
-            // Idle or parked: the message wakes it, as its next task.
-            self.start(&target, UserInput::text(body));
         }
         let result = if redirected {
             "redirected"
@@ -1415,26 +2141,41 @@ impl Agents {
         Ok(asker)
     }
 
-    /// Wait, suspended, until `targets` are idle (all of them, or any one).
+    /// Wait, suspended, until `targets` are done (all of them, or any one),
+    /// and receive one outcome per target (decision 0030 §1): its report, its
+    /// failure, its budget stop or cancellation with what it found so far —
+    /// or, for one still working, where it is.
+    ///
+    /// A report handed over here is withdrawn from the waiter's queue, so it
+    /// is not delivered twice. Every `check_in` (default: the shortest a
+    /// target was spawned with, else [`DEFAULT_CHECK_IN`]) the wait returns
+    /// with a digest of those still working, woken [`Woke::CheckIn`]; at
+    /// `timeout` it returns the same, woken [`Woke::TimedOut`].
     ///
     /// # Errors
     ///
-    /// [`WaitError`] on a deadlock, a timeout, a missing agent or the run's
-    /// end.
+    /// [`WaitError`] on a deadlock, a missing agent or the run's end.
     pub async fn wait_for(
         self: &Arc<Self>,
         waiter: &str,
         targets: &[String],
         all: bool,
         timeout: Option<Duration>,
-    ) -> Result<(), WaitError> {
+        check_in: Option<Duration>,
+    ) -> Result<WaitReport, WaitError> {
         let timeout = timeout.unwrap_or(self.timing.wait);
         for t in targets {
             if self.get(t).is_none() {
                 return Err(WaitError::NoSuchAgent(t.clone()));
             }
         }
-        let _waiting = self.begin_wait(waiter, targets, "wait")?;
+        let check_in = check_in.unwrap_or_else(|| {
+            let run = self.run.lock();
+            run.as_ref()
+                .and_then(|r| targets.iter().filter_map(|t| r.nodes.get(t)?.watch.check_in).min())
+                .unwrap_or(DEFAULT_CHECK_IN)
+        });
+        let waiting = self.begin_wait(waiter, targets, "wait")?;
         let stopped = self.cancel_of(waiter);
         let mut rx = self.changed.subscribe();
         let check = || {
@@ -1445,21 +2186,19 @@ impl Agents {
             if let Some(cycle) = run.failed.get(waiter) {
                 return Err(WaitError::Deadlock(cycle.clone()));
             }
-            let idle = |t: &String| {
-                run.nodes.get(t).is_none_or(|n| {
-                    matches!(
-                        n.status,
-                        AgentStatus::Idle | AgentStatus::Parked | AgentStatus::Stopped { .. }
-                    )
-                })
-            };
+            let idle = |t: &String| run.nodes.get(t).is_none_or(|n| is_done(&n.status));
             Ok(if all {
                 targets.iter().all(idle)
             } else {
                 targets.iter().any(idle)
             })
         };
-        let waited = tokio::time::timeout(timeout, async {
+        let (limit, on_limit) = if check_in < timeout {
+            (check_in, Woke::CheckIn)
+        } else {
+            (timeout, Woke::TimedOut)
+        };
+        let waited = tokio::time::timeout(limit, async {
             loop {
                 if check()? {
                     return Ok(());
@@ -1471,7 +2210,126 @@ impl Agents {
             }
         })
         .await;
-        waited.unwrap_or(Err(WaitError::TimedOut(timeout)))
+        let woke = match waited {
+            Ok(Ok(())) => Woke::Done,
+            Ok(Err(e)) => return Err(e),
+            Err(_) => on_limit,
+        };
+        drop(waiting);
+        Ok(WaitReport {
+            woke,
+            agents: self.outcomes(waiter, targets).await,
+        })
+    }
+
+    /// One outcome per target, as `waiter` receives it: an ended one is
+    /// taken back from the waiter's queue, a working one is a digest.
+    async fn outcomes(&self, waiter: &str, targets: &[String]) -> Vec<AgentOutcome> {
+        enum Seen {
+            Ended(AgentOutcome, Option<(Arc<Inbox>, u64)>),
+            Working(AgentStatus, BranchId),
+            Gone,
+        }
+        let mut out = Vec::with_capacity(targets.len());
+        for t in targets {
+            let seen = {
+                let mut run = self.run.lock();
+                match run.as_mut().and_then(|r| r.nodes.get_mut(t)) {
+                    Some(n) if is_done(&n.status) => {
+                        let queued = match n.watch.queued.take() {
+                            Some((to, inbox, id)) if to == waiter => Some((inbox, id)),
+                            other => {
+                                n.watch.queued = other;
+                                None
+                            }
+                        };
+                        let ended = n.watch.ended.clone().unwrap_or_else(|| AgentOutcome {
+                            agent: t.clone(),
+                            outcome: OutcomeKind::Report,
+                            report: Some(format!("{}, with nothing to report", n.status.word())),
+                            why: None,
+                            found_so_far: None,
+                            steps: None,
+                            since_secs: None,
+                            processes: Vec::new(),
+                            note: n.watch.note.clone(),
+                        });
+                        Seen::Ended(ended, queued)
+                    }
+                    Some(n) => Seen::Working(n.status.clone(), n.scope.branch),
+                    None => Seen::Gone,
+                }
+            };
+            match seen {
+                Seen::Ended(outcome, queued) => {
+                    if let Some((inbox, id)) = queued {
+                        inbox.withdraw(id);
+                    }
+                    out.push(outcome);
+                }
+                Seen::Working(status, branch) => {
+                    let look = report::Look::of(&*self.store, branch).await;
+                    let run = self.run.lock();
+                    let empty = report::Watch::default();
+                    let watch = run.as_ref().and_then(|r| r.nodes.get(t)).map_or(&empty, |n| &n.watch);
+                    out.push(report::digest(t, &status, watch, self.timing.stall_after, &look));
+                }
+                Seen::Gone => out.push(AgentOutcome {
+                    agent: t.clone(),
+                    outcome: OutcomeKind::Failed,
+                    report: None,
+                    why: Some("it is gone: the run it belonged to ended".to_owned()),
+                    found_so_far: None,
+                    steps: None,
+                    since_secs: None,
+                    processes: Vec::new(),
+                    note: None,
+                }),
+            }
+        }
+        out
+    }
+
+    /// Look at an agent (decision 0030 §2): its state, what it is doing, its
+    /// last steps, its turns and cost, its report; with `thread`, its own
+    /// thread too. Reads only.
+    ///
+    /// # Errors
+    ///
+    /// When there is no such agent, in words.
+    pub async fn inspect(&self, id: &str, thread: bool) -> Result<Inspection, String> {
+        let (status, parent, branch) = {
+            let run = self.run.lock();
+            let run = run.as_ref().ok_or_else(|| "no run is going".to_owned())?;
+            let n = run.nodes.get(id).ok_or_else(|| {
+                let known: Vec<&str> = run.order.iter().map(String::as_str).collect();
+                format!("no agent `{id}` in this run; there are: {}", known.join(", "))
+            })?;
+            (n.status.clone(), n.parent.clone(), n.scope.branch)
+        };
+        let rows = self.store.turns(branch).await.unwrap_or_default();
+        let look = report::Look::from_rows(&rows);
+        let outcome = {
+            let run = self.run.lock();
+            let empty = report::Watch::default();
+            let watch = run.as_ref().and_then(|r| r.nodes.get(id)).map_or(&empty, |n| &n.watch);
+            match (&watch.ended, is_done(&status)) {
+                (Some(ended), true) => ended.clone(),
+                _ => report::digest(id, &status, watch, self.timing.stall_after, &look),
+            }
+        };
+        let skip = look.steps.len().saturating_sub(5);
+        Ok(Inspection {
+            agent: id.to_owned(),
+            parent,
+            state: status.word().to_owned(),
+            outcome,
+            current: look.current.as_ref().map(report::step_words),
+            last_steps: look.steps.iter().skip(skip).map(report::step_words).collect(),
+            turns: look.turns,
+            cost: look.cost(),
+            thread: thread.then(|| report::thread_of(&rows)),
+        })
     }
 
     /// Take `target`'s lock for `holder`, waiting (suspended, FIFO) while
@@ -1669,12 +2527,18 @@ impl Agents {
 
     /// Cancel an agent and its whole subtree.
     pub fn cancel(&self, id: &str) -> bool {
-        let token = self
-            .run
-            .lock()
-            .as_ref()
-            .and_then(|r| r.nodes.get(id))
-            .map(|n| n.cancel.clone());
+        self.cancel_by(id, None)
+    }
+
+    /// [`Agents::cancel`], saying who stopped it: its producer is told
+    /// (decision 0030 §1), with what it found so far.
+    pub fn cancel_by(&self, id: &str, by: Option<&str>) -> bool {
+        let token = self.run.lock().as_mut().and_then(|r| r.nodes.get_mut(id)).map(|n| {
+            if let Some(by) = by {
+                n.watch.stopped_by = Some(by.to_owned());
+            }
+            n.cancel.clone()
+        });
         token.is_some_and(|t| {
             t.cancel();
             true
@@ -1702,6 +2566,7 @@ impl Agents {
                     on: targets.to_vec(),
                     why: why.to_owned(),
                 };
+                node.watch.waiting_since = Some(std::time::Instant::now());
             }
         }
         self.bump(waiter);
@@ -1789,6 +2654,80 @@ fn info_all(run: &RunState) -> Vec<AgentInfo> {
     run.order.iter().filter_map(|id| info_of(run, id)).collect()
 }
 
+/// What a parent with a cost cap has left to give its children, in
+/// micro-USD; `None` when it has no cost cap (decision 0029).
+fn usd_left(run: &RunState, parent: &str, budget: &Budget) -> Option<u64> {
+    budget
+        .max_micro_usd
+        .filter(|c| *c > 0)
+        .map(|c| c.saturating_sub(run.usd_reserved.get(parent).copied().unwrap_or(0)))
+}
+
+/// Resolve `id`'s cap from every level (decision 0029 §2), narrowed to
+/// what its parent has left, and promise its money out of the parent's: the
+/// budget it runs with.
+fn reserve_cap(
+    run: &mut RunState,
+    parent: &str,
+    id: &str,
+    spec: &SpawnSpec,
+    brief: orrery_ext_api::offer::SpawnCap,
+    budget: Budget,
+) -> Budget {
+    let Some(parent_budget) = run.nodes.get(parent).map(|p| p.budget) else {
+        return budget;
+    };
+    let resolved = budget::resolve(spec.call_cap, brief, spec.config_cap);
+    let cap = budget::narrow(resolved, parent_budget.max_turns, usd_left(run, parent, &parent_budget))
+        // Spent by a sibling meanwhile: the least a metered cap can be.
+        .unwrap_or(budget::Cap {
+            max_micro_usd: Some(1),
+            usd_from: Some(budget::Level::Parent),
+            ..resolved
+        });
+    if parent_budget.max_micro_usd.is_some_and(|c| c > 0) {
+        *run.usd_reserved.entry(parent.to_owned()).or_default() += cap.max_micro_usd.unwrap_or(0);
+    }
+    run.caps.insert(id.to_owned(), cap);
+    Budget {
+        max_turns: cap.max_turns,
+        max_micro_usd: cap.max_micro_usd,
+        ..budget
+    }
+}
+
+/// Give back what [`reserve_cap`] promised `id` out of its parent's money.
+fn unreserve_cap(run: &mut RunState, parent: &str, id: &str) {
+    let promised = run.caps.remove(id).and_then(|c| c.max_micro_usd).unwrap_or(0);
+    if let Some(r) = run.usd_reserved.get_mut(parent) {
+        *r = r.saturating_sub(promised);
+    }
+}
+
+/// `budget` less what its brief spent (decision 0026): a capped agent keeps
+/// at least a token and a micro-dollar, so it still starts and stops on its
+/// cap.
+fn charged(budget: Budget, spent: &orrery_proto::Usage) -> Budget {
+    Budget {
+        max_tokens: match budget.max_tokens {
+            0 => 0,
+            t => t.saturating_sub(spent.total_tokens()).max(1),
+        },
+        max_micro_usd: budget
+            .max_micro_usd
+            .map(|c| if c == 0 { 0 } else { c.saturating_sub(spent.micro_usd.unwrap_or(0)).max(1) }),
+        ..budget
+    }
+}
+
+/// A sub-agent's cap and where each part came from (decision 0029): `16
+/// turns (sub-agent default)`. `None` for the main agent, or one not in the
+/// run.
+#[must_use]
+pub fn cap_of(agents: &Agents, id: &str) -> Option<budget::Cap> {
+    agents.run.lock().as_ref().and_then(|r| r.caps.get(id).copied())
+}
+
 /// A child's budget: asked for, taken out of its parent's remaining share.
 fn child_budget(parent: &Node, asked: Option<Budget>) -> Result<Budget, SpawnError> {
     let p = parent.budget;
@@ -1830,6 +2769,67 @@ fn child_budget(parent: &Node, asked: Option<Budget>) -> Result<Budget, SpawnErr
     Ok(b)
 }
 
+/// Whether an agent's run is over, for now or for good.
+fn is_done(status: &AgentStatus) -> bool {
+    matches!(
+        status,
+        AgentStatus::Idle | AgentStatus::Parked | AgentStatus::Stopped { .. }
+    )
+}
+
+/// Where input for an idle main goes (decision 0032 §1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ToMain {
+    /// To the host's waker: main's next run starts with it.
+    Wake,
+    /// Queued for main's next run: no waker, or a run is on its way.
+    Queued,
+    /// Nowhere: the tree is stopping.
+    Nobody,
+}
+
+/// Under the run lock: take the route for input to an idle main. `Wake`
+/// marks a run on its way, so the tree stays until it begins.
+fn route_to_main(run: &mut RunState, has_waker: bool, text: &str, source: &InputSource) -> ToMain {
+    if run.stopping {
+        return ToMain::Nobody;
+    }
+    if has_waker && !run.waking {
+        run.waking = true;
+        ToMain::Wake
+    } else {
+        run.main_pending.push((text.to_owned(), source.clone()));
+        ToMain::Queued
+    }
+}
+
+/// What an idle main is told when the tree its agents worked in was stopped
+/// by something other than a person: a cap, a denial, a failure. `None` for
+/// a stop someone chose, or when no agent was at work.
+fn stopped_wake(stop: &RunStop, stopped: &[String]) -> Option<Wake> {
+    let why = match stop {
+        RunStop::LimitExceeded { key, asked, limit, .. } => format!("asked for {asked}, the limit is {limit} ({key})"),
+        RunStop::Denied { reason, rule, .. } => format!("denied by `{rule}`: {reason}"),
+        RunStop::BudgetExhausted { budget, .. } => format!("the {budget:?} budget ran out"),
+        RunStop::Failed { message, .. } => message.clone(),
+        _ => return None,
+    };
+    if stopped.is_empty() {
+        return None;
+    }
+    let headline = format!("agents stopped · {}", stop.kind());
+    Some(Wake {
+        from: stopped[0].clone(),
+        text: format!("[{headline}] {why}. Stopped with it: {}.", stopped.join(", ")),
+        headline,
+    })
+}
+
+/// Whether an agent is at work: running, or waiting inside a call.
+fn is_working(status: &AgentStatus) -> bool {
+    matches!(status, AgentStatus::Busy { .. } | AgentStatus::Waiting { .. })
+}
+
 fn source_of(from: &str) -> InputSource {
     if from == "person" {
         InputSource::Person
@@ -1849,20 +2849,6 @@ fn first_line(text: &str) -> String {
     }
 }
 
-fn describe(stop: &RunStop) -> String {
-    match stop {
-        RunStop::Cancelled { reason, .. } => format!("cancelled ({reason:?})"),
-        RunStop::BudgetExhausted { budget, .. } => format!("out of budget ({budget:?})"),
-        RunStop::LimitExceeded { key, asked, limit, .. } => {
-            format!("asked for {asked}, the limit is {limit} ({key})")
-        }
-        RunStop::Denied { reason, .. } => format!("denied: {reason}"),
-        RunStop::Failed { message, .. } => message.clone(),
-        RunStop::NeedsLogin { reason } => reason.clone(),
-        other => other.kind().to_owned(),
-    }
-}
-
 /// The branch an agent runs on, for a caller that needs its transcript.
 #[must_use]
 pub fn branch_of(agents: &Agents, id: &str) -> Option<BranchId> {
@@ -1872,6 +2858,18 @@ pub fn branch_of(agents: &Agents, id: &str) -> Option<BranchId> {
         .as_ref()
         .and_then(|r| r.nodes.get(id))
         .map(|n| n.scope.branch)
+}
+
+/// The brief an agent of the run started from (decision 0026), when it was
+/// written one.
+#[must_use]
+pub fn brief_of(agents: &Agents, id: &str) -> Option<String> {
+    agents
+        .run
+        .lock()
+        .as_ref()
+        .and_then(|r| r.nodes.get(id))
+        .and_then(|n| n.brief.clone())
 }
 
 #[cfg(test)]
@@ -1916,6 +2914,8 @@ mod tests {
             generation: 0,
             model: None,
             system_prompt: None,
+            brief: None,
+            watch: report::Watch::default(),
         };
         let asked = |t| Budget {
             max_turns: 100,

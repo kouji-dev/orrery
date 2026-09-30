@@ -599,6 +599,136 @@ export interface FooterView {
   model_error?: unknown;
   ctx?: number | null;
   armed?: unknown;
+  /** Background tasks running — processes (decisions 0027, 0031). */
+  tasks?: number | null;
+  /** Agents running, attached ones included (decision 0031). */
+  agents?: number | null;
+  /** The indicator has focus (the client's): drawn inverse, or `›` in mono. */
+  indicator?: unknown;
+  /** The views the switcher offers (decisions 0031 §4, 0033 §1), from the host: `main`, the agents that run, the view on screen; empty (or main's alone) hides it. */
+  views?: string[];
+  /** The view on screen, from the host; absent is main's. */
+  view?: string | null;
+  /** How each view is doing, by name (decision 0033 §2), from the host: `running`, `done`, `failed`, `stopped`; missing is running. */
+  view_states?: Record<string, string> | null;
+  /** The switcher has focus, with its cursor on this view (the client's). */
+  switcher?: number | null;
+}
+
+/**
+ * How a view's state is drawn (decision 0033 §2), for the switcher and the
+ * view's header: its class and its no-colour glyph. Running is plain, done
+ * green `✓`, failed — a budget stop, a kill, a lost process — red `✗`,
+ * stopped by a person dim `■`.
+ */
+export function viewState(state: string): [string, string] {
+  switch (state) {
+    case "":
+    case "running":
+      return ["i", ""];
+    case "done":
+    case "exited":
+      return ["ok", "✓"];
+    case "stopped":
+      return ["dd", "■"];
+    case "failed":
+    case "error":
+    case "killed":
+    case "lost":
+      return ["er", "✗"];
+    default:
+      return ["d", ""];
+  }
+}
+
+/** How many characters of a view's name the switcher keeps under 64 columns (plan 34 part C). */
+export const SWITCHER_NARROW = 8;
+
+/**
+ * The view switcher (decisions 0031 §4, 0033 §2): every view in its state's
+ * colour — running plain, done green, failed red, stopped dim; in mono
+ * `name ✓`, `name ✗`, `name ■` — the one on screen selected: inverse, `›name`
+ * in mono. While it has focus the cursor is underlined, `[name]` in mono.
+ * Under 64 columns each name keeps its first 8 characters; when even that does
+ * not fit, only the cursor's (or the screen's) view is drawn, between `‹ ›`,
+ * with where it is in the list. `null` while there is one view.
+ */
+export function switcher(
+  views: string[],
+  view: string | null | undefined,
+  states: Record<string, string> | null | undefined,
+  cursor: number | null | undefined,
+  w: number,
+  m: boolean,
+): Line | null {
+  if (views.length < 2) return null;
+  const on = view ?? "main";
+  const found = views.indexOf(on);
+  const at = found < 0 ? 0 : found;
+  const narrow = w < 64;
+  const seg = (i: number, v: string): Seg => {
+    const [c, glyph] = viewState(states?.[v] ?? "running");
+    const name = narrow ? [...v].slice(0, SWITCHER_NARROW).join("") : v;
+    const open = i === at;
+    const focused = cursor === i;
+    if (m) {
+      let x = glyph ? `${name} ${glyph}` : name;
+      if (open) x = `›${x}`;
+      if (focused) x = `[${x}]`;
+      return t(x, open || focused ? "b" : c);
+    }
+    let cls = open ? `inv ${c}` : c;
+    if (focused) cls += " u b";
+    return t(name, cls);
+  };
+  const head = t("views ", cursor != null ? "ac" : "dd");
+  const l: Line = [head];
+  views.forEach((v, i) => {
+    if (i > 0) l.push(t(" · ", "dd"));
+    l.push(seg(i, v));
+  });
+  // Its keys are the footer's hints while it has focus.
+  if (!narrow || len(l) <= w) return fit(l, w);
+  const i = Math.min(cursor ?? at, views.length - 1);
+  const edge = cursor != null ? "ac" : "dd";
+  return fit([head, t("‹ ", edge), seg(i, views[i]!), t(" ›", edge), t(`  ${i + 1}/${views.length}`, "dd")], w);
+}
+
+/** The zero-width run in front of the task indicator, so a client finds it for a click (decision 0031 §3). */
+export const INDICATOR_MARK = "open:tasks";
+
+/** Where the task indicator is on a row: its column and its width. */
+export function indicatorMark(l: Line): [number, number] | null {
+  let col = 0;
+  let at: number | null = null;
+  for (const s of l) {
+    if (at !== null) {
+      if (s.k === "t" && s.text === "" && s.cls === INDICATOR_MARK) continue;
+      return [at, segWidth(s)];
+    }
+    if (s.k === "t" && s.text === "" && s.cls.split(/\s+/).includes(INDICATOR_MARK)) at = col;
+    col += segWidth(s);
+  }
+  return null;
+}
+
+/**
+ * The task indicator (decision 0031 §1): what runs, by kind —
+ * `2 agents · 1 background task`, `2a · 1bg` under 64 columns — hidden when
+ * nothing does. Focused, it is inverse, or `›` in mono.
+ */
+export function indicator(agents: number | null | undefined, tasks: number | null | undefined, w: number, focused: boolean, m: boolean): Line | null {
+  const a = agents ?? 0;
+  const b = tasks ?? 0;
+  if (a <= 0 && b <= 0) return null;
+  const wide = w >= 64;
+  const s = (n: number) => (n === 1 ? "" : "s");
+  const parts: string[] = [];
+  if (a > 0) parts.push(wide ? `${a} agent${s(a)}` : `${a}a`);
+  if (b > 0) parts.push(wide ? `${b} background task${s(b)}` : `${b}bg`);
+  const text = parts.join(" · ");
+  const seg = focused ? (m ? t(`› ${text}`, "b") : t(text, "inv")) : t(text, "i");
+  return [t("", INDICATOR_MARK), seg];
 }
 
 /** A permission mode's badge: glyph and label, class, and its mono word. */
@@ -630,6 +760,12 @@ export function roundHalfAway(x: number): number {
 
 /** The footer rows: one at ≥64 columns, two below. */
 export function footerLines(p: FooterView, w: number, m: boolean): Line[] {
+  const rows = footerRows(p, w, m);
+  const sw = switcher(p.views ?? [], p.view, p.view_states, p.switcher, w, m);
+  return sw !== null ? [sw, ...rows] : rows;
+}
+
+function footerRows(p: FooterView, w: number, m: boolean): Line[] {
   const [glyph, c, word] = modeBadge(p.mode ?? "default");
   const hints = p.hints ?? "";
   const badge = m ? t(`[${word}]`, "b") : t(glyph, c);
@@ -643,6 +779,7 @@ export function footerLines(p: FooterView, w: number, m: boolean): Line[] {
     right.push(modelSeg());
   }
   const extra: Line = p.ctx != null ? ctxMeter(p.ctx, m) : [];
+  const count = indicator(p.agents, p.tasks, w, flag(p.indicator), m);
   if (flag(p.armed)) {
     const q: Line = [t("press ctrl+c again to quit", "at")];
     return w >= 64 ? [lr(q, right, w, true)] : [q, lr([], right, w, true)];
@@ -650,6 +787,7 @@ export function footerLines(p: FooterView, w: number, m: boolean): Line[] {
   if (w >= 64) {
     const left: Line = [badge, sp(2)];
     const rr: Line = [];
+    if (count != null) rr.push(...count, sp(2));
     if (extra.length > 0) {
       rr.push(...extra);
       rr.push(sp(2));
@@ -661,7 +799,9 @@ export function footerLines(p: FooterView, w: number, m: boolean): Line[] {
   }
   const bw = segWidth(badge);
   const first: Line = [badge, sp(2), ...keys(hints, Math.max(w - bw - 2, 0), 0)];
-  const left: Line = extra.length === 0 ? [t(p.tokens == null ? "— tok" : p.tokens, "d")] : extra;
+  const left: Line = extra.length === 0 ? [t(p.tokens == null ? "— tok" : p.tokens, "d")] : [...extra];
+  // At 40 columns the count leads the second row: the model is cut first.
+  if (count != null) left.unshift(...count, sp(2));
   return [fit(first, w), lr(left, [modelSeg()], w, true)];
 }
 

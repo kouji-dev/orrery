@@ -59,6 +59,8 @@ impl Exit {
             // Somebody stopped it, so the task did not get done — but nothing
             // broke. `1`, the same code a grader's "no" gets.
             RunStop::Cancelled { .. } => Exit::TaskFailed,
+            // Left before it finished (decision 0028): not done, not broken.
+            RunStop::Closed { .. } => Exit::TaskFailed,
             RunStop::Failed { .. } => Exit::Kernel,
             // `RunStop` is `#[non_exhaustive]`. An ending this build has
             // not been taught about is not a success.

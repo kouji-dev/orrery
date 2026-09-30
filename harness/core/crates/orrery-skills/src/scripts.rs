@@ -218,6 +218,7 @@ impl ScriptRunner {
             args: args.to_vec(),
             cwd: Some(skill.dir().to_path_buf()),
             env: std::collections::BTreeMap::new(),
+            shell_line: false,
         };
         let decision = self.engine.check(
             &PendingCall::spawn(spawn.command_text()).in_call(call),

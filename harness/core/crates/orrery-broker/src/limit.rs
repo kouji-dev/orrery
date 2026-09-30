@@ -99,8 +99,19 @@ impl<R: AsyncRead + Unpin + Send> LimitedReader<R> {
     ///
     /// When the source itself fails.
     pub async fn take_bytes(&mut self) -> Result<(Vec<u8>, bool), BrokerError> {
+        let mut out = Vec::new();
+        let truncated = self.take_into(&mut out).await?;
+        Ok((out, truncated))
+    }
+
+    /// [`Self::take_bytes`], into a buffer the caller owns: what was read
+    /// before the future is dropped — a wall clock running out — stays in it.
+    ///
+    /// # Errors
+    ///
+    /// When the source itself fails.
+    pub async fn take_into(&mut self, out: &mut Vec<u8>) -> Result<bool, BrokerError> {
         let cap = usize::try_from(self.ceiling).unwrap_or(usize::MAX);
-        let mut out: Vec<u8> = Vec::new();
         let mut chunk = vec![0u8; CHUNK];
         loop {
             let n = self
@@ -109,7 +120,7 @@ impl<R: AsyncRead + Unpin + Send> LimitedReader<R> {
                 .await
                 .map_err(|e| BrokerError::io("<reader>", e))?;
             if n == 0 {
-                return Ok((out, false));
+                return Ok(false);
             }
             self.counter.add(n as u64);
             out.extend_from_slice(&chunk[..n]);
@@ -117,7 +128,7 @@ impl<R: AsyncRead + Unpin + Send> LimitedReader<R> {
                 // Stop here. Nothing further is requested from the source, so
                 // the peak is bounded by the ceiling plus one chunk.
                 out.truncate(cap);
-                return Ok((out, true));
+                return Ok(true);
             }
         }
     }

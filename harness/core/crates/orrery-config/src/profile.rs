@@ -375,6 +375,13 @@ fn agents(values: &Provenanced) -> BTreeMap<String, AgentDef> {
                         budget.wall_clock_ms = u64::try_from(n).unwrap_or(u64::MAX);
                     }
                     Some("maxMicroUsd") => budget.max_micro_usd = u64::try_from(n).ok(),
+                    // Dollars (decision 0029); an exact `maxMicroUsd` wins.
+                    Some("maxUsd") if budget.max_micro_usd.is_none() => {
+                        let usd = slot.value.as_float().or_else(|| slot.value.as_integer().map(|i| i as f64));
+                        budget.max_micro_usd = usd
+                            .filter(|d| d.is_finite() && *d >= 0.0)
+                            .map(|d| (d * 1_000_000.0).round() as u64);
+                    }
                     _ => {}
                 }
             }

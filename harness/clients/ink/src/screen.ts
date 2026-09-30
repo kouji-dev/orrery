@@ -48,6 +48,11 @@ export type Out =
   | { t: "copy"; text: string }
   | { t: "exit" };
 
+/** What stops a task: the command a person would type, `/tasks stop <id>` (decision 0027). */
+export function stopTask(id: string): Out {
+  return { t: "command", name: "tasks", args: `stop ${id}` };
+}
+
 /** A key, as the screen reads it. */
 export interface Key {
   code: "char" | "up" | "down" | "left" | "right" | "enter" | "esc" | "tab" | "backspace" | "pgup" | "pgdn" | "home" | "end" | "none";
@@ -108,7 +113,7 @@ export const THEMES: [ThemeKind, string][] = [
 const PROMPT = "Type a message, or / for commands";
 
 /** One thing in the thread, top to bottom. */
-type Thing = { k: "banner" } | { k: "turn"; at: number } | { k: "notice"; id: string } | { k: "pin" } | { k: "queue" };
+type Thing = { k: "banner" } | { k: "turn"; at: number } | { k: "notice"; id: string } | { k: "pin" } | { k: "queue" } | { k: "view"; props: el.agent.AgentViewV };
 
 function nodeOf<T extends Node["type"]>(doc: UiDoc, type: T): (Extract<Node, { type: T }> & { children?: string[] }) | null {
   const n = Object.values(doc.nodes).find((x) => x.type === type);
@@ -202,6 +207,14 @@ export class Screen {
   private barDrag = false;
   /** Where each foldable block's header landed — an attached agent's result — with the surface its fold is kept under. */
   private foldRows: [number, string][] = [];
+  /** Where each running task's `✕` landed in the tasks list — row, column, task id — for a click on it (decision 0027). */
+  private stopRows: [number, number, string][] = [];
+  /** Where the task indicator landed in the footer — row, first column, width — for a click on it (decision 0031 §3). */
+  private indicatorAt: [number, number, number] | null = null;
+  /** The task indicator has focus (decision 0031 §2): ↓ from the input put it there, ↑ gives it back. */
+  private indicatorFocus = false;
+  /** The view switcher has focus, its cursor on this view (decision 0031 §4): reached like the indicator, ←→ move, Enter switches. */
+  private switcherFocus: number | null = null;
   /** Where this client moved a node's cursor, by node id. */
   nodeCursor = new Map<string, string>();
   toasts: [string, string, number][] = [];
@@ -341,7 +354,204 @@ export class Screen {
     if (c !== undefined) return c;
     const n = doc.nodes[id];
     if (n?.type === "list") return n.selected ?? n.items.find((i) => !i.disabled)?.value ?? null;
+    // The tasks list starts on its first row (decision 0027).
+    if (n?.type === "element" && n.el === "tasks") return "0";
     return null;
+  }
+
+  /** The tasks list `/tasks` put in the dock (decision 0027): its node and its rows' ids, states and agents. */
+  tasksNode(): [string, [string, string, string | null][]] | null {
+    const doc = this.doc();
+    if (!doc) return null;
+    for (const id of [...this.dockChildren(doc), ...(nodeOf(doc, "overlay")?.children ?? [])]) {
+      const n = doc.nodes[id];
+      if (n?.type !== "element" || n.el !== "tasks") continue;
+      const items = (n.props ?? {})["items"];
+      const rows = Array.isArray(items)
+        ? items.map((r): [string, string, string | null] => {
+            const o = (r ?? {}) as Record<string, unknown>;
+            return [
+              typeof o["id"] === "string" ? o["id"] : "",
+              typeof o["state"] === "string" ? o["state"] : "",
+              typeof o["agent"] === "string" && o["agent"] !== "" ? o["agent"] : null,
+            ];
+          })
+        : [];
+      return [id, rows];
+    }
+    return null;
+  }
+
+  /** Whether the footer shows the task indicator: anything running (decision 0031 §1). */
+  indicatorShown(): boolean {
+    const doc = this.doc();
+    const f = doc ? nodeOf(doc, "footer") : null;
+    const n = (k: string) => (typeof f?.[k] === "number" ? (f[k] as number) : 0);
+    return n("tasks") + n("agents") > 0;
+  }
+
+  /** Whether the indicator has focus now: it was given it and is still there to hold it. */
+  indicatorFocused(): boolean {
+    return this.indicatorFocus && this.indicatorShown() && this.tasksNode() === null;
+  }
+
+  /** Open the tasks list from the indicator: Enter or a click (decision 0031 §3). The list takes the keys; Esc gives them to the input. */
+  openTasksList(): Out[] {
+    this.indicatorFocus = false;
+    return [{ t: "ui", node: "tasks", action: "open", value: null }];
+  }
+
+  /**
+   * The focus order's last stop (decision 0031 §2): ↓ from the input reaches
+   * the indicator only with the caret on the input's last line and history at
+   * its newest entry, and only while it shows; ↑ goes back. Focused, Enter
+   * opens the list and Esc gives the keys back; anything else gives them back
+   * and is typed as usual.
+   */
+  private indicatorKey(k: Key): Out[] | null {
+    if (k.ctrl) {
+      this.indicatorFocus = false;
+      this.switcherFocus = null;
+      return null;
+    }
+    if (this.switcherCursor() !== null) return this.switcherKey(k);
+    this.switcherFocus = null;
+    if (this.indicatorFocused()) {
+      if (k.code === "enter") return this.openTasksList();
+      if (k.code === "up" || k.code === "esc") {
+        this.indicatorFocus = false;
+        return [];
+      }
+      // On down the footer, to the view switcher (decision 0031 §4).
+      if (k.code === "down") {
+        this.focusSwitcher();
+        return [];
+      }
+      this.indicatorFocus = false;
+      return null;
+    }
+    this.indicatorFocus = false;
+    // A process's log takes no typing, but ↓ still reaches the footer: the way back is there.
+    if (k.code === "down" && !k.shift && this.browsing === null && this.overlay === null && (this.takesTyping() || this.agentView() !== null)) {
+      if (this.indicatorShown()) {
+        this.indicatorFocus = true;
+        return [];
+      }
+      if (this.focusSwitcher()) return [];
+    }
+    return null;
+  }
+
+  /** The view on screen when it is not main's (decision 0031 §4): the `agentview` element the host put over the thread. */
+  agentView(): el.agent.AgentViewV | null {
+    const doc = this.doc();
+    if (!doc) return null;
+    for (const id of nodeOf(doc, "overlay")?.children ?? []) {
+      const n = doc.nodes[id];
+      if (n?.type === "element" && n.el === "agentview") return (n.props ?? {}) as el.agent.AgentViewV;
+    }
+    return null;
+  }
+
+  /** The views the footer's switcher offers and the one on screen, as the host declared them (decision 0031 §4). */
+  views(): [string[], string | null] {
+    const doc = this.doc();
+    const f = doc ? nodeOf(doc, "footer") : null;
+    const views = Array.isArray(f?.["views"]) ? (f["views"] as string[]) : [];
+    return [views, typeof f?.["view"] === "string" ? (f["view"] as string) : null];
+  }
+
+  /** How each view in the switcher is doing, by name, as the host declared it (decision 0033 §2): `running`, `done`, `failed`, `stopped`. */
+  viewStates(): Record<string, string> {
+    const doc = this.doc();
+    const f = doc ? nodeOf(doc, "footer") : null;
+    const st = f?.["view_states"];
+    return st && typeof st === "object" && !Array.isArray(st) ? (st as Record<string, string>) : {};
+  }
+
+  /** Where the switcher's cursor is while it has focus: still shown, the list closed. */
+  switcherCursor(): number | null {
+    const n = this.views()[0].length;
+    if (this.switcherFocus === null || n < 2 || this.tasksNode() !== null) return null;
+    return Math.min(this.switcherFocus, n - 1);
+  }
+
+  /** Focus the switcher, its cursor on the view on screen. */
+  private focusSwitcher(): boolean {
+    const [views, view] = this.views();
+    if (views.length < 2) return false;
+    this.switcherFocus = Math.max(views.indexOf(view ?? "main"), 0);
+    this.indicatorFocus = false;
+    return true;
+  }
+
+  /**
+   * Keys while the switcher has focus (decision 0031 §4): ←→ move along it,
+   * Enter switches to the view under the cursor (`view.switch`), ↑ goes to the
+   * indicator when it shows, else to the input, Esc to the input. Anything
+   * else gives the keys back and is typed as usual.
+   */
+  private switcherKey(k: Key): Out[] | null {
+    const at = this.switcherCursor();
+    if (at === null) return null;
+    const views = this.views()[0];
+    const n = views.length;
+    if (k.code === "left" || k.code === "right") {
+      this.switcherFocus = k.code === "left" ? (at > 0 ? at - 1 : n - 1) : (at + 1) % n;
+      return [];
+    }
+    if (k.code === "enter") {
+      this.switcherFocus = null;
+      // A new view starts at its newest line.
+      this.scroll = 0;
+      this.threadFocus = false;
+      return [{ t: "ui", node: "tasks", action: "view.switch", value: { agent: views[at]! } }];
+    }
+    if (k.code === "up") {
+      this.switcherFocus = null;
+      this.indicatorFocus = this.indicatorShown();
+      return [];
+    }
+    if (k.code === "esc") {
+      this.switcherFocus = null;
+      return [];
+    }
+    if (k.code === "down") return [];
+    this.switcherFocus = null;
+    return null;
+  }
+
+  /**
+   * Keys while the tasks list is open: ↑↓ move, Enter asks for the row's view
+   * (`view.switch`, decision 0031 §3), `x` stops the row under the cursor, Esc
+   * closes it and the input has the keys again. Other typing is swallowed: the
+   * list has the keys until it closes. Ctrl chords fall through.
+   */
+  private tasksKey(k: Key): Out[] | null {
+    const open = this.tasksNode();
+    if (!open || k.ctrl) return null;
+    const [id, rows] = open;
+    const n = rows.length;
+    const cur = this.nodeCursor.get(id);
+    const at = Math.min(cur !== undefined && /^\d+$/.test(cur) ? Number(cur) : 0, Math.max(n - 1, 0));
+    if ((k.code === "up" || k.code === "down") && n > 0) {
+      this.nodeCursor.set(id, String(k.code === "up" ? (at > 0 ? at - 1 : n - 1) : (at + 1) % n));
+      return [];
+    }
+    if (k.code === "char" && k.ch === "x") {
+      const row = rows[at];
+      return row && row[1] === "running" ? [stopTask(row[0])] : [];
+    }
+    if (k.code === "enter" && n > 0) {
+      this.nodeCursor.delete(id);
+      const [task, , agent] = rows[at]!;
+      return [{ t: "ui", node: id, action: "view.switch", value: agent !== null ? { agent, task } : { task } }];
+    }
+    if (k.code === "esc" || k.code === "enter") {
+      this.nodeCursor.delete(id);
+      return [{ t: "ui", node: id, action: "close", value: null }];
+    }
+    return [];
   }
 
   /**
@@ -374,7 +584,7 @@ export class Screen {
     if (this.prompt()) return false;
     const a = this.asking();
     if (a) return a[1].kind.t === "question" ? (a[1].kind.choices ?? []).length === 0 : true;
-    return this.activeNode() === null && this.inputNode()?.mode !== "disabled";
+    return this.activeNode() === null && this.tasksNode() === null && this.inputNode()?.mode !== "disabled";
   }
 
   private hasThought(): boolean {
@@ -528,6 +738,12 @@ export class Screen {
     }
     const p = this.prompt();
     if (p) return this.consentKey(p, k);
+    // The tasks list has the keys while it is open (decision 0027).
+    const tasked = this.tasksKey(k);
+    if (tasked) return tasked;
+    // The task indicator, focused or reached from the input (decision 0031 §2).
+    const indicated = this.indicatorKey(k);
+    if (indicated) return indicated;
     const answered = this.answerKey(k);
     if (answered) return answered;
     const chose = this.nodeKey(k);
@@ -591,6 +807,17 @@ export class Screen {
       return true;
     }
     return false;
+  }
+
+  /** A left click, and what it sends: on a running task's `✕` in the tasks list, the stop (decision 0027); anywhere else what `click` does. */
+  clickAt(col: number, row: number): Out[] {
+    const hit = this.stopRows.find(([y, x]) => y === row && col >= x - 1 && col <= x + 1);
+    if (hit) return [stopTask(hit[2])];
+    // A click on the task indicator opens the list (decision 0031 §3).
+    const ind = this.indicatorAt;
+    if (ind && ind[0] === row && col >= ind[1] && col < ind[1] + ind[2]) return this.openTasksList();
+    this.click(col, row);
+    return [];
   }
 
   /** The button moved while held: a drag that began on the scrollbar follows the pointer, clamped to the bar. */
@@ -951,9 +1178,10 @@ export class Screen {
   private consentKey(p: PromptView, k: Key): Out[] {
     const deny: Out = { t: "consent", prompt: p.id, answer: "deny" };
     if (k.code === "esc" || (k.ctrl && k.ch === "c")) return [deny, { t: "cancel" }];
+    // ^D leaves without answering: the host closes the run (decision 0028).
     if (k.ctrl && k.ch === "d") {
       this.running = false;
-      return [deny, { t: "cancel" }, { t: "exit" }];
+      return [{ t: "exit" }];
     }
     const answer = (a: ConsentAnswerKind): Out[] => {
       this.consentAt = 0;
@@ -1119,9 +1347,10 @@ export class Screen {
         this.text = "";
         return [];
       }
+      // ^D leaves; it does not cancel (decision 0028).
       if (k.ch === "d") {
         this.running = false;
-        return busy ? [{ t: "cancel" }, { t: "exit" }] : [{ t: "exit" }];
+        return [{ t: "exit" }];
       }
       if (k.ch === "u") this.text = "";
       // A chord is never text.
@@ -1184,7 +1413,14 @@ export class Screen {
         this.kept = null;
         // A prompt typed while the run works steers it: the host folds it into
         // the agent's next step and draws `↳ steer: …` where it landed.
+        // In an agent's view typing goes to that agent (decision 0031 §4): at
+        // once, busy or not, and not echoed in main's thread — the host puts it
+        // in the agent's inbox and its view shows it.
+        if (out.t === "submit" && this.agentView() !== null) return [out];
         if (this.inTurn() && this.queued.length === 0 && out.t === "submit" && this.steerable()) return [out];
+        // `/tasks` is host chrome, not a run (decision 0027): it goes at once,
+        // busy or not, and echoes nothing.
+        if (out.t === "command" && (out.name === "tasks" || out.name.startsWith("tasks "))) return [out];
         // A command typed while something runs waits its turn.
         if (this.inTurn() || this.queued.length > 0) {
           this.queued.push([out, line]);
@@ -1319,6 +1555,11 @@ export class Screen {
         if (rows.length > 0) rows.push([]);
         return rows;
       }
+      case "view": {
+        const rows = soft(() => el.agent.agentViewBody(thing.props, cw, m));
+        rows.push([]);
+        return rows;
+      }
       case "pin": {
         const v = this.statusView(doc);
         return v ? linesOf(soft(() => el.chrome.status(v, cw, m))) : [];
@@ -1335,6 +1576,9 @@ export class Screen {
   }
 
   private things(doc: UiDoc, docked: string | null): Thing[] {
+    // An agent's view covers main's whole thread (decision 0031 §4).
+    const props = this.agentView();
+    if (props !== null) return [{ k: "view", props }];
     const out: Thing[] = [{ k: "banner" }];
     this.store.state().turns.forEach((turn, at) => {
       if (turn.id === DETACHED_TURN && turn.surfaces.length === 0) return;
@@ -1518,6 +1762,13 @@ export class Screen {
     if (consent) return "y allow|a always|n deny|esc deny & stop";
     if (this.threadFocus || this.scroll > 0) return "pgup/pgdn scroll|end follow|esc input";
     if (this.selectedTurn !== null) return "c copy|r retry|e edit|esc";
+    const tasks = this.tasksNode();
+    if (tasks) {
+      if (tasks[1].length === 0) return "esc close";
+      return tasks[1].some(([, st]) => st === "running") ? "↑↓ move|enter view|x stop|esc close" : "↑↓ move|enter view|esc close";
+    }
+    if (this.switcherCursor() !== null) return "←→ move|enter switch|↑ back|esc input";
+    if (this.indicatorFocused()) return this.views()[0].length > 1 ? "enter tasks|↓ views|↑ input" : "enter tasks|↑ input";
     if (docked) {
       const a = this.asking();
       const k = a?.[1].kind;
@@ -1546,6 +1797,13 @@ export class Screen {
       model_error: f?.model_error ?? false,
       ctx: ctx != null && ctx.limit > 0 ? Math.min(Math.floor((ctx.used * 100) / ctx.limit), 100) : null,
       armed: this.armedAt !== null && this.now - this.armedAt < 2000,
+      tasks: typeof f?.["tasks"] === "number" ? (f["tasks"] as number) : null,
+      agents: typeof f?.["agents"] === "number" ? (f["agents"] as number) : null,
+      indicator: this.indicatorFocused(),
+      views: this.views()[0],
+      view: this.views()[1],
+      view_states: this.viewStates(),
+      switcher: this.switcherCursor(),
     };
   }
 
@@ -1590,7 +1848,13 @@ export class Screen {
     }
     const ov = nodeOf(doc, "overlay");
     if (!ov) return [];
-    return (ov.children ?? []).flatMap((id) => from.node(doc, id, this.nodeCursor.get(id) ?? null, w, m));
+    // An agent's view is not drawn over the thread's foot: it is the thread (decision 0031 §4).
+    return (ov.children ?? [])
+      .filter((id) => {
+        const n = doc.nodes[id];
+        return !(n?.type === "element" && n.el === "agentview");
+      })
+      .flatMap((id) => from.node(doc, id, this.nodeCursor.get(id) ?? null, w, m));
   }
 
   /** `/cost` from what the host counted per turn. */
@@ -1665,7 +1929,7 @@ export class Screen {
     const consent = this.prompt() !== null;
     const [dock, hidden, dockedNode] = this.dockRows(doc, w);
     // Keys go to the dock only when it asks something: a question, or the node
-    // the host waits on. A panel there (the agents, L2·14) is read, not answered.
+    // the host waits on. The tasks list takes its own keys (decision 0027).
     const docked = hidden !== null || dockedNode !== null;
     const consentRows = this.consentRows(w);
     // Toasts: right-aligned on the rows above the input, three seconds, two at most.
@@ -1683,7 +1947,10 @@ export class Screen {
     const footer = el.chrome.footerLines(this.footerView(doc, consent, docked), w, m);
     const overlay = this.overlayRows(doc, w);
 
-    const below = dock.length + consentRows.length + inputRows.length + footer.length;
+    // An agent's view pins its header over the thread (decision 0031 §4): the thread's rows start under it.
+    const av = this.agentView();
+    const head = av !== null ? el.agent.agentViewHead(av, w, m).slice(0, Math.max(h - 1, 0)) : [];
+    const below = dock.length + consentRows.length + inputRows.length + footer.length + head.length;
     const th = Math.min(Math.max(h - below, 1), h);
     this.threadRows = th;
 
@@ -1761,13 +2028,13 @@ export class Screen {
         view.unshift([]);
         lead += 1;
       }
-    this.bar = { x: cw, y: 0, th, scrollable: scrolled || !reachedTop };
+    this.bar = { x: cw, y: head.length, th, scrollable: scrolled || !reachedTop };
     // Where each foldable row landed — a tool call's line, an agent's result
     // header — by the mark that names its surface (decision 0024).
     this.foldRows = [];
     view.forEach((l, i) => {
       const id = from.foldMark(l);
-      if (id !== null) this.foldRows.push([i, id]);
+      if (id !== null) this.foldRows.push([head.length + i, id]);
     });
     const trk = scrolled ? thumb(Math.max(total - (end - start) - scroll, 0), th, Math.max(total, 1)) : null;
     const dimmed = overlay.length > 0;
@@ -1782,6 +2049,20 @@ export class Screen {
       const oh = Math.min(overlay.length, th);
       for (let i = 0; i < oh; i += 1) out[th - oh + i] = overlay[i]!;
     }
+    out.unshift(...head);
+    // Where each running task's `✕` lands, for a click on it.
+    this.stopRows = [];
+    dock.forEach((l, i) => {
+      const hit = el.agent.stopMark(l);
+      if (hit) this.stopRows.push([out.length + i, hit[0], hit[1]]);
+    });
+    // Where the task indicator lands, for a click on it (decision 0031).
+    this.indicatorAt = null;
+    const footTop = out.length + dock.length + consentRows.length + inputRows.length;
+    footer.forEach((l, i) => {
+      const at = el.chrome.indicatorMark(l);
+      if (at) this.indicatorAt = [footTop + i, at[0], at[1]];
+    });
     out.push(...dock, ...consentRows, ...inputRows, ...footer);
     return out.slice(0, Math.max(h, 1));
   }

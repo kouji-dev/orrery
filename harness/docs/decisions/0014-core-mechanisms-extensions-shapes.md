@@ -61,6 +61,8 @@ The discussion with the user settled four things:
 
 ### 3. Extensions own the shape
 
+> Amended by [0030](0030-agents-always-report.md): the report reaches the producer in the waiting call, never only in its queue.
+
 - The tools a model uses to start work in that shape: `spawn_agents`, a
   pool's `map`, a workflow's steps.
 - Their own caps, within core's ceilings, resolved as decision 0010 §6 says.

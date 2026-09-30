@@ -23,6 +23,9 @@ pub const TURN_CANCELLED: &str = "orrery.turn.cancelled";
 /// key, value }`.
 pub const STATE_CHANGED: &str = "orrery.state.changed";
 
+/// A task started or changed (decision 0027): the whole row, as `value`.
+pub const TASK: &str = "orrery.task";
+
 /// The root the shared state's surfaces hang off.
 pub const SURFACES_ROOT: &str = "/surfaces";
 

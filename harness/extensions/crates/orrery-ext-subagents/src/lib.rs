@@ -3,9 +3,10 @@
 //! Core ships no sub-agent feature: it owns the tree a child spawns into
 //! (invariant 13). This extension is the feature — one tool, `spawn_agents`,
 //! that the main agent (or a sub-agent) calls with the tasks it wants done in
-//! parallel. The children run on their own branches, report back to the
-//! caller when they finish, and can be waited for with the internal
-//! `wait_for` tool.
+//! parallel. The children run on their own branches, in the background
+//! (decision 0032): the call returns at once, and each child's report starts
+//! the caller's next turn or joins the one in flight. The internal `wait_for`
+//! tool waits for them only when the caller cannot go on without them.
 //!
 //! # How each setting resolves (decision 0010 §6)
 //!
@@ -15,12 +16,19 @@
 //!
 //! A config value is a **cap**: a call above it stops the run with
 //! `LimitExceeded`, naming the key, rather than being quietly reduced.
+//!
+//! # What a sub-agent starts from (decision 0026)
+//!
+//! A brief: core's `Summary` spawn has the caller's model write one from its
+//! conversation with [`BRIEF_PROMPT`] — the task, what it owns, what not to
+//! touch, how to report — or with `briefPrompt` from `[extensions.subagents]`
+//! when that is set. The sub-agent starts fresh from it.
 
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
 use async_trait::async_trait;
-use orrery_ext_api::offer::{AgentsHandle, ExtCtx, SpawnRequest};
+use orrery_ext_api::offer::{AgentsHandle, ExtCtx, SpawnCap, SpawnContext, SpawnRequest, usd_to_micro};
 use orrery_ext_api::{CallCtx, HostError, NativeExtension, ToolDef};
 use orrery_proto::{ExtId, Outcome};
 use parking_lot::RwLock;
@@ -36,6 +44,17 @@ pub const DEFAULT_MAX_CHILDREN: u32 = 4;
 /// How deep sub-agents may nest when the config says nothing.
 pub const DEFAULT_MAX_DEPTH: u32 = 2;
 
+/// What every `spawn_agents` result ends with (decision 0034 §5): reports
+/// come back on their own, so the caller does not wait for them.
+pub const REPORTS_REACH_YOU: &str = "They run in the background. Reports reach you on their own: \
+each one starts your next turn, or arrives inside this one. Tell the person what you started, then carry \
+on or end your turn; do not wait to gather their results for the person. Call wait_for only when your \
+next step needs a result.";
+
+/// What a sub-agent's brief is written with when `briefPrompt` is unset
+/// (decision 0026): a file anyone can read, and replace through config.
+pub const BRIEF_PROMPT: &str = include_str!("../prompts/brief.md");
+
 /// Its parameters, from `[extensions.subagents]`. Every one is optional.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,6 +67,23 @@ pub struct Config {
     pub model: Option<String>,
     /// The effort a sub-agent is asked for when the call names none.
     pub effort: Option<String>,
+    /// What a sub-agent's brief is written with (decision 0026), in place of
+    /// [`BRIEF_PROMPT`]: `briefPrompt = "…"`.
+    #[serde(rename = "briefPrompt")]
+    pub brief_prompt: Option<String>,
+    /// A sub-agent's turns when neither the call nor the brief says
+    /// (decision 0029 §2): `maxTurns = 10`. Unset: core's 16.
+    #[serde(rename = "maxTurns")]
+    pub max_turns: Option<u32>,
+    /// A sub-agent's cost cap in dollars when neither the call nor the brief
+    /// says (decision 0029 §2): `maxUsd = 0.5`. Unset: none.
+    #[serde(rename = "maxUsd")]
+    pub max_usd: Option<f64>,
+    /// How often, in seconds, a producer waiting on its sub-agents is woken
+    /// with a digest when the call says none (decision 0030 §3):
+    /// `checkInSecs = 120`. Unset: core's 300.
+    #[serde(rename = "checkInSecs")]
+    pub check_in_secs: Option<u64>,
 }
 
 /// The extension.
@@ -105,9 +141,12 @@ impl NativeExtension for Subagents {
         vec![
             ToolDef::new("spawn_agents")
                 .described(
-                    "Split work across sub-agents that run in parallel, each on one task. \
-                     Give max_agents, model or effort when the person asked for them. \
-                     Each sub-agent reports back when done; call wait_for to wait for them.",
+                    "Split work across sub-agents that run in parallel, each on one task, in the background. \
+                     Give max_agents, model, effort, max_turns or max_usd when the person asked for them. \
+                     It returns at once, one entry per task. Tell the person what you started, then carry on \
+                     or end your turn. Reports reach you on their own: each sub-agent's report starts your \
+                     next turn, or arrives inside this one. Do not call wait_for to gather results for the \
+                     person; wait only when your next step needs a result.",
                 )
                 .with_schema(json!({
                     "type": "object",
@@ -120,7 +159,10 @@ impl NativeExtension for Subagents {
                         "max_agents": { "type": "integer", "minimum": 1, "description": "The most sub-agents the person asked for." },
                         "model": { "type": "string", "description": "The model the person asked the sub-agents to use." },
                         "effort": { "type": "string", "description": "The effort the person asked for: low, medium, high." },
-                        "name": { "type": "string", "description": "A name for their ids, e.g. reviewer." }
+                        "name": { "type": "string", "description": "A name for their ids, e.g. reviewer." },
+                        "max_turns": { "type": "integer", "minimum": 1, "description": "Turns each sub-agent may take, when the person or the task calls for other than the default (16)." },
+                        "max_usd": { "type": "number", "minimum": 0, "description": "Dollars each sub-agent may spend, when the person set a cost limit." },
+                        "check_in_s": { "type": "integer", "minimum": 1, "description": "How often, in seconds, wait_for wakes you with where they are while they work (default 300)." }
                     },
                     "required": ["tasks"]
                 })),
@@ -212,9 +254,34 @@ impl NativeExtension for Subagents {
         let arg_effort = input.get("effort").and_then(Value::as_str).map(str::to_owned);
         let effort = arg_effort.clone().or_else(|| config.effort.clone());
         let name = input.get("name").and_then(Value::as_str).map(str::to_owned);
+        // Its cap (decision 0029 §2): the call's, else the brief's, else this
+        // config's, else core's 16 — core resolves and narrows it.
+        let max_turns = input
+            .get("max_turns")
+            .and_then(Value::as_u64)
+            .and_then(|t| u32::try_from(t).ok());
+        let max_micro_usd = input.get("max_usd").and_then(Value::as_f64).and_then(usd_to_micro);
+        let config_cap = SpawnCap {
+            max_turns: config.max_turns,
+            max_micro_usd: config.max_usd.and_then(usd_to_micro),
+        };
+        let brief_prompt = config
+            .brief_prompt
+            .clone()
+            .unwrap_or_else(|| BRIEF_PROMPT.to_owned());
+        // Its check-in (decision 0030 §3): the call's, else this config's,
+        // else core's 300 s.
+        let check_in_secs = input
+            .get("check_in_s")
+            .and_then(Value::as_u64)
+            .or(config.check_in_secs);
 
+        // Each task is checked and started on its own, and the call answers
+        // at once with one entry per task (decision 0034 §1, §4): the briefs
+        // are written in the background, and a refused task takes no id.
         let mut spawned = Vec::new();
-        for task in &tasks {
+        let mut entries = Vec::new();
+        for (n, task) in tasks.iter().enumerate() {
             let task = match &effort {
                 Some(e) => format!("{task}\n\n(Work with {e} effort.)"),
                 None => task.clone(),
@@ -227,23 +294,26 @@ impl NativeExtension for Subagents {
                         name: name.clone(),
                         model: model.clone(),
                         max_depth: Some(depth_cap.saturating_sub(depth + 1)),
+                        context: SpawnContext::Summary,
+                        brief_prompt: Some(brief_prompt.clone()),
+                        max_turns,
+                        max_micro_usd,
+                        config_cap,
+                        check_in_secs,
                         ..SpawnRequest::default()
                     },
                 )
                 .await
             {
-                Ok(id) => spawned.push(id),
-                Err(why) => {
-                    return Ok(failed(
-                        "spawn",
-                        format!(
-                            "spawned {} of {}: {why}",
-                            spawned.len(),
-                            tasks.len()
-                        ),
-                    ));
+                Ok(id) => {
+                    entries.push(format!("{}. started {id}", n + 1));
+                    spawned.push(id);
                 }
+                Err(why) => entries.push(format!("{}. refused: {why}", n + 1)),
             }
+        }
+        if spawned.is_empty() {
+            return Ok(failed("spawn", format!("none started:\n{}", entries.join("\n"))));
         }
         let model_line = match &model {
             Some(m) => format!("model {m} ({})", from(arg_model.is_some(), config.model.is_some())),
@@ -256,9 +326,10 @@ impl NativeExtension for Subagents {
         Ok(Outcome::Ok {
             surface: None,
             value: Some(Value::String(format!(
-                "spawned {} · {model_line} · {effort_line} · at most {cap} ({}). Each reports back when done; wait_for waits for them.",
+                "spawned {} · {model_line} · {effort_line} · at most {cap} ({}).\n{}\n{REPORTS_REACH_YOU}",
                 spawned.join(", "),
-                from(asked_max.is_some(), config.max_children.is_some())
+                from(asked_max.is_some(), config.max_children.is_some()),
+                entries.join("\n")
             ))),
         })
     }
@@ -274,11 +345,16 @@ mod tests {
     struct FakeTree {
         spawned: parking_lot::Mutex<Vec<(String, SpawnRequest)>>,
         stopped: parking_lot::Mutex<Option<(String, u64, u64)>>,
+        /// Tasks core refuses, by text.
+        refuse: parking_lot::Mutex<Vec<String>>,
     }
 
     #[async_trait]
     impl AgentsFacade for FakeTree {
         async fn spawn(&self, parent: &str, request: SpawnRequest) -> Result<String, String> {
+            if self.refuse.lock().contains(&request.task) {
+                return Err("asked for 3, the limit is 2 (set by tree.maxChildren)".to_owned());
+            }
             let mut s = self.spawned.lock();
             s.push((parent.to_owned(), request));
             Ok(format!("sub-{}", s.len()))
@@ -353,6 +429,31 @@ mod tests {
         assert!(!tools[0].description.contains("persona"), "{}", tools[0].description);
     }
 
+    /// Decision 0026: each sub-agent starts from a brief written with the
+    /// shipped prompt, or with `briefPrompt` when the config sets it — the
+    /// file alone reproduces it (decision 0003).
+    #[tokio::test]
+    async fn sub_agents_start_from_a_brief_with_the_shipped_or_configured_prompt() {
+        let (ext, tree) = loaded(None).await;
+        ext.call("spawn_agents", json!({ "tasks": ["a"] }), &call_ctx())
+            .await
+            .unwrap();
+        let (_, shipped) = tree.spawned.lock()[0].clone();
+        assert_eq!(shipped.context, SpawnContext::Summary);
+        assert_eq!(shipped.brief_prompt.as_deref(), Some(BRIEF_PROMPT));
+        assert!(BRIEF_PROMPT.contains("What not to touch"), "{BRIEF_PROMPT}");
+        assert!(!BRIEF_PROMPT.is_empty());
+
+        let (ext, tree) = loaded(Some(json!({ "briefPrompt": "Brief it in one line." }))).await;
+        ext.call("spawn_agents", json!({ "tasks": ["a", "b"] }), &call_ctx())
+            .await
+            .unwrap();
+        for (_, r) in tree.spawned.lock().iter() {
+            assert_eq!(r.context, SpawnContext::Summary);
+            assert_eq!(r.brief_prompt.as_deref(), Some("Brief it in one line."));
+        }
+    }
+
     #[tokio::test]
     async fn a_request_above_the_configured_cap_stops_the_run_naming_the_key() {
         let (ext, tree) = loaded(Some(json!({ "max_children": 3 }))).await;
@@ -370,6 +471,63 @@ mod tests {
             Some(("extensions.subagents.max_children".to_owned(), 5, 3))
         );
         assert!(tree.spawned.lock().is_empty(), "nothing was spawned");
+    }
+
+    /// Decision 0030 §3: the check-in is the call's, else `checkInSecs`,
+    /// else left to core — the file alone sets it (decision 0003).
+    #[tokio::test]
+    async fn the_check_in_is_the_calls_then_the_configs_then_cores() {
+        let (ext, tree) = loaded(Some(json!({ "checkInSecs": 120 }))).await;
+        ext.call("spawn_agents", json!({ "tasks": ["a"] }), &call_ctx()).await.unwrap();
+        ext.call("spawn_agents", json!({ "tasks": ["b"], "check_in_s": 30 }), &call_ctx())
+            .await
+            .unwrap();
+        let asked: Vec<Option<u64>> = tree.spawned.lock().iter().map(|(_, r)| r.check_in_secs).collect();
+        assert_eq!(asked, [Some(120), Some(30)], "from [extensions.subagents], then the call wins");
+        let (ext, tree) = loaded(None).await;
+        ext.call("spawn_agents", json!({ "tasks": ["a"] }), &call_ctx()).await.unwrap();
+        assert_eq!(tree.spawned.lock()[0].1.check_in_secs, None, "core's default");
+    }
+
+    /// Decision 0029 §2: the call's `max_turns` / `max_usd` are level 1,
+    /// `maxTurns` / `maxUsd` in `[extensions.subagents]` level 3; the brief
+    /// prompt asks for an exit condition and the `budget:` line.
+    #[tokio::test]
+    async fn the_calls_cap_and_the_configs_reach_core() {
+        let (ext, tree) = loaded(Some(json!({ "maxTurns": 10, "maxUsd": 0.5 }))).await;
+        ext.call("spawn_agents", json!({ "tasks": ["a"], "max_turns": 6, "max_usd": 2 }), &call_ctx())
+            .await
+            .unwrap();
+        ext.call("spawn_agents", json!({ "tasks": ["b"] }), &call_ctx()).await.unwrap();
+        let spawned = tree.spawned.lock();
+        assert_eq!((spawned[0].1.max_turns, spawned[0].1.max_micro_usd), (Some(6), Some(2_000_000)));
+        assert_eq!((spawned[1].1.max_turns, spawned[1].1.max_micro_usd), (None, None));
+        for (_, r) in spawned.iter() {
+            assert_eq!(r.config_cap, SpawnCap { max_turns: Some(10), max_micro_usd: Some(500_000) });
+        }
+        assert!(BRIEF_PROMPT.contains("When to stop") && BRIEF_PROMPT.contains("budget: max_turns="), "{BRIEF_PROMPT}");
+        let schema = &Subagents::new().tools()[0].input_schema;
+        assert!(schema["properties"]["max_turns"].is_object() && schema["properties"]["max_usd"].is_object());
+    }
+
+    /// Decision 0032 §1: the spawn returns at once and says the sub-agents
+    /// run in the background and report back; waiting is optional. The
+    /// tool's description says the same, and nothing is spawned attached.
+    #[tokio::test]
+    async fn the_spawn_returns_at_once_and_says_they_report_back() {
+        let (ext, tree) = loaded(None).await;
+        let out = ext.call("spawn_agents", json!({ "tasks": ["a"] }), &call_ctx()).await.unwrap();
+        let text = said(&out);
+        assert!(text.contains(REPORTS_REACH_YOU), "{text}");
+        assert!(text.contains("in the background") && text.contains("Reports reach you on their own"), "{text}");
+        assert!(text.contains("do not wait to gather their results"), "{text}");
+        assert!(text.contains("Call wait_for only when your next step needs a result"), "{text}");
+        assert!(!tree.spawned.lock()[0].1.attached, "nobody waits on it");
+        let description = &Subagents::new().tools()[0].description;
+        assert!(description.contains("in the background"), "{description}");
+        assert!(description.contains("Reports reach you on their own"), "{description}");
+        assert!(description.contains("Do not call wait_for to gather results"), "{description}");
+        assert!(description.contains("wait only when your next step needs a result"), "{description}");
     }
 
     #[tokio::test]
@@ -413,5 +571,29 @@ mod tests {
         let ctx = ExtCtx::new(reg, ID, json!({ "max_kids": 3 }));
         let e = Subagents::new().register(&ctx).await.unwrap_err();
         assert!(e.to_string().contains("max_kids"), "{e}");
+    }
+
+    /// Decision 0034 §1, §4: every task is tried and answered on its own —
+    /// `started <id>` or `refused: <why>` — and a partial spawn is `ok`; a
+    /// refused task takes no id. Only when none starts does the call fail.
+    #[tokio::test]
+    async fn each_task_is_answered_and_a_partial_spawn_is_ok() {
+        let (ext, tree) = loaded(None).await;
+        tree.refuse.lock().push("b".to_owned());
+        let out = ext.call("spawn_agents", json!({ "tasks": ["a", "b", "c"] }), &call_ctx()).await.unwrap();
+        assert!(matches!(out, Outcome::Ok { .. }), "{out:?}");
+        let text = said(&out);
+        assert!(text.contains("1. started sub-1"), "{text}");
+        assert!(text.contains("2. refused: asked for 3, the limit is 2 (set by tree.maxChildren)"), "{text}");
+        assert!(text.contains("3. started sub-2"), "the refused task took no id: {text}");
+        assert_eq!(tree.spawned.lock().len(), 2);
+
+        let (ext, tree) = loaded(None).await;
+        tree.refuse.lock().push("a".to_owned());
+        let out = ext.call("spawn_agents", json!({ "tasks": ["a"] }), &call_ctx()).await.unwrap();
+        assert!(
+            matches!(&out, Outcome::Failed { message, .. } if message.contains("none started") && message.contains("1. refused: ")),
+            "{out:?}"
+        );
     }
 }

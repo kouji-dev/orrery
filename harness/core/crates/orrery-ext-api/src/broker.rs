@@ -203,6 +203,11 @@ pub struct SpawnRequest {
     pub timeout_ms: Option<u64>,
     /// How much output to keep. `None` takes the call's own ceiling.
     pub output_bytes: Option<u64>,
+    /// `args` are a shell's flag and one command line it parses itself
+    /// ([`SpawnRequest::shell`]). On Windows the line reaches `cmd` as
+    /// written, not escaped for the C runtime, so `echo "hi"` prints `"hi"`
+    /// and a `powershell -Command "…"` gets its quotes.
+    pub shell_line: bool,
 }
 
 impl SpawnRequest {
@@ -218,6 +223,18 @@ impl SpawnRequest {
             cwd: None,
             timeout_ms: None,
             output_bytes: None,
+            shell_line: false,
+        }
+    }
+
+    /// One command line for the platform's shell: `cmd /C <line>` on
+    /// Windows, `/bin/sh -c <line>` elsewhere, the line as written.
+    #[must_use]
+    pub fn shell(line: impl Into<String>) -> Self {
+        let (program, flag) = shell_program();
+        Self {
+            shell_line: true,
+            ..Self::new(program, [flag.to_owned(), line.into()])
         }
     }
 
@@ -240,6 +257,20 @@ pub struct SpawnOutput {
     pub stderr: Vec<u8>,
     /// Whether the ceiling cut it short.
     pub truncated: bool,
+    /// Whether the wall clock ended it. `stdout` and `stderr` then hold what
+    /// it printed before.
+    pub timed_out: bool,
+}
+
+/// The platform's shell, and the flag that makes it take one command line:
+/// `("cmd", "/C")` on Windows, `("/bin/sh", "-c")` elsewhere.
+#[must_use]
+pub fn shell_program() -> (&'static str, &'static str) {
+    if cfg!(windows) {
+        ("cmd", "/C")
+    } else {
+        ("/bin/sh", "-c")
+    }
 }
 
 /// One HTTP request.

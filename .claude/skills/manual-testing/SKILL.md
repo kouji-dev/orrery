@@ -44,6 +44,15 @@ deleted, not left to rot. Say in the reply which checklist was updated.
 | [extensions.md](checklists/extensions.md) | Every built-in extension: tools, git, lsp, theme, subagents, workflows, memory, skills, MCP, Node extensions |
 | [permissions-trust.md](checklists/permissions-trust.md) | Trust, consent bar, `permissions explain`, ledger |
 
+## Scripts
+
+Drivers for the real TUI through ConPTY (`pip install pywinpty pyte`), each
+printing `PASS`/`FAIL` per step and keeping every screen:
+
+| Script | Drives |
+| --- | --- |
+| [scripts/sub_agents.py](scripts/sub_agents.py) | `runs-agents.md` §B6: three sub-agents, talk to main, indicator, a view, steer, stop from `/tasks` — `--ui rat\|ink\|both`, `--cols`, `--mono` |
+
 ## Conventions
 
 - `$orrery` is the binary from setup; commands are PowerShell.

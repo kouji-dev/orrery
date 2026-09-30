@@ -165,9 +165,16 @@ impl Inbox {
     /// Returns `false` when the run has already stopped taking input: the
     /// caller starts a new run with it instead.
     pub fn send(&self, input: UserInput, source: InputSource, target: SendTarget) -> bool {
+        self.send_tracked(input, source, target).is_some()
+    }
+
+    /// [`Inbox::send`], saying which id the input got, so the sender can
+    /// [`withdraw`](Inbox::withdraw) it. `None` when the run has stopped
+    /// taking input.
+    pub fn send_tracked(&self, input: UserInput, source: InputSource, target: SendTarget) -> Option<u64> {
         let mut lists = self.lists.lock();
         if !lists.open {
-            return false;
+            return None;
         }
         let pending = Pending {
             id: self.next_id.fetch_add(1, Ordering::SeqCst),
@@ -179,10 +186,36 @@ impl Inbox {
             SendTarget::Queue => lists.next_task.push_back(pending.clone()),
             _ => lists.next_step.push_back(pending.clone()),
         }
+        let id = pending.id;
         drop(lists);
         self.tell(&InboxEvent::Sent(pending));
         self.changed.notify_one();
-        true
+        Some(id)
+    }
+
+    /// Take back input nobody has claimed yet (decision 0030: a report that
+    /// `wait_for` handed over is not delivered again from the queue).
+    /// Recorded as claimed. `false` when it was claimed already.
+    pub fn withdraw(&self, id: u64) -> bool {
+        let taken = {
+            let mut lists = self.lists.lock();
+            let from_task = lists.next_task.iter().position(|p| p.id == id);
+            match from_task {
+                Some(i) => lists.next_task.remove(i),
+                None => {
+                    let i = lists.next_step.iter().position(|p| p.id == id);
+                    i.and_then(|i| lists.next_step.remove(i))
+                }
+            }
+        };
+        match taken {
+            Some(item) => {
+                self.claimed(std::slice::from_ref(&item));
+                self.changed.notify_one();
+                true
+            }
+            None => false,
+        }
     }
 
     /// Everything aimed at the next step, in the order it arrived.
@@ -523,6 +556,7 @@ fn with_usage(stop: RunStop, spent: orrery_proto::Usage) -> RunStop {
             message,
             usage: spent,
         },
+        RunStop::Closed { .. } => RunStop::Closed { usage: spent },
         other => other,
     }
 }
@@ -583,6 +617,24 @@ mod tests {
         assert!(!inbox.close_if_idle());
         drop(hold);
         assert!(inbox.close_if_idle());
+    }
+
+    /// Decision 0030: a queued report handed over elsewhere is withdrawn,
+    /// recorded as claimed; one already claimed cannot be.
+    #[test]
+    fn queued_input_can_be_withdrawn_once() {
+        let inbox = Inbox::new();
+        let seen = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        inbox.observe(Arc::new(move |e: &InboxEvent| log.lock().push(e.clone())));
+        let a = inbox.send_tracked(text("report"), InputSource::Person, SendTarget::Queue).unwrap();
+        let b = inbox.send_tracked(text("later"), InputSource::Person, SendTarget::Queue).unwrap();
+        assert!(inbox.withdraw(a));
+        assert!(!inbox.withdraw(a), "only once");
+        assert_eq!(inbox.pending(), (0, 1));
+        assert!(matches!(seen.lock().last(), Some(InboxEvent::Claimed(ids)) if ids == &vec![a]));
+        assert_eq!(inbox.take_next_task().map(|p| p.id), Some(b));
+        assert!(!inbox.withdraw(b), "claimed already");
     }
 
     #[test]

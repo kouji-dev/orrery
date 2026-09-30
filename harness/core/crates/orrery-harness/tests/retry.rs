@@ -158,7 +158,9 @@ async fn exhaustion_is_an_outcome() {
     match outcome {
         TurnOutcome::Failed { code, message, .. } => {
             assert_eq!(code, "rate_limited");
-            assert!(message.contains("2 attempt"), "{message}");
+            // Decision 0029 §1: the stop names the provider, the retries and
+            // the wait.
+            assert_eq!(message, "rate-limited by fixture · retried 1× · try again in 1s");
         }
         other => panic!("exhaustion is an outcome: {other:?}"),
     }
@@ -170,4 +172,30 @@ async fn exhaustion_is_an_outcome() {
         )),
         "and the giving-up is in the audit too"
     );
+}
+
+/// Decision 0029 §1: a quota that resets far off (the provider says an hour)
+/// is not sat out inside the turn: one attempt, then a stop that says when.
+#[tokio::test]
+async fn a_long_retry_after_stops_at_once_saying_when() {
+    let rig = Rig::open().await;
+    let dir = tempfile::tempdir().unwrap();
+    let audit = orrery_audit::memory();
+    let quota: &[&str] = &[
+        r#"{"t":"started","id":"msg_quota"}"#,
+        r#"{"error":{"code":"rate_limited","retry_after_ms":3600000}}"#,
+    ];
+    let provider = Passes::repeating(write_stream(dir.path(), "quota.jsonl", quota));
+    let kernel = kernel(&rig, provider.clone(), RetryPolicy::default(), audit);
+
+    let started = std::time::Instant::now();
+    match run(&rig, &kernel).await {
+        TurnOutcome::Failed { code, message, .. } => {
+            assert_eq!(code, "rate_limited");
+            assert_eq!(message, "rate-limited by fixture · retried 0× · try again in 60m");
+        }
+        other => panic!("a provider limit ends the run as a value: {other:?}"),
+    }
+    assert_eq!(provider.served(), 1, "an hour is not waited out");
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
 }

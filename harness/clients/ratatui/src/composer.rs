@@ -152,6 +152,14 @@ impl Composer {
         &self.text
     }
 
+    /// Whether ↓ has nowhere left to go in the input (decision 0031 §2): the
+    /// caret on the last line — it is always at the end here — and history
+    /// at its newest entry, not browsing.
+    #[must_use]
+    pub fn at_bottom(&self) -> bool {
+        self.browsing.is_none()
+    }
+
     /// Every line submitted so far, oldest first.
     #[must_use]
     pub fn history(&self) -> &[String] {

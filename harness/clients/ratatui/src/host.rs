@@ -43,11 +43,6 @@ pub const ID: &str = "ratatui";
 /// How wide to draw when there is no terminal to ask.
 const HEADLESS_WIDTH: u16 = 80;
 
-/// How long ^D waits for a stopped turn to settle before leaving: long
-/// enough for the kernel to write the partial answer, short enough to feel
-/// immediate.
-const SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
-
 /// What to register.
 #[must_use]
 pub fn def() -> ClientDef {
@@ -247,10 +242,7 @@ impl Tui {
                         rows += n;
                         Vec::new()
                     }
-                    Input::Click(col, row) => {
-                        self.app.click(col, row);
-                        Vec::new()
-                    }
+                    Input::Click(col, row) => self.app.click_at(col, row),
                     Input::Drag(col, row) => {
                         self.app.drag(col, row);
                         Vec::new()
@@ -291,26 +283,10 @@ impl Tui {
                 self.app.scroll_by(rows);
             }
             if exit {
-                // ^D (decision 0005): the cancel went out above; give the turn
-                // a moment to settle so what it produced is saved, then go.
-                let deadline = tokio::time::sleep(SETTLE);
-                tokio::pin!(deadline);
-                while self.app.busy() {
-                    tokio::select! {
-                        () = &mut deadline => break,
-                        batch = next.as_mut().expect("a read is always pending") => {
-                            next = None;
-                            if batch.is_empty() {
-                                break;
-                            }
-                            for frame in &batch {
-                                // Nothing more is sent: this client is leaving.
-                                let _ = self.app.apply(frame);
-                            }
-                            next = Some(frames.next_batch());
-                        }
-                    }
-                }
+                // ^D, `/quit` (decision 0028): leaving is not cancelling.
+                // Nothing is stopped from here; the host closes what runs,
+                // waits for it to settle, and a continued session carries it
+                // on.
                 watches.unwatch_all(control);
                 self.flush()?;
                 return Ok(());
@@ -342,14 +318,13 @@ impl Tui {
             // Paper is the terminal's own background too (decision 0017).
             terminal::follow_palette(self.app.theme_kind());
             let app = &mut self.app;
-            self.terminal.draw(|f| {
-                app.draw(f.buffer_mut());
-                // Where typing goes (decision 0004): the terminal's own
-                // cursor, a blinking bar, after what is typed. Not placing it
-                // hides it, which is right while the keys answer a list.
-                if let Some(at) = app.caret() {
-                    f.set_cursor_position(at);
-                }
+            // Where typing goes (decision 0004): the terminal's own cursor,
+            // a steady block (0018), after what is typed, shown only once the
+            // frame is written (0033 §3). No caret hides it, which is right
+            // while the keys answer a list.
+            terminal::draw_frame(&mut self.terminal, |buf| {
+                app.draw(buf);
+                app.caret()
             })?;
         }
         watches.unwatch_all(control);

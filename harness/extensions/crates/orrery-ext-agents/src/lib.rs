@@ -17,6 +17,11 @@
 //!   `agents.create` with explicit fields stays, for a caller that has them.
 //! - **Never widens:** a agent's tools and grant narrow at spawn; an
 //!   allowlist can refuse a call, never allow one the engine refused.
+//! - **Starts from a brief** (decision 0026): an agent runs as core's
+//!   `Summary` spawn — its creator's model writes a brief from its
+//!   conversation with [`BRIEF_PROMPT`], or `briefPrompt` from
+//!   `[extensions.agents]` — unless its file's `context:` header, or the
+//!   `agents.spawn` call, says otherwise.
 //!
 //! Core reads no agent file.
 
@@ -31,8 +36,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_ext_api::offer::{
-    AgentsHandle, CallError, Caller, ExtCtx, PolicyHandler, SpawnContext, SpawnRequest, ToolCtx,
-    ToolHandler,
+    AgentsHandle, CallError, Caller, ExtCtx, PolicyHandler, SpawnCap, SpawnContext, SpawnRequest,
+    ToolCtx, ToolHandler, usd_to_micro,
 };
 use orrery_ext_api::{CallCtx, HostError, NativeExtension, ToolDef};
 use orrery_proto::{ExtId, Outcome};
@@ -48,6 +53,10 @@ const MANIFEST: &str = include_str!("../orrery.toml");
 /// The agent-creator's system prompt (decision 0023), a file anyone can read
 /// and change like any agent's.
 pub const CREATOR_PROMPT: &str = include_str!("../prompts/agent-creator.md");
+
+/// What an agent's brief is written with when `briefPrompt` is unset
+/// (decision 0026): a file anyone can read, and replace through config.
+pub const BRIEF_PROMPT: &str = include_str!("../prompts/brief.md");
 
 /// What the agent-creator runs as: `agent-creator-1`.
 pub const CREATOR: &str = "agent-creator";
@@ -98,6 +107,18 @@ pub struct Config {
     /// workspace. A name the layers already define is not replaced.
     #[serde(default)]
     pub dirs: Vec<String>,
+    /// What an agent's brief is written with (decision 0026), in place of
+    /// [`BRIEF_PROMPT`]: `briefPrompt = "…"`.
+    #[serde(default, rename = "briefPrompt")]
+    pub brief_prompt: Option<String>,
+    /// An agent's turns when neither the call nor the brief says (decision
+    /// 0029 §2): `maxTurns = 10`. Unset: core's 16.
+    #[serde(default, rename = "maxTurns")]
+    pub max_turns: Option<u32>,
+    /// An agent's cost cap in dollars when neither the call nor the brief
+    /// says (decision 0029 §2): `maxUsd = 0.5`. Unset: none.
+    #[serde(default, rename = "maxUsd")]
+    pub max_usd: Option<f64>,
     /// Found by discovery (added by the harness).
     #[serde(default, rename = "$found")]
     pub found: Vec<Found>,
@@ -259,6 +280,14 @@ impl PolicyHandler for Allowlist {
     }
 }
 
+/// What every spawn of this extension shares: the brief prompt and the
+/// configured cap (decisions 0026, 0029 §2).
+#[derive(Debug)]
+struct Brief {
+    prompt: String,
+    cap: SpawnCap,
+}
+
 /// The agent core's spawn runs for one file (decision 0021): its system
 /// prompt, tools, grant, model and effort, attached — the caller waits — and
 /// its result back as the folded block every client draws.
@@ -268,6 +297,8 @@ async fn run_one(
     file: &AgentFile,
     task: &str,
     context: Option<SpawnContext>,
+    brief: &Brief,
+    asked: SpawnCap,
 ) -> Result<Value, CallError> {
     if task.trim().is_empty() {
         return Err(CallError::BadArgument {
@@ -276,6 +307,8 @@ async fn run_one(
         });
     }
     let def = &file.def;
+    // The call's, else the file's header, else a brief (decision 0026).
+    let context = context.or(file.context).unwrap_or(SpawnContext::Summary);
     let request = SpawnRequest {
         task: task.to_owned(),
         name: Some(def.name.clone()),
@@ -284,8 +317,12 @@ async fn run_one(
         system_prompt: def.prompt.clone(),
         grant: (def.grant != orrery_proto::GrantSpec::default()).then(|| def.grant.clone()),
         effort: def.effort.clone(),
-        context: context.unwrap_or(file.context),
+        context,
         attached: true,
+        brief_prompt: (context == SpawnContext::Summary).then(|| brief.prompt.clone()),
+        max_turns: asked.max_turns,
+        max_micro_usd: asked.max_micro_usd,
+        config_cap: brief.cap,
         ..SpawnRequest::default()
     };
     run_spawn(handle, caller, &def.name, request).await
@@ -320,9 +357,14 @@ async fn run_spawn(
         Err(why) => ("failed", why),
     };
     let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let surface = orrery_ext_api::offer::agent_result_surface(label, state, ms, &text);
-    Ok(orrery_ext_api::offer::with_surface(
+    // The person's block is the agent's words; the `steps:` line is for
+    // the model, which gets the whole of it below (decision 0030).
+    let surface = orrery_ext_api::offer::agent_result_surface(label, state, ms, &without_steps(&text));
+    // Under the agent's id (decision 0025): the block the host drew while it
+    // ran is replaced by its result, one block from spawn to end.
+    Ok(orrery_ext_api::offer::with_surface_id(
         Value::String(format!("[{id} {state}]\n{text}")),
+        &id,
         &surface,
     ))
 }
@@ -336,10 +378,21 @@ fn own_words(report: &str) -> String {
     }
 }
 
+/// `text` without the report's `steps: …` line, which tells the producer
+/// what the agent did; the person's block has no use for it.
+fn without_steps(text: &str) -> String {
+    text.lines()
+        .filter(|l| !l.starts_with("steps: "))
+        .collect::<Vec<_>>()
+        .join("
+")
+}
+
 /// `agents.spawn`: the tool the model calls — "review my code" — naming the
 /// agent whose description fits.
 struct Spawn {
     agents: AgentsHandle,
+    brief: Arc<Brief>,
     files: Arc<Vec<AgentFile>>,
 }
 
@@ -376,7 +429,15 @@ impl ToolHandler for Spawn {
             .get("task")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        run_one(&self.agents, &ctx.caller, file, task, context).await
+        // Its cap, when the call gives one (decision 0029 §2, level 1).
+        let asked = SpawnCap {
+            max_turns: input
+                .get("max_turns")
+                .and_then(Value::as_u64)
+                .and_then(|t| u32::try_from(t).ok()),
+            max_micro_usd: input.get("max_usd").and_then(Value::as_f64).and_then(usd_to_micro),
+        };
+        run_one(&self.agents, &ctx.caller, file, task, context, &self.brief, asked).await
     }
 }
 
@@ -384,6 +445,7 @@ impl ToolHandler for Spawn {
 /// one agent.
 struct One {
     agents: AgentsHandle,
+    brief: Arc<Brief>,
     file: AgentFile,
 }
 
@@ -394,13 +456,14 @@ impl ToolHandler for One {
             .get("task")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        run_one(&self.agents, &ctx.caller, &self.file, task, None).await
+        run_one(&self.agents, &ctx.caller, &self.file, task, None, &self.brief, SpawnCap::default()).await
     }
 }
 
 /// `/agents run <name> <task>`: any agent, whatever its own command.
 struct Run {
     agents: AgentsHandle,
+    brief: Arc<Brief>,
     files: Arc<Vec<AgentFile>>,
 }
 
@@ -426,7 +489,7 @@ impl ToolHandler for Run {
                 ),
             });
         };
-        run_one(&self.agents, &ctx.caller, file, task.trim(), None).await
+        run_one(&self.agents, &ctx.caller, file, task.trim(), None, &self.brief, SpawnCap::default()).await
     }
 }
 
@@ -867,6 +930,16 @@ impl NativeExtension for Agents {
         let found = read_all(&config).map_err(activation)?;
         let bad = |e: orrery_ext_api::offer::RegisterError| activation(e.to_string());
         let handle = ctx.agents_handle();
+        let brief = Arc::new(Brief {
+            prompt: config
+                .brief_prompt
+                .clone()
+                .unwrap_or_else(|| BRIEF_PROMPT.to_owned()),
+            cap: SpawnCap {
+                max_turns: config.max_turns,
+                max_micro_usd: config.max_usd.and_then(usd_to_micro),
+            },
+        });
         let mut listed = Vec::new();
         let mut files = Vec::new();
         for (file, from, _) in found {
@@ -915,6 +988,7 @@ impl NativeExtension for Agents {
                 }));
             let one = Arc::new(One {
                 agents: handle.clone(),
+                brief: Arc::clone(&brief),
                 file: file.clone(),
             });
             let clash = match ctx.tool(tool.clone().with_command(def.name.clone()), one.clone()) {
@@ -955,19 +1029,23 @@ impl NativeExtension for Agents {
             ctx.tool(
                 ToolDef::new("spawn")
                     .described(
-                        "Delegate a task to one of the agents listed in your instructions, and wait for its result. \
-                         Pick the agent whose description fits the request.",
+                        "Delegate a task to one of the agents listed in your instructions. It runs attached: \
+                         you wait until it is done and this call returns its result, so use it when your next \
+                         step needs that result; there is nothing to wait_for afterwards. Pick the agent whose \
+                         description fits the request.",
                     )
                     .with_schema(serde_json::json!({
                         "type": "object",
                         "properties": {
                             "name": { "type": "string", "enum": names, "description": "Which agent" },
                             "task": { "type": "string", "description": "What it should do, complete on its own" },
-                            "context": { "type": "string", "enum": ["fresh", "fork", "summary"], "description": "What it starts from; fresh unless asked" }
+                            "context": { "type": "string", "enum": ["fresh", "fork", "summary"], "description": "What it starts from: summary (a brief written from this conversation) unless its file or the person says fresh (its task alone) or fork (the whole conversation)" },
+                            "max_turns": { "type": "integer", "minimum": 1, "description": "Turns it may take, when the person or the task calls for other than the default (16)" },
+                            "max_usd": { "type": "number", "minimum": 0, "description": "Dollars it may spend, when the person set a cost limit" }
                         },
                         "required": ["name", "task"]
                     })),
-                Arc::new(Spawn { agents: handle.clone(), files: Arc::clone(&files) }),
+                Arc::new(Spawn { agents: handle.clone(), brief: Arc::clone(&brief), files: Arc::clone(&files) }),
             )
             .map_err(bad)?
             .keep();
@@ -984,6 +1062,7 @@ impl NativeExtension for Agents {
         };
         let run = Arc::new(Run {
             agents: handle.clone(),
+            brief,
             files,
         });
         let list = Arc::new(List(Arc::new(listed)));
@@ -1306,6 +1385,18 @@ mod tests {
     }
 
     #[test]
+    fn the_persons_block_has_no_steps_line() {
+        assert_eq!(
+            without_steps("Two findings.
+found so far: x
+steps: 2 turns · read ×1"),
+            "Two findings.
+found so far: x"
+        );
+        assert_eq!(without_steps("plain"), "plain");
+    }
+
+    #[test]
     fn a_result_is_the_agents_own_words() {
         assert_eq!(
             own_words("[code-reviewer-1 finished · completed] Two findings."),
@@ -1414,6 +1505,11 @@ mod tests {
             "{value}"
         );
         let surface = surface.expect("a block to draw");
+        assert_eq!(
+            surface.id,
+            Some(orrery_ext_api::offer::surface_id("code-reviewer-1")),
+            "the block is the agent's, by its id (decision 0025)"
+        );
         match &surface.kind {
             orrery_proto::SurfaceKind::Custom { kind, payload, .. } => {
                 assert_eq!(kind, orrery_ext_api::offer::AGENT_RESULT_KIND);
@@ -1430,7 +1526,76 @@ mod tests {
         assert_eq!(r.tools.as_deref(), Some(&["builtin.read".to_owned()][..]));
         assert_eq!(r.model.as_deref(), Some("small"));
         assert_eq!(r.effort.as_deref(), Some("low"));
-        assert_eq!(r.context, SpawnContext::Fresh);
+        assert_eq!(r.context, SpawnContext::Summary, "a brief by default (decision 0026)");
+        assert_eq!(r.brief_prompt.as_deref(), Some(BRIEF_PROMPT));
+    }
+
+    /// Decision 0029 §2: `agents.spawn` passes the call's `max_turns` /
+    /// `max_usd` as level 1 and `[extensions.agents] maxTurns` / `maxUsd` as
+    /// level 3; core resolves them with the brief's.
+    #[tokio::test]
+    async fn spawn_passes_the_calls_cap_and_the_configs() {
+        let reviewer = "---
+name: code-reviewer
+description: Reviews
+---
+You review.";
+        let dir = home(&[("code-reviewer.md", reviewer)]);
+        let found = json!([{ "path": dir.path().join("code-reviewer.md").display().to_string(), "layer": "user" }]);
+        let reg = ExtRegistry::new();
+        let tree = Arc::new(FakeTree::default());
+        reg.set_agents(tree.clone());
+        let ctx = ExtCtx::new(reg.clone(), ID, json!({ "$found": found, "maxTurns": 10, "maxUsd": 0.5 }));
+        Agents.register(&ctx).await.unwrap();
+        let main = Caller::Agent("main".into());
+        reg.call(&main, ID, "spawn", json!({ "name": "code-reviewer", "task": "x", "max_turns": 4, "max_usd": 1.25 }))
+            .await
+            .unwrap();
+        reg.call(&main, ID, "code-reviewer", json!({ "task": "y" })).await.unwrap();
+        let spawned = tree.spawned.lock();
+        let (_, _, called) = &spawned[0];
+        assert_eq!((called.max_turns, called.max_micro_usd), (Some(4), Some(1_250_000)));
+        let (_, _, plain) = &spawned[1];
+        assert_eq!((plain.max_turns, plain.max_micro_usd), (None, None));
+        for (_, _, r) in spawned.iter() {
+            assert_eq!(r.config_cap, SpawnCap { max_turns: Some(10), max_micro_usd: Some(500_000) });
+        }
+    }
+
+    /// Decision 0026: an agent starts from a brief written with the shipped
+    /// prompt, or `briefPrompt` from the config (the file alone reproduces
+    /// it, decision 0003); the file's `context:` header wins, and so does the
+    /// call's `context`.
+    #[tokio::test]
+    async fn an_agent_starts_from_a_brief_unless_its_file_or_the_call_says() {
+        let reviewer = "---\nname: code-reviewer\ndescription: Reviews\n---\nYou review.";
+        let fresh = "---\nname: fresh-one\ndescription: Starts fresh\ncontext: fresh\n---\nYou start fresh.";
+        let dir = home(&[("code-reviewer.md", reviewer), ("fresh-one.md", fresh)]);
+        let found: Vec<Value> = ["code-reviewer.md", "fresh-one.md"]
+            .iter()
+            .map(|n| json!({ "path": dir.path().join(n).display().to_string(), "layer": "user" }))
+            .collect();
+        let reg = ExtRegistry::new();
+        let tree = Arc::new(FakeTree::default());
+        reg.set_agents(tree.clone());
+        let ctx = ExtCtx::new(reg.clone(), ID, json!({ "$found": found, "briefPrompt": "Brief the reviewer tersely." }));
+        Agents.register(&ctx).await.unwrap();
+        let person = Caller::Agent("main".into());
+        reg.call(&person, ID, "code-reviewer", json!({ "task": "look" })).await.unwrap();
+        reg.call(&person, ID, "fresh-one", json!({ "task": "go" })).await.unwrap();
+        reg.call(&person, ID, "spawn", json!({ "name": "code-reviewer", "task": "x", "context": "fork" }))
+            .await
+            .unwrap();
+        let spawned = tree.spawned.lock();
+        let (_, _, configured) = &spawned[0];
+        assert_eq!(configured.context, SpawnContext::Summary);
+        assert_eq!(configured.brief_prompt.as_deref(), Some("Brief the reviewer tersely."), "the config's prompt");
+        let (_, _, header) = &spawned[1];
+        assert_eq!(header.context, SpawnContext::Fresh, "the file's `context:` wins");
+        assert_eq!(header.brief_prompt, None, "no brief for a fresh start");
+        let (_, _, asked) = &spawned[2];
+        assert_eq!(asked.context, SpawnContext::Fork, "the call's `context` wins");
+        assert!(BRIEF_PROMPT.contains("What not to touch"), "{BRIEF_PROMPT}");
     }
 
     /// A person's `/code-reviewer <task>` is the same spawn, under the main

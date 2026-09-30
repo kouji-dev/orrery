@@ -199,6 +199,41 @@ pub fn setup_fullscreen() -> std::io::Result<Terminal<CrosstermBackend<Stdout>>>
     )
 }
 
+/// Draw one frame without a flashing cursor (decision 0033 §3).
+///
+/// ratatui on its own writes a frame's cells with the cursor still shown from
+/// the frame before, then shows it at the last cell it wrote, then moves it to
+/// the caret — and `Stdout` hands the terminal a large frame in 1 KiB pieces,
+/// so the cursor was seen jumping across the banner's mark, a running agent's
+/// mark and the input while anything animated. Here the frame is one
+/// synchronized update (mode 2026, ignored where unsupported), the cursor is
+/// hidden before the first cell, and shown only once it stands at the caret
+/// `draw` returns. No caret: it stays hidden. The caret stays the steady block
+/// set up once (decision 0018).
+///
+/// # Errors
+///
+/// Whatever the terminal said.
+pub fn draw_frame<W: Write>(
+    terminal: &mut Terminal<CrosstermBackend<W>>,
+    draw: impl FnOnce(&mut Buffer) -> Option<ratatui::layout::Position>,
+) -> std::io::Result<()> {
+    use crossterm::QueueableCommand;
+    use crossterm::cursor::Hide;
+    use crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
+    terminal.backend_mut().queue(BeginSynchronizedUpdate)?.queue(Hide)?;
+    let mut caret = None;
+    // No cursor position on the frame: ratatui then hides it after the cells,
+    // which it already is.
+    terminal.draw(|f| caret = draw(f.buffer_mut()))?;
+    if let Some(at) = caret {
+        terminal.set_cursor_position(at)?;
+        terminal.show_cursor()?;
+    }
+    terminal.backend_mut().queue(EndSynchronizedUpdate)?;
+    terminal.backend_mut().flush()
+}
+
 /// How many rows the live region gets on a terminal this tall.
 #[must_use]
 pub fn live_rows(rows: u16) -> u16 {

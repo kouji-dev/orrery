@@ -652,6 +652,14 @@ pub fn classify(status: u16, retry_after: Option<&str>, body: &str) -> ProviderE
             "{message} — change the key with `/providers {ID}` (or `orrery providers add {ID}`)"
         ))
     };
+    // A quota or rate limit, whatever status carried it (a mid-stream error
+    // chunk may have no code): retried, then a stop that says when (decision
+    // 0029 §1).
+    let exhausted = error
+        .and_then(|e| e.get("status"))
+        .and_then(Value::as_str)
+        .is_some_and(|s| s == "RESOURCE_EXHAUSTED");
+    let status = if exhausted { 429 } else { status };
     match status {
         401 | 403 => auth(),
         400 if bad_key() => auth(),

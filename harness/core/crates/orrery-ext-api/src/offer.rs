@@ -213,9 +213,49 @@ pub trait PersonAsker: Send + Sync {
 pub const SURFACE_KEY: &str = "$surface";
 
 /// A tool result drawn as `surface`, whose `value` is what the model reads.
+/// Drawn once, where the call is; see [`with_surface_id`] for a block that
+/// updates in place.
 #[must_use]
 pub fn with_surface(value: Value, surface: &orrery_proto::Surface) -> Value {
     json!({ SURFACE_KEY: surface, "value": value })
+}
+
+/// A tool result drawn as `surface` under a stable `id` (decision 0025):
+/// the first publish of an id draws it, a later one **replaces it in place**
+/// in the thread. An attached agent's block uses the agent's id, so the
+/// block the host drew while it ran becomes its result.
+#[must_use]
+pub fn with_surface_id(value: Value, id: &str, surface: &orrery_proto::Surface) -> Value {
+    let mut surface = surface.clone();
+    surface.id = Some(surface_id(id));
+    with_surface(value, &surface)
+}
+
+/// The wire id a stable surface id becomes: the same string always gives
+/// the same [`SurfaceId`](orrery_proto::SurfaceId), so whoever publishes
+/// under it — the extension, or the host drawing the block before the tool
+/// returns — addresses one block. A name-based uuid (version 8), from two
+/// FNV-1a passes over the string.
+#[must_use]
+pub fn surface_id(id: &str) -> orrery_proto::SurfaceId {
+    let fnv = |seed: u64| {
+        id.bytes()
+            .fold(seed, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+    };
+    let hi = fnv(0xcbf2_9ce4_8422_2325);
+    let lo = fnv(0x8422_2325_cbf2_9ce4 ^ 0x5375_7266_6163_6531);
+    // Version 8 (custom) and the RFC 4122 variant, so it parses as a uuid.
+    let hi = (hi & 0xffff_ffff_ffff_0fff) | 0x0000_0000_0000_8000;
+    let lo = (lo & 0x3fff_ffff_ffff_ffff) | 0x8000_0000_0000_0000;
+    let text = format!(
+        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+        hi >> 32,
+        (hi >> 16) & 0xffff,
+        hi & 0xffff,
+        lo >> 48,
+        lo & 0xffff_ffff_ffff
+    );
+    text.parse().unwrap_or_default()
 }
 
 /// A tool's result, split into what the model reads and what a client
@@ -300,13 +340,52 @@ pub struct SpawnRequest {
     /// How hard it is asked to work, when the request names it.
     pub effort: Option<String>,
     /// What it starts from (decision 0021). `Fresh` is the default; `Fork`
-    /// sees its creator's conversation; `Summary` is not built yet and is
-    /// refused, naming the ones that are.
+    /// sees its creator's conversation; `Summary` starts fresh from a brief
+    /// its creator's model writes (decision 0026).
     pub context: SpawnContext,
     /// Its creator waits for it, through [`AgentsFacade::join`]: its report
     /// goes to that wait, never to the creator's inbox — even if it finishes
     /// before the wait begins (decisions 0014 §3, 0021).
     pub attached: bool,
+    /// The system prompt its brief is written with, for
+    /// [`SpawnContext::Summary`] (decision 0026): the extension that creates
+    /// the agent knows what it needs. `None` uses core's default — the task,
+    /// what it owns, what not to touch, how to report. Ignored by the other
+    /// contexts.
+    pub brief_prompt: Option<String>,
+    /// Its turn cap, as the spawn call asked (decision 0029 §2, level 1).
+    /// `None` leaves it to the brief, the extension's config, then core's
+    /// default of 16.
+    pub max_turns: Option<u32>,
+    /// Its cost cap in micro-USD, as the spawn call asked (decision 0029 §2,
+    /// level 1). A tool argument `max_usd` in dollars is converted with
+    /// [`usd_to_micro`].
+    pub max_micro_usd: Option<u64>,
+    /// The creating extension's configured cap (`[extensions.<id>] maxTurns`,
+    /// `maxUsd`; decision 0029 §2, level 3): used where neither the call nor
+    /// the brief states one.
+    pub config_cap: SpawnCap,
+    /// How often, in seconds, a producer waiting on it is woken with a
+    /// digest of where it is (decision 0030 §3). `None`: core's default of
+    /// 300.
+    pub check_in_secs: Option<u64>,
+}
+
+/// A sub-agent's cap as one level states it (decision 0029 §2). `None`
+/// leaves the field to the next level down.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SpawnCap {
+    /// Turns (model passes).
+    pub max_turns: Option<u32>,
+    /// Money, in micro-USD.
+    pub max_micro_usd: Option<u64>,
+}
+
+/// Dollars, as a person or a model writes them (`3.5`), in micro-USD. A
+/// negative or non-finite amount is no amount.
+#[must_use]
+pub fn usd_to_micro(usd: f64) -> Option<u64> {
+    (usd.is_finite() && usd >= 0.0).then(|| (usd * 1_000_000.0).round() as u64)
 }
 
 /// What a spawned agent starts from (decision 0021).
@@ -318,7 +397,10 @@ pub enum SpawnContext {
     Fresh,
     /// A branch of its creator's conversation: it sees what was said.
     Fork,
-    /// Fresh, plus a handoff its creator writes. Not built yet.
+    /// Fresh, seeded with a brief (decision 0026): one model call on its
+    /// creator's conversation, with [`SpawnRequest::brief_prompt`] as the
+    /// instruction, writes what it starts from — its task, what it owns, what
+    /// not to touch, how to report. Charged to its creator.
     Summary,
 }
 
@@ -347,10 +429,14 @@ impl SpawnContext {
         }
     }
 
-    /// Whether this build runs it.
+    /// Whether this build runs it: all three do since decision 0026. Kept
+    /// for a host that runs fewer.
     #[must_use]
     pub fn built(self) -> bool {
-        matches!(self, SpawnContext::Fresh | SpawnContext::Fork)
+        matches!(
+            self,
+            SpawnContext::Fresh | SpawnContext::Fork | SpawnContext::Summary
+        )
     }
 }
 
@@ -395,6 +481,29 @@ pub trait AgentsFacade: Send + Sync {
     fn tools(&self) -> Vec<(String, String)> {
         Vec::new()
     }
+
+    /// Look at an agent (decision 0030 §2): its state, what it is doing,
+    /// its last steps, turns and cost, its report; with `thread`, its
+    /// thread. The default cannot.
+    async fn inspect(&self, id: &str, thread: bool) -> Result<Value, String> {
+        let _ = thread;
+        Err(format!("this host cannot inspect `{id}`"))
+    }
+
+    /// Send `text` to `id` from `from` (`ext:<id>`), through core's router,
+    /// availability and log (decision 0014 §2): it steers a working agent
+    /// and wakes an idle one. Answers where and how it landed.
+    fn message(&self, from: &str, id: &str, text: &str) -> Result<Value, String> {
+        let _ = (from, text);
+        Err(format!("this host cannot message `{id}`"))
+    }
+
+    /// Stop `id` and everything under it, saying `by` stopped it: its
+    /// producer gets that outcome with what it found so far (decision 0030).
+    fn stop(&self, by: &str, id: &str) -> Result<(), String> {
+        let _ = by;
+        Err(format!("this host cannot stop `{id}`"))
+    }
 }
 
 /// The tree as one extension reaches it: its spawns are recorded as its.
@@ -431,6 +540,18 @@ impl AgentsFacade for Owned {
 
     fn tools(&self) -> Vec<(String, String)> {
         self.tree.tools()
+    }
+
+    async fn inspect(&self, id: &str, thread: bool) -> Result<Value, String> {
+        self.tree.inspect(id, thread).await
+    }
+
+    fn message(&self, from: &str, id: &str, text: &str) -> Result<Value, String> {
+        self.tree.message(from, id, text)
+    }
+
+    fn stop(&self, by: &str, id: &str) -> Result<(), String> {
+        self.tree.stop(by, id)
     }
 }
 
@@ -513,6 +634,79 @@ impl AgentsHandle {
     /// The names that do exist, when this one does not.
     pub fn definition(&self, name: &str) -> Result<orrery_proto::RoleAgentDef, Vec<String>> {
         self.registry.agent_definition(name)
+    }
+
+    /// The agents this extension spawned, in spawn order — the context API's
+    /// `agents.children` (decisions 0016, 0032 §2). Empty when no tree is
+    /// going.
+    #[must_use]
+    pub fn children(&self) -> Vec<orrery_proto::AgentInfo> {
+        let (Some(ext), Some(tree)) = (&self.ext, self.registry.agents()) else {
+            return Vec::new();
+        };
+        tree.list()
+            .into_iter()
+            .filter(|a| tree.owner(&a.id).as_deref() == Some(ext.as_str()))
+            .collect()
+    }
+
+    /// Look at one of its agents — `agents.inspect`: state, current call,
+    /// last steps, turns, cost, its outcome; `thread` adds its thread.
+    ///
+    /// # Errors
+    ///
+    /// The agent is not one this extension spawned, or no tree is going;
+    /// in words naming the agents it has.
+    pub async fn inspect(&self, id: &str, thread: bool) -> Result<Value, String> {
+        let tree = self.mine(id)?;
+        tree.inspect(id, thread).await
+    }
+
+    /// Send one of its agents a message — `agents.message`: through core's
+    /// router, availability and log, as `ext:<this extension>`. It steers
+    /// a working agent and wakes an idle one.
+    ///
+    /// # Errors
+    ///
+    /// As [`AgentsHandle::inspect`], or the router or the agent refused it.
+    pub fn message(&self, id: &str, text: &str) -> Result<Value, String> {
+        let tree = self.mine(id)?;
+        tree.message(&self.caller(), id, text)
+    }
+
+    /// Stop one of its agents and everything under it — `agents.stop`.
+    /// Its producer gets the outcome, naming this extension.
+    ///
+    /// # Errors
+    ///
+    /// As [`AgentsHandle::inspect`].
+    pub fn stop(&self, id: &str) -> Result<(), String> {
+        let tree = self.mine(id)?;
+        tree.stop(&self.caller(), id)
+    }
+
+    fn caller(&self) -> String {
+        format!("ext:{}", self.ext.as_deref().unwrap_or("?"))
+    }
+
+    /// Core's check (decision 0032 §2): an extension reaches only the agents
+    /// it spawned.
+    fn mine(&self, id: &str) -> Result<Arc<dyn AgentsFacade>, String> {
+        let Some(ext) = &self.ext else {
+            return Err("only an extension reaches its agents".to_owned());
+        };
+        let Some(tree) = self.registry.agents() else {
+            return Err("no agents are running: nothing has been spawned".to_owned());
+        };
+        if tree.owner(id).as_deref() == Some(ext.as_str()) {
+            return Ok(tree);
+        }
+        let mine: Vec<String> = self.children().into_iter().map(|a| a.id).collect();
+        Err(if mine.is_empty() {
+            format!("`{id}` is not an agent `{ext}` spawned; it has spawned none")
+        } else {
+            format!("`{id}` is not an agent `{ext}` spawned; its agents are: {}", mine.join(", "))
+        })
     }
 }
 
@@ -1493,6 +1687,20 @@ impl ExtCtx {
         }
     }
 
+    /// The agents this extension spawned (decisions 0016, 0032 §2):
+    /// `children()`, `inspect(id)`, `message(id, text)`, `stop(id)`, each
+    /// through core's checks — an extension reaches only its own.
+    ///
+    /// ```ignore
+    /// for a in ctx.agents().children() {
+    ///     let look = ctx.agents().inspect(&a.id, false).await?;
+    /// }
+    /// ```
+    #[must_use]
+    pub fn agents(&self) -> AgentsHandle {
+        self.agents_handle()
+    }
+
     /// The run's event bus (decision 0014 §5): subscribe by kind.
     ///
     /// ```ignore
@@ -1699,6 +1907,21 @@ mod tests {
 
     fn go() -> crate::tool::ToolDef {
         crate::tool::ToolDef::new("go").described("go")
+    }
+
+    /// Decision 0025: a surface id is a string; the same string is the same
+    /// block on the wire, whoever publishes it. The old form has no id.
+    #[test]
+    fn a_surface_id_is_stable_and_the_old_form_has_none() {
+        let block = agent_result_surface("code-reviewer", "done", 12, "ok");
+        let (value, surface) = split_surface(with_surface_id(json!("seen"), "code-reviewer-1", &block));
+        assert_eq!(value, json!("seen"));
+        let id = surface.and_then(|s| s.id).expect("an id");
+        assert_eq!(id, surface_id("code-reviewer-1"), "the same string, the same id");
+        assert_ne!(id, surface_id("code-reviewer-2"));
+        assert_eq!(id.as_uuid().get_version_num(), 8);
+        let (_, plain) = split_surface(with_surface(json!("seen"), &block));
+        assert_eq!(plain.and_then(|s| s.id), None, "no id: drawn once, as before");
     }
 
     #[test]

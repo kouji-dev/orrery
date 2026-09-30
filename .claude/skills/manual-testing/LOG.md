@@ -3,6 +3,327 @@
 Newest first. One entry per session: date, commit, what was tested, and each
 failure as `area/step: what happened`.
 
+## 2026-09-28 · feat/harness_claude-0917 (uncommitted plan 35 A–C, on 2dd6e8b) · sub-agent scenarios (decision 0034), by Claude via ConPTY + `run -p` + pipe + serve
+
+- Fixture provider, sandbox home, trusted scratch workspace;
+  `scripts/sub_agents.py` (new): `spawn_agents` with three tasks, then one
+  answer after 15 s for every pass.
+- runs-agents/B6, ratatui and Ink at 100 columns, colour: spawn settles in
+  `0.1s`, `3 agents`, `views main · sub-1 · sub-2 · sub-3`; main answers;
+  `hello` is a turn of its own while the three work; `↓` indicator, `enter`
+  list, `enter` sub-1's view, steer `↳ steer pending` → `> only the hex
+  code` and a second turn; `↓ ↓ ← enter` back to main; `/tasks` `↓ ↓ x` on
+  sub-3 → `■`, `2 agents`, `sub-3 finished · cancelled`; sub-2 and sub-1
+  report, `✓ done`, no indicator — **pass**, 15/15 checks in each client,
+  the two identical.
+- `orrery-cli/tests/sub_agent_scenarios.rs` (new, 4 tests): three at once
+  (`run -p --json`, the spawn answered before any brief, briefs side by
+  side, each report once), partial refusal (`[tree] maxAgents = 3`, exit
+  0), pipe, serve (talk, stop from the list, view + steer) — **pass**. The
+  empty-brief fallback through the binary is part A's
+  `subagents.rs::three_empty_briefs_cost_no_agent`.
+- runs-agents/B6 ⚠: a report reaching main while main's woken run is still
+  starting (`ToMain::Queued`) is answered without a `sub-N finished · …`
+  line: in `run -p --json` only the waking report was announced of three.
+  Open, `orrery-agents` / `session.rs`.
+- Not run: 40 columns, mono (`--cols 40 --mono` exists, not driven).
+
+## 2026-09-28 · feat/harness_claude-0917 (uncommitted plan 35 A) · spawns that never half-fail (decision 0034 §1–§4), by Claude
+
+- Automated only, fixture provider (no terminal session; the ConPTY pass is
+  part C's script): `orrery-harness --test briefs` (3), `run_agent`,
+  `budgets`, `resume`, `sub_agent_scenarios` (12, B's gap un-ignored and
+  passing); `orrery-cli --test subagents` (4, new
+  `three_empty_briefs_cost_no_agent`), `agents`, `background`, `resume`,
+  `reports`, `serve`, `sub_agent_scenarios` (C's 5) — all pass.
+- runs-agents/B6: the three-task spawn answers with `1. started sub-1` …
+  before any brief is written; the briefs are asked for side by side;
+  thinking-only briefs are asked for twice, then each agent starts from its
+  task and its report says `no brief: the model wrote an empty brief (stop:
+  end-turn)`; `agent.brief` lines in the audit file with `output_tokens`
+  1292, `thinking_tokens` 1292.
+- Session `01a0e974`'s "briefs miss the conversation": not a bug — main's
+  ~4 300 input tokens were ~4 280 of system prompt and tool schemas; the
+  brief calls' 326 / 672 / 678 are the brief prompt plus the whole
+  conversation (~40, then ~385 tokens) plus the task.
+- serve/`an_agents_view_follows_it_live_and_typing_steers_it` failed once
+  under load (`state` still `running` after its fixed 8 s sleep), passed on
+  two reruns: timing-bound, not the spawn change. **flaky**.
+- Open: a tree whose main run already ended is not carried on by
+  `--continue` (plan 35 State, A · Open). Not yet seen by a real model: the
+  user's Gemini run (part D).
+
+## 2026-09-28 · feat/harness_claude-0917 (uncommitted plan 35 B) · sub-agent scenario suite, harness level, by Claude
+
+- Automated only (no terminal session): `cargo test -p orrery-harness --test
+  sub_agent_scenarios`, fixture provider scripted by who asks — 11 pass, run
+  3× with no flake; the case table is `docs/reference/sub-agent-scenarios.md`.
+- runs-agents/nested past `max_depth`: when main's run has already ended, the
+  tree stops and nobody is told — both agents `cancelled`, no wake, the key
+  named nowhere main reads. Recorded as the ignored
+  `a_cap_that_stops_the_tree_while_main_is_idle_tells_main`; **open**.
+- Descriptions (0034 §5): `wait_for`, `spawn_agents` (description and
+  result), `agents.spawn` reworded; their unit tests pass. Not yet seen by a
+  real model: the user's Gemini run of the three-agent prompt (part D).
+
+## 2026-09-28 · feat/harness_claude-0917 (uncommitted plan 34 B) · sub-agents in the background (decision 0032 §1–§2), by Claude via ConPTY + `run -p` + serve
+
+- Fixture provider, sandbox home, scratch workspace (trust answered `No`);
+  a pywinpty + pyte driver: passes `spawn_agents`, brief, `Started sub-1…`,
+  the child's answer after 9 s, `Hi!…`, `sub-1 reports…`.
+- runs-agents/B5, ratatui at 100 columns colour and 40 mono: the spawn
+  returns, main answers, `✓ done`, input free, `1 agent`, `views main ·
+  sub-1`; `hello` → its own turn and answer while sub-1 works; sub-1
+  finishes → a new turn `sub-1 finished · completed` then main's relay;
+  session summary `turns 3` — **pass**.
+- The race's other order (sub-1 first to the fixture): `sub-1 finished ·
+  completed` inside main's running turn, `hello` a steer, one turn —
+  **pass** (the joined path).
+- runs-agents/B5: the woken turn has no `✓ done` line — the clients draw the
+  outcome only under a typed echo (`clients/ratatui/src/app/screen.rs`
+  `outcome:`). Open, clients' side.
+- `run -p --json`, 8 runs by hand: every run announced the report and ended
+  after main's answer (1 or 2 runs by the race) — **pass**; before a fix, 1
+  of 5 lost the report (a child ending as main's run closed); fixed by
+  routing under the lock that marks the child done.
+- serve + `attach -p`: the client's run ends; the report reaches main with
+  nobody attached, once (`orrery-cli/tests/background.rs`) — **pass**.
+- Not run: Ink via ConPTY (the host path is shared; Ink's drawing of the
+  lead note is the same `note` surface).
+
+## 2026-09-28 · feat/harness_claude-0917 (uncommitted plan 34 C) · switcher states (decision 0033 §1–§2), by Claude via ConPTY + serve
+
+- Fixture provider (`finder.md`, `glob *` then a 7 s answer), sandbox home,
+  trusted scratch workspace; ratatui and Ink, 100 columns colour and 40
+  columns mono.
+- clients-ratatui/D5, both clients: `/finder …` → `views main · finder-1`
+  (`views ›main · finder-1` mono); its view → the entry inverse (bg
+  `dee0e2`), header `running` plain; it finishes while viewed → the entry
+  stays, green behind (bg `57c98a`), header `done` green; mono `views main ·
+  ›finder-1 ✓`, header `done ✓`; focused `[›finder-1 ✓]`; `↓ ↓ ← enter` →
+  main, no switcher row — **pass** in both.
+- Non-interactive: `serve` + `view.switch` — the footer's `view_states`
+  carries `finder-1: running` (`an_agents_view_follows_it_live_and_typing_steers_it`)
+  — **pass**. Its older check that the view's header reaches `done` before
+  the json client leaves fails in the shared tree (parts A/B in flight); the
+  TUI does reach `done`.
+- Not run by hand: failed (red `✗`) and stopped (dim `■`) — host, cells and
+  client tests cover them; 8-character cut with long names (client tests).
+
+## 2026-09-28 · feat/harness_claude-0917 (uncommitted plan 34 A) · tool timeouts, briefs, reports (decision 0032 §3–§5), by Claude via `run -p --json`
+
+- Fixture provider, sandbox home, real binary (`orrery-cli/tests/shell.rs`).
+- `[budget] toolTimeoutMs = 1500`, `bash` `ping -n 30` with no
+  `timeout_ms` → `timed out after 1.5s`, the output so far — **pass**.
+- Same key, `timeout_ms: 30000` on a ~3 s command → ran to `after`, no
+  timeout: lengthening past the configured clock works — **pass**.
+- `toolTimeoutMS = 1500` → start fails naming `toolTimeoutMs` and the file
+  — **pass**. Existing `timeout_ms: 2000` check still `timed out after 2s`.
+- Default 300 s, brief prompts and the report fallback / process list:
+  unit tests only (kernel, config, harness config, `report.rs`, `tasks.rs`).
+- Not checked: interactive TUI (same kernel/broker path), a live sub-agent
+  leaving `tasks.start` running through the binary, Gemini.
+- runs-agents/B3 fixture (`orrery-harness/tests/reports.rs`
+  `a_report_reaches_the_wait_once_and_leaves_the_queue`): fails `pending
+  (1, 0) ≠ (0, 1)` — the report now lands as steer, not queue; part B's
+  routing change, not part A.
+
+## 2026-09-28 · feat/harness_claude-0917 (uncommitted plan 34 D) · no flashing cursor (decision 0033 §3), by Claude via ConPTY byte capture
+
+- Fixture provider, `finder.md` agent (`glob *` then a 7 s answer), sandbox
+  home, 100×30. Script: banner opening, `/finder find the biggest folders`,
+  6 s of the agent running, `ctrl+d`; every byte kept and scanned for cells
+  and cursor moves written while `?25h` holds.
+- Before (plan 33 E binary, ratatui): 101 `?25h`, 0 `?25l`, 3072 cells and
+  171 moves with the cursor visible — the reported flashing.
+- After, ratatui: 200 sync marks, cells mid-session all hidden, 0 moves
+  visible; `?25h` only after the move to the caret — **pass**.
+- After, Ink (`--ui ink`): the same — **pass**. In both, the only visible
+  writes are the exit summary after the terminal is given back.
+- Not checked by eye in Windows Terminal: the user's run confirms.
+
+## 2026-09-28 · feat/harness_claude-0917 (uncommitted plan 33 E) · a view per agent (decision 0031 §4–§5), by Claude via ConPTY + serve
+
+- Fixture provider (`finder.md`, `context: fresh`, `tools: [builtin.glob]`;
+  passes `glob *` then a 7 s answer), sandbox home, trusted scratch
+  workspace; ratatui and Ink, 100 columns colour and 40 columns mono.
+- clients-ratatui/D4, both clients: `/finder find the biggest folders` →
+  main shows only `● finder · running`, footer `views main · finder-1` and
+  `1 agent`; `↓` → `enter tasks · ↓ views`; `enter` → list; `enter` on
+  `finder-1` → pinned `finder-1 · running · 5s · 1 turn`, `> find the
+  biggest folders`, `● glob *`, input `to finder-1 ›`, hint `enter sends to
+  finder-1 · ↓ views`; typed `only count src` → sent at once (no
+  `queued:`) → `> only count src` in its thread, its answer, header `done ·
+  3 turns`, all without a key; `↓ ↓` → switcher `←→ move · enter switch · ↑
+  back · esc input`; `← enter` → main with only `▸ finder · done · 14s`, no
+  glob line — **pass** in both.
+- [narrow][mono] 40 columns: `● glob *  [ok]`, `views ‹ [finder-1] ›  2/2`,
+  focused `views ‹ ›finder-1 ›  2/2`, nothing past 40 — **pass** in both.
+- Found and fixed on the way: typing in the view was queued behind the
+  attached run (the client's `enter queues`); the switcher repeated its keys
+  inline next to the footer's hint; a 2-line placeholder at 40 columns.
+- Non-interactive: `serve` + `view.switch` / `run.send`
+  (`an_agents_view_follows_it_live_and_typing_steers_it`) — **pass**.
+- Not run by hand: a process's log view (client tests cover it), Gemini.
+
+## 2026-09-28 · feat/harness_claude-0917 (uncommitted plan 33 D) · the task indicator (decision 0031 §1–§3), by Claude via ConPTY + serve
+
+- Fixture provider (`spawn_agents` one task, the brief pass, `never-ends`),
+  sandbox home, trusted scratch workspace; ratatui and Ink.
+- clients-ratatui/D3 at 100 columns, both clients: idle `↓` does nothing;
+  `split it` → `1 agent`; `↑` → `split it` from history, `↓` → back to the
+  newest line, `↓` → indicator focused (inverse: ink on bg) with `enter tasks
+  · ↑ input`; `↑` → input; `↓ enter` → `Tasks 1 · ❯ ● agent sub-1 · count
+  the crates … ✕` with `enter view`; `enter` on the row → list closed, thread
+  `sub-1 · its own view is not built yet (plan 33 part E)`; `esc` closes,
+  `abc` reaches the input; a click on `1 agent` opens the list — **pass** in
+  both.
+- [narrow][mono] 40 columns, `ORRERY_THEME=mono`: focused → `› 1a`, `enter
+  tasks · ↑ input` — **pass** in both.
+- Non-interactive: `serve` + `ui.intent` `open` / `view.switch {agent}`
+  accepted, `view.switch {}` refused (`orrery-cli/tests/serve.rs`) — **pass**.
+
+## 2026-09-28 · feat/harness_claude-0917 (uncommitted plan 33 B) · budgets (decision 0029), by Claude via ConPTY + the binary
+
+- Fixture provider only, sandbox home, scratch workspace.
+- runs-agents/B4 interactive (ratatui, ConPTY 80×24): `orrery --max-turns 1
+  --provider fixture:tool-call --provider fixture:text-turn`, trust, prompt →
+  `● read Cargo.toml` then `✗ error · the turn reached its limit of model
+  passes (budget.maxTurns). Ask ag…`; the next prompt answered normally. The
+  message names the key but not `--max-turns` (session.rs, part D's file).
+- runs-agents/B4 non-interactive (`orrery-cli/tests/budget.rs`, the real
+  binary): 20 tool passes with no cap → exit 0; `--max-turns 1` over
+  `maxTurns = 40` → exit 3 `stopped by the turns limit`; `--budget 0.0001`
+  and `[budget] maxUsd = 0.0001` with `[prices.fixture]` → exit 3 `stopped by
+  the cost limit`; `--budget lots` → exit 2.
+- Not run: Ink (no client change in B), a paid provider's real 429.
+
+## 2026-09-28 · feat/harness_claude-0917 (uncommitted plan 33 C) · agents always report (decision 0030), by Claude via ConPTY + the binary
+
+- Fixture replaying session `01a0e778`'s shape (main: `spawn_agents
+  max_turns 2` + `wait_for` in one message; the brief; the child twice;
+  main's answer), sandbox home, scratch workspace.
+- runs-agents/B3 non-interactive: `run -p --json` → exit 0; the `wait_for`
+  result is `{"woke":"done","agents":[{"agent":"dir-finder-1","outcome":
+  "budget-stop","why":"2 turns","found_so_far":"Largest so far: AppData …",
+  "steps":"2 turns · list_agents ×2 … · last: list_agents → cancelled"}]}`;
+  one `TEXT_MESSAGE_START` (main's answer only — the report is not re-queued)
+  — **pass**. First run counted the call the budget cut off as `failed`:
+  **fixed**, only a failure or a denial counts.
+- `session show <id> --agent dir-finder-1` → header `agent dir-finder-1
+  (spawned by main)`, its task, its thread with tool input and outcomes;
+  `--agent nope` → exit 2, `its agents: dir-finder-1` — **pass**.
+- runs-agents/B3 interactive, ratatui at 100 columns via ConPTY: one
+  `spawn_agents` line, one `wait_for` line, one answer, `✓ done · 4 tools`
+  — **pass**. Seen, E's: the child's `● agent.list_agents` line shows in
+  main's thread; the `wait_for` outcome is folded. Ink not driven (no client
+  change in part C).
+- Automated: `orrery-harness/tests/reports.rs` (every outcome kind, no
+  double delivery, check-in, blocked, inspect), `report_replay.rs` (session
+  `01a0e778`: one spawn, budget stop at the sub-agent cap, main answers from
+  the found-so-far), `orrery-cli/tests/reports.rs`.
+
+## 2026-09-28 · feat/harness_claude-0917 (uncommitted plan 33 A) · shell tools on Windows, by Claude via the binary
+
+- Fixture provider, real `cmd.exe`, sandbox home. `run -p --json` with the
+  model calling `builtin.bash`: `echo "hello"` → `"hello"` (was
+  `\"hello\"`) — **pass**; `powershell -NoProfile -Command "$x=1; $x"` → `1`
+  — **pass**; `echo before& ping -n 30 127.0.0.1 > NUL` with `timeout_ms`
+  2000 → `timed out after 2s … timeout_ms (at most … ms) … tasks.start` with
+  `before` — **pass**; `tasks.start` `echo "from a task"` → the log holds the
+  quotes, `tasks.list` names the log — **pass**.
+  (`orrery-cli/tests/shell.rs`, `orrery-broker/tests/proc.rs`)
+- runs-agents/C4 interactive (TUI through ConPTY): not driven this session;
+  the TUI reaches the same tool and broker path.
+
+## 2026-09-28 · feat/harness_claude-0917 (uncommitted plan 32 D1) · tasks, core and host (decision 0027), by Claude via the binary
+
+- Fixture provider, real processes (a shell loop printing `tick`), sandbox
+  home. `run -p --json`: `tasks.start` → `tasks.list` → `tasks.stop` →
+  `orrery.task` `running`, `stopped`; the tree is gone (its log stops
+  growing) — **pass**. A process left running dies when `run -p` exits —
+  **pass**. Pipe: `/tasks` → `no tasks`; `/tasks stop t9` → `no task t9:
+  there are none` — **pass**. (`orrery-cli/tests/tasks.rs`)
+- Harness, real processes: survives a cancelled run, killed with the
+  session (`killed`), `lost` after a crash on `--resume`, never restarted;
+  Esc on an attached task stops it and its sub-agent (`stopped`, kept) —
+  **pass**. (`orrery-harness/tests/tasks.rs`)
+- The TUI side over this host: D2's ConPTY run below.
+- runs-agents/B "producer stays Thinking after its sub-agent is stopped":
+  not reproduced with a finishing fixture (`stopping_the_only_sub_agent_wakes_its_producer`);
+  D2's fixture ends in `never-ends`, which repeats for the producer's next
+  pass.
+
+## 2026-09-28 · feat/harness_claude-0917 (uncommitted plan 32 D2) · background tasks in the clients (decision 0027), by Claude via ConPTY
+
+- Fixture provider (`spawn_agents` one task, the brief pass, `never-ends`),
+  sandbox home, trusted scratch workspace; ratatui and Ink.
+- clients-ratatui/D2 at 100 columns, both clients: `/tasks` idle →
+  `Tasks 0 · no tasks running`, esc closes; `split it` → footer `1 task`;
+  `/tasks` while the run works → the list at once (first run: it was
+  `queued:` behind the run — **fixed**, now sent at once); `x` → `■`, count
+  gone; esc closes, the run keeps working; a click on `✕` stops the row —
+  **pass** in both.
+- [narrow][mono] 40 columns, `ORRERY_THEME=mono`: `[running] agent sub-1 ·
+  count…  8s ✕`, `1 task` kept — **pass** in both.
+- Seen, not the clients': after its only sub-agent is stopped the main turn
+  stays `Thinking` (the `spawn_agents` call still waits).
+
+## 2026-09-27 · feat/harness_claude-0917 (uncommitted plan 32 A) · quit is not cancel (decision 0028), by Claude via ConPTY + pipe
+
+- Fixture provider (`spawn_agents` one task, the brief pass, then
+  `never-ends`), sandbox home, trusted scratch workspace.
+- ratatui and Ink (100 cols): `split it` → `sub-1` in the agents panel →
+  `ctrl+d` → exits in 0.1s; `orrery --continue` → the run starts by itself,
+  `[resumed] These agents were interrupted … sub-1 (created by main)`, then
+  the answer — **pass** in both.
+- ratatui and Ink: `split it` → Esc Esc (`× interrupted`) → `ctrl+d` →
+  `--continue` → the welcome, nothing starts — **pass** in both.
+- Ink did not exit after `ctrl+d`, busy or idle: `waitUntilExit` resolved
+  but the open subscription kept Node alive, and `--ui ink` waited on it.
+  Fixed: the wrapper exits once stdout is flushed. The old ⚠ "Ink `ctrl+d`
+  does not quit in fullscreen" no longer reproduces; removed.
+- `serve` mid-agent, stopped by `CTRL_BREAK` (a new process group; the
+  ConPTY driver's `` is not delivered as a signal) → exits `0`;
+  `--continue run -p "go on" --json` → `[resumed] … sub-1` — **pass**.
+- Pipe and `run -p`: `orrery-cli/tests/resume.rs` (quit mid-agent, kill
+  mid-agent, cancel then `--continue`, empty session skipped).
+- Not driven by hand: `/code-reviewer` then `ctrl+d` (covered by
+  `orrery-harness/tests/resume.rs`), the terminal window closing, `run -p`
+  `^C` in a real console.
+
+## 2026-09-27 · feat/harness_claude-0917 (uncommitted plan 32 C) · surface ids (decision 0025), by Claude via ConPTY + pipe
+
+- Fixture provider, an agent file in a sandbox home, a review pass with
+  `delay_ms: 4000`.
+- ratatui (80, 40, 60 cols) and Ink (80): `/code-reviewer review the diff` →
+  `● code-reviewer · running` / `review the diff`, then the same block
+  `▸ code-reviewer · done · 4s` with `+1 lines · ctrl+o` — **pass** in both;
+  no agents-panel row.
+- Model's call (`review my code` → `agents.spawn`): the running block under
+  the call, folded into it as `⎿ ▸ code-reviewer · done` — **pass** in
+  both. With plan 32 B the block appears once the brief pass is spent
+  (nothing to draw before the agent exists).
+- Bare `/code-reviewer` → `✗ error · usage: /code-reviewer <task> · task:
+  What it should do` — **pass** in both; down a pipe it is the `RUN_ERROR`.
+- `run -p --json`: one `STATE_DELTA` at `/surfaces/<id>` (`running`), then
+  the `TOOL_CALL_RESULT` surface under the same id (`done`) — **pass**.
+
+## 2026-09-27 · feat/harness_claude-0917 (uncommitted plan 32 B) · briefs (decision 0026), by Claude via ConPTY
+
+- Fixture provider (passes: `agents.spawn` call, brief, review, answer);
+  `[extensions.agents] dirs = [<a folder with code-reviewer.md>]`; a trusted
+  scratch workspace; ratatui at 100×30.
+- runs-agents/B2: `review my code` → `● agents.spawn code-reviewer`, then
+  `▸ code-reviewer · done` with the review pass's text (so the brief pass was
+  spent first), then the answer; the brief's text never in the thread; the
+  turn says `114 tok` — the brief's 100 + 14, charged to the main agent —
+  **pass**.
+- Non-interactive: `orrery-cli/tests/subagents.rs`
+  `a_sub_agent_starts_from_the_brief_its_creator_wrote` (`run -p --json`,
+  `briefPrompt` from the file) — **pass**.
+- Ink not driven this time.
+
 ## 2026-09-27 · folded tool lines (decision 0024), by Claude via ConPTY
 
 - Fixture provider; a main-agent turn running `glob **` over 300 files, then

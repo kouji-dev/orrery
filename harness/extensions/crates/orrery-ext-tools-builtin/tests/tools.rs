@@ -14,7 +14,7 @@
 //! for, and what it does with every answer the broker can give.
 
 use orrery_ext_api::testing::{BrokerCall, TestHarness, load_for_test};
-use orrery_ext_api::{NativeExtension, ToolBudget};
+use orrery_ext_api::{NativeExtension, SpawnOutput, ToolBudget};
 use orrery_ext_tools_builtin::{BuiltinTools, MANIFEST};
 use orrery_proto::Outcome;
 use serde_json::{Value, json};
@@ -322,6 +322,113 @@ async fn bash_runs_the_command_through_the_broker() {
     }
 }
 
+/// Session `01a0e778`: a timeout came back as `truncated, 0 bytes`. It is its
+/// own outcome, with the window, the output so far and what to do next.
+#[tokio::test]
+async fn bash_timeout_is_its_own_outcome_with_the_output_so_far() {
+    let harness = rig().with_spawn_output(
+        shell(),
+        SpawnOutput {
+            status: None,
+            stdout: b"scanned 3 of 9\n".to_vec(),
+            stderr: Vec::new(),
+            truncated: false,
+            timed_out: true,
+        },
+    );
+    let outcome = call_with(
+        &harness,
+        "bash",
+        json!({ "command": "du -sh *", "timeout_ms": 30_000 }),
+        ToolBudget::new(120_000, 1 << 20),
+        CancellationToken::new(),
+    )
+    .await;
+    let Outcome::Failed { code, message } = &outcome else {
+        panic!("a timeout is a failure the model reads, not a cut: {outcome:?}");
+    };
+    assert_eq!(code, "timed-out");
+    assert!(message.contains("timed out after 30s"), "{message}");
+    assert!(
+        message.contains("scanned 3 of 9"),
+        "the output so far: {message}"
+    );
+    assert!(
+        message.contains("timeout_ms") && message.contains("60000"),
+        "the hint names the argument and a longer value: {message}"
+    );
+    assert!(!message.contains("at most"), "the call's wall clock is not a ceiling: {message}");
+
+    // Nothing printed says so, rather than an empty block.
+    let silent = rig().with_spawn_output(
+        shell(),
+        SpawnOutput {
+            timed_out: true,
+            ..SpawnOutput::default()
+        },
+    );
+    let outcome = call(&silent, "bash", json!({ "command": "ping -t x" })).await;
+    assert!(text_of(&outcome).contains("printed nothing"), "{outcome:?}");
+}
+
+/// Decision 0032 §3: `timeout_ms` may lengthen the call's wall clock, not only
+/// shorten it — the window a timeout reports is the one asked for.
+#[tokio::test]
+async fn bash_timeout_ms_may_lengthen_the_call_wall_clock() {
+    let harness = rig().with_spawn_output(
+        shell(),
+        SpawnOutput {
+            timed_out: true,
+            ..SpawnOutput::default()
+        },
+    );
+    let outcome = call_with(
+        &harness,
+        "bash",
+        json!({ "command": "du -sh *", "timeout_ms": 600_000 }),
+        ToolBudget::new(30_000, 1 << 20),
+        CancellationToken::new(),
+    )
+    .await;
+    let Outcome::Failed { message, .. } = &outcome else {
+        panic!("a timeout: {outcome:?}");
+    };
+    assert!(message.contains("timed out after 600s"), "not clamped to 30 s: {message}");
+
+    // And the description says the default and that it can be lengthened.
+    let tools = BuiltinTools::new().tools();
+    let bash = tools.iter().find(|t| t.name == "bash").expect("bash is offered");
+    assert!(bash.description.contains("5 minutes"), "{}", bash.description);
+    assert!(bash.description.contains("shorten or lengthen"), "{}", bash.description);
+}
+
+/// The model is told which OS and which shell, so it does not reach for `du`
+/// on Windows.
+#[test]
+fn bash_names_the_os_and_the_shell() {
+    let tools = BuiltinTools::new().tools();
+    let bash = tools
+        .iter()
+        .find(|t| t.name == "bash")
+        .expect("bash is offered");
+    if cfg!(windows) {
+        assert!(bash.description.contains("Windows"), "{}", bash.description);
+        assert!(bash.description.contains("cmd.exe"), "{}", bash.description);
+        assert!(
+            bash.description.contains("powershell -NoProfile -Command"),
+            "how to reach PowerShell: {}",
+            bash.description
+        );
+    } else {
+        assert!(bash.description.contains("/bin/sh"), "{}", bash.description);
+        assert!(
+            bash.description.contains(std::env::consts::OS),
+            "{}",
+            bash.description
+        );
+    }
+}
+
 #[tokio::test]
 async fn bash_denied_is_a_denial_not_an_error() {
     let harness = read_only();
@@ -396,7 +503,10 @@ async fn glob_lists_only_what_matches() {
         .with_file(format!("{WS}/b.txt"), "");
     let outcome = call(&harness, "glob", json!({ "pattern": "*.rs", "path": WS })).await;
     let text = text_of(&outcome);
-    assert_eq!(text, "a.rs", "relative to the root, forward slashes: {text}");
+    assert_eq!(
+        text, "a.rs",
+        "relative to the root, forward slashes: {text}"
+    );
 }
 
 #[tokio::test]

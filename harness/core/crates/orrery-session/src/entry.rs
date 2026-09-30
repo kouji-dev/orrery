@@ -94,6 +94,27 @@ pub enum EntryKind {
         /// Its own system prompt (decision 0021), so a restore gets it back.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         system_prompt: Option<String>,
+        /// The brief it started from (decision 0026), so a restore gets it
+        /// back. Since decision 0034 an agent is recorded before its brief is
+        /// written: the brief is then in its `agent.briefed`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        brief: Option<String>,
+    },
+    /// A spawned agent's brief was written, or was not and it starts from
+    /// its task (decision 0034 §2): what a restore gives it back.
+    #[serde(rename = "agent.briefed")]
+    AgentBriefed {
+        /// Which agent.
+        id: String,
+        /// The brief it starts from; absent when it starts from its task.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        brief: Option<String>,
+        /// Its budget share, the brief's cap and cost in it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        budget: Option<orrery_proto::Budget>,
+        /// `no brief: <why>`, when it has none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
     },
     /// An agent's status or availability changed.
     #[serde(rename = "agent.status")]
@@ -197,6 +218,44 @@ pub enum EntryKind {
         /// The key path.
         key: String,
     },
+    /// A task began (decision 0027): an agent, or a process core started.
+    #[serde(rename = "task.started")]
+    TaskStarted {
+        /// Its id in the session.
+        id: String,
+        /// `agent`, `process`.
+        kind: String,
+        /// What a person reads: the agent's id, or the command.
+        label: String,
+        /// Whether the main thread waits on it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        attached: bool,
+        /// The agent, for an agent task.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+        /// The port it serves on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        port: Option<u16>,
+        /// Where its output goes.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        log: Option<String>,
+        /// Its process id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pid: Option<u32>,
+        /// When, in unix milliseconds.
+        started_ms: i64,
+    },
+    /// A task's state changed.
+    #[serde(rename = "task.status")]
+    TaskStatus {
+        /// Which task.
+        id: String,
+        /// `running`, `done`, `stopped`, `killed`, `failed`, `exited`, `lost`.
+        state: String,
+        /// How a process ended, when it did by itself.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit: Option<i32>,
+    },
 }
 
 impl EntryKind {
@@ -208,6 +267,7 @@ impl EntryKind {
             EntryKind::RunStart { .. } => "run.start",
             EntryKind::RunStop { .. } => "run.stop",
             EntryKind::AgentSpawned { .. } => "agent.spawned",
+            EntryKind::AgentBriefed { .. } => "agent.briefed",
             EntryKind::AgentStatus { .. } => "agent.status",
             EntryKind::AgentMessage { .. } => "agent.message",
             EntryKind::InboxSent { .. } => "inbox.sent",
@@ -218,6 +278,8 @@ impl EntryKind {
             EntryKind::Command { .. } => "command",
             EntryKind::CommandResult { .. } => "command.result",
             EntryKind::SettingChange { .. } => "setting.change",
+            EntryKind::TaskStarted { .. } => "task.started",
+            EntryKind::TaskStatus { .. } => "task.status",
         }
     }
 
@@ -274,6 +336,19 @@ mod tests {
                 owner: Some("subagents".into()),
                 model: Some("small".into()),
                 system_prompt: Some("You review.".into()),
+                brief: Some("Review src/lib.rs only.".into()),
+            },
+            EntryKind::AgentBriefed {
+                id: "sub-1".into(),
+                brief: Some("Review src/lib.rs only.".into()),
+                budget: None,
+                note: None,
+            },
+            EntryKind::AgentBriefed {
+                id: "sub-2".into(),
+                brief: None,
+                budget: None,
+                note: Some("no brief: the model wrote an empty brief".into()),
             },
             EntryKind::AgentStatus {
                 id: "sub-1".into(),
@@ -321,6 +396,22 @@ mod tests {
                 status: "ok".into(),
             },
             EntryKind::SettingChange { key: "model".into() },
+            EntryKind::TaskStarted {
+                id: "t1".into(),
+                kind: "process".into(),
+                label: "pnpm dev".into(),
+                attached: false,
+                agent: None,
+                port: Some(5173),
+                log: Some("t1.log".into()),
+                pid: Some(42),
+                started_ms: 1,
+            },
+            EntryKind::TaskStatus {
+                id: "t1".into(),
+                state: "lost".into(),
+                exit: None,
+            },
         ]
     }
 

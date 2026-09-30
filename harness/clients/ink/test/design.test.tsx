@@ -9,9 +9,10 @@
 import { render } from "ink-testing-library";
 import { describe, expect, it } from "vitest";
 
-import { type Frame, SurfaceStore } from "@orrery/client";
+import { type Frame, SurfaceStore, conformance } from "@orrery/client";
 
 import { App } from "../src/app.js";
+import { styleOf } from "../src/paint.js";
 import { Screen } from "../src/screen.js";
 import { FakeConnection, settle } from "./fake.js";
 
@@ -263,6 +264,36 @@ describe("the design's screen", () => {
     expect(text).toContain("+2 lines · ctrl+o");
   });
 
+  // Decision 0025: an attached agent is one block from spawn to end — the
+  // host's `running` block under the agent's id is replaced in place as its
+  // step changes, then by its result, folded into the call; a block published
+  // again in a later turn changes where it was drawn. As ratatui draws it.
+  it("draws an attached agent as one block from spawn to end", async () => {
+    const { readFileSync } = await import("node:fs");
+    const fixture = readFileSync(new URL("../../conformance/ui-agent-block.jsonl", import.meta.url), "utf8");
+    const events = fixture
+      .split(/\r?\n/)
+      .filter((l) => l.startsWith('{"ev"'))
+      .map((l) => (JSON.parse(l) as { ev: { seq: number } }).ev);
+    const upto = (n: number) => Screen.text(screenOf([screen(), ...events.filter((e) => e.seq <= n)]).draw(80, 30));
+    const blocks = (text: string) => text.split("\n").filter((l) => l.includes("code-reviewer ·")).length;
+
+    let text = upto(5);
+    expect(text).toContain("● code-reviewer · running");
+    expect(text).toContain("review the diff");
+    text = upto(6);
+    expect(text).toContain("running read");
+    expect(blocks(text)).toBe(1);
+    text = upto(8);
+    expect(text).toContain("▸ code-reviewer · done · 12s");
+    expect(text).not.toContain("· running");
+    expect(blocks(text)).toBe(1);
+    text = upto(14);
+    expect(text).toContain("■ code-reviewer · stopped · 4s");
+    expect(text).not.toContain("review the tests");
+    expect(blocks(text)).toBe(2);
+  });
+
   // Decision 0024: every call is one folded line with no output; ctrl+o opens
   // the last expandable item (the bash call, after the reasoning and the read),
   // and a click opens the one clicked — as ratatui does.
@@ -401,6 +432,19 @@ describe("the design's screen", () => {
     s.key({ code: "backspace" });
     expect(s.key({ code: "char", ch: "c", ctrl: true })).toEqual([]);
     expect(s.key({ code: "char", ch: "c", ctrl: true })).toEqual([{ t: "exit" }]);
+  });
+
+  // Decision 0028: quitting is not cancelling. ^D leaves, busy or asked;
+  // the host closes what runs, and `--continue` carries it on.
+  it("ctrl+d leaves without cancelling, busy or asked", async () => {
+    const busy = screenOf([screen(), { type: "RUN_STARTED", threadId: "s", runId: "t1" }]);
+    expect(busy.key({ code: "char", ch: "d", ctrl: true })).toEqual([{ t: "exit" }]);
+    const asked = screenOf([screen(), ...consent("p1", "Bash: npm test")]);
+    expect(asked.key({ code: "char", ch: "d", ctrl: true })).toEqual([{ t: "exit" }]);
+    const t = await mount([screen(), { type: "RUN_STARTED", threadId: "s", runId: "t1" }]);
+    await t.key("\u0004");
+    expect(t.connection.calls.filter((c) => c.what === "cancel")).toEqual([]);
+    await t.done();
   });
 });
 
@@ -611,5 +655,381 @@ describe("the overlays ratatui opens (palette, cost, history)", () => {
     expect(out).not.toContain("? or esc");
     expect(out).toContain("search commands, settings, sessions");
     await t.done();
+  });
+});
+
+describe("the background tasks (decision 0027)", () => {
+  const rows = [
+    { id: "t1", kind: "agent", label: "sub-1 · count the crates in the workspace", state: "running", age: "12s" },
+    { id: "t2", kind: "process", label: "pnpm dev", state: "running", age: "3m", port: 5173 },
+    { id: "t3", kind: "agent", label: "sub-2 · read the tests", state: "done", age: "40s" },
+  ];
+  const open = (items: object[] = rows, running = 2): Nodes => ({
+    footer: { type: "footer", children: ["status"], tasks: running },
+    tasks: { type: "element", el: "tasks", props: { items, cursor: null } },
+    dock: { children: ["tasks"] },
+  });
+  const close = { t: "ui", node: "tasks", action: "close", value: null };
+
+  it("counts running tasks in the footer, hidden at none, kept at 40 columns", () => {
+    const counted = (n: number, w: number) =>
+      Screen.text(screenOf([screen({ footer: { type: "footer", children: ["status"], tasks: n } }, true)]).draw(w, 20));
+    expect(counted(2, 80).split("\n").at(-1)).toContain("2 background tasks");
+    expect(counted(1, 40)).toContain("1bg");
+    expect(counted(0, 80)).not.toContain(" task");
+  });
+
+  it("moves, stops the selected running row with x, and closes on esc or enter", () => {
+    const s = screenOf([screen(open(), true)]);
+    const text = Screen.text(s.draw(80, 24)).split("\n");
+    const head = text.findIndex((l) => l.includes("Tasks 3"));
+    expect(head).toBeGreaterThanOrEqual(0);
+    expect(text[head + 1]?.startsWith("❯ ")).toBe(true);
+    expect(text[head + 2]).toContain(":5173");
+    expect(text.join("\n")).toContain("x stop");
+    expect(s.takesTyping()).toBe(false);
+    expect(s.key({ code: "char", ch: "a" })).toEqual([]);
+    expect(s.text).toBe("");
+    expect(s.key({ code: "down" })).toEqual([]);
+    expect(Screen.text(s.draw(80, 24)).split("\n")[head + 2]?.startsWith("❯ ")).toBe(true);
+    expect(s.key({ code: "char", ch: "x" })).toEqual([{ t: "command", name: "tasks", args: "stop t2" }]);
+    s.key({ code: "down" });
+    expect(s.key({ code: "char", ch: "x" })).toEqual([]);
+    expect(s.key({ code: "esc" })).toEqual([close]);
+  });
+
+  it("asks for a row's view on enter: the agent for an agent, the task for a process (decision 0031 §3)", () => {
+    const items = [
+      { id: "t1", kind: "agent", agent: "sub-1", label: "sub-1 · count the crates", state: "running", age: "12s" },
+      { id: "t2", kind: "process", label: "pnpm dev", state: "running", age: "3m" },
+    ];
+    const s = screenOf([screen(open(items), true)]);
+    expect(Screen.text(s.draw(80, 24))).toContain("enter view");
+    expect(s.key({ code: "enter" })).toEqual([{ t: "ui", node: "tasks", action: "view.switch", value: { agent: "sub-1", task: "t1" } }]);
+    s.key({ code: "down" });
+    expect(s.key({ code: "enter" })).toEqual([{ t: "ui", node: "tasks", action: "view.switch", value: { task: "t2" } }]);
+  });
+
+  it("stops a running row on a click on its ✕, and nothing elsewhere", () => {
+    const s = screenOf([screen(open(), true)]);
+    const text = Screen.text(s.draw(80, 24)).split("\n");
+    const head = text.findIndex((l) => l.includes("Tasks 3"));
+    const col = Array.from(text[head + 1]!).indexOf("✕");
+    expect(col).toBeGreaterThan(0);
+    expect(s.clickAt(col, head + 1)).toEqual([{ t: "command", name: "tasks", args: "stop t1" }]);
+    expect(s.clickAt(4, head + 1)).toEqual([]);
+    expect(s.clickAt(col, head + 3)).toEqual([]);
+  });
+
+  it("cuts labels at 40 columns and says states in words without colour", () => {
+    const narrow = Screen.text(screenOf([screen(open(), true)]).draw(40, 24)).split("\n");
+    const head = narrow.findIndex((l) => l.includes("Tasks 3"));
+    expect(narrow[head + 1]).toContain("…");
+    expect(narrow[head + 1]?.trimEnd().endsWith("✕")).toBe(true);
+    expect(narrow[head + 2]).toContain("proc");
+    const store = new SurfaceStore();
+    for (const f of numbered([screen(open(), true)])) store.apply(f);
+    const mono = new Screen(store, "mono");
+    mono.sync();
+    const text = Screen.text(mono.draw(80, 24));
+    expect(text).toContain("[running]");
+    expect(text).toContain("[done]");
+  });
+
+  it("sends /tasks at once while a run works, never queued", () => {
+    const s = screenOf([screen(), { type: "RUN_STARTED", threadId: "s", runId: "r" }]);
+    s.text = "/tasks";
+    expect(s.key({ code: "enter" })).toEqual([{ t: "command", name: "tasks" }]);
+    expect(s.queued).toEqual([]);
+  });
+
+  it("says no tasks running when empty, and esc closes it", async () => {
+    const t = await mount([screen(open([], 0), true)]);
+    expect(t.frame()).toContain("no tasks running");
+    await t.key(ESC);
+    expect(t.connection.of("uiIntent").map((c) => c.args)).toEqual([["tasks", "close", null]]);
+    expect(t.connection.of("cancel")).toEqual([]);
+    await t.done();
+  });
+});
+
+describe("the task indicator (decision 0031 §1–§3)", () => {
+  const counted = (agents: number, tasks: number): Nodes => ({ footer: { type: "footer", children: ["status"], tasks, agents } });
+  const open = { t: "ui", node: "tasks", action: "open", value: null };
+  /** A screen with one line already sent, so there is history to walk. */
+  const sent = (agents = 2, tasks = 1, kind?: "mono") => {
+    const store = new SurfaceStore();
+    for (const f of numbered([screen(counted(agents, tasks), true)])) store.apply(f);
+    const s = new Screen(store, kind ?? "graphite");
+    s.sync();
+    s.text = "hello";
+    s.key({ code: "enter" });
+    return s;
+  };
+
+  it("counts agents and background tasks by kind, short at 40 columns", () => {
+    expect(Screen.text(sent().draw(100, 20))).toContain("2 agents · 1 background task");
+    expect(Screen.text(sent().draw(40, 20))).toContain("2a · 1bg");
+    const one = Screen.text(sent(1, 0).draw(100, 20));
+    expect(one).toContain("1 agent ");
+    expect(one).not.toContain("background");
+  });
+
+  it("↓ reaches it only from the newest history, ↑ gives the keys back", () => {
+    const s = sent();
+    expect(s.key({ code: "up" })).toEqual([]);
+    expect(s.text).toBe("hello");
+    expect(s.key({ code: "down" })).toEqual([]);
+    expect(s.text).toBe("");
+    expect(Screen.text(s.draw(100, 20))).not.toContain("enter tasks");
+    expect(s.key({ code: "down" })).toEqual([]);
+    const rows = s.draw(100, 20);
+    expect(Screen.text(rows)).toContain("enter tasks");
+    expect(rows.some((l) => l.some((g) => g.k === "t" && g.text.startsWith("2 agents") && g.cls === "inv"))).toBe(true);
+    expect(s.key({ code: "up" })).toEqual([]);
+    expect(Screen.text(s.draw(100, 20))).not.toContain("enter tasks");
+    s.key({ code: "char", ch: "a" });
+    expect(s.text).toBe("a");
+    s.key({ code: "down" });
+    expect(Screen.text(s.draw(100, 20))).toContain("enter tasks");
+    s.key({ code: "char", ch: "b" });
+    expect(s.text).toBe("ab");
+  });
+
+  it("↓ does nothing when nothing runs", () => {
+    const s = sent(0, 0);
+    expect(s.key({ code: "down" })).toEqual([]);
+    expect(Screen.text(s.draw(100, 20))).not.toContain("enter tasks");
+  });
+
+  it("opens the list on enter or a click", () => {
+    const s = sent();
+    s.key({ code: "down" });
+    expect(s.key({ code: "enter" })).toEqual([open]);
+    const c = sent();
+    const text = Screen.text(c.draw(100, 20)).split("\n");
+    const row = text.findIndex((l) => l.includes("2 agents"));
+    const col = Array.from(text[row]!).join("").indexOf("2 agents");
+    expect(c.clickAt(col + 3, row)).toEqual([open]);
+  });
+
+  it("draws the ui-task-indicator conformance scenario in the fullscreen screen", () => {
+    const scenario = conformance.loadAll().find((x) => x.name === "ui-task-indicator");
+    expect(scenario).toBeDefined();
+    const s = new Screen(conformance.replay(scenario!), "graphite");
+    s.sync();
+    const text = Screen.text(s.draw(60, 14));
+    expect(text).toContain("Tasks 3");
+    expect(text).toContain("code-reviewer-1");
+    expect(text).toContain("enter view");
+    expect(text.split("\n").at(-1)).toContain("1a · 1bg");
+  });
+
+  it("marks focus with › without colour", () => {
+    const s = sent(2, 1, "mono");
+    s.key({ code: "down" });
+    expect(Screen.text(s.draw(100, 20))).toContain("› 2 agents · 1 background task");
+  });
+});
+
+describe("a view per agent (decision 0031 §4)", () => {
+  const finder = {
+    kind: "agent",
+    id: "dir-finder-1",
+    name: "dir-finder-1",
+    state: "running",
+    age: "3m",
+    turns: 8,
+    items: [
+      { t: "brief", text: "find the top 3 folders" },
+      { t: "tool", name: "builtin.bash", arg: "dir /s", state: "ok" },
+      { t: "tool", name: "builtin.glob", arg: "**/*", state: "running" },
+      { t: "text", text: "Counting the sizes now." },
+    ],
+  };
+  const log = {
+    kind: "process",
+    id: "t3",
+    name: "pnpm dev",
+    state: "running",
+    age: "2m",
+    port: 5173,
+    items: [
+      { t: "log", text: "ready in 300ms" },
+      { t: "log", text: "GET / 200" },
+    ],
+  };
+  const switchTo = (agent: string) => ({ t: "ui", node: "tasks", action: "view.switch", value: { agent } });
+  /** A screen on a view: main's thread has a turn, the host's `agentview` covers it, the input is labelled for it, the switcher offers three views; `agents` run. */
+  const viewing = (agents = 1, kind?: "mono", process = false) => {
+    const store = new SurfaceStore();
+    const views = process ? ["main", "dir-finder-1", "t3"] : ["main", "dir-finder-1", "code-reviewer-1"];
+    const input = process
+      ? { type: "input", placeholder: "t3's log is read-only · ↓ to switch views", mode: "disabled", commands: [], label: "log" }
+      : { type: "input", placeholder: "Message dir-finder-1 · it steers the agent", mode: "prompt", commands: [], label: "to dir-finder-1", hint: "enter sends to dir-finder-1 · ↓ views" };
+    const doc = screen(
+      {
+        root: { type: "layout", mode: "fullscreen", children: ["banner", "thread", "overlay", "dock", "input", "footer"] },
+        overlay: { type: "overlay", children: ["agent-view"] },
+        "agent-view": { type: "element", el: "agentview", props: process ? log : finder },
+        footer: { type: "footer", children: ["status"], agents, views, view: process ? "t3" : "dir-finder-1" },
+        input,
+      },
+      true,
+    );
+    const frames = numbered([
+      doc,
+      { type: "RUN_STARTED", threadId: "s", runId: "r1" },
+      { type: "TEXT_MESSAGE_START", messageId: "m1", role: "assistant" },
+      { type: "TEXT_MESSAGE_CONTENT", messageId: "m1", delta: "main's own answer" },
+      { type: "TEXT_MESSAGE_END", messageId: "m1" },
+      { type: "RUN_FINISHED", threadId: "s", runId: "r1" },
+    ]);
+    for (const f of frames) store.apply(f);
+    const s = new Screen(store, kind ?? "graphite");
+    s.sync();
+    return s;
+  };
+
+  it("covers the thread under its pinned header, labels the input, names the view", () => {
+    const s = viewing();
+    const rows = Screen.text(s.draw(100, 24)).split("\n");
+    const all = rows.join("\n");
+    expect(rows[0]!.startsWith("dir-finder-1 · running · 3m · 8 turns")).toBe(true);
+    expect(rows[1]!.startsWith("───")).toBe(true);
+    expect(all).toContain("> find the top 3 folders");
+    expect(all).toContain("dir /s");
+    expect(all).toContain("Counting the sizes now.");
+    expect(all).not.toContain("main's own answer");
+    expect(all).toContain("to dir-finder-1");
+    expect(all).toContain("views main · dir-finder-1 · code-reviewer-1");
+    s.text = "only count src";
+    expect(s.key({ code: "enter" })).toEqual([{ t: "submit", text: "only count src" }]);
+    const mono = Screen.text(viewing(1, "mono").draw(40, 24)).split("\n");
+    expect(mono[0]!.startsWith("dir-finder-1 · running")).toBe(true);
+    expect(mono.join("\n")).toContain("views main · ›dir-find · code-rev");
+    for (const r of mono) expect([...r].length).toBeLessThanOrEqual(40);
+  });
+
+  it("↓ reaches the switcher past the indicator; ←→ move, enter switches, ↑ goes back", () => {
+    const s = viewing();
+    expect(s.key({ code: "down" })).toEqual([]);
+    expect(Screen.text(s.draw(100, 24))).toContain("↓ views");
+    expect(s.key({ code: "down" })).toEqual([]);
+    expect(Screen.text(s.draw(100, 24))).toContain("←→ move · enter switch");
+    expect(s.key({ code: "left" })).toEqual([]);
+    expect(s.key({ code: "enter" })).toEqual([switchTo("main")]);
+    const idle = viewing(0);
+    idle.key({ code: "down" });
+    idle.key({ code: "right" });
+    expect(idle.key({ code: "enter" })).toEqual([switchTo("code-reviewer-1")]);
+    const back = viewing(0);
+    back.key({ code: "down" });
+    expect(back.key({ code: "up" })).toEqual([]);
+    back.key({ code: "char", ch: "a" });
+    expect(back.text).toBe("a");
+    const mono = viewing(0, "mono");
+    mono.key({ code: "down" });
+    mono.key({ code: "right" });
+    expect(Screen.text(mono.draw(100, 24))).toContain("›dir-finder-1 · [code-reviewer-1]");
+  });
+
+  it("draws each view in its state (decision 0033 §2): done green, failed red, stopped dim, the open one inverse; the header the same", () => {
+    const states = (s: Screen, seq: number) => {
+      s.store.apply({
+        seq,
+        type: "STATE_DELTA",
+        delta: [
+          { op: "add", path: "/ui/nodes/footer/views", value: ["main", "dir-finder-1", "run-2", "bad-3", "halt-4"] },
+          { op: "add", path: "/ui/nodes/footer/view_states", value: { "dir-finder-1": "done", "run-2": "running", "bad-3": "failed", "halt-4": "stopped" } },
+          { op: "replace", path: "/ui/nodes/agent-view/props/state", value: "done" },
+        ],
+      } as never);
+      s.sync();
+    };
+    const s = viewing();
+    states(s, 100);
+    const rows = s.draw(100, 24);
+    const bar = rows.find((l) => l.some((g) => g.k === "t" && g.text === "views "))!;
+    const cls = (text: string) => bar.flatMap((g) => (g.k === "t" && g.text === text ? [g.cls] : []))[0];
+    expect(["dir-finder-1", "run-2", "bad-3", "halt-4"].map(cls)).toEqual(["inv ok", "i", "er", "dd"]);
+    expect(styleOf("graphite", "inv ok").backgroundColor).toBe(styleOf("graphite", "ok").color);
+    const head = rows[0]!.flatMap((g) => (g.k === "t" && g.text === "done" ? [g.cls] : []));
+    expect(head).toEqual(["ok"]);
+    const mono = viewing(1, "mono");
+    states(mono, 100);
+    const text = Screen.text(mono.draw(100, 24));
+    expect(text).toContain("views main · ›dir-finder-1 ✓ · run-2 · bad-3 ✗ · halt-4 ■");
+    expect(text.split("\n")[0]!.startsWith("dir-finder-1 · done ✓")).toBe(true);
+    for (const r of Screen.text(mono.draw(40, 24)).split("\n")) expect([...r].length).toBeLessThanOrEqual(40);
+    // Left for main: the host drops the finished agent, and so does the switcher.
+    mono.store.apply({
+      seq: 101,
+      type: "STATE_DELTA",
+      delta: [
+        { op: "add", path: "/ui/nodes/footer/views", value: ["main", "run-2"] },
+        { op: "add", path: "/ui/nodes/footer/view_states", value: { "run-2": "running" } },
+        { op: "remove", path: "/ui/nodes/footer/view" },
+      ],
+    } as never);
+    mono.sync();
+    const left = Screen.text(mono.draw(100, 24));
+    expect(left).toContain("views ›main · run-2");
+    expect(left).not.toContain("dir-finder-1 ✓");
+  });
+
+  it("draws the ui-view-switcher-states conformance scenario in the fullscreen screen", () => {
+    const scenario = conformance.loadAll().find((x) => x.name === "ui-view-switcher-states");
+    expect(scenario).toBeDefined();
+    const s = new Screen(conformance.replay(scenario!), "mono");
+    s.sync();
+    const text = Screen.text(s.draw(80, 20));
+    expect(text.split("\n")[0]!.startsWith("sub-3 · stopped ■")).toBe(true);
+    expect(text).toContain("views main · ›sub-3 ■");
+    expect(text).not.toContain("sub-1");
+    expect(text).not.toContain("sub-2");
+  });
+
+  it("of a process is its log, and ↓ still reaches the switcher", () => {
+    const s = viewing(0, undefined, true);
+    const text = Screen.text(s.draw(100, 24));
+    expect(text.split("\n")[0]!.startsWith("pnpm dev · running · 2m · :5173 · log")).toBe(true);
+    expect(text).toContain("ready in 300ms");
+    s.key({ code: "down" });
+    s.key({ code: "left" });
+    s.key({ code: "left" });
+    expect(s.key({ code: "enter" })).toEqual([switchTo("main")]);
+  });
+
+  it("draws the ui-agent-view conformance scenario in the fullscreen screen", () => {
+    const scenario = conformance.loadAll().find((x) => x.name === "ui-agent-view");
+    expect(scenario).toBeDefined();
+    const s = new Screen(conformance.replay(scenario!), "graphite");
+    s.sync();
+    const text = Screen.text(s.draw(80, 20));
+    expect(text.split("\n")[0]).toContain("dir-finder-1 · done");
+    expect(text).toContain("The top 3 folders are src, docs and tests.");
+    expect(text).toContain("views main · dir-finder-1");
+    expect(text).not.toContain("main asked for it");
+  });
+});
+
+describe("typing in an agent's view (decision 0031 §4)", () => {
+  it("is sent at once while a run works, never queued behind main's", () => {
+    const store = new SurfaceStore();
+    const doc = screen(
+      {
+        root: { type: "layout", mode: "fullscreen", children: ["banner", "thread", "overlay", "dock", "input", "footer"] },
+        overlay: { type: "overlay", children: ["agent-view"] },
+        "agent-view": { type: "element", el: "agentview", props: { kind: "agent", name: "finder-1", state: "running", items: [] } },
+        footer: { type: "footer", children: ["status"], agents: 1, views: ["main", "finder-1"], view: "finder-1" },
+      },
+      true,
+    );
+    for (const f of numbered([doc, { type: "RUN_STARTED", threadId: "s", runId: "attached" }])) store.apply(f);
+    const s = new Screen(store, "graphite");
+    s.sync();
+    s.text = "only count src";
+    expect(s.key({ code: "enter" })).toEqual([{ t: "submit", text: "only count src" }]);
   });
 });

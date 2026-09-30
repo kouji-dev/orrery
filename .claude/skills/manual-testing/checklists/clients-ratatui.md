@@ -29,6 +29,13 @@ too (`clients-ink.md`).
   click opens / folds the newest.
 - [ ] [both] An agent's result block (`▸ code-reviewer · done`): `ctrl+o`
   opens and folds the newest; a click on its header toggles it.
+- [ ] [both] One block from spawn to end (decision 0025): with an agent
+  file and a slow fixture (`delay_ms`), `/code-reviewer review the diff` →
+  `● code-reviewer · running` over its step, then the **same** block
+  becomes `▸ code-reviewer · done · Ns` — never a second block, and not
+  counted in the footer's tasks (it is attached). Asked of the model (`agents.spawn`) the running
+  block sits under the call and folds into it when it returns. `[mono]`:
+  the state is a word (`running`, `done`, `stopped`).
 - [ ] [both] Ask for a file: `read notes.txt` → one folded line
   `● read notes.txt`, no output (decision 0024). A sub-agent's calls show
   the same way.
@@ -51,7 +58,9 @@ too (`clients-ink.md`).
   interrupt`; Enter → `↳ steer: …` in the thread and the agent's next step
   uses it.
 - [ ] [both] `esc` → the turn stops at once (`stopped`), input stays.
-- [ ] [both] `ctrl+c` twice on an empty input → quit; `ctrl+d` → stop and quit.
+- [ ] [both] `ctrl+c` twice on an empty input → quit; `ctrl+d` → quit at
+  once, busy or not: what runs ends `closed`, not cancelled, and
+  `--continue` carries it on (decision 0028).
   The session summary is printed to the normal screen.
 
 ## D · Commands and the dock
@@ -61,6 +70,9 @@ too (`clients-ink.md`).
 - [ ] [both] Commands are alphabetical (`/agents` before `/agents create`);
   with more than 6, `↓` past the sixth scrolls the popup and every command
   is reachable (the design has no "more" marker).
+- [ ] [both] A tool command typed bare that needs a field (`/code-reviewer`
+  with nothing after it) → no form: `✗ error · usage: /code-reviewer
+  <task> · task: What it should do` (decision 0025); nothing runs.
 - [ ] [both] `/help` lists every command, including extension ones
   (`/theme` when `[extensions.theme]` is declared).
 - [ ] [both] `/model` → the question sits in the **dock** above the input,
@@ -73,6 +85,113 @@ too (`clients-ink.md`).
 - [ ] `ctrl+r` → search what you sent before.
 - [ ] `shift+↑` → select last prompt: `c` copy, `r` retry, `e` edit.
 - [ ] `!git status` → output shown; sent with the next message.
+
+## D2 · Background tasks (decision 0027)
+
+The subagents panel (L2·14) is gone: nothing appears in the dock by itself
+while sub-agents work.
+
+- [ ] [both] Ask for sub-agents (`split it`, fixture `spawn_agents`) → the
+  footer's indicator says what runs by kind (§D3); it counts down as they
+  finish. [narrow] at 40 columns it stays, short; the model is cut first.
+- [ ] [both] `/tasks` (also while a run works: it opens at once, never
+  `queued:`) → `Tasks N` in the dock: `❯` on the first row; each
+  row `● agent sub-1 · <task>   12s  ✕` (a process: `proc`/`process`, its
+  command, `:port`). Finished rows stay, dimmed, with their word (`✓ done`,
+  `■ stopped`) and no `✕`. The footer says `↑↓ move · enter view · x stop · esc close`.
+- [ ] [both] `↑↓` moves the cursor; typing goes nowhere while the list is
+  open; `x` on a running row stops it (its row turns `■ stopped`, the count
+  goes down); `x` on a finished row does nothing.
+- [ ] [both] A click on a running row's `✕` stops that row; elsewhere on
+  the row nothing.
+- [ ] [both] `esc` closes the list, the input has the keys again — and a
+  run still working is **not** stopped by that esc. (`enter` on a row asks
+  for its view, §D3.)
+- [ ] [both] Nothing running: `/tasks` → `Tasks 0` · `no tasks running`;
+  `esc` closes it.
+- [ ] [mono] `ORRERY_THEME=mono` → states are words (`[running]`,
+  `[stopped]`); [narrow] 40 columns cut the label (`…`), keep age, port
+  and `✕`.
+
+## D3 · The task indicator (decision 0031 §1–§3)
+
+- [ ] [both] Nothing running → no indicator; `↓` on the input walks history
+  only.
+- [ ] [both] `split it` → the footer says `1 agent` (sub-agents and attached
+  agents such as `/code-reviewer …` are agents; a `tasks.start` process is
+  `1 background task`: `2 agents · 1 background task`). [narrow] 40 columns
+  → `1a`, `2a · 1bg`.
+- [ ] [both] Send a line, then `↑` → history; `↓` → back to the newest
+  (empty) line — **not** the indicator yet; `↓` again → the indicator is
+  focused: drawn inverse, the footer says `enter tasks · ↑ input`. [mono]
+  `› 1a` instead of inverse.
+- [ ] [both] Focused: `↑` or `esc` → back to the input; typing a letter →
+  back to the input, the letter typed.
+- [ ] [both] Focused: `enter` → the tasks list opens (a click on the
+  indicator does the same), `❯` on the first row, footer `↑↓ move · enter
+  view · x stop · esc close`.
+- [ ] [both] In the list: `enter` on an agent's row → the list closes and the
+  agent's view opens (§D4); `enter` on a process → its log (§D4).
+- [ ] [both] `esc` in the list → closed; typing reaches the input.
+
+## D4 · A view per agent (decision 0031 §4–§5, plan 33 E)
+
+Setup: `[extensions.agents]` and an agent file with `context: fresh` and
+`tools: [builtin.glob]` (`finder.md`); fixture passes `look` (a `glob`) and
+`answer` (`delay_ms: 7000`, then text) — `clients/conformance`'s
+`ui-agent-view` has the shapes.
+
+- [ ] [both] `/finder find the biggest folders` → main's thread shows only
+  `● finder · running` over its step; the footer shows `views main ·
+  finder-1` over its row, and `1 agent`.
+- [ ] [both] `↓` → indicator, `enter` → list, `enter` on `finder-1` → the
+  whole thread area is its view: pinned header `finder-1 · running · 5s · 1
+  turn` and a rule; its brief `> find the biggest folders`; `● glob *` as
+  one line; main's banner and turns are gone. The input reads `to finder-1 ›
+  Type to steer it`, hint `enter sends to finder-1 · ↓ views`; the switcher
+  selects `finder-1`.
+- [ ] [both] Watch: the header's age and turns tick, its answer appears when
+  its pass ends — no key pressed.
+- [ ] [both] Type `only count src` + `enter` (while the attached run works:
+  never `queued:`) → `↳ steer pending: only count src` until its thread has
+  it, then `> only count src` and its next answer; at the end the header says
+  `done · 3 turns`.
+- [ ] [both] `↓` (indicator, when something runs) then `↓` → the switcher
+  focused (cursor inverse), footer `←→ move · enter switch · ↑ back · esc
+  input`; `←` `enter` → main's thread as it was, with only the block
+  (`▸ finder · done · 14s`), none of the agent's tool lines.
+- [ ] [both] `↑` on the switcher → the indicator (or the input); `esc` → the
+  input; a letter → typed.
+- [ ] [both] A process's view (`enter` on a `proc` row) → header `pnpm dev ·
+  running · 2m · :5173 · log`, its log's last lines, following it; the input
+  is read-only (`log` label); `↓` still reaches the switcher.
+- [ ] [narrow][mono] 40 columns, `ORRERY_THEME=mono` → header `finder-1 ·
+  running · 5s · 1 turn`, `● glob *  [ok]`, switcher `views main ·
+  ›finder-1` (names cut to 8 characters); focused `views main ·
+  [›finder-1]`; nothing past 40.
+- [ ] [both] Quit on an agent's view, `--continue` → opens on main's.
+- Inline mode (not fullscreen) has no views (decision 0031 q1).
+
+## D5 · Switcher states (decision 0033 §1–§2, plan 34 C)
+
+Setup as §D4.
+
+- [ ] [both] Before opening it: `views ›main · finder-1` in mono; in colour
+  `main` inverse, `finder-1` plain (running).
+- [ ] [both] Open `finder-1` (§D4) → its entry inverse (ink behind); header
+  state `running` plain.
+- [ ] [both] Wait for its answer while on its view → the entry stays, now
+  green behind the text; header `done` green. Mono: `›finder-1 ✓`, header
+  `done ✓`.
+- [ ] [both] `↓ ↓ ← enter` → main; `finder-1` is gone from the switcher (the
+  row is gone when only main is left); it is still in `/tasks` (`done`) and
+  `agent_inspect`.
+- [ ] [both] An agent that fails (a budget stop: `--max-turns`-capped
+  sub-agent) while nobody looks leaves the switcher at once; opened from
+  `/tasks` it is back, red (`name ✗`). One stopped with `x` in `/tasks`
+  while its view is open is dim (`name ■`).
+- [ ] [narrow] 40 columns: names keep their first 8 characters
+  (`dir-find`); too many to fit → `views ‹ name ›  i/n`.
 
 ## E · Consent
 
@@ -92,6 +211,12 @@ too (`clients-ink.md`).
 - [ ] [both] [narrow] Resize to 80 then 40 columns mid-turn → no crash, no
   flicker, no lost scroll; footer and hints truncate sensibly.
 - [ ] [both] Fewer than 2 rows → still usable (spinner glyph mode).
+- [ ] [both] No flashing cursor (decision 0033 §3): while the banner's mark
+  traces itself, and while `/finder …` runs (its mark spinning), no `|` or
+  block flickers on the logo, on the agent's mark or in the input; the only
+  cursor is the steady block after what is typed. Byte check:
+  `p34D/capture.py` (ConPTY) → `cells_written_visible` only the exit
+  summary, `moves_while_visible: 0`.
 
 ## G · Session
 

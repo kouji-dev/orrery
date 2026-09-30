@@ -7,13 +7,13 @@ expression: screen
 │ ▲ none · /model to pick one                             │
 ╰─────────────────────────────────────────────────────────╯
 
-── Agents 2 ────────────────────────────────────── ctrl+a ──
-  ● sub-1    plan the change                              4s
-  ● sub-2    by sub-1 · read the tests                    2s
-  · closing 2 agents… esc again to force
+── Tasks 3 ──────────────────────────────────── esc close ──
+❯ ■ agent sub-1 · count the crates                    13s
+  ● proc  pnpm dev                            :5173    3m  ✕
+  ✓ agent sub-2 · read the tests                      40s
 ╭──────────────────────────────────────────────────────────╮
 │ ›  Ask anything · / commands                             │
 ╰──────────────────────────────────────────────────────────╯
   enter send · shift+enter newline · ↑ history
-default  ? keys · / commands · shift+tab mode
-— tok                                               no model
+default  ↑↓ move · enter view · x stop · esc close
+1bg  — tok                                          no model

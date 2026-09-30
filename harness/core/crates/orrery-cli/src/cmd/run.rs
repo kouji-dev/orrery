@@ -73,23 +73,50 @@ pub fn dispatch(cli: &Cli, prompt: &str) -> ! {
         // at a frame budget, and a merged frame would be a frame a `--json`
         // reader never saw.
         let stream = hub.subscribe(Duration::ZERO);
-        let running = tokio::spawn(Session::submit(
+        // ^C or the terminal closing is leaving, not cancelling (decision
+        // 0028): the run ends `closed`, and `--continue` carries it on.
+        let closer = {
+            let harness = Arc::clone(&harness);
+            tokio::spawn(async move {
+                crate::cmd::interactive::quit_signal(true).await;
+                harness.close();
+            })
+        };
+        let log = harness.recorder().clone();
+        let ending = Arc::clone(&harness);
+        // Sub-agents run in the background (decision 0032): each report
+        // that reaches an idle main starts another run, and the frames end
+        // after the last one.
+        let (wakes_tx, wakes) = tokio::sync::mpsc::unbounded_channel();
+        harness
+            .agents()
+            .set_main_waker(Arc::new(move |wake| wakes_tx.send(wake.clone()).is_ok()));
+        let (total_tx, total) = tokio::sync::watch::channel(None);
+        let running = tokio::spawn(runs(
             harness,
             Arc::clone(&publisher),
             turn,
             prompt,
-            CancellationToken::new(),
+            wakes,
+            total_tx,
         ));
         if let Some(renderer) = &mut renderer {
-            let mut frames = HubFrames::new(stream, true);
+            let mut frames = HubFrames::runs(stream, total);
             if let Err(e) = renderer.render(&mut frames, &NoControl).await {
                 fail(Exit::Kernel, format!("could not write events: {e}"));
             }
         }
-        running.await
+        let completed = running.await;
+        closer.abort();
+        // The session ends with the run: the processes it started go with it
+        // (decision 0027 §4), recorded `killed`.
+        ending.end_tasks(Duration::from_secs(2)).await;
+        // The process exits next: the session log gets everything first.
+        log.flush().await;
+        completed
     });
 
-    let completed = match completed {
+    let (completed, usage) = match completed {
         Ok(Ok(completed)) => completed,
         Ok(Err(e)) => fail(Exit::Kernel, e),
         Err(e) => fail(Exit::Kernel, format!("the turn panicked: {e}")),
@@ -97,7 +124,7 @@ pub fn dispatch(cli: &Cli, prompt: &str) -> ! {
 
     let spent = Spent {
         session: session_id,
-        usage: completed.stop.usage(),
+        usage,
         unpriced: priced.err(),
     };
     // stdout stays the answer, or pure AG-UI with `--json` (whose
@@ -110,6 +137,63 @@ pub fn dispatch(cli: &Cli, prompt: &str) -> ! {
     Exit::from_run(&completed.stop, &completed.tools).exit()
 }
 
+/// The prompt's run, then one run per report that reaches main while it is
+/// idle (decision 0032 §1), until no sub-agent works and none has a report
+/// on its way: every child has reported and main has answered. Each child
+/// is capped (16 turns by default, decision 0029), so this ends. The last
+/// run is the answer; the usage is every run's. `total` says how many runs
+/// there were once that is known, so the frames end after the last.
+async fn runs(
+    harness: Arc<orrery_harness::Harness>,
+    publisher: Arc<crate::session::Publisher>,
+    turn: TurnId,
+    prompt: String,
+    mut wakes: tokio::sync::mpsc::UnboundedReceiver<orrery_agents::Wake>,
+    total: tokio::sync::watch::Sender<Option<usize>>,
+) -> Result<(Completed, orrery_proto::Usage), orrery_kernel::KernelError> {
+    let mut completed = Session::submit(Arc::clone(&harness), Arc::clone(&publisher), turn, prompt, CancellationToken::new()).await?;
+    let mut usage = completed.stop.usage();
+    let mut count = 1;
+    // A run that did not complete (a cap, a refusal, ^C) ends `run` there.
+    while matches!(completed.stop, RunStop::Completed { .. }) {
+        let Some(wake) = next_wake(harness.agents(), &mut wakes).await else { break };
+        completed = Session::submit_led(
+            Arc::clone(&harness),
+            Arc::clone(&publisher),
+            TurnId::new(),
+            wake.text,
+            CancellationToken::new(),
+            Some(wake.headline),
+        )
+        .await?;
+        usage += completed.stop.usage();
+        count += 1;
+    }
+    let _ = total.send(Some(count));
+    Ok((completed, usage))
+}
+
+/// The next report for main, or `None` once nothing in the tree works and
+/// nothing is on its way to main.
+async fn next_wake(
+    agents: &orrery_agents::Agents,
+    wakes: &mut tokio::sync::mpsc::UnboundedReceiver<orrery_agents::Wake>,
+) -> Option<orrery_agents::Wake> {
+    let mut changes = agents.changes();
+    loop {
+        if let Ok(wake) = wakes.try_recv() {
+            return Some(wake);
+        }
+        if !agents.has_background() {
+            return None;
+        }
+        tokio::select! {
+            wake = wakes.recv() => return wake,
+            changed = changes.changed() => if changed.is_err() { return None },
+        }
+    }
+}
+
 /// What a person sees when they did not ask for events.
 ///
 /// The final text on stdout; anything that is not the answer on stderr, so
@@ -118,13 +202,25 @@ fn report(completed: &Completed) {
     match &completed.stop {
         RunStop::Completed { text, .. } => println!("{text}"),
         RunStop::BudgetExhausted { budget: kind, .. } => {
-            Report::warning(format!("stopped by a ceiling ({kind:?})"))
-                .step("raise it for one run", "orrery run --max-tokens <n>")
-                .step("or set it once", "a [budget] table in orrery.toml")
+            // Decision 0029: say which limit, and the flag and key that set it.
+            let (what, flag, key) = match kind {
+                orrery_proto::BudgetKind::Turns => ("turns", "orrery --max-turns <n> run -p …", "[budget] maxTurns"),
+                orrery_proto::BudgetKind::Usd => ("cost", "orrery --budget <usd> run -p …", "[budget] maxUsd"),
+                orrery_proto::BudgetKind::Tokens => ("tokens", "raise it in config", "[budget] maxTokens"),
+                _ => ("time", "raise it in config", "[budget] wallClockMs"),
+            };
+            Report::warning(format!("stopped by the {what} limit"))
+                .step("raise it for one run", flag)
+                .step("or set it once", format!("{key} in ~/.orrery/config.toml"))
                 .eprint();
         }
         RunStop::Cancelled { reason, .. } => {
             Report::warning(format!("cancelled ({reason:?})")).eprint();
+        }
+        RunStop::Closed { .. } => {
+            Report::warning("closed before it finished")
+                .step("carry it on", "orrery --continue run -p \"continue\"")
+                .eprint();
         }
         // The one ending a person can do something about without reading a
         // stack trace, so it is the one that gets the list.

@@ -30,8 +30,16 @@ pub const AGENT_KEYS: [&str; 9] = [
     "subagents",
 ];
 
-/// The keys a `budget = { .. }` may set, from `orrery_proto::Budget`.
-pub const BUDGET_KEYS: [&str; 4] = ["maxTurns", "maxTokens", "wallClockMs", "maxMicroUsd"];
+/// The keys a `budget = { .. }` or a `[budget]` table may set, from
+/// `orrery_proto::Budget`; `maxUsd` is dollars, `maxMicroUsd` the exact form
+/// (decision 0029).
+pub const BUDGET_KEYS: [&str; 5] = ["maxTurns", "maxTokens", "wallClockMs", "maxUsd", "maxMicroUsd"];
+
+/// The keys a run's `[budget]` table (bare or under a profile) may set: the
+/// [`BUDGET_KEYS`], and `toolTimeoutMs`, how long one tool call may run
+/// (decision 0032 §3).
+pub const RUN_BUDGET_KEYS: [&str; 6] =
+    ["maxTurns", "maxTokens", "wallClockMs", "maxUsd", "maxMicroUsd", "toolTimeoutMs"];
 
 /// Two layers claiming the same singleton.
 ///
@@ -92,6 +100,7 @@ pub fn validate(
 ) -> Result<Validation, ConfigError> {
     let mut out = Validation::default();
     agents(values)?;
+    budget(values)?;
     secrets(values)?;
     roles(values, manifest)?;
     out.conflicts = singletons(values);
@@ -123,6 +132,30 @@ fn secrets(values: &Provenanced) -> Result<(), ConfigError> {
                 ));
             }
         }
+    }
+    Ok(())
+}
+
+/// The `[budget]` table's keys, bare or under a profile (decision 0029): a
+/// misspelt one fails with its file, its line and the keys there are.
+fn budget(values: &Provenanced) -> Result<(), ConfigError> {
+    for key in values.keys() {
+        let parts: Vec<&str> = key.split('.').collect();
+        let field = match parts.as_slice() {
+            ["budget", field] | ["profile", _, "budget", field] => *field,
+            _ => continue,
+        };
+        if RUN_BUDGET_KEYS.contains(&field) {
+            continue;
+        }
+        let Some(slot) = values.winner(key) else {
+            continue;
+        };
+        return Err(ConfigError::invalid(
+            &slot.origin.file,
+            slot.origin.line,
+            format!("`{field}` is not a budget field: expected one of {}", RUN_BUDGET_KEYS.join(", ")),
+        ));
     }
     Ok(())
 }
@@ -339,6 +372,52 @@ paramz = { maxIterations = 2 }
         let err = validate(&vals, &DiscoveryManifest::default()).expect_err("it fails at load");
         assert_eq!(err.line(), Some(3), "{err}");
         assert!(err.to_string().contains("maxTokns"), "{err}");
+    }
+
+    /// Decision 0029: `[budget] maxUsd` is a key; a typo in the table fails
+    /// at load with the file, the line and the keys there are.
+    #[test]
+    fn the_budget_table_takes_max_usd_and_names_a_typo() {
+        let ok = "[budget]
+maxTurns = 40
+maxUsd = 3.5
+";
+        let vals = values(&[LayerFile::new(Layer::User, "config.toml", ok)]);
+        assert!(validate(&vals, &DiscoveryManifest::default()).is_ok());
+
+        let typo = "[budget]
+maxTurns = 40
+maxUSD = 3.5
+";
+        let vals = values(&[LayerFile::new(Layer::User, "config.toml", typo)]);
+        let err = validate(&vals, &DiscoveryManifest::default()).expect_err("it fails at load");
+        assert_eq!(err.line(), Some(3), "{err}");
+        let said = err.to_string();
+        assert!(said.contains("maxUSD") && said.contains("maxUsd, maxMicroUsd"), "{said}");
+
+        let profiled = "[profile.ci.budget]
+maxTurn = 4
+";
+        let vals = values(&[LayerFile::new(Layer::User, "config.toml", profiled)]);
+        let err = validate(&vals, &DiscoveryManifest::default()).expect_err("under a profile too");
+        assert!(err.to_string().contains("maxTurn"), "{err}");
+    }
+
+    /// Decision 0032 §3: `[budget] toolTimeoutMs` is a key; a misspelt one
+    /// names its file, its line and the key it meant.
+    #[test]
+    fn the_budget_table_takes_tool_timeout_ms_and_names_a_typo() {
+        let ok = "[budget]\ntoolTimeoutMs = 600000\n";
+        let vals = values(&[LayerFile::new(Layer::User, "config.toml", ok)]);
+        assert!(validate(&vals, &DiscoveryManifest::default()).is_ok());
+
+        let typo = "[budget]\nmaxTurns = 40\ntoolTimeoutMS = 600000\n";
+        let vals = values(&[LayerFile::new(Layer::User, "config.toml", typo)]);
+        let err = validate(&vals, &DiscoveryManifest::default()).expect_err("it fails at load");
+        assert_eq!(err.line(), Some(3), "{err}");
+        let said = err.to_string();
+        assert!(said.contains("config.toml"), "the file: {said}");
+        assert!(said.contains("toolTimeoutMS") && said.contains("toolTimeoutMs"), "{said}");
     }
 
     #[test]

@@ -142,6 +142,11 @@ pub fn kernel_config(values: &Provenanced, profile: &str, base: KernelConfig) ->
             .unwrap_or(out.budget.wall_clock_ms),
         max_micro_usd: keys.micro_usd("budget.max").or(out.budget.max_micro_usd),
     };
+    // How long one tool call may run (decision 0032 §3); the model's
+    // `timeout_ms` still shortens or lengthens one call.
+    if let Some(ms) = keys.u64("budget.toolTimeoutMs").filter(|ms| *ms > 0) {
+        out.tool_budget.wall_clock_ms = ms;
+    }
 
     out.retry = RetryPolicy {
         max_attempts: keys
@@ -583,6 +588,25 @@ mod tests {
         };
         assert_eq!(out.prices.micro_usd("m", &usage), Some(3_000_000));
         assert_eq!(out.prices.micro_usd("another", &usage), None);
+    }
+
+    /// Decision 0032 §3: a tool call waits 5 minutes unless `[budget]
+    /// toolTimeoutMs` says otherwise, bare or under a profile.
+    #[test]
+    fn tool_timeout_is_five_minutes_unless_the_file_says() {
+        let out = kernel_config(&values(""), "", KernelConfig::default());
+        assert_eq!(out.tool_budget.wall_clock_ms, 300_000);
+        assert_eq!(crate::default_tool_budget().wall_clock_ms, 300_000);
+
+        let vals = values(
+            "[budget]\ntoolTimeoutMs = 600000\n\
+             [profile.quick.budget]\ntoolTimeoutMs = 5000\n",
+        );
+        let out = kernel_config(&vals, "", KernelConfig::default());
+        assert_eq!(out.tool_budget.wall_clock_ms, 600_000);
+        assert_eq!(out.tool_budget.output_bytes, KernelConfig::default().tool_budget.output_bytes);
+        let quick = kernel_config(&vals, "quick", KernelConfig::default());
+        assert_eq!(quick.tool_budget.wall_clock_ms, 5_000);
     }
 
     #[test]

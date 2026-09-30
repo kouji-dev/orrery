@@ -453,6 +453,8 @@ pub(crate) struct Assembled {
     pub conversation: Arc<parking_lot::RwLock<(SessionId, BranchId)>>,
     pub scope: AgentScope,
     pub agents: Arc<orrery_agents::Agents>,
+    /// The session's tasks (decision 0027).
+    pub tasks: Arc<orrery_agents::Tasks>,
     pub offers: Arc<orrery_ext_api::offer::ExtRegistry>,
     pub recorder: crate::resume::Recorder,
     pub plan: Option<crate::resume::ResumePlan>,
@@ -607,6 +609,15 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     let agent_tools = orrery_agents::AgentTools::new();
     let tool_host: Arc<dyn orrery_tools::ToolHost> =
         orrery_agents::WithAgentTools::new(agent_tools.clone(), tool_host);
+    // The session's tasks (decision 0027): core's registry, its tools in
+    // front of the rest like the agent tools, its processes started through
+    // the same broker every spawn goes through, its log in the session log.
+    let tasks = orrery_agents::Tasks::new();
+    tasks.set_launcher(crate::tasks::PolicyLauncher::new(facade.clone()));
+    tasks.set_log_dir(config.state_dir.join("tasks").join(session.to_string()));
+    tasks.set_sink(recorder.task_sink());
+    let tool_host: Arc<dyn orrery_tools::ToolHost> =
+        orrery_agents::WithTaskTools::new(tasks.clone(), tool_host);
     // Tools extensions register at runtime (decision 0020) run their handler
     // here, once the registry's dispatch has checked the call.
     let tool_host: Arc<dyn orrery_tools::ToolHost> = Arc::new(OfferedTools {
@@ -633,6 +644,14 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     // Core's agent tools are fixed: no extension replaces them (decision
     // 0014 §4). Built-ins such as `builtin.bash` stay shadowable by name.
     registry.reserve(&agent_ext);
+    // The task tools (decision 0027), and `/tasks` is theirs. Not reserved:
+    // their names (`list`, `stop`) are other extensions' too, under their
+    // own ids.
+    let tasks_ext = orrery_proto::ExtId::new(orrery_agents::TASKS_EXT)
+        .expect("`tasks` is a valid extension id");
+    for spec in orrery_agents::tasks::specs() {
+        registry.register(&tasks_ext, Layer::Project, spec);
+    }
     // The same names, refused where an extension registers a tool, so a
     // clash fails its load naming the tool rather than vanishing.
     offers.reserve_names(orrery_agents::AgentTools::specs().into_iter().map(|s| s.name));
@@ -850,13 +869,17 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     // it once both exist.
     let agents = orrery_agents::Agents::with_timing(kernel.clone(), store.clone(), config.tree, config.timing);
     agent_tools.attach(&agents);
+    tasks.attach(&agents);
     // Every tree event goes to the session log, and onto the run's event
     // bus for whoever subscribed (decision 0014 §5).
     {
         let log = recorder.agent_sink();
         let bus = offers.bus().clone();
+        let tasks = tasks.clone();
         agents.set_sink(Arc::new(move |event| {
             log(event);
+            // An agent is a task (decision 0027): attached or background.
+            tasks.on_agent_event(event);
             for e in crate::events::of(event) {
                 bus.publish(e);
             }
@@ -869,6 +892,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         scope: scope.clone(),
         opened: parking_lot::Mutex::new(None),
         registry: registry.clone(),
+        recorder: recorder.clone(),
     }));
     // The router the config names, registered by an extension.
     if let Some(name) = &config.router {
@@ -927,6 +951,8 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         for (ext, key, value) in &plan.ext_state {
             offers.restore_state(ext, key, value.clone());
         }
+        // What ran is listed again; a process that was running is `lost`.
+        tasks.restore(plan.tasks.clone());
         Some(plan)
     } else {
         None
@@ -938,6 +964,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         plan,
         offers,
         agents,
+        tasks,
         kernel,
         registry,
         router,
@@ -1031,7 +1058,7 @@ pub fn provider_for(
 /// The per-call ceiling a profile has not overridden.
 #[must_use]
 pub fn default_tool_budget() -> ToolBudget {
-    ToolBudget::new(30_000, 1 << 20)
+    ToolBudget::new(orrery_kernel::DEFAULT_TOOL_TIMEOUT_MS, 1 << 20)
 }
 
 /// An extension's loop driver, as the kernel's.
@@ -1063,7 +1090,11 @@ struct TreeFacade {
     /// The tools this harness has, for an extension that names them to an
     /// agent it spawns (decision 0023).
     registry: Arc<Registry>,
+    /// The session log: a run this facade opens is recorded like any run
+    /// (decision 0028 §2), so a quit mid-way is continued.
+    recorder: crate::resume::Recorder,
 }
+
 
 impl TreeFacade {
     /// An attached agent asked for by the main thread while no run is going
@@ -1081,7 +1112,17 @@ impl TreeFacade {
             Arc::new(orrery_kernel::Inbox::new()),
             tokio_util::sync::CancellationToken::new(),
         );
+        let run = format!("{}{}", crate::resume::ATTACHED_RUN, orrery_proto::TurnId::new());
+        self.recorder.run_start(&run, &request.task);
         true
+    }
+
+    /// The run this facade opened ends `stop`: recorded, then ended.
+    fn end_attached(&self, stop: &str) {
+        if let Some(run) = self.recorder.current_run().filter(|r| r.starts_with(crate::resume::ATTACHED_RUN)) {
+            self.recorder.run_stop(&run, stop);
+        }
+        self.agents.end_run();
     }
 }
 
@@ -1092,14 +1133,22 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
         parent: &str,
         mut request: orrery_ext_api::offer::SpawnRequest,
     ) -> Result<String, String> {
-        // Only a fresh start is built (decision 0021); the others are refused
-        // by name rather than quietly run as something else.
+        // A context this build does not run is refused by name rather than
+        // quietly run as something else (decision 0021).
         if !request.context.built() {
             return Err(format!(
-                "context `{}` is not built yet; `fresh` and `fork` are",
+                "context `{}` is not built; use fresh, fork or summary",
                 request.context.as_str()
             ));
         }
+        // `Summary` (decision 0026): a brief written with the extension's
+        // prompt, or core's default when it gave none.
+        let brief_prompt = (request.context == orrery_ext_api::offer::SpawnContext::Summary).then(|| {
+            request
+                .brief_prompt
+                .take()
+                .unwrap_or_else(|| orrery_agents::DEFAULT_BRIEF_PROMPT.to_owned())
+        });
         let opened = self.open_for_attached(parent, &request);
         // How hard it is asked to work rides the task, as it always has.
         if let Some(effort) = request.effort.take() {
@@ -1139,7 +1188,14 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
                         name: request.name,
                         model: request.model,
                         system_prompt: request.system_prompt,
-                        fresh: request.context == orrery_ext_api::offer::SpawnContext::Fresh,
+                        fresh: request.context != orrery_ext_api::offer::SpawnContext::Fork,
+                        brief_prompt,
+                        call_cap: orrery_ext_api::offer::SpawnCap {
+                            max_turns: request.max_turns,
+                            max_micro_usd: request.max_micro_usd,
+                        },
+                        config_cap: request.config_cap,
+                        check_in: request.check_in_secs.map(std::time::Duration::from_secs),
                     },
                 ),
             )
@@ -1148,7 +1204,7 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
         if opened {
             match &spawned {
                 Ok(id) => *self.opened.lock() = Some(id.clone()),
-                Err(_) => self.agents.end_run(),
+                Err(_) => self.end_attached("failed"),
             }
         }
         spawned
@@ -1191,7 +1247,7 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
         let mine = self.opened.lock().as_deref() == Some(id);
         if mine {
             *self.opened.lock() = None;
-            self.agents.end_run();
+            self.end_attached(if result.is_ok() { "completed" } else { "failed" });
         }
         result
     }
@@ -1205,6 +1261,26 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
             .entries()
             .map(|e| (e.r#ref.to_string(), e.spec.description.clone()))
             .collect()
+    }
+
+    async fn inspect(&self, id: &str, thread: bool) -> Result<serde_json::Value, String> {
+        let look = self.agents.inspect(id, thread).await?;
+        serde_json::to_value(look).map_err(|e| e.to_string())
+    }
+
+    fn message(&self, from: &str, id: &str, text: &str) -> Result<serde_json::Value, String> {
+        self.agents
+            .send(from, id, text, orrery_proto::MessageMode::Steer)
+            .map(|d| serde_json::json!({ "to": d.to, "mode": d.mode.as_str(), "asAsked": d.as_asked }))
+            .map_err(|e| e.to_string())
+    }
+
+    fn stop(&self, by: &str, id: &str) -> Result<(), String> {
+        if self.agents.cancel_by(id, Some(by)) {
+            Ok(())
+        } else {
+            Err(format!("no agent `{id}` in this run"))
+        }
     }
 }
 

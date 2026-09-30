@@ -280,13 +280,6 @@
   "states": 6
  },
  {
-  "id": "agents",
-  "list": 2,
-  "no": "14",
-  "name": "Subagents panel",
-  "states": 6
- },
- {
   "id": "bg",
   "list": 2,
   "no": "15",

@@ -335,12 +335,12 @@ pub mod host {
                                 control.submit(prompt);
                                 in_flight += 1;
                             }
-                            // `/quit` is closing stdin, said out loud.
+                            // `/quit` leaves now, runs in flight or not
+                            // (decision 0028): the host closes them, and
+                            // `--continue` carries them on. Closing stdin is
+                            // the way to wait for them.
                             Line::Command { name, .. } if name == "quit" || name == "exit" => {
-                                stdin_closed = true;
-                                if in_flight == 0 {
-                                    break;
-                                }
+                                break;
                             }
                             Line::Command { name, args } => {
                                 control.command(&name, args);
