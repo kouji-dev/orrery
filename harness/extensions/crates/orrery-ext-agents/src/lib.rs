@@ -1299,6 +1299,35 @@ mod tests {
         assert!(reg.policies().is_empty(), "…and its allowlists");
     }
 
+    /// Decision 0034 §5: `agents.spawn` runs attached and says so — the call
+    /// returns the result, so it is for when the next step needs it, and
+    /// there is nothing to `wait_for` afterwards.
+    #[tokio::test]
+    async fn the_spawn_says_it_runs_attached_and_returns_the_result() {
+        let dir = home(&[("code-reviewer.md", REVIEWER)]);
+        let found = json!([{ "path": dir.path().join("code-reviewer.md").display().to_string(), "layer": "user" }]);
+        let (reg, r) = loaded(json!({ "$found": found })).await;
+        r.unwrap();
+        let tools = reg.tools();
+        let spawn = &tools
+            .iter()
+            .find(|(e, t)| e == ID && t.name == "spawn")
+            .expect("agents.spawn is offered")
+            .1
+            .description;
+        assert!(spawn.contains("It runs attached"), "{spawn}");
+        assert!(spawn.contains("this call returns its result"), "{spawn}");
+        assert!(spawn.contains("use it when your next step needs that result"), "{spawn}");
+        assert!(spawn.contains("nothing to wait_for afterwards"), "{spawn}");
+        let one = &tools
+            .iter()
+            .find(|(e, t)| e == ID && t.name == "code-reviewer")
+            .expect("the agent's own tool")
+            .1
+            .description;
+        assert!(one.contains("wait for its result"), "{one}");
+    }
+
     #[tokio::test]
     async fn dirs_add_folders_without_replacing_a_layers_agent() {
         let layer = home(&[("code-reviewer.md", REVIEWER)]);

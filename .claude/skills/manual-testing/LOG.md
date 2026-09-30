@@ -3,6 +3,45 @@
 Newest first. One entry per session: date, commit, what was tested, and each
 failure as `area/step: what happened`.
 
+## 2026-09-30 · feat/harness_claude-0917 (uncommitted, on dfca120) · `--continue` after main finished and its agents worked on (plan 35 A · Open), by Claude via ConPTY + pipe + `run -p`
+
+- Fixture provider, sandbox home, trusted scratch workspace; a scratch
+  driver built on `scripts/sub_agents.py`'s `Tui` (spawn one task, main and
+  the brief answer in 0.3 s, the agent's pass never ends).
+- runs-agents/C (new row), ratatui at 100 columns: main answers, `1 agent`
+  works on, `ctrl+d` leaves; `--continue` → `sub-1 interrupted · not
+  restarted` leads a turn of its own at once, main answers, no `Continue
+  where you left off.` — **pass**, 6/6 checks. Not run: Ink, 40 columns,
+  mono.
+- `orrery-cli/tests/resume.rs`: pipe `/quit` with only the agent working,
+  then `--continue` (main woken, not re-run); `run -p --json` killed while it
+  waits for its agent, then `--continue run -p` (the thread names `sub-1`)
+  — **pass**, file 7/7.
+
+## 2026-09-30 · feat/harness_claude-0917 (uncommitted, on dfca120; resume work of a parallel agent in the tree) · sub-agents verified end to end (plan 35 Verify), by Claude via ConPTY + cargo tests
+
+- Fixture provider, sandbox home, trusted scratch workspace;
+  `scripts/sub_agents.py` extended: finished view green / failed view red in
+  the switcher and the header (`✓` / `✗` in mono), gone once left (decision
+  0033 §1–2); raw bytes up to quit — nothing drawn with the cursor visible,
+  cursor only on an input-box row (0033 §3).
+- runs-agents/B6, ratatui and Ink, 100 cols colour: 25/25 each; 40 cols
+  colour: 25/25 each; 40 cols mono: 23/23 each (header `✓`/`✗` check added
+  after, passes on the screens). Spawn, `3 agents`, main answers, `hello` a
+  turn of its own, `↓` indicator, list, sub-1's view, steer, `↓ ↓ ← enter`
+  main, `/tasks` `x` on sub-3 (`■`, no `✕`), every report, nothing left.
+- Cursor: ratatui ~1 450 shows, every one on the input box, after a
+  synchronized frame (`?2026h`, ~1 560 frames); 0 characters written with
+  it visible. Ink never shows the terminal cursor (own caret); 0 written
+  with it visible. Ink writes ~10–30× more characters than ratatui for the
+  same run (whole-frame redraws) — not a flash, noted.
+- Fixed (test): `orrery-cli/tests/serve.rs` `outlives_a_client` hung 2/2 —
+  its first client was killed after a fixed 50 ms, before its submit landed,
+  so no run began and `attach --since 0` waited forever. Now killed once its
+  `RUN_STARTED` is read; 4/4.
+- Every test in `harness/docs/reference/sub-agent-scenarios.md` run per file
+  3×: all pass (counts in plan 35 State, Verify row). No product bug found.
+
 ## 2026-09-28 · feat/harness_claude-0917 (uncommitted plan 35 A–C, on 2dd6e8b) · sub-agent scenarios (decision 0034), by Claude via ConPTY + `run -p` + pipe + serve
 
 - Fixture provider, sandbox home, trusted scratch workspace;

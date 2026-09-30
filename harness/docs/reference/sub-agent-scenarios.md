@@ -26,9 +26,10 @@ it. Decision [0034](../decisions/0034-briefs-never-block-a-spawn.md)
 | Limit: `max_children` | Core's `[tree] maxChildren` refuses the child past it, naming `tree.maxChildren`. `[extensions.subagents] max_children` (default 4) is a cap: a call asking for more stops the run naming `extensions.subagents.max_children` (decision 0010 §6) | `sub_agent_scenarios::a_partial_refusal_is_ok_and_lists_each_task`; `agents::a_spawn_can_only_narrow`; `orrery-ext-subagents` `tests::a_request_above_the_configured_cap_stops_the_run_naming_the_key` | `subagents::asking_for_more_than_the_cap_stops_the_run_naming_the_key` (exit 3) |
 | Limit: `max_concurrent` | Agents past `[tree] maxConcurrent` wait for a slot — none refused, none runs early — and all report | `sub_agent_scenarios::max_concurrent_queues_the_rest` | — |
 | Limit: `max_agents` | `[tree] maxAgents` counts the whole run, main included; past it a task is refused naming `tree.maxAgents` | `sub_agent_scenarios::max_agents_counts_the_whole_run` | `sub_agent_scenarios::a_partial_refusal_is_a_result_listing_each_task` |
+| Waiting described plainly (0034 §5) | `spawn_agents` and every result say reports reach main on their own; `wait_for` says wait only when the next step needs a result; `agents.spawn` says it runs attached, returns the result, nothing to `wait_for` | `orrery-ext-subagents` `tests::the_spawn_returns_at_once_and_says_they_report_back`; `orrery-ext-agents` `tests::the_spawn_says_it_runs_attached_and_returns_the_result`; `orrery-agents` `tools::tests::the_reference_doc_matches_the_code` | — |
 | Nested (depth) | A sub-agent spawns its own, one level deeper; its run stays open until its child reports, and it reports once for its subtree | `sub_agent_scenarios::a_sub_agent_spawns_its_own_and_reports_for_its_subtree` | — |
 | Nested past the limit | `[extensions.subagents] max_depth` (default 2) is a cap: the spawn is refused naming the key and the tree stops; nothing past it runs | `sub_agent_scenarios::nesting_past_max_depth_is_refused_naming_the_key` | — |
-| … and main is idle | **Known gap.** When main's run has already ended, nobody is told: the agents end `cancelled`, no report wakes main | `sub_agent_scenarios::a_cap_that_stops_the_tree_while_main_is_idle_tells_main` (`#[ignore]`, fails today) | — |
+| … and main is idle | The tree stops and main is woken: `[agents stopped · limit-exceeded] … (extensions.subagents.max_depth). Stopped with it: …` (plan 35 A6; never for a stop someone chose) | `sub_agent_scenarios::a_cap_that_stops_the_tree_while_main_is_idle_tells_main` | — |
 
 ## Briefs
 
@@ -94,20 +95,23 @@ sub-1 · sub-2 · sub-3`), `hello` to main while they work (a turn of its
 own), `↓` to the indicator, `enter` for the list, `enter` for sub-1's view,
 a steer typed there, `↓ ↓ ← enter` back to main, `/tasks` → `↓ ↓ x` on
 sub-3 (`■`, `sub-3 finished · cancelled`), then each report in main's
-thread. What a person sees is in the manual-testing checklist
+thread. Then (decision 0033) finished sub-1 reopened from `/tasks` is back in
+the switcher green (`sub-1 ✓` in mono), its header too, and gone once left;
+a second scenario's failing agent is red (`✗`); and the raw bytes up to quit
+show nothing drawn with the cursor visible and the cursor only on the input
+box. Run at 100 columns colour, 40 colour and 40 `--mono`, both clients
+(plan 35, Verify). What a person sees is in the manual-testing checklist
 `runs-agents.md` §B6.
 
-Known gap, CLI: a report that reaches main while main's woken run is still
-starting is queued into that run (`ToMain::Queued`) and answered, but no
-`<id> finished · …` line is drawn for it — `Reported { woke: true }` has no
-note, and only the waking report leads the run. Seen in `run -p --json` and
-down a pipe when three agents finish together.
+A report that reaches main while main's woken run is still starting (once a
+known gap) is kept with its headline and drawn inside that run as joining it
+(plan 35 A7); `sub_agent_scenarios::three_tasks_in_one_call_start_at_once_and_all_report`
+asserts all three headlines.
 
 ## Running them
 
 ```bash
 cargo test -p orrery-harness --test sub_agent_scenarios
-cargo test -p orrery-harness --test sub_agent_scenarios -- --include-ignored   # with the known gap
 cargo test -p orrery-cli --test sub_agent_scenarios
 python .claude/skills/manual-testing/scripts/sub_agents.py                     # ConPTY, ratatui and Ink
 ```

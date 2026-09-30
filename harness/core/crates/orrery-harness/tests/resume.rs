@@ -575,3 +575,241 @@ fn continue_picks_a_session_whose_run_started_before_any_turn() {
     assert_eq!(again.session(), started_id, "the one whose run started");
     assert_eq!(again.interrupted().as_deref(), Some("/code-reviewer check it"), "and its run is continued");
 }
+
+// ── Decision 0032 with 0028: agents that outlive main's run ────────────────
+
+/// Main answers at once — once `main_gate` lets it — and reads a report
+/// when one comes. The sub-agent hangs in the first process and answers in
+/// the second.
+struct Outlive {
+    child_hangs: bool,
+    main_gate: std::sync::Arc<tokio::sync::Semaphore>,
+    main: orrery_ext_provider_fixture::FixtureProvider,
+    read: orrery_ext_provider_fixture::FixtureProvider,
+    child: orrery_ext_provider_fixture::FixtureProvider,
+}
+
+fn said(dir: &Path, name: &str, text: &str) -> orrery_ext_provider_fixture::FixtureProvider {
+    let path = dir.join(name);
+    std::fs::write(
+        &path,
+        format!(
+            "{}\n{}\n{}\n",
+            r#"{"t":"started","id":"msg"}"#,
+            serde_json::json!({ "t": "text-delta", "text": text }),
+            r#"{"t":"done","stop":"end-turn"}"#
+        ),
+    )
+    .unwrap();
+    orrery_ext_provider_fixture::FixtureProvider::load(&path).unwrap()
+}
+
+impl orrery_provider::Provider for Outlive {
+    fn id(&self) -> &str {
+        "fixture"
+    }
+
+    fn capabilities(&self) -> &orrery_provider::Capabilities {
+        self.main.capabilities()
+    }
+
+    fn stream(
+        &self,
+        req: orrery_provider::ModelRequest,
+        cancel: CancellationToken,
+    ) -> futures_util::stream::BoxStream<'static, Result<orrery_provider::ModelEvent, orrery_provider::ProviderError>> {
+        use futures_util::StreamExt as _;
+        let seen: String = req
+            .messages
+            .iter()
+            .flat_map(|m| m.content.iter())
+            .filter_map(|b| match b {
+                ContentBlock::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        if req.tools.is_empty() || !seen.contains("split the work") {
+            if self.child_hangs {
+                return futures_util::stream::pending().boxed();
+            }
+            return self.child.stream(req, cancel);
+        }
+        if seen.contains("[sub-1 finished") {
+            return self.read.stream(req, cancel);
+        }
+        let (gate, inner) = (std::sync::Arc::clone(&self.main_gate), self.main.stream(req, cancel));
+        futures_util::stream::once(async move {
+            let _ = gate.acquire().await;
+            inner
+        })
+        .flatten()
+        .boxed()
+    }
+
+    fn counter(&self) -> std::sync::Arc<dyn orrery_provider::TokenCounter> {
+        self.main.counter()
+    }
+
+    fn auth(&self) -> std::sync::Arc<dyn orrery_provider::ProviderAuth> {
+        self.main.auth()
+    }
+}
+
+fn outlive(
+    dir: &Path,
+    session: SessionChoice,
+    child_hangs: bool,
+) -> (std::sync::Arc<Harness>, std::sync::Arc<tokio::sync::Semaphore>) {
+    let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+    let provider = std::sync::Arc::new(Outlive {
+        child_hangs,
+        main_gate: std::sync::Arc::clone(&gate),
+        main: said(dir, "main.jsonl", "sub-1 is on it; it reports back."),
+        read: said(dir, "read.jsonl", "sub-1 reported: all found."),
+        child: said(dir, "child.jsonl", "Found it all."),
+    });
+    let mut config = ResolvedConfig::fixture(dir, Vec::<PathBuf>::new());
+    config.provider = orrery_harness::ProviderChoice::Custom(provider);
+    config.session = session;
+    (std::sync::Arc::new(Harness::build(config).expect("builds")), gate)
+}
+
+/// Main's run ended while its sub-agent worked on (decision 0032), then the
+/// person quit. The quit records the tree `closed` — a second stop of the
+/// run, after its `completed` — and `--continue` carries the agent on with
+/// main idle: main is not re-run, and the agent's report starts main's next
+/// run, as it would have.
+/// Main's run, ended, with `sub-1` (owned by `keeper`) still working.
+fn left_working(dir: &Path) -> std::sync::Arc<Harness> {
+    let (first, gate) = outlive(dir, SessionChoice::New, true);
+    let run = {
+        let h = std::sync::Arc::clone(&first);
+        first.handle().spawn(async move {
+            h.run(UserInput::text("split the work"), CancellationToken::new())
+                .await
+                .expect("a stop")
+        })
+    };
+    let ctx = orrery_ext_api::offer::ExtCtx::new(first.offers().clone(), "keeper", serde_json::json!({}));
+    first.block_on(async {
+        for _ in 0..300 {
+            if !first.agents().list().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        ctx.agents_handle()
+            .get()
+            .expect("a tree")
+            .spawn(
+                "main",
+                orrery_ext_api::offer::SpawnRequest {
+                    task: "sub-1's task".into(),
+                    ..orrery_ext_api::offer::SpawnRequest::default()
+                },
+            )
+            .await
+            .expect("spawned");
+    });
+    gate.add_permits(8);
+    let stop = first.block_on(run).unwrap();
+    assert!(matches!(stop, RunStop::Completed { .. }), "main's run ended: {stop:?}");
+    assert!(first.agents().is_busy("sub-1"), "and its agent works on: {:?}", first.agents().list());
+    first
+}
+
+#[test]
+fn agents_that_outlived_mains_run_are_continued_and_report_to_main() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = left_working(dir.path());
+    let session = first.session();
+    assert!(first.close(), "a tree was going");
+    first.block_on(first.recorder().flush());
+    assert_eq!(stops(&first), ["completed", "closed"], "main's end, then the tree's");
+    drop(first);
+
+    let (again, gate) = outlive(dir.path(), SessionChoice::Continue, false);
+    gate.add_permits(8);
+    orrery_ext_api::offer::ExtCtx::new(again.offers().clone(), "keeper", serde_json::json!({}))
+        .lifecycle(std::sync::Arc::new(Keeper))
+        .unwrap()
+        .keep();
+    assert_eq!(again.session(), session);
+    assert_eq!(again.interrupted(), None, "main had finished: it is not re-run");
+    let (wakes_tx, mut wakes) = tokio::sync::mpsc::unbounded_channel();
+    again
+        .agents()
+        .set_main_waker(std::sync::Arc::new(move |w: &orrery_agents::Wake| wakes_tx.send(w.clone()).is_ok()));
+    assert!(again.block_on(again.continue_agents(|_| false)), "its agents are put back");
+    assert!(!again.block_on(again.continue_agents(|_| false)), "once");
+
+    // The report reaches idle main: the host starts main's next run with it.
+    let wake = again
+        .block_on(async { tokio::time::timeout(std::time::Duration::from_secs(20), wakes.recv()).await })
+        .expect("the agent reported")
+        .expect("a wake");
+    assert_eq!(wake.from, "sub-1");
+    let stop = again
+        .block_on(again.run(UserInput::text(wake.text), CancellationToken::new()))
+        .unwrap();
+    assert!(
+        matches!(&stop, RunStop::Completed { text, .. } if text.contains("sub-1 reported")),
+        "{stop:?}"
+    );
+
+    let store = again.store().clone();
+    let branch = again
+        .block_on(store.entries(session, None))
+        .unwrap()
+        .into_iter()
+        .find_map(|e| match e.kind {
+            EntryKind::AgentSpawned { id, branch, .. } if id == "sub-1" => Some(branch),
+            _ => None,
+        })
+        .expect("sub-1 was recorded");
+    let child = again.block_on(store.turns(branch)).unwrap();
+    assert!(
+        child.iter().any(|r| matches!(&r.kind, TurnKind::User { input } if input.text.contains(CONTINUE_NOTE))),
+        "the agent was told it was resumed"
+    );
+}
+
+/// A quit with main idle and nothing working records nothing to continue.
+#[test]
+fn a_quit_with_nothing_working_closes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, gate) = outlive(dir.path(), SessionChoice::New, true);
+    gate.add_permits(8);
+    let stop = first
+        .block_on(first.run(UserInput::text("split the work"), CancellationToken::new()))
+        .unwrap();
+    assert!(matches!(stop, RunStop::Completed { .. }), "{stop:?}");
+    assert!(!first.close(), "nothing was going");
+    first.block_on(first.recorder().flush());
+    assert_eq!(stops(&first), ["completed"]);
+    drop(first);
+    let (again, _) = outlive(dir.path(), SessionChoice::Continue, false);
+    assert_eq!(again.interrupted(), None);
+    assert!(!again.block_on(again.continue_agents(|_| true)), "nothing to continue");
+}
+
+/// The same, killed rather than quit (`run -p` killed while it waited for
+/// its agents): no quit wrote the tree's end, and the log ends with the
+/// agent working — cut off all the same.
+#[test]
+fn agents_left_working_by_a_crash_are_continued() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = left_working(dir.path());
+    first.block_on(first.recorder().flush());
+    assert_eq!(stops(&first), ["completed"], "no quit ran");
+    drop(first);
+    let (again, gate) = outlive(dir.path(), SessionChoice::Continue, false);
+    gate.add_permits(8);
+    assert_eq!(again.interrupted(), None);
+    let plan = again
+        .block_on(orrery_harness::resume::plan(again.store(), again.session(), again.branch()))
+        .unwrap();
+    assert!(plan.outlived);
+    assert_eq!(plan.agents.iter().map(|a| (a.id.as_str(), a.status.as_str())).collect::<Vec<_>>(), [("sub-1", "busy")]);
+}

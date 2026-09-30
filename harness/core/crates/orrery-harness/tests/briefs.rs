@@ -110,8 +110,8 @@ enum Script {
     /// The time's first brief is empty, its second is written; Fibonacci's
     /// are empty both times.
     OneRetryOneFallback,
-    /// No brief ever comes back, and main's pass after the spawn never
-    /// ends: the session is left with all of it going.
+    /// No brief ever comes back: main's run ends (decision 0032) and the
+    /// session is left with its agents still being briefed.
     Hangs,
 }
 
@@ -208,9 +208,6 @@ impl orrery_provider::Provider for Replay {
             Some(result) => {
                 if self.result.lock().replace(result).is_none() {
                     self.spawned.add_permits(64);
-                }
-                if matches!(self.script, Script::Hangs) {
-                    return futures_util::stream::pending().boxed();
                 }
                 if seen.iter().any(|t| t.contains(" finished")) {
                     self.relay.stream(req, cancel)
@@ -416,10 +413,11 @@ fn an_empty_brief_is_retried_then_the_agent_starts_from_its_task() {
     assert_eq!(seen, [("sub-2".to_owned(), 1), ("sub-3".to_owned(), 1), ("sub-3".to_owned(), 2)]);
 }
 
-/// Decision 0028 with 0034 §1: an agent is recorded as soon as it is in the
-/// tree, so a session left mid-run while briefs are still being written
-/// keeps its agents. Continued, each starts from its task — nothing on its
-/// branch says what to do yet.
+/// Decision 0028 with 0034 §1 and 0032: an agent is recorded as soon as it
+/// is in the tree, so a session left while briefs are still being written
+/// keeps its agents — main's run having ended, as it does once the spawn
+/// answers. Continued, each starts from its task — nothing on its branch
+/// says what to do yet — and main is not re-run.
 #[test]
 fn a_session_left_while_briefs_are_written_keeps_its_agents() {
     let dir = tempfile::tempdir().unwrap();
@@ -444,17 +442,19 @@ fn a_session_left_while_briefs_are_written_keeps_its_agents() {
             "{id}: {status:?}"
         );
     }
-    assert!(h.close(), "a run was going");
     let stop = h.block_on(going).unwrap().expect("a stop");
-    assert!(matches!(stop, RunStop::Closed { .. }), "{stop:?}");
+    assert!(matches!(stop, RunStop::Completed { .. }), "main's run ended: {stop:?}");
+    assert!(h.close(), "its agents were going");
     h.block_on(h.recorder().flush());
     drop(h);
 
     let (again, _, _) = build(dir.path(), Script::Written, orrery_harness::resume::SessionChoice::Continue);
     assert_eq!(again.session(), session);
+    assert_eq!(again.interrupted(), None, "main had finished");
     let plan = again
         .block_on(orrery_harness::resume::plan(again.store(), session, again.branch()))
         .unwrap();
+    assert!(plan.outlived, "its agents outlived main's run");
     for (id, task) in [("sub-1", COLOUR), ("sub-2", TIME), ("sub-3", FIB)] {
         let agent = plan.agents.iter().find(|a| a.id == id).unwrap_or_else(|| panic!("{id} is in the plan: {:?}", plan.agents));
         assert_eq!(agent.pending.first().map(String::as_str), Some(task), "{id} starts from its task: {agent:?}");

@@ -181,9 +181,11 @@ comes first to see the woken path.
 ## B6 · Sub-agent scenarios (decision 0034, plan 35 C)
 
 Driven by `scripts/sub_agents.py` (ConPTY, fixture: `spawn_agents` with three
-tasks, then one answer after 15 s for every pass). `python
+tasks, then one answer after 15 s for every pass; a second run spawns one
+agent whose pass fails). `python
 .claude/skills/manual-testing/scripts/sub_agents.py [--ui rat|ink|both]
-[--cols 40] [--mono]` prints `PASS`/`FAIL` per step and keeps each screen.
+[--cols 40] [--mono] [--red-only]` prints `PASS`/`FAIL` per step and keeps
+each screen and the raw bytes.
 The CLI half is `orrery-cli/tests/sub_agent_scenarios.rs`; the case → test
 table is `harness/docs/reference/sub-agent-scenarios.md`.
 
@@ -209,9 +211,21 @@ table is `harness/docs/reference/sub-agent-scenarios.md`.
   brief: the model wrote an empty brief`; the audit has the empty answer's
   tokens. `[tree] maxAgents = 3` and three tasks → `1. started sub-1 · 2.
   started sub-2 · 3. refused: … (set by tree.maxAgents)`, exit 0.
-- ⚠ known 2026-09-28: a report that reaches main while main's woken run is
-  still starting is answered but gets no `sub-N finished · …` line (seen in
-  `run -p --json` and down a pipe when agents finish together).
+- [ ] [both] Each of the three headlines is drawn, also when reports reach
+  main while its woken run is starting (fixed, plan 35 A7).
+- [ ] [both] Decision 0033: `/tasks` → `enter` on finished sub-1 → its view;
+  the switcher is `main · sub-1` with sub-1 selected and green (`›sub-1 ✓`
+  in mono), the header `sub-1 · done` green (`done ✓`); `↓ ↓ ← enter` →
+  main, sub-1 gone from the switcher.
+- [ ] [both] One agent whose pass fails (the script's second scenario) →
+  `sub-1 finished · failed`; its view from `/tasks`: red in the switcher and
+  the header (`✗` in mono); leave → gone.
+- [ ] [both] No flashing cursor (the script reads the raw bytes up to quit):
+  nothing written while the terminal cursor is visible; ratatui shows it
+  only on the input box row (`│`, `┃` in mono), after each synchronized
+  frame; Ink never shows it (it draws its own caret).
+- [ ] Every check above at 100 columns colour, 40 columns colour, 40 columns
+  `--mono`.
 
 ## B4 · Budgets (decision 0029, plan 33 B)
 
@@ -273,6 +287,13 @@ Main is free by default; a sub-agent is always capped.
   `/quit`) while a sub-agent works → exits at once, no `interrupted` wait;
   `& $orrery --continue` → the run starts by itself (`Continue where you
   left off.`) and the thread says `[resumed] … sub-1 (created by main)`.
+- [ ] [both clients] Main answered, a sub-agent still works (decision 0032)
+  → `ctrl+d` → `& $orrery --continue` → main is **not** re-run (no
+  `Continue where you left off.`); it is woken at once, led by `sub-1
+  interrupted · not restarted`, and answers. An extension that asks its
+  agent back (0014 §7) gets it working again; its report then starts main's
+  next turn. `run -p` killed while it waits for its agents, then
+  `--continue run -p "go on"` → the thread names `sub-1 (created by main)`.
 - [ ] [both clients] Esc, then `ctrl+d`, then `--continue` → nothing starts:
   a cancel stays stopped.
 - [ ] [both clients] `/code-reviewer …` working → `ctrl+d` → `--continue` →

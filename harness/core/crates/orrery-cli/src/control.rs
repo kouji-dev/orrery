@@ -96,6 +96,14 @@ impl KernelControl {
             .harness
             .agents()
             .set_main_waker(Arc::new(move |wake| weak.upgrade().is_some_and(|c| c.wake(wake))));
+        // A continued session whose agents outlived main's last run (decision
+        // 0032): they carry on now, and their reports wake main here.
+        let (harness, weak) = (Arc::clone(&control.harness), Arc::downgrade(&control));
+        control.handle.spawn(async move {
+            harness
+                .continue_agents(|wake| weak.upgrade().is_some_and(|c| c.wake(wake)))
+                .await;
+        });
         control
     }
 

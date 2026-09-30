@@ -159,9 +159,22 @@ fn outlives_a_client() {
         dir.path(),
         &[&served.pipe, "--ui", "json", "-p", "what is in Cargo.toml?"],
     );
-    // Long enough for the submit to have been written, short enough that the
-    // turn is still the kernel's problem and not this client's.
-    std::thread::sleep(Duration::from_millis(50));
+    // Killed once its run has started — the submit has landed, and the turn
+    // is still the kernel's problem, not this client's. A fixed 50 ms sleep
+    // raced the submit under load: killed before it, no run ever began and
+    // the re-attach below waited forever for a `RUN_FINISHED`.
+    let out = BufReader::new(first.stdout.take().expect("stdout is piped"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in out.lines().map_while(Result::ok) {
+            if line.contains("RUN_STARTED") {
+                let _ = tx.send(());
+                return;
+            }
+        }
+    });
+    rx.recv_timeout(Duration::from_secs(20))
+        .expect("the first client's run started");
     let _ = first.kill();
     let _ = first.wait();
 

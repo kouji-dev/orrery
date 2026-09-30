@@ -162,7 +162,14 @@ impl Harness {
             agents: assembled.agents,
             tasks: assembled.tasks,
             offers: assembled.offers,
-            recorder: assembled.recorder,
+            recorder: {
+                // A quit before this process runs anything still closes the
+                // tree the last run left (decision 0032).
+                assembled
+                    .recorder
+                    .resume_last(assembled.plan.as_ref().and_then(|p| p.last_run.clone()));
+                assembled.recorder
+            },
             resumed: assembled.plan.is_some(),
             resume: parking_lot::Mutex::new(assembled.plan),
             workflows: assembled.workflows,
@@ -565,7 +572,7 @@ impl Harness {
         &self,
         session: SessionId,
         agents: Vec<orrery_agents::RestoredAgent>,
-    ) -> (Vec<orrery_agents::RestoredAgent>, Option<String>) {
+    ) -> (Vec<orrery_agents::RestoredAgent>, Option<(String, Vec<String>)>) {
         let working = |a: &orrery_agents::RestoredAgent| matches!(a.status.as_str(), "busy" | "waiting");
         let mut by_owner: std::collections::BTreeMap<String, Vec<orrery_ext_api::lifecycle::InterruptedAgent>> =
             std::collections::BTreeMap::new();
@@ -593,14 +600,23 @@ impl Harness {
             back.extend(asked.into_iter().filter(|id| mine.iter().any(|a| &a.id == id)));
         }
         let mut left = Vec::new();
+        let mut ids = Vec::new();
         let agents = agents
             .into_iter()
             .map(|mut a| {
                 if working(&a) && !back.contains(&a.id) {
                     left.push(format!("{} (created by {})", a.id, a.parent));
+                    ids.push(a.id.clone());
                     a.status = "stopped".to_owned();
                     a.reason = Some("interrupted".to_owned());
                     a.pending.clear();
+                    // Recorded: a later resume must not read it as working.
+                    self.recorder.record(orrery_session::EntryKind::AgentStatus {
+                        id: a.id.clone(),
+                        status: a.status.clone(),
+                        availability: "open".to_owned(),
+                        reason: a.reason.clone(),
+                    });
                 }
                 a
             })
@@ -612,7 +628,7 @@ impl Harness {
                 left.join(", ")
             )
         });
-        (agents, note)
+        (agents, note.map(|n| (n, ids)))
     }
 
     /// The process is being left (decision 0028): the run in flight — a
@@ -621,10 +637,18 @@ impl Harness {
     /// written first, then the run is stopped. Esc and `turn.cancel` are
     /// not this: they stay `cancelled`, and resume leaves them stopped.
     ///
-    /// Returns whether a run was going. The caller waits for it to settle
-    /// and then [`resume::Recorder::flush`]es before exiting.
+    /// With main idle and agents of its last run still working, that run's
+    /// tree ends `closed` instead ([`resume::Recorder::close_tree`]).
+    ///
+    /// Returns whether a run or a tree was going. The caller waits for it to
+    /// settle and then [`resume::Recorder::flush`]es before exiting.
     pub fn close(&self) -> bool {
-        let closed = self.recorder.close_run().is_some();
+        let mut closed = self.recorder.close_run().is_some();
+        // Main idle, its agents working (decision 0032): the tree is cut
+        // off, and a continued session carries them on.
+        if !closed && self.agents_working() > 0 {
+            closed = self.recorder.close_tree().is_some();
+        }
         // Leaving ends the session: its processes go with it (decision 0027
         // §4), recorded `killed`.
         self.tasks.kill_all();
@@ -636,6 +660,55 @@ impl Harness {
         }
         self.agents.stop_run(stop);
         closed
+    }
+
+    /// A continued session whose main had finished while its agents worked
+    /// on (decision 0032): those agents are put back and continue now, main
+    /// idle — each report starts main's next run through the host's waker,
+    /// as it would have. Those not asked back (decision 0014 §7) are named
+    /// to main through `wake`, the host's waker, so main is told at once;
+    /// when it cannot take it, main's next run hears it. `false` when there
+    /// is nothing of the kind to continue; a cut-off main run is continued
+    /// by running it ([`Harness::interrupted`]).
+    pub async fn continue_agents(&self, wake: impl Fn(&orrery_agents::Wake) -> bool) -> bool {
+        let plan = {
+            let mut slot = self.resume.lock();
+            if !slot.as_ref().is_some_and(|p| p.outlived && !p.agents.is_empty()) {
+                return false;
+            }
+            slot.take()
+        };
+        let Some(plan) = plan else { return false };
+        let (session, _) = *self.conversation.read();
+        // The tree is rebuilt around an idle main: a run's worth of state
+        // with no run in it.
+        let inbox = Arc::new(Inbox::new());
+        self.agents
+            .begin_run(session, self.scope.clone(), Arc::clone(&inbox), CancellationToken::new());
+        let (agents, note) = self.resume_agents(session, plan.agents).await;
+        self.agents.restore(agents, resume::CONTINUE_NOTE);
+        self.agents.end_main_run(&inbox);
+        if let Some((note, ids)) = note {
+            self.offers.bus().publish(
+                orrery_ext_api::events::BusEvent::new(orrery_ext_api::events::EventKind::Run, "resumed")
+                    .agent(orrery_agents::MAIN)
+                    .detail(serde_json::json!({ "note": note })),
+            );
+            let told = wake(&orrery_agents::Wake {
+                from: orrery_agents::MAIN.to_owned(),
+                headline: format!("{} interrupted · not restarted", ids.join(", ")),
+                text: note.clone(),
+            });
+            if !told {
+                // Main hears it with its next run.
+                *self.resume.lock() = Some(resume::ResumePlan {
+                    resumed: true,
+                    main_pending: vec![note],
+                    ..resume::ResumePlan::default()
+                });
+            }
+        }
+        true
     }
 
     /// Esc on an attached task (decisions 0027 §2, 0028): the agent the
@@ -714,7 +787,7 @@ impl Harness {
         if let Some(plan) = plan {
             let (agents, note) = self.resume_agents(session, plan.agents).await;
             self.agents.restore(agents, resume::CONTINUE_NOTE);
-            if let Some(note) = note {
+            if let Some((note, _)) = note {
                 // On the bus too, so a host can show the person (decision
                 // 0014 §7); the model gets it as input.
                 self.offers.bus().publish(

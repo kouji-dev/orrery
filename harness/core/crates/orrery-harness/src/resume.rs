@@ -50,10 +50,25 @@ pub struct ResumePlan {
     pub repaired: usize,
     /// The session's tasks as last recorded (decision 0027), oldest first.
     pub tasks: Vec<orrery_proto::TaskInfo>,
+    /// Main's last run had ended, but agents it left working (decision 0032)
+    /// were cut off by the quit: they continue with main idle, and their
+    /// reports start main's next run. `interrupted` is `None` then.
+    pub outlived: bool,
+    /// The last run of the log and how it stopped, if it did: a quit in the
+    /// continued process closes that run's tree (see [`Recorder::close_tree`]).
+    pub last_run: Option<LastRun>,
 }
+
+/// A run's id, and its stop once it has one.
+pub type LastRun = (String, Option<String>);
 
 /// The `run.stop` word a quit writes (decision 0028): cut off, not stopped.
 pub const CLOSED: &str = "closed";
+
+/// The `detail` of the `run.stop closed` a quit writes for a run that had
+/// already ended while its agents worked on (decision 0032): the run's tree
+/// was cut off, not main.
+pub const TREE_CLOSED: &str = "main was idle; its agents were working";
 
 /// How the id of a run an attached task opened starts (decision 0028 §2).
 pub const ATTACHED_RUN: &str = "attached-";
@@ -143,6 +158,9 @@ pub struct Recorder {
     /// The run in flight, whose `run.stop` is not written yet: a person's
     /// run and an attached task's alike (decision 0028 §2).
     run: Arc<parking_lot::Mutex<Option<String>>>,
+    /// The last run that began and how it stopped, once it has: whether a
+    /// quit with main idle cuts off agents that outlived it (decision 0032).
+    last: Arc<parking_lot::Mutex<Option<LastRun>>>,
 }
 
 impl std::fmt::Debug for Recorder {
@@ -180,6 +198,7 @@ impl Recorder {
             tx,
             session: Arc::new(parking_lot::RwLock::new(session)),
             run: Arc::new(parking_lot::Mutex::new(None)),
+            last: Arc::new(parking_lot::Mutex::new(None)),
         }
     }
 
@@ -192,6 +211,7 @@ impl Recorder {
     /// A run began: `run.start`, and it is the run in flight.
     pub fn run_start(&self, run: &str, input: &str) {
         *self.run.lock() = Some(run.to_owned());
+        *self.last.lock() = Some((run.to_owned(), None));
         self.record(EntryKind::RunStart {
             run: run.to_owned(),
             input: input.to_owned(),
@@ -207,6 +227,11 @@ impl Recorder {
                 return;
             }
             *current = None;
+        }
+        if let Some((last, stopped)) = self.last.lock().as_mut()
+            && last == run
+        {
+            *stopped = Some(stop.to_owned());
         }
         self.record(EntryKind::RunStop {
             run: run.to_owned(),
@@ -234,6 +259,34 @@ impl Recorder {
             detail: None,
         });
         Some(run)
+    }
+
+    /// The process is being left with main idle and agents of its last run
+    /// still working (decisions 0028, 0032): that run's tree is cut off.
+    /// Written as a second `run.stop` of the run, `closed` with
+    /// [`TREE_CLOSED`] as its detail, **before** the agents are stopped, so
+    /// [`plan`] reads them as they were. Only after a run that `completed`:
+    /// one somebody stopped took its agents with it. Returns the run.
+    pub fn close_tree(&self) -> Option<String> {
+        let run = match self.last.lock().as_ref() {
+            Some((run, Some(stop))) if stop == "completed" => run.clone(),
+            _ => return None,
+        };
+        self.record(EntryKind::RunStop {
+            run: run.clone(),
+            stop: CLOSED.to_owned(),
+            detail: Some(TREE_CLOSED.to_owned()),
+        });
+        Some(run)
+    }
+
+    /// A continued session: the last run of its log, so a quit before this
+    /// process runs anything still closes that run's tree.
+    pub fn resume_last(&self, last: Option<LastRun>) {
+        let mut mine = self.last.lock();
+        if mine.is_none() {
+            *mine = last;
+        }
     }
 
     /// Wait until everything recorded so far is written: the process is
@@ -477,26 +530,58 @@ pub async fn plan(
         Err(e) => return Err(e),
     };
 
-    // The last run: cut off when it never recorded a stop, or when its stop
-    // is `closed` — the process was left while it worked (decision 0028).
-    // A closed run is read up to its stop: what the close itself recorded
-    // after it (agents stopped, their reports) is not the run as it was.
-    let last_start = entries
+    // A quit's own record is left out: after a `closed` stop the process
+    // stopped what ran (agents `stopped`, their reports), and that is not
+    // the session as the person left it. It lasts until a process opens the
+    // session again (`session.start`). The log is read as if never left.
+    let live = without_quits(&entries);
+
+    // The last run, and where the session was cut (decisions 0028, 0032):
+    // - main's run never stopped (a crash) or stopped `closed` (a quit):
+    //   main was cut off, and continues with its agents;
+    // - main's run had ended, and a quit then wrote a second `closed` stop
+    //   for it ([`TREE_CLOSED`]): main was idle, its agents were cut off —
+    //   or, with no quit to write it, the log ends with them working.
+    let last_start = live
         .iter()
         .rposition(|e| matches!(e.kind, EntryKind::RunStart { .. }));
-    let cut = last_start.and_then(|i| {
-        let stop = entries[i..]
+    let mut cut: Option<(usize, usize, bool)> = None;
+    if let Some(i) = last_start {
+        let EntryKind::RunStart { run: id, .. } = &live[i].kind else { unreachable!() };
+        // The first stop after the start is main's, whichever run it names
+        // (as before); a later `closed` one of the same run is the tree's.
+        let tree_closed = |after: usize| {
+            live.iter()
+                .enumerate()
+                .skip(after + 1)
+                .rev()
+                .find(|(_, e)| matches!(&e.kind, EntryKind::RunStop { run, stop, .. } if run == id && stop == CLOSED))
+                .map(|(n, _)| n)
+        };
+        let first = live[i..]
             .iter()
             .position(|e| matches!(e.kind, EntryKind::RunStop { .. }))
             .map(|n| i + n);
-        match stop {
-            None => Some((i, entries.len())),
-            Some(end) => match &entries[end].kind {
-                EntryKind::RunStop { stop, .. } if stop == CLOSED => Some((i, end)),
+        out.last_run = Some((
+            id.clone(),
+            first.and_then(|f| match &live[f].kind {
+                EntryKind::RunStop { stop, .. } => Some(stop.clone()),
+                _ => None,
+            }),
+        ));
+        cut = match first {
+            None => Some((i, live.len(), true)),
+            Some(end) => match &live[end].kind {
+                EntryKind::RunStop { stop, .. } if stop == CLOSED => Some((i, end, true)),
+                // No quit ran (a crash, `run -p` killed while it waited for
+                // its agents): the log ends with them still working.
+                EntryKind::RunStop { stop, .. } => tree_closed(end)
+                    .or_else(|| (stop == "completed" && !working(&live).is_empty()).then_some(live.len()))
+                    .map(|n| (i, n, false)),
                 _ => None,
             },
-        }
-    });
+        };
+    }
 
     // Extension state: the last write of every key, whole session.
     let mut state: BTreeMap<(String, String), serde_json::Value> = BTreeMap::new();
@@ -509,11 +594,14 @@ pub async fn plan(
     out.tasks = tasks_of(&entries);
 
     let mut branches = vec![main_branch];
-    if let Some((start, end)) = cut {
-        if let EntryKind::RunStart { input, .. } = &entries[start].kind {
+    if let Some((start, end, main_cut)) = cut {
+        if main_cut && let EntryKind::RunStart { input, .. } = &live[start].kind {
             out.interrupted = Some(input.clone());
         }
-        let run = &entries[start..end];
+        out.outlived = !main_cut;
+        // The tree, not only the last run: agents outlive the run that
+        // spawned them (decision 0032), and a report starts main's next.
+        let run = &live[tree_start(&live[..end], start)..end];
         // What each inbox held and let go of.
         let mut sent: HashMap<String, Vec<(u64, String)>> = HashMap::new();
         let mut claimed: HashMap<String, Vec<u64>> = HashMap::new();
@@ -521,6 +609,13 @@ pub async fn plan(
         for e in run {
             match &e.kind {
                 EntryKind::InboxSent { agent, id, text, .. } => {
+                    let items = sent.entry(agent.clone()).or_default();
+                    // An id seen already: a new inbox (a later run of the
+                    // agent) numbering from the start again.
+                    if items.iter().any(|(seen, _)| seen == id) {
+                        items.clear();
+                        claimed.remove(agent);
+                    }
                     sent.entry(agent.clone()).or_default().push((*id, text.clone()));
                 }
                 EntryKind::InboxClaimed { agent, ids } => {
@@ -549,7 +644,10 @@ pub async fn plan(
                 })
                 .unwrap_or_default()
         };
-        out.main_pending = pending(orrery_agents::MAIN);
+        // Main's inbox is its cut-off run's; an idle main had none.
+        if main_cut {
+            out.main_pending = pending(orrery_agents::MAIN);
+        }
         // Briefs written after their agent was recorded (decision 0034 §1).
         let mut briefed: HashMap<String, (Option<String>, Option<orrery_proto::Budget>)> = HashMap::new();
         for e in run {
@@ -625,6 +723,68 @@ pub async fn plan(
         out.repaired += repair(store, branch).await?;
     }
     Ok(out)
+}
+
+/// The log without what quits recorded: from each `closed` stop to the
+/// next `session.start`, the process was stopping what ran.
+fn without_quits(entries: &[orrery_session::Entry]) -> Vec<&orrery_session::Entry> {
+    let mut live = Vec::with_capacity(entries.len());
+    let mut quitting = false;
+    for e in entries {
+        match &e.kind {
+            EntryKind::SessionStart { .. } => quitting = false,
+            _ if quitting => continue,
+            EntryKind::RunStop { stop, .. } if stop == CLOSED => {
+                live.push(e);
+                quitting = true;
+                continue;
+            }
+            _ => {}
+        }
+        live.push(e);
+    }
+    live
+}
+
+/// Where the tree that run `last` belongs to began: the latest run start,
+/// at or before `last`, at which no agent but main was working. Agents
+/// spawned by an earlier run and still at work then are part of it.
+fn tree_start(live: &[&orrery_session::Entry], last: usize) -> usize {
+    let mut working = std::collections::HashSet::new();
+    let mut start = last;
+    for (n, e) in live.iter().enumerate().take(last + 1) {
+        if matches!(e.kind, EntryKind::RunStart { .. }) && working.is_empty() {
+            start = n;
+        }
+        at_work(&mut working, e);
+    }
+    start
+}
+
+/// The agents, besides main, at work at the end of `live`.
+fn working(live: &[&orrery_session::Entry]) -> std::collections::HashSet<String> {
+    let mut working = std::collections::HashSet::new();
+    for e in live {
+        at_work(&mut working, e);
+    }
+    working
+}
+
+/// Who is at work after `e`.
+fn at_work(working: &mut std::collections::HashSet<String>, e: &orrery_session::Entry) {
+    match &e.kind {
+        EntryKind::AgentSpawned { id, .. } => {
+            working.insert(id.clone());
+        }
+        EntryKind::AgentStatus { id, status, .. } if id != orrery_agents::MAIN => {
+            if matches!(status.as_str(), "busy" | "waiting") {
+                working.insert(id.clone());
+            } else {
+                working.remove(id);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Close every tool call on `branch` that has no result: the session ended

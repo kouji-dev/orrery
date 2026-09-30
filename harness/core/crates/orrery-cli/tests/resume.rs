@@ -367,3 +367,75 @@ fn continue_skips_an_empty_session() {
     assert_eq!(after[0], 0, "the empty one was skipped: {after:?}");
     assert!(after[1] > before[1], "the continued one grew: {before:?} -> {after:?}");
 }
+
+/// Decision 0032: main's run ended while its sub-agent worked on, then the
+/// person quit. `--continue` carries the tree on with main idle — nothing
+/// asks the agent back (decision 0014 §7), so main is woken at once and told
+/// which agent was cut off. Main's own run is not re-run.
+#[test]
+fn a_quit_while_only_agents_work_is_carried_on_by_continue() {
+    let home = home_with("");
+    let dir = common::workspace();
+    let first = spawning(dir.path());
+    let mut live = Live::start(
+        home.path(),
+        &base(dir.path(), &[&first, "text-turn.jsonl", "text-turn.jsonl", "never-ends.jsonl"]),
+    );
+    live.say("split it");
+    live.wait_for("RUN_FINISHED");
+    live.read_for(Duration::from_millis(500));
+    live.say("/quit");
+    assert!(live.exits().success());
+
+    let mut again = Live::start(
+        home.path(),
+        &args(&base(dir.path(), &["text-turn.jsonl"]), &["--continue"]),
+    );
+    // Woken, not asked: the run is led by what happened.
+    again.wait_for(STARTED);
+    again.wait_for("sub-1 interrupted · not restarted");
+    again.wait_for("RUN_FINISHED");
+    assert!(
+        !again.seen.contains(CONTINUE_LINE),
+        "main had finished: its run is not continued:\n{}",
+        again.seen
+    );
+    again.say("/quit");
+    assert!(again.exits().success());
+}
+
+/// Non-interactive: `run -p` killed while it waits for its sub-agent, main's
+/// run done — `--continue run -p` carries the agent's tree on.
+#[test]
+fn a_run_killed_while_its_agents_work_is_carried_on_by_continue() {
+    let home = home_with("");
+    let dir = common::workspace();
+    let first = spawning(dir.path());
+    let mut live = Live::start(
+        home.path(),
+        &args(
+            &base(dir.path(), &[&first, "text-turn.jsonl", "text-turn.jsonl", "never-ends.jsonl"]),
+            &["run", "-p", "split it", "--json"],
+        ),
+    );
+    live.wait_for("RUN_FINISHED");
+    live.read_for(Duration::from_millis(500));
+    drop(live);
+
+    let out = orrery_in(
+        home.path(),
+        &args(
+            &base(dir.path(), &["text-turn.jsonl"]),
+            &["--continue", "run", "-p", "go on", "--json"],
+        ),
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        text.contains(RESUMED) && text.contains("sub-1"),
+        "carried on, agents and all:\n{text}"
+    );
+}
+
+/// What a continued main run is started with (`interactive::CONTINUE`).
+const CONTINUE_LINE: &str = "Continue where you left off.";
