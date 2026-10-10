@@ -97,8 +97,24 @@ fn log_line(msg: &str) {
     }
 }
 
+/// The app binary's new name. Before 0.25.0 it was `Orrery.exe`, the same image
+/// name as the harness CLI (`orrery.exe`); a stub from an older app is handed
+/// the old path, so it prefers the renamed sibling when the install left one.
+const APP_EXE: &str = "orrery-ade.exe";
+
+/// What to relaunch after an install: the renamed binary next to `app` if it is
+/// there (an update across the rename, where `app` is gone or stale), else `app`.
+fn relaunch_target(app: &Path) -> PathBuf {
+    match app.parent().map(|dir| dir.join(APP_EXE)) {
+        Some(renamed) if renamed.is_file() => renamed,
+        _ => app.to_path_buf(),
+    }
+}
+
 fn relaunch(app: &Path) {
-    let mut cmd = Command::new(app);
+    let app = relaunch_target(app);
+    log_line(&format!("relaunch target {}", app.display()));
+    let mut cmd = Command::new(&app);
     if let Some(dir) = app.parent() {
         cmd.current_dir(dir);
     }
@@ -501,6 +517,30 @@ mod tests {
     fn rejects_missing_or_bad_kind() {
         assert!(parse_args(&argv(&["--package", "x"])).is_err());
         assert!(parse_args(&argv(&["--kind", "zip", "--package", "x", "--app", "y"])).is_err());
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("orrery-stub-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn relaunches_the_renamed_binary_when_the_install_left_one() {
+        let dir = scratch("renamed");
+        std::fs::write(dir.join("Orrery.exe"), b"old").unwrap();
+        std::fs::write(dir.join(APP_EXE), b"new").unwrap();
+        assert_eq!(relaunch_target(&dir.join("Orrery.exe")), dir.join(APP_EXE));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn relaunches_the_given_binary_before_the_rename() {
+        let dir = scratch("before");
+        std::fs::write(dir.join("Orrery.exe"), b"old").unwrap();
+        assert_eq!(relaunch_target(&dir.join("Orrery.exe")), dir.join("Orrery.exe"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
