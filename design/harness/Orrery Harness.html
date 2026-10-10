@@ -37,7 +37,7 @@ a{color:var(--ui-link)}a:hover{color:var(--ink)}
 b{font-weight:var(--fw-medium);color:var(--ink)}
 .u{background:var(--panel);margin-left:-16px;margin-right:-16px;padding:8px 16px;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair)}
 .u .l{color:var(--ink)}
-.banner{display:flex;gap:24px;align-items:flex-start;border:1px solid var(--hair-2);border-radius:4px;padding:15px 16px;max-width:760px}
+.banner{display:flex;gap:28px;align-items:center;border:1px solid var(--hair-2);border-radius:4px;padding:15px 20px 15px 18px;max-width:760px}
 .banner .col{display:flex;flex-direction:column;gap:0;min-width:0}
 .banner .col orrery-pixel-wordmark{margin-bottom:16px}
 .g{display:grid;grid-template-columns:2ch minmax(0,1fr)}
@@ -146,7 +146,7 @@ kbd{font:var(--fs-badge) var(--font-mono);color:var(--ink);background:var(--pane
 <body>
 <div class="app">
 <div class="bar">
-<h1><orrery-pixel size="13" scale="1" paused></orrery-pixel>Orrery harness</h1>
+<h1><orrery-mark size="18" paused></orrery-mark>Orrery harness</h1>
 <div class="seg" id="views"></div>
 <button class="btn tbtn" id="tseg" type="button"></button>
 <div class="chips" id="chips"></div>
@@ -162,7 +162,7 @@ kbd{font:var(--fs-badge) var(--font-mono);color:var(--ink);background:var(--pane
 <div class="scr" id="scr"><div id="tx"></div></div>
 <div class="dock">
 <div class="dock-r">
-<div class="spin"><orrery-pixel id="mascot" size="13" scale="2" state="idle"></orrery-pixel><span id="spin"></span></div>
+<div class="spin"><orrery-mark id="mascot" size="30" state="idle"></orrery-mark><span id="spin"></span></div>
 <div class="inp"><span class="p">›</span><span class="t" id="inpT"></span><span class="cur"></span></div>
 <div class="status" id="status"></div>
 <div class="hints" id="hints"></div>
@@ -173,6 +173,7 @@ kbd{font:var(--fs-badge) var(--font-mono);color:var(--ink);background:var(--pane
 <div id="screens"><div id="stabs"></div><div id="sbody"></div></div>
 </div>
 <script src="../ADE/orrery-pixel.js"></script>
+<script src="../ADE/orrery-mark.js"></script>
 <script src="harness.js"></script>
 <script src="tui.js"></script>
 <script src="comp-chrome.js"></script>

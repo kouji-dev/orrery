@@ -6,7 +6,8 @@
      grid    boolean — draw empty cells + 1px gutters (editor look)
      render  canvas | tui — tui draws ▀ half-block cells (8×16px), as a truecolor terminal would
      paused  boolean — freeze on frame 0
-   <orrery-pixel-wordmark size="lg|sm" scale grid render="tui"> — pixel wordmark (lg pairs with 25/33, sm with 13/17)
+     palette ember | sweep | violet — colour scheme (also inherited from the nearest [data-palette]; default ember)
+   <orrery-pixel-wordmark size="lg|sm" scale grid render="tui" palette> — pixel wordmark (lg pairs with 25/33, sm with 13/17)
    JS: OrreryPixel.wordmark("lg"|"sm"), OrreryPixel.states, OrreryPixel.sizes, OrreryPixel.frame(state,size,i), OrreryPixel.toJSON(state,size) */
 (function(){
 const A=22,B=13,K=-4,TAU=Math.PI*2;
@@ -15,17 +16,26 @@ const R=37,SIZES=[33,25,17,13];
 /* theme: graphite (dark) or paper (light). Resolved per element from the nearest [data-theme] (or a theme attribute).
    On light the hot core inverts to deep violet and the gradient darkens so every lit cell holds >=3.8:1 on the terminal bg. */
 const THEMES={
- dark:{BG:"#121315",EMPTY:"#1a1b1d",PAL:["#ff5d9e","#d65bcb","#a855f7","#6f93f2","#22d3ee"],WHITE:"#ffffff",LIGHT:"#e9d5ff",RING:"#a855f7",HALO:"#3d2458",SEM:{live:"#3fb6c4",attn:"#d9a441",add:"#57c98a",del:"#e06c7a"},INK:"#e8ebf2",WAIT:["#fbe7b5","#f0c25e"],DONE:"#c9f0d8"},
- light:{BG:"#f2f2f2",EMPTY:"#e4e4e4",PAL:["#d42f7c","#b23aa8","#8a3fe0","#3f63d6","#0a86a3"],WHITE:"#2b1450",LIGHT:"#5b2aa0",RING:"#8d4dcc",HALO:"#e3d6f2",SEM:{live:"#006e82",attn:"#875a00",add:"#0f6e4a",del:"#b42e4d"},INK:"#3b3b3b",WAIT:["#4a3000","#a56d00"],DONE:"#0a4f33"}};
-let BG,EMPTY,PAL,WHITE,LIGHT,RING,HALO,SEM,INK,WAIT,DONE,CORE,CUR;
-const use=th=>{th=THEMES[th]?th:"dark";if(CUR===th)return;CUR=th;({BG,EMPTY,PAL,WHITE,LIGHT,RING,HALO,SEM,INK,WAIT,DONE}=THEMES[th]);CORE={w:WHITE,l:LIGHT,r:RING,halo:HALO}};use("dark");
-const themeOf=el=>{const a=el.getAttribute("theme");if(a)return THEMES[a]?a:"dark";const h=el.closest("[data-theme]");return h&&h.getAttribute("data-theme")==="light"?"light":"dark"};
+ dark:{BG:"#121315",EMPTY:"#1a1b1d",PAL:["#ff5d9e","#d65bcb","#a855f7","#6f93f2","#22d3ee"],VIOLET:["#e2ccff","#b57cff","#8b4fe8","#6a3ccf"],WHITE:"#ffffff",LIGHT:"#f3e3ff",RING:"#a855f7",HALO:"#3d2458",SEM:{live:"#3fb6c4",attn:"#d9a441",add:"#57c98a",del:"#e06c7a"},INK:"#e8ebf2",WAIT:["#fbe7b5","#f0c25e"],DONE:"#c9f0d8"},
+ light:{BG:"#f2f2f2",EMPTY:"#e4e4e4",PAL:["#d42f7c","#b23aa8","#8a3fe0","#3f63d6","#0a86a3"],VIOLET:["#9a5ae6","#8140d8","#6a2ec4","#4f1f9c"],WHITE:"#2b1450",LIGHT:"#5b2aa0",RING:"#8d4dcc",HALO:"#e3d6f2",SEM:{live:"#006e82",attn:"#875a00",add:"#0f6e4a",del:"#b42e4d"},INK:"#3b3b3b",WAIT:["#4a3000","#a56d00"],DONE:"#0a4f33"}};
+let BG,EMPTY,PAL,VIOLET,WHITE,LIGHT,RING,HALO,SEM,INK,WAIT,DONE,CORE,CUR;
 const hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 const mix=(a,b,t)=>{const x=hx(a),y=hx(b);return"#"+x.map((v,i)=>Math.round(v+(y[i]-v)*t).toString(16).padStart(2,"0")).join("")};
+const grad=(st,t)=>{t=Math.max(0,Math.min(1,t));const n=st.length-1,i=Math.min(n-1,Math.floor(t*n));return mix(st[i],st[i+1],t*n-i)};
+/* the core is a hot centre with a soft corner so it reads as a glow, not a block */
+const use=th=>{th=THEMES[th]?th:"dark";if(CUR===th)return;CUR=th;({BG,EMPTY,PAL,VIOLET,WHITE,LIGHT,RING,HALO,SEM,INK,WAIT,DONE}=THEMES[th]);CORE={w:WHITE,l:LIGHT,r:mix(RING,BG,.42),halo:HALO}};use("dark");
+const themeOf=el=>{const a=el.getAttribute("theme");if(a)return THEMES[a]?a:"dark";const h=el.closest("[data-theme]");return h&&h.getAttribute("data-theme")==="light"?"light":"dark"};
+/* colour schemes. c.u = normalised radius (0 petal base → 1 tip), c.xf = x across the sprite. wm(x,W,isO) colours the wordmark. */
+const VARIANTS={
+ ember:{cell:c=>grad(PAL,c.u),wm:(x,W,o)=>o?grad(PAL,.35):INK},
+ sweep:{cell:c=>grad(PAL,c.xf),wm:(x,W,o)=>grad(PAL,x/(W-1))},
+ violet:{cell:c=>grad(VIOLET,c.u),wm:(x,W,o)=>o?RING:INK}};
+const DEFV="ember";let VKEY=DEFV;
+const variantOf=el=>{const a=el.getAttribute("palette");if(VARIANTS[a])return a;const h=el.closest("[data-palette]"),v=h&&h.getAttribute("data-palette");return VARIANTS[v]?v:DEFV};
 const curveXY=t=>[A*Math.cos(t)+B*Math.cos(K*t),A*Math.sin(t)+B*Math.sin(K*t)];
 /* 17 and 13 are hand-drawn (top half; mirrored). Larger sizes use a pixel-perfect trace of the curve. */
 const HAND={17:[[11],[10,12],[10,12],[1,2,9,11],[0,3,4,9,11],[1,2,5,10],[3,4,6,9],[12,13,14,15],[11,16]],
- 13:[[8],[7,9],[1,2,7,9],[0,3,6,8],[1,2,3,7],[4,9,10,11],[8,12]]};
+ 13:[[7,8],[6,9],[1,2,3,6,9],[1,3,4,6,7,8],[1,2,5,6],[2,3,4,8,9,10,11,12],[4,5,7,8,12]]};
 function maskFor(N){const g=[...Array(N)].map(()=>Array(N).fill(0));
  if(HAND[N]){HAND[N].forEach((xs,y)=>xs.forEach(x=>{g[y][x]=1;g[N-1-y][x]=1}));return g;}
  const s=N/(2*R),c=N/2,seq=[],M=6000;
@@ -42,7 +52,8 @@ SIZES.forEach(N=>{const m=maskFor(N),h=(N-1)/2,s=N/(2*R),pts=[];for(let i=0;i<72
  const cells=[],idx={};
  m.forEach((r,y)=>r.forEach((v,x)=>{if(!v||inCore.has(x+","+y))return;let dm=1e9,tm=0;for(const p of pts){const d=(p[0]-x-.5)**2+(p[1]-y-.5)**2;if(d<dm){dm=d;tm=p[2]}}
   const ang=Math.atan2(y-h,x-h),k=((Math.round(ang/(TAU/5))%5)+5)%5;idx[x+","+y]=cells.length;
-  cells.push({x,y,t:tm,k,pi:Math.max(0,Math.min(4,Math.floor((x+y-lo)/(hi-lo+1)*5))),get col(){return PAL[this.pi]}})}));
+  cells.push({x,y,t:tm,k,r:Math.hypot(x-h,y-h),xf:x/(N-1),u:0,get col(){return VARIANTS[VKEY].cell(this)}})}));
+ const r0=Math.min(...cells.map(c=>c.r)),r1=Math.max(...cells.map(c=>c.r));cells.forEach(c=>c.u=(c.r-r0)/(r1-r0||1));
  const aa=[];if(N>=25){const on=(x,y)=>idx[x+","+y]!==undefined;for(let y=0;y<N;y++)for(let x=0;x<N;x++){if(m[y][x]||inCore.has(x+","+y))continue;
   for(const [a,b] of [[[1,0],[0,1]],[[1,0],[0,-1]],[[-1,0],[0,1]],[[-1,0],[0,-1]]]){if(on(x+a[0],y+a[1])&&on(x+b[0],y+b[1])&&!(m[y+a[1]+b[1]]||[])[x+a[0]+b[0]]){aa.push({x,y,p:idx[(x+a[0])+","+(y+a[1])]});break;}}}}
  const byT=cells.map((c,i)=>i).sort((a,b)=>cells[a].t-cells[b].t),rank=[];byT.forEach((ci,r)=>rank[ci]=r);
@@ -77,7 +88,7 @@ const STATES=[
    return g}}
 ];
 const SM=Object.fromEntries(STATES.map(s=>[s.k,s]));
-const CACHE={};const frame=(k,N,i,th="dark")=>{const key=th+k+N+"_"+i;if(CACHE[key])return CACHE[key];use(th);return CACHE[key]=SM[k].f(SP[N],i)};
+const CACHE={};const frame=(k,N,i,th="dark",v=DEFV)=>{const key=th+v+k+N+"_"+i;if(CACHE[key])return CACHE[key];use(th);VKEY=v;return CACHE[key]=SM[k].f(SP[N],i)};
 
 
 const CH="0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -92,7 +103,7 @@ function drawCanvas(c,g,px,gap,grid){const x=c.getContext("2d"),H=g.length,W=g[0
  for(let j=0;j<H;j++)for(let i=0;i<W;i++){const col=g[j][i];if(!col&&!grid)continue;x.fillStyle=col||EMPTY;x.fillRect(i*px,j*px,px-(gap?1:0),px-(gap?1:0));}}
 function drawTui(el,g){const H=g.length,W=g[0].length;let h="";for(let y=0;y<H;y+=2){h+='<div style="display:flex;height:'+HB_H+'px">';for(let x=0;x<W;x++){const a=g[y][x],b=y+1<H?g[y+1][x]:null;h+='<span style="width:'+HB_W+'px;height:'+HB_H+'px;flex:none'+(a||b?';background:linear-gradient('+(a||"transparent")+' 50%,'+(b||"transparent")+' 50%)':'')+'"></span>';}h+="</div>";}el.innerHTML=h}
 class OrreryPixel extends HTMLElement{
- static get observedAttributes(){return["state","size","scale","grid","render","paused"]}
+ static get observedAttributes(){return["state","size","scale","grid","render","paused","palette"]}
  connectedCallback(){if(!this._root){this.style.display=this.style.display||"inline-block";this.style.lineHeight="0";this.setAttribute("role","img");}
   this._setup();LIVE.add(this);if(!raf)raf=requestAnimationFrame(tick)}
  disconnectedCallback(){LIVE.delete(this)}
@@ -105,8 +116,8 @@ class OrreryPixel extends HTMLElement{
   else{if(!this._c){this.innerHTML="";this._tui=null;this._c=document.createElement("canvas");this._c.style.cssText="display:block;image-rendering:pixelated";this.appendChild(this._c);}
    const px=Math.max(1,+this.getAttribute("scale")||2);this._px=px;this._gap=this.hasAttribute("grid")&&px>3;this._c.width=M*px;this._c.height=M*px;this._c.style.width=M*px+"px";this._c.style.height=M*px+"px";}
   this._root=1;this._tick(performance.now())}
- _tick(now){const st=SM[this.state],th=themeOf(this);const i=reduce||this.hasAttribute("paused")?0:Math.floor(now/1000*st.fps)%st.n;if(i===this._last&&th===this._th)return;this._last=i;this._th=th;
-  const g=frame(this.state,this.size,i,th);use(th);this._tui?this._drawTui(g):this._draw(g)}
+ _tick(now){const st=SM[this.state],th=themeOf(this),v=variantOf(this);const i=reduce||this.hasAttribute("paused")?0:Math.floor(now/1000*st.fps)%st.n;if(i===this._last&&th===this._th&&v===this._v)return;this._last=i;this._th=th;this._v=v;
+  const g=frame(this.state,this.size,i,th,v);use(th);this._tui?this._drawTui(g):this._draw(g)}
  _draw(g){drawCanvas(this._c,g,this._px,this._gap,this.hasAttribute("grid"))}
  _drawTui(g){drawTui(this._tui,g)}
 }
@@ -124,21 +135,21 @@ const GLYPHS={
   e:[1,[".##.","####","#...",".###"]],
   y:[1,["#..#","#..#","#..#",".###","...#",".##."]]}};
 const WCACHE={},WM=new Set();
-new MutationObserver(()=>WM.forEach(w=>w._setup())).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
-function wordmark(sz,th="dark"){const key=sz+"_"+th;if(WCACHE[key])return WCACHE[key];use(th);const G=GLYPHS[sz],letters="Orrery".split("");
+new MutationObserver(()=>WM.forEach(w=>w._setup())).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme","data-palette"]});
+function wordmark(sz,th="dark",v=DEFV){const key=sz+"_"+th+"_"+v;if(WCACHE[key])return WCACHE[key];use(th);const G=GLYPHS[sz],letters="Orrery".split(""),wm=VARIANTS[v].wm;
  const W=letters.reduce((w,l,i)=>w+G[l][1][0].length+(i?G.gap:0),0),g=[...Array(G.h)].map(()=>Array(W).fill(null));let x0=0;
- letters.forEach((l,i)=>{const [top,rows]=G[l],col=l==="O"?RING:INK;rows.forEach((row,y)=>[...row].forEach((ch,x)=>{if(ch==="#")g[top+y][x0+x]=col}));x0+=rows[0].length+G.gap});
+ letters.forEach((l,i)=>{const [top,rows]=G[l];rows.forEach((row,y)=>[...row].forEach((ch,x)=>{if(ch==="#")g[top+y][x0+x]=wm(x0+x,W,l==="O")}));x0+=rows[0].length+G.gap});
  return WCACHE[key]=g}
 class OrreryPixelWordmark extends HTMLElement{
- static get observedAttributes(){return["size","scale","grid","render"]}
+ static get observedAttributes(){return["size","scale","grid","render","palette"]}
  connectedCallback(){this.style.display=this.style.display||"inline-block";this.style.lineHeight="0";this.setAttribute("role","img");this.setAttribute("aria-label","Orrery");WM.add(this);this._setup()}
  disconnectedCallback(){WM.delete(this)}
  attributeChangedCallback(){if(this.isConnected)this._setup()}
  get size(){return this.getAttribute("size")==="sm"?"sm":"lg"}set size(v){this.setAttribute("size",v)}
- _setup(){const th=themeOf(this),g=wordmark(this.size,th);use(th);this.innerHTML="";
+ _setup(){const th=themeOf(this),g=wordmark(this.size,th,variantOf(this));use(th);this.innerHTML="";
   if(this.getAttribute("render")==="tui"){const d=document.createElement("div");d.style.cssText="display:flex;flex-direction:column;width:"+g[0].length*HB_W+"px";this.appendChild(d);drawTui(d,g);return}
   const px=Math.max(1,+this.getAttribute("scale")||2),c=document.createElement("canvas");c.style.cssText="display:block;image-rendering:pixelated";c.width=g[0].length*px;c.height=g.length*px;c.style.width=c.width+"px";c.style.height=c.height+"px";this.appendChild(c);
   drawCanvas(c,g,px,this.hasAttribute("grid")&&px>3,this.hasAttribute("grid"))}}
 customElements.define("orrery-pixel-wordmark",OrreryPixelWordmark);
-window.OrreryPixel={themes:THEMES,states:STATES.map(({k,fps,n,dot,desc})=>({k,fps,n,dot,desc})),sizes:SIZES,handDrawn:Object.keys(HAND).map(Number),frame,toJSON,wordmark,palette:{PAL,WHITE,LIGHT,RING,HALO,SEM},curve:{deferent:A,epicycle:B,freq:K}};
+window.OrreryPixel={themes:THEMES,variants:Object.keys(VARIANTS),states:STATES.map(({k,fps,n,dot,desc})=>({k,fps,n,dot,desc})),sizes:SIZES,handDrawn:Object.keys(HAND).map(Number),frame,toJSON,wordmark,palette:{PAL,WHITE,LIGHT,RING,HALO,SEM},curve:{deferent:A,epicycle:B,freq:K}};
 })();

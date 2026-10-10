@@ -1,5 +1,5 @@
 /* Orrery TUI cell renderer. A line is an array of segments:
-   [text, cls] · {px:state} (2-cell pixel mark) · {spin:cls} (1-cell spinner) · {html,w}.
+   [text, cls] · {px:state, pixel?} (2-cell mark: vector, or ▀ pixel art when pixel is set) · {spin:cls} (1-cell spinner) · {html,w}.
    A block line {blk:{w,h,html}, lines:[...]} places a fixed-width block beside lines.
    Every component returns lines that fit W columns exactly; fit() is the safety net. */
 (()=>{
@@ -50,7 +50,7 @@ const table=(cols,rows,W,o={})=>{let vis=cols.map((c,i)=>({...c,i}));const lead=
 const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const GL=/[^\x00-\x7f\u00a0-\u00ff\u2500-\u259f]/g;
 function seg(s){if(Array.isArray(s)){const t=esc(s[0]).replace(GL,c=>'<i class="g">'+c+'</i>');return s[1]?'<span class="'+s[1]+'">'+t+'</span>':t}
- if(s.px)return'<span class="px"><orrery-pixel size="13" scale="1" state="'+s.px+'"></orrery-pixel></span>';
+ if(s.px)return s.pixel?'<span class="px"><orrery-pixel size="13" scale="1" state="'+s.px+'"></orrery-pixel></span>':'<span class="px" style="justify-content:center"><orrery-mark size="16" state="'+s.px+'"></orrery-mark></span>';
  if(s.spin)return'<i class="g spn '+s.spin+'">✻</i>';
  if(s.html)return s.html;return''}
 function row(l,W){if(!l)l=[];if(l.skip)return'';if(l.blk){const b=l.blk;return'<div class="lnb"><div style="flex:none;width:'+b.w+'ch'+(b.h?';height:'+b.h*16+'px':'')+'">'+b.html+'</div>'+(l.lines?'<div style="min-width:0;flex:1">'+l.lines.map(x=>row(x,W-b.w)).join('')+'</div>':'')+'</div>'}return'<div class="ln">'+hfit(l,W).map(seg).join('')+'</div>'}

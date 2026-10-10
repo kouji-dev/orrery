@@ -51,7 +51,7 @@ async function play(){
  setState('loading');hints('none');
  const sh=blk('',`<div class="l"><span class="d">~/northwind/payments</span> <span class="ok">❯</span> <span class="i"></span></div>`),shT=sh.querySelector('.i');
  await wait(500);for(const c of 'orrery'){shT.textContent+=c;await wait(70)}await wait(400);
- const bn=blk('banner',`<orrery-pixel size="13" render="tui" state="loading"></orrery-pixel><div class="col"><orrery-pixel-wordmark size="lg" render="tui"></orrery-pixel-wordmark></div>`);
+ const bn=blk('banner',`<orrery-mark size="112" state="loading"></orrery-mark><div class="col"><orrery-pixel-wordmark size="lg" render="tui"></orrery-pixel-wordmark></div>`);
  const col=bn.querySelector('.col'),big=bn.firstChild;
  ln(col,'<b>harness</b> <span class="d">v0.9.2 · agent runtime</span>');
  ln(col,'<span class="d">~/northwind/payments · ⎇ fix/stripe-retry</span>');
