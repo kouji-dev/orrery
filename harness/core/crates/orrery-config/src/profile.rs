@@ -191,10 +191,7 @@ pub fn select(values: &Provenanced, name: Option<&str>) -> Result<Profile, Confi
     profile.audit_sink = values
         .str(&format!("{prefix}.audit.sink"))
         .map(str::to_owned);
-    profile.consent = match values.str(&format!("{prefix}.consent")) {
-        Some("never") => ConsentMode::Never,
-        _ => ConsentMode::Ask,
-    };
+    profile.consent = consent_of(values, Some(name)).unwrap_or_default();
 
     let perms = format!("{prefix}.permissions");
     for key in values.keys_under(&perms) {
@@ -401,4 +398,61 @@ fn roles(values: &Provenanced) -> BTreeMap<String, String> {
         }
     }
     out
+}
+
+/// The consent mode the layers name: the profile's `consent`, else the
+/// top-level `consent`, each `always`, `once` or `never`. `None` when neither
+/// is written.
+///
+/// A **managed** layer's value is a ceiling nothing closer can raise: a
+/// managed `consent = "never"` refuses every ask whatever a profile or a flag
+/// says, and `"once"` keeps `always` from skipping the person.
+#[must_use]
+pub fn consent_of(values: &Provenanced, profile: Option<&str>) -> Option<ConsentMode> {
+    let written = consent_keys(profile)
+        .iter()
+        .find_map(|k| values.str(k).and_then(ConsentMode::parse));
+    clamp(written, managed_ceiling(values, profile))
+}
+
+/// A flag's mode, held to the managed ceiling the layers set.
+#[must_use]
+pub fn clamp_consent(values: &Provenanced, profile: Option<&str>, flag: ConsentMode) -> ConsentMode {
+    clamp(Some(flag), managed_ceiling(values, profile)).unwrap_or(flag)
+}
+
+fn consent_keys(profile: Option<&str>) -> Vec<String> {
+    let mut keys = Vec::new();
+    if let Some(name) = profile {
+        keys.push(format!("profile.{name}.consent"));
+    }
+    keys.push("consent".to_owned());
+    keys
+}
+
+/// The least permissive mode a managed layer wrote, if it wrote any.
+fn managed_ceiling(values: &Provenanced, profile: Option<&str>) -> Option<ConsentMode> {
+    consent_keys(profile)
+        .iter()
+        .flat_map(|k| values.all(k))
+        .filter(|slot| slot.origin.layer == Layer::Managed)
+        .filter_map(|slot| slot.value.as_str().and_then(ConsentMode::parse))
+        .min_by_key(|m| rank(*m))
+}
+
+fn clamp(mode: Option<ConsentMode>, ceiling: Option<ConsentMode>) -> Option<ConsentMode> {
+    match (mode, ceiling) {
+        (Some(m), Some(c)) => Some(if rank(m) > rank(c) { c } else { m }),
+        (None, Some(c)) => Some(c),
+        (m, None) => m,
+    }
+}
+
+/// Never, then ask the person, then allow: how permissive a mode is.
+fn rank(mode: ConsentMode) -> u8 {
+    match mode {
+        ConsentMode::Never => 0,
+        ConsentMode::Always => 2,
+        _ => 1,
+    }
 }

@@ -199,6 +199,26 @@ pub fn setup_fullscreen() -> std::io::Result<Terminal<CrosstermBackend<Stdout>>>
     )
 }
 
+/// Ask the terminal what it can show, once, before the first key is read
+/// (decision 0043): raw mode is on and nothing reads stdin yet. Kitty,
+/// iTerm2 or Sixel images, its cell size, at most 200 ms; a silent terminal
+/// (or a pipe) gets the pixel mark. `ORRERY_GRAPHICS=kitty|iterm2|sixel|none`
+/// decides without asking. Truecolor follows [`crate::host::detect_theme`].
+pub fn probe_graphics() {
+    use orrery_anim::{Caps, detect::DEFAULT_CELL};
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let grid = crossterm::terminal::size().unwrap_or((80, 24));
+    let mut out = stdout();
+    let mut input = orrery_anim::StdinReplies::new();
+    let caps = orrery_anim::probe(&mut out, &mut input, &env, grid)
+        .unwrap_or(Caps { protocol: None, cell_px: DEFAULT_CELL });
+    // Dropping it gives the console its input mode back and discards the
+    // reply bytes nobody read.
+    drop(input);
+    let truecolor = crate::host::detect_theme() != crate::paint::ThemeKind::Ansi16;
+    crate::marks::configure(caps, truecolor, false);
+}
+
 /// Draw one frame without a flashing cursor (decision 0033 §3).
 ///
 /// ratatui on its own writes a frame's cells with the cursor still shown from
@@ -226,6 +246,11 @@ pub fn draw_frame<W: Write>(
     // No cursor position on the frame: ratatui then hides it after the cells,
     // which it already is.
     terminal.draw(|f| caret = draw(f.buffer_mut()))?;
+    // The mark's image goes on top of the cells, still inside the update and
+    // before the cursor is shown, so nothing is seen half-drawn and no escape
+    // is written while the caret is visible.
+    let size = terminal.size()?;
+    crate::marks::emit(terminal.backend_mut(), (size.width, size.height))?;
     if let Some(at) = caret {
         terminal.set_cursor_position(at)?;
         terminal.show_cursor()?;
@@ -252,6 +277,10 @@ pub fn restore() {
     }
     if FULLSCREEN.swap(false, Ordering::SeqCst) {
         let mut out = stdout();
+        // Kitty keeps an image until it is told to drop it.
+        if let Some(delete) = crate::marks::cleanup() {
+            let _ = out.write_all(delete.as_bytes());
+        }
         let _ = out.execute(DisableMouseCapture);
         let _ = out.execute(DisableFocusChange);
         let _ = out.execute(LeaveAlternateScreen);

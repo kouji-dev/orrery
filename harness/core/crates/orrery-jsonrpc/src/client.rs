@@ -128,6 +128,18 @@ impl Peer {
             }
         });
 
+        // Notifications, one at a time and in order: a stream of them
+        // (`client/frames`) is a stream. A handler's `notify` is quick by
+        // contract; a slow one delays the notifications behind it, never a
+        // request or a reply.
+        let (notes, mut notes_rx) = mpsc::unbounded_channel::<(String, Value)>();
+        let note_handler = handler.clone();
+        tokio::spawn(async move {
+            while let Some((method, params)) = notes_rx.recv().await {
+                note_handler.notify(&method, params).await;
+            }
+        });
+
         // Inbound.
         let replies = peer.clone();
         tokio::spawn(async move {
@@ -147,7 +159,7 @@ impl Peer {
                                 continue;
                             }
                         };
-                        dispatch(envelope, &pending, &replies, &handler);
+                        dispatch(envelope, &pending, &replies, &handler, &notes);
                     }
                     Ok(None) => break,
                     Err(e) => {
@@ -261,7 +273,13 @@ impl Drop for CancelOnDrop<'_> {
 }
 
 /// Route one inbound frame.
-fn dispatch(envelope: Envelope, pending: &Pending, replies: &Peer, handler: &Arc<dyn Handler>) {
+fn dispatch(
+    envelope: Envelope,
+    pending: &Pending,
+    replies: &Peer,
+    handler: &Arc<dyn Handler>,
+    notes: &mpsc::UnboundedSender<(String, Value)>,
+) {
     match envelope.classify() {
         Incoming::Result { id, result } => complete(pending, &id, Ok(result)),
         Incoming::Failure { id, error } => complete(pending, &id, Err(error.into())),
@@ -278,8 +296,7 @@ fn dispatch(envelope: Envelope, pending: &Pending, replies: &Peer, handler: &Arc
             });
         }
         Incoming::Notification { method, params } => {
-            let handler = handler.clone();
-            tokio::spawn(async move { handler.notify(&method, params).await });
+            let _ = notes.send((method, params));
         }
         Incoming::Junk { why } => {
             tracing::warn!(target: "orrery.jsonrpc", why, "frame ignored");

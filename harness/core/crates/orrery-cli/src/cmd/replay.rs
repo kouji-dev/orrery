@@ -59,8 +59,14 @@ pub fn dispatch(cli: &Cli, session: &str) -> ! {
         .block_on(store.turns(handle.root))
         .unwrap_or_else(|e| fail(Exit::Kernel, e));
 
-    let catalog = crate::cmd::layers::clients(cli);
-    let def = ui::resolve(cli.ui.as_deref(), cli.json, ui::stdout_is_tty(), &catalog)
+    let catalog = crate::cmd::layers::clients_for_a_person(cli);
+    let def = ui::resolve(
+        cli.ui.as_deref(),
+        crate::cmd::layers::ui_default(cli).as_deref(),
+        cli.json,
+        ui::stdout_is_tty(),
+        &catalog,
+    )
         .unwrap_or_else(|e| fail(Exit::Usage, e));
 
     // A described client attaches to a running kernel over an endpoint; there

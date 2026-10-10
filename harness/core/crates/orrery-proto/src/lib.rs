@@ -67,7 +67,7 @@ pub use surface::{
 pub use task::{TaskInfo, TaskKind, TaskState};
 pub use tool::ToolDescriptor;
 pub use ui::{
-    ActionId, AgentState, CommandSpec, ContextUse, ELEMENTS, InputMode, LayoutMode, ListItem, Node,
+    ActionId, AgentState, AnimDef, AnimGlyphs, AnimPixel, AnimPixelState, AnimSize, AnimState, AnimTheme, CommandSpec, ContextUse, ELEMENTS, InputMode, LayoutMode, ListItem, Node,
     NodeId, NodeKind, TIER1_ELEMENTS, TurnMeta, UiDoc, UiError, UiOp, ViewState,
 };
 pub use verdict::Verdict;

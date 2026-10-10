@@ -584,7 +584,7 @@ fn ink_or_skip() -> Option<PathBuf> {
     Some(bundle)
 }
 
-/// **A client this binary has never heard of is selected by a table and
+/// **A client this binary has never heard of is selected by its package and
 /// reaches the kernel.**
 ///
 /// `--ui ink` used to be a branch inside the binary: a hardcoded relative path
@@ -592,10 +592,10 @@ fn ink_or_skip() -> Option<PathBuf> {
 /// it, and an error type naming it. That branch was the privilege — a client
 /// written by somebody else could not be selected at all, because selecting one
 /// meant editing an enum in core. `ink` is an ordinary id now, and the only
-/// thing that makes it work is five lines of configuration.
+/// thing that makes it work is its package's `orrery.toml`.
 ///
-/// So this test writes those five lines into the **user** layer, which needs no
-/// trust decision, and asserts the binary spawned what they describe and handed
+/// So this test installs that package into the **user** layer, which needs no
+/// trust decision, and asserts the binary spawned what it declares and handed
 /// it a kernel it could reach. What is asserted is the attach, not the drawing:
 /// Ink puts stdin into raw mode as it mounts, so a client spawned without a
 /// terminal refuses at the render and not at the connection — and reaching that
@@ -604,7 +604,7 @@ fn ink_or_skip() -> Option<PathBuf> {
 /// Skipped with a reason when Node or the bundle is missing; a missing
 /// toolchain is not a defect in this build.
 #[test]
-fn the_ink_client_is_selected_by_its_table_and_reaches_the_kernel() {
+fn the_ink_client_is_selected_by_its_package_and_reaches_the_kernel() {
     let Some(bundle) = ink_or_skip() else {
         return;
     };
@@ -617,18 +617,16 @@ fn the_ink_client_is_selected_by_its_table_and_reaches_the_kernel() {
     );
     assert!(granted.status.success(), "{}", said(&granted));
 
-    // The five lines. `command` and `args` and nothing privileged: the same
-    // shape a stranger's client would have, with different words in it.
-    std::fs::create_dir_all(home.path().join(".orrery")).expect("the user layer");
-    std::fs::write(
-        home.path().join(".orrery/config.toml"),
-        format!(
-            "[ui.ink]\nlabel = \"Ink\"\ncommand = \"node\"\nargs = [{bundle:?}]\n\
-             probe = [\"node\", \"--version\"]\n",
-            bundle = bundle.display().to_string()
-        ),
-    )
-    .expect("the user config");
+    // The package, installed the way anybody installs one: its `orrery.toml`
+    // and the built bundle, in the user layer (no trust decision needed).
+    // Nothing about Ink is known to the binary; the manifest is what makes
+    // `ink` a client (plan 36 task 6).
+    let package = home.path().join(".orrery/extensions/ink");
+    std::fs::create_dir_all(package.join("dist")).expect("the package directory");
+    let ink_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../clients/ink");
+    std::fs::copy(ink_dir.join("orrery.toml"), package.join("orrery.toml")).expect("the manifest");
+    std::fs::copy(&bundle, package.join("dist/index.js")).expect("the bundle");
+    std::fs::write(package.join("package.json"), "{\"type\":\"module\"}").expect("esm marker");
 
     let argv = [
         here(work.path()),
@@ -641,18 +639,18 @@ fn the_ink_client_is_selected_by_its_table_and_reaches_the_kernel() {
 
     assert!(
         !text.contains("there is no `ink` client"),
-        "the table is what registers it, and it did: {text}"
+        "the package is what registers it, and it did: {text}"
     );
     // The bundle was found and loaded. Without this the four negatives below
     // are all satisfied by a Node that never got as far as our code, which is
     // the shape a vacuous green takes here.
     assert!(
         !text.contains("Cannot find module") && !text.contains("MODULE_NOT_FOUND"),
-        "the argv the table wrote did not resolve to the bundle: {text}"
+        "the entry the package declares did not resolve to the bundle: {text}"
     );
     assert!(
         !text.contains("no endpoint"),
-        "every client is handed ORRERY_ENDPOINT, whatever its table says: {text}"
+        "every client is handed ORRERY_ENDPOINT, whatever its package says: {text}"
     );
     assert!(
         !text.contains("cannot reach the kernel"),

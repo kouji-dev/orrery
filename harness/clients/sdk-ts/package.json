@@ -20,6 +20,7 @@
   "dependencies": {
     "@ag-ui/client": "^1.0.0",
     "@ag-ui/core": "^1.0.0",
+    "@orrery/ext": "workspace:*",
     "@orrery/protocol": "workspace:*"
   },
   "devDependencies": {

@@ -108,7 +108,7 @@ pub fn banner(p: &BannerView, w: usize, m: bool) -> Vec<Item> {
         return vec![Item::Blk(Blk {
             w: 17,
             h: Some(8),
-            fill: Fill::Pixel(p.state.clone()),
+            fill: Fill::Pixel(crate::AnimRef::orrery(p.state.clone())),
             lines: ls.into_iter().map(|l| fit(l, rw)).collect(),
         })];
     }
@@ -124,7 +124,7 @@ pub fn banner(p: &BannerView, w: usize, m: bool) -> Vec<Item> {
             body.push(vec![t(x, "er")]);
         }
     }
-    let title = if m { vec![t("orrery", "b")] } else { vec![crate::Seg::Px(p.state.clone()), t(" orrery", "b")] };
+    let title = if m { vec![t("orrery", "b")] } else { vec![crate::Seg::Px(crate::AnimRef::orrery(p.state.clone())), t(" orrery", "b")] };
     out(boxed(
         body,
         w,
@@ -334,7 +334,7 @@ pub fn status(p: &StatusView, w: usize, m: bool) -> Vec<Item> {
     } else if p.spinner {
         spin(c)
     } else {
-        crate::Seg::Px(p.state.clone())
+        crate::Seg::Px(crate::AnimRef::orrery(p.state.clone()))
     };
     let l1 = vec![mk, t(format!(" {}", p.title), if m { "b" } else { c }), t(format!(" · {}", p.elapsed), "d")];
     let right = match p.tokens.as_deref() {
@@ -565,6 +565,9 @@ pub struct ConsentView {
     /// Requests queued behind this one.
     #[serde(default)]
     pub queued: usize,
+    /// Seconds left to answer, when the request has a deadline (plan 37).
+    #[serde(default)]
+    pub seconds: Option<u64>,
 }
 
 /// The consent bar: a box, the command, why, and the choices.
@@ -578,12 +581,18 @@ pub fn consent(p: &ConsentView, w: usize, m: bool) -> Vec<Item> {
     } else {
         vec![t(format!("Allow {}?", p.tool), &format!("b {c}"))]
     };
-    let right = if p.queued > 0 {
-        Some(vec![t(format!("+{} queued", p.queued), "d")])
+    let hint = if p.queued > 0 {
+        Some(format!("+{} queued", p.queued))
     } else if wide {
-        Some(vec![t("esc deny & stop", "d")])
+        Some("esc deny & stop".to_owned())
     } else {
         None
+    };
+    let right = match (p.seconds.filter(|_| wide), hint) {
+        (Some(s), Some(h)) => Some(vec![t(format!("{s} s left · {h}"), "d")]),
+        (Some(s), None) => Some(vec![t(format!("{s} s left"), "d")]),
+        (None, Some(h)) => Some(vec![t(h, "d")]),
+        (None, None) => None,
     };
     let cmd = vec![t(&p.command, "i")];
     let why = vec![t(&p.detail, "d")];
@@ -619,6 +628,10 @@ pub fn consent(p: &ConsentView, w: usize, m: bool) -> Vec<Item> {
     } else {
         for (i, ch) in p.choices.iter().enumerate() {
             body.push(item(i, ch));
+        }
+        // Too narrow for the title to carry the countdown: it goes last.
+        if let Some(s) = p.seconds {
+            body.push(vec![t(format!("{s} s left"), "d")]);
         }
     }
     if off {

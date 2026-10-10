@@ -21,7 +21,7 @@ is at **34**, down from 41.
 |---|---|
 | **A** seam | **Done.** `NativeExtension::{providers,runtimes}` (defaulted, so nothing broke), `AuthVar` in proto, `ProviderDef`/`ProviderSettings`/`ProviderCtx` in ext-api, the generic honesty check, `NativeRegistry::{provider,providers,clashing_providers}`. |
 | **B** providers | **Not started.** `ProviderChoice` still names vendors; `Provider` is deliberately not yet in `CHECKED` (see below). |
-| **C** clients | **In progress.** Ink's privileged launcher deleted and replaced by a `[ui.ink]` table; `orrery-client-spec` published. Round 2 removes the last concrete client from core. |
+| **C** clients (*mechanism amended by [decision 0037](../decisions/0037-a-client-is-an-extension.md): a client is a contribution of an extension; `[ui.<id>]` and `orrery-client-spec` go, [plan 36](36-clients-are-extensions.md)*) | **In progress.** Ink's privileged launcher deleted and replaced by a `[ui.ink]` table; `orrery-client-spec` published. Round 2 removes the last concrete client from core. |
 | **D** runtimes | **Done.** `RuntimeKind::Custom`, `Launcher`/`RuntimeDef`/`DeclaredRuntime`, the interpreter match deleted, `sdk.rs` moved to `orrery-ext-runtime-node`. A `runtime = "stub"` extension loads with no core edit. |
 | **E** creds | **Done.** `AuthKind` deleted, `AuthMethod.vars`, `EnvCredStore` reads the declared list with the derived name as fallback. A key in `GOOGLE_APPLICATION_CREDENTIALS` is reachable. |
 | **F** registry | **Done.** `Source::Scheme` + `SourceResolver`, `EntrySource` an open struct that serialises byte-identically. |

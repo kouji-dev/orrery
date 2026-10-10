@@ -203,3 +203,45 @@ fn esc_on_consent_denies_and_stops_and_a_chord_is_not_a_letter() {
         "alt+a allows nothing"
     );
 }
+
+/// Plan 37: four answers, each on its own key — y once, a always, n deny,
+/// d deny always — and the cursor reaches all of them.
+#[test]
+fn four_answers_each_on_a_key() {
+    use orrery_proto::ConsentAnswerKind::{AllowAlways, AllowOnce, Deny, DenyAlways};
+    for (ch, want) in [('y', AllowOnce), ('a', AllowAlways), ('n', Deny), ('d', DenyAlways)] {
+        let mut app = app_awaiting_consent();
+        let id = app.prompt().unwrap().id.clone();
+        assert_eq!(
+            app.key(KeyEvent::from(KeyCode::Char(ch))),
+            vec![Outgoing::Consent { prompt: id, answer: want }],
+            "`{ch}`"
+        );
+    }
+    // The cursor: right, right, right lands on deny always; enter takes it.
+    let mut app = app_awaiting_consent();
+    let id = app.prompt().unwrap().id.clone();
+    for _ in 0..3 {
+        assert!(app.key(KeyEvent::from(KeyCode::Right)).is_empty());
+    }
+    assert_eq!(
+        app.key(KeyEvent::from(KeyCode::Enter)),
+        vec![Outgoing::Consent { prompt: id, answer: DenyAlways }]
+    );
+}
+
+/// A prompt the deadline settled says so in words that name the wait.
+#[test]
+fn a_lapsed_prompt_says_denied_and_how_long() {
+    let mut app = app_awaiting_consent();
+    let prompt = app.prompt().cloned().unwrap();
+    app.apply(&frame(serde_json::json!({
+        "seq": 900,
+        "type": "CUSTOM",
+        "name": "orrery.consent.resolved",
+        "value": { "prompt": {"id": prompt.id}, "prompt_id": prompt.id, "answer": "deny", "by": "fallback" }
+    })));
+    assert!(app.prompt().is_none(), "the bar is gone");
+    let toast = app.toast_texts().join(" ");
+    assert!(toast.contains("denied — no answer in 30 s"), "{toast}");
+}

@@ -133,6 +133,9 @@ pub struct LaunchCtx<'a> {
     pub root: &'a Path,
     /// What it declared.
     pub manifest: &'a ExtensionManifest,
+    /// Start this file instead of the runtime's default entry: a client's
+    /// `entry` (decision 0037 §1).
+    pub entry: Option<&'a str>,
 }
 
 impl<'a> LaunchCtx<'a> {
@@ -143,7 +146,15 @@ impl<'a> LaunchCtx<'a> {
             ext,
             root,
             manifest,
+            entry: None,
         }
+    }
+
+    /// Start `entry` (relative to the root) rather than the default.
+    #[must_use]
+    pub fn with_entry(mut self, entry: &'a str) -> Self {
+        self.entry = Some(entry);
+        self
     }
 }
 
@@ -336,7 +347,10 @@ impl DeclaredRuntime {
 
 impl Launcher for DeclaredRuntime {
     fn launch(&self, ctx: LaunchCtx<'_>) -> Result<Launch, String> {
-        let entry = self.entry.as_ref().map(|e| ctx.root.join(e));
+        let entry = ctx
+            .entry
+            .or(self.entry.as_deref())
+            .map(|e| ctx.root.join(e));
         let entry = entry.as_deref();
 
         let command = expand(&self.command, ctx.root, entry)?;

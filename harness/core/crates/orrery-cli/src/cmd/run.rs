@@ -31,6 +31,7 @@ pub fn dispatch(cli: &Cli, prompt: &str) -> ! {
     // so no renderer is opened at all and `report` below does the talking.
     let streaming = ui::for_run(
         cli.ui.as_deref(),
+        crate::cmd::layers::ui_default(cli).as_deref(),
         cli.json,
         &crate::cmd::layers::clients(cli),
     )

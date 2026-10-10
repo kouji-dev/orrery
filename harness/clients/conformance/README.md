@@ -71,7 +71,7 @@ client detects a lost frame by arithmetic.
 
 Every client asserts the **same** count, from one named constant per language —
 `orrery_client::conformance::SCENARIO_COUNT` and `@orrery/client`'s
-`conformance.SCENARIO_COUNT`, both currently **31**. It is an equality, not a floor.
+`conformance.SCENARIO_COUNT`, both currently **33**. It is an equality, not a floor.
 Floors were how this drifted: ratatui asked for at least 16 and Ink for at least 10, so
 deleting six fixtures would have turned one suite red and left the other quiet. Adding a
 scenario means adding a row below and bumping both constants in the same commit; the set is
@@ -122,6 +122,8 @@ events alone.
 | `ui-task-indicator` | — (decision 0031) | The task indicator by kind: the footer's `agents` (attached included) and `tasks` (processes), each absent at 0, drawn `2 agents · 1 background task` / `2a · 1bg`; the list's rows carry `agent` and `attached`, so Enter on a row sends `ui.intent {node: "tasks", action: "view.switch", value: {agent, task}}`. Focus (thread → input → indicator) is the client's. |
 | `ui-agent-view` | — (decision 0031 §4–§5) | A view per agent: `view.switch` puts the host's `agentview` element in the `overlay`, and a client draws it over the whole thread area, main's thread covered, its header (`dir-finder-1 · running · 12s · 1 turn`) pinned. The props are the agent's thread from its start — brief, folded tool lines, what it said, a message typed into the view `sent` until its thread shows it as `user` — redrawn live by replacing the node. The input's `label` names the agent typing goes to; the footer's `views` / `view` are the switcher. |
 | `ui-view-switcher-states` | — (decision 0033 §1–§2) | The switcher holds main, the agents that run and the view on screen; the footer's `view_states` names each entry's state — `running` plain, `done` green (`name ✓` in mono), `failed` red (`name ✗`: a budget stop, a kill), `stopped` dim (`name ■`) — and the open view is inverse (`›name`); under 64 columns names keep 8 characters. An agent finishing while open stays; one ending unseen leaves at once; leaving a finished agent's view drops it. The view's header takes the same state and colour. |
+| `ui-consent` | `consent-prompt` (decision 0041, plan 37) | Two asks open at once — the second from a sub-agent, queued behind the first — then the first answered `allow-always` by the user and the second denied by its fallback at the deadline. The store keeps each prompt with its `deadline_ms` and how it was settled (`by: user` / `fallback`); a client draws the bar (`y` `a` `n` `d`, the countdown), `+N queued`, and on a `fallback` resolution the toast `denied — no answer in N s`. |
+| `ui-anim` | — (decision 0043, plan 38) | An animation definition: one `CUSTOM` event `orrery.ui.anim` at `seq` 0, before the session's own frames. The store keeps it by `id` (a second one replaces it) and `seq` 0 is outside the order: the session's first frame being 7 is no gap. The definition here is a toy (`dot`); the real one is the host's `orrery`. |
 
 ### One scenario per core surface
 
@@ -193,6 +195,7 @@ mono, and its nine screens, as the design's own renderer draws them.
 | Path | What |
 | --- | --- |
 | `design/generate.mjs` | Runs the design's JS headless and writes `golden/`. |
+| `anim/generate.mjs` | Samples `design/ADE/orrery-mark.js` and `orrery-pixel.js` into the `orrery` animation definition the host embeds and sends (decision 0043). `--check` fails when it is out of date. |
 | `design/golden/<element>.json` | Each state's rows: text, and the classes on each cell. |
 | `design/props/<element>.json` | The view model that draws each state (`base` + per-state overrides). |
 | `design/props/screens.json` | The nine screens as regions of elements. |

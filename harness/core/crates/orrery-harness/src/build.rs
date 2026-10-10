@@ -284,6 +284,10 @@ pub struct ResolvedConfig {
     pub router: Option<String>,
     /// Where to record what happened.
     pub audit: Audit,
+    /// What an `ask` rule does: ask the person (`once`, the default), allow
+    /// (`always`) or refuse (`never`). `--consent` and the profile's
+    /// `consent` set it (plan 37).
+    pub consent: orrery_policy::ConsentMode,
 }
 
 impl ResolvedConfig {
@@ -341,6 +345,7 @@ impl ResolvedConfig {
             driver: resolved.values.str("driver").map(str::to_owned),
             router: resolved.values.str("router").map(str::to_owned),
             audit: orrery_audit::null(),
+            consent: resolved.profile.consent,
         }
     }
 
@@ -370,6 +375,7 @@ impl ResolvedConfig {
             driver: None,
             router: None,
             audit: orrery_audit::null(),
+            consent: orrery_policy::ConsentMode::default(),
         }
     }
 }
@@ -483,7 +489,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     let engine = Arc::new(
         PolicyEngine::new(rules)
             .with_audit(config.audit.clone())
-            .with_consent(orrery_policy::ConsentMode::Never),
+            .with_consent(config.consent),
     );
 
     // 2 · The store, and a session on it. History is the one thing that cannot
@@ -629,6 +635,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     // the engine allowed (decision 0009 open question 1).
     let narrowing: Arc<dyn orrery_tools::PolicyCheck> = Arc::new(NarrowingGate {
         engine: gate.clone(),
+        origins: facade.origins().clone(),
         offers: offers.clone(),
     });
     // Every call is audited, whoever makes it (decision 0020 §2).
@@ -728,7 +735,15 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         // both ask `plan::skip_for`. A skip that is only a log line is a skip
         // the listing cannot see, which is how `ext list` came to print `ok`
         // for extensions this loop had already passed over.
+        //
+        // Except "no host for this runtime" for a package of clients alone: a
+        // `native` client is linked, not hosted, and a `node` one is started by
+        // its runtime when selected (plan 36 task 6). Only a managed refusal
+        // still skips it.
         if let Some(skip) = crate::plan::skip_for(&manifest.runtime, &source.root, managed.as_ref())
+            .filter(|s| {
+                !(manifest.is_client_only() && matches!(s.reason, orrery_proto::SkipReason::Unsupported))
+            })
         {
             tracing::warn!(
                 target: "orrery.harness.build",
@@ -755,6 +770,16 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             continue;
         }
 
+        // A package of clients alone has no guest to start: its clients run
+        // when selected (decision 0037 §4, plan 36 task 2).
+        if manifest.is_client_only() {
+            tracing::debug!(
+                target: "orrery.harness.build",
+                ext = %ext,
+                "a client-only package: nothing to load until a client is selected"
+            );
+            continue;
+        }
         let Some(host) = crate::features::host_for(
             &manifest.runtime,
             &ext,
@@ -1288,9 +1313,12 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
 /// refuse what the engine allowed, never allow what it refused.
 struct NarrowingGate {
     engine: Arc<EngineGate>,
+    /// Told who makes each call, so a broker ask can name a sub-agent.
+    origins: Arc<crate::broker::CallOrigins>,
     offers: Arc<orrery_ext_api::offer::ExtRegistry>,
 }
 
+#[async_trait::async_trait]
 impl orrery_tools::PolicyCheck for NarrowingGate {
     fn check(
         &self,
@@ -1299,6 +1327,36 @@ impl orrery_tools::PolicyCheck for NarrowingGate {
         ctx: &orrery_tools::CallCtx,
     ) -> orrery_tools::PolicyDecision {
         let decided = self.engine.check(r#ref, input, ctx);
+        self.narrowed(decided, r#ref, input, ctx)
+    }
+
+    async fn check_settled(
+        &self,
+        r#ref: &orrery_proto::ToolRef,
+        input: &serde_json::Value,
+        ctx: &orrery_tools::CallCtx,
+    ) -> orrery_tools::PolicyDecision {
+        if matches!(ctx.subject, Subject::SubAgent(_)) {
+            self.origins.note(ctx.call, &ctx.subject);
+        }
+        let decided = orrery_tools::PolicyCheck::check_settled(self.engine.as_ref(), r#ref, input, ctx).await;
+        self.narrowed(decided, r#ref, input, ctx)
+    }
+
+    fn categorically_denies(&self, subject: &orrery_proto::Subject, r#ref: &orrery_proto::ToolRef) -> bool {
+        orrery_tools::PolicyCheck::categorically_denies(self.engine.as_ref(), subject, r#ref)
+    }
+}
+
+impl NarrowingGate {
+    /// What an extension's policy says of a call the engine decided.
+    fn narrowed(
+        &self,
+        decided: orrery_tools::PolicyDecision,
+        r#ref: &orrery_proto::ToolRef,
+        input: &serde_json::Value,
+        ctx: &orrery_tools::CallCtx,
+    ) -> orrery_tools::PolicyDecision {
         if !matches!(decided, orrery_tools::PolicyDecision::Allow) {
             return decided;
         }
@@ -1313,10 +1371,6 @@ impl orrery_tools::PolicyCheck for NarrowingGate {
             }
         }
         orrery_tools::PolicyDecision::Allow
-    }
-
-    fn categorically_denies(&self, subject: &orrery_proto::Subject, r#ref: &orrery_proto::ToolRef) -> bool {
-        orrery_tools::PolicyCheck::categorically_denies(self.engine.as_ref(), subject, r#ref)
     }
 }
 

@@ -3,6 +3,67 @@
 Newest first. One entry per session: date, commit, what was tested, and each
 failure as `area/step: what happened`.
 
+## 2026-09-30 · feat/harness_claude-0917 (uncommitted plan 36 tasks 11-12) · clients as extensions, by Claude via ConPTY
+
+- Fixture provider; debug binary; ratatui and Ink both installed as packages.
+- `consent.py --ui both`: 48/48 at 100 columns, 48/48 at 40 mono.
+  `sub_agents.py --ui both`: 50/50 at 100, 50/50 at 40 mono (needs
+  `PYTHONIOENCODING=utf-8` when output is redirected).
+- Non-interactive: `run -p`, `run -p --json` (no client installed), bare piped
+  `orrery` (nothing on stdin: exit 2, `no prompt on stdin`; with a prompt: the
+  kernel json), `serve` + `attach` over the pipe - pass. HTTP attach and
+  declared clients: `orrery-cli --test serve` (clean HOME) and `consent_serve`.
+- `extensions/examples/node-client`: installs silently (fixtures pass), `ext
+  show` lists client/element/tools; a copy missing `mode` is refused naming it.
+- Node client killed by PID: `orrery` exits non-zero and says `client
+  "example" exited (...)`, no child left. Kernel killed by PID: client gone.
+- Env note: a leftover `[ui.ink]` in the real `~/.orrery/config.toml` fails
+  `attach`/bare `orrery` (retired table); serve tests need a clean home.
+
+## 2026-09-30 · feat/harness_claude-0917 · what a client draws, elements, who answers consent (plan 36 tasks 7-9), by Claude via ConPTY
+
+- Fixture provider only. `consent.py --ui both`: ratatui and Ink at 100
+  columns (24 checks each) and at 40 mono (24 each) — **pass**, incl. the
+  installed Ink package passing the new install check (its manifest declares
+  the 15 elements). `sub_agents.py --ui both` at 100 and at 40 mono (25 each)
+  — **pass**.
+- Real binary, no terminal: `--ui ratatui` with stdin closed and stdout
+  piped exits 2 in 0.1 s with `no terminal to draw in …` (it hung before);
+  `--ui ink` under the same conditions exits 1, no hang; `run -p`, `run -p
+  --json` with ratatui installed — **pass**, no "skipped" line.
+- A node test client (`tests/fixtures/client-pkg/consent-client.mjs`) as an
+  installed package: required element missing → refused at install and at
+  attach naming it; `consent` missing (manifest or declared at attach) → one
+  stderr line at attach, ask denied at once naming `client "acme" has no
+  consent screen`; grant missing → names the grant; a managed
+  `refuse_grants` → names `managed`. Automated in `orrery-cli --test
+  client_draws` (13).
+- Not walked by hand: the attach line in a live Ink session (the alternate
+  screen hides it; it is in scrollback on exit).
+
+## 2026-09-30 · feat/harness_claude-0917 · consent flow (plan 37), by Claude via ConPTY
+
+- Fixture provider (`tool-call-write-docs.jsonl`), `ask = ["write(./docs/**)"]`
+  in a sandbox home; `scripts/consent.py`.
+- ratatui, 100 columns, every scenario incl. the 60 s expiry: once, always
+  (second write asks nothing), deny, deny always (second write refused
+  unasked), two writes in one turn, expiry (`denied — no answer in 60 s`) —
+  **pass** (29 checks). 40 columns mono, same set minus expiry — **pass** (24).
+- Bar at 100: `Allow builtin.write?` · `60 s left · esc deny & stop`, rule and
+  resolved target, `y allow once  a allow always  n deny  d deny always  e
+  explain`. At 40 the choices stack and `N s left` is the last row.
+- Found and fixed: the countdown was dropped at 40 columns (title too full);
+  the settled prompt only cleared on re-attach (now `orrery.consent.resolved`
+  goes out live).
+- Ink: fullscreen Ink passed every scenario at 100 columns before plan 36's
+  host change. After it, `--ui ink` (installed package) draws the older
+  CONSENT box without the declared screen (keys `a`/`d`, no `y`); **open,
+  plan 36's client host**, not fixed here. Note `orrery install <ink> --link`
+  needs Developer Mode on Windows.
+- Also seen: `ext=ratatui runtime=native … a native extension is compiled in,
+  not loaded from disk` warning on `orrery install ratatui` (plan 36, in
+  flight).
+
 ## 2026-09-30 · feat/harness_claude-0917 (uncommitted, on dfca120) · `--continue` after main finished and its agents worked on (plan 35 A · Open), by Claude via ConPTY + pipe + `run -p`
 
 - Fixture provider, sandbox home, trusted scratch workspace; a scratch

@@ -1,3 +1,5 @@
+> **Amended by [decision 0037](../decisions/0037-a-client-is-an-extension.md):** `--ui <id>` names a `clients` entry of an installed extension.
+
 # 17 · CLI — the command tree, and the proof that no client is privileged
 
 **Goal.** One binary, `orrery`, that starts a kernel, attaches a renderer, and exposes everything the harness can explain about itself. Its interactive mode is the ratatui client attaching over the in-process transport — the same path an external client takes over a pipe. When this is done, `orrery run -p "…"` completes a turn and `orrery --ui ink` puts a different renderer on the same kernel.

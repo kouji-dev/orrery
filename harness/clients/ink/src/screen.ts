@@ -218,6 +218,9 @@ export class Screen {
   /** Where this client moved a node's cursor, by node id. */
   nodeCursor = new Map<string, string>();
   toasts: [string, string, number][] = [];
+  /** When each consent prompt first showed, on the client's clock: its countdown runs from here. */
+  private raised = new Map<string, number>();
+  private lapsedSeen = new Set<string>();
   /** Lines typed while a turn ran, waiting their turn. */
   queued: [Out, string][] = [];
   /** What was queued behind a stopped turn, kept rather than sent. */
@@ -635,6 +638,18 @@ export class Screen {
     if (said !== this.statusSeen) {
       this.statusSeen = said;
       this.statusAt = this.now;
+    }
+    for (const turn of turns) {
+      for (const p of turn.prompts) {
+        if (!this.raised.has(p.id)) this.raised.set(p.id, this.now);
+        if (p.resolved !== null && !this.lapsedSeen.has(p.id)) {
+          this.lapsedSeen.add(p.id);
+          this.consentAt = 0;
+          this.explain = false;
+          // Nobody answered in time: say what happened, naming the wait.
+          if (p.resolved.by === "fallback") this.toast(`denied — no answer in ${Math.ceil(p.deadline_ms / 1000)} s`, "warning");
+        }
+      }
     }
     this.syncAsking();
     return out;
@@ -1193,19 +1208,22 @@ export class Screen {
       if (k.ch === "y") return answer("allow-once");
       if (k.ch === "a") return answer("allow-always");
       if (k.ch === "n") return answer("deny");
+      if (k.ch === "d") return answer("deny-always");
       if (k.ch === "e") {
         this.explain = !this.explain;
         return [];
       }
     }
-    if (k.code === "left") this.consentAt = this.consentAt > 0 ? this.consentAt - 1 : 3;
-    else if (k.code === "right" || k.code === "tab") this.consentAt = (this.consentAt + 1) % 4;
+    if (k.code === "left") this.consentAt = this.consentAt > 0 ? this.consentAt - 1 : 4;
+    else if (k.code === "right" || k.code === "tab") this.consentAt = (this.consentAt + 1) % 5;
     else if (k.code === "enter") {
-      if (this.consentAt === 3) {
+      if (this.consentAt === 4) {
         this.explain = !this.explain;
         return [];
       }
-      return answer(this.consentAt === 0 ? "allow-once" : this.consentAt === 1 ? "allow-always" : "deny");
+      return answer(
+        this.consentAt === 0 ? "allow-once" : this.consentAt === 1 ? "allow-always" : this.consentAt === 3 ? "deny-always" : "deny",
+      );
     }
     // Anything else is swallowed; the bar is modal by design.
     return [];
@@ -1505,9 +1523,9 @@ export class Screen {
             // The pixel logo beside the facts: a marker the painter fills
             // with the state's animated mark, row by row.
             const h = i.blk.h ?? 1;
-            const state = i.blk.fill.k === "pixel" ? i.blk.fill.state : "idle";
+            const fill = i.blk.fill.k === "pixel" ? i.blk.fill : { anim: "orrery", state: "idle" };
             for (let r = 0; r < h; r += 1) {
-              rows.push([t(" ".repeat(i.blk.w), `${PIXEL}${state}:${r}`), ...(i.blk.lines[r] ?? [])]);
+              rows.push([t(" ".repeat(i.blk.w), `${PIXEL}${fill.anim}:${fill.state}:${r}:${h}`), ...(i.blk.lines[r] ?? [])]);
             }
           } else if (i.k === "line") rows.push(...flow(i.line, cw));
           else rows.push([]);
@@ -1671,12 +1689,14 @@ export class Screen {
       detail: this.explain ? p.reason : tilde(banner?.workspace ?? ""),
       choices: [
         { key: "y", label: "allow once" },
-        { key: "a", label: "always" },
+        { key: "a", label: "allow always" },
         { key: "n", label: "deny" },
+        { key: "d", label: "deny always" },
         { key: "e", label: "explain" },
       ],
       state: "asking",
       selected: this.consentAt,
+      seconds: Math.ceil(Math.max(p.deadline_ms - (this.now - (this.raised.get(p.id) ?? this.now)), 0) / 1000),
       queued: Math.max(queued - 1, 0),
     };
     return linesOf(soft(() => el.chrome.consent(v, w, this.mono())));
@@ -1759,7 +1779,7 @@ export class Screen {
         return "ctrl+r older|enter use|esc cancel";
       default:
     }
-    if (consent) return "y allow|a always|n deny|esc deny & stop";
+    if (consent) return "y allow|a always|n deny|d never|esc deny & stop";
     if (this.threadFocus || this.scroll > 0) return "pgup/pgdn scroll|end follow|esc input";
     if (this.selectedTurn !== null) return "c copy|r retry|e edit|esc";
     const tasks = this.tasksNode();

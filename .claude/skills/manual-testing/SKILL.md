@@ -51,6 +51,8 @@ printing `PASS`/`FAIL` per step and keeping every screen:
 
 | Script | Drives |
 | --- | --- |
+| [scripts/consent.py](scripts/consent.py) | `permissions-trust.md` Consent: once / always / deny / never / queued / expiry — `--ui rat\|ink\|both`, `--cols`, `--mono`, `--expiry` |
+| [scripts/mark.py](scripts/mark.py) | `clients-ink.md` §E: the banner and status mark in Ink — pixel (100 / 40 columns), mono glyph, forced Sixel and Kitty bytes, `ORRERY_GRAPHICS=none` |
 | [scripts/sub_agents.py](scripts/sub_agents.py) | `runs-agents.md` §B6: three sub-agents, talk to main, indicator, a view, steer, stop from `/tasks` — `--ui rat\|ink\|both`, `--cols`, `--mono` |
 
 ## Conventions

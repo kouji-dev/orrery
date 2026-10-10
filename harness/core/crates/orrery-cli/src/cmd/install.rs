@@ -60,7 +60,7 @@ use std::str::FromStr;
 use orrery_proto::{LoadOutcome, SurfaceKind};
 use orrery_registry::{
     Decision, GrantDiff, Index, InstallOptions, Installer, Keyring, Layout, ManagedRegistry,
-    NoHooks, PublicKey, RegistryError, Source, SystemGit, Target, Timestamp,
+    PackageHooks, PublicKey, RegistryError, Source, SystemGit, Target, Timestamp,
 };
 
 use crate::args::{Cli, Layer};
@@ -77,6 +77,14 @@ pub fn install(
     force: bool,
     index: Option<&Path>,
 ) -> ! {
+    // A package `orrery` ships (ratatui) answers to its bare name, before any
+    // registry is asked: it is on disk in this binary, and the first run
+    // installs it the same way (plan 36 task 6).
+    if index.is_none()
+        && let Some(package) = crate::defaults::find(source)
+    {
+        install_shipped(cli, &package, to);
+    }
     let source = Source::from_str(source).unwrap_or_else(|e| fail(Exit::Usage, e));
     let layout = layout(cli);
     let managed = managed_registry();
@@ -92,7 +100,7 @@ pub fn install(
         .unwrap_or_default();
 
     let state = state_dir(cli);
-    let hooks = NoHooks;
+    let hooks = ClientProbe;
     let git = SystemGit;
     let fetcher = orrery_registry::DirFetcher::new(mirror_dir(&state));
 
@@ -157,6 +165,13 @@ pub fn install(
     if let Some(warning) = &record.pin.warning {
         Report::warning(warning.clone()).eprint();
     }
+    // What the install found short of a refusal: a claim nothing defines, or
+    // one that failed its fixture, counted as not drawn.
+    for warning in &record.warnings {
+        Report::warning(warning.clone())
+            .note("the package is installed; the claim is not counted (orrery ext show)")
+            .eprint();
+    }
     if let Some(sha) = &record.resolved {
         println!("{} {}", style::quiet("resolved commit"), style::id(sha));
     }
@@ -175,6 +190,60 @@ pub fn install(
             Exit::Ok.exit()
         }
         _ => Exit::Ok.exit(),
+    }
+}
+
+/// What an install may run once a package is verified and placed: nothing
+/// from `post_install` (a download is not a `cargo install`), and the fixtures
+/// of a client that ships some, in probe mode (plan 36 gap 2).
+struct ClientProbe;
+
+impl PackageHooks for ClientProbe {
+    fn post_install(&self, _id: &str, _dir: &Path) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn probe_clients(
+        &self,
+        manifest: &orrery_ext_api::ExtensionManifest,
+        dir: &Path,
+    ) -> Result<std::collections::BTreeMap<String, orrery_ext_api::elements::Proof>, String> {
+        let mut proofs = std::collections::BTreeMap::new();
+        for client in manifest.provides.clients.iter().filter(|c| c.fixtures.is_some()) {
+            let cases = orrery_ext_api::elements::probe_cases(client, dir)?;
+            let proof = orrery_harness::client::probe_client(manifest, dir, client, &cases)?;
+            proofs.insert(client.id.clone(), proof);
+        }
+        Ok(proofs)
+    }
+}
+
+/// `orrery install ratatui`: write the shipped package into the layer.
+fn install_shipped(
+    cli: &Cli,
+    package: &orrery_harness::features::DefaultPackage,
+    to: Option<Layer>,
+) -> ! {
+    let layout = layout(cli);
+    let (layer, name) = match to.unwrap_or(Layer::User) {
+        Layer::User => (layout.user_dir.clone(), "user"),
+        Layer::Workspace => (layout.workspace_root.join(".orrery"), "workspace"),
+    };
+    let version = orrery_ext_api::ExtensionManifest::from_toml_str(package.manifest, "orrery.toml")
+        .map_or_else(|_| String::new(), |m| m.version.to_string());
+    match crate::defaults::install_into(&layer, package) {
+        Ok(path) => {
+            println!(
+                "{} {} {} {} {}",
+                style::good("installed"),
+                style::id(package.name),
+                style::strong(&version),
+                style::quiet(&format!("into the {name} layer at")),
+                style::path(&path.display().to_string())
+            );
+            Exit::Ok.exit()
+        }
+        Err(e) => fail(Exit::Usage, e),
     }
 }
 

@@ -48,7 +48,7 @@ pub struct NodeRuntime;
 impl Launcher for NodeRuntime {
     fn launch(&self, ctx: LaunchCtx<'_>) -> Result<Launch, String> {
         Ok(Launch::new(PROGRAM)
-            .arg(ctx.root.join(ENTRY).to_string_lossy().into_owned())
+            .arg(ctx.root.join(ctx.entry.unwrap_or(ENTRY)).to_string_lossy().into_owned())
             .cwd(ctx.root))
     }
 

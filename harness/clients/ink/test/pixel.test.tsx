@@ -1,53 +1,11 @@
-/** The pixel mark (ported from `widgets/pixel.rs`), the painter's blink and caret, and Home/End. */
+/** The painter's blink and caret, and Home/End. (The mark is `mark.test.tsx`.) */
 
 import { describe, expect, it } from "vitest";
 
-import { pixelFrames, t } from "@orrery/cells";
+import { t } from "@orrery/cells";
 
 import { homeEnd, splitKeys } from "../src/fullscreen.js";
 import { defaultColours, frameKey, paint, styleOf } from "../src/paint.js";
-import { frameAt, markRow, markTiny } from "../src/pixel.js";
-
-describe("the pixel mark", () => {
-  it("draws the banner's mark two pixels to a cell, 15 × 8", () => {
-    const rows = Array.from({ length: 8 }, (_, r) => markRow("idle", 0, r, 17));
-    expect(rows.every((r) => r.length === 17)).toBe(true);
-    const glyphs = new Set(rows.flat().map((c) => c.ch));
-    expect([...glyphs].every((g) => g === " " || g === "▀" || g === "▄")).toBe(true);
-    expect(rows.flat().some((c) => c.ch === "▀" && c.fg !== undefined && c.bg !== undefined)).toBe(true);
-    // The two columns past the sprite are the block's margin.
-    expect(rows.every((r) => r[15]!.ch === " " && r[16]!.ch === " ")).toBe(true);
-  });
-
-  it("pools the inline mark into two braille cells in the palette's colours", () => {
-    const cells = markTiny("idle", 0);
-    expect(cells).toHaveLength(2);
-    for (const c of cells) {
-      if (c.ch === " ") continue;
-      expect(c.ch.codePointAt(0)! - 0x2800).toBeGreaterThan(0);
-      expect(pixelFrames.IDLE.palette).toContain(c.fg);
-    }
-    expect(cells.some((c) => c.ch !== " ")).toBe(true);
-  });
-
-  // On paper the design inverts the core and darkens the gradient.
-  it("draws the design's light frames on paper", () => {
-    const rows = Array.from({ length: 8 }, (_, r) => markRow("idle", 0, r, 15, true));
-    const drawn = rows.flat().flatMap((c) => [c.fg, c.bg]);
-    expect(drawn).toContain(0xd42f7c);
-    expect(drawn).not.toContain(0xff5d9e);
-    for (const c of markTiny("idle", 0, true)) if (c.ch !== " ") expect(pixelFrames.LIGHT_IDLE.palette).toContain(c.fg);
-    expect(pixelFrames.LIGHT_STATES.map((a) => a.name)).toEqual(pixelFrames.STATES.map((a) => a.name));
-  });
-
-  it("animates on the clock: frame ms·fps/1000 mod n", () => {
-    const a = pixelFrames.THINKING;
-    const ms = Math.ceil(1000 / a.fps);
-    expect(frameAt(a, 0)).toBe(a.frames[0]);
-    expect(frameAt(a, ms)).toBe(a.frames[1 % a.frames.length]);
-    expect(frameAt(a, Math.ceil((a.frames.length * 1000) / a.fps))).toBe(a.frames[0]);
-  });
-});
 
 describe("the painter", () => {
   it("blinks `blink` at 1000 ms; the caret is steady (decision 0018)", () => {

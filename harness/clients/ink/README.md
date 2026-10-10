@@ -1,7 +1,10 @@
 # `@orrery/client-ink`
 
-The React/Ink TUI. Spawned by `orrery --ui ink` with `ORRERY_ENDPOINT` in the environment,
-or run standalone against `orrery serve`.
+The React/Ink TUI, shipped as a package (`orrery.toml`, runtime `node`, entry `dist/index.js`).
+`pnpm -C harness/clients/ink run package` assembles `pkg/` and `orrery install ./harness/clients/ink/pkg` installs it;
+`orrery --ui ink` then starts it, contained and holding the terminal, with `orrery-client/1` on
+the channel named in `ORRERY_ENDPOINT` (`tcp://…`, proved by `ORRERY_TOKEN`). It also runs
+standalone against `orrery serve` (`--endpoint http://…`).
 
 It is an AG-UI subscriber like every other renderer, built on
 [`@orrery/client`](../sdk-ts). It gets no privileged path into the kernel: it attaches over

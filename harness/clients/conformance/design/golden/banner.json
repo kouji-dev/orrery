@@ -4,7 +4,7 @@
  "no": "1",
  "name": "Banner",
  "group": "Chrome · Tier 1",
- "desc": "The first thread item. Pixel mark (core blinks every 3 s), wordmark, harness, version, workspace, trust and model. Scrolls away with the thread.",
+ "desc": "The first thread item. Vector mark (image-capable terminals: Kitty, iTerm2, WezTerm, Ghostty; core pulses every 3 s) or the 8-row pixel mark as the truecolor fallback, then wordmark, harness, version, workspace, trust and model. Scrolls away with the thread.",
  "node": {
   "type": "banner",
   "props": {
@@ -14,7 +14,8 @@
    "trust": "\"trusted\" | \"untrusted\"",
    "model": "{ id, provider } | null",
    "state": "\"idle\" | \"loading\" | \"error\"",
-   "error": "string?"
+   "error": "string?",
+   "mark": "\"image\" | \"pixel\" | \"none\" (resolved from terminal capabilities)"
   }
  },
  "base": {
@@ -25,7 +26,8 @@
   "trust": 1,
   "model": "claude-opus-4.1",
   "prov": "anthropic",
-  "st": "idle"
+  "st": "idle",
+  "mark": "image"
  },
  "states": [
   {
@@ -197,7 +199,8 @@
        "w": 17,
        "h": 8,
        "state": "idle",
-       "kind": "pixel"
+       "kind": "pixel",
+       "anim": "orrery"
       },
       "lines": [
        {
@@ -767,7 +770,8 @@
        "w": 17,
        "h": 8,
        "state": "loading",
-       "kind": "pixel"
+       "kind": "pixel",
+       "anim": "orrery"
       },
       "lines": [
        {
@@ -1314,7 +1318,8 @@
        "w": 17,
        "h": 8,
        "state": "idle",
-       "kind": "pixel"
+       "kind": "pixel",
+       "anim": "orrery"
       },
       "lines": [
        {
@@ -1896,7 +1901,8 @@
        "w": 17,
        "h": 8,
        "state": "error",
-       "kind": "pixel"
+       "kind": "pixel",
+       "anim": "orrery"
       },
       "lines": [
        {
@@ -2344,6 +2350,574 @@
    }
   },
   {
+   "name": "pixel fallback",
+   "keys": "home back to banner",
+   "note": "Terminal has truecolor but no inline-image protocol (Terminal.app, tmux without passthrough): the 8-row ▀ pixel mark replaces the image.",
+   "props": {
+    "mark": "pixel"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "╭─  orrery ───────────────── v0.9.2 ─╮",
+      "c": [
+       [
+        3,
+        "dd"
+       ],
+       [
+        2,
+        "px:idle"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        19,
+        "dd"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "│ payments-agent                       │",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        14,
+        "i"
+       ],
+       [
+        22,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "│ ~/northwind/payments                 │",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        20,
+        "d2"
+       ],
+       [
+        16,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "│ ⎇ fix/stripe-retry                   │",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        18,
+        "d"
+       ],
+       [
+        18,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "│ ✓ trusted workspace                  │",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        1,
+        "ok"
+       ],
+       [
+        18,
+        "d"
+       ],
+       [
+        17,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "│ model claude-opus-4.1 · anthropic    │",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        15,
+        "i"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "╰──────────────────────────────────────╯",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "blk": {
+       "w": 17,
+       "h": 8,
+       "state": "idle",
+       "kind": "pixel",
+       "anim": "orrery"
+      },
+      "lines": [
+       {
+        "t": "",
+        "c": []
+       },
+       {
+        "t": "orrery  payments-agent",
+        "c": [
+         [
+          6,
+          "b"
+         ],
+         [
+          16,
+          "i"
+         ]
+        ]
+       },
+       {
+        "t": "harness v0.9.2",
+        "c": [
+         [
+          14,
+          "d"
+         ]
+        ]
+       },
+       {
+        "t": "",
+        "c": []
+       },
+       {
+        "t": "~/northwind/payments  ⎇ fix/stripe-retry",
+        "c": [
+         [
+          20,
+          "d2"
+         ],
+         [
+          20,
+          "d"
+         ]
+        ]
+       },
+       {
+        "t": "✓ trusted workspace",
+        "c": [
+         [
+          1,
+          "ok"
+         ],
+         [
+          18,
+          "d"
+         ]
+        ]
+       },
+       {
+        "t": "model claude-opus-4.1 · anthropic",
+        "c": [
+         [
+          6,
+          "d"
+         ],
+         [
+          15,
+          "i"
+         ],
+         [
+          12,
+          "d"
+         ]
+        ]
+       },
+       {
+        "t": "/help · /model · /providers · ? keys",
+        "c": [
+         [
+          36,
+          "d"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "╭─ orrery ──────────────────────────────────────────────────────────── v0.9.2 ─╮",
+      "c": [
+       [
+        3,
+        "dd"
+       ],
+       [
+        6,
+        "b"
+       ],
+       [
+        62,
+        "dd"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "│ payments-agent                                                               │",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        14,
+        "i"
+       ],
+       [
+        62,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "│ ~/northwind/payments                                                         │",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        20,
+        "d2"
+       ],
+       [
+        56,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "│ ⎇ fix/stripe-retry                                                           │",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        18,
+        "d"
+       ],
+       [
+        58,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "│ [trusted] trusted workspace                                                  │",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        18,
+        "d"
+       ],
+       [
+        49,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "│ model claude-opus-4.1 · anthropic                                            │",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        15,
+        "i"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        43,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "╰──────────────────────────────────────────────────────────────────────────────╯",
+      "c": [
+       [
+        80,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "╭─ orrery ──────────────────── v0.9.2 ─╮",
+      "c": [
+       [
+        3,
+        "dd"
+       ],
+       [
+        6,
+        "b"
+       ],
+       [
+        22,
+        "dd"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "│ payments-agent                       │",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        14,
+        "i"
+       ],
+       [
+        22,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "│ ~/northwind/payments                 │",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        20,
+        "d2"
+       ],
+       [
+        16,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "│ ⎇ fix/stripe-retry                   │",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        18,
+        "d"
+       ],
+       [
+        18,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "│ [trusted] trusted workspace          │",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        18,
+        "d"
+       ],
+       [
+        9,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "│ model claude-opus-4.1 · anthropic    │",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        15,
+        "i"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "╰──────────────────────────────────────╯",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
    "name": "disabled",
    "keys": "/trust trust this folder|ctrl+c quit",
    "note": "Untrusted workspace: tools and hooks are off until /trust.",
@@ -2510,7 +3084,8 @@
        "w": 17,
        "h": 8,
        "state": "idle",
-       "kind": "pixel"
+       "kind": "pixel",
+       "anim": "orrery"
       },
       "lines": [
        {

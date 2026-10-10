@@ -41,8 +41,10 @@ pub mod screen;
 pub enum Seg {
     /// Text, and the classes on it (space separated, possibly empty).
     T(String, String),
-    /// The 2-cell pixel mark, in an agent state (`idle`, `thinking` …).
-    Px(String),
+    /// The 2-cell mark: an animation in one of its states (`orrery`,
+    /// `thinking`). How it is drawn (an image, pixels, a glyph) is the
+    /// client's choice by what the terminal can show (decision 0043).
+    Px(AnimRef),
     /// The 1-cell spinner (`· ✢ ✳ ∗ ✻ ✽`), with its class.
     Spin(String),
     /// `w` cells the renderer fills itself (the theme preview).
@@ -61,6 +63,26 @@ impl Seg {
         }
     }
 
+}
+
+/// An animation and the state it is in: what a mark names (decision 0043).
+/// The cell box it fills belongs to the element (15 x 8 in the banner, 2 x 1
+/// in the status), never to what the client picks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AnimRef {
+    /// The definition's id, as the host sent it (`orrery`).
+    pub anim: String,
+    /// A state of it (`idle`, `loading`, `thinking`, `executing`, `waiting`,
+    /// `done`, `error` for the mark).
+    pub state: String,
+}
+
+impl AnimRef {
+    /// The Orrery mark in `state`: the one animation the host sends today.
+    #[must_use]
+    pub fn orrery(state: impl Into<String>) -> Self {
+        Self { anim: "orrery".into(), state: state.into() }
+    }
 }
 
 /// A row of runs.
@@ -94,8 +116,8 @@ pub struct Blk {
 /// What fills a [`Blk`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fill {
-    /// The large pixel logo (15 × 8 half-block cells), in a state.
-    Pixel(String),
+    /// The mark, large (15 × 8 cells), naming an animation and a state.
+    Pixel(AnimRef),
     /// Rows drawn in another theme: the theme picker's preview.
     Preview {
         /// The rows.
@@ -149,7 +171,7 @@ pub fn g(m: bool, glyph: &str, word: &str, cls: &str) -> Seg {
 /// The agent-state mark: the pixel mark in colour, `[state]` in mono.
 #[must_use]
 pub fn mark(m: bool, state: &str) -> Seg {
-    if m { t(format!("[{state}]"), "b") } else { Seg::Px(state.into()) }
+    if m { t(format!("[{state}]"), "b") } else { Seg::Px(AnimRef::orrery(state)) }
 }
 
 /// Cells in a line.

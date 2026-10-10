@@ -232,6 +232,7 @@ macro_rules! provides {
     (
         collections { $( $cname:ident : $ckind:expr ),* $(,)? }
         singletons  { $( $sname:ident : $skind:expr ),* $(,)? }
+        declared    { $( $dname:ident : $dty:ty ),* $(,)? }
     ) => {
         /// What an extension says it brings.
         ///
@@ -250,6 +251,11 @@ macro_rules! provides {
                 #[doc = concat!("The `", stringify!($sname), "` this extension claims, if any.")]
                 #[serde(default, skip_serializing_if = "Option::is_none")]
                 pub $sname: Option<String>,
+            )*
+            $(
+                #[doc = concat!("The `", stringify!($dname), "` this extension declares, each a table.")]
+                #[serde(default, skip_serializing_if = "Vec::is_empty")]
+                pub $dname: Vec<$dty>,
             )*
         }
 
@@ -281,7 +287,7 @@ macro_rules! provides {
             /// Whether this manifest promises anything at all.
             #[must_use]
             pub fn is_empty(&self) -> bool {
-                $( self.$cname.is_empty() && )* $( self.$sname.is_none() && )* true
+                $( self.$cname.is_empty() && )* $( self.$sname.is_none() && )* $( self.$dname.is_empty() && )* true
             }
 
             /// The singleton slots this manifest claims.
@@ -360,6 +366,178 @@ provides! {
         permissions: Some(ContributionKind::Permissions),
         router:      Some(ContributionKind::Router),
     }
+    // Structured entries, `[[provides.<name>]]`. They have no
+    // `ContributionKind` yet: `orrery-proto` gains `Client` and `Element`
+    // with the host role (plan 36 task 2), and until then they parse, validate
+    // and are held, but are not ledger rows.
+    declared {
+        clients:  ClientDecl,
+        elements: ElementDecl,
+    }
+}
+
+/// What a client is for (decision 0040 §2): how a default is chosen without
+/// naming one.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ClientRole {
+    /// Draws for a person at a terminal.
+    Human,
+    /// Emits a machine-readable stream.
+    Machine,
+    /// Neither: chosen only by `--ui` or `[ui] default`.
+    Named,
+}
+
+impl ClientRole {
+    /// Every role, as a manifest spells it.
+    pub const ALL: &'static [&'static str] = &["human", "machine", "named"];
+
+    /// The manifest spelling.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            ClientRole::Human => "human",
+            ClientRole::Machine => "machine",
+            ClientRole::Named => "named",
+        }
+    }
+}
+
+impl std::str::FromStr for ClientRole {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "human" => Ok(ClientRole::Human),
+            "machine" => Ok(ClientRole::Machine),
+            "named" => Ok(ClientRole::Named),
+            _ => Err(()),
+        }
+    }
+}
+
+impl Serialize for ClientRole {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for ClientRole {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error as _;
+        let raw = String::deserialize(d)?;
+        raw.parse().map_err(|()| {
+            D::Error::custom(format!(
+                "role `{raw}` is not one of {}",
+                ClientRole::ALL.join(", ")
+            ))
+        })
+    }
+}
+
+/// One `[[provides.clients]]` entry (decision 0037 §1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClientDecl {
+    /// The id `--ui` and `[ui] default` name it by.
+    pub id: String,
+    /// What to call it in help and errors. The id, when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// What it is for.
+    pub role: ClientRole,
+    /// What to run, relative to the extension's directory.
+    pub entry: String,
+    /// Every element id it draws, the required-to-run set included
+    /// (decisions 0039 §3, 0040 §4-5). What it lacks falls back and is reported.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub draws: Vec<String>,
+    /// A directory of conformance fixtures, relative to the extension's
+    /// directory: one `<element>.json` per element it claims. `orrery install`
+    /// starts the client in **probe mode** (`ORRERY_CONFORMANCE=1`) and hands it
+    /// each case; a claim it cannot draw counts as not drawn (decisions 0039 §5,
+    /// 0040 §5). Absent: the claims are taken on trust, as first-party clients'
+    /// are (their own suites prove them).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixtures: Option<String>,
+}
+
+impl ClientDecl {
+    /// What to call it.
+    #[must_use]
+    pub fn label(&self) -> &str {
+        self.label.as_deref().unwrap_or(&self.id)
+    }
+}
+
+/// One `[[provides.elements]]` entry (decision 0039 §1).
+///
+/// The fallback is **data**: the id of a core element every client draws,
+/// which the host sends to a client that does not draw this one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ElementDecl {
+    /// The element's id, namespaced by convention (`acme.card`).
+    pub id: String,
+    /// A JSON schema for its props, relative to the extension's directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub props: Option<String>,
+    /// The core element id a client that cannot draw this one is sent.
+    pub fallback: String,
+    /// The conformance fixture, relative to the extension's directory.
+    pub fixture: String,
+}
+
+/// What a client may be handed (decision 0037 §5).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ClientGrant {
+    /// Receives frames and sends intents.
+    Draw,
+    /// Also answers consent prompts.
+    Consent,
+    /// Is handed the terminal.
+    Tty,
+}
+
+impl ClientGrant {
+    /// Every grant, as a manifest spells it.
+    pub const ALL: &'static [&'static str] = &["draw", "consent", "tty"];
+
+    /// The manifest spelling.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            ClientGrant::Draw => "draw",
+            ClientGrant::Consent => "consent",
+            ClientGrant::Tty => "tty",
+        }
+    }
+}
+
+impl std::str::FromStr for ClientGrant {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "draw" => Ok(ClientGrant::Draw),
+            "consent" => Ok(ClientGrant::Consent),
+            "tty" => Ok(ClientGrant::Tty),
+            _ => Err(()),
+        }
+    }
+}
+
+/// The `[grants]` table: what the host hands the extension beyond `[requires]`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Grants {
+    /// `[grants] client`, in the order written, without duplicates.
+    pub client: Vec<ClientGrant>,
+}
+
+impl Grants {
+    /// Whether a client grant is held.
+    #[must_use]
+    pub fn has(&self, grant: ClientGrant) -> bool {
+        self.client.contains(&grant)
+    }
 }
 
 /// A manifest that is not a manifest.
@@ -416,6 +594,15 @@ pub enum ManifestError {
         /// What is wrong with it.
         message: String,
     },
+    /// The manifest parses but says something that cannot hold. The message
+    /// names the entry and the fix.
+    #[error("{file}: {message}")]
+    Invalid {
+        /// Which file.
+        file: String,
+        /// What is wrong, and what to write instead.
+        message: String,
+    },
     /// `runtime = "process"` with no `[process]` table.
     #[error("{file}: `runtime = \"{runtime}\"` needs a [process] table naming the command to run")]
     ProcessSpecMissing {
@@ -443,6 +630,7 @@ impl ManifestError {
             | ManifestError::MissingField { file, .. }
             | ManifestError::UnknownApi { file, .. }
             | ManifestError::BadName { file, .. }
+            | ManifestError::Invalid { file, .. }
             | ManifestError::ProcessSpecMissing { file, .. } => file,
         }
     }
@@ -474,6 +662,8 @@ pub struct ExtensionManifest {
     pub requires: BTreeMap<Aspect, Requirement>,
     /// How to start it, for a child-process runtime.
     pub process: Option<ProcessSpec>,
+    /// What it is handed beyond `requires`: `[grants] client`.
+    pub grants: Grants,
 }
 
 impl ExtensionManifest {
@@ -526,6 +716,16 @@ impl ExtensionManifest {
     #[must_use]
     pub fn contributions(&self) -> Vec<Contribution> {
         self.provides.contributions()
+    }
+
+    /// Whether the package provides clients or elements and nothing a guest
+    /// process would answer for: no tool, command or view to load, so there
+    /// is no extension guest to start (a client is started when selected,
+    /// decision 0037 §4).
+    #[must_use]
+    pub fn is_client_only(&self) -> bool {
+        self.provides.contributions().is_empty()
+            && (!self.provides.clients.is_empty() || !self.provides.elements.is_empty())
     }
 
     /// What this manifest asked for that a grant does not cover, in the words
@@ -614,6 +814,16 @@ struct RawManifest {
     requires: BTreeMap<Aspect, Requirement>,
     #[serde(default)]
     process: Option<ProcessSpec>,
+    #[serde(default)]
+    grants: RawGrants,
+}
+
+/// Strings, so an unknown grant is reported with the ones that exist.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawGrants {
+    #[serde(default)]
+    client: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -662,6 +872,8 @@ impl RawManifest {
             return Err(ManifestError::ProcessSpecMissing { file, runtime });
         }
 
+        let grants = validate_clients(&file, &name, &self.provides, &self.grants)?;
+
         Ok(ExtensionManifest {
             api,
             name,
@@ -670,6 +882,134 @@ impl RawManifest {
             provides: self.provides,
             requires: self.requires,
             process: self.process,
+            grants,
         })
     }
 }
+
+/// Whether `id` is a legal client or element id: non-empty, no whitespace or
+/// upper case, so `--ui <id>` and `[ui] default` can be typed.
+fn is_plain_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.'))
+}
+
+/// Everything about clients, elements and `[grants]` that TOML cannot say.
+///
+/// Every message names the entry and what to write instead: a person fixing
+/// a manifest should not have to open the docs to learn the spelling.
+fn validate_clients(
+    file: &str,
+    ext: &ExtId,
+    provides: &Provides,
+    raw: &RawGrants,
+) -> Result<Grants, ManifestError> {
+    let bad = |message: String| ManifestError::Invalid {
+        file: file.to_owned(),
+        message,
+    };
+
+    let mut grants = Grants::default();
+    for name in &raw.client {
+        let grant: ClientGrant = name.parse().map_err(|()| {
+            bad(format!(
+                "`[grants] client` has `{name}`, which is not a grant: use {}",
+                ClientGrant::ALL.join(", ")
+            ))
+        })?;
+        if !grants.client.contains(&grant) {
+            grants.client.push(grant);
+        }
+    }
+
+    if provides.clients.is_empty() {
+        if !grants.client.is_empty() {
+            return Err(bad(format!(
+                "`[grants] client` is set but `{ext}` provides no client: \
+                 add a `[[provides.clients]]` entry, or remove the grant"
+            )));
+        }
+    } else if !grants.has(ClientGrant::Draw) {
+        return Err(bad(format!(
+            "`{ext}` provides a client but `[grants] client` does not include \"draw\": \
+             add\n[grants]\nclient = [\"draw\"]"
+        )));
+    }
+
+    let mut seen = std::collections::BTreeSet::new();
+    for client in &provides.clients {
+        if !is_plain_id(&client.id) {
+            return Err(bad(format!(
+                "client id `{}` is not usable: use lower-case letters, digits, `-`, `_` or `.` \
+                 (it is what `--ui` and `[ui] default` name)",
+                client.id
+            )));
+        }
+        if !seen.insert(client.id.as_str()) {
+            return Err(bad(format!(
+                "client `{}` is declared twice: give each `[[provides.clients]]` its own id",
+                client.id
+            )));
+        }
+        if client.entry.trim().is_empty() {
+            return Err(bad(format!(
+                "client `{}` has an empty `entry`: name what to run, relative to the extension's directory",
+                client.id
+            )));
+        }
+        if client.fixtures.as_deref().is_some_and(|f| f.trim().is_empty()) {
+            return Err(bad(format!(
+                "client `{}` has an empty `fixtures`: name the directory of conformance fixtures, relative to the extension's directory, or remove the key",
+                client.id
+            )));
+        }
+        let mut drawn = std::collections::BTreeSet::new();
+        for element in &client.draws {
+            if element.trim().is_empty() || !drawn.insert(element.as_str()) {
+                return Err(bad(format!(
+                    "client `{}` lists element `{element}` in `draws` twice or empty: list each element id once",
+                    client.id
+                )));
+            }
+        }
+    }
+
+    let mut seen = std::collections::BTreeSet::new();
+    for element in &provides.elements {
+        if !is_plain_id(&element.id) {
+            return Err(bad(format!(
+                "element id `{}` is not usable: use lower-case letters, digits, `-`, `_` or `.`, \
+                 namespaced like `{ext}.card`",
+                element.id
+            )));
+        }
+        if crate::elements::is_tier1(&element.id) {
+            return Err(bad(format!(
+                "element `{}` is chrome: only the host provides it (invariant 12, decision 0039 §4); namespace yours like `{ext}.{}`",
+                element.id, element.id
+            )));
+        }
+        if !seen.insert(element.id.as_str()) {
+            return Err(bad(format!(
+                "element `{}` is declared twice: give each `[[provides.elements]]` its own id",
+                element.id
+            )));
+        }
+        if element.fallback.trim().is_empty() {
+            return Err(bad(format!(
+                "element `{}` has an empty `fallback`: name a core element a client that cannot draw it is sent",
+                element.id
+            )));
+        }
+        if element.fixture.trim().is_empty() {
+            return Err(bad(format!(
+                "element `{}` has an empty `fixture`: point at its conformance fixture, relative to the extension's directory",
+                element.id
+            )));
+        }
+    }
+    Ok(grants)
+}
+

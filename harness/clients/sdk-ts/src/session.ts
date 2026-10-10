@@ -13,6 +13,7 @@
 
 import { HttpAgent } from "@ag-ui/client";
 
+import { OUT_OF_ORDER } from "./anim.js";
 import type { Frame } from "./events.js";
 
 /** One of the three ways to reach a kernel. */
@@ -63,6 +64,7 @@ export const STATE_CHANGED = "orrery.state.changed";
 export class AguiSession {
   private readonly agent: HttpAgent;
   private lastSeq: number | null = null;
+  private declared: { client: string; draws: string[] } | null = null;
   /** Watch id → callback, for `orrery.state.changed` frames (decision 0016). */
   private readonly watchers = new Map<number, (value: unknown) => void>();
 
@@ -96,6 +98,16 @@ export class AguiSession {
   /** The last `seq` this session has seen. */
   seq(): number | null {
     return this.lastSeq;
+  }
+
+  /**
+   * Say what this client is and what it draws, so the host knows whether it
+   * can answer consent (decision 0041 §2). An HTTP client has no manifest;
+   * this is its `client/attach`, sent with `events()`. Without it the host
+   * counts the client as unable to answer.
+   */
+  declare(client: string, draws: readonly string[]): void {
+    this.declared = { client, draws: [...draws] };
   }
 
   /** Attach to a session, optionally replaying from where this client left off. */
@@ -220,12 +232,20 @@ export class AguiSession {
    * re-sends on every subscription. `run` only ever sees the run it started.
    */
   async *events(since?: number): AsyncGenerator<Frame> {
-    const query = since === undefined ? "" : `?since=${since}`;
+    const params = new URLSearchParams();
+    if (since !== undefined) params.set("since", String(since));
+    if (this.declared) {
+      params.set("client", this.declared.client);
+      params.set("draws", this.declared.draws.join(","));
+    }
+    const query = params.size > 0 ? `?${params.toString()}` : "";
     const response = await fetch(`${this.url}/events${query}`, {
       headers: this.headers(),
     });
     if (!response.ok || !response.body) {
-      throw new Error(`GET /events: ${response.status}`);
+      // A refusal says why in its body (a required element missing).
+      const why = response.ok ? "" : await response.text().catch(() => "");
+      throw new Error(`GET /events: ${response.status}${why ? ` ${why}` : ""}`);
     }
     yield* this.sse(response.body);
   }
@@ -269,7 +289,7 @@ export class AguiSession {
         for (const line of block.split("\n")) {
           if (!line.startsWith("data: ")) continue;
           const frame = JSON.parse(line.slice("data: ".length)) as Frame;
-          this.lastSeq = frame.seq;
+          if (frame.seq !== OUT_OF_ORDER) this.lastSeq = frame.seq;
           this.dispatch(frame);
           yield frame;
         }

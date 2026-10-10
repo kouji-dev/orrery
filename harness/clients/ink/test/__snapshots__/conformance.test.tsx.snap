@@ -190,6 +190,19 @@ exports[`the conformance fixtures > ui-agent-result: the store agrees at every c
 
 exports[`the conformance fixtures > ui-agent-view: the store agrees at every checkpoint, then draws 1`] = `""`;
 
+exports[`the conformance fixtures > ui-anim: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-9
+"
+`;
+
+exports[`the conformance fixtures > ui-consent: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-9
+✓ builtin.write
+  {"path":"docs/a.md","content":"hello"}
+  ok
+"
+`;
+
 exports[`the conformance fixtures > ui-dock: the store agrees at every checkpoint, then draws 1`] = `
 "── flow-1
 ✓ ✓ Gemini API key: ••••••

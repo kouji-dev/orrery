@@ -13,7 +13,7 @@
  */
 
 import { EventType } from "@ag-ui/core";
-import type { Status, Surface, SurfaceKind, UiDoc } from "@orrery/protocol";
+import type { AnimDef, Status, Surface, SurfaceKind, UiDoc } from "@orrery/protocol";
 
 import {
   CONSENT_REQUEST,
@@ -23,6 +23,7 @@ import {
   type PatchOp,
   firstSeq,
 } from "./events.js";
+import { ANIM, OUT_OF_ORDER, parseAnim } from "./anim.js";
 
 /** The turn surfaces land in when replay picks up mid-turn. */
 export const DETACHED_TURN = "(detached)";
@@ -104,6 +105,8 @@ export interface StoreState {
   turns: TurnView[];
   /** The UI document the host declared (decision 0002), once it has. */
   ui?: UiDoc;
+  /** The animation definitions the host sent, by id (decision 0043). */
+  anims?: Record<string, AnimDef>;
 }
 
 /** What changed, so a renderer can redraw a part rather than everything. */
@@ -118,6 +121,8 @@ export type StoreChange =
   | { kind: "prompt-resolved"; prompt: string }
   /** The UI document changed; `path` is relative to `/ui`, `""` for all of it. */
   | { kind: "ui-changed"; path: string }
+  /** An animation definition arrived (or was replaced): draw by its id. */
+  | { kind: "anim-changed"; id: string }
   /** A renderer's cue to re-attach with `since = <the last seq it saw>`. */
   | { kind: "gap-detected"; expected: number; got: number }
   /** An event this client has no handler for. Ignored, not rejected. */
@@ -206,7 +211,9 @@ export class SurfaceStore {
    * and still consumes its sequence number.
    */
   apply(frame: Frame): StoreChange[] {
-    const changes = this.note(firstSeq(frame), frame.seq);
+    // A frame outside the session's order (the animation definition, at
+    // attach) takes no sequence number and can open no gap.
+    const changes = frame.seq === OUT_OF_ORDER ? [] : this.note(firstSeq(frame), frame.seq);
     return changes.concat(this.applyEvent(frame));
   }
 
@@ -542,6 +549,15 @@ export class SurfaceStore {
         this.target().prompts.push(prompt);
       }
       return [{ kind: "prompt-resolved", prompt: id }];
+    }
+    if (name === ANIM) {
+      try {
+        const def = parseAnim(value);
+        (this.data.anims ??= {})[def.id] = structuredClone(def);
+        return [{ kind: "anim-changed", id: def.id }];
+      } catch (e) {
+        return [{ kind: "ignored", what: `${name}: ${(e as Error).message}` }];
+      }
     }
     if (name === TURN_CANCELLED) {
       const turn = this.target();

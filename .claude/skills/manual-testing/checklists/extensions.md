@@ -151,3 +151,29 @@ to `~/.orrery/agents/`.
   summary` → refused naming `fresh` and `fork`.
 - [ ] Same name in `~/.orrery/agents` and a trusted workspace's
   `.orrery/agents` → `/agents` says `workspace`.
+
+## Client packages (plan 36)
+
+`harness/extensions/examples/node-client`: a client, two tools and an element
+in one package. Setup: `& $orrery install ./harness/extensions/examples/node-client`
+(Node on PATH).
+
+- [ ] Install prints `installed example-client` and nothing about elements
+  (every Tier 1 element is drawn, and each fixture passes in probe mode).
+- [ ] `ext show example-client` → CLIENTS `example  named  client.mjs  19
+  element(s) drawn`, ELEMENTS `example.note  fallback text`, TOOLS
+  `word_count`, `slug`, GRANTS `client: draw, consent, tty`.
+- [ ] `& $orrery --ui example` (fixture provider `text-turn.jsonl`), type
+  `hi` → the reply streams as plain text; `ctrl+d` leaves.
+- [ ] With `tool-call-write-docs.jsonl` and `ask = ["write(./docs/**)"]`: type
+  `write it` → `? write … [y] allow once  [a] allow always …`; `y` writes the
+  file.
+- [ ] Copy the package, delete `"mode"` from `draws` in the copy, install it →
+  refused: `client "example" does not draw mode — implement it (see
+  extensions/README.md, "Writing a client")`; nothing installed.
+- [ ] Copy it, make `fixtures/consent.json` `{"base":{"choices":"x"}}` →
+  refused: `client "example" fails its fixtures for consent (…)`.
+- [ ] Kill the node client by PID (`Stop-Process -Id <pid>`) → `orrery`
+  exits non-zero and says `client "example" exited (…)`; no `node` child is
+  left. Kill `orrery` by PID → the client goes with it.
+

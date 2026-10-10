@@ -92,6 +92,13 @@ These global flags are on **every** subcommand: `--workspace`, `--state-dir`,
 `--profile`, `--provider`, `--consent`, `--ui` / `--json`, `--max-turns`,
 `--budget` and `-v`.
 
+**`--consent <always|once|never>`** is what a rule in the `ask` list does, and
+`consent = "…"` (top level, or `[profile.<name>]`) is the same setting in a
+file. `once` asks the person (the default at a terminal; `allow always` and
+`deny always` are remembered for the session), `always` allows without asking,
+`never` denies (the default under `run`, so CI cannot hang). A managed
+`consent` is a ceiling neither the profile nor the flag can lift.
+
 **Which providers does *this* build have?** Ask it — the list is generated from
 what is registered, so it cannot lie:
 
@@ -427,9 +434,11 @@ scrollback. A long reply follows its tail, so the mark stays under the newest
 line. Without colour, or with fewer than two rows, a spinner glyph leads the
 words instead. The banner is the 13 px mark beside the pixel wordmark
 "Orrery", as the design's terminal has it; the mark traces itself as the
-session opens. The frames are generated from `design/orrery-pixel.js` by
-`harness/clients/ratatui/tools/pixel_frames.mjs`; rerun it when the design
-changes.
+session opens. The frames are not in the client: the host sends the mark as
+an animation definition (`orrery.ui.anim`, decision 0043) and the client draws
+it through `orrery-anim` as an image where the terminal can show one, as the
+pixel mark on truecolor, as a glyph elsewhere (`ORRERY_GRAPHICS=kitty|iterm2|
+sixel|none` overrides the probe).
 
 Every tool call — the main agent's and every sub-agent's — is **one folded
 line**: its state, its name and its main argument (`● bash git diff --stat`,

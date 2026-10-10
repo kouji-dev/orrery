@@ -16,6 +16,8 @@
  */
 
 export * from "./events.js";
+export * from "./anim.js";
 export * from "./store.js";
 export * from "./session.js";
+export * from "./channel.js";
 export * as conformance from "./conformance.js";

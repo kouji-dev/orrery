@@ -46,6 +46,7 @@ import { METHOD, eventsOver, makeCtx, outcome, watchOver } from "./ctx.mjs";
 import { BrokerDenied, Cancelled, Peer } from "./rpc.mjs";
 
 export { BrokerDenied, Cancelled, outcome };
+export { connect, defineClient, PROTOCOL as CLIENT_PROTOCOL } from "./client.mjs";
 
 /**
  * Declare an extension, and serve it over stdio.

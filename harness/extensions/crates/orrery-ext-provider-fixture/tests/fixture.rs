@@ -171,6 +171,7 @@ async fn the_six_conformance_streams_replay() {
         "text-turn.jsonl",
         "tool-call.jsonl",
         "tool-call-consent.jsonl",
+        "tool-call-write-docs.jsonl",
         "max-tokens.jsonl",
         "retryable-error.jsonl",
         "never-ends.jsonl",
@@ -194,7 +195,7 @@ async fn the_six_conformance_streams_replay() {
                 let e = out.last().expect("last").as_ref().expect_err("errors");
                 assert!(e.is_retryable(), "{name}: {e}");
             }
-            "tool-call.jsonl" | "tool-call-consent.jsonl" => {
+            "tool-call.jsonl" | "tool-call-consent.jsonl" | "tool-call-write-docs.jsonl" => {
                 assert!(
                     out.iter()
                         .any(|e| matches!(e, Ok(ModelEvent::ToolUseStart { .. }))),

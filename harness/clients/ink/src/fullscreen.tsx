@@ -9,11 +9,13 @@
  */
 
 import { Box, useApp, useInput, useStdin, useStdout } from "ink";
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 
 import { DETACHED_TURN, type StoreState, type SurfaceStore } from "@orrery/client";
 import { Row, type ThemeKind, followPalette, frameKey, paint } from "./paint.js";
 import { type Key, type Out, Screen } from "./screen.js";
+import { ImageLayer } from "@orrery/anim";
+import { findBoxes, getGraphics, setGraphics } from "./mark.js";
 
 /**
  * Whether anything runs that Esc would stop (decision 0005): any turn not yet
@@ -260,7 +262,7 @@ export function Fullscreen({
     const timer = setInterval(
       () => {
         const { width: w, height: h } = size.current;
-        if (frameKey(screen.draw(w, h), w, screen.kind, Date.now()) !== shown.current) bump((n) => n + 1);
+        if (frameKey(screen.draw(w, h), w, screen.kind, Date.now(), store.state().anims) !== shown.current) bump((n) => n + 1);
       },
       moving ? 140 : 530,
     );
@@ -286,12 +288,43 @@ export function Fullscreen({
   }, [screen.kind, stdout]);
 
   const rows = screen.draw(width, height);
+  // The mark as an image (decision 0043): Ink reserves its boxes as blank
+  // cells; the layer writes the picture over them after each of Ink's paints
+  // and on its own clock while one is on screen.
+  const anims = store.state().anims;
+  const layer = useRef<ImageLayer | null>(null);
+  // A layout effect: its cleanup runs as Ink unmounts, before the screen is given back.
+  useLayoutEffect(() => {
+    const g = getGraphics();
+    if (!g.protocol || !stdout.isTTY) return;
+    const l = new ImageLayer({
+      write: (s) => stdout.write(s),
+      protocol: g.protocol,
+      cellPx: g.cell,
+      screen: () => ({ cols: stdout.columns ?? width, rows: stdout.rows ?? height }),
+      // A rasteriser that fails once will fail again: draw the pixel mark instead.
+      onError: (e) => {
+        // Never into the screen: only where a developer asked to see it.
+        if (process.env.ORRERY_DEBUG) process.stderr.write(`orrery: the mark's image failed (${String(e)}); drawing the pixel mark\n`);
+        setGraphics({ ...g, protocol: null });
+        bump((n) => n + 1);
+      },
+    });
+    layer.current = l;
+    l.boxes = findBoxes(rows, width, anims, screen.kind);
+    const off = l.install(stdout as never);
+    return () => {
+      off();
+      layer.current = null;
+    };
+  }, [stdout]);
+  if (layer.current) layer.current.boxes = getGraphics().protocol ? findBoxes(rows, width, anims, screen.kind) : [];
   const now = Date.now();
-  shown.current = frameKey(rows, width, screen.kind, now);
+  shown.current = frameKey(rows, width, screen.kind, now, anims);
   return (
     <Box flexDirection="column" width={width} height={height}>
       {rows.map((l, i) => (
-        <Row key={i} line={l} w={width} kind={screen.kind} now={now} />
+        <Row key={i} line={l} w={width} kind={screen.kind} now={now} anims={anims} />
       ))}
     </Box>
   );

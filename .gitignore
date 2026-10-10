@@ -102,3 +102,7 @@ dev.log
 
 # Claude Code: personal, machine-specific settings (CARGO_TARGET_DIR etc.)
 .claude/settings.local.json
+
+# Python bytecode caches
+__pycache__/
+*.pyc

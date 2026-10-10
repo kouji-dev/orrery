@@ -458,7 +458,9 @@ impl App {
         if self.fullscreen() {
             let moving = self.state_moving() && (self.scroll == 0 || self.pin_visible);
             let quiet = self.prompt().is_none() && self.ended.is_none() && self.intro.is_none();
-            if moving || self.opening() {
+            // The mark as an image moves at its state's fps, and only while
+            // its box is on screen (nothing is placed once it scrolled away).
+            if moving || self.opening() || crate::marks::due(self.now_ms) {
                 self.dirty = true;
             } else if quiet && self.scroll > 0 && !self.pin_visible {
                 self.dirty = false;
@@ -845,8 +847,38 @@ impl App {
                     self.note_tool(&turn, &surface);
                 }
                 StoreChange::UiChanged { .. } => self.sync_ui(),
+                // The host's animation definition (decision 0043): the mark
+                // draws from it from the next frame.
+                StoreChange::AnimChanged { id } => {
+                    if let Some(def) = self.store.state().anims.get(&id) {
+                        crate::marks::set_def(def.clone());
+                        self.dirty = true;
+                    }
+                }
                 StoreChange::PromptRaised { prompt } => {
                     self.raised.insert(prompt, self.now_ms);
+                }
+                StoreChange::PromptResolved { prompt } => {
+                    self.consent_at = 0;
+                    self.explain = false;
+                    // Nobody answered in time: say what happened, in words
+                    // that name the wait (plan 37).
+                    let lapsed = self
+                        .store
+                        .state()
+                        .turns
+                        .iter()
+                        .flat_map(|t| t.prompts.iter())
+                        .find(|p| p.id == prompt)
+                        .filter(|p| p.resolved.as_ref().is_some_and(|r| r.by == "fallback"))
+                        .map(|p| p.deadline_ms);
+                    if let Some(ms) = lapsed {
+                        self.toasts.push((
+                            format!("denied — no answer in {} s", ms.div_ceil(1000)),
+                            "warning".into(),
+                            self.now_ms,
+                        ));
+                    }
                 }
                 _ => {}
             }
@@ -1019,6 +1051,12 @@ impl App {
         };
     }
 
+    /// What the toasts on screen say, oldest first.
+    #[must_use]
+    pub fn toast_texts(&self) -> Vec<String> {
+        self.toasts.iter().map(|(text, _, _)| text.clone()).collect()
+    }
+
     /// The consent prompt awaiting an answer, if there is one.
     #[must_use]
     pub fn prompt(&self) -> Option<&PromptView> {
@@ -1115,6 +1153,7 @@ impl App {
     /// Draw unconditionally. `^L`, and the first frame.
     pub fn draw(&mut self, buf: &mut Buffer) {
         let area = buf.area;
+        crate::marks::begin_frame();
         self.draws += 1;
         self.dirty = false;
         self.footer.thought = self.has_thought();
@@ -1577,11 +1616,11 @@ impl App {
                 // cursor, e shows the whole request (the bar's own row).
                 match key.code {
                     crossterm::event::KeyCode::Left => {
-                        self.consent_at = self.consent_at.checked_sub(1).unwrap_or(3);
+                        self.consent_at = self.consent_at.checked_sub(1).unwrap_or(4);
                         return Vec::new();
                     }
                     crossterm::event::KeyCode::Right | crossterm::event::KeyCode::Tab => {
-                        self.consent_at = (self.consent_at + 1) % 4;
+                        self.consent_at = (self.consent_at + 1) % 5;
                         return Vec::new();
                     }
                     crossterm::event::KeyCode::Char('e') => {
@@ -1592,7 +1631,8 @@ impl App {
                         let answer = match self.consent_at {
                             0 => orrery_proto::ConsentAnswerKind::AllowOnce,
                             1 => orrery_proto::ConsentAnswerKind::AllowAlways,
-                            3 => {
+                            3 => orrery_proto::ConsentAnswerKind::DenyAlways,
+                            4 => {
                                 self.explain = !self.explain;
                                 return Vec::new();
                             }
@@ -2034,11 +2074,13 @@ fn consent_key(key: KeyEvent) -> Option<orrery_proto::ConsentAnswerKind> {
     ) {
         return None;
     }
-    // The design's keys (element L1·7): y once, a always (scoped), n deny.
+    // The design's keys (element L1·7): y once, a always (scoped), n deny, d deny
+    // always (plan 37).
     match key.code {
         crossterm::event::KeyCode::Char('y') => Some(orrery_proto::ConsentAnswerKind::AllowOnce),
         crossterm::event::KeyCode::Char('a') => Some(orrery_proto::ConsentAnswerKind::AllowAlways),
         crossterm::event::KeyCode::Char('n') => Some(orrery_proto::ConsentAnswerKind::Deny),
+        crossterm::event::KeyCode::Char('d') => Some(orrery_proto::ConsentAnswerKind::DenyAlways),
         _ => None,
     }
 }

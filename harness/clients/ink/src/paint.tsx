@@ -20,7 +20,11 @@ import type { ReactElement } from "react";
 
 import { type Line, hfit } from "@orrery/cells";
 
-import { type PixelCell, markRow, markTiny } from "./pixel.js";
+import type { Cell } from "@orrery/anim";
+
+import { type Anims, PIXEL, markCells, parseMarker } from "./mark.js";
+
+export { PIXEL };
 
 /** The spinner's frames, 140 ms each. */
 export const SPIN = ["·", "✢", "✳", "∗", "✻", "✽"];
@@ -381,13 +385,12 @@ export function paint(rows: Line[], kind: ThemeKind): string {
     .join("\n");
 }
 
-/** A row marker the screen puts where the banner's logo goes: `pixel:<state>:<row>`. */
-export const PIXEL = "pixel:";
-
-function cells(k: ThemeKind, cs: PixelCell[], key: number): ReactElement[] {
+/** The mark's cells (`mark.ts` chose how: blank for an image to be drawn over, the sprite, or the glyph). */
+function cells(cs: Cell[], key: number): ReactElement[] {
+  if (cs.every((c) => c.ch === " " && c.fg === undefined && c.bg === undefined)) return [<Text key={key}>{" ".repeat(cs.length)}</Text>];
   return cs.map((c, j) => (
     <Text key={`${key}.${j}`} color={c.fg !== undefined ? hex(c.fg) : undefined} backgroundColor={c.bg !== undefined ? hex(c.bg) : undefined}>
-      {k === "mono" ? " " : c.ch}
+      {c.ch}
     </Text>
   ));
 }
@@ -405,7 +408,7 @@ export const PREVIEW = "\u{E020}";
  * because a fullscreen Ink frame is written whole — a redraw of an unchanged
  * screen still flashes the terminal (decision 0018).
  */
-export function frameKey(rows: readonly Line[], w: number, kind: ThemeKind, now: number): string {
+export function frameKey(rows: readonly Line[], w: number, kind: ThemeKind, now: number, anims?: Anims): string {
   const out: string[] = [kind, String(w)];
   for (const line of rows) {
     let spinAt = 0;
@@ -413,8 +416,8 @@ export function frameKey(rows: readonly Line[], w: number, kind: ThemeKind, now:
       switch (s.k) {
         case "t":
           if (s.cls.startsWith(PIXEL)) {
-            const [, state, row] = s.cls.split(":");
-            out.push(JSON.stringify(markRow(state ?? "idle", now, Number(row), Array.from(s.text).length, kind === "paper")));
+            const m = parseMarker(s.cls)!;
+            out.push(JSON.stringify(markCells(anims, kind, m.anim, m.state, now, m.row, Array.from(s.text).length, m.rows)));
           } else out.push(s.text, s.cls, has(s.cls, "blink") ? String(lit(now, 1000)) : "");
           break;
         case "spin":
@@ -422,7 +425,7 @@ export function frameKey(rows: readonly Line[], w: number, kind: ThemeKind, now:
           spinAt += 1;
           break;
         case "px":
-          out.push(JSON.stringify(markTiny(s.state, now, kind === "paper")));
+          out.push(JSON.stringify(markCells(anims, kind, s.anim, s.state, now, 0, 2, 1)));
           break;
         case "blank":
           out.push(String(s.w));
@@ -434,7 +437,7 @@ export function frameKey(rows: readonly Line[], w: number, kind: ThemeKind, now:
   return out.join("\u0000");
 }
 
-export function Row({ line, w, kind, now }: { line: Line; w: number; kind: ThemeKind; now: number }): ReactElement {
+export function Row({ line, w, kind, now, anims }: { line: Line; w: number; kind: ThemeKind; now: number; anims?: Anims }): ReactElement {
   let k = kind;
   let l = line;
   const head = l[0];
@@ -449,8 +452,8 @@ export function Row({ line, w, kind, now }: { line: Line; w: number; kind: Theme
     switch (s.k) {
       case "t":
         if (s.cls.startsWith(PIXEL)) {
-          const [, state, row] = s.cls.split(":");
-          kids.push(...cells(k, markRow(state ?? "idle", now, Number(row), Array.from(s.text).length, k === "paper"), i));
+          const m = parseMarker(s.cls)!;
+          kids.push(...cells(markCells(anims, k, m.anim, m.state, now, m.row, Array.from(s.text).length, m.rows), i));
         } else if (s.text !== "") kids.push(<Text key={i} {...styleOf(k, s.cls, now)}>{s.text}</Text>);
         break;
       case "spin": {
@@ -461,7 +464,7 @@ export function Row({ line, w, kind, now }: { line: Line; w: number; kind: Theme
       }
       case "px":
         // The 2-cell mark; mono never reaches here (the element says the word).
-        kids.push(...cells(k, markTiny(s.state, now, k === "paper"), i));
+        kids.push(...cells(markCells(anims, k, s.anim, s.state, now, 0, 2, 1), i));
         break;
       case "blank":
         kids.push(<Text key={i}>{" ".repeat(s.w)}</Text>);

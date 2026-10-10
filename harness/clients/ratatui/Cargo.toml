@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 orrery-proto = { workspace = true }
 orrery-cells = { path = "../cells" }
+orrery-anim = { path = "../anim" }
 orrery-agui = { version = "0.1.0", path = "../../core/crates/orrery-agui" }
 orrery-client = { workspace = true }
 orrery-client-host = { workspace = true }
@@ -23,6 +24,7 @@ async-trait = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
+orrery-ext-api = { workspace = true }
 insta = { workspace = true }
 # Phase 4: the three ported extensions, run for real. A dev-dependency, so no
 # renderer links an extension outside its tests.

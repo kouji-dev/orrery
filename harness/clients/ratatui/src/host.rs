@@ -28,25 +28,29 @@ use std::io::Write;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use orrery_client_host::{
-    ClientDef, Control, Frames, RenderCtx, RenderError, Renderer, RendererFactory, Role,
-};
+use orrery_client_host::{Control, Frames, RenderCtx, RenderError, Renderer, RendererFactory};
 
 use crate::app::App;
 use crate::event::Outgoing;
 use crate::scrollback::HeadlessScrollback;
 use crate::terminal;
 
-/// The id this renderer registers under.
-pub const ID: &str = "ratatui";
+/// The entry its package's manifest names: what `orrery.toml`'s
+/// `[[provides.clients]] entry` looks the linked renderer up by.
+pub const ENTRY: &str = "ratatui";
+
+/// This client's package: the `orrery.toml` that installs it (plan 36 task 6).
+/// `orrery` writes it into the user layer on first run and on `orrery install
+/// ratatui`; nothing else about the client is registered by hand.
+pub const MANIFEST: &str = include_str!("../orrery.toml");
 
 /// How wide to draw when there is no terminal to ask.
 const HEADLESS_WIDTH: u16 = 80;
 
-/// What to register.
+/// The renderer the package's `entry` names, for the host to link.
 #[must_use]
-pub fn def() -> ClientDef {
-    ClientDef::in_process(ID, "the built-in TUI", Role::Human, Arc::new(Factory))
+pub fn factory() -> Arc<dyn RendererFactory> {
+    Arc::new(Factory)
 }
 
 /// Opens the TUI, or its headless twin when there is no terminal.
@@ -69,6 +73,10 @@ impl RendererFactory for Factory {
                 terminal::setup()
             };
             if let Ok(terminal) = opened {
+                // Before the key reader exists: the replies are for us.
+                if ctx.interactive {
+                    terminal::probe_graphics();
+                }
                 let width = terminal.size().map_or(HEADLESS_WIDTH, |s| s.width);
                 let app = if ctx.interactive {
                     App::new(width)
@@ -513,7 +521,7 @@ fn key_reader() -> tokio::sync::mpsc::UnboundedReceiver<Input> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orrery_client_host::{ClientKind, NoControl};
+    use orrery_client_host::NoControl;
 
     /// Frames already in hand.
     struct Vecs(std::collections::VecDeque<orrery_agui::Frame>);
@@ -525,13 +533,13 @@ mod tests {
         }
     }
 
-    /// The registration says what it is for, not what it is called internally.
+    /// The package names the entry this crate links, and says what it is for.
     #[test]
-    fn it_registers_as_a_human_renderer() {
-        let def = def();
-        assert_eq!(def.id, ID);
-        assert_eq!(def.role, Role::Human);
-        assert!(matches!(def.kind, ClientKind::InProcess(_)));
+    fn its_manifest_names_the_entry_it_links() {
+        assert!(MANIFEST.contains(&format!("entry = \"{ENTRY}\"")), "{MANIFEST}");
+        assert!(MANIFEST.contains("role = \"human\""));
+        assert!(MANIFEST.contains("runtime = \"native\""));
+        assert!(factory().open(RenderCtx { tty: false, interactive: false }).is_ok());
     }
 
     /// With no terminal, opening still succeeds: a piped session is meant to

@@ -37,7 +37,9 @@ pub struct Cli {
     #[arg(long, global = true, conflicts_with = "ui")]
     pub json: bool,
 
-    /// Override the profile's consent mode, within the managed clamp.
+    /// What an `ask` rule does: `once` asks the person (default at a terminal),
+    /// `always` allows, `never` denies (default under `run`). Overrides the
+    /// profile's `consent`, within the managed clamp.
     #[arg(long, global = true, value_name = "MODE")]
     pub consent: Option<Consent>,
 
@@ -109,12 +111,24 @@ fn parse_usd(s: &str) -> Result<u64, String> {
 /// When the harness asks before acting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Consent {
-    /// Ask every time.
+    /// Never ask: every `ask` rule is allowed. For a run whose operator has
+    /// already decided.
     Always,
-    /// Ask once per matching call, then remember for the session.
+    /// Ask the person; `allow always` and `deny always` are remembered for
+    /// the session. The default at a terminal.
     Once,
-    /// Never ask: deny instead, so CI cannot hang.
+    /// Never ask: deny instead, so CI cannot hang. The default under `run`.
     Never,
+}
+
+impl From<Consent> for orrery_policy::ConsentMode {
+    fn from(value: Consent) -> Self {
+        match value {
+            Consent::Always => Self::Always,
+            Consent::Once => Self::Ask,
+            Consent::Never => Self::Never,
+        }
+    }
 }
 
 /// The top-level command tree.

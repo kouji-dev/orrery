@@ -163,6 +163,7 @@ async fn http_session_feeds_the_same_store() {
         http::HttpConfig {
             token: Some("t0ken".into()),
             tick: Duration::ZERO,
+            ..http::HttpConfig::default()
         },
     )
     .await
@@ -221,6 +222,7 @@ async fn http_subscribe_renders_somebody_elses_turn() {
         http::HttpConfig {
             token: Some("t0ken".into()),
             tick: Duration::ZERO,
+            ..http::HttpConfig::default()
         },
     )
     .await

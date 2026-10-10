@@ -164,6 +164,9 @@ pub struct StoreState {
     /// The UI document the host declared (decision 0002), once it has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui: Option<UiDoc>,
+    /// The animation definitions the host sent, by id (decision 0043).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub anims: std::collections::BTreeMap<String, orrery_proto::AnimDef>,
 }
 
 /// What changed, so a renderer can redraw a part rather than everything.
@@ -213,6 +216,11 @@ pub enum StoreChange {
     UiChanged {
         /// What changed, relative to `/ui`: `/nodes/banner/model`.
         path: String,
+    },
+    /// An animation definition arrived (or was replaced): draw by its id.
+    AnimChanged {
+        /// Its id: `orrery`.
+        id: String,
     },
     /// A frame was lost.
     ///
@@ -284,7 +292,13 @@ impl SurfaceStore {
     /// sequence number, because a client that refused unknown events would
     /// break the moment the kernel learned a new one.
     pub fn apply(&mut self, frame: &Frame) -> Vec<StoreChange> {
-        let mut changes = self.note(frame.first_seq(), frame.seq);
+        // A frame outside the session's order (the animation definition, at
+        // attach) takes no sequence number and can open no gap.
+        let mut changes = if frame.seq == orrery_agui::OUT_OF_ORDER {
+            Vec::new()
+        } else {
+            self.note(frame.first_seq(), frame.seq)
+        };
         changes.extend(self.apply_event(&frame.event));
         changes
     }
@@ -794,6 +808,17 @@ impl SurfaceStore {
                 }
                 vec![StoreChange::PromptResolved { prompt: id }]
             }
+            orrery_agui::ANIM => match serde_json::from_value::<orrery_proto::AnimDef>(value.clone()) {
+                Ok(def) => match def.validate() {
+                    Ok(()) => {
+                        let id = def.id.clone();
+                        self.state.anims.insert(id.clone(), def);
+                        vec![StoreChange::AnimChanged { id }]
+                    }
+                    Err(why) => vec![StoreChange::Ignored { what: format!("{name}: {why}") }],
+                },
+                Err(e) => vec![StoreChange::Ignored { what: format!("{name}: {e}") }],
+            },
             orrery_agui::TURN_CANCELLED => {
                 let at = self.target();
                 self.state.turns[at].cancelled = true;

@@ -151,6 +151,7 @@ fn put(
     let catalog = crate::ui::catalog(resolved);
     let active = crate::ui::resolve(
         cli.ui.as_deref(),
+        crate::ui::config_default(resolved).as_deref(),
         cli.json,
         crate::ui::stdout_is_tty(),
         &catalog,
@@ -272,6 +273,24 @@ fn workspace(cli: &Cli) -> std::path::PathBuf {
 #[must_use]
 pub fn clients(cli: &Cli) -> ClientCatalog {
     crate::ui::catalog(&resolve_quietly(cli, cli.profile.as_deref()))
+}
+
+/// [`clients`] for a command that draws for a person — bare `orrery`, `attach`,
+/// `replay` — after the first run has installed the default client package
+/// (plan 36 task 6). `run` and `--json` never write to a home.
+#[must_use]
+pub fn clients_for_a_person(cli: &Cli) -> ClientCatalog {
+    if let Some(user_dir) = orrery_config::layer::user_dir() {
+        crate::defaults::ensure(&user_dir);
+    }
+    clients(cli)
+}
+
+/// `[ui] default`, the layers' answer to "which client when `--ui` is not
+/// given". Writing it by hand does what `--ui <id>` does (decision 0003).
+#[must_use]
+pub fn ui_default(cli: &Cli) -> Option<String> {
+    crate::ui::config_default(&resolve_quietly(cli, cli.profile.as_deref()))
 }
 
 /// The permission rules in force for these flags.

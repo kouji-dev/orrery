@@ -156,3 +156,55 @@ fn an_unknown_permission_shorthand_names_the_file_and_line() {
     assert!(err.to_string().contains("teleport"), "{err}");
     assert_eq!(err.line(), Some(2), "{err}");
 }
+
+// ---------------------------------------------------------------- plan 37 · 1
+
+fn values(fx: &Fixture, profile: &str) -> orrery_config::Provenanced {
+    let managed = fx.base().join("managed.toml");
+    let paths = if managed.exists() {
+        fx.paths().with_managed(managed)
+    } else {
+        fx.paths()
+    };
+    resolve(&StartupCtx::new(paths).with_profile(profile))
+        .expect("resolve")
+        .values
+}
+
+#[test]
+fn consent_reads_always_once_never_from_the_profile_and_the_top_level() {
+    let fx = Fixture::new();
+    fx.write(
+        "home/.orrery/config.toml",
+        "consent = \"always\"\n[profile.a]\nconsent = \"once\"\n[profile.b]\nmodel = \"m\"\n[profile.c]\nconsent = \"never\"\n",
+    );
+    use orrery_config::profile::consent_of;
+    assert_eq!(consent_of(&values(&fx, "a"), Some("a")), Some(ConsentMode::Ask));
+    assert_eq!(consent_of(&values(&fx, "b"), Some("b")), Some(ConsentMode::Always));
+    assert_eq!(consent_of(&values(&fx, "c"), Some("c")), Some(ConsentMode::Never));
+
+    let none = Fixture::new();
+    none.write("home/.orrery/config.toml", "[profile.a]\nmodel = \"m\"\n");
+    assert_eq!(consent_of(&values(&none, "a"), Some("a")), None);
+}
+
+#[test]
+fn a_flag_beats_the_profile_but_not_the_managed_layer() {
+    use orrery_config::profile::clamp_consent;
+    let fx = Fixture::new();
+    fx.write("home/.orrery/config.toml", "[profile.a]\nconsent = \"never\"\n");
+    // No managed layer: the flag is the operator's word.
+    assert_eq!(
+        clamp_consent(&values(&fx, "a"), Some("a"), ConsentMode::Always),
+        ConsentMode::Always
+    );
+
+    let managed = Fixture::new();
+    managed.write("managed.toml", "consent = \"never\"\n");
+    managed.write("home/.orrery/config.toml", "[profile.a]\nmodel = \"m\"\n");
+    assert_eq!(
+        clamp_consent(&values(&managed, "a"), Some("a"), ConsentMode::Always),
+        ConsentMode::Never,
+        "a managed never is a ceiling a flag cannot lift"
+    );
+}

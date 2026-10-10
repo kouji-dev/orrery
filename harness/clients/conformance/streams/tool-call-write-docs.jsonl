@@ -1,0 +1,8 @@
+{"t":"started","id":"msg_fixture_write_docs"}
+{"delay_ms":5,"t":"text-delta","text":"I will write the notes."}
+{"t":"tool-use-start","call":"0192f3a0-0000-7000-8000-000000000003","name":"builtin.write"}
+{"t":"tool-use-delta","call":"0192f3a0-0000-7000-8000-000000000003","json_fragment":"{\"path\":\"docs/notes.md\","}
+{"t":"tool-use-delta","call":"0192f3a0-0000-7000-8000-000000000003","json_fragment":"\"content\":\"hello\"}"}
+{"t":"tool-use-end","call":"0192f3a0-0000-7000-8000-000000000003"}
+{"t":"usage","usage":{"input_tokens":900,"output_tokens":30,"cache_hits":0}}
+{"t":"done","stop":"tool-use"}

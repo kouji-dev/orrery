@@ -33,10 +33,8 @@ impl EngineGate {
     pub fn engine(&self) -> &Arc<PolicyEngine> {
         &self.engine
     }
-}
 
-impl PolicyCheck for EngineGate {
-    fn check(&self, r#ref: &ToolRef, input: &serde_json::Value, ctx: &CallCtx) -> PolicyDecision {
+    fn pending(r#ref: &ToolRef, input: &serde_json::Value, ctx: &CallCtx) -> PendingCall {
         let mut call = PendingCall::tool(r#ref.to_string()).in_call(ctx.call);
         if let Some(map) = input.as_object() {
             for (k, v) in map {
@@ -45,20 +43,23 @@ impl PolicyCheck for EngineGate {
                 }
             }
         }
-        // A command the person typed is their answer (decision 0020 §2): an
-        // `ask` rule asks the person, and they just asked for this call
-        // themselves. Asked before `check`, which settles an unanswered ask
-        // as a refusal. A `deny` still refuses them.
-        if ctx.subject == Subject::Person
-            && self.engine.explain(&call, &ctx.subject).verdict == orrery_policy::Verdict::Ask
-        {
-            return PolicyDecision::Allow;
-        }
-        match self.engine.check(&call, &ctx.subject, &ctx.scope) {
-            // An `ask` that nobody is there to answer is not an allow. The
-            // kernel turns a `Decision::Ask` into a consent frame before it ever
-            // gets here; by this point the question has been settled.
+        call
+    }
+
+    /// A command the person typed is their answer (decision 0020 §2): an
+    /// `ask` rule asks the person, and they just asked for this call
+    /// themselves. A `deny` still refuses them.
+    fn typed_by_person(&self, call: &PendingCall, ctx: &CallCtx) -> Option<PolicyDecision> {
+        (ctx.subject == Subject::Person
+            && self.engine.explain(call, &ctx.subject).verdict == orrery_policy::Verdict::Ask)
+            .then_some(PolicyDecision::Allow)
+    }
+
+    fn decided(decision: Decision) -> PolicyDecision {
+        match decision {
             Decision::Allow { .. } => PolicyDecision::Allow,
+            // An `ask` that reaches the synchronous check has nobody to answer
+            // it, which is a refusal, never an allow.
             Decision::Ask { rule, .. } => PolicyDecision::Deny {
                 rule,
                 reason: "this call needs consent, and none was given".to_owned(),
@@ -71,6 +72,36 @@ impl PolicyCheck for EngineGate {
                 reason: "the policy engine returned a verdict this gate does not know".to_owned(),
             },
         }
+    }
+}
+
+#[async_trait::async_trait]
+impl PolicyCheck for EngineGate {
+    fn check(&self, r#ref: &ToolRef, input: &serde_json::Value, ctx: &CallCtx) -> PolicyDecision {
+        let call = Self::pending(r#ref, input, ctx);
+        if let Some(allowed) = self.typed_by_person(&call, ctx) {
+            return allowed;
+        }
+        Self::decided(self.engine.check(&call, &ctx.subject, &ctx.scope))
+    }
+
+    async fn check_settled(
+        &self,
+        r#ref: &ToolRef,
+        input: &serde_json::Value,
+        ctx: &CallCtx,
+    ) -> PolicyDecision {
+        let call = Self::pending(r#ref, input, ctx);
+        if let Some(allowed) = self.typed_by_person(&call, ctx) {
+            return allowed;
+        }
+        // An `ask` waits on the person here (plan 37); every other verdict is
+        // the engine's answer as it stands.
+        Self::decided(
+            self.engine
+                .check_settled(&call, &ctx.subject, &ctx.scope)
+                .await,
+        )
     }
 
     fn categorically_denies(&self, subject: &Subject, r#ref: &ToolRef) -> bool {

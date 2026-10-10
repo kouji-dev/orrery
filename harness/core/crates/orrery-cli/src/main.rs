@@ -28,8 +28,10 @@ mod args;
 mod ask;
 mod cmd;
 mod control;
+mod defaults;
 mod exit;
 mod flows;
+mod logging;
 mod render;
 mod session;
 mod style;
@@ -42,7 +44,7 @@ use args::{Cli, Command};
 
 fn main() {
     let cli = Cli::parse();
-    install_logging(cli.verbose);
+    logging::install(cli.verbose);
     // Every child this process ever starts is held by one job and ends with
     // it: none is orphaned to show up on its own in the task manager.
     if let Err(e) = orrery_broker::contain::contain_self() {
@@ -126,23 +128,4 @@ fn main() {
             cmd::ledger::telemetry(&cli, session.as_deref(), *limit)
         }
     }
-}
-
-/// Narration on stderr, never on stdout.
-///
-/// `RUST_LOG` still wins when it is set, because a person debugging one module
-/// should not have to discover that `-vv` is the only dial.
-fn install_logging(verbosity: u8) {
-    use tracing_subscriber::EnvFilter;
-    let default = match verbosity {
-        0 => "warn",
-        1 => "info",
-        2 => "debug",
-        _ => "trace",
-    };
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default));
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .try_init();
 }

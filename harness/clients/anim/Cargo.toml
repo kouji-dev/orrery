@@ -1,0 +1,24 @@
+[package]
+name = "orrery-anim"
+version = "0.0.0"
+description = "Draws an animated vector in a terminal: detect the image protocol, rasterise, encode (Kitty, iTerm2, Sixel), cache and play frames."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+orrery-proto = { workspace = true }
+resvg = { workspace = true }
+base64 = { workspace = true }
+miniz_oxide = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Console", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_IO"] }
+
+[dev-dependencies]
+serde_json = { workspace = true }

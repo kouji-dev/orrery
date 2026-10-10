@@ -21,6 +21,7 @@
    "state": "error",
    "error": "harness.toml:12 unknown key \"toolz\". Fix it, then /reload"
   },
+  "pixel fallback": {},
   "disabled": {
    "trusted": false
   }

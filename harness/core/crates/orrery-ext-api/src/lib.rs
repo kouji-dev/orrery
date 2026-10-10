@@ -36,9 +36,11 @@
 #![forbid(unsafe_code)]
 
 pub mod broker;
+pub mod client;
 pub mod creds;
 pub mod ctx;
 pub mod def;
+pub mod elements;
 pub mod error;
 pub mod events;
 pub mod instance;
@@ -66,7 +68,8 @@ pub use error::HostError;
 pub use instance::{Generation, InstanceState};
 pub use ledger::Ledger;
 pub use manifest::{
-    ApiVersion, ExtensionManifest, ManifestError, ProcessSpec, Provides, Requirement, RuntimeKind,
+    ApiVersion, ClientDecl, ClientGrant, ClientRole, ElementDecl, ExtensionManifest, Grants,
+    ManifestError, ProcessSpec, Provides, Requirement, RuntimeKind,
     SUPPORTED_API_MAJOR, SingletonSlot,
 };
 pub use sink::SurfaceBuilders;

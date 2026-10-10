@@ -722,13 +722,20 @@ mod through_a_client {
     /// caller's cue to fall back to the terminal, not an error to report.
     #[test]
     fn a_client_that_must_attach_says_so_rather_than_hanging() {
-        let tables: toml::Table = "[acme]\ncommand = \"acme-client\"\n"
-            .parse()
-            .expect("the fixture parses");
-        let registry = orrery_client_spec::ClientRegistry::discover(&tables);
         let mut catalog = orrery_client_host::ClientCatalog::new();
-        catalog.register_described(&registry);
-        let def = catalog.get("acme").expect("the described client");
+        catalog.register(orrery_client_host::ClientDef::from_extension(
+            "acme",
+            None,
+            orrery_client_host::Role::Named,
+            orrery_client_host::DeclaredClient {
+                ext: "acme-pkg".into(),
+                entry: "main".into(),
+                draws: vec![],
+                grants: vec!["draw".into()],
+                manifest_file: Default::default(),
+            },
+        ));
+        let def = catalog.get("acme").expect("the packaged client");
 
         let answer = through(&def, &surface());
         assert!(

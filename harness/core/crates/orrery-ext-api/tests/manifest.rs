@@ -298,3 +298,123 @@ fn only_process_needs_a_process_table_at_manifest_time() {
     ExtensionManifest::from_toml_str(&src, "buildgraph/orrery.toml")
         .expect_err("`process` is the one that implies a table");
 }
+
+// ---- plan 36 task 1: clients, elements, [grants] client ----
+
+const CLIENT_PKG: &str = r#"
+[extension]
+api     = "orrery-ext/1"
+name    = "acme-ui"
+version = "0.1.0"
+runtime = "node"
+
+[[provides.clients]]
+id    = "acme"
+label = "Acme TUI"
+role  = "human"
+entry = "dist/client.js"
+draws = ["consent", "toast"]
+
+[[provides.elements]]
+id       = "acme.card"
+fallback = "card"
+fixture  = "fixtures/card.json"
+
+[grants]
+client = ["draw", "consent", "tty"]
+"#;
+
+fn refused(src: &str) -> String {
+    ExtensionManifest::from_toml_str(src, "acme-ui/orrery.toml")
+        .expect_err("this manifest must be refused")
+        .to_string()
+}
+
+#[test]
+fn a_client_package_parses_with_its_elements_and_grants() {
+    use orrery_ext_api::manifest::{ClientGrant, ClientRole};
+    let m = ExtensionManifest::from_toml_str(CLIENT_PKG, "acme-ui/orrery.toml").unwrap();
+    let c = &m.provides.clients[0];
+    assert_eq!(c.id, "acme");
+    assert_eq!(c.label.as_deref(), Some("Acme TUI"));
+    assert_eq!(c.role, ClientRole::Human);
+    assert_eq!(c.entry, "dist/client.js");
+    assert_eq!(c.draws, vec!["consent", "toast"]);
+    assert_eq!(m.provides.elements[0].id, "acme.card");
+    assert_eq!(m.provides.elements[0].fallback, "card");
+    assert_eq!(
+        m.grants.client,
+        vec![ClientGrant::Draw, ClientGrant::Consent, ClientGrant::Tty]
+    );
+    assert!(!m.provides.is_empty());
+}
+
+#[test]
+fn a_client_without_the_draw_grant_names_the_fix() {
+    let err = refused(&CLIENT_PKG.replace("[\"draw\", \"consent\", \"tty\"]", "[\"tty\"]"));
+    assert!(err.contains("acme-ui/orrery.toml"), "{err}");
+    assert!(err.contains("client = [\"draw\"]"), "the fix is in the message: {err}");
+    let none = CLIENT_PKG.replace("[grants]\nclient = [\"draw\", \"consent\", \"tty\"]\n", "");
+    assert!(refused(&none).contains("[grants]"), "no [grants] at all");
+}
+
+#[test]
+fn an_unknown_grant_lists_the_ones_that_exist() {
+    let err = refused(&CLIENT_PKG.replace("\"tty\"", "\"root\""));
+    assert!(err.contains("`root`"), "{err}");
+    assert!(err.contains("draw") && err.contains("consent") && err.contains("tty"), "{err}");
+}
+
+#[test]
+fn an_unknown_role_lists_the_ones_that_exist() {
+    let err = refused(&CLIENT_PKG.replace("\"human\"", "\"robot\""));
+    assert!(err.contains("`robot`"), "{err}");
+    assert!(err.contains("human") && err.contains("machine") && err.contains("named"), "{err}");
+}
+
+#[test]
+fn a_grant_with_no_client_is_refused() {
+    let src = CANONICAL.to_owned() + "\n[grants]\nclient = [\"draw\"]\n";
+    assert!(refused(&src).contains("provides no client"), "{}", refused(&src));
+}
+
+#[test]
+fn client_ids_and_entries_are_checked() {
+    let dup = CLIENT_PKG.to_owned()
+        + "\n[[provides.clients]]\nid = \"acme\"\nrole = \"named\"\nentry = \"x\"\n";
+    assert!(refused(&dup).contains("twice"), "{}", refused(&dup));
+    let empty = CLIENT_PKG.replace("entry = \"dist/client.js\"", "entry = \"\"");
+    assert!(refused(&empty).contains("entry"), "{}", refused(&empty));
+    let bad = CLIENT_PKG.replace("id    = \"acme\"", "id    = \"Acme UI\"");
+    assert!(refused(&bad).contains("Acme UI"), "{}", refused(&bad));
+}
+
+#[test]
+fn an_element_needs_a_fallback_and_a_fixture() {
+    let no_fallback = CLIENT_PKG.replace("fallback = \"card\"\n", "");
+    // A missing key is a syntax error from the parser; either way it names the key.
+    assert!(refused(&no_fallback).contains("fallback"), "{}", refused(&no_fallback));
+    let empty = CLIENT_PKG.replace("fixture  = \"fixtures/card.json\"", "fixture = \"\"");
+    assert!(refused(&empty).contains("fixture"), "{}", refused(&empty));
+}
+
+#[test]
+fn a_package_of_clients_alone_has_no_guest_to_load() {
+    let m = ExtensionManifest::from_toml_str(CLIENT_PKG, "acme-ui/orrery.toml").unwrap();
+    assert!(m.is_client_only());
+    let with_tool = CLIENT_PKG.replace("[[provides.clients]]", "[provides]\ntools = [\"x\"]\n\n[[provides.clients]]");
+    let m = ExtensionManifest::from_toml_str(&with_tool, "acme-ui/orrery.toml").unwrap();
+    assert!(!m.is_client_only());
+}
+
+#[test]
+fn a_client_may_ship_fixtures_and_an_empty_path_is_refused() {
+    let with = CLIENT_PKG.replace("entry = \"dist/client.js\"", "entry = \"dist/client.js\"
+fixtures = \"fixtures\"");
+    let m = ExtensionManifest::from_toml_str(&with, "acme-ui/orrery.toml").expect("parses");
+    assert_eq!(m.provides.clients[0].fixtures.as_deref(), Some("fixtures"));
+    let empty = CLIENT_PKG.replace("entry = \"dist/client.js\"", "entry = \"dist/client.js\"
+fixtures = \"\"");
+    let why = refused(&empty);
+    assert!(why.contains("fixtures") && why.contains("directory"), "{why}");
+}

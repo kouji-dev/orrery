@@ -6,16 +6,34 @@ manual testing than ratatui: walk **every `[both]` step of
 `clients-ratatui.md`** first, then the Ink-only steps below. Note every
 difference from ratatui in `LOG.md` as `ink/<step>: differs — …`.
 
-Setup: `00-setup.md` §1 (bundle built) and §3 (`[ui.ink]` registered).
+Setup: `00-setup.md` §1 (package built) and §3 (Ink installed as a package:
+`orrery install ./harness/clients/ink/pkg`).
+
+## What Ink draws (plan 36 task 7)
+
+- [ ] `orrery ext show ink` lists the client (`named`, `dist/index.js`, 18
+  elements drawn: the 17 required Tier 1 elements and `fullscreen`), the grants `draw, consent, tty`, and
+  no `cannot run` line. Installing `pkg/` prints no element warning.
+- [ ] Take `pkg/orrery.toml`, delete any required id from `draws` (`"thread"`,
+  `"consent"`, `"banner"`, …), `orrery install` it → refused: `client "ink"
+  does not draw <id> — implement it (see extensions/README.md, "Writing a
+  client")`, nothing left in `~/.orrery/extensions`.
+  There is no warning-and-continue for a missing element.
+- [ ] Over HTTP (`orrery serve`): `GET /events?client=x&draws=layout,thread` →
+  403 naming the elements it lacks; Ink itself declares its `draws` at attach.
+- [ ] `--ui ink` with stdin closed (`< NUL`) exits, no hang.
 
 ## A · Launch
 
 - [ ] `& $orrery --ui ink` → the Ink TUI opens fullscreen (alternate screen),
   banner first.
 - [ ] Without Node on PATH (new shell with PATH stripped of node) → a sentence
-  naming `node`, not an errno (the `probe`).
-- [ ] Bundle missing (rename `dist/`) → a clear failure naming the file; put it
-  back.
+  naming `node` and the runtime, not an errno.
+- [ ] Bundle missing (rename `dist/`) → a clear failure naming the entry
+  (`dist/index.js`); put it back.
+- [ ] `& $orrery ext list` shows `ink` (node, a client, grants `draw consent
+  tty`); `& $orrery remove ink` → `--ui ink` says `client "ink" is not
+  installed — orrery install <source>`.
 - [ ] Standalone: `& $orrery serve --listen 127.0.0.1:0`, then
   `node harness/clients/ink/dist/index.js --endpoint http://127.0.0.1:PORT`
   → attaches; typing runs a turn on the served kernel.
@@ -73,11 +91,64 @@ Open ratatui in one terminal and Ink in another, same provider, same prompt.
   `seq` (resume on the wire).
 - [ ] A `custom` surface with no registered renderer draws its `fallback`.
 
+## E · The mark (plan 38, decision 0043)
+
+Ink draws the banner's logo (15 × 8 cells) and the status line's 2 cells from
+the host's `orrery.ui.anim` definition, through `@orrery/anim`: an **image**
+(Kitty, iTerm2, Sixel) where the terminal answers for one, the **pixel** mark
+(`▀` half blocks) in truecolor, a **glyph** in mono. Rebuild the binary and
+the package first (`cargo build -p orrery-cli`, `pnpm -C harness/clients/ink
+run package`, `orrery install ./harness/clients/ink/pkg`); the package ships
+`@resvg/resvg-js` (check `pkg/node_modules/@resvg/`).
+
+Automated (ConPTY answers no image protocol; it forces one to check the bytes):
+
+```powershell
+python .claude/skills/manual-testing/scripts/mark.py --bin $orrery
+```
+
+- [ ] All checks PASS: pixel at 100 columns (animating status mark), 40
+  columns (no banner box, status mark stays), mono glyph, Sixel and Kitty
+  bytes inside `?2026` at the banner box, placement deleted on exit,
+  `ORRERY_GRAPHICS=none` writes no query.
+
+By hand, in a terminal that shows images (the fixture provider; no key):
+
+```powershell
+& $orrery --ui ink --provider fixture:harness/clients/conformance/streams/never-ends.jsonl
+```
+
+- [ ] **Windows Terminal >= 1.22 (Sixel).** Open a new tab, run the line above.
+  The vector mark (gradient ring, glow) sits in the banner's 15 × 8 box, the
+  facts to its right untouched, and pulses about every 3 s. Type `hi`, Enter: a
+  2-cell mark in the status line animates for the turn and the banner mark
+  stays. Resize the window and drag the divider: the mark is redrawn once at the
+  new size, no leftover image, no flicker. Press `esc`, then `ctrl+c` twice: the
+  screen goes back to the shell with no image left behind. If nothing shows,
+  force it: `$env:ORRERY_GRAPHICS='sixel'`.
+- [ ] **WezTerm (Kitty).** WezTerm answers the Kitty query only with
+  `enable_kitty_graphics = true` in `wezterm.lua`; otherwise force it with
+  `$env:ORRERY_GRAPHICS='kitty'`. Same checks as above, plus: scroll the thread
+  until the banner leaves the top (the image goes with it, no stray copy), scroll
+  back (it returns), open `/model` over it (the image does not paint over the
+  dock), quit (nothing left in the terminal's scrollback).
+- [ ] `$env:ORRERY_GRAPHICS='none'` → the half-block pixel mark, no query
+  written. `$env:NO_COLOR='1'` → one glyph (`✻`) in the box, no image even where
+  images work.
+- [ ] 40 columns: the banner box drops, the status mark stays (an image only
+  when the terminal draws one).
+- [ ] Break the rasteriser (rename `pkg/node_modules/@resvg` in the installed
+  copy under `~/.orrery/extensions/ink/`) → Ink still starts and draws the pixel
+  mark; nothing is printed into the screen (`ORRERY_DEBUG=1` shows why on
+  stderr).
+
 ## Known differences
 
 Record here, dated, anything ratatui does that Ink does not yet (e.g. a key
 not implemented), so the next run does not rediscover it.
 
-- 2026-09-26: three automated Ink conformance cases fail independently of
-  plan 27 (the `@orrery/cells` import against the third-party proof,
-  `cancel-midturn`). Check `esc` mid-turn by hand here.
+- 2026-09-26: an automated Ink conformance case fails independently of
+  plan 27 (`cancel-midturn`). Check `esc` mid-turn by hand here. (The
+  `@orrery/cells` import against the third-party proof is settled
+  2026-10-10: the proof names the published packages, `@orrery/anim` and
+  `@orrery/cells` among them.)

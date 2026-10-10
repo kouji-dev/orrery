@@ -128,6 +128,24 @@ pub trait PackageHooks: Send + Sync {
     /// A message for the ledger. A failing hook degrades an install; it does
     /// not un-verify it.
     fn post_install(&self, id: &str, dir: &Path) -> Result<(), String>;
+
+    /// Run the fixtures of every client of the package that ships some, in
+    /// probe mode, and say what each showed (plan 36 gap 2, decisions 0039 §5,
+    /// 0040 §5). Client id -> its proof. Like [`Self::post_install`] this runs
+    /// package code, so it is called only once the package is verified and
+    /// placed. The default runs nothing.
+    ///
+    /// # Errors
+    ///
+    /// The sentence saying why the fixtures could not be run at all.
+    fn probe_clients(
+        &self,
+        manifest: &orrery_ext_api::ExtensionManifest,
+        dir: &Path,
+    ) -> Result<std::collections::BTreeMap<String, orrery_ext_api::elements::Proof>, String> {
+        let _ = (manifest, dir);
+        Ok(std::collections::BTreeMap::new())
+    }
 }
 
 /// The default: packages do not get to run anything.

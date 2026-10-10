@@ -37,7 +37,8 @@ pub fn row(l: &Line, w: usize) -> Value {
                     push(ch, c.clone(), &mut text);
                 }
             }
-            Seg::Px(st) => {
+            Seg::Px(mark) => {
+                let st = &mark.state;
                 push('\u{E000}', format!("px:{st}"), &mut text);
                 push('\u{E001}', format!("px:{st}"), &mut text);
             }
@@ -61,12 +62,14 @@ pub fn rows(items: &[Item], w: usize) -> Vec<Value> {
             Item::Line(l) => row(l, w),
             Item::Skip => json!({ "t": "", "c": [] }),
             Item::Blk(b) => {
-                let (state, kind) = match &b.fill {
-                    Fill::Pixel(s) => (Value::String(s.clone()), "pixel"),
-                    Fill::Preview { .. } => (Value::Null, "html"),
-                };
+                let mut blk = json!({ "w": b.w, "h": b.h, "state": Value::Null, "kind": "html" });
+                if let Fill::Pixel(mark) = &b.fill {
+                    blk["state"] = Value::String(mark.state.clone());
+                    blk["kind"] = Value::String("pixel".into());
+                    blk["anim"] = Value::String(mark.anim.clone());
+                }
                 json!({
-                    "blk": { "w": b.w, "h": b.h, "state": state, "kind": kind },
+                    "blk": blk,
                     "lines": b.lines.iter().map(|l| row(l, w - b.w)).collect::<Vec<_>>(),
                 })
             }

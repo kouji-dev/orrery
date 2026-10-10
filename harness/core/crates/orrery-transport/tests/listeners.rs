@@ -285,6 +285,7 @@ async fn start_http(hub: Hub, publish_on_submit: bool) -> (http::HttpServer, Arc
         HttpConfig {
             token: Some("t0ken".into()),
             tick: Duration::ZERO,
+            ..HttpConfig::default()
         },
     )
     .await

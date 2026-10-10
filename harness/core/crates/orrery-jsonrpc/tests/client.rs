@@ -218,3 +218,27 @@ async fn a_dropped_call_is_cancelled_on_the_far_side() {
     );
     assert_eq!(near.in_flight(), 0, "and nothing is left pending");
 }
+
+/// A stream of notifications (`client/frames`, decision 0038) is a stream: the
+/// handler sees them in the order they were sent.
+#[tokio::test]
+async fn notifications_arrive_in_order() {
+    let far = Arc::new(Slow::default());
+    let (near, _far_peer) = pair(Arc::new(orrery_jsonrpc::NoHandler), far.clone());
+    for n in 0..200 {
+        near.notify("n", json!({ "n": n }));
+    }
+    for _ in 0..100 {
+        if far.notifications.lock().len() == 200 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let seen: Vec<u64> = far
+        .notifications
+        .lock()
+        .iter()
+        .map(|(_, p)| p["n"].as_u64().unwrap())
+        .collect();
+    assert_eq!(seen, (0..200).collect::<Vec<u64>>());
+}

@@ -18,7 +18,6 @@ use ratatui::style::{Color, Modifier, Style};
 
 use orrery_cells::{Fill, Item, Line, Seg};
 
-use crate::widgets::pixel::{self, AgentState};
 
 /// The spinner's frames, 140 ms each.
 pub const SPIN: [char; 6] = ['·', '✢', '✳', '∗', '✻', '✽'];
@@ -412,20 +411,22 @@ impl Paint {
                     }
                     cx += 1;
                 }
-                Seg::Px(state) => {
+                Seg::Px(mark) => {
                     if cx + 1 < end {
-                        if self.kind.mono() {
-                            // Mono never reaches here (the element says the
-                            // word), but a stray mark is two blank cells.
-                        } else {
-                            pixel::mark_tiny(
-                                state_named(state),
-                                self.kind == ThemeKind::Paper,
-                                self.now_ms,
-                                Rect::new(cx, y, 2, 1),
-                                buf,
-                            );
-                        }
+                        // Mono never reaches here (the element says the word);
+                        // a stray mark is two blank cells.
+                        crate::marks::draw(
+                            &crate::marks::Spot {
+                                kind: crate::marks::Kind::Tiny,
+                                mark,
+                                area: Rect::new(cx, y, 2, 1),
+                                full: (2, 1),
+                                theme: self.kind,
+                                glyph: self.style("ac"),
+                                now_ms: self.now_ms,
+                            },
+                            buf,
+                        );
                     }
                     cx += 2;
                 }
@@ -455,17 +456,18 @@ impl Paint {
                     let h = u16::try_from(b.h.unwrap_or(b.lines.len().max(1))).unwrap_or(1);
                     let visible = h.min(bottom - y);
                     match &b.fill {
-                        Fill::Pixel(state) => {
-                            if !self.kind.mono() {
-                                pixel::mark(
-                                    state_named(state),
-                                    self.kind == ThemeKind::Paper,
-                                    self.now_ms,
-                                    Rect::new(area.x, y, bw, visible),
-                                    buf,
-                                );
-                            }
-                        }
+                        Fill::Pixel(mark) => crate::marks::draw(
+                            &crate::marks::Spot {
+                                kind: crate::marks::Kind::Block,
+                                mark,
+                                area: Rect::new(area.x, y, bw, visible),
+                                full: (bw, h),
+                                theme: self.kind,
+                                glyph: self.style("ac"),
+                                now_ms: self.now_ms,
+                            },
+                            buf,
+                        ),
                         Fill::Preview { lines, theme } => {
                             let inner = Paint { kind: ThemeKind::named(theme).unwrap_or(self.kind), ..*self };
                             inner.items(lines, Rect::new(area.x, y, bw, bottom - y), buf);
@@ -525,20 +527,6 @@ pub fn ansi(paint: &Paint, line: &Line) -> String {
         }
     }
     o
-}
-
-/// An agent state by the design's name.
-#[must_use]
-pub fn state_named(s: &str) -> AgentState {
-    match s {
-        "loading" => AgentState::Loading,
-        "thinking" => AgentState::Thinking,
-        "executing" => AgentState::Executing,
-        "waiting" => AgentState::Waiting,
-        "done" => AgentState::Done,
-        "error" => AgentState::Error,
-        _ => AgentState::Idle,
-    }
 }
 
 /// Rows an element list takes, counting a block's height once.

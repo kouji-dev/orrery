@@ -469,13 +469,43 @@ describe("the consent bar's keys (element L1·7)", () => {
     expect(s.consentAt).toBe(2);
     expect(s.key({ code: "enter" })).toEqual([{ t: "consent", prompt: "p1", answer: "deny" }]);
     s.key({ code: "left" });
-    expect(s.consentAt).toBe(3);
+    expect(s.consentAt).toBe(4);
     expect(s.key({ code: "char", ch: "e" })).toEqual([]);
     expect(Screen.text(s.draw(80, 30))).toContain("Bash: npm test");
     // Typing is swallowed: the bar is modal.
     expect(s.key({ code: "char", ch: "x" })).toEqual([]);
     expect(s.text).toBe("");
     expect(s.key({ code: "esc" })).toEqual([{ t: "consent", prompt: "p1", answer: "deny" }, { t: "cancel" }]);
+  });
+});
+
+describe("the fourth answer and the countdown (plan 37)", () => {
+  it("d denies always, and the cursor reaches it", () => {
+    const s = screenOf([screen(), ...consent("p1", "Bash: npm test")]);
+    expect(s.key({ code: "char", ch: "d" })).toEqual([{ t: "consent", prompt: "p1", answer: "deny-always" }]);
+    for (let i = 0; i < 3; i++) s.key({ code: "right" });
+    expect(s.key({ code: "enter" })).toEqual([{ t: "consent", prompt: "p1", answer: "deny-always" }]);
+  });
+
+  it("shows the seconds left in the bar", () => {
+    const s = screenOf([screen(), ...consent("p1", "Bash: npm test")]);
+    expect(Screen.text(s.draw(100, 30))).toMatch(/\d+ s left/);
+  });
+
+  it("says denied and how long when the deadline settled it", () => {
+    const s = screenOf([
+      screen(),
+      ...consent("p1", "Bash: npm test"),
+      {
+        seq: 90,
+        type: "CUSTOM",
+        name: "orrery.consent.resolved",
+        value: { prompt: { id: "p1" }, prompt_id: "p1", answer: "deny", by: "fallback" },
+      },
+    ]);
+    s.sync();
+    expect(s.toasts.map(([text]) => text).join(" ")).toContain("denied — no answer in");
+    expect(s.prompt()).toBeNull();
   });
 });
 

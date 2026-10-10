@@ -246,6 +246,9 @@ pub mod host {
             Role::Machine,
             std::sync::Arc::new(Factory),
         )
+        // The kernel's own machine output (decision 0040 §3): no manifest, no
+        // install, and it sorts after any installed `machine` client.
+        .builtin()
     }
 
     /// Opens a renderer on stdout.

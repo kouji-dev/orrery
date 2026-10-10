@@ -127,3 +127,27 @@ harness itself ships. No model, no network.
 - `harness/docs/plans/06-extension-host.md` — the contract this implements.
 - `harness/docs/plans/18-writing-an-extension.md` — the walk-through.
 - `harness/extensions/examples/node-hello/` — a worked example.
+
+## Writing a client
+
+A package can also ship a terminal UI (`[[provides.clients]]`, plan 36). The host
+starts it, names the channel in `ORRERY_ENDPOINT` and a one-time secret in
+`ORRERY_TOKEN`, and the client speaks `orrery-client/1`:
+
+```js
+import { defineClient } from "@orrery/ext";
+
+export default defineClient({
+  draws: ["toast"],                      // every element id it draws (the manifest's `draws` is the default)
+  async run(client) {
+    await client.submit("hello");
+    for await (const frame of client.frames()) draw(frame);   // AG-UI events, in order
+  },
+});
+```
+
+`client.submit / cancel / consent / intent / uiIntent / command / reattach`
+are the `control/*` calls; `client.watch(ext, key, onChange)` is `state/watch`.
+A call outside the manifest's `[grants] client` rejects with the grant named.
+`connect()` is the same channel without the wrapper. TypeScript clients use
+`connectClient` from `@orrery/client`.

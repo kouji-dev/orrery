@@ -48,6 +48,41 @@ use tokio_util::sync::CancellationToken;
 /// notices.
 const WRITE_CHUNK: usize = 64 * 1024;
 
+/// Who made each recent tool call, so an effect a tool asks for through the
+/// broker can name the sub-agent that started it (plan 37 task 6).
+///
+/// The registry's gate notes the caller as the call is checked; the broker
+/// facade for that call reads it back when a rule asks. Bounded: only the
+/// most recent calls matter, because an ask is put while its call runs.
+#[derive(Debug, Default)]
+pub struct CallOrigins {
+    recent: parking_lot::Mutex<std::collections::VecDeque<(CallId, Subject)>>,
+}
+
+impl CallOrigins {
+    const KEPT: usize = 256;
+
+    /// Remember who made a call.
+    pub fn note(&self, call: CallId, subject: &Subject) {
+        let mut recent = self.recent.lock();
+        if recent.len() >= Self::KEPT {
+            recent.pop_front();
+        }
+        recent.push_back((call, subject.clone()));
+    }
+
+    /// Who made a call, if it is still remembered.
+    #[must_use]
+    pub fn of(&self, call: CallId) -> Option<Subject> {
+        self.recent
+            .lock()
+            .iter()
+            .rev()
+            .find(|(c, _)| *c == call)
+            .map(|(_, s)| s.clone())
+    }
+}
+
 /// A [`BrokerFacade`] that asks the policy engine first.
 pub struct PolicyBroker {
     engine: Arc<PolicyEngine>,
@@ -66,6 +101,8 @@ pub struct PolicyBroker {
     /// result-sized assertion would pass for an implementation that buffered
     /// the whole file and then truncated it.
     peak_pull: Arc<AtomicU64>,
+    /// Who made each recent call, for naming who an ask is for.
+    origins: Arc<CallOrigins>,
 }
 
 impl std::fmt::Debug for PolicyBroker {
@@ -99,7 +136,14 @@ impl PolicyBroker {
             call: None,
             cancel: None,
             peak_pull: Arc::new(AtomicU64::new(0)),
+            origins: Arc::new(CallOrigins::default()),
         })
+    }
+
+    /// Who made each recent call. The registry's gate fills it.
+    #[must_use]
+    pub fn origins(&self) -> &Arc<CallOrigins> {
+        &self.origins
     }
 
     /// The most bytes any one read pulled from its source.
@@ -124,6 +168,7 @@ impl PolicyBroker {
             call: Some(call),
             cancel: Some(cancel),
             peak_pull: Arc::clone(&self.peak_pull),
+            origins: Arc::clone(&self.origins),
         })
     }
 
@@ -141,12 +186,22 @@ impl PolicyBroker {
     }
 
     /// Ask the engine, and keep the token it mints.
-    fn allow(&self, call: PendingCall) -> BrokerResult<CapabilityToken> {
+    async fn allow(&self, call: PendingCall) -> BrokerResult<CapabilityToken> {
         let call = match self.call {
             Some(id) => call.in_call(id),
             None => call,
         };
-        match self.engine.check(&call, &self.subject, &self.scope) {
+        // A sub-agent's tool asking for its effect is asked *as that
+        // sub-agent*, so the person reads who wants it.
+        let asked_by = self
+            .call
+            .and_then(|id| self.origins.of(id))
+            .filter(|who| *who != self.subject);
+        match self
+            .engine
+            .check_settled_as(&call, &self.subject, &self.scope, asked_by)
+            .await
+        {
             Decision::Allow { token, .. } => Ok(token),
             Decision::Deny { rule, reason } => Err(BrokerError::Denied { rule, reason }),
             // An `ask` that reaches here has nobody to answer it: the kernel
@@ -185,7 +240,7 @@ impl PolicyBroker {
         if let Some(id) = self.call {
             call = call.in_call(id);
         }
-        let token = match self.engine.check(&call, subject, scope) {
+        let token = match self.engine.check_settled(&call, subject, scope).await {
             Decision::Allow { token, .. } => token,
             Decision::Deny { rule, reason } => return Err(BrokerError::Denied { rule, reason }),
             other => {
@@ -335,7 +390,7 @@ impl Lister {
 impl BrokerFacade for PolicyBroker {
     async fn read(&self, req: ReadRequest) -> BrokerResult<ReadChunk> {
         let path = self.resolve(&req.path);
-        let token = self.allow(PendingCall::read(path.display().to_string()))?;
+        let token = self.allow(PendingCall::read(path.display().to_string())).await?;
         // The ceiling is applied **while** reading: `LimitedReader` never pulls
         // more than it plus one buffer, so peak memory is bounded and not just
         // the result.
@@ -375,7 +430,7 @@ impl BrokerFacade for PolicyBroker {
 
     async fn write(&self, req: WriteRequest) -> BrokerResult<()> {
         let path = self.resolve(&req.path);
-        let token = self.allow(PendingCall::write(path.display().to_string()))?;
+        let token = self.allow(PendingCall::write(path.display().to_string())).await?;
         let mut handle = self
             .broker
             .write(token, &path, req.atomic)
@@ -410,7 +465,7 @@ impl BrokerFacade for PolicyBroker {
                 .as_ref()
                 .map_or_else(|| self.workspace.clone(), |c| self.resolve(c)),
         );
-        let token = self.allow(PendingCall::spawn(spec.command_text()))?;
+        let token = self.allow(PendingCall::spawn(spec.command_text())).await?;
         // `timeout_ms` shortens or lengthens the call's wall clock (decision
         // 0032 §3): the default is a default, not a ceiling. Esc still stops
         // the child at once through the cancel below.
@@ -455,7 +510,7 @@ impl BrokerFacade for PolicyBroker {
             .and_then(|rest| rest.split('/').next())
             .unwrap_or(&req.url)
             .to_owned();
-        let _token = self.allow(PendingCall::net(host))?;
+        let _token = self.allow(PendingCall::net(host)).await?;
         Err(BrokerError::Unsupported {
             what: "the network: no transport is installed",
         })
@@ -465,7 +520,7 @@ impl BrokerFacade for PolicyBroker {
         // `Broker::creds` resolves a name at the point of use and never returns
         // the value, which is the whole design: there is nothing here to hand
         // back, and a facade that returned a string would undo it.
-        let _token = self.allow(PendingCall::creds(name))?;
+        let _token = self.allow(PendingCall::creds(name)).await?;
         Err(BrokerError::Unsupported {
             what: "reading a credential value: the broker uses one, it never returns one",
         })

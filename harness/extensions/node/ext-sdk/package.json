@@ -6,7 +6,7 @@
   "type": "module",
   "main": "./src/index.mjs",
   "exports": {
-    ".": "./src/index.mjs",
+    ".": { "types": "./types/index.d.ts", "default": "./src/index.mjs" },
     "./strip": "./src/strip.mjs",
     "./loader": "./src/loader.mjs"
   },

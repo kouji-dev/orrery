@@ -24,8 +24,8 @@ The binary is copied into `--out` first, so a rebuild is never blocked by the
 run, and the process is only ever stopped by its own handle. Each step's
 screen goes to `<out>/<ui>-<cols>[-mono][-red]-screens.txt` and the main
 scenario's raw output to `…-raw.txt`; each check prints `PASS` / `FAIL`,
-and the exit code is the number of failures. Ink needs its bundle
-(`pnpm -C harness/clients/ink run build`) and Node ≥ 20.19.
+and the exit code is the number of failures. Ink needs its package
+(`pnpm -C harness/clients/ink run package`) and Node ≥ 20.19.
 
 Every model pass after the spawn is the same slow answer (the fixture is one
 queue that main, the briefs and the agents race for, so no order of the race
@@ -106,7 +106,15 @@ def said_pass(delay):
 
 def setup(out, binary, passes):
     exe = os.path.join(out, "orrery-sub-agents.exe")
-    shutil.copy2(binary, exe)
+    # The previous scenario's copy may still be closing: wait for it to let go.
+    for attempt in range(40):
+        try:
+            shutil.copy2(binary, exe)
+            break
+        except PermissionError:
+            if attempt == 39:
+                raise
+            time.sleep(0.5)
     home, ws = os.path.join(out, "home"), os.path.join(out, "ws")
     for d in (home, ws):
         shutil.rmtree(d, ignore_errors=True)
@@ -115,12 +123,15 @@ def setup(out, binary, passes):
     os.makedirs(ws)
     with open(os.path.join(ws, "notes.txt"), "w") as f:
         f.write("hello\n")
-    ink = INK.replace("\\", "/")
-    with open(os.path.join(home, ".orrery", "config.toml"), "w") as f:
-        f.write(
-            '[ui.ink]\nlabel = "Ink"\ncommand = "node"\nargs = ["dist/index.js"]\n'
-            f'cwd = "{ink}"\nprobe = ["node", "--version"]\n'
-        )
+    # Both clients are packages (plan 36 task 6): ratatui is the shipped one,
+    # Ink is installed from `pnpm -C harness/clients/ink run package`'s `pkg/`.
+    # No `[ui.ink]` table.
+    open(os.path.join(home, ".orrery", "config.toml"), "w").close()
+    env0 = dict(os.environ, HOME=home, USERPROFILE=home, ProgramData=os.path.join(home, "ProgramData"))
+    for source in (["ratatui"], [os.path.join(INK, "pkg")]):
+        r = subprocess.run([exe, "install", *source], env=env0, capture_output=True, text=True, check=False)
+        if r.returncode != 0:
+            sys.exit(f"orrery install {source[0]} failed: {r.stderr or r.stdout}")
     args = [exe, "--workspace", ws, "--state-dir", os.path.join(ws, ".orrery")]
     for name, lines in passes.items():
         path = os.path.join(ws, name + ".jsonl")

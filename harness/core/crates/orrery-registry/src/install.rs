@@ -130,6 +130,14 @@ impl Layout {
             .join(format!("{id}.toml"))
     }
 
+    /// `<layer>/registry/conformance/<id>.json` - the claims of the package's
+    /// clients that failed their fixtures at install, which attach holds them
+    /// to (plan 36 gap 2). Absent when nothing failed.
+    #[must_use]
+    pub fn conformance_path(&self, target: Target, id: &str) -> PathBuf {
+        conformance_path(&self.layer_root(target), id)
+    }
+
     /// Every layer this id is installed at, user first.
     #[must_use]
     pub fn installed(&self, id: &str) -> Vec<(Target, PathBuf)> {
@@ -139,6 +147,22 @@ impl Layout {
             .filter(|(_, p)| p.symlink_metadata().is_ok())
             .collect()
     }
+}
+
+/// [`Layout::conformance_path`] from a layer root.
+#[must_use]
+pub fn conformance_path(layer_root: &Path, id: &str) -> PathBuf {
+    layer_root.join("registry/conformance").join(format!("{id}.json"))
+}
+
+/// The claims of `id`'s clients that failed their fixtures at install: element
+/// -> why. Empty when there is no record, which is the normal case.
+#[must_use]
+pub fn failed_claims(layer_root: &Path, id: &str) -> std::collections::BTreeMap<String, String> {
+    std::fs::read_to_string(conformance_path(layer_root, id))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
 }
 
 /// What `install` was asked for beyond the source.
@@ -222,6 +246,9 @@ pub struct InstallRecord {
     pub outcome: LoadOutcome,
     /// The supply-chain line.
     pub record: SupplyChainRecord,
+    /// What a client or element of the package lacks, none of which stops it
+    /// installing (decision 0040 §5): the elements a client does not draw.
+    pub warnings: Vec<String>,
 }
 
 impl InstallRecord {
@@ -299,6 +326,15 @@ impl Installer<'_> {
         if let Some(verified) = &staged.verified {
             check_requires(&verified.entry, &manifest)?;
         }
+        // Clients and elements are held to their conformance before anything
+        // is placed: a client that cannot run, or an element that names
+        // chrome or ships a broken fixture, never reaches a layer.
+        let mut warnings = orrery_ext_api::elements::check_package(&manifest, &staged.dir).map_err(|message| {
+            RegistryError::Rejected {
+                id: manifest.name.to_string(),
+                message,
+            }
+        })?;
 
         // 4. The grant diff, against whatever the installed version had.
         let ext = manifest.name.clone();
@@ -351,6 +387,45 @@ impl Installer<'_> {
         let mut problems = Vec::new();
         if let Err(message) = self.hooks.post_install(ext.as_str(), &dest) {
             problems.push(format!("post-install: {message}"));
+        }
+
+        // The client's own fixtures, run now that the package is placed (it is
+        // package code, so not before): a required element that fails refuses
+        // the install and takes the package back out; any other failing claim
+        // counts as not drawn, is warned, and is remembered for attach.
+        let mut failed = std::collections::BTreeMap::new();
+        if manifest.provides.clients.iter().any(|c| c.fixtures.is_some()) {
+            let judged = self
+                .hooks
+                .probe_clients(&manifest, &dest)
+                .map_err(|why| format!("could not run the client fixtures: {why}"))
+                .and_then(|proofs| {
+                    let mut all = Vec::new();
+                    for client in manifest.provides.clients.iter().filter(|c| c.fixtures.is_some()) {
+                        let proof = proofs.get(&client.id).cloned().unwrap_or_default();
+                        all.extend(orrery_ext_api::elements::judge(client, &proof)?);
+                        failed.extend(proof.failed);
+                    }
+                    Ok(all)
+                });
+            match judged {
+                Ok(more) => warnings.extend(more),
+                Err(message) => {
+                    let _ = remove_path(&dest);
+                    return Err(RegistryError::Rejected { id: manifest.name.to_string(), message });
+                }
+            }
+        }
+        let receipt_of_failures = self.layout.conformance_path(options.target, ext.as_str());
+        if failed.is_empty() {
+            let _ = std::fs::remove_file(&receipt_of_failures);
+        } else {
+            if let Some(parent) = receipt_of_failures.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| RegistryError::io(parent, &e))?;
+            }
+            let body = serde_json::to_string_pretty(&failed).unwrap_or_default();
+            std::fs::write(&receipt_of_failures, body)
+                .map_err(|e| RegistryError::io(&receipt_of_failures, &e))?;
         }
 
         // 7. Cache a verified package so the next install needs no network.
@@ -440,6 +515,7 @@ impl Installer<'_> {
             approval,
             outcome,
             record,
+            warnings,
         })
     }
 

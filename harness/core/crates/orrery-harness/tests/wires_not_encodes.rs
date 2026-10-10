@@ -157,8 +157,7 @@ fn uses_by_function() -> BTreeMap<String, Vec<(String, String)>> {
 ///
 /// Derived from the layout rather than listed, because a prefix rule guessed
 /// wrong twice: `orrery-ext-api` is core despite the name (it is the door, not
-/// a thing that goes through it), and so are `orrery-client-spec` and
-/// `orrery-client-host`.
+/// a thing that goes through it), and so is `orrery-client-host`.
 fn core_crates() -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))

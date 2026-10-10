@@ -6,22 +6,24 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-# Not publishable, and the reason is the whole point of the split from
-# `orrery-client-spec`. A *described* client is text: `orrery-client-spec` says
-# what a `[ui.<id>]` table means, names no protocol type, and is published so a
-# stranger can read it. A *linked* client is code, and the trait it implements
-# has to name `orrery_agui::Frame`, which is `publish = false`. One crate cannot
-# be both, so this is the half that stays in-tree until the AG-UI types are
-# published themselves.
+# Not publishable: the trait it implements names `orrery_agui::Frame`, which is
+# `publish = false`.
 publish = false
 
 [dev-dependencies]
 toml = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
 
 [dependencies]
 async-trait = { workspace = true }
 orrery-agui = { version = "0.1.0", path = "../orrery-agui" }
-orrery-client-spec = { workspace = true }
 orrery-proto = { workspace = true }
+orrery-ext-api = { workspace = true }
+orrery-jsonrpc = { path = "../orrery-jsonrpc" }
+parking_lot = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true, features = ["sync", "time", "rt", "io-util", "macros"] }
+tokio-util = { workspace = true }
+tracing = { workspace = true }

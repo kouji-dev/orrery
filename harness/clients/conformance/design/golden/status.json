@@ -4,7 +4,7 @@
  "no": "4",
  "name": "Agent status pin",
  "group": "Chrome · Tier 1",
- "desc": "Pinned to the newest turn. Seven agent states, each with an animated 13-px pixel mark (2 cells) or a spinner glyph, a title, a dim detail line and elapsed time. The row is reserved once a turn exists, so state changes never shift the layout.",
+ "desc": "Pinned to the newest turn. Seven agent states, each with an animated mark in a 2-cell slot (vector on image-capable terminals, 13-px pixel art on truecolor, spinner glyph elsewhere), a title, a dim detail line and elapsed time. The row is reserved once a turn exists, so state changes never shift the layout.",
  "node": {
   "type": "status",
   "props": {
@@ -13,7 +13,7 @@
    "detail": "string?",
    "startedAt": "epoch ms",
    "tokens": "{ in, out }?",
-   "mark": "\"pixel\" | \"spinner\""
+   "mark": "\"image\" | \"pixel\" | \"spinner\""
   }
  },
  "base": {
@@ -1182,6 +1182,168 @@
        ],
        [
         52,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "   planning the retry wrapper",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[thinking] Thinking · 3s                                           ↑ 1.2k  ↓ 340",
+      "c": [
+       [
+        19,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        43,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": " planning the retry wrapper",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[thinking] Thinking · 3s   ↑ 1.2k  ↓ 340",
+      "c": [
+       [
+        19,
+        "b"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": " planning the retry wrapper",
+      "c": [
+       [
+        1,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "pixel",
+   "keys": "esc stop",
+   "note": "Truecolor without inline images: the 13-px pixel mark in ▀ half-blocks, same 2 cells.",
+   "props": {
+    "pixel": 1
+   },
+   "renders": {
+    "40": [
+     {
+      "t": " Thinking · 3s           ↑ 1.2k  ↓ 340",
+      "c": [
+       [
+        2,
+        "px:thinking"
+       ],
+       [
+        9,
+        "ac"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        11,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "   planning the retry wrapper",
+      "c": [
+       [
+        3,
+        ""
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": " Thinking · 3s                                                   ↑ 1.2k  ↓ 340",
+      "c": [
+       [
+        2,
+        "px:thinking"
+       ],
+       [
+        9,
+        "ac"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        51,
         ""
        ],
        [

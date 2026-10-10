@@ -308,6 +308,6 @@ holds: the engine is found by id.
   A continued session does not yet draw its earlier conversation.
 - **Async gates** (0012 open question 1), **the run blackboard** (2),
   **a UI-element registry for extensions** (Tier 2 elements still go through
-  surfaces), **tokens per agent** in the panel (shown as `—`).
+  surfaces; *decided by [0039](../decisions/0039-extensions-provide-elements.md), built in [plan 36](36-clients-are-extensions.md)*), **tokens per agent** in the panel (shown as `—`).
 - Three `clients/ink` conformance cases fail independently of this plan (the
   `@orrery/cells` import against the third-party proof, `cancel-midturn`).

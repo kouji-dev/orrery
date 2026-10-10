@@ -52,6 +52,7 @@
   "spinner": {
    "spinner": true
   },
+  "pixel": {},
   "disabled": {
    "state": "idle",
    "title": "Stopped",

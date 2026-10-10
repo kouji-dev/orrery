@@ -231,6 +231,11 @@ impl AguiSession {
                 Err(err) => return Some(Err(err)),
             },
         };
+        // Outside the session's order (the animation definition): no gap, and
+        // it is not the last `seq` either.
+        if frame.seq == orrery_agui::OUT_OF_ORDER {
+            return Some(Ok(frame));
+        }
         let gap = self
             .last_seq
             .filter(|prev| frame.first_seq() != prev + 1)

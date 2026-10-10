@@ -88,7 +88,7 @@ export function banner(p: BannerView, w: number, m: boolean): Item[] {
     if (br != null) where.push(t(`  ⎇ ${br}`, "d"));
     const last: Line = p.error != null ? [t(`✗ ${p.error}`, "er")] : [t("/help · /model · /providers · ? keys", "d")];
     const ls: Line[] = [[], [t("orrery", "b"), t(`  ${p.harness}`, "i")], [t(`harness ${versionLabel(p)}`, "d")], [], where, tl, ml, last];
-    return [{ k: "blk", blk: { w: 17, h: 8, fill: { k: "pixel", state }, lines: ls.map((l) => fit(l, rw)) } }];
+    return [{ k: "blk", blk: { w: 17, h: 8, fill: { k: "pixel", anim: "orrery", state }, lines: ls.map((l) => fit(l, rw)) } }];
   }
   const iw = w - 4;
   const body: Line[] = [[t(p.harness, "i")], [t(trL(p.path, iw), "d2")]];
@@ -353,6 +353,8 @@ export interface ConsentView {
   state?: string;
   selected?: number;
   queued?: number;
+  /** Seconds left to answer, when the request has a deadline (plan 37). */
+  seconds?: number | null;
 }
 
 /** The consent bar: a box, the command, why, and the choices. */
@@ -364,7 +366,10 @@ export function consent(p: ConsentView, w: number, m: boolean): Item[] {
   const c = block ? "er" : "at";
   const wide = w >= 64;
   const title: Line = m ? [t("[permission]", "b"), t(` Allow ${p.tool}?`, "b")] : [t(`Allow ${p.tool}?`, `b ${c}`)];
-  const right: Line | null = queued > 0 ? [t(`+${queued} queued`, "d")] : wide ? [t("esc deny & stop", "d")] : null;
+  const hint = queued > 0 ? `+${queued} queued` : wide ? "esc deny & stop" : null;
+  const left = wide ? (p.seconds ?? null) : null;
+  const right: Line | null =
+    left !== null ? [t(hint ? `${left} s left · ${hint}` : `${left} s left`, "d")] : hint ? [t(hint, "d")] : null;
   const cmd: Line = [t(p.command, "i")];
   const why: Line = [t(p.detail, "d")];
   const off = state === "no-allow";
@@ -389,6 +394,8 @@ export function consent(p: ConsentView, w: number, m: boolean): Item[] {
     body.push(l);
   } else {
     p.choices.forEach((ch, i) => body.push(item(i, ch)));
+    // Too narrow for the title to carry the countdown: it goes last.
+    if (p.seconds != null) body.push([t(`${p.seconds} s left`, "d")]);
   }
   if (off) body.push([t("allow is disabled by org policy · n or esc", "d")]);
   return out(boxed(body, w, { t: title, r: right, c: m && !block ? "i" : c, k: m ? "heavy" : "round" }));

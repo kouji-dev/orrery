@@ -61,9 +61,12 @@ export function rows(items: Item[], w: number): Row[] {
         return { t: "", c: [] };
       case "blk": {
         const b = i.blk;
-        const [state, kind] = b.fill.k === "pixel" ? [b.fill.state, "pixel"] : [null, "html"];
+        const blk =
+          b.fill.k === "pixel"
+            ? { w: b.w, h: b.h, state: b.fill.state, kind: "pixel", anim: b.fill.anim }
+            : { w: b.w, h: b.h, state: null, kind: "html" };
         return {
-          blk: { w: b.w, h: b.h, state, kind },
+          blk,
           lines: b.lines.map((l) => row(l, w - b.w)),
         };
       }

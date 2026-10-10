@@ -667,7 +667,8 @@
       "w": 17,
       "h": 8,
       "state": "idle",
-      "kind": "pixel"
+      "kind": "pixel",
+      "anim": "orrery"
      },
      "lines": [
       {
@@ -5743,7 +5744,8 @@
       "w": 17,
       "h": 8,
       "state": "idle",
-      "kind": "pixel"
+      "kind": "pixel",
+      "anim": "orrery"
      },
      "lines": [
       {
@@ -14001,7 +14003,8 @@
       "w": 17,
       "h": 8,
       "state": "idle",
-      "kind": "pixel"
+      "kind": "pixel",
+      "anim": "orrery"
      },
      "lines": [
       {

@@ -9,7 +9,7 @@ R=lambda t,**k:{"b":"res","text":t,**k}
 O=lambda k,d:{"b":"outcome","k":k,"detail":d}
 N=lambda t,**k:{"b":"note","text":t,**k}
 w('banner',{"harness":"payments-agent","version":"0.9.2","path":"~/northwind/payments","branch":"fix/stripe-retry","trusted":True,"model":"claude-opus-4.1","provider":"anthropic","state":"idle"},
- {"default":{},"loading":{"state":"loading"},"empty":{"model":None},"error":{"state":"error","error":'harness.toml:12 unknown key "toolz". Fix it, then /reload'},"disabled":{"trusted":False}})
+ {"default":{},"loading":{"state":"loading"},"empty":{"model":None},"error":{"state":"error","error":'harness.toml:12 unknown key "toolz". Fix it, then /reload'},"pixel fallback":{},"disabled":{"trusted":False}})
 sample=[U('add retries to the stripe webhook handler'),B,P("I'll read the handler first, then wrap dispatch in a retry with backoff."),B,T('Read','src/webhooks/stripe.ts',dur='0.2s'),R('Read 142 lines'),B,T('Update','src/webhooks/stripe.ts',dur='0.4s'),R('Updated with +3 −1'),B,P('The handler now retries 5 times with full jitter before returning 500.'),B,O('done','1m 52s · 9 tools · $0.46')]
 w('thread',{"blocks":sample},{"default":{"mode":"follow"},"focused":{"mode":"scrolled","top":2,"track":[3,5],"new_count":3},"loading":{"mode":"loading"},"empty":{"mode":"empty"},"error":{"mode":"error","error":"Couldn't restore 14 earlier turns: session.jsonl ends mid-write. New messages still work; /resume picks another session."},"disabled":{"mode":"dim"}})
 u=U('add retries to the stripe webhook handler, cap at 5')
@@ -29,6 +29,7 @@ w('status',{"state":"thinking","title":"Thinking","elapsed":"3s","detail":"plann
   "done":{"state":"done","title":"Done","elapsed":"1m 52s","detail":"9 tools · 41.2k tokens · $0.46","tokens":""},
   "error":{"state":"error","title":"Error","elapsed":"4s","detail":"anthropic 529 overloaded · r retry · /model switch","tokens":""},
   "spinner":{"spinner":True},
+  "pixel":{},
   "disabled":{"state":"idle","title":"Stopped","elapsed":"12s","detail":"interrupted with esc · ↑ edits your prompt","tokens":""}})
 w('fold',{"state":"done","seconds":6,"open":False,"text":"Handler returns 500 on any throw. Stripe retries hourly, so a blip loses minutes. Retry locally: 5 attempts, base 200 ms, full jitter; keep 500 as the last resort."},
  {"default":{},"focused":{"selected":True},"loading":{"state":"streaming","seconds":4},"expanded":{"state":"streaming","seconds":4,"open":True,"rows":3},

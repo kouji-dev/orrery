@@ -428,5 +428,27 @@ outcomes rather than intentions:
   — `orrery-harness` as the facade and `orrery-cli` as a binary — are still the
   only two, and `deps-check` fails rather than warns when a third appears.
 
+**Since 2026-09-19 (plans 27–35, decisions 0008–0036).** The run, the agent
+tree and the agents extension are built: runs with an inbox and a bounded,
+resumable tree (27, 29); agent files and the `agents` extension (28, 31);
+everything an extension offers is a tool (30); tasks, briefs and resume (32);
+reports, budgets and an agent's own view (33); background, fire-and-forget
+sub-agents and the view switcher (34); robust spawns and a test per
+sub-agent case, with agents that outlive main's run continued by
+`--continue` (35, decision 0036). The crate count above was taken before
+these; `reachable.rs` remains the check. Not built, in one list each: the
+"Not built" sections of plans 27–31 and 33, and `vision.md` §6 Q2 (what a
+harness is, and how it is installed and selected).
+
+**Since 2026-09-30 (plans 36–37, decisions 0037–0041).** Consent is built
+([plan 37](37-consent-flow.md): an `ask` is put to a client, answered or denied
+at its deadline, audited). Every client is an extension ([plan 36](36-clients-are-extensions.md)):
+ratatui installed by default, Ink a `node` package, json the kernel's own
+output, a third party's client installed like any extension; a client must draw
+every Tier 1 element or it is refused; its fixtures are run at install; HTTP
+clients declare what they draw at attach; the example is
+`extensions/examples/node-client`. Open: the scope change that dropped element
+fallbacks and the capability tier is not yet a decision (see plan 36's State).
+
 The overview is amended in place as decisions land; the per-plan `## State`
 sections carry the wave-by-wave record.

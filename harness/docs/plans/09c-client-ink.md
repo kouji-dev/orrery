@@ -1,3 +1,5 @@
+> **Amended by [decision 0037](../decisions/0037-a-client-is-an-extension.md) / [plan 36](36-clients-are-extensions.md):** Ink is launched as a client of an installed extension package, not from a `[ui.ink]` table; the rest of this plan stands.
+
 # 09c · Ink client — React in the terminal, and the third-party proof
 
 **Goal.** A React/Ink terminal client that talks to the kernel over **stock AG-UI** and knows nothing else — no Rust, no private path, nothing from the repo but the published `@orrery/protocol` types and the `@orrery/client` SDK. It exists for two reasons: React components are the right tool for rich terminal UI and for custom renderers, and building it against the published spec is the only honest test that §5.6's promise holds.

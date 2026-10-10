@@ -159,6 +159,21 @@ fn list(cli: &Cli) -> ! {
 /// it. Nothing in a file lists what an extension offers, so this is where a
 /// person looks (decision 0010 §5).
 fn show(cli: &Cli, name: &str) -> ! {
+    // What the package declares (decisions 0037, 0039, 0040): its clients,
+    // elements and grants, and what each client does not draw. Read from the
+    // installed manifests, because a client is started when selected, not
+    // loaded, so no session registers it.
+    let packages = installed(cli);
+    let mut elements = orrery_ext_api::elements::ElementRegistry::default();
+    for found in &packages {
+        if let Err(why) = elements.add(&found.manifest) {
+            style::Report::warning(why).eprint();
+        }
+    }
+    let declared = packages
+        .iter()
+        .find(|f| f.manifest.name.as_str() == name)
+        .map(|f| declared_rows(&f.manifest, &elements));
     let session = crate::cmd::open_session(cli);
     let harness = session.harness();
     let tools: Vec<String> = harness
@@ -172,7 +187,10 @@ fn show(cli: &Cli, name: &str) -> ! {
         })
         .collect();
     let offered = harness.offers().show(name);
-    if tools.is_empty() && offered.as_ref().is_none_or(|(a, s, c)| a.is_empty() && s.is_empty() && c.is_empty()) {
+    if tools.is_empty()
+        && declared.as_ref().is_none_or(DeclaredRows::is_empty)
+        && offered.as_ref().is_none_or(|(a, s, c)| a.is_empty() && s.is_empty() && c.is_empty())
+    {
         style::Report::warning(format!("`{name}` registered nothing"))
             .step("see what is loaded", "orrery ext list")
             .step("declare it, if it offers on request", format!("[extensions.{name}] in config.toml"))
@@ -190,6 +208,11 @@ fn show(cli: &Cli, name: &str) -> ! {
         }
     };
     section("TOOLS", tools);
+    if let Some(rows) = declared {
+        section("CLIENTS", rows.clients);
+        section("ELEMENTS", rows.elements);
+        section("GRANTS", rows.grants);
+    }
     if let Some((_, state, _)) = offered {
         section(
             "STATE",
@@ -200,6 +223,64 @@ fn show(cli: &Cli, name: &str) -> ! {
         );
     }
     Exit::Ok.exit()
+}
+
+/// What `ext show` prints for a package's clients, elements and grants.
+#[derive(Default)]
+struct DeclaredRows {
+    clients: Vec<String>,
+    elements: Vec<String>,
+    grants: Vec<String>,
+}
+
+impl DeclaredRows {
+    fn is_empty(&self) -> bool {
+        self.clients.is_empty() && self.elements.is_empty() && self.grants.is_empty()
+    }
+}
+
+/// The rows for a manifest: each client with what it is missing, each element with its fallback and fixture, the grants.
+fn declared_rows(
+    manifest: &ExtensionManifest,
+    registry: &orrery_ext_api::elements::ElementRegistry,
+) -> DeclaredRows {
+    let known = registry.known();
+    let mut rows = DeclaredRows::default();
+    for client in &manifest.provides.clients {
+        rows.clients.push(format!(
+            "{}  {}  {}  {} element(s) drawn",
+            client.id,
+            client.role.as_str(),
+            client.entry,
+            client.draws.len()
+        ));
+        let a = orrery_ext_api::elements::assess(&client.draws, &known);
+        if let Some(why) = a.refusal(&client.id) {
+            rows.clients.push(format!("  cannot run: {why}"));
+        }
+        if let Some(why) = a.warning(&client.id) {
+            rows.clients.push(format!("  {why}"));
+        }
+    }
+    for element in &manifest.provides.elements {
+        rows.elements.push(format!(
+            "{}  fallback {}  fixture {}",
+            element.id, element.fallback, element.fixture
+        ));
+    }
+    if !manifest.grants.client.is_empty() {
+        rows.grants.push(format!(
+            "client: {}",
+            manifest
+                .grants
+                .client
+                .iter()
+                .map(|g| g.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    rows
 }
 
 /// The column headers, printed once by the listing.
@@ -636,7 +717,14 @@ fn report(
 ) {
     let grants = granting.granted(manifest);
     let problems = orrery_ext_api::testing::missing(manifest, &grants);
-    let contributions = names(&manifest.contributions());
+    // A package of clients alone contributes no tools: it says what it draws
+    // with, and it is not a guest a listing could "start" (plan 36 task 6).
+    let contributions = if manifest.is_client_only() {
+        let ids: Vec<&str> = manifest.provides.clients.iter().map(|c| c.id.as_str()).collect();
+        format!("client {}", ids.join(", "))
+    } else {
+        names(&manifest.contributions())
+    };
     // Every cell is padded **before** it is painted. An escape byte has length
     // in a `String` and no width on screen, so a cell coloured first and padded
     // after is indented by the size of its own colour codes and the column
@@ -663,6 +751,16 @@ fn report(
         println!("{out}");
     };
 
+    // A client is started when it is selected, by its runtime or linked in the
+    // binary, never at load: `skipped` (no `native` host) and `start the guest`
+    // would both be about something that does not happen to it.
+    if manifest.is_client_only()
+        && problems.is_empty()
+        && skip.is_none_or(|s| matches!(s.reason, orrery_proto::SkipReason::Unsupported))
+    {
+        say("ok", "(started when selected)");
+        return;
+    }
     // A skip outranks everything: an extension no turn can reach does not have
     // half its tools, it has none of them.
     if let Some(skip) = skip {

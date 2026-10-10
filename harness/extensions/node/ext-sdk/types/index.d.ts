@@ -256,3 +256,72 @@ export class BrokerDenied extends Error {
 }
 
 export class Cancelled extends Error {}
+
+// ---- Clients (plan 36 task 10, decision 0038) ----
+
+/** The protocol a client names in `client/attach`. */
+export const CLIENT_PROTOCOL: "orrery-client/1";
+
+/** One AG-UI event, as the host sends it. Each carries its `seq`. */
+export interface ClientFrame {
+  type: string;
+  seq: number;
+  [key: string]: unknown;
+}
+
+/** The channel to the host: frames in, intents out. */
+export interface Client {
+  /** What `[grants] client` holds this client to. */
+  readonly grants: string[];
+  readonly protocol: string;
+  /** Every event, flat and in order, until the host is done. */
+  frames(): AsyncIterable<ClientFrame>;
+  submit(text: string): Promise<unknown>;
+  cancel(): Promise<unknown>;
+  /** Needs the `consent` grant; refused with the grant named otherwise. */
+  consent(prompt: string, answer: string): Promise<unknown>;
+  intent(surface: string, value: unknown): Promise<unknown>;
+  uiIntent(node: string, action: string, value?: unknown): Promise<unknown>;
+  command(name: string, args?: unknown): Promise<unknown>;
+  reattach(since: number): Promise<unknown>;
+  /** The value now, then every change. Resolves to `stop()`. */
+  watch(ext: string, key: string, onChange: (value: unknown) => void): Promise<() => Promise<void>>;
+  detach(): Promise<void>;
+  close(): void;
+}
+
+export interface ConnectOptions {
+  input?: NodeJS.ReadableStream;
+  output?: NodeJS.WritableStream;
+  env?: Record<string, string | undefined>;
+  session?: string;
+  token?: string;
+  /** Every element id this client draws; the manifest's `draws` when omitted. */
+  capabilities?: string[];
+  cols?: number;
+  rows?: number;
+  since?: number;
+}
+
+/** Attach over `ORRERY_ENDPOINT` + `ORRERY_TOKEN` (or the streams given). */
+export function connect(options?: ConnectOptions): Promise<Client>;
+
+export interface ClientDefinition {
+  /** Every element id drawn, the required-to-run set included. */
+  draws?: string[];
+  /**
+   * Draw one element from its view model, or throw if you cannot. `orrery
+   * install` calls it for every fixture the manifest's `fixtures` directory
+   * holds (probe mode); a claim that throws counts as not drawn.
+   */
+  draw?(element: string, props: unknown): void | Promise<void>;
+  /** Draw until the frames stop. The host detaches when it returns. */
+  run(client: Client): Promise<void> | void;
+  /** `false` declares without serving — for a test. */
+  serve?: boolean;
+}
+
+/** Declare a client and run it. */
+export function defineClient(
+  definition: ClientDefinition,
+): ClientDefinition & { serve(streams?: { input?: NodeJS.ReadableStream; output?: NodeJS.WritableStream; env?: Record<string, string | undefined> }): Promise<void> };

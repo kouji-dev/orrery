@@ -30,6 +30,8 @@
 
 pub mod broker;
 pub mod build;
+#[cfg(feature = "rpc-extensions")]
+pub mod client;
 pub mod config;
 pub mod creds;
 mod events;
@@ -57,7 +59,7 @@ use orrery_proto::{AgentScope, BranchId, InputSource, RunStop, SendTarget, Sessi
 use orrery_session::SessionStore;
 use tokio_util::sync::CancellationToken;
 
-pub use broker::{LedgerRevoker, PolicyBroker};
+pub use broker::{CallOrigins, LedgerRevoker, PolicyBroker};
 pub use build::{
     BuildError, DEFAULT_RULES, ExtensionSource, ProviderChoice, ResolvedConfig, StoreChoice,
     default_tool_budget, extension_sources, provider_for,

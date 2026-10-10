@@ -1,0 +1,24 @@
+---
+source: harness/clients/ratatui/tests/marks.rs
+expression: text(&buf)
+---
+╭─ ⠶⡷ orrery ────── v0.1.0 · ratatui ─╮
+│ orrery                              │
+│ ~/w                                 │
+│ ✓ trusted workspace                 │
+│ model m · local                     │
+╰─────────────────────────────────────╯
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────╮
+│ ›  Say something                     │
+╰──────────────────────────────────────╯
+  enter send · shift+enter newline
+default  ? keys · / commands
+— tok                                  m

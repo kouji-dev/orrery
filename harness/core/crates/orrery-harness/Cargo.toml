@@ -30,7 +30,7 @@ default = [
   "builtin-tools", "sqlite", "fixture-provider", "views-default", "agents-default",
   "memory-file", "rpc-extensions", "wasm-extensions", "graders",
   "git-tools", "lsp-tools", "theme", "subagents", "workflows", "agents",
-  "client-ratatui", "client-json",
+  "client-ratatui",
 ]
 # The two first-party renderers, linked and registered here for the same reason
 # the tool bundles are: the facade is the composition root, and a renderer is a
@@ -41,7 +41,6 @@ default = [
 # `--no-default-features` draws with whatever `[ui.<id>]` describes, and a
 # third-party renderer registers through the identical door.
 client-ratatui = ["dep:orrery-client-ratatui"]
-client-json = ["dep:orrery-client-json"]
 # The three ported example extensions (phase 4). **Off by default**: they are
 # demos, and a shipped binary has no business carrying them. On, they are
 # registered through the same door the builtin tools go through, so `orrery ext
@@ -169,7 +168,7 @@ futures-util = { workspace = true }
 parking_lot = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "fs", "time"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "fs", "time", "io-util"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 
@@ -181,7 +180,9 @@ orrery-ext-tools-builtin = { path = "../../../extensions/crates/orrery-ext-tools
 # kernel.
 orrery-client-host = { workspace = true }
 orrery-client-ratatui = { path = "../../../clients/ratatui", optional = true }
-orrery-client-json = { path = "../../../clients/json", optional = true }
+# Not optional (decision 0040 §3): json is the kernel's machine output, not a
+# client extension, so `--json` and `run -p` work with nothing installed.
+orrery-client-json = { path = "../../../clients/json" }
 orrery-ext-session-sqlite = { path = "../../../extensions/crates/orrery-ext-session-sqlite", optional = true }
 orrery-ext-provider-fixture = { path = "../../../extensions/crates/orrery-ext-provider-fixture", optional = true }
 orrery-ext-provider-anthropic = { path = "../../../extensions/crates/orrery-ext-provider-anthropic", optional = true }

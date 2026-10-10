@@ -39,6 +39,32 @@ use crate::error::TransportError;
 use crate::listener::ControlHandler;
 use crate::{ClientStream, Hub};
 
+/// What an HTTP client says about itself when it subscribes: it has no
+/// manifest, so this is its `client/attach` (decision 0041 §2).
+#[derive(Clone, Debug, Default)]
+pub struct Declared {
+    /// What to call it in refusals and denials. `client` in the query.
+    pub client: Option<String>,
+    /// The element ids it says it draws. `draws` in the query, comma
+    /// separated. `None` when it said nothing.
+    pub draws: Option<Vec<String>>,
+}
+
+/// Held for as long as a subscription lasts; dropping it is the client leaving.
+pub type AttachGuard = Box<dyn std::any::Any + Send + Sync>;
+
+/// Decides whether a declared client may attach, and what it holds while it
+/// is attached.
+pub trait AttachGate: Send + Sync + std::fmt::Debug {
+    /// Accept a subscriber.
+    ///
+    /// # Errors
+    ///
+    /// The sentence naming why not (a required element missing); it is the
+    /// body of the `403`.
+    fn attach(&self, declared: &Declared) -> Result<AttachGuard, String>;
+}
+
 /// One message on an AG-UI `RunAgentInput`.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -119,6 +145,9 @@ impl RunAgentInput {
 /// How the HTTP listener is set up.
 #[derive(Clone, Debug)]
 pub struct HttpConfig {
+    /// Told who attaches, and what they say they draw (plan 36 gap 3,
+    /// decision 0041 §2). `None` takes every subscriber as it comes.
+    pub gate: Option<Arc<dyn AttachGate>>,
     /// The bearer token every request must carry. `None` disables the check,
     /// which is only ever right in a test.
     pub token: Option<String>,
@@ -129,6 +158,7 @@ pub struct HttpConfig {
 impl Default for HttpConfig {
     fn default() -> Self {
         Self {
+            gate: None,
             token: None,
             tick: Duration::from_millis(33),
         }
@@ -266,6 +296,24 @@ pub struct EventsQuery {
     /// wherever the session is now", which is what a fresh client wants.
     #[serde(default)]
     pub since: Option<u64>,
+    /// What the client calls itself, in words a denial can quote.
+    #[serde(default)]
+    pub client: Option<String>,
+    /// The element ids it draws, comma separated: its `client/attach`
+    /// (decision 0041 §2).
+    #[serde(default)]
+    pub draws: Option<String>,
+}
+
+impl EventsQuery {
+    fn declared(&self) -> Declared {
+        Declared {
+            client: self.client.clone(),
+            draws: self.draws.as_deref().map(|d| {
+                d.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
+            }),
+        }
+    }
 }
 
 /// `GET /events` — subscribe to a session without starting a run.
@@ -286,6 +334,13 @@ async fn events(
     if !authorised(&state, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    let guard = match &state.config.gate {
+        Some(gate) => match gate.attach(&query.declared()) {
+            Ok(guard) => Some(guard),
+            Err(why) => return (StatusCode::FORBIDDEN, why).into_response(),
+        },
+        None => None,
+    };
     let client = state.hub.subscribe(state.config.tick);
     let replay = match state.hub.attach(query.since) {
         Ok(frames) => frames,
@@ -305,7 +360,11 @@ async fn events(
     });
     let stream = futures_util::stream::iter(replay)
         .chain(live)
-        .map(|frame| Ok::<_, std::convert::Infallible>(sse_frame(&frame)));
+        // The guard rides the stream: the client leaves when the stream drops.
+        .map(move |frame| {
+            let _attached = &guard;
+            Ok::<_, std::convert::Infallible>(sse_frame(&frame))
+        });
     Sse::new(stream).into_response()
 }
 

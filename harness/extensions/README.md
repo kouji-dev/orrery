@@ -57,6 +57,8 @@ Collections — many extensions may contribute to each:
 | `views` | Loop event → surface bindings | [`09-surfaces`](../docs/plans/09-surfaces.md) |
 | `renderers` | Client-side drawing of a custom surface | [`09-surfaces`](../docs/plans/09-surfaces.md) |
 | `skills` | Prompt-level capabilities | [`13-skills-mcp`](../docs/plans/13-skills-mcp.md) |
+| `clients` | A UI: what runs when `--ui <id>` names it | [`36-clients-are-extensions`](../docs/plans/36-clients-are-extensions.md) |
+| `elements` | A UI element, with the core element it falls back to | [`36-clients-are-extensions`](../docs/plans/36-clients-are-extensions.md) |
 | `mcp` | MCP servers exposed as tools | [`13-skills-mcp`](../docs/plans/13-skills-mcp.md) |
 
 Singletons — **exactly one** extension may hold each, and a second claim is a
@@ -154,6 +156,102 @@ Publish to crates.io or npm for the community, or to the organisation's signed
 registry for internal use. An enterprise pins the version and the signature, and
 the harness refuses to load anything unpinned when managed config says so
 ([plan 15](../docs/plans/15-registry-supply-chain.md)).
+
+---
+
+## Writing a client
+
+A UI is an extension. One package can ship a client, tools and elements in one
+`orrery.toml`; `orrery install` pins, grants and contains it like any other.
+[`examples/node-client`](examples/node-client) is the whole thing in Node: a
+plain-text client, two tools and one element. Read it beside this section
+([decisions 0037-0041](../docs/decisions/), [plan 36](../docs/plans/36-clients-are-extensions.md)).
+
+```toml
+[extension]
+api = "orrery-ext/1"
+name = "example-client"
+version = "0.1.0"
+runtime = "node"
+
+[provides]
+tools = ["word_count", "slug"]
+
+[[provides.clients]]
+id       = "example"
+role     = "named"                    # human | machine | named
+entry    = "client.mjs"
+fixtures = "fixtures"                 # one <element>.json per claim (optional)
+draws    = ["layout", "thread", "message", "input", "footer", "status",
+            "fullscreen", "toast", "exit", "example.note"]
+
+[[provides.elements]]
+id       = "example.note"
+fallback = "text"                     # a core element that stands for it (declared; not sent today)
+fixture  = "fixtures/example.note.json"
+
+[grants]
+client = ["draw", "tty"]              # draw | consent | tty
+```
+
+`orrery --ui example` (or `[ui] default = "example"`, the same thing written by
+hand) starts it. `role` says when the host picks it without being told: `human`
+at a terminal, `machine` down a pipe, `named` only by `--ui` or `[ui] default`.
+
+### What a client must draw
+
+Write `draws` as the **complete** list of element ids it implements. Every
+Tier 1 element is **required** ([decision 0042](../docs/decisions/0042-required-elements-no-fallback.md)):
+
+`layout`, `banner`, `thread`, `message`, `input`, `footer`, `status`,
+`overlay`, `dock`, `consent`, `trust`, `toast`, `retry`, `update`, `exit`,
+`notify`, `mode`.
+
+A client missing any of them is refused, at `orrery install` and again at
+attach, with an error that names the element and says to implement it. There is
+no fallback and no safe default for a missing required element, and no
+warning-and-continue. Anything else (the rest of the core set, and elements
+extensions provide) is optional: a claim nothing defines, or one that fails its
+fixture, counts as not drawn and is warned.
+
+### Prove the claims: fixtures and `draw`
+
+With `fixtures = "<dir>"`, `orrery install` starts the client (after the
+package is placed) with `ORRERY_CONFORMANCE=1` and its stdio as the channel,
+and sends one JSON line per case (`{ "element", "case", "props" }`; the file is
+the design's `{ "base", "states" }` or `{ "props" }`). The client answers one
+line each, `{ "element", "case", "ok" }` or `{ ..., "ok": false, "error": "..." }`,
+and leaves at end of input. In Node, `defineClient({ draw(element, props) { ... } })`
+does all of that: `draw` draws one element or throws. A failed claim on a
+required element refuses the install (and the package is taken back out); any
+other failed claim installs, warned, and is not held at attach. A claim with no
+fixture is not run. First-party clients (ratatui, Ink) carry no `fixtures`:
+their own test suites prove them.
+
+### What a client gets and may do
+
+- The channel is `orrery-client/1` (`@orrery/ext`'s `defineClient`, or
+  `@orrery/client` in TypeScript): frames in, `control/*` out, `state/watch`.
+  A method outside `[grants] client` is refused naming the grant.
+- Only a client that holds the `consent` grant may answer an ask (every client
+  draws the consent element); with none able, the ask is denied at once,
+  naming why. A managed layer can remove the grant with
+  `[ui] refuse_grants = ["consent"]`.
+- A client over HTTP (`orrery serve`, then `GET /events`) has no manifest: it
+  declares itself in the query, `?client=<name>&draws=<id>,<id>,...`, and is
+  refused, naming the element, if it lacks a required one. One that declares
+  nothing can watch but cannot answer consent.
+- The client is contained: ending `orrery` ends it, and if it dies `orrery`
+  says so (`client "x" exited (...)`) and exits non-zero; the session is kept.
+
+### Errors that send you here
+
+- `[ui.<id>] is retired`: declare the client with `[[provides.clients]]` as
+  above; a table under `[ui]` is no longer read.
+- `client "x" does not draw ... — implement it`: a required (Tier 1) element is
+  missing. Implement it in the client, then add it to `draws`.
+- `client "x" fails its fixtures for ...`: the client's `draw` threw, or never
+  answered; the message carries its reason and what it said on stderr.
 
 ---
 
@@ -357,7 +455,7 @@ contract is still moving, a single repo makes a breaking change to
 |---|---|
 | `crates/` | First-party Rust extensions, `runtime = "native"`, plus `orrery-guest` (the wasm guest SDK). |
 | `node/` | The `@orrery/ext` SDK and first-party JavaScript extensions. |
-| `examples/` | One worked example per runtime, plus the three **ported** extensions phase 4 renders. |
+| `examples/` | One worked example per runtime, plus the three **ported** extensions phase 4 renders, and `node-client`: a client, tools and an element in one package. |
 
 Implementation plan:
 [`../docs/plans/18-writing-an-extension.md`](../docs/plans/18-writing-an-extension.md).

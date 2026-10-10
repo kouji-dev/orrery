@@ -36,7 +36,7 @@ Then, by build phase (see §8 of the architecture and the milestone table in `00
 | 7 | `13-skills-mcp` |
 | 8 | `15-registry-supply-chain` |
 | 9 | `16-eval-runner` |
-| after | `19-extension-seams`, `20-every-kind-on-the-wire`, `21-onboarding-and-model-switching`, `22-declarative-ui-tree` (decision 0002), `23-provider-setup` (decisions 0003, 0004), `25-session-thread-resume` (decision 0006), `26-design-elements` (decision 0007), `27-runs-agents-extensions` (decisions 0008–0011) |
+| after | `19-extension-seams`, `20-every-kind-on-the-wire`, `21-onboarding-and-model-switching`, `22-declarative-ui-tree` (decision 0002), `23-provider-setup` (decisions 0003, 0004), `25-session-thread-resume` (decision 0006), `26-design-elements` (decision 0007), `27-runs-agents-extensions` (decisions 0008–0011), `28-agent-personas` (0013), `29-agent-mechanisms-and-shapes` (0014), `30-everything-is-a-tool` (0020), `31-the-agents-extension` (0021–0025), `32-tasks-briefs-resume` (0026–0028), `33-agents-report-budgets-views` (0029–0031), `34-background-agents-and-polish` (0032–0033), `35-spawn-robustness-and-scenarios` (0034–0036), `36-clients-are-extensions` (0037–0041; built), `37-consent-flow` (0041; built), `38-animations-on-the-wire` (0043) |
 
 ## How to use a plan file
 

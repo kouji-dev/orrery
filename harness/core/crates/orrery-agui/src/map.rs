@@ -26,6 +26,31 @@ pub const STATE_CHANGED: &str = "orrery.state.changed";
 /// A task started or changed (decision 0027): the whole row, as `value`.
 pub const TASK: &str = "orrery.task";
 
+/// The `Custom` name an animation definition rides under (decision 0043): the
+/// whole [`orrery_proto::AnimDef`] as `value`. Sent once at attach, to clients
+/// that draw; never on the kernel's json output.
+pub const ANIM: &str = "orrery.ui.anim";
+
+/// The `seq` a frame outside the session's order carries. The session's own
+/// numbering starts at 1, so a client that checks contiguity skips this one.
+pub const OUT_OF_ORDER: u64 = 0;
+
+/// An animation definition as the frame the host sends at attach.
+///
+/// # Panics
+///
+/// Never in practice: a definition is plain data and always serialises.
+#[must_use]
+pub fn anim_frame(def: &orrery_proto::AnimDef) -> crate::Frame {
+    crate::Frame::new(
+        OUT_OF_ORDER,
+        crate::AguiEvent::Custom {
+            name: ANIM.to_owned(),
+            value: serde_json::to_value(def).expect("a definition serialises"),
+        },
+    )
+}
+
 /// The root the shared state's surfaces hang off.
 pub const SURFACES_ROOT: &str = "/surfaces";
 

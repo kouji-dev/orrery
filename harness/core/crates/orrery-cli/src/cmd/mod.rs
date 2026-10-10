@@ -242,7 +242,22 @@ pub fn setup(cli: &Cli) -> Setup {
     // in the same place.
     let routing_toml = std::fs::read_to_string(workspace.join("orrery.toml")).ok();
 
+    // `--consent`, else the profile's `consent`, else the mode of the kind of
+    // run: a person at a terminal is asked, `run` has nobody to ask and denies.
+    let named = Some(resolved.profile.name.as_str()).filter(|n| !n.is_empty());
+    let consent = match cli.consent {
+        Some(flag) => orrery_config::profile::clamp_consent(&resolved.values, named, flag.into()),
+        None => orrery_config::profile::consent_of(&resolved.values, named).unwrap_or(
+            if matches!(cli.command, Some(crate::args::Command::Run { .. })) {
+                orrery_policy::ConsentMode::Never
+            } else {
+                orrery_policy::ConsentMode::Ask
+            },
+        ),
+    };
+
     Setup {
+        consent,
         workspace,
         state_dir,
         profile: cli.profile.clone().unwrap_or_else(|| "default".to_owned()),

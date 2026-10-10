@@ -192,10 +192,10 @@ pub fn consent_bar(
     let keys = if expired {
         match &prompt.resolved {
             Some(resolution) => format!("closed: {:?} by {}", resolution.answer, resolution.by),
-            None => "the deadline passed; the kernel used the fallback".to_owned(),
+            None => format!("the deadline passed: denied — no answer in {} s", prompt.deadline_ms.div_ceil(1000)),
         }
     } else {
-        const KEYS: &str = "[y] allow once  [a] always  [n] deny";
+        const KEYS: &str = "[y] allow once  [a] always  [n] deny  [d] never";
         let clock = format!("{}s", remaining_ms.div_ceil(1000));
         let pad = inner
             .saturating_sub(KEYS.chars().count() + clock.chars().count())

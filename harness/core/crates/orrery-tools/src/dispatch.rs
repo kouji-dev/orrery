@@ -163,9 +163,22 @@ pub enum PolicyDecision {
 /// `Registry::new` with no `with_policy` gets, which is a unit test of the
 /// dispatch path and nothing else. A registry the harness assembles always
 /// carries the gate.
+#[async_trait]
 pub trait PolicyCheck: Send + Sync {
     /// May this subject make this call, with this input?
     fn check(&self, r#ref: &ToolRef, input: &serde_json::Value, ctx: &CallCtx) -> PolicyDecision;
+
+    /// [`PolicyCheck::check`], for a gate that may have to wait on a person
+    /// (an `ask` rule, plan 37). What dispatch calls. The default is the
+    /// synchronous answer, which is right for a gate that never asks.
+    async fn check_settled(
+        &self,
+        r#ref: &ToolRef,
+        input: &serde_json::Value,
+        ctx: &CallCtx,
+    ) -> PolicyDecision {
+        self.check(r#ref, input, ctx)
+    }
 
     /// Would this subject be refused this tool whatever the input?
     ///
@@ -346,7 +359,9 @@ impl Registry {
         }
 
         // 4 · The policy check. There is no path around this.
-        if let PolicyDecision::Deny { rule, reason } = self.policy.check(&r#ref, &input, &ctx) {
+        if let PolicyDecision::Deny { rule, reason } =
+            self.policy.check_settled(&r#ref, &input, &ctx).await
+        {
             return Ok(Outcome::Denied { rule, reason });
         }
 

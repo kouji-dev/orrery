@@ -6,8 +6,10 @@
  * checks has stopped being a contract.
  *
  * The second half is mechanical rather than rhetorical: this package's
- * manifest may name nothing from the harness but the two published packages,
- * and no file here may reach outside the package with a relative import.
+ * manifest may name nothing from the harness but the published packages
+ * (`@orrery/client`, `@orrery/protocol`, and the two drawing libraries a
+ * client draws with: `@orrery/cells`, `@orrery/anim`), and no file here may
+ * reach outside the package with a relative import.
  */
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -24,6 +26,9 @@ import { Turn } from "../src/turn.js";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
 const scenarios = conformance.loadAll();
+
+/** What a client may name from the harness: the SDK, the wire types, and the two drawing libraries (decisions 0007, 0043). */
+const PUBLISHED = ["@orrery/anim", "@orrery/cells", "@orrery/client", "@orrery/protocol"];
 
 describe("the conformance fixtures", () => {
   it("are the same files the Rust SDK runs", () => {
@@ -73,10 +78,10 @@ describe("the third-party proof", () => {
     devDependencies?: Record<string, string>;
   };
 
-  it("depends on nothing from the harness but the two published packages", () => {
+  it("depends on nothing from the harness but the published packages", () => {
     const all = { ...manifest.dependencies, ...manifest.devDependencies };
     const ours = Object.keys(all).filter((name) => name.startsWith("@orrery/"));
-    expect(ours.sort()).toEqual(["@orrery/client", "@orrery/protocol"]);
+    expect(ours.sort()).toEqual(PUBLISHED);
     // And nothing else is wired in by path: a `file:` or `link:` range would
     // be a private path with a public name.
     for (const [name, range] of Object.entries(all)) {
@@ -93,9 +98,7 @@ describe("the third-party proof", () => {
         expect(specifier, `${file} reaches outside the package`).not.toMatch(/^\.\.\/\.\./);
         if (specifier.startsWith("@orrery/")) {
           expect(
-            specifier === "@orrery/client" ||
-              specifier === "@orrery/protocol" ||
-              specifier.startsWith("@orrery/protocol/"),
+            PUBLISHED.includes(specifier) || specifier.startsWith("@orrery/protocol/"),
             `${file} imports ${specifier}`,
           ).toBe(true);
         }

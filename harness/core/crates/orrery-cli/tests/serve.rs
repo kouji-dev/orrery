@@ -297,16 +297,12 @@ fn an_unregistered_client_lists_what_is_registered() {
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains("there is no `ink` client"),
-        "it names what was asked for: {stderr}"
+        stderr.contains("client \"ink\" is not installed — orrery install <source>"),
+        "it names what was asked for and how to install it: {stderr}"
     );
     assert!(
-        stderr.contains("ratatui") && stderr.contains("json"),
+        stderr.contains("installed:") && stderr.contains("ratatui") && stderr.contains("json"),
         "...and every id that would have worked: {stderr}"
-    );
-    assert!(
-        stderr.contains("[ui.<id>]"),
-        "...and how to add one: {stderr}"
     );
     assert!(
         !stderr.contains("panicked"),

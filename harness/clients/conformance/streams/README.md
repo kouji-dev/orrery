@@ -45,6 +45,7 @@ error naming the line, never a surprise in the middle of somebody else's test.
 | `text-turn.jsonl` | A plain text turn: started, two deltas, usage, `end-turn`. The baseline. |
 | `tool-call.jsonl` | One read-only tool call, arguments split mid-token across two fragments. Stops on `tool-use`. |
 | `tool-call-consent.jsonl` | A destructive `builtin.shell` call (`rm -rf target`) — the one policy must stop to ask about. Also the only fixture with a non-zero `cache_hits`. |
+| `tool-call-write-docs.jsonl` | A `builtin.write` of `docs/notes.md` — the call an `ask = ["write(./docs/**)"]` rule stops to ask about (plan 37). |
 | `max-tokens.jsonl` | A turn truncated by the output ceiling, ending mid-word on `max-tokens`. Nothing downstream may render it as a finished answer. |
 | `retryable-error.jsonl` | A stream that dies partway through with a `429` carrying `Retry-After`. Text was already emitted, so the partial turn has to be dealt with. |
 | `never-ends.jsonl` | A one-hour delay after the first delta. For cancellation tests: a correct client ends promptly, a broken one hangs the suite. |

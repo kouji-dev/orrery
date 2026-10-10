@@ -24,6 +24,7 @@
 #![deny(unsafe_code)]
 
 pub mod broker_bridge;
+pub mod client;
 #[allow(unsafe_code, reason = "there is no safe AssignProcessToJobObject")]
 pub mod contain;
 pub mod first_party;

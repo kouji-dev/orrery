@@ -59,6 +59,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../../../node/ext-sdk/src/index.mjs"),
     ),
     (
+        "src/client.mjs",
+        include_str!("../../../node/ext-sdk/src/client.mjs"),
+    ),
+    (
         "src/ctx.mjs",
         include_str!("../../../node/ext-sdk/src/ctx.mjs"),
     ),
@@ -139,6 +143,21 @@ mod tests {
     }
 
     /// Vendoring twice writes once.
+    /// Every module in the SDK's `src/` travels with it. `defineClient`
+    /// (plan 36 task 10) was added to the SDK and left out of this list, so a
+    /// client that imported it failed with `ERR_MODULE_NOT_FOUND` once vendored.
+    #[test]
+    fn every_module_of_the_sdk_is_carried() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../node/ext-sdk/src");
+        for entry in std::fs::read_dir(&src).expect("the SDK source directory").flatten() {
+            let name = format!("src/{}", entry.file_name().to_string_lossy());
+            assert!(
+                FILES.iter().any(|(carried, _)| *carried == name),
+                "`{name}` is in the SDK but not carried by `FILES`"
+            );
+        }
+    }
+
     #[test]
     fn vendoring_is_idempotent() {
         let dir = tempfile::tempdir().expect("a temporary extension root");

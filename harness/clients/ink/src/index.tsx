@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * The entry point: `orrery --ui ink` spawns this, and a third party runs the
- * same file by hand against `orrery serve`.
+ * The entry point: `orrery --ui ink` starts this package's client, and a
+ * third party runs the same file by hand against `orrery serve`.
  *
  * Everything it needs arrives in two ways and no others — `--endpoint` or
  * `ORRERY_ENDPOINT` — because that is the whole contract a third-party client
@@ -12,10 +12,13 @@ import { pathToFileURL } from "node:url";
 
 import { render } from "ink";
 
-import { AguiSession, type Frame } from "@orrery/client";
+import { DRAWS } from "./draws.js";
+import { AguiSession, connectClient, type ClientChannel, type Frame } from "@orrery/client";
 
 import { App, type Connection } from "./app.js";
+import { probe } from "@orrery/anim";
 import { framed } from "./cursor.js";
+import { setGraphics } from "./mark.js";
 import { restoreColours } from "./paint.js";
 
 export { App, type AppProps, type Connection } from "./app.js";
@@ -142,26 +145,88 @@ export function sessionConnection(session: AguiSession): ProcessConnection {
   };
 }
 
+/** Which way in an endpoint is: the client role's channel, or `serve`'s HTTP listener. */
+export function endpointKind(endpoint: string): "channel" | "http" {
+  return /^https?:\/\//.test(endpoint) ? "http" : "channel";
+}
+
+/**
+ * A `Connection` over `orrery-client/1` (plan 36 task 10, decision 0038): the
+ * channel an installed Ink package is handed in `ORRERY_ENDPOINT`. Attaching
+ * happened when the channel connected, so `attach` only means something as a
+ * re-attach from a `seq`.
+ */
+export function channelConnection(channel: ClientChannel): ProcessConnection {
+  return {
+    frames: () => channel.frames(),
+    close: () => channel.close(),
+    attach: async (_session, since) => {
+      if (since !== undefined) await channel.reattach(since);
+    },
+    submit: (text) => channel.submit(text),
+    // The channel has one turn in flight, so a cancel names none.
+    cancel: async () => {
+      await channel.cancel();
+    },
+    answer: async (prompt, answer) => {
+      await channel.consent(prompt, answer);
+    },
+    intent: async (surface, value) => {
+      await channel.intent(surface, value);
+    },
+    uiIntent: async (node, action, value) => {
+      await channel.uiIntent(node, action, value);
+    },
+    command: async (name, args) => {
+      await channel.command(name, args);
+    },
+    watch: (ext, key, onChange) => channel.watch(ext, key, onChange),
+  };
+}
+
 /** Start. */
 export async function main(argv = process.argv.slice(2), env = process.env): Promise<void> {
   checkNode();
   const endpoint = resolveEndpoint(argv, env);
   const id = resolveSession(argv, env);
-  const session = AguiSession.connect(endpoint);
-  try {
-    await session.attach(id);
-  } catch (error) {
-    // `fetch failed` on its own tells a person nothing they can act on.
-    throw new Error(
-      `cannot reach the kernel at ${endpoint} (${
-        error instanceof Error ? error.message : String(error)
-      }). Is \`orrery serve\` still running?`,
+  let connection: ProcessConnection;
+  if (endpointKind(endpoint) === "http") {
+    // `orrery serve` by hand: the HTTP listener.
+    const session = AguiSession.connect(endpoint);
+    // No manifest over HTTP: say what Ink draws, so the host knows it can
+    // answer consent (decision 0041 §2).
+    session.declare("ink", DRAWS);
+    try {
+      await session.attach(id);
+    } catch (error) {
+      // `fetch failed` on its own tells a person nothing they can act on.
+      throw new Error(
+        `cannot reach the kernel at ${endpoint} (${
+          error instanceof Error ? error.message : String(error)
+        }). Is \`orrery serve\` still running?`,
+      );
+    }
+    connection = sessionConnection(session);
+  } else {
+    // Started by the host as an installed package: `orrery-client/1` on the
+    // channel it named, proved by `ORRERY_TOKEN`.
+    connection = channelConnection(
+      await connectClient({
+        env: { ...env, ORRERY_ENDPOINT: endpoint, ORRERY_SESSION: id },
+        cols: process.stdout.columns,
+        rows: process.stdout.rows,
+      }),
     );
   }
-  const connection = sessionConnection(session);
   // The whole screen, the layout the host declares (decision 0002): the
   // alternate screen, given back on the way out, whatever the way out is.
   const fullscreen = process.stdout.isTTY === true;
+  // What the terminal can show (decision 0043): asked once, 200 ms at most,
+  // before Ink takes the keyboard; ORRERY_GRAPHICS=none skips it.
+  if (fullscreen && process.stdin.isTTY === true) {
+    const caps = await probe({ input: process.stdin, write: (s) => process.stdout.write(s) });
+    setGraphics({ protocol: caps.protocol, cell: { w: caps.cellPx[0], h: caps.cellPx[1] } });
+  }
   // The cursor hidden through every frame, each frame one synchronized update
   // (decision 0033 §3); given back, shown, on the way out.
   let unframe: (() => void) | null = null;

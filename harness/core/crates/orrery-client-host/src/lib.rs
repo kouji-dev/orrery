@@ -36,12 +36,17 @@
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod answerers;
+pub mod anim;
+pub mod wire;
+
+pub use answerers::{AnswererGuard, Answerers};
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_agui::Frame;
-use orrery_client_spec::{ClientRegistry, ClientSpec};
 use orrery_proto::ConsentAnswerKind;
 
 /// Somewhere frames come from: a hub subscription, a pipe, an SSE body, a
@@ -279,15 +284,37 @@ pub enum Role {
 pub enum ClientKind {
     /// Linked into this process, registered by whatever built the binary.
     InProcess(Arc<dyn RendererFactory>),
-    /// A program to start, described by a `[ui.<id>]` table.
-    External(Arc<ClientSpec>),
+    /// Declared by an installed extension's `[[provides.clients]]`
+    /// (decision 0037). Starting one is the host client role, plan 36 task 2.
+    Declared(Arc<DeclaredClient>),
+    /// Declared by an installed `native` package and linked into this build
+    /// (decision 0037 §3, plan 36 task 6): the manifest is the package's, the
+    /// renderer is the one the binary links under the manifest's `entry`.
+    Native(Arc<DeclaredClient>, Arc<dyn RendererFactory>),
+}
+
+/// What an extension's `[[provides.clients]]` entry hands the catalog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeclaredClient {
+    /// The extension that provides it.
+    pub ext: String,
+    /// What to run, relative to the extension's directory.
+    pub entry: String,
+    /// Every element id it draws, the required-to-run set included.
+    pub draws: Vec<String>,
+    /// The `[grants] client` it holds, as the manifest spells them.
+    pub grants: Vec<String>,
+    /// The `orrery.toml` it was declared in, so the host can start it.
+    /// Empty when the declaration has no file (a test's).
+    pub manifest_file: std::path::PathBuf,
 }
 
 impl std::fmt::Debug for ClientKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ClientKind::InProcess(_) => f.write_str("InProcess(..)"),
-            ClientKind::External(spec) => f.debug_tuple("External").field(&spec.id).finish(),
+            ClientKind::Declared(d) => f.debug_tuple("Declared").field(&d.ext).finish(),
+            ClientKind::Native(d, _) => f.debug_tuple("Native").field(&d.ext).finish(),
         }
     }
 }
@@ -303,6 +330,10 @@ pub struct ClientDef {
     pub role: Role,
     /// How it reaches the frames.
     pub kind: ClientKind,
+    /// Part of the kernel rather than an installed extension: the json
+    /// output (decision 0040 §3). Sorts after every installed client, so an
+    /// installed `machine` client replaces it in the automatic pick.
+    pub builtin: bool,
 }
 
 impl ClientDef {
@@ -319,7 +350,51 @@ impl ClientDef {
             label: Some(label.into()),
             role,
             kind: ClientKind::InProcess(factory),
+            builtin: false,
         }
+    }
+
+    /// A client an installed extension declares.
+    #[must_use]
+    pub fn from_extension(
+        id: impl Into<String>,
+        label: Option<String>,
+        role: Role,
+        client: DeclaredClient,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            label,
+            role,
+            kind: ClientKind::Declared(Arc::new(client)),
+            builtin: false,
+        }
+    }
+
+    /// A client an installed `native` package declares, drawn by the renderer
+    /// this build links for its entry.
+    #[must_use]
+    pub fn native(
+        id: impl Into<String>,
+        label: Option<String>,
+        role: Role,
+        client: DeclaredClient,
+        factory: Arc<dyn RendererFactory>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            label,
+            role,
+            kind: ClientKind::Native(Arc::new(client), factory),
+            builtin: false,
+        }
+    }
+
+    /// Mark this one as the kernel's own.
+    #[must_use]
+    pub fn builtin(mut self) -> Self {
+        self.builtin = true;
+        self
     }
 
     /// What to call it.
@@ -332,17 +407,17 @@ impl ClientDef {
     #[must_use]
     pub fn factory(&self) -> Option<&Arc<dyn RendererFactory>> {
         match &self.kind {
-            ClientKind::InProcess(factory) => Some(factory),
-            ClientKind::External(_) => None,
+            ClientKind::InProcess(factory) | ClientKind::Native(_, factory) => Some(factory),
+            ClientKind::Declared(_) => None,
         }
     }
 
-    /// The spec, if this one is a program to start.
+    /// What its extension declared, if this one is a package's client.
     #[must_use]
-    pub fn spec(&self) -> Option<&Arc<ClientSpec>> {
+    pub fn declared(&self) -> Option<&Arc<DeclaredClient>> {
         match &self.kind {
-            ClientKind::External(spec) => Some(spec),
-            ClientKind::InProcess(_) => None,
+            ClientKind::Declared(d) | ClientKind::Native(d, _) => Some(d),
+            _ => None,
         }
     }
 }
@@ -356,6 +431,9 @@ impl ClientDef {
 pub struct ClientCatalog {
     defs: BTreeMap<String, Arc<ClientDef>>,
     order: Vec<String>,
+    /// Every element id an installed extension provides, beyond the core set
+    /// (decision 0039): what a client's claim can name and be known.
+    known: std::collections::BTreeSet<String>,
 }
 
 impl ClientCatalog {
@@ -378,19 +456,15 @@ impl ClientCatalog {
         self.defs.insert(id, Arc::new(def));
     }
 
-    /// Add every `[ui.<id>]` table a configuration described.
-    pub fn register_described(&mut self, registry: &ClientRegistry) {
-        for id in registry.ids() {
-            let Some(spec) = registry.get(id) else {
-                continue;
-            };
-            self.register(ClientDef {
-                id: id.to_owned(),
-                label: spec.label.clone(),
-                role: Role::Named,
-                kind: ClientKind::External(spec),
-            });
-        }
+    /// Record the elements installed extensions provide.
+    pub fn set_known(&mut self, known: std::collections::BTreeSet<String>) {
+        self.known = known;
+    }
+
+    /// The elements installed extensions provide, beyond the core set.
+    #[must_use]
+    pub fn known(&self) -> &std::collections::BTreeSet<String> {
+        &self.known
     }
 
     /// One client, by the id `--ui` names.
@@ -411,27 +485,130 @@ impl ClientCatalog {
         self.defs.is_empty()
     }
 
-    /// The first client registered for a role, in registration order.
+    /// Every client that fits a role, in the order an automatic pick takes
+    /// them: installed clients first, sorted by id (never registration or
+    /// directory order), then the kernel's own.
     #[must_use]
-    pub fn for_role(&self, role: Role) -> Option<Arc<ClientDef>> {
-        self.order
-            .iter()
-            .filter_map(|id| self.defs.get(id))
-            .find(|def| def.role == role)
+    pub fn fitting(&self, role: Role) -> Vec<Arc<ClientDef>> {
+        let mut out: Vec<Arc<ClientDef>> = self
+            .defs
+            .values()
+            .filter(|def| def.role == role)
             .cloned()
+            .collect();
+        // `defs` is a BTreeMap, so this is already by id; a stable sort on
+        // `builtin` moves the kernel's own to the end and keeps that order.
+        out.sort_by_key(|def| def.builtin);
+        out
     }
 
-    /// What to use when nobody said: a human renderer at a terminal, a machine
-    /// one down a pipe.
+    /// The first client of a role, by [`fitting`](Self::fitting)'s order.
     #[must_use]
-    pub fn default_for(&self, tty: bool) -> Option<Arc<ClientDef>> {
-        if tty {
-            self.for_role(Role::Human)
-                .or_else(|| self.for_role(Role::Machine))
-        } else {
-            self.for_role(Role::Machine)
-        }
+    pub fn for_role(&self, role: Role) -> Option<Arc<ClientDef>> {
+        self.fitting(role).into_iter().next()
     }
+
+    /// The kernel's own machine output (decision 0040 §3), which `--json`
+    /// names by capability. Falls back to the first `machine` client only when
+    /// a build has no kernel output at all.
+    #[must_use]
+    pub fn machine_output(&self) -> Option<Arc<ClientDef>> {
+        self.defs
+            .values()
+            .find(|def| def.builtin && def.role == Role::Machine)
+            .cloned()
+            .or_else(|| self.for_role(Role::Machine))
+    }
+
+    /// Which client runs (decision 0040 §2), in order:
+    ///
+    /// 1. `ui` (`--ui <id>`), which must be installed;
+    /// 2. `config_default` (`[ui] default`), same rule;
+    /// 3. the first client of the fitting role, `human` at a terminal and
+    ///    `machine` otherwise, with a notice when more than one fits;
+    /// 4. an error saying what to install.
+    ///
+    /// # Errors
+    ///
+    /// [`ResolveError`], whose message says what to do.
+    pub fn resolve(
+        &self,
+        ui: Option<&str>,
+        config_default: Option<&str>,
+        tty: bool,
+    ) -> Result<Picked, ResolveError> {
+        for (id, via) in [(ui, Via::Flag), (config_default, Via::Config)] {
+            if let Some(id) = id {
+                return match self.get(id) {
+                    Some(def) => Ok(Picked { def, notice: None }),
+                    None => Err(ResolveError::NotInstalled {
+                        id: id.to_owned(),
+                        via,
+                        installed: self.ids().into_iter().map(str::to_owned).collect(),
+                    }),
+                };
+            }
+        }
+        let role = if tty { Role::Human } else { Role::Machine };
+        let fits = self.fitting(role);
+        let Some(def) = fits.first().cloned() else {
+            return Err(ResolveError::NoClient { role });
+        };
+        let notice = (fits.len() > 1).then(|| {
+            format!(
+                "using {} ({} clients installed; set [ui] default to choose)",
+                def.id,
+                fits.len()
+            )
+        });
+        Ok(Picked { def, notice })
+    }
+}
+
+/// How a client was named, for the message that says it is missing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Via {
+    /// `--ui <id>`.
+    Flag,
+    /// `[ui] default = "<id>"`.
+    Config,
+}
+
+/// The client [`ClientCatalog::resolve`] chose.
+#[derive(Debug)]
+pub struct Picked {
+    /// It.
+    pub def: Arc<ClientDef>,
+    /// One line for the person when the pick was a choice among several.
+    pub notice: Option<String>,
+}
+
+/// No client could be chosen.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ResolveError {
+    /// Named by `--ui` or `[ui] default`, and not installed.
+    #[error(
+        "client \"{id}\" is not installed — orrery install <source>{}{}",
+        match .via { Via::Flag => "", Via::Config => " (named by [ui] default)" },
+        if .installed.is_empty() { String::new() } else { format!("\ninstalled: {}", .installed.join(", ")) }
+    )]
+    NotInstalled {
+        /// What was named.
+        id: String,
+        /// How.
+        via: Via,
+        /// What is installed, sorted.
+        installed: Vec<String>,
+    },
+    /// Nothing of the fitting role.
+    #[error("{}", match .role {
+        Role::Human => "no client installed — orrery install ratatui, or set [ui] default".to_owned(),
+        _ => "no machine client available — set [ui] default, or use --json".to_owned(),
+    })]
+    NoClient {
+        /// The role that was wanted.
+        role: Role,
+    },
 }
 
 #[cfg(test)]
@@ -450,75 +627,112 @@ mod tests {
         ClientDef::in_process(id, id, role, Arc::new(Never))
     }
 
-    /// A build that registered nothing has no default, and says so by answering
-    /// `None` rather than by drawing nothing.
-    #[test]
-    fn an_empty_catalog_has_no_default() {
-        let catalog = ClientCatalog::new();
-        assert!(catalog.is_empty());
-        assert!(catalog.default_for(true).is_none());
-        assert!(catalog.default_for(false).is_none());
-        assert!(catalog.ids().is_empty());
+    fn declared(id: &str, role: Role) -> ClientDef {
+        ClientDef::from_extension(
+            id,
+            None,
+            role,
+            DeclaredClient {
+                ext: format!("{id}-pkg"),
+                entry: "main".into(),
+                draws: vec![],
+                grants: vec!["draw".into()],
+                manifest_file: Default::default(),
+            },
+        )
     }
 
-    /// The default is chosen by role, so core never has to know a name.
+    fn picked(
+        catalog: &ClientCatalog,
+        ui: Option<&str>,
+        default: Option<&str>,
+        tty: bool,
+    ) -> String {
+        catalog.resolve(ui, default, tty).expect("resolves").def.id.clone()
+    }
+
+    /// 0040 §2.4: nothing at a terminal says what to install, and quits.
+    #[test]
+    fn nothing_installed_at_a_terminal_says_what_to_install() {
+        let catalog = ClientCatalog::new();
+        assert!(catalog.is_empty());
+        let err = catalog.resolve(None, None, true).expect_err("nothing fits");
+        assert_eq!(err.to_string(), "no client installed — orrery install ratatui, or set [ui] default");
+        assert!(catalog.resolve(None, None, false).is_err());
+    }
+
+    /// 0040 §2.3: the default is chosen by role, so core never has to know a
+    /// name, and a terminal does NOT fall back to a machine client.
     #[test]
     fn the_default_is_a_role_not_a_name() {
         let mut catalog = ClientCatalog::new();
-        catalog.register(def("drawing", Role::Human));
-        catalog.register(def("events", Role::Machine));
+        catalog.register(declared("drawing", Role::Human));
+        catalog.register(declared("events", Role::Machine));
+        assert_eq!(picked(&catalog, None, None, true), "drawing");
+        assert_eq!(picked(&catalog, None, None, false), "events");
 
-        assert_eq!(
-            catalog.default_for(true).expect("a tty default").id,
-            "drawing"
-        );
-        assert_eq!(
-            catalog.default_for(false).expect("a pipe default").id,
-            "events"
-        );
+        let mut only_machine = ClientCatalog::new();
+        only_machine.register(declared("events", Role::Machine));
+        assert!(only_machine.resolve(None, None, true).is_err(), "no human client at a terminal");
     }
 
-    /// With no human renderer linked in, a terminal falls back to the machine
-    /// one rather than to nothing.
+    /// 0040 §2.3: first by id, never by registration order.
     #[test]
-    fn a_terminal_falls_back_to_the_machine_renderer() {
+    fn the_first_of_the_role_is_by_id_not_registration_order() {
         let mut catalog = ClientCatalog::new();
-        catalog.register(def("events", Role::Machine));
-        assert_eq!(catalog.default_for(true).expect("a fallback").id, "events");
+        catalog.register(declared("zed", Role::Human));
+        catalog.register(declared("alpha", Role::Human));
+        assert_eq!(picked(&catalog, None, None, true), "alpha");
     }
 
-    /// A described client joins the same catalog and is selectable by id, but
-    /// never becomes a default: nobody asked for it.
+    /// 0040 §2.3: several fit, one line names the pick and how to change it;
+    /// one fitting client is silent.
     #[test]
-    fn a_described_client_is_selectable_but_never_default() {
-        let tables: toml::Table = "[acme]\ncommand = \"acme-client\"\n"
-            .parse()
-            .expect("the fixture parses");
+    fn several_that_fit_produce_a_notice() {
         let mut catalog = ClientCatalog::new();
-        catalog.register(def("events", Role::Machine));
-        catalog.register_described(&ClientRegistry::discover(&tables));
+        catalog.register(declared("ratatui", Role::Human));
+        assert!(catalog.resolve(None, None, true).unwrap().notice.is_none());
+        catalog.register(declared("ink", Role::Human));
+        let notice = catalog.resolve(None, None, true).unwrap().notice.expect("a notice");
+        assert_eq!(notice, "using ink (2 clients installed; set [ui] default to choose)");
+    }
 
-        assert_eq!(catalog.ids(), vec!["acme", "events"]);
-        let acme = catalog.get("acme").expect("acme is registered");
-        assert_eq!(acme.role, Role::Named);
+    /// 0040 §2.1 and 2.2: the flag beats the config default beats the role,
+    /// and a named client that is not installed is an error, never a guess.
+    #[test]
+    fn the_flag_then_the_config_default_then_the_role() {
+        let mut catalog = ClientCatalog::new();
+        catalog.register(declared("ink", Role::Human));
+        catalog.register(declared("ratatui", Role::Human));
+        catalog.register(declared("acme", Role::Named));
+        assert_eq!(picked(&catalog, Some("acme"), Some("ratatui"), true), "acme");
+        assert_eq!(picked(&catalog, None, Some("ratatui"), true), "ratatui");
+        assert!(catalog.resolve(None, Some("ratatui"), true).unwrap().notice.is_none());
+
+        let flag = catalog.resolve(Some("nope"), Some("ink"), true).expect_err("not installed");
         assert_eq!(
-            acme.spec().expect("a described client").command,
-            "acme-client"
+            flag.to_string(),
+            "client \"nope\" is not installed — orrery install <source>\ninstalled: acme, ink, ratatui"
         );
-        assert_eq!(catalog.default_for(true).expect("a default").id, "events");
+        let config = catalog.resolve(None, Some("nope"), true).expect_err("not installed");
+        assert!(config.to_string().starts_with("client \"nope\" is not installed — orrery install <source>"));
+        assert!(config.to_string().contains("[ui] default"), "{config}");
     }
 
-    /// A table may not take an id away from a renderer the build linked in.
+    /// 0040 §3: the kernel's own output is the last resort for the machine
+    /// role, an installed machine client replaces it in the automatic pick,
+    /// and `machine_output` (what `--json` names) is always the kernel's.
     #[test]
-    fn a_linked_renderer_keeps_its_id() {
-        let tables: toml::Table = "[events]\ncommand = \"not-this-one\"\n"
-            .parse()
-            .expect("the fixture parses");
+    fn the_kernel_output_is_last_and_is_what_json_names() {
         let mut catalog = ClientCatalog::new();
-        catalog.register(def("events", Role::Machine));
-        catalog.register_described(&ClientRegistry::discover(&tables));
+        catalog.register(def("json", Role::Machine).builtin());
+        assert_eq!(picked(&catalog, None, None, false), "json");
+        assert!(catalog.resolve(None, None, true).is_err(), "json draws nothing at a terminal");
 
-        let events = catalog.get("events").expect("events is registered");
-        assert!(events.factory().is_some(), "the linked renderer still wins");
+        catalog.register(declared("aaa-lines", Role::Machine));
+        assert_eq!(picked(&catalog, None, None, false), "aaa-lines");
+        assert_eq!(catalog.machine_output().expect("kernel output").id, "json");
+        assert_eq!(picked(&catalog, Some("json"), None, false), "json");
     }
+
 }

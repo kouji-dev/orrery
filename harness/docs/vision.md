@@ -42,8 +42,8 @@ fixed.
 | Context · memory | The whole memory provider, interceptors at `context.build`, compaction strategy ([`plans/12`](plans/12-memory.md)) | Same, and context assembly as a stage of a user's flow |
 | Permissions | Grants, consent mode, scope — under the managed clamp ([`plans/07`](plans/07-policy-broker-audit.md)) | Same: this is the boundary every harness sits behind |
 | Commands · host flows | Slash commands through a `Command` registry ([`plans/21`](plans/21-onboarding-and-model-switching.md)) | Contributed by a harness or an extension |
-| UI | **The host declares the whole UI** as one node tree over AG-UI — layout, banner, thread, overlay, dock, input, footer — and every client draws it with the design's elements, cell for cell ([decisions 0002](decisions/0002-declarative-ui-tree.md), [0007](decisions/0007-design-elements-are-the-contract.md); [`plans/22`](plans/22-declarative-ui-tree.md), [`plans/26`](plans/26-design-elements.md)) | Same, and a harness adds its own elements under the same contract |
-| Extensions | Which load, in which language, at which scope ([`plans/06`](plans/06-extension-host.md), [`plans/20`](plans/20-every-kind-on-the-wire.md)) | A harness is itself something you install; declared in one line, it registers what it offers at runtime — tools, commands, actions, state ([decision 0010](decisions/0010-extensions-register-at-runtime.md)) |
+| UI | **The host declares the whole UI** as one node tree over AG-UI — layout, banner, thread, overlay, dock, input, footer — and every client draws it with the design's elements, cell for cell ([decisions 0002](decisions/0002-declarative-ui-tree.md), [0007](decisions/0007-design-elements-are-the-contract.md); [`plans/22`](plans/22-declarative-ui-tree.md), [`plans/26`](plans/26-design-elements.md)). **Which client runs is yours:** a client is an extension (`[[provides.clients]]` in an `orrery.toml`; ratatui is one, installed by default, Ink another, a third party's a third), chosen by `--ui` → `[ui] default` → the first installed of the fitting role; json is the kernel's machine output and needs none. **Every Tier 1 element is required of a client** — one that lacks any is refused at install and at attach, with an error naming it; a client's own fixtures are run at install; an HTTP client declares what it draws at attach; only a client holding the `consent` grant may answer an ask ([decisions 0037–0041](decisions/0037-a-client-is-an-extension.md); [`plans/36`](plans/36-clients-are-extensions.md), [`plans/37`](plans/37-consent-flow.md); worked example `extensions/examples/node-client`) | Same, and a harness adds its own elements under the same contract |
+| Extensions | Which load, in which language, at which scope ([`plans/06`](plans/06-extension-host.md), [`plans/20`](plans/20-every-kind-on-the-wire.md)); one package can ship tools, commands, a **client** and **elements** together, installed, pinned, granted and contained like any other ([`plans/36`](plans/36-clients-are-extensions.md)) | A harness is itself something you install; declared in one line, it registers what it offers at runtime — tools, commands, actions, state ([decision 0010](decisions/0010-extensions-register-at-runtime.md)) |
 | Config · profiles | Everything above the managed layer; a profile is a named bundle ([`plans/10`](plans/10-config-layers.md)) | A profile can name the harness (flow) it runs |
 | Orchestration | Sub-agents, workflow steps, join and gate strategy ([`plans/11`](plans/11-router-roles-orchestrator.md)) | **An extension**, ours or the user's, on core's run and agent APIs; core keeps the tree, its limits and its log ([decisions 0009](decisions/0009-core-owns-the-boundary.md), [0011](decisions/0011-agent-tree-bounded-and-resumable.md)) |
 | Evals | Suites, cases, graders, the run matrix ([`plans/16`](plans/16-eval-runner.md)) | Harnesses compared against each other on the same suite |
@@ -86,6 +86,9 @@ decision that says so (see the rules in [`decisions/`](decisions/README.md)).
    refuses any call without a live token; extensions never hold an fd, socket
    or secret; every decision is audited, allowed or denied.
    (`architecture.md` §3, "Communication rules — these are the invariants")
+   *Clarified by [decision 0037](decisions/0037-a-client-is-an-extension.md) §7:
+   the terminal a `tty` grant hands a client is its own display, not a
+   capability over the workspace.*
 3. **Replaceable means declared.** "If a subsystem can be replaced, it is a
    field here; if it is not a field here, it is ours." (`architecture.md` §4.7)
 4. **Core may name a capability, not an implementation** — enforced by the
@@ -121,7 +124,9 @@ decision that says so (see the rules in [`decisions/`](decisions/README.md)).
     trust, toast, retry, update, exit, notify, mode) — are declared only by
     the host; an extension emits Tier 2 content only, so it can never fake
     the chrome. (decisions [0002](decisions/0002-declarative-ui-tree.md),
-    [0007](decisions/0007-design-elements-are-the-contract.md))
+    [0007](decisions/0007-design-elements-are-the-contract.md)) *Clarified by
+    [0037](decisions/0037-a-client-is-an-extension.md) §7: a client draws the
+    chrome; only an extension that is not a client is limited to Tier 2.*
 13. **Core owns agent lineage and coordination.** Whoever spawns an agent,
     core records its creator, and the child's grant, limits and budget are
     each a subset of its creator's; cancelling an agent cancels everything it
@@ -172,6 +177,14 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0033](decisions/0033-view-switcher-states.md) | The view switcher holds main, running agents and the open view; a finished agent is green or red while open and leaves when the person does; the cursor is hidden while a frame is drawn | accepted · 2026-09-28 | decisions 0031 §4, 0018 |
 | [0034](decisions/0034-briefs-never-block-a-spawn.md) | A spawn returns at once and briefs are written in the background, in parallel; an empty or failed brief is retried once, then the agent starts on its plain task; briefs read the producer's conversation; a partial spawn is `ok`; `wait_for` described as the model's explicit choice | accepted · 2026-09-28 | decision 0026 §1, 0032 §1; plan 32 part B |
 | [0035](decisions/0035-briefs-as-built.md) | A brief is paid from the new agent's own share; the brief is its own session entry (`agent.briefed`); the producer's conversation did reach the brief (0034's premise corrected) | accepted · 2026-09-30 | decisions 0034, 0026; plan 32 B2 |
+| [0036](decisions/0036-quit-with-main-idle-closes-the-tree.md) | A quit with main idle closes the tree (a second `closed` stop of main's last run); a log ending with a `completed` run's agents working was cut off by a crash; both are continued with main idle, and main is woken with what was not restarted | proposed · 2026-09-30 | decision 0028 §1 |
+| [0037](decisions/0037-a-client-is-an-extension.md) | A client is a contribution of an extension (`provides.clients`), installed, pinned, granted and contained like any; ratatui, json and Ink become packages; a client needs a grant (`draw`, `consent`, `tty`); `[ui.<id>]` retired; invariants 2 and 12 clarified | accepted · 2026-09-30 | decision 0016, plan 19 §C, invariants 2 and 12 |
+| [0038](decisions/0038-the-client-role-on-the-wire.md) | The client role uses the extension host's JSON-RPC framing with method set `orrery-client/1`; the payload stays AG-UI; the terminal is inherited and the channel is `ORRERY_ENDPOINT` | accepted · 2026-09-30 | decision 0016, plan 08 |
+| [0039](decisions/0039-extensions-provide-elements.md) | Extensions provide elements (`provides.elements`, props, fixture, fallback); a client declares what it draws at attach; chrome stays the host's | accepted · 2026-09-30 | decision 0007, `architecture.md` §6.3 |
+| [0040](decisions/0040-choosing-a-client-and-what-it-must-draw.md) | ratatui is the default client, installed as an extension; `--ui` → `[ui] default` → first installed client of the fitting role, by id → error; json is the kernel's machine output, not a client; elements required to run vs required for a capability (safe default + warning); first-party clients draw everything | accepted · 2026-09-30 | decisions 0002 §2/§5, 0037 §3, 0039 §5; project `CLAUDE.md` |
+| [0041](decisions/0041-consent-as-built-and-who-answers.md) | Consent is specified but not built (every ask folds to deny, `--consent` unread); build it as specified; a client answers only if it draws `consent` and holds the grant; nobody able → denied at once, naming why; attach never refuses | accepted · 2026-09-30 | decision 0037 §5; `architecture.md` §4.8, §5.2 |
+| [0042](decisions/0042-required-elements-no-fallback.md) | Every Tier 1 node and element (consent included) is required; a client missing one is refused at install, registration and attach, naming what to implement; no element fallbacks; the only fallback is choosing a client | accepted · 2026-09-30 | decisions 0040 §4–5, 0039 §2/§5, 0041 §3 |
+| [0043](decisions/0043-animations-on-the-wire.md) | An animation (the mark) is a definition the host sends over AG-UI (`orrery.ui.anim`) at attach, never on json output; one component per language (`orrery-anim`, `@orrery/anim`) draws any definition as an inline image (Kitty, iTerm2, Sixel), pixel frames or glyphs; only the host's own definitions for now; generated from the design | accepted · 2026-10-10 | decision 0007 §2, §6 |
 
 ## 6 · Open questions
 
@@ -198,6 +211,6 @@ session tree; the same AG-UI events, so every client still draws any harness.
 
 ### Q2 · What is "a harness", as something you install and select?
 
-A profile, a package, an extension kind, or a mix? How `orrery` lists them,
+A profile, a package, an extension kind, or a mix? (Since [decision 0037](decisions/0037-a-client-is-an-extension.md), a package can also ship the clients a harness draws with.) How `orrery` lists them,
 picks one (`--harness`, `[harness]`, `/harness`), and what the built-in one is
 made of.

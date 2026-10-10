@@ -1400,6 +1400,7 @@ export type QueryOf =
  * Every type a client has to name, reachable from one place. schemars walks it and emits each reachable type once, under `definitions`, so the field names here are an index and nothing ever serialises as a `Protocol`.
  */
 export interface Protocol {
+  anim: AnimDef;
   budget: Budget;
   event: Event;
   grant: Grant;
@@ -1411,6 +1412,165 @@ export interface Protocol {
   tool_descriptor: ToolDescriptor;
   ui: UiDoc;
   usage: Usage;
+  [k: string]: unknown;
+}
+/**
+ * An animation the host sends once, at attach, as the AG-UI `CUSTOM` event `orrery.ui.anim` (decision 0043): an SVG as a template plus the values that change per frame, and the fallbacks a terminal that cannot show an image draws instead. Nothing in it is specific to the Orrery mark.
+ *
+ * Every optional field is additive: a client ignores what it does not know. Nodes refer to a definition by `id` and a state name (`orrery`, `thinking`).
+ */
+export interface AnimDef {
+  /**
+   * What a terminal without truecolor draws, per state.
+   */
+  glyphs?: {
+    [k: string]: AnimGlyphs;
+  };
+  /**
+   * What nodes call it: `orrery`.
+   */
+  id: string;
+  /**
+   * What a truecolor terminal without images draws.
+   */
+  pixel?: AnimPixel | null;
+  /**
+   * Values that depend on the size it is drawn at (thicker strokes, no glow when small). The first entry whose `below` exceeds the size in CSS px applies; the last has no `below`.
+   */
+  sizes?: AnimSize[];
+  /**
+   * The per-frame slot names, in the order a frame lists its values.
+   */
+  slots: string[];
+  /**
+   * Per state (`idle`, `loading`, `thinking`, `executing`, `waiting`, `done`, `error` for the mark): how its frames play.
+   */
+  states: {
+    [k: string]: AnimState;
+  };
+  /**
+   * The SVG, with `{{name}}` where a value comes in. It has no width or height: the drawer scales it to its box.
+   */
+  template: string;
+  /**
+   * Per theme (`graphite`, `paper`): its colours, resolved, and every frame.
+   */
+  themes: {
+    [k: string]: AnimTheme;
+  };
+  /**
+   * The SVG's view box: `[x, y, width, height]`.
+   *
+   * @minItems 4
+   * @maxItems 4
+   */
+  viewBox: [number, number, number, number];
+  [k: string]: unknown;
+}
+/**
+ * The glyph fallback for one state.
+ */
+export interface AnimGlyphs {
+  /**
+   * The glyphs, repeating.
+   */
+  frames: string[];
+  /**
+   * Milliseconds each glyph shows.
+   */
+  ms: number;
+  [k: string]: unknown;
+}
+/**
+ * The pixel fallback: a sprite per state, per theme.
+ */
+export interface AnimPixel {
+  /**
+   * The sprite's width and height in pixels.
+   */
+  size: number;
+  /**
+   * Theme, then state, to its frames.
+   */
+  themes: {
+    [k: string]: {
+      [k: string]: AnimPixelState;
+    };
+  };
+  [k: string]: unknown;
+}
+/**
+ * One state's pixel frames.
+ */
+export interface AnimPixelState {
+  /**
+   * Frames per second. They always repeat.
+   */
+  fps: number;
+  /**
+   * Each frame is rows of palette keys; `.` is transparent.
+   */
+  frames: string[][];
+  /**
+   * `#rrggbb` per palette key, `a` first.
+   */
+  palette: string[];
+  [k: string]: unknown;
+}
+/**
+ * Slot values for a range of drawn sizes.
+ */
+export interface AnimSize {
+  /**
+   * This entry applies below this many CSS px. Absent on the last.
+   */
+  below?: number | null;
+  /**
+   * Slot name to value.
+   */
+  statics: {
+    [k: string]: string;
+  };
+  [k: string]: unknown;
+}
+/**
+ * How a state plays.
+ */
+export interface AnimState {
+  /**
+   * Frames per second.
+   */
+  fps: number;
+  /**
+   * How many frames it has.
+   */
+  frames: number;
+  /**
+   * Whether it repeats; when not, it holds its last frame.
+   */
+  loop: boolean;
+  /**
+   * The frame a repeat starts at, when not the first (an intro plays once).
+   */
+  loopFrom?: number | null;
+  [k: string]: unknown;
+}
+/**
+ * One theme's slot values.
+ */
+export interface AnimTheme {
+  /**
+   * Per state: one row of values per frame, in [`AnimDef::slots`] order.
+   */
+  frames: {
+    [k: string]: string[][];
+  };
+  /**
+   * Slot name to value, for slots that do not change per frame.
+   */
+  statics: {
+    [k: string]: string;
+  };
   [k: string]: unknown;
 }
 /**

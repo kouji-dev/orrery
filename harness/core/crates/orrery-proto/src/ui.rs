@@ -672,6 +672,170 @@ pub fn check_contributed<'a>(
     Ok(())
 }
 
+// ── Animations (decision 0043) ──────────────────────────────────────────────
+
+/// An animation the host sends once, at attach, as the AG-UI `CUSTOM` event
+/// `orrery.ui.anim` (decision 0043): an SVG as a template plus the values that
+/// change per frame, and the fallbacks a terminal that cannot show an image
+/// draws instead. Nothing in it is specific to the Orrery mark.
+///
+/// Every optional field is additive: a client ignores what it does not know.
+/// Nodes refer to a definition by `id` and a state name (`orrery`, `thinking`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AnimDef {
+    /// What nodes call it: `orrery`.
+    pub id: String,
+    /// The SVG's view box: `[x, y, width, height]`.
+    pub view_box: [f64; 4],
+    /// The SVG, with `{{name}}` where a value comes in. It has no width or
+    /// height: the drawer scales it to its box.
+    pub template: String,
+    /// The per-frame slot names, in the order a frame lists its values.
+    pub slots: Vec<String>,
+    /// Values that depend on the size it is drawn at (thicker strokes, no glow
+    /// when small). The first entry whose `below` exceeds the size in CSS px
+    /// applies; the last has no `below`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sizes: Vec<AnimSize>,
+    /// Per theme (`graphite`, `paper`): its colours, resolved, and every frame.
+    pub themes: BTreeMap<String, AnimTheme>,
+    /// Per state (`idle`, `loading`, `thinking`, `executing`, `waiting`,
+    /// `done`, `error` for the mark): how its frames play.
+    pub states: BTreeMap<String, AnimState>,
+    /// What a truecolor terminal without images draws.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixel: Option<AnimPixel>,
+    /// What a terminal without truecolor draws, per state.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub glyphs: BTreeMap<String, AnimGlyphs>,
+}
+
+/// Slot values for a range of drawn sizes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AnimSize {
+    /// This entry applies below this many CSS px. Absent on the last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub below: Option<f64>,
+    /// Slot name to value.
+    pub statics: BTreeMap<String, String>,
+}
+
+/// One theme's slot values.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AnimTheme {
+    /// Slot name to value, for slots that do not change per frame.
+    pub statics: BTreeMap<String, String>,
+    /// Per state: one row of values per frame, in [`AnimDef::slots`] order.
+    pub frames: BTreeMap<String, Vec<Vec<String>>>,
+}
+
+/// How a state plays.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AnimState {
+    /// Frames per second.
+    pub fps: f64,
+    /// How many frames it has.
+    pub frames: u32,
+    /// Whether it repeats; when not, it holds its last frame.
+    #[serde(rename = "loop")]
+    pub looping: bool,
+    /// The frame a repeat starts at, when not the first (an intro plays once).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_from: Option<u32>,
+}
+
+/// The pixel fallback: a sprite per state, per theme.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AnimPixel {
+    /// The sprite's width and height in pixels.
+    pub size: u32,
+    /// Theme, then state, to its frames.
+    pub themes: BTreeMap<String, BTreeMap<String, AnimPixelState>>,
+}
+
+/// One state's pixel frames.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AnimPixelState {
+    /// Frames per second. They always repeat.
+    pub fps: f64,
+    /// `#rrggbb` per palette key, `a` first.
+    pub palette: Vec<String>,
+    /// Each frame is rows of palette keys; `.` is transparent.
+    pub frames: Vec<Vec<String>>,
+}
+
+/// The glyph fallback for one state.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AnimGlyphs {
+    /// Milliseconds each glyph shows.
+    pub ms: u32,
+    /// The glyphs, repeating.
+    pub frames: Vec<String>,
+}
+
+impl AnimDef {
+    /// Whether the definition is complete: every state has its frames in every
+    /// theme, each as wide as `slots`, and the template names no slot it lacks.
+    ///
+    /// # Errors
+    ///
+    /// A sentence naming the field that is wrong and what it must match.
+    pub fn validate(&self) -> Result<(), String> {
+        let id = &self.id;
+        if self.themes.is_empty() {
+            return Err(format!("anim `{id}`: `themes` is empty; give it at least `graphite`"));
+        }
+        for (state, spec) in &self.states {
+            for (theme, t) in &self.themes {
+                let Some(frames) = t.frames.get(state) else {
+                    return Err(format!("anim `{id}`: `themes.{theme}.frames.{state}` is missing; `states.{state}` needs its frames in every theme"));
+                };
+                if frames.len() != spec.frames as usize {
+                    return Err(format!(
+                        "anim `{id}`: `themes.{theme}.frames.{state}` has {} frames but `states.{state}.frames` says {}",
+                        frames.len(),
+                        spec.frames
+                    ));
+                }
+                if let Some(at) = frames.iter().position(|f| f.len() != self.slots.len()) {
+                    return Err(format!(
+                        "anim `{id}`: `themes.{theme}.frames.{state}[{at}]` has {} values but `slots` has {}",
+                        frames[at].len(),
+                        self.slots.len()
+                    ));
+                }
+            }
+            if spec.loop_from.is_some_and(|f| f >= spec.frames) {
+                return Err(format!("anim `{id}`: `states.{state}.loopFrom` is past its last frame"));
+            }
+        }
+        let mut rest = self.template.as_str();
+        while let Some(open) = rest.find("{{") {
+            let Some(len) = rest[open..].find("}}") else {
+                return Err(format!("anim `{id}`: `template` has an unclosed `{{{{`"));
+            };
+            let name = &rest[open + 2..open + len];
+            let known = self.slots.iter().any(|s| s == name)
+                || self.themes.values().all(|t| t.statics.contains_key(name))
+                || (!self.sizes.is_empty() && self.sizes.iter().all(|s| s.statics.contains_key(name)));
+            if !known {
+                return Err(format!(
+                    "anim `{id}`: `template` names `{{{{{name}}}}}`, which is in no `slots`, theme `statics` or size `statics`"
+                ));
+            }
+            rest = &rest[open + len + 2..];
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

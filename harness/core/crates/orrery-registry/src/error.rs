@@ -87,6 +87,17 @@ pub enum RegistryError {
         message: String,
     },
 
+    /// The package declares a client or an element that fails its
+    /// conformance check (decisions 0039 §5, 0040 §4-5): a client that cannot
+    /// run, a chrome element id, a fixture that is missing or does not fit.
+    #[error("{id}: {message}")]
+    Rejected {
+        /// Which extension.
+        id: String,
+        /// What is wrong and the fix.
+        message: String,
+    },
+
     /// The fetched bytes are not the bytes the index pinned.
     #[error("{id}: the package does not match the pinned hash; expected sha256 {expected}, actual sha256 {actual}")]
     HashMismatch {

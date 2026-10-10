@@ -52,6 +52,14 @@ pub fn dispatch(cli: &Cli, listen: Option<&str>) -> ! {
     }
     let hub = session.hub();
     let id = session.id();
+    let gate = {
+        let resolved = crate::cmd::layers::resolve_quietly(cli, cli.profile.as_deref());
+        crate::ui::HttpGate {
+            answerers: Arc::clone(session.publisher().answerers()),
+            refused: crate::ui::managed_refused_grants(&resolved),
+            known: crate::ui::known_elements(&resolved),
+        }
+    };
 
     let endpoints = session.harness().block_on(async {
         let mut endpoints: Vec<String> = Vec::new();
@@ -99,6 +107,9 @@ pub fn dispatch(cli: &Cli, listen: Option<&str>) -> ! {
                 http::HttpConfig {
                     token: None,
                     tick: TICK,
+                    // An HTTP client has no manifest: it declares what it draws
+                    // in `GET /events` (decision 0041 §2).
+                    gate: Some(Arc::new(gate)),
                 },
             )
             .await

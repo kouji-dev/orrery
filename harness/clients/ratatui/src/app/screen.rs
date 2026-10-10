@@ -504,12 +504,14 @@ impl App {
             detail: if self.explain { p.reason.clone() } else { tilde_ws(&self.workspace_path()) },
             choices: vec![
                 ConsentChoice { key: "y".into(), label: "allow once".into() },
-                ConsentChoice { key: "a".into(), label: "always".into() },
+                ConsentChoice { key: "a".into(), label: "allow always".into() },
                 ConsentChoice { key: "n".into(), label: "deny".into() },
+                ConsentChoice { key: "d".into(), label: "deny always".into() },
                 ConsentChoice { key: "e".into(), label: "explain".into() },
             ],
             state: "asking".into(),
             selected: self.consent_at,
+            seconds: Some(self.remaining_ms(p).div_ceil(1000)),
             queued: self
                 .store
                 .state()
@@ -631,7 +633,7 @@ impl App {
             };
         }
         if consent {
-            return "y allow|a always|n deny|esc deny & stop".into();
+            return "y allow|a always|n deny|d never|esc deny & stop".into();
         }
         if self.thread_focus || self.scroll > 0 {
             return "pgup/pgdn scroll|end follow|esc input".into();

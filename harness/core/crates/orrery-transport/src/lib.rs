@@ -336,6 +336,28 @@ impl Hub {
             .answered(&prompt.to_string(), answer, now)
     }
 
+    /// Announce a settled prompt to every client, live: the first answer or
+    /// the deadline has decided it, and each client drops its bar. `None` when
+    /// the prompt is unknown or still open.
+    pub fn consent_resolved(&self, prompt: &str) -> Option<Frame> {
+        let now = self.inner.clock.now_ms();
+        let entry = self.consent_state(prompt)?;
+        let (answer, by) = entry.resolution(now)?;
+        let ev = AguiEvent::Custom {
+            name: orrery_agui::CONSENT_RESOLVED.to_owned(),
+            value: serde_json::json!({
+                "prompt": entry.prompt,
+                "prompt_id": prompt,
+                "answer": answer,
+                "by": by,
+            }),
+        };
+        let frame = self.inner.seq.stamp(ev);
+        self.inner.ring.lock().expect("ring").push(frame.clone());
+        self.fan_out(std::slice::from_ref(&frame));
+        Some(frame)
+    }
+
     /// How a prompt stands right now.
     #[must_use]
     pub fn consent_state(&self, prompt: &str) -> Option<ConsentEntry> {

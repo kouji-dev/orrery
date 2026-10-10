@@ -12,7 +12,7 @@
 //   { t: "text", c: [[cells, "classes"], …] }
 // with the 2-cell pixel mark written as "" (class "px:<state>")
 // and the spinner as "" (class "spin <cls>"). A banner row that places
-// the pixel logo beside lines is { blk: { w, h, state }, lines: [row, …] }.
+// the mark beside lines is { blk: { w, h, state, kind: "pixel", anim: "orrery" }, lines: [row, …] }.
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -53,8 +53,13 @@ function row(line, W) {
   if (!line || line.skip) return { t: '', c: [] };
   if (line.blk) {
     const m = /state="([a-z]+)"/.exec(line.blk.html || '');
+    // The banner's mark is `<orrery-mark>` (vector, on terminals that show an
+    // image) or `<orrery-pixel>` (the truecolor fallback): one block that names
+    // an animation and a state; which drawing is the client's, by the terminal
+    // (decision 0043 §3-§4).
+    const mark = /<orrery-(mark|pixel)[\s>]/.test(line.blk.html || '');
     return {
-      blk: { w: line.blk.w, h: line.blk.h || null, state: m ? m[1] : null, kind: /orrery-pixel/.test(line.blk.html) ? 'pixel' : 'html' },
+      blk: { w: line.blk.w, h: line.blk.h || null, state: m ? m[1] : null, kind: mark ? 'pixel' : 'html', ...(mark ? { anim: 'orrery' } : {}) },
       lines: (line.lines || []).map((l) => row(l, W - line.blk.w)),
     };
   }
@@ -74,9 +79,15 @@ function row(line, W) {
 
 const render = (lines, W) => lines.map((l) => row(l, W));
 
+// The design's Subagents panel (element and screen `agents`) is on the sheet but
+// no element of `orrery-cells` draws it yet, so it is not part of the contract:
+// the goldens leave it out until one does (remove it from here then).
+const NOT_YET = new Set(['agents']);
+
 fs.mkdirSync(out, { recursive: true });
 const index = [];
 for (const r of T.REG) {
+  if (NOT_YET.has(r.id)) continue;
   const states = r.st.map(([name, props, keys, note]) => {
     const s = { name, keys: keys || '', note: note || '', props };
     if (props === null) {
@@ -97,7 +108,7 @@ for (const r of T.REG) {
 }
 
 const SH = { 80: 32, 40: 40 };
-const screens = T.SCREENS.map(([id, name, fn]) => {
+const screens = T.SCREENS.filter(([id]) => !NOT_YET.has(id)).map(([id, name, fn]) => {
   const renders = {};
   for (const W of [80, 40]) for (const M of [0, 1]) renders[W + (M ? 'm' : '')] = render(fn(W, SH[W], M), W);
   return { id, name, height: SH, renders };

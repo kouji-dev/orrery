@@ -69,8 +69,6 @@ pub fn compiled_in() -> Vec<&'static str> {
     out.push("host-wasm");
     #[cfg(feature = "client-ratatui")]
     out.push("client-ratatui");
-    #[cfg(feature = "client-json")]
-    out.push("client-json");
     // Phase 4's three ported examples. Off by default; on, they are ordinary
     // native bundles and `orrery ext list` lists them beside the others.
     #[cfg(feature = "example-extensions")]
@@ -180,30 +178,54 @@ pub fn register_native(registry: &mut NativeRegistry) {
     }
 }
 
-/// Add every compiled-in renderer to a catalog.
+/// Add the kernel's own clients to a catalog.
 ///
-/// The client half of [`register_native`], and deliberately the same shape: a
-/// renderer is a contribution, so it is linked here — in the one crate allowed
-/// to name a client — and reached everywhere else through
-/// [`ClientCatalog`](orrery_client_host::ClientCatalog).
-///
-/// The binary used to do this itself, with a `match` over an enum of the two it
-/// knew, which is why it linked both renderers and why a third could not be
-/// added without editing it. Nothing above this function now knows that either
-/// of them exists.
-///
-/// A build with neither feature registers nothing, and that is a legitimate
-/// build: it draws with whatever `[ui.<id>]` describes. The caller is expected
-/// to say so in a sentence rather than to assume a default is always there.
-#[allow(unused_variables)]
+/// That is json, and only json (decision 0040 §3): it is the machine output,
+/// not a client extension, so `--json` and `run -p` work with nothing
+/// installed. Every other client — ratatui included — is a package's
+/// `[[provides.clients]]` (decision 0037 §3, plan 36 task 6): this function
+/// registers none of them by hand, and the catalog is fed the rest from the
+/// installed manifests.
 pub fn register_clients(catalog: &mut orrery_client_host::ClientCatalog) {
-    // Registration order decides a name clash and decides which renderer
-    // answers for a role, so the human one goes first: a terminal should get
-    // the TUI, not the event stream, when nobody said which.
-    #[cfg(feature = "client-ratatui")]
-    catalog.register(orrery_client_ratatui::host::def());
-    #[cfg(feature = "client-json")]
     catalog.register(orrery_client_json::host::def());
+}
+
+/// A package `orrery` ships and installs by default.
+#[derive(Clone, Copy, Debug)]
+pub struct DefaultPackage {
+    /// The extension name, and the directory it installs into.
+    pub name: &'static str,
+    /// Its `orrery.toml`.
+    pub manifest: &'static str,
+}
+
+/// The packages installed on the first run and by `orrery install <name>`:
+/// the default terminal client, whose manifest is its own crate's.
+///
+/// A build without `client-ratatui` ships none, and the message for a missing
+/// client says so rather than pointing at a package this binary cannot draw.
+#[must_use]
+pub fn default_packages() -> Vec<DefaultPackage> {
+    #[allow(unused_mut)]
+    let mut out = Vec::new();
+    #[cfg(feature = "client-ratatui")]
+    out.push(DefaultPackage {
+        name: "ratatui",
+        manifest: orrery_client_ratatui::host::MANIFEST,
+    });
+    out
+}
+
+/// The renderer a `native` package's client `entry` names, when this build
+/// links one (decision 0038 §5: a `native` client is linked, not spawned).
+#[must_use]
+#[allow(unused_variables)]
+pub fn native_client(entry: &str) -> Option<Arc<dyn orrery_client_host::RendererFactory>> {
+    #[cfg(feature = "client-ratatui")]
+    if entry == orrery_client_ratatui::host::ENTRY {
+        return Some(orrery_client_ratatui::host::factory());
+    }
+    None
 }
 
 /// Every compiled-in extension, parsed once.

@@ -1,6 +1,6 @@
 # 0007 · The design's elements are the UI contract, cell for cell
 
-**Status.** accepted
+**Status.** accepted — §2 and §6 amended by [0043](0043-animations-on-the-wire.md) (the mark is an animation definition sent over AG-UI, drawn by one component per language)
 **Date.** 2026-09-25
 **Amends.** [0002](0002-declarative-ui-tree.md) (the vocabulary, how a client draws a node), [0004](0004-prompt-dock-and-caret.md) (the caret), [0005](0005-reasoning-folded-and-instant-stop.md) (the fold line)
 

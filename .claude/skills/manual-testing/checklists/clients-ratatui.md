@@ -1,8 +1,21 @@
 # Client · ratatui (the reference client)
 
 Launch: `& $orrery` in a real terminal (Windows Terminal), in the scratch
-workspace. Steps marked **[both]** are the UI contract: they must pass in Ink
+workspace. ratatui is the `ratatui` package (native, installed on first run;
+`00-setup.md` §3), so `& $orrery ext list` shows it. Steps marked **[both]** are the UI contract: they must pass in Ink
 too (`clients-ink.md`).
+
+## 0 · Terminal and elements (plan 36 tasks 7, 8)
+
+- [ ] `orrery ext show ratatui` → CLIENTS `ratatui  human  ratatui  18
+  element(s) drawn` (every Tier 1 element), GRANTS `client: draw, consent,
+  tty`, nothing missing.
+- [ ] `--ui ratatui` with stdin closed (`< NUL`, output piped) → exit 2 with
+  `no terminal to draw in: … orrery run -p, --json, orrery serve`; it does
+  not wait.
+- [ ] `orrery install <dir>` of a package whose client leaves out any Tier 1
+  element (`thread`, `consent`, `toast`, …) is refused naming it and saying
+  to implement it; nothing is installed.
 
 ## A · First frame
 
@@ -10,6 +23,23 @@ too (`clients-ink.md`).
   beside it (`harness v0.0.0 · ratatui`, `· ink` in Ink; top right of the
   narrow box), workspace (and
   trusted or not), model in use. The mark traces itself as the session opens.
+- [ ] [ratatui] Animated mark (plan 38, decision 0043). ConPTY (no GUI):
+  `python .claude/skills/manual-testing/scripts/anim_marks.py --bin <orrery.exe>`
+  → 0 failed (none/auto/kitty/sixel/glyph, 100 and 40 columns). By hand:
+  `ORRERY_GRAPHICS=none` → pixel half-blocks in the 15 x 8 box (braille in the
+  title at 40 columns); `ORRERY_THEME=ansi-16` → one glyph; `NO_COLOR=1` → the
+  word, no mark.
+- [ ] [ratatui] Windows Terminal >= 1.22 (Sixel), real window: run
+  `orrery` bare (no override). The vector mark shows in the banner, not
+  half-blocks; it animates (type a prompt: `thinking` comet, then `done`);
+  scroll the thread up until the banner leaves: the mark disappears with no
+  leftover pixels, and a scroll back shows it again; resize the window: the
+  mark re-scales once, no smear; the mark in a 2-cell status never moves the
+  row. `ORRERY_GRAPHICS=none` → the pixel mark instead. Colours look smooth
+  (no banding), background shows through.
+- [ ] [ratatui] WezTerm (Kitty), real window: same checks; additionally exit
+  with ctrl+d: no image is left on the screen afterwards. `ORRERY_GRAPHICS=iterm2`
+  also works in WezTerm.
 - [ ] [both] Nothing set up (rename `~/.orrery/config.toml` aside first) →
   `/providers` opens by itself. Restore the file afterwards.
 - [ ] [both] Providers set up, none in use → `/model` opens.

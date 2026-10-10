@@ -142,11 +142,55 @@ pub fn no_rule() -> RuleId {
 #[non_exhaustive]
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
 pub enum ConsentMode {
-    /// Ask the user.
+    /// Ask the person, and remember `allow always` / `deny always` for the
+    /// session. The CLI's `--consent once`.
     #[default]
     Ask,
-    /// Never ask: every ask takes its fallback.
+    /// Never ask: every ask is allowed. The CLI's `--consent always`, for a
+    /// run whose operator has already decided.
+    Always,
+    /// Never ask: every ask takes its fallback, a denial, so CI cannot hang.
     Never,
+}
+
+impl ConsentMode {
+    /// The mode a word names: `always`, `once` or `never`.
+    #[must_use]
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "always" => Some(Self::Always),
+            "once" => Some(Self::Ask),
+            "never" => Some(Self::Never),
+            _ => None,
+        }
+    }
+}
+
+/// How long a prompt waits for an answer before its fallback applies.
+pub const CONSENT_DEADLINE_MS: u64 = 60_000;
+
+/// What became of one question put to a person.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Asked {
+    /// They answered.
+    Answered(ConsentAnswerKind),
+    /// The deadline passed.
+    TimedOut,
+    /// Nobody attached can answer; the reason names why.
+    Nobody(String),
+}
+
+/// Whoever puts a consent prompt in front of a person and waits.
+///
+/// Implemented by the composition root, which owns the wire. It must resolve
+/// by the deadline it is given: a prompt that can wait forever is a run that
+/// hangs.
+#[async_trait::async_trait]
+pub trait Prompter: Send + Sync + std::fmt::Debug {
+    /// Ask, and wait for the answer, the deadline or the discovery that
+    /// nobody can answer.
+    async fn ask(&self, prompt: &ConsentPrompt, deadline_ms: u64) -> Asked;
 }
 
 /// An answer to a [`ConsentPrompt`], or the absence of one.
@@ -372,6 +416,12 @@ pub struct PolicyEngine {
     minter: TokenMinter,
     audit: Audit,
     consent: ConsentMode,
+    /// Who puts an `ask` to a person. Set by the composition root once it has
+    /// a wire; without one an ask is refused.
+    prompter: std::sync::RwLock<Option<Arc<dyn Prompter>>>,
+    /// `allow always` / `deny always`, per rule, for this session (decision
+    /// 0041 open question: the config write is a follow-up).
+    remembered: std::sync::Mutex<std::collections::HashMap<RuleId, ConsentAnswerKind>>,
 }
 
 impl PolicyEngine {
@@ -387,6 +437,8 @@ impl PolicyEngine {
             minter: TokenMinter::new(Arc::new(TokenLedger::new())),
             audit: orrery_audit::null(),
             consent: ConsentMode::default(),
+            prompter: std::sync::RwLock::new(None),
+            remembered: std::sync::Mutex::new(std::collections::HashMap::new()),
         }
     }
 
@@ -409,6 +461,20 @@ impl PolicyEngine {
     pub fn with_consent(mut self, consent: ConsentMode) -> Self {
         self.consent = consent;
         self
+    }
+
+    /// Who asks the person when a rule says `ask`.
+    ///
+    /// Interior, because the engine is shared before the wire exists: the
+    /// composition root sets this once it has one. `None` refuses every ask.
+    pub fn set_prompter(&self, prompter: Option<Arc<dyn Prompter>>) {
+        *self.prompter.write().expect("prompter") = prompter;
+    }
+
+    /// The mode in force.
+    #[must_use]
+    pub fn consent_mode(&self) -> ConsentMode {
+        self.consent
     }
 
     /// The ledger the broker redeems against.
@@ -442,14 +508,138 @@ impl PolicyEngine {
         let rules = self.rules.load();
         let mut decision = self.dress(&rules, call, &outcome(&rules, call, subject, Some(scope)));
 
-        if self.consent == ConsentMode::Never {
-            if let Decision::Ask { fallback, .. } = decision {
-                decision = *fallback;
+        if matches!(decision, Decision::Ask { .. }) {
+            match self.consent {
+                ConsentMode::Never => {
+                    if let Decision::Ask { fallback, .. } = decision {
+                        decision = *fallback;
+                    }
+                }
+                ConsentMode::Always => {
+                    decision = self.consent(
+                        decision,
+                        ConsentAnswer::Answered(ConsentAnswerKind::AllowOnce),
+                    );
+                }
+                _ => {}
             }
         }
 
         self.record(call, subject, &decision, &rules);
         decision
+    }
+
+    /// [`PolicyEngine::check`], and when the verdict is `ask`, wait for the
+    /// person: the prompter puts the question, the answer or the deadline's
+    /// fallback settles it, and the answer is audited.
+    ///
+    /// `check` stays pure; the only thing awaited here is the prompter, which
+    /// is bounded by its deadline.
+    pub async fn check_settled(
+        &self,
+        call: &PendingCall,
+        subject: &Subject,
+        scope: &AgentScope,
+    ) -> Decision {
+        self.check_settled_as(call, subject, scope, None).await
+    }
+
+    /// [`PolicyEngine::check_settled`], the prompt naming `asked_by`.
+    pub async fn check_settled_as(
+        &self,
+        call: &PendingCall,
+        subject: &Subject,
+        scope: &AgentScope,
+        asked_by: Option<Subject>,
+    ) -> Decision {
+        let decision = self.check(call, subject, scope);
+        self.settle_as(decision, asked_by).await
+    }
+
+    /// Settle a [`Decision::Ask`] with the person; anything else is returned
+    /// as it is.
+    pub async fn settle(&self, decision: Decision) -> Decision {
+        self.settle_as(decision, None).await
+    }
+
+    /// [`PolicyEngine::settle`], with the prompt naming `asked_by` as who
+    /// wants this, when that is not who the check ran as: a tool a sub-agent
+    /// called asks for its effect under the caller's rules, but the person
+    /// should read `sub-1 wants to write …` (plan 37 task 6).
+    pub async fn settle_as(&self, decision: Decision, asked_by: Option<Subject>) -> Decision {
+        let Decision::Ask { rule, prompt, .. } = &decision else {
+            return decision;
+        };
+        let (rule, mut prompt) = (*rule, (**prompt).clone());
+        if let Some(who) = asked_by {
+            // A sub-agent's ask reads as its own: `sub-1 wants — …`.
+            if let Subject::SubAgent(name) = &who {
+                prompt.reason = format!("{name} wants — {}", prompt.reason);
+            }
+            prompt.subject = who;
+        }
+        let remembered = self
+            .remembered
+            .lock()
+            .expect("remembered")
+            .get(&rule)
+            .copied();
+        match remembered {
+            Some(ConsentAnswerKind::DenyAlways) => {
+                self.audit_answer(&prompt, "deny-always");
+                return Decision::Deny {
+                    rule,
+                    reason: "denied: you answered deny always for this rule earlier this session"
+                        .to_owned(),
+                };
+            }
+            Some(kind) => {
+                self.audit_answer(&prompt, "allow-always");
+                return self.consent(decision, ConsentAnswer::Answered(kind));
+            }
+            None => {}
+        }
+        let prompter = self.prompter.read().expect("prompter").clone();
+        let Some(prompter) = prompter else {
+            self.audit_answer(&prompt, "timeout");
+            return match decision {
+                Decision::Ask { fallback, .. } => *fallback,
+                other => other,
+            };
+        };
+        match prompter.ask(&prompt, CONSENT_DEADLINE_MS).await {
+            Asked::Answered(kind) => {
+                if matches!(
+                    kind,
+                    ConsentAnswerKind::AllowAlways | ConsentAnswerKind::DenyAlways
+                ) {
+                    self.remembered
+                        .lock()
+                        .expect("remembered")
+                        .insert(rule, kind);
+                }
+                self.audit_answer(&prompt, answer_word(kind));
+                self.consent(decision, ConsentAnswer::Answered(kind))
+            }
+            Asked::TimedOut => {
+                self.audit_answer(&prompt, "timeout");
+                Decision::Deny {
+                    rule,
+                    reason: format!("denied: no answer in {} s", CONSENT_DEADLINE_MS / 1000),
+                }
+            }
+            Asked::Nobody(why) => {
+                self.audit_answer(&prompt, "timeout");
+                Decision::Deny { rule, reason: why }
+            }
+        }
+    }
+
+    fn audit_answer(&self, prompt: &ConsentPrompt, answer: &str) {
+        self.audit.append(AuditEvent::ConsentAnswer {
+            prompt: prompt.id,
+            answer: answer.to_owned(),
+        });
     }
 
     /// Fold an answer into an [`Decision::Ask`]. Consumes the decision.
@@ -476,7 +666,7 @@ impl PolicyEngine {
             },
             ConsentAnswer::Answered(_) => Decision::Deny {
                 rule,
-                reason: "the user refused".to_owned(),
+                reason: "refused by the person".to_owned(),
             },
         }
     }
@@ -749,4 +939,13 @@ fn scope_permits(scope: &AgentScope, call: &PendingCall) -> bool {
                 || !call.aspect.is_exact_match()
                 || c.scope.iter().any(|s| s == &call.target || s == "*")
         })
+}
+
+fn answer_word(kind: ConsentAnswerKind) -> &'static str {
+    match kind {
+        ConsentAnswerKind::AllowOnce => "allow-once",
+        ConsentAnswerKind::AllowAlways => "allow-always",
+        ConsentAnswerKind::DenyAlways => "deny-always",
+        _ => "deny",
+    }
 }

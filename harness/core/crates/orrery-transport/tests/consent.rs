@@ -118,3 +118,36 @@ async fn a_late_answer_does_not_reopen_a_settled_prompt() {
         Some((ConsentAnswerKind::Deny, "fallback"))
     );
 }
+
+/// Plan 37 · a settled prompt goes out live as `consent.resolved`, so every
+/// client drops the bar the moment the first answer (or the deadline) lands,
+/// not only when one re-attaches.
+#[tokio::test]
+async fn a_settled_prompt_is_announced_to_every_client() {
+    let hub = Hub::new("sess-1");
+    let mut client = hub.subscribe(Duration::ZERO);
+    hub.publish(&request(1, 9, 10_000));
+    let id = PromptId::from_uuid(uuid::Uuid::from_u128(9));
+    let asked = client.next_batch().await.expect("the request");
+    assert!(matches!(&asked[0].event, AguiEvent::Custom { name, .. } if name == orrery_agui::CONSENT_REQUEST));
+
+    assert!(hub.answer(id, ConsentAnswerKind::AllowAlways));
+    let frame = hub
+        .consent_resolved(&id.to_string())
+        .expect("a settled prompt is announced");
+    let AguiEvent::Custom { name, value } = &frame.event else {
+        panic!("Custom");
+    };
+    assert_eq!(name, orrery_agui::CONSENT_RESOLVED);
+    assert_eq!(value["answer"], "allow-always");
+    assert_eq!(value["by"], "user");
+    assert_eq!(value["prompt_id"], id.to_string());
+
+    let seen = client.next_batch().await.expect("the resolution");
+    assert_eq!(seen[0].seq, frame.seq, "fanned out live");
+
+    // Nothing to announce for a prompt that is still open, or unknown.
+    hub.publish(&request(2, 10, 10_000));
+    assert!(hub.consent_resolved(&PromptId::from_uuid(uuid::Uuid::from_u128(10)).to_string()).is_none());
+    assert!(hub.consent_resolved("nope").is_none());
+}

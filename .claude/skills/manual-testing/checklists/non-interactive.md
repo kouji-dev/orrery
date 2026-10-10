@@ -33,6 +33,10 @@ under `harness/clients/conformance/streams/`; `$s` below is that folder.
 - [ ] `/model` down the pipe → a `STATE_DELTA` with a pending surface; answer
   with `{"intent":{"surface":"<id>","value":{"choice":"…"}}}`.
 - [ ] Closing stdin → exit `0` once the running turn finished.
+- [ ] Bare `& $orrery` with stdin closed and output piped (`< NUL | cat`, no
+  `--json`, no client named) → the machine role: stderr says `no prompt on
+  stdin … orrery run -p`, exit `2`. Never a silent exit `0`. With a prompt on
+  stdin it prints the kernel's json events.
 
 ## C · `serve` + `attach`
 
@@ -43,6 +47,10 @@ under `harness/clients/conformance/streams/`; `$s` below is that folder.
   `POST /control {"t":"run.send","session":"<id>","input":{"text":"use vitest"},"target":"steer"}`
   → `started` with no run going, `delivered` during one.
 - [ ] Two clients attached → both see the same events.
+- [ ] A client over HTTP says what it draws when it attaches:
+  `GET /events?client=acme&draws=layout,thread,…`. Missing any Tier 1 element
+  → `403` naming it. One that declares nothing (the json watcher, curl) can
+  watch but cannot answer consent.
 
 ## D · Afterwards
 

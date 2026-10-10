@@ -77,10 +77,10 @@ orrery-agents = { path = "../orrery-agents" }
 # extension now (decision 0009), and only the facade may name an extension.
 orrery-harness = { path = "../orrery-harness" }
 orrery-host = { path = "../orrery-host" }
+orrery-jsonrpc = { path = "../orrery-jsonrpc" }
 orrery-transport = { path = "../orrery-transport" }
 orrery-agui = { version = "0.1.0", path = "../orrery-agui" }
 orrery-ext-api = { workspace = true }
-orrery-client-spec = { workspace = true }
 orrery-client-host = { workspace = true }
 orrery-registry = { path = "../orrery-registry" }
 orrery-client = { workspace = true }
@@ -88,7 +88,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 # `signal`: a quit by the terminal closing or `serve` being stopped ends the
 # run `closed`, not killed (decision 0028).
-tokio = { workspace = true, features = ["signal"] }
+tokio = { workspace = true, features = ["signal", "net"] }
 # `[skills.<name>]` settings are read back out of the resolved layers as TOML
 # values and deserialised into `SkillSettings`. One dependency, one direction.
 toml = { workspace = true }

@@ -17,6 +17,7 @@ members = [
   # rather than globbed.
   "harness/clients/ratatui", "harness/clients/json",
   "harness/clients/ported", "harness/clients/cells",
+  "harness/clients/anim",
   "harness/xtask",
 ]
 # `cargo build` at the root builds the harness and no Tauri code.
@@ -53,6 +54,7 @@ sha2 = "0.10"
 sysinfo = "0.33"
 windows-sys = "0.59"
 libc = "0.2"
+miniz_oxide = "0.8"
 # reqwest mirrors tauri-plugin-updater's TLS setup exactly (rustls + ring, no
 # provider from reqwest itself) so no second crypto stack lands in the tree.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
@@ -108,7 +110,6 @@ tokio-test = "0.4"
 orrery-proto = { version = "0.1.0", path = "harness/core/crates/orrery-proto" }
 orrery-ext-api = { version = "0.2.0", path = "harness/core/crates/orrery-ext-api" }
 orrery-client = { version = "0.1.0", path = "harness/core/crates/orrery-client" }
-orrery-client-spec = { version = "0.1.0", path = "harness/core/crates/orrery-client-spec" }
 orrery-client-host = { version = "0.1.0", path = "harness/core/crates/orrery-client-host" }
 orrery-provider = { version = "0.1.0", path = "harness/core/crates/orrery-provider" }
 orrery-session = { version = "0.1.0", path = "harness/core/crates/orrery-session" }
@@ -118,3 +119,4 @@ orrery-audit = { version = "0.1.0", path = "harness/core/crates/orrery-audit" }
 orrery-policy = { version = "0.1.0", path = "harness/core/crates/orrery-policy" }
 orrery-broker = { version = "0.1.0", path = "harness/core/crates/orrery-broker" }
 orrery-tools = { version = "0.1.0", path = "harness/core/crates/orrery-tools" }
+resvg = { version = "0.48.1", default-features = false }

@@ -4,6 +4,7 @@
   "description": "The root the schema is generated from.\n\nEvery type a client has to name, reachable from one place. schemars walks it and emits each reachable type once, under `definitions`, so the field names here are an index and nothing ever serialises as a `Protocol`.",
   "type": "object",
   "required": [
+    "anim",
     "budget",
     "event",
     "grant",
@@ -17,6 +18,9 @@
     "usage"
   ],
   "properties": {
+    "anim": {
+      "$ref": "#/definitions/AnimDef"
+    },
     "budget": {
       "$ref": "#/definitions/Budget"
     },
@@ -105,6 +109,255 @@
           ]
         }
       ]
+    },
+    "AnimDef": {
+      "description": "An animation the host sends once, at attach, as the AG-UI `CUSTOM` event `orrery.ui.anim` (decision 0043): an SVG as a template plus the values that change per frame, and the fallbacks a terminal that cannot show an image draws instead. Nothing in it is specific to the Orrery mark.\n\nEvery optional field is additive: a client ignores what it does not know. Nodes refer to a definition by `id` and a state name (`orrery`, `thinking`).",
+      "type": "object",
+      "required": [
+        "id",
+        "slots",
+        "states",
+        "template",
+        "themes",
+        "viewBox"
+      ],
+      "properties": {
+        "glyphs": {
+          "description": "What a terminal without truecolor draws, per state.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/AnimGlyphs"
+          }
+        },
+        "id": {
+          "description": "What nodes call it: `orrery`.",
+          "type": "string"
+        },
+        "pixel": {
+          "description": "What a truecolor terminal without images draws.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AnimPixel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sizes": {
+          "description": "Values that depend on the size it is drawn at (thicker strokes, no glow when small). The first entry whose `below` exceeds the size in CSS px applies; the last has no `below`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AnimSize"
+          }
+        },
+        "slots": {
+          "description": "The per-frame slot names, in the order a frame lists its values.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "states": {
+          "description": "Per state (`idle`, `loading`, `thinking`, `executing`, `waiting`, `done`, `error` for the mark): how its frames play.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/AnimState"
+          }
+        },
+        "template": {
+          "description": "The SVG, with `{{name}}` where a value comes in. It has no width or height: the drawer scales it to its box.",
+          "type": "string"
+        },
+        "themes": {
+          "description": "Per theme (`graphite`, `paper`): its colours, resolved, and every frame.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/AnimTheme"
+          }
+        },
+        "viewBox": {
+          "description": "The SVG's view box: `[x, y, width, height]`.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 4,
+          "minItems": 4
+        }
+      }
+    },
+    "AnimGlyphs": {
+      "description": "The glyph fallback for one state.",
+      "type": "object",
+      "required": [
+        "frames",
+        "ms"
+      ],
+      "properties": {
+        "frames": {
+          "description": "The glyphs, repeating.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ms": {
+          "description": "Milliseconds each glyph shows.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        }
+      }
+    },
+    "AnimPixel": {
+      "description": "The pixel fallback: a sprite per state, per theme.",
+      "type": "object",
+      "required": [
+        "size",
+        "themes"
+      ],
+      "properties": {
+        "size": {
+          "description": "The sprite's width and height in pixels.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "themes": {
+          "description": "Theme, then state, to its frames.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/definitions/AnimPixelState"
+            }
+          }
+        }
+      }
+    },
+    "AnimPixelState": {
+      "description": "One state's pixel frames.",
+      "type": "object",
+      "required": [
+        "fps",
+        "frames",
+        "palette"
+      ],
+      "properties": {
+        "fps": {
+          "description": "Frames per second. They always repeat.",
+          "type": "number",
+          "format": "double"
+        },
+        "frames": {
+          "description": "Each frame is rows of palette keys; `.` is transparent.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "palette": {
+          "description": "`#rrggbb` per palette key, `a` first.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "AnimSize": {
+      "description": "Slot values for a range of drawn sizes.",
+      "type": "object",
+      "required": [
+        "statics"
+      ],
+      "properties": {
+        "below": {
+          "description": "This entry applies below this many CSS px. Absent on the last.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "statics": {
+          "description": "Slot name to value.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "AnimState": {
+      "description": "How a state plays.",
+      "type": "object",
+      "required": [
+        "fps",
+        "frames",
+        "loop"
+      ],
+      "properties": {
+        "fps": {
+          "description": "Frames per second.",
+          "type": "number",
+          "format": "double"
+        },
+        "frames": {
+          "description": "How many frames it has.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "loop": {
+          "description": "Whether it repeats; when not, it holds its last frame.",
+          "type": "boolean"
+        },
+        "loopFrom": {
+          "description": "The frame a repeat starts at, when not the first (an intro plays once).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0.0
+        }
+      }
+    },
+    "AnimTheme": {
+      "description": "One theme's slot values.",
+      "type": "object",
+      "required": [
+        "frames",
+        "statics"
+      ],
+      "properties": {
+        "frames": {
+          "description": "Per state: one row of values per frame, in [`AnimDef::slots`] order.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "statics": {
+          "description": "Slot name to value, for slots that do not change per frame.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
     },
     "Aspect": {
       "description": "What a capability is *about*.\n\nThe wire names are pinned per variant rather than derived, because two of them (`mem.read`, `mem.write`) are dotted and no `rename_all` rule produces a dot.",

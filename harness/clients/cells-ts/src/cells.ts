@@ -16,8 +16,12 @@
 export type Seg =
   /** Text, and the classes on it (space separated, possibly empty). */
   | { k: "t"; text: string; cls: string }
-  /** The 2-cell pixel mark, in an agent state. */
-  | { k: "px"; state: string }
+  /**
+   * The 2-cell mark: an animation in one of its states (decision 0043). How it
+   * is drawn (an image, pixels, a glyph) is the client's choice by what the
+   * terminal can show.
+   */
+  | { k: "px"; anim: string; state: string }
   /** The 1-cell spinner, with its class. */
   | { k: "spin"; cls: string }
   /** `w` cells the renderer fills itself (the theme preview). */
@@ -28,7 +32,8 @@ export type Line = Seg[];
 
 /** What fills a {@link Blk}. */
 export type Fill =
-  | { k: "pixel"; state: string }
+  /** The mark, large (15 × 8 cells): an animation and a state. */
+  | { k: "pixel"; anim: string; state: string }
   | { k: "preview"; lines: Item[]; theme: string };
 
 /** A fixed-width block, and the rows beside it. */
@@ -89,9 +94,9 @@ export function sp(n: number): Seg {
   return { k: "t", text: rep(" ", n), cls: "" };
 }
 
-/** The pixel mark. */
-export function px(state: string): Seg {
-  return { k: "px", state };
+/** The Orrery mark in `state`: the one animation the host sends today (decision 0043). */
+export function px(state: string, anim = "orrery"): Seg {
+  return { k: "px", anim, state };
 }
 
 /** The spinner, in a class (`ac` when none). */

@@ -125,6 +125,106 @@ pub struct Publisher {
     view_flush_asked: AtomicU64,
     /// The last flush the view loop has drawn for.
     view_flushed: tokio::sync::watch::Sender<u64>,
+    /// Which attached clients may answer consent (decision 0041 §2).
+    answerers: Arc<orrery_client_host::Answerers>,
+}
+
+/// Puts an `ask` in front of whoever is attached, and waits (plan 37,
+/// decision 0041).
+///
+/// A run that nobody can answer for is refused at once, naming why; otherwise
+/// the question goes out as a `consent.request` and this waits on the hub's
+/// ledger, which resolves it by the first answer or by the deadline.
+#[derive(Debug)]
+pub struct HubPrompter {
+    publisher: Arc<Publisher>,
+    /// What kind of process this is: `interactive`, `serve` or `run`.
+    holder: String,
+}
+
+impl HubPrompter {
+    /// A prompter over one session's publisher.
+    #[must_use]
+    pub fn new(publisher: Arc<Publisher>, holder: impl Into<String>) -> Self {
+        Self {
+            publisher,
+            holder: holder.into(),
+        }
+    }
+
+    /// Why every attached client is unable to answer (decision 0041 §3).
+    fn unable(&self) -> Option<String> {
+        self.publisher.answerers().verdict().map(|why| format!("denied: {why}"))
+    }
+
+    /// Why nobody can answer, or `None` when somebody can.
+    fn nobody(&self) -> Option<String> {
+        match self.holder.as_str() {
+            // Somebody is drawing: unless every client attached is unable
+            // (no consent screen, no grant), the person is asked.
+            "interactive" => self.unable(),
+            // Somebody subscribed: a client that declared its draws is on the
+            // board (able or not); one that declared nothing is not, and
+            // cannot answer (decision 0041 §2).
+            "serve" if self.publisher.hub().client_count() > 0 => {
+                let board = self.publisher.answerers();
+                if board.verdict().is_none() && board.attached() > 0 {
+                    None
+                } else {
+                    Some(self.unable().unwrap_or_else(|| {
+                        "denied: no attached client can answer consent (the attached client declared no draws at attach: `GET /events?client=<name>&draws=<ids>`, with consent among them)"
+                            .to_owned()
+                    }))
+                }
+            }
+            "serve" => Some(
+                "denied: no attached client can answer consent (nothing is attached to this kernel; `orrery attach`, or start with --consent always)"
+                    .to_owned(),
+            ),
+            _ => Some(
+                "denied: no attached client can answer consent (`run` has no consent screen; pass --consent always to allow, or run `orrery` to be asked)"
+                    .to_owned(),
+            ),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl orrery_policy::Prompter for HubPrompter {
+    async fn ask(
+        &self,
+        prompt: &orrery_proto::ConsentPrompt,
+        deadline_ms: u64,
+    ) -> orrery_policy::Asked {
+        if let Some(why) = self.nobody() {
+            return orrery_policy::Asked::Nobody(why);
+        }
+        let hub = self.publisher.hub().clone();
+        let id = prompt.id.to_string();
+        self.publisher.consent_request(prompt.clone(), deadline_ms);
+        let gave_up = hub.clock().now_ms().saturating_add(deadline_ms.saturating_mul(2));
+        loop {
+            let now = hub.clock().now_ms();
+            if let Some(entry) = hub.consent_state(&id)
+                && let Some((kind, by)) = entry.resolution(now)
+            {
+                // Every client drops its bar now, not when it next attaches.
+                hub.consent_resolved(&id);
+                return if by == "fallback" {
+                    orrery_policy::Asked::TimedOut
+                } else {
+                    orrery_policy::Asked::Answered(kind)
+                };
+            }
+            // The ledger always knows a prompt the hub sent; if it does not,
+            // the frame never went out, and the deadline still holds.
+            if now >= gave_up {
+                hub.consent_resolved(&id);
+                return orrery_policy::Asked::TimedOut;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
 }
 
 /// A model's name for a tool, to the tool: the registry's own resolution.
@@ -203,7 +303,14 @@ impl Publisher {
             view_wake: tokio::sync::Notify::new(),
             view_flush_asked: AtomicU64::new(0),
             view_flushed: tokio::sync::watch::channel(0).0,
+            answerers: orrery_client_host::Answerers::new(),
         }
+    }
+
+    /// Who, of the attached clients, may answer consent (decision 0041 §2).
+    #[must_use]
+    pub fn answerers(&self) -> &Arc<orrery_client_host::Answerers> {
+        &self.answerers
     }
 
     /// The hub every client subscribes to.
@@ -218,6 +325,16 @@ impl Publisher {
 
     fn publish(&self, event: Event) {
         self.hub.publish(&event);
+    }
+
+    /// Put a consent question on the wire (plan 37). The hub stamps its
+    /// deadline into the ledger as the frame goes out.
+    pub fn consent_request(&self, prompt: orrery_proto::ConsentPrompt, deadline_ms: u64) {
+        self.publish(Event::ConsentRequest {
+            seq: self.next(),
+            prompt,
+            deadline_ms,
+        });
     }
 
     /// Whether a screen is declared: a person's client draws the document;
@@ -1596,6 +1713,8 @@ impl SessionStore for Recording {
 /// How to build the kernel this process serves.
 #[derive(Clone, Debug)]
 pub struct Setup {
+    /// What an `ask` rule does (`--consent`, the profile's `consent`, plan 37).
+    pub consent: orrery_policy::ConsentMode,
     /// The workspace root. Every relative path a tool names resolves here.
     pub workspace: PathBuf,
     /// Where the session database lives.
@@ -1813,6 +1932,7 @@ impl Session {
         config.extension_params = setup.extension_params.clone();
         config.session = setup.session.clone();
         config.holder = setup.holder.clone();
+        config.consent = setup.consent;
         config.driver = setup.driver.clone();
         config.router = setup.router.clone();
         config.extensions = setup.extensions.clone();
@@ -1832,6 +1952,10 @@ impl Session {
         config.surfaces = Some(publisher.clone());
 
         let harness = Arc::new(Harness::build(config)?);
+        // An `ask` rule is put to the person through the hub (plan 37).
+        harness
+            .engine()
+            .set_prompter(Some(Arc::new(HubPrompter::new(publisher.clone(), setup.holder.clone()))));
         // The slot hides which provider is in it; price as the chosen one's
         // sheet says (decision 0019).
         if let Some(choice) = &setup.provider {
@@ -2444,5 +2568,95 @@ mod agents_panel {
         let (hub, publisher) = declared();
         publisher.ui_agents_note(Some("closing 2 agents… esc again to force".into()));
         assert!(wire(&hub).contains("closing 2 agents… esc again to force"));
+    }
+
+    fn prompt() -> orrery_proto::ConsentPrompt {
+        orrery_proto::ConsentPrompt {
+            id: orrery_proto::PromptId::new(),
+            subject: orrery_proto::Subject::Agent,
+            capabilities: Vec::new(),
+            reason: "`write(./docs/**)` asks before `write(docs/a.md)`".into(),
+            rule: None,
+            surface: None,
+        }
+    }
+
+    /// Plan 37: an unanswered prompt resolves to a timeout at its deadline,
+    /// and the settlement goes out live so every client drops the bar.
+    #[tokio::test]
+    async fn an_unanswered_prompt_times_out_and_is_announced() {
+        use orrery_policy::{Asked, Prompter};
+        let publisher = Arc::new(Publisher::new(Hub::new("t")));
+        let mut client = publisher.hub().subscribe(std::time::Duration::ZERO);
+        let prompter = HubPrompter::new(publisher.clone(), "interactive");
+        let asked = prompter.ask(&prompt(), 60).await;
+        assert_eq!(asked, Asked::TimedOut);
+        let mut seen = String::new();
+        while !client.is_idle() {
+            for f in client.next_batch().await.unwrap() {
+                seen.push_str(&serde_json::to_string(&f).unwrap());
+            }
+        }
+        assert!(seen.contains("orrery.consent.request") && seen.contains("orrery.consent.resolved"), "{seen}");
+    }
+
+    /// The first answer on the hub settles it.
+    #[tokio::test]
+    async fn an_answer_on_the_hub_settles_the_prompt() {
+        use orrery_policy::{Asked, Prompter};
+        let publisher = Arc::new(Publisher::new(Hub::new("t")));
+        let prompter = HubPrompter::new(publisher.clone(), "interactive");
+        let hub = publisher.hub().clone();
+        let p = prompt();
+        let id = p.id;
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            hub.answer(id, orrery_proto::ConsentAnswerKind::AllowAlways);
+        });
+        assert_eq!(
+            prompter.ask(&p, 10_000).await,
+            Asked::Answered(orrery_proto::ConsentAnswerKind::AllowAlways)
+        );
+    }
+
+    /// Decision 0041 §2-3, plan 36 task 9: a client attached that cannot answer
+    /// (no consent screen, or no grant) is denied at once, naming why; one
+    /// that can is asked; the client leaving takes it off the board.
+    #[tokio::test]
+    async fn an_attached_client_without_a_consent_screen_denies_at_once() {
+        use orrery_policy::{Asked, Prompter};
+        let publisher = Arc::new(Publisher::new(Hub::new("t")));
+        let prompter = HubPrompter::new(publisher.clone(), "interactive");
+        let guard = publisher
+            .answerers()
+            .register(Err("client \"acme\" has no consent screen".to_owned()));
+        let Asked::Nobody(why) = prompter.ask(&prompt(), 60_000).await else {
+            panic!("an unable client leaves nobody to answer")
+        };
+        assert!(
+            why.contains("no attached client can answer consent")
+                && why.contains("client \"acme\" has no consent screen"),
+            "{why}"
+        );
+        drop(guard);
+        assert_eq!(
+            prompter.ask(&prompt(), 40).await,
+            Asked::TimedOut,
+            "with nobody registered the interactive holder asks as before"
+        );
+    }
+
+    /// Decision 0041 §3: a `run` and an empty `serve` have nobody to answer.
+    #[tokio::test]
+    async fn nobody_able_to_answer_is_denied_at_once_naming_why() {
+        use orrery_policy::{Asked, Prompter};
+        for holder in ["run", "serve"] {
+            let publisher = Arc::new(Publisher::new(Hub::new("t")));
+            let prompter = HubPrompter::new(publisher, holder);
+            let Asked::Nobody(why) = prompter.ask(&prompt(), 60_000).await else {
+                panic!("{holder} has nobody")
+            };
+            assert!(why.contains("no attached client can answer consent"), "{why}");
+        }
     }
 }

@@ -13,6 +13,7 @@ orrery-proto = { workspace = true }
 orrery-ext-api = { workspace = true }
 orrery-config = { path = "../orrery-config" }
 serde = { workspace = true }
+serde_json = { workspace = true }
 toml = { workspace = true }
 thiserror = { workspace = true }
 semver = { workspace = true }
