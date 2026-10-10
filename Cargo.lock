@@ -5264,7 +5264,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-ade"
-version = "0.24.9"
+version = "0.24.10"
 dependencies = [
  "base64 0.22.1",
  "blake3",

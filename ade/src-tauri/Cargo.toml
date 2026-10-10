@@ -1,6 +1,6 @@
 [package]
 name = "orrery-ade"
-version = "0.24.9"
+version = "0.24.10"
 description = "Orrery ADE - agent orchestration"
 authors = ["you"]
 edition = "2021"
