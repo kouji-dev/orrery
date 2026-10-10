@@ -320,6 +320,30 @@ mod tests {
     // moved exe) must REPLACE the prior orrery group, not pile up a second one:
     // detection keys on the binary STEM ("orrery") + "hook --event", not the full
     // path. This is the duplicate-on-reinstall bug.
+    // Updating across the rename (Orrery.exe → orrery-ade.exe) rewrites the old
+    // group to the new binary instead of keeping both.
+    #[test]
+    fn reinstall_after_the_binary_rename_replaces_the_old_group() {
+        let home = tempfile::tempdir().unwrap();
+        ClaudeAdapter
+            .install_hooks(home.path(), &PathBuf::from("/Programs/Orrery/Orrery.exe"))
+            .unwrap();
+        ClaudeAdapter
+            .install_hooks(home.path(), &PathBuf::from("/Programs/Orrery/orrery-ade.exe"))
+            .unwrap();
+
+        let v = read_settings(home.path());
+        let commands: Vec<&str> = v["hooks"]["MessageDisplay"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|g| g["hooks"][0]["command"].as_str())
+            .filter(|c| c.contains("hook --event"))
+            .collect();
+        assert_eq!(commands.len(), 1, "one group after the rename: {commands:?}");
+        assert!(commands[0].contains("orrery-ade.exe"), "points at the new binary: {commands:?}");
+    }
+
     #[test]
     fn reinstall_from_different_path_replaces_not_duplicates() {
         let home = tempfile::tempdir().unwrap();

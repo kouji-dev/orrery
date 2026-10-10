@@ -772,14 +772,21 @@ pub fn merge_json_hooks(
     };
 
     // Detect OUR groups by a PATH-INDEPENDENT marker — the binary's file stem (e.g.
-    // "orrery") — so groups installed from any prior location are all collapsed (no
-    // duplicate on a re-install from a different path). Falls back to the full path
-    // only if the binary somehow has no file stem.
+    // "orrery-ade") — so groups installed from any prior location are all collapsed
+    // (no duplicate on a re-install from a different path). Falls back to the full
+    // path only if the binary somehow has no file stem. Case-insensitive, and the
+    // binary's former names count too: before 0.25.0 it was `Orrery.exe`, and those
+    // groups must be replaced, not kept beside the new one.
     let marker = hook_bin
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| hook_bin.display().to_string());
-    let is_orrery = |group: &Value| -> bool { group_is_orrery(group, &marker) };
+        .unwrap_or_else(|| hook_bin.display().to_string())
+        .to_lowercase();
+    let is_orrery = |group: &Value| -> bool {
+        std::iter::once(marker.as_str())
+            .chain(LEGACY_HOOK_STEMS.iter().copied())
+            .any(|m| group_is_orrery(group, m))
+    };
 
     for event in events {
         // Keep every existing non-orrery group; treat a non-array as empty.
@@ -795,13 +802,18 @@ pub fn merge_json_hooks(
     std::fs::write(path, serde_json::to_vec_pretty(&Value::Object(root))?)
 }
 
+/// Stems the hook binary had in earlier releases (lowercase). `Orrery.exe` until
+/// 0.25.0, renamed to `orrery-ade.exe` so it no longer shares an image name with
+/// the harness CLI.
+const LEGACY_HOOK_STEMS: &[&str] = &["orrery"];
+
 /// True if any string value anywhere in `group` contains both the binary `marker`
-/// (its file stem, e.g. "orrery") and `"hook --event"` — i.e. this group was
-/// installed by orrery, from any path. Recursive so it is agnostic to the group's
-/// shape.
+/// (a lowercase file stem, e.g. "orrery-ade") and `"hook --event"`, ignoring case —
+/// i.e. this group was installed by orrery, from any path. Recursive so it is
+/// agnostic to the group's shape.
 fn group_is_orrery(group: &Value, marker: &str) -> bool {
     match group {
-        Value::String(s) => s.contains(marker) && s.contains("hook --event"),
+        Value::String(s) => s.to_lowercase().contains(marker) && s.contains("hook --event"),
         Value::Array(a) => a.iter().any(|v| group_is_orrery(v, marker)),
         Value::Object(m) => m.values().any(|v| group_is_orrery(v, marker)),
         _ => false,
