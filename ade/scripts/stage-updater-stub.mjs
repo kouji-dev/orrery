@@ -1,6 +1,7 @@
 // Builds the branded updater stub (ade/src-tauri/updater-stub) in release mode
 // and stages it where tauri.conf.json's bundle.resources expects it
-// (ade/src-tauri/binaries/orrery-updater.exe). The cargo target dir is the
+// (ade/src-tauri/binaries/orrery-updater.exe). The cargo target dir is
+// $CARGO_TARGET_DIR when set (a shared cache across worktrees), else the
 // workspace root's target/, one level above ade/. Runs in beforeBuildCommand
 // AND beforeDevCommand — tauri-build validates the resource path on EVERY
 // cargo build of the app, so a fresh clone must run this once before
@@ -34,8 +35,9 @@ if (build.status !== 0) {
 
 const out = join(srcTauri, "binaries");
 mkdirSync(out, { recursive: true });
+const target = process.env.CARGO_TARGET_DIR || join(root, "..", "target");
 copyFileSync(
-  join(root, "..", "target", "release", "orrery-updater.exe"),
+  join(target, "release", "orrery-updater.exe"),
   join(out, "orrery-updater.exe"),
 );
 console.log("stage-updater-stub: staged src-tauri/binaries/orrery-updater.exe");
