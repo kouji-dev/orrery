@@ -145,6 +145,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: release-files-${{ matrix.slug }}
+          retention-days: 1
           path: dist-release/
 
   publish:
