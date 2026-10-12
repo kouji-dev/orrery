@@ -12,6 +12,7 @@ mod defender;
 mod extensions;
 mod fs;
 mod git;
+mod harness;
 mod history;
 mod hooks;
 mod libsrc;
@@ -362,6 +363,12 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(core::logger::plugin())
         .invoke_handler(tauri::generate_handler![
+            harness::harness_node_ensure,
+            harness::harness_node_status,
+            harness::harness_control,
+            harness::harness_events,
+            harness::harness_events_close,
+            harness::harness_session_new,
             projects::commands::project_list,
             projects::commands::project_create,
             projects::commands::project_update,

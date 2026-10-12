@@ -9,7 +9,7 @@
 import { render } from "ink-testing-library";
 import { describe, expect, it } from "vitest";
 
-import { type Frame, SurfaceStore, conformance } from "@orrery/client";
+import { type Frame, SurfaceStore, conformance } from "@orrery/client/node";
 
 import { App } from "../src/app.js";
 import { styleOf } from "../src/paint.js";

@@ -180,8 +180,10 @@ export class CommandRegistryService {
       // Guard: Alt+N while the queue is already open belongs to its own
       // next/prev handling — re-opening would reset the index.
       c({ id: "queue.peek", label: "Needs You — Unblock Queue", group: "Navigate", icon: "bell", kbd: "Alt+n", run: () => { if (this.overlay()?.kind !== "peek") this.open("peek"); } }),
-      c({ id: "view.orchestrator", label: "Open Orchestrator", group: "Navigate", icon: "grid", run: () => this.ui.selectTab("orchestrator") }),
-      c({ id: "view.backlog", label: "Open Backlog", group: "Navigate", icon: "archive", run: () => this.ui.openBacklog() }),
+      c({ id: "view.orchestrator", label: "Open Orchestrator", group: "Navigate", icon: "grid", kbd: "Ctrl+1", run: () => this.ui.selectTab("orchestrator") }),
+      c({ id: "view.backlog", label: "Open Backlog", group: "Navigate", icon: "archive", kbd: "Ctrl+2", run: () => this.ui.openBacklog() }),
+      // platform plan 05: a chat on the harness — the picker opens first.
+      c({ id: "chat.open", label: "New Harness Chat…", group: "Navigate", icon: "chat", run: () => this.ui.openChat() }),
       c({
         id: "tab.close", label: "Close Tab", group: "Navigate", icon: "x",
         enabled: tabKind !== "orchestrator" && activeTab !== "backlog",
@@ -204,7 +206,7 @@ export class CommandRegistryService {
       c({ id: "git.localHistory", label: "Local History", group: "Git", icon: "clock", run: () => this.toolWindow.toggle("history") }),
 
       // ---- agents ----
-      c({ id: "agent.spawn", label: "Spawn Agent…", group: "Agents", icon: "bolt", run: () => this.ui.openSpawn(ag?.projectId ?? this.projects.all()[0]?.id ?? null) }),
+      c({ id: "agent.spawn", label: "Spawn Agent…", group: "Agents", icon: "bolt", kbd: "Ctrl+Shift+n", run: () => this.ui.openSpawn(ag?.projectId ?? this.projects.all()[0]?.id ?? null) }),
       c({
         id: "agent.pauseResume",
         label: ag?.status === "running" ? `Pause ${ag.name}` : `Run ${ag?.name ?? "Agent"}`,

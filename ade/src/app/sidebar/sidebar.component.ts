@@ -18,29 +18,34 @@ import { FilesRootService } from "./files/files-root.service";
   imports: [IconComponent, ProjectGroupComponent, SidebarFilesComponent, KjButtonComponent, KjBadgeComponent, KjInputComponent, KjInputGroupAddonComponent, KjInputGroupComponent],
   template: `
     <aside style="display:flex;flex-direction:column;min-height:0;background:var(--panel);border-right:1px solid var(--hair)">
-      <div style="padding:var(--sp-5) var(--sp-6) var(--sp-4);border-bottom:1px solid var(--hair)">
-        <!-- Backlog nav entry — design/app.html NavRow (4569): idle transparent,
-             active = panel-3 ground + hairline ring + a 2.5px --ui-ind bar on the
-             sidebar's left edge. -->
-        <div style="position:relative;margin-bottom:var(--sp-3)">
-          @if (backlogActive()) {
-            <span style="position:absolute;left:calc(-1 * var(--sp-6));top:7px;bottom:7px;width:2.5px;border-radius:3px;background:var(--ui-ind)"></span>
-          }
-          <kj-button
-            class="nav-row"
-            [class.active]="backlogActive()"
-            kjVariant="ghost"
-            [kjFullWidth]="true"
-            (click)="ui.openBacklog()"
-            style="display:flex;--kj-button-gap:var(--sp-3);--kj-button-padding-y:var(--sp-2);--kj-button-padding-x:var(--sp-3);--kj-button-radius:var(--r-md);--kj-button---kj-button-height:auto;--kj-button-justify:flex-start"
-          >
-            <app-icon name="columns" size="sm" [color]="backlogActive() ? 'var(--ui-ink)' : 'var(--ink-3)'" />
-            <span style="font-weight:var(--fw-medium)">Backlog</span>
-            @if (openTicketCount() > 0) {
-              <kj-badge class="tnum">{{ openTicketCount() }}</kj-badge>
+      <!-- nav section (App-02): Orchestrator + Backlog NavRows on an 8px pad.
+           design NavRow: idle transparent, active = panel-3 ground + hairline
+           ring + a 2.5px --ui-ind bar on the sidebar's left edge. -->
+      <div class="sb-nav" style="padding:var(--sp-4);border-bottom:1px solid var(--hair);display:flex;flex-direction:column;gap:var(--sp-1)">
+        @for (n of navRows; track n.kind) {
+          @let on = ui.activeTabKind() === n.kind;
+          <div style="position:relative">
+            @if (on) {
+              <span style="position:absolute;left:calc(-1 * var(--sp-4));top:7px;bottom:7px;width:2.5px;border-radius:3px;background:var(--ui-ind)"></span>
             }
-          </kj-button>
-        </div>
+            <kj-button
+              class="nav-row"
+              [class.active]="on"
+              kjVariant="ghost"
+              [kjFullWidth]="true"
+              (click)="openNav(n.kind)"
+              style="display:flex"
+            >
+              <app-icon [name]="n.icon" size="sm" [color]="on ? 'var(--ui-ink)' : 'var(--ink-3)'" />
+              <span style="font-weight:var(--fw-medium)">{{ n.label }}</span>
+              @if (n.kind === 'backlog' && openTicketCount() > 0) {
+                <kj-badge class="tnum">{{ openTicketCount() }}</kj-badge>
+              }
+            </kj-button>
+          </div>
+        }
+      </div>
+      <div style="padding:var(--sp-5) var(--sp-6) var(--sp-4);border-bottom:1px solid var(--hair)">
         <!-- nowrap + the collapse button owning the auto-margin keeps it pinned
              to the far right of THIS row whatever the counts do -->
         <div style="display:flex;align-items:center;flex-wrap:nowrap;gap:var(--sp-3);margin-bottom:var(--sp-4);min-width:0">
@@ -131,6 +136,14 @@ import { FilesRootService } from "./files/files-root.service";
         --kj-badge-padding-x: var(--sp-3);
         margin-left: auto;
       }
+      kj-button.nav-row ::ng-deep .kj-button {
+        --kj-button-gap: var(--sp-3);
+        --kj-button-padding-y: round(calc(7px * var(--density)), 1px);
+        --kj-button-padding-x: round(calc(9px * var(--density)), 1px);
+        --kj-button-radius: var(--r-md);
+        --kj-button-height: auto;
+        --kj-button-justify: flex-start;
+      }
       kj-button.nav-row:not(.active) ::ng-deep .kj-button:hover {
         --kj-button-bg: var(--panel-2);
       }
@@ -168,8 +181,15 @@ export class SidebarComponent {
   readonly openTicketCount = computed(
     () => this.ticketsStore.all().filter((t) => t.status !== "done").length,
   );
-  /** The backlog tab is the active one — drives the NavRow's active skin. */
-  readonly backlogActive = computed(() => this.ui.activeTabKind() === "backlog");
+  /** The sidebar's NavRows (App-02): the two fixed tabs. */
+  readonly navRows = [
+    { kind: "orchestrator", label: "Orchestrator", icon: "grid" },
+    { kind: "backlog", label: "Backlog", icon: "columns" },
+  ] as const;
+  openNav(kind: "orchestrator" | "backlog") {
+    if (kind === "backlog") this.ui.openBacklog();
+    else this.ui.selectTab(this.ui.tabs().find((t) => t.kind === "orchestrator")?.id ?? "orchestrator");
+  }
 
   /**
    * The filter reads PROJECT-FIRST: a query that hits a project's name keeps

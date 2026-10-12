@@ -31,7 +31,7 @@ import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
   imports: [IconComponent, VersionBadgeComponent, IndexChipComponent, LspChipComponent, KjButton, KjTooltipContent, KjTooltipTrigger],
   template: `
     <footer
-      style="display:flex;align-items:center;gap:var(--sp-6);padding:0 var(--sp-6);background:var(--panel);border-top:1px solid var(--hair);color:var(--ink-3)"
+      style="display:flex;align-items:center;gap:var(--sp-6);padding:0 round(calc(14px * var(--density)), 1px);background:var(--panel);border-top:1px solid var(--hair);color:var(--ink-3);font-size:var(--fs-badge)"
     >
       <span style="display:flex;gap:var(--sp-3);align-items:center">
         <span class="dot running" style="background:var(--st-running)"></span

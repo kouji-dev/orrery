@@ -1,0 +1,601 @@
+//! The chat panel's way to the harness (platform plan 05).
+//!
+//! The ADE's chat (`@orrery/chat` in the webview) draws a session of the
+//! harness's `orrery node`. This module is the webview's side door to the
+//! **local** node:
+//!
+//! - [`harness_node_ensure`]: read `~/.orrery/node/node.json`; when no node
+//!   answers, run `orrery node up` and read it again. Hands the webview the
+//!   node's HTTP endpoint (loopback: no token, platform plan 01).
+//! - [`harness_control`]: `POST /control` on it.
+//! - [`harness_events`] / [`harness_events_close`]: `GET /events` as SSE, each
+//!   `data:` line handed to the webview through a [`Channel`].
+//! - [`harness_session_new`]: start a session (`?session=new`) and name it.
+//!
+//! Why a side door: the node's HTTP listener sends no CORS headers, so the
+//! webview's origin (`http://tauri.localhost`) cannot `fetch` it. The calls
+//! here are the SDK's `HttpSseTransport`, moved to this side of the IPC; the
+//! frames are untouched. They only ever reach **loopback**: the webview cannot
+//! use this as a proxy to anywhere else. A relayed session goes from the
+//! webview straight to the relay over WebSocket (no CORS on a WebSocket).
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tauri::ipc::Channel;
+
+use crate::agents::adapters::resolve;
+
+/// What `orrery node run` writes about itself (`orrery-cli/src/cmd/node.rs` `NodeFile`).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct NodeFile {
+    pub pid: u32,
+    #[serde(default)]
+    pub pipe: String,
+    pub http: String,
+    #[serde(default)]
+    pub fingerprint: String,
+    #[serde(default)]
+    pub started_ms: u64,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub workspace: String,
+}
+
+/// What the webview gets: where the local node listens.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeEndpoint {
+    /// `http://127.0.0.1:<port>`.
+    pub http: String,
+    /// A bearer token. `None` on loopback, which the node takes without one.
+    pub token: Option<String>,
+    pub fingerprint: String,
+    pub pid: u32,
+    pub version: String,
+    pub workspace: String,
+    /// Whether this call started it.
+    pub started: bool,
+}
+
+/// One message on an events channel.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "t", rename_all = "camelCase")]
+pub enum StreamMsg {
+    /// One SSE `data:` payload: an AG-UI frame as JSON text.
+    Frame { data: String },
+    /// The stream ended: `error` is `None` for a clean close.
+    End { error: Option<String> },
+}
+
+/// `~/.orrery/node`, as the harness spells it (`HOME`, then `USERPROFILE`).
+fn node_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|h| h.join(".orrery").join("node"))
+}
+
+/// `node.json`, if there is one and it parses.
+pub fn read_node_file(dir: &Path) -> Option<NodeFile> {
+    let text = std::fs::read_to_string(dir.join("node.json")).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Only loopback HTTP: this module is never a proxy to anywhere else.
+pub fn loopback_base(base: &str) -> Result<String, String> {
+    let url = tauri::Url::parse(base).map_err(|e| format!("`{base}` is not a URL: {e}"))?;
+    if url.scheme() != "http" {
+        return Err(format!("`{base}`: the local node is reached over http://127.0.0.1 only"));
+    }
+    let host = url.host_str().unwrap_or_default();
+    let ok = host.eq_ignore_ascii_case("localhost")
+        || host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    if !ok {
+        return Err(format!(
+            "`{base}` is not this machine: a node elsewhere is reached through the relay"
+        ));
+    }
+    Ok(base.trim_end_matches('/').to_owned())
+}
+
+fn client() -> Result<reqwest::Client, String> {
+    // reqwest is built `rustls-no-provider` (the updater's stack): a client
+    // cannot be built until a process-wide provider is installed, even for
+    // plain http. Installing ring a second time is a harmless `Err`.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::builder()
+        .user_agent(concat!("orrery-ade/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(5))
+        .no_proxy()
+        .build()
+        .map_err(|e| format!("http client: {e}"))
+}
+
+fn with_token(req: reqwest::RequestBuilder, token: Option<&str>) -> reqwest::RequestBuilder {
+    match token {
+        Some(t) if !t.is_empty() => req.bearer_auth(t),
+        _ => req,
+    }
+}
+
+async fn control(
+    base: &str,
+    token: Option<&str>,
+    body: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let base = loopback_base(base)?;
+    let resp = with_token(client()?.post(format!("{base}/control")), token)
+        .timeout(Duration::from_secs(30))
+        .header("content-type", "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+        .map_err(|e| format!("POST /control: {e}"))?;
+    let status = resp.status();
+    let text = resp.text().await.map_err(|e| format!("POST /control: {e}"))?;
+    if !status.is_success() {
+        return Err(format!("POST /control: {} {}", status.as_u16(), text.trim()));
+    }
+    if text.trim().is_empty() {
+        return Ok(serde_json::Value::Null);
+    }
+    serde_json::from_str(&text).map_err(|e| format!("POST /control: not JSON ({e})"))
+}
+
+/// The session ids `sessions.list` names, with when each started.
+async fn session_ids(base: &str, token: Option<&str>) -> Result<Vec<(String, u64)>, String> {
+    let v = control(base, token, &serde_json::json!({ "t": "sessions.list" })).await?;
+    Ok(v["sessions"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|r| {
+                    Some((
+                        r["id"].as_str()?.to_owned(),
+                        r["started_ms"].as_u64().unwrap_or(0),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+/// Whether the node in `file` answers.
+async fn answers(file: &NodeFile) -> bool {
+    session_ids(&file.http, None).await.is_ok()
+}
+
+/// A path the installed ADE lives under: never run as the harness CLI (its
+/// `orrery.exe` is the desktop app; running it would open a second window).
+fn is_installed_app(p: &Path) -> bool {
+    let s = p.to_string_lossy().to_ascii_lowercase().replace('/', "\\");
+    s.contains("\\programs\\orrery\\") || std::env::current_exe().is_ok_and(|me| me == p)
+}
+
+/// The harness `orrery` binary: `ORRERY_HARNESS_BIN`, else the first `orrery`
+/// on PATH that answers `node status --json` (the ADE's own hook CLI and the
+/// desktop app are both named `orrery` too, and answer neither).
+fn harness_bin() -> Result<PathBuf, String> {
+    if let Some(p) = std::env::var_os("ORRERY_HARNESS_BIN").map(PathBuf::from) {
+        if p.is_file() {
+            return Ok(p);
+        }
+        return Err(format!(
+            "ORRERY_HARNESS_BIN names {}, which is not a file",
+            p.display()
+        ));
+    }
+    let extra: Vec<PathBuf> = resolve::in_home(&[".orrery", "bin"]).into_iter().collect();
+    for cand in resolve::candidates("orrery", &extra) {
+        if is_installed_app(&cand) {
+            continue;
+        }
+        let out = crate::core::proc::cmd(&cand)
+            .args(["node", "status", "--json"])
+            .output();
+        if let Ok(out) = out {
+            let ok = out.status.success()
+                && serde_json::from_slice::<serde_json::Value>(&out.stdout)
+                    .is_ok_and(|v| v.get("running").is_some());
+            if ok {
+                return Ok(cand);
+            }
+        }
+    }
+    Err("no harness `orrery` found: install the Orrery Harness CLI, or set ORRERY_HARNESS_BIN to its path".into())
+}
+
+/// Extra arguments for `node up`, from `ORRERY_HARNESS_ARGS` (space separated):
+/// a fixture provider in a test, say.
+fn extra_args() -> Vec<String> {
+    std::env::var("ORRERY_HARNESS_ARGS")
+        .map(|s| s.split_whitespace().map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+/// `orrery [--workspace <ws>] [extra…] node up`. Blocks until `up` returns,
+/// which is once the node has written where it listens (or failed saying why).
+///
+/// Never `output()`: the node `up` starts inherits `up`'s stdout and stderr,
+/// so reading them to EOF would wait for the node to exit. `up` writes its
+/// stderr to a file instead, read back only when it fails.
+fn node_up(workspace: Option<&str>) -> Result<(), String> {
+    let bin = harness_bin()?;
+    let log_path = std::env::temp_dir().join(format!("orrery-ade-node-up-{}.log", std::process::id()));
+    let log = std::fs::File::create(&log_path)
+        .map_err(|e| format!("could not write {}: {e}", log_path.display()))?;
+    let mut cmd = crate::core::proc::cmd(&bin);
+    if let Some(ws) = workspace.filter(|w| !w.is_empty()) {
+        cmd.args(["--workspace", ws]);
+    }
+    cmd.args(extra_args())
+        .args(["node", "up"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(log);
+    let status = cmd
+        .status()
+        .map_err(|e| format!("could not run {}: {e}", bin.display()))?;
+    let said = std::fs::read_to_string(&log_path).unwrap_or_default();
+    let _ = std::fs::remove_file(&log_path);
+    if status.success() {
+        return Ok(());
+    }
+    let tail: Vec<&str> = said.trim_end().lines().rev().take(6).collect();
+    Err(format!(
+        "`orrery node up` failed ({status}): {}",
+        tail.into_iter().rev().collect::<Vec<_>>().join(" / ")
+    ))
+}
+
+fn endpoint(file: NodeFile, started: bool) -> NodeEndpoint {
+    NodeEndpoint {
+        http: file.http,
+        token: None,
+        fingerprint: file.fingerprint,
+        pid: file.pid,
+        version: file.version,
+        workspace: file.workspace,
+        started,
+    }
+}
+
+/// The local node's endpoint, starting it when none answers.
+#[tauri::command]
+pub async fn harness_node_ensure(workspace: Option<String>) -> Result<NodeEndpoint, String> {
+    let dir = node_dir().ok_or("no home directory: the node keeps its file under ~/.orrery/node")?;
+    if let Some(file) = read_node_file(&dir) {
+        if answers(&file).await {
+            return Ok(endpoint(file, false));
+        }
+    }
+    tauri::async_runtime::spawn_blocking(move || node_up(workspace.as_deref()))
+        .await
+        .map_err(|e| e.to_string())??;
+    let file = read_node_file(&dir)
+        .ok_or("`orrery node up` returned, but wrote no ~/.orrery/node/node.json")?;
+    if !answers(&file).await {
+        return Err(format!(
+            "the node says it listens on {}, but it does not answer",
+            file.http
+        ));
+    }
+    Ok(endpoint(file, true))
+}
+
+/// The local node's endpoint if one answers; never starts one.
+#[tauri::command]
+pub async fn harness_node_status() -> Result<Option<NodeEndpoint>, String> {
+    let Some(dir) = node_dir() else {
+        return Ok(None);
+    };
+    match read_node_file(&dir) {
+        Some(file) if answers(&file).await => Ok(Some(endpoint(file, false))),
+        _ => Ok(None),
+    }
+}
+
+/// `POST /control` on the local node.
+#[tauri::command]
+pub async fn harness_control(
+    base: String,
+    token: Option<String>,
+    body: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    control(&base, token.as_deref(), &body).await
+}
+
+type Streams = Mutex<HashMap<u32, tauri::async_runtime::JoinHandle<()>>>;
+
+fn streams() -> &'static Streams {
+    static S: OnceLock<Streams> = OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+static NEXT_STREAM: AtomicU32 = AtomicU32::new(1);
+
+/// Split an SSE buffer into its complete blocks' `data:` payloads, keeping the rest.
+pub fn drain_sse(buffer: &mut String) -> Vec<String> {
+    if buffer.contains('\r') {
+        *buffer = buffer.replace("\r\n", "\n");
+    }
+    let mut out = Vec::new();
+    while let Some(at) = buffer.find("\n\n") {
+        let block: String = buffer.drain(..at + 2).collect();
+        for line in block.lines() {
+            if let Some(data) = line
+                .strip_prefix("data: ")
+                .or_else(|| line.strip_prefix("data:"))
+            {
+                out.push(data.to_owned());
+            }
+        }
+    }
+    out
+}
+
+/// `GET /events?<query>` on the local node. Resolves once the node has
+/// accepted (a refusal comes back as the error, in the node's words) with the
+/// stream's id; frames then arrive on `on_frame`, and an `end` message closes it.
+#[tauri::command]
+pub async fn harness_events(
+    base: String,
+    token: Option<String>,
+    query: String,
+    on_frame: Channel<StreamMsg>,
+) -> Result<u32, String> {
+    let base = loopback_base(&base)?;
+    let query = query.trim_start_matches('?');
+    let url = if query.is_empty() {
+        format!("{base}/events")
+    } else {
+        format!("{base}/events?{query}")
+    };
+    let resp = with_token(client()?.get(&url), token.as_deref())
+        .header("accept", "text/event-stream")
+        .send()
+        .await
+        .map_err(|e| format!("GET /events: {e}"))?;
+    if !resp.status().is_success() {
+        let status = resp.status().as_u16();
+        let why = resp.text().await.unwrap_or_default();
+        return Err(format!("GET /events: {status} {}", why.trim())
+            .trim()
+            .to_owned());
+    }
+    let id = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
+    let task = tauri::async_runtime::spawn(async move {
+        let mut resp = resp;
+        let mut buffer = String::new();
+        let mut pending: Vec<u8> = Vec::new();
+        let error = loop {
+            match resp.chunk().await {
+                Ok(Some(chunk)) => {
+                    pending.extend_from_slice(&chunk);
+                    // Keep a partial UTF-8 sequence for the next chunk.
+                    let valid = match std::str::from_utf8(&pending) {
+                        Ok(s) => s.len(),
+                        Err(e) => e.valid_up_to(),
+                    };
+                    buffer.push_str(std::str::from_utf8(&pending[..valid]).unwrap_or_default());
+                    pending.drain(..valid);
+                    for data in drain_sse(&mut buffer) {
+                        if on_frame.send(StreamMsg::Frame { data }).is_err() {
+                            return; // the webview went away
+                        }
+                    }
+                }
+                Ok(None) => break None,
+                Err(e) => break Some(format!("GET /events: {e}")),
+            }
+        };
+        let _ = on_frame.send(StreamMsg::End { error });
+        if let Ok(mut map) = streams().lock() {
+            map.remove(&id);
+        }
+    });
+    if let Ok(mut map) = streams().lock() {
+        map.insert(id, task);
+    }
+    Ok(id)
+}
+
+/// Close a stream [`harness_events`] opened. Closing an unknown id is a no-op.
+#[tauri::command]
+pub fn harness_events_close(id: u32) {
+    let task = streams().lock().ok().and_then(|mut m| m.remove(&id));
+    if let Some(task) = task {
+        task.abort();
+    }
+}
+
+/// Start a session on the local node and say its id.
+///
+/// The node starts one for `GET /events?session=new` but does not name it in
+/// the answer, so the id is the one `sessions.list` gained (the newest, if two
+/// people started one at once). The stream is closed again: a session outlives
+/// its clients.
+#[tauri::command]
+pub async fn harness_session_new(base: String, token: Option<String>) -> Result<String, String> {
+    let base = loopback_base(&base)?;
+    let before: Vec<String> = session_ids(&base, token.as_deref())
+        .await?
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    let resp = with_token(
+        client()?.get(format!("{base}/events?session=new")),
+        token.as_deref(),
+    )
+    .send()
+    .await
+    .map_err(|e| format!("GET /events?session=new: {e}"))?;
+    if !resp.status().is_success() {
+        let status = resp.status().as_u16();
+        let why = resp.text().await.unwrap_or_default();
+        return Err(format!(
+            "the node did not start a session: {status} {}",
+            why.trim()
+        ));
+    }
+    let after = session_ids(&base, token.as_deref()).await;
+    drop(resp);
+    newest_added(&before, &after?)
+        .ok_or_else(|| "the node started a session but `sessions.list` does not name it".into())
+}
+
+/// The id in `after` that `before` lacks; the newest when several.
+pub fn newest_added(before: &[String], after: &[(String, u64)]) -> Option<String> {
+    after
+        .iter()
+        .filter(|(id, _)| !before.contains(id))
+        .max_by_key(|(_, started)| *started)
+        .map(|(id, _)| id.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loopback_only() {
+        assert_eq!(
+            loopback_base("http://127.0.0.1:7420/").unwrap(),
+            "http://127.0.0.1:7420"
+        );
+        assert!(loopback_base("http://localhost:1").is_ok());
+        assert!(loopback_base("http://[::1]:1").is_ok());
+        let far = loopback_base("http://10.0.0.2:7420").unwrap_err();
+        assert!(far.contains("relay"), "{far}");
+        assert!(loopback_base("https://127.0.0.1:1").is_err());
+        assert!(loopback_base("file:///etc/passwd").is_err());
+    }
+
+    #[test]
+    fn sse_blocks_split_and_keep_the_rest() {
+        let mut b = String::from("data: {\"seq\":1}\r\n\r\n: ping\n\ndata: {\"seq\":2}\n\ndata: {\"se");
+        assert_eq!(
+            drain_sse(&mut b),
+            vec!["{\"seq\":1}".to_owned(), "{\"seq\":2}".to_owned()]
+        );
+        assert_eq!(b, "data: {\"se");
+        b.push_str("q\":3}\n\n");
+        assert_eq!(drain_sse(&mut b), vec!["{\"seq\":3}".to_owned()]);
+        assert!(b.is_empty());
+    }
+
+    #[test]
+    fn the_new_session_is_the_one_added() {
+        let before = vec!["a".to_owned()];
+        let after = vec![
+            ("a".to_owned(), 1),
+            ("b".to_owned(), 5),
+            ("c".to_owned(), 9),
+        ];
+        assert_eq!(newest_added(&before, &after).as_deref(), Some("c"));
+        assert_eq!(newest_added(&before, &[("a".to_owned(), 1)]), None);
+    }
+
+    #[test]
+    fn node_file_reads_what_the_node_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("node.json"),
+            r#"{"pid":7,"pipe":"pipe:x","http":"http://127.0.0.1:9","fingerprint":"ab","started_ms":1,"version":"0.1.0","workspace":"/w"}"#,
+        )
+        .unwrap();
+        let f = read_node_file(dir.path()).unwrap();
+        assert_eq!((f.pid, f.http.as_str()), (7, "http://127.0.0.1:9"));
+        assert!(read_node_file(&dir.path().join("nope")).is_none());
+    }
+
+    #[test]
+    fn the_installed_app_is_never_the_harness() {
+        assert!(is_installed_app(Path::new(
+            r"C:\Users\x\AppData\Local\Programs\Orrery\orrery.exe"
+        )));
+        assert!(!is_installed_app(Path::new(r"C:\Users\x\.cargo\bin\orrery.exe")));
+    }
+
+    /// The real thing: `orrery node up` from `ORRERY_HARNESS_BIN`, in a
+    /// sandboxed home, on the fixture provider (no paid API). A turn
+    /// submitted through `harness_control` comes back on `GET /events`.
+    /// `cargo test -p orrery-ade --lib harness -- --ignored`, with
+    /// `ORRERY_HARNESS_BIN` naming a harness build.
+    #[test]
+    #[ignore = "needs a harness `orrery` build in ORRERY_HARNESS_BIN"]
+    fn a_real_node_starts_and_runs_a_fixture_turn() {
+        let Some(_) = std::env::var_os("ORRERY_HARNESS_BIN") else {
+            return;
+        };
+        let home = tempfile::tempdir().unwrap();
+        let ws = tempfile::tempdir().unwrap();
+        let stream = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../harness/clients/conformance/streams/text-turn.jsonl");
+        std::env::set_var("HOME", home.path());
+        std::env::set_var("USERPROFILE", home.path());
+        std::env::set_var("ProgramData", home.path().join("ProgramData"));
+        std::env::set_var(
+            "ORRERY_HARNESS_ARGS",
+            format!(
+                "--state-dir {} --provider fixture:{}",
+                ws.path().join(".orrery").display(),
+                stream.display()
+            ),
+        );
+        tauri::async_runtime::block_on(async {
+            let ws_path = ws.path().display().to_string();
+            let node = harness_node_ensure(Some(ws_path.clone())).await.unwrap();
+            assert!(node.started, "{node:?}");
+            assert!(loopback_base(&node.http).is_ok(), "{}", node.http);
+            let again = harness_node_ensure(Some(ws_path)).await.unwrap();
+            assert!(!again.started, "a running node is reused");
+
+            let id = harness_session_new(node.http.clone(), None).await.unwrap();
+            let submitted = control(
+                &node.http,
+                None,
+                &serde_json::json!({ "t": "turn.submit", "id": "00000000-0000-4000-8000-000000000001", "session": id, "input": { "text": "hello" } }),
+            )
+            .await
+            .unwrap();
+            assert!(submitted.get("turn").is_some(), "{submitted}");
+
+            let mut resp = client()
+                .unwrap()
+                .get(format!("{}/events?session={id}&since=0", node.http))
+                // The whole read is bounded: a stalled stream fails the test, never hangs it.
+                .timeout(Duration::from_secs(20))
+                .send()
+                .await
+                .unwrap();
+            assert!(resp.status().is_success());
+            let mut buffer = String::new();
+            let mut types = Vec::new();
+            while !types.iter().any(|t: &String| t == "RUN_FINISHED") {
+                let Ok(Some(chunk)) = resp.chunk().await else {
+                    break;
+                };
+                buffer.push_str(&String::from_utf8_lossy(&chunk));
+                for data in drain_sse(&mut buffer) {
+                    let v: serde_json::Value = serde_json::from_str(&data).unwrap();
+                    types.push(v["type"].as_str().unwrap_or_default().to_owned());
+                }
+            }
+            let _ = control(&node.http, None, &serde_json::json!({ "t": "node.stop" })).await;
+            assert!(types.iter().any(|t| t == "TEXT_MESSAGE_CONTENT"), "{types:?}");
+            assert!(types.iter().any(|t| t == "RUN_FINISHED"), "{types:?}");
+        });
+    }
+}

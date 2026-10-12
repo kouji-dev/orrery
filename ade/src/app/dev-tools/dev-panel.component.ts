@@ -446,7 +446,7 @@ type Sort = { key: string; dir: number };
 /* The corner-panel box and its entrance are shared recipes in styles.css
    (.corner-panel / @keyframes pop-up). Anchoring is the design's (orrery-v2):
    the console pops up from its status-bar chip, right above the footer. */
-.dvcon{right:10px;bottom:calc(var(--statusbar-h) + 10px);z-index:91;width: round(calc(860px * var(--density)), 1px);max-width:calc(100vw - 20px);
+.dvcon{right:10px;bottom:calc(var(--statusbar-h) + 10px);z-index:91;width: round(calc(880px * var(--density)), 1px);max-width:calc(100vw - 20px);
   max-height:calc(100vh - var(--topbar-h) - var(--statusbar-h) - 26px);display:flex;flex-direction:column;}
 .dvcon .dvc-head{gap:var(--sp-5);padding:var(--sp-4) var(--sp-5) var(--sp-4) var(--sp-6);background:linear-gradient(180deg,var(--panel-3),var(--panel));}
 .dvc-brand{display:flex;align-items:center;color:var(--ui-ink);}
@@ -514,7 +514,7 @@ type Sort = { key: string; dir: number };
 .dvc-branch{color:var(--ink-3);max-width: round(calc(120px * var(--density)), 1px);display:inline-block;vertical-align:bottom;}
 .dvc-detail>td{padding:0;border-bottom:1px solid var(--hair);background:var(--bg);}
 .dvc-din{padding:var(--sp-6) var(--sp-6) var(--sp-6) var(--sp-11);display:flex;flex-direction:column;gap:var(--sp-5);animation:dvcexp .22s ease;}
-@keyframes dvcexp{from{opacity:0;transform:translateY(-3px);}to{opacity:1;transform:none;}}
+@keyframes dvcexp{from{transform:translateY(-3px);}to{transform:none;}}
 .dvc-kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:var(--sp-2) var(--sp-8);}
 .dvc-kv .r{display:flex;gap:var(--sp-4);align-items:baseline;}
 .dvc-kv .k{color:var(--ink-4);min-width: round(calc(74px * var(--density)), 1px);}

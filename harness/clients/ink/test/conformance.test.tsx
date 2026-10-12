@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { render } from "ink-testing-library";
 import { describe, expect, it } from "vitest";
 
-import { conformance } from "@orrery/client";
+import { conformance } from "@orrery/client/node";
 
 import { Turn } from "../src/turn.js";
 
@@ -98,7 +98,7 @@ describe("the third-party proof", () => {
         expect(specifier, `${file} reaches outside the package`).not.toMatch(/^\.\.\/\.\./);
         if (specifier.startsWith("@orrery/")) {
           expect(
-            PUBLISHED.includes(specifier) || specifier.startsWith("@orrery/protocol/"),
+            PUBLISHED.includes(specifier) || specifier.startsWith("@orrery/protocol/") || specifier === "@orrery/client/node",
             `${file} imports ${specifier}`,
           ).toBe(true);
         }

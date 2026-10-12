@@ -26,7 +26,7 @@ const luma = (c: number): number => ((c >> 16) & 0xff) * 3 + ((c >> 8) & 0xff) *
 /** The glyph the definition shows for `state` `ms` into it. Empty when it has none. */
 export function glyphAt(def: AnimDef, state: string, ms: number): string {
   const all = def.glyphs ?? {};
-  const g = all[state] ?? all.idle ?? Object.values(all)[0];
+  const g = all[state] ?? all["idle"] ?? Object.values(all)[0];
   if (!g || g.frames.length === 0) return "";
   return g.frames[Math.floor(ms / Math.max(g.ms, 1)) % g.frames.length]!;
 }
@@ -47,7 +47,7 @@ export function pixelCells(def: AnimDef, theme: string, state: string, ms: numbe
   const px = def.pixel;
   if (!px) return blank();
   const set = px.themes[themeOf(def, theme).name] ?? Object.values(px.themes)[0];
-  const st = set?.[stateOf(def, state)] ?? set?.idle ?? Object.values(set ?? {})[0];
+  const st = set?.[stateOf(def, state)] ?? set?.["idle"] ?? Object.values(set ?? {})[0];
   if (!st || st.frames.length === 0) return blank();
   const rows = st.frames[frameIndex({ fps: st.fps, frames: st.frames.length, loop: true }, ms)]!;
   const palette = st.palette.map((c) => parseInt(c.slice(1), 16));

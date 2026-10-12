@@ -11,8 +11,10 @@ import {
   Misconfigured,
   NODE_FLOOR,
   checkNode,
+  endpointKind,
   resolveEndpoint,
   resolveSession,
+  resolveToken,
 } from "../src/index.js";
 
 describe("the entry point", () => {
@@ -41,6 +43,24 @@ describe("the entry point", () => {
       expect(message).toContain("ORRERY_ENDPOINT");
       expect(message).not.toContain("undefined");
     }
+  });
+
+  it("tells the endpoint kinds apart", () => {
+    expect(endpointKind("ws://127.0.0.1:1/s")).toBe("ws");
+    expect(endpointKind("wss://relay.example/client/m1/s1")).toBe("ws");
+    expect(endpointKind("http://127.0.0.1:1")).toBe("http");
+    expect(endpointKind("pipe:x")).toBe("channel");
+  });
+
+  it("names the ws form when there is no endpoint", () => {
+    expect(() => resolveEndpoint([], {})).toThrow(/wss:\/\/<relay>\/client\/<machine-id>\/<session>/);
+  });
+
+  it("resolves the cloud token: --token, then ORRERY_CLOUD_TOKEN", () => {
+    expect(resolveToken(["--token", "a"], { ORRERY_CLOUD_TOKEN: "b" })).toBe("a");
+    expect(resolveToken(["--token=a"], {})).toBe("a");
+    expect(resolveToken([], { ORRERY_CLOUD_TOKEN: "b" })).toBe("b");
+    expect(resolveToken([], {})).toBeUndefined();
   });
 
   it("defaults the session", () => {

@@ -1,8 +1,9 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`the conformance fixtures > cancel-midturn: the store agrees at every checkpoint, then draws 1`] = `
-"── turn-9 (cancelled)
+"── turn-9
 ⊘ Working on it
+⨯ interrupted
 "
 `;
 

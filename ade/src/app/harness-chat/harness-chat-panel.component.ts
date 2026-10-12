@@ -1,0 +1,141 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from "@angular/core";
+import { KjButtonComponent, KjSpinnerComponent } from "@kouji-ui/components";
+import { type ChatState, OrreryChatComponent, OrrerySessionRailComponent } from "@orrery/chat";
+
+import type { ChatTabTarget } from "../models";
+import { IconComponent } from "../shared/icon.component";
+import { UiStore } from "../ui/ui.store";
+import { HarnessChatService, type OpenedChat, message } from "./harness-chat.service";
+import { HarnessSessionPickerComponent, type PickedSession } from "./session-picker.component";
+
+/**
+ * A chat tab (platform plan 05): `@orrery/chat` attached to a harness
+ * session through `@orrery/client`. The session is on the local node, or on
+ * any machine through the relay; both draw the same.
+ *
+ * Every Tier 1 element (banner, thread, message, input, footer, status,
+ * overlay, dock, consent, …: harness decision 0042) is drawn by `orrery-chat`;
+ * the ADE says which session, and puts the rail beside it. Terminals stay for
+ * the external agents (Claude Code, Codex, pi): this tab is the harness's own.
+ */
+@Component({
+  selector: "app-harness-chat-panel",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [IconComponent, KjButtonComponent, KjSpinnerComponent, OrreryChatComponent, OrrerySessionRailComponent, HarnessSessionPickerComponent],
+  host: { class: "hc-panel", "[attr.data-via]": "target()?.via ?? null" },
+  template: `
+    @if (target(); as t) {
+      <header class="hc-bar" aria-label="Chat session">
+        <app-icon [name]="t.via === 'local' ? 'cpu' : 'globe'" size="sm" />
+        <span class="hc-addr" data-testid="hc-address">{{ t.address }}</span>
+        <span class="chip">{{ t.via === "local" ? "local node" : "relay" }}</span>
+        @if (t.repo) { <span class="hc-repo" [title]="t.repo">{{ repoName(t.repo) }}</span> }
+        <kj-button kjVariant="ghost" kjSize="sm" class="hc-switch" data-testid="hc-switch" (click)="switchSession()">
+          <app-icon name="swap" size="sm" /> Switch session
+        </kj-button>
+      </header>
+      @if (openError(); as e) {
+        <div class="hc-fail" role="alert">
+          <p>{{ e }}</p>
+          <kj-button kjVariant="outline" (click)="reopen()">Retry</kj-button>
+          <kj-button kjVariant="ghost" (click)="switchSession()">Pick another session</kj-button>
+        </div>
+      } @else if (opened(); as o) {
+        <orrery-chat class="hc-chat" [connection]="o.connection" [address]="o.address" [machine]="o.machine" (ready)="onReady($event)">
+          <orrery-session-rail [state]="chat()" [openIn]="openIn()" />
+        </orrery-chat>
+      } @else {
+        <p class="hc-wait" aria-live="polite"><kj-spinner kjSize="sm" /> Connecting to {{ t.address }}…</p>
+      }
+    } @else {
+      <app-harness-session-picker (picked)="pick($event)" />
+    }
+  `,
+  styles: [
+    `
+      :host { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg); }
+      .hc-bar { display: flex; align-items: center; gap: var(--sp-4); height: var(--row-h); flex: none; padding: 0 var(--sp-6); border-bottom: 1px solid var(--hair); color: var(--ink-3); }
+      .hc-addr { font-family: var(--mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .hc-repo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .hc-switch { margin-left: auto; }
+      .hc-chat { flex: 1; min-height: 0; }
+      .hc-wait, .hc-fail { display: flex; gap: var(--sp-4); align-items: center; padding: var(--sp-10); color: var(--ink-3); margin: 0; flex-wrap: wrap; }
+      .hc-fail p { flex-basis: 100%; margin: 0; color: var(--err, #e5484d); overflow-wrap: anywhere; }
+    `,
+  ],
+})
+export class HarnessChatPanelComponent {
+  readonly tabId = input.required<string>();
+
+  private readonly ui = inject(UiStore);
+  private readonly harness = inject(HarnessChatService);
+
+  protected readonly target = computed<ChatTabTarget | null>(() => this.ui.tabs().find((t) => t.id === this.tabId())?.chat ?? null);
+  protected readonly opened = signal<OpenedChat | null>(null);
+  protected readonly openError = signal<string | null>(null);
+  protected readonly chat = signal<ChatState | null>(null);
+  protected readonly openIn = computed(() => {
+    const t = this.target();
+    return t?.via === "relay" ? [t.address.split("/")[0]!, "this ADE"] : ["this machine", "this ADE"];
+  });
+
+  /** A first message waiting for its new session's chat. */
+  private pendingFirst: { address: string; text: string } | null = null;
+  private generation = 0;
+
+  constructor() {
+    effect(() => {
+      const t = this.target();
+      untracked(() => void this.connect(t));
+    });
+    inject(DestroyRef).onDestroy(() => {
+      this.generation += 1;
+      void this.opened()?.close();
+    });
+  }
+
+  protected pick(p: PickedSession): void {
+    this.pendingFirst = p.firstMessage ? { address: p.target.address, text: p.firstMessage } : null;
+    this.ui.setChatTarget(this.tabId(), p.target);
+  }
+
+  protected switchSession(): void {
+    this.ui.setChatTarget(this.tabId(), null);
+  }
+
+  protected reopen(): void {
+    void this.connect(this.target());
+  }
+
+  protected onReady(state: ChatState): void {
+    this.chat.set(state);
+    const first = this.pendingFirst;
+    if (first && first.address === this.target()?.address) {
+      this.pendingFirst = null;
+      void state.send(first.text);
+    }
+  }
+
+  protected repoName(path: string): string {
+    return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+  }
+
+  private async connect(t: ChatTabTarget | null): Promise<void> {
+    const generation = ++this.generation;
+    const previous = this.opened();
+    this.opened.set(null);
+    this.chat.set(null);
+    this.openError.set(null);
+    void previous?.close();
+    if (!t) return;
+    try {
+      if (t.via === "local" && !(await this.harness.ensureLocal())) {
+        throw new Error(this.harness.nodeError() ?? "the local node did not start");
+      }
+      if (generation !== this.generation) return;
+      this.opened.set(this.harness.open(t));
+    } catch (e) {
+      if (generation === this.generation) this.openError.set(message(e));
+    }
+  }
+}

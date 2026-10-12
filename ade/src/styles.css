@@ -67,6 +67,7 @@
   --brand-3: #22d3ee;
   --accent-2: #22d3ee;      /* legacy alias of brand-3, brand surfaces only */
   --accent-3: #ff5d9e;      /* legacy alias of brand-1 */
+  --accent-2-rgb: 34, 211, 238;
 
   /* ---- semantic hues. One meaning-class each. Only these hold values. ---- */
   --sem-add: #57c98a;       /* additive, succeeded */
@@ -89,6 +90,8 @@
   --vcs-renamed: var(--sem-change);   /* + arrow glyph carries the rest */
   --vcs-deleted: var(--ink-3);        /* dim + strikethrough, NOT red */
   --vcs-conflicted: var(--sem-attn);
+  --vcs-untracked: var(--ink-3);
+  --vcs-ignored: var(--ink-4);
 
   /* log levels — sys is the quietest line in the terminal, not the loudest */
   --log-err: var(--sem-del);
@@ -136,6 +139,9 @@
 
   /* brand splash + icon plate (pre-theme surfaces, deliberately fixed) */
   --brand-core: #ffffff;
+  --brand-plate: #090a0f;   /* app icon / favicon plate — dark in both themes (spec 06) */
+  --boot-bg: #07080d;
+  --boot-grid: rgba(255, 255, 255, 0.022);
 
   /* type — Inter for chrome, JetBrains Mono for code, paths, refs, figures */
   --font-ui: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -180,6 +186,7 @@
   --tree-row-h: round(calc(21px * var(--density)), 1px);
   --topbar-h:    round(calc(44px * var(--density)), 1px);
   --statusbar-h: round(calc(24px * var(--density)), 1px);
+  --pad: var(--sp-6);
 
 
   /* shell columns. These were previously only ever inline fallbacks
@@ -189,6 +196,8 @@
      user dragged is theirs and must NOT be rescaled, so this is only the default. */
   --sidebar-w: round(calc(252px * var(--density)), 1px);
   --right-w:   round(calc(312px * var(--density)), 1px);
+  /* compact sidebar rail (spec 09: "rail 54px compact") */
+  --rail-w: 54px;
 
   /* ---- TYPE RAMP ----
      --fs-sm is THE reference size: 16px at regular, and what most of the app
@@ -305,6 +314,9 @@
   --glow: 0 0 0 1px color-mix(in oklch, var(--accent), transparent 45%);
   --shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.65);
   --scrim: rgba(4, 5, 9, 0.58);        /* modal backdrop */
+  --scan: rgba(255, 255, 255, 0.02);
+  --desk-1: #11131d;                   /* desktop behind the app window */
+  --desk-2: #050609;
   color-scheme: dark;
 }
 
@@ -347,6 +359,9 @@
   --glow: 0 0 0 1px color-mix(in oklch, var(--accent), transparent 50%);
   --shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.28);
   --scrim: rgba(30, 30, 30, 0.34);
+  --scan: rgba(0, 0, 0, 0.015);
+  --desk-1: #c4c4c4;
+  --desk-2: #a8a8a8;
   color-scheme: light;
 }
 
@@ -355,6 +370,17 @@
 [data-motion="off"] *::before {
   animation: none !important;
   transition: none !important;
+}
+/* spec 05: [data-motion="off"] AND prefers-reduced-motion kill every
+   animation and transition — the OS setting is honoured app-wide, not only
+   by the few recipes that remembered to opt out. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::after,
+  *::before {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 /* Universal reset.
@@ -430,7 +456,7 @@ app-root {
   overflow: hidden;
 }
 .workspace.compact {
-  grid-template-columns: 54px minmax(0, 1fr);
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
 }
 
 /* Component-host wrappers must not break the flex/grid height chain. Collapsing
@@ -646,13 +672,14 @@ h4 {
   position: relative;
 }
 .dot::after {
+  /* the halo (spec 08 "Status & tools"): a flat disc 3px out at 22% of the
+     dot's own colour — no blur, so it stays crisp on every surface */
   content: "";
   position: absolute;
   inset: -3px;
   border-radius: 50%;
   background: inherit;
-  opacity: 0.45;
-  filter: blur(3px);
+  opacity: 0.22;
   z-index: -1;
 }
 .dot.running {
@@ -1043,6 +1070,17 @@ body.col-resizing * {
   white-space: nowrap;
 }
 
+/* top-bar Search Everywhere entry (App-02): a 26px outline control with
+   quiet ink — it sits beside the 30px action pill, a notch below it */
+.tb-search .kj-button {
+  --kj-button-height: round(calc(26px * var(--density)), 1px);
+  --kj-button-padding-y: 0;
+  --kj-button-padding-x: round(calc(7px * var(--density)), 1px);
+  --kj-button-fg: var(--ink-3);
+  --kj-button-border-color: var(--hair);
+  --kj-button-gap: var(--sp-3);
+}
+
 /* factorized top-bar action group: run/pause · theme · settings */
 .action-pill {
   display: flex;
@@ -1294,13 +1332,13 @@ body.col-resizing * {
    with the same entrance under two different keyframe names (dvcin / tweakin);
    one name here means one animation for both. Position, z-index and width stay
    per-instance — the panels stack at different heights on the same rail. */
+/* transform only (spec 05): content is never faded up from opacity 0, so a
+   throttled tab can never leave the panel invisible */
 @keyframes pop-up {
   from {
-    opacity: 0;
     transform: translateY(8px) scale(0.985);
   }
   to {
-    opacity: 1;
     transform: none;
   }
 }

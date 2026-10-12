@@ -1,6 +1,8 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
+  effect,
   inject,
   signal,
 } from "@angular/core";
@@ -24,13 +26,13 @@ import { ReviewChipComponent } from "./review-chip.component";
 import { WindowControlsComponent } from "./window-controls.component";
 import { VersionBadgeComponent } from "../shared/version-badge.component";
 import { TicketsStore } from "../stores/tickets.store";
-import { KjButtonComponent, KjKbdComponent } from "@kouji-ui/components";
+import { KjButtonComponent, KjKbdComponent, KjTabComponent, KjTabListComponent, KjTabsComponent } from "@kouji-ui/components";
 import { mix } from "../utils";
 
 @Component({
   selector: "app-top-bar",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LogoComponent, IconComponent, StatusDotComponent, ReviewChipComponent, NotificationCenterComponent, WindowControlsComponent, VersionBadgeComponent, KjButtonComponent, KjKbdComponent],
+  imports: [LogoComponent, IconComponent, StatusDotComponent, ReviewChipComponent, NotificationCenterComponent, WindowControlsComponent, VersionBadgeComponent, KjButtonComponent, KjKbdComponent, KjTabsComponent, KjTabListComponent, KjTabComponent],
   template: `
     <header
       data-tauri-drag-region
@@ -39,10 +41,11 @@ import { mix } from "../utils";
       <!-- brand (also a window drag handle). Pinned to the OPEN sidebar width
            (--sidebar-w) so it lines up with the sidebar column and keeps that
            width even when the sidebar is collapsed to the compact rail. -->
-      <div data-tauri-drag-region style="display:flex;align-items:center;gap:var(--sp-5);padding:0 var(--sp-6);flex:none;width:var(--sidebar-w);box-sizing:border-box">
+      <div data-tauri-drag-region style="display:flex;align-items:center;gap:var(--sp-5);padding:0 round(calc(14px * var(--density)), 1px);flex:none;width:var(--sidebar-w);box-sizing:border-box">
         <app-logo style="pointer-events:none" />
         <div style="display:flex;flex-direction:column;line-height:1.12;pointer-events:none">
-          <span class="disp" style="display:flex;align-items:center;gap:var(--sp-4);font-size:var(--fs-lg);font-weight:var(--fw-medium);letter-spacing:0.005em">
+          <!-- spec 06/App-02: the wordmark is the UI face at 600, 16px in the shell -->
+          <span class="disp" style="display:flex;align-items:center;gap:var(--sp-4);font-size:var(--fs-sm);font-weight:var(--fw-strong);letter-spacing:0.005em">
             <span><span style="color:var(--ui-ink)">O</span>rrery</span>
             <!-- the version pill is a tag, not a button (design/app.html:4228
                  renders a clickable <span>): a kj-button host dragged in the
@@ -53,8 +56,8 @@ import { mix } from "../utils";
               (click)="settings.openWhatsNew()"
             />
           </span>
-          <!-- design/app.html:4354 — 9.5px, the quietest line in the chrome -->
-          <span class="trunc" style="font-size:var(--fs-micro);color:var(--ink-3);letter-spacing:0.04em">
+          <!-- App-02: 12px (--fs-badge) under the wordmark -->
+          <span class="trunc" style="font-size:var(--fs-badge);color:var(--ink-3);letter-spacing:0.04em">
             {{ projects.all().length }} projects · {{ runtime.agents().length }} agents
           </span>
         </div>
@@ -116,6 +119,10 @@ import { mix } from "../utils";
             } @else if (tab.kind === 'backlog') {
               <app-icon name="layers" size="sm" [color]="active ? 'var(--ui-ink)' : null" />
               <span>Backlog</span>
+            } @else if (tab.kind === 'chat') {
+              <!-- platform plan 05: a chat on the harness (local node or relay) -->
+              <app-icon name="chat" size="sm" [color]="active ? 'var(--ui-ink)' : null" />
+              <span class="trunc" style="max-width: round(calc(160px * var(--density)), 1px)">{{ tab.chat ? (tab.chat.address === 'new' ? 'New session' : tab.chat.address) : 'Chat' }}</span>
             } @else if (tab.kind === 'ticket') {
               <app-icon name="file" size="sm" [color]="active ? 'var(--ui-ink)' : null" />
               <span class="trunc" style="max-width: round(calc(140px * var(--density)), 1px)">{{ ticketTabLabel(tab) }}</span>
@@ -183,6 +190,15 @@ import { mix } from "../utils";
              (run/pause · theme · settings) — one shared border, icon-only -->
         <div style="display:flex;align-items:center;gap:var(--sp-4);padding:0 var(--sp-6);flex:none">
           @let running = agentActions.anyRunning();
+          <!-- Face switch (App-01/02): Deck = the Orchestrator overview, Full IDE =
+               the last workspace tab. kouji's pills tabs are the app's
+               segmented control; .tabs-xs is the 22px step the spec draws. -->
+          <kj-tabs variant="pills" class="tabs-xs tb-face" [value]="face()" (valueChange)="setFace($any($event))">
+            <kj-tab-list aria-label="Face">
+              <kj-tab value="deck" title="Deck — the fleet at a glance">Deck</kj-tab>
+              <kj-tab value="ide" [disabled]="!hasIdeTab()" title="Full IDE — tabs, panes, tool windows">Full IDE</kj-tab>
+            </kj-tab-list>
+          </kj-tabs>
           <!-- queued review comments across every agent; renders nothing at 0 -->
           <app-review-chip />
           <app-notification-center />
@@ -315,6 +331,30 @@ export class TopBarComponent {
    *  any separator between them, rather than one chip holding "Shift Shift". */
   readonly searchKeys = this.searchKbd.split(/\s+/).filter(Boolean);
   readonly mixc = mix;
+
+  /** Last non-Orchestrator tab the user was on — where "Full IDE" returns to. */
+  private readonly lastIdeTab = signal<string | null>(null);
+  readonly face = computed<"deck" | "ide">(() => (this.ui.activeTabKind() === "orchestrator" ? "deck" : "ide"));
+  readonly hasIdeTab = computed(() => this.ui.tabs().some((t) => t.kind !== "orchestrator"));
+
+  constructor() {
+    effect(() => {
+      if (this.ui.activeTabKind() !== "orchestrator") this.lastIdeTab.set(this.ui.activeTab());
+    });
+  }
+
+  /** Deck selects the Orchestrator tab; Full IDE the last workspace tab (or the newest). */
+  setFace(f: "deck" | "ide") {
+    const tabs = this.ui.tabs();
+    if (f === "deck") {
+      const orch = tabs.find((t) => t.kind === "orchestrator");
+      if (orch) this.ui.selectTab(orch.id);
+      return;
+    }
+    const ide = tabs.filter((t) => t.kind !== "orchestrator");
+    const target = ide.find((t) => t.id === this.lastIdeTab()) ?? ide[ide.length - 1];
+    if (target) this.ui.selectTab(target.id);
+  }
 
   // tab drag state: which tab is being dragged + the live drop zone on a target.
   readonly dragId = signal<string | null>(null);

@@ -282,10 +282,22 @@ export interface Tab {
   // pane tree (one agent, or several tiled together); "project" (v2) = the same
   // pane tree rooted at a project's MAIN worktree — an agent is just a worktree
   // with a process attached, and a project tab is that worktree with a plain
-  // shell. Defaults to "agent".
-  kind?: "orchestrator" | "agent" | "backlog" | "ticket" | "project";
+  // shell. "chat" = a chat on the harness (platform plan 05): a session on the
+  // local node or on a machine through the relay. Defaults to "agent".
+  kind?: "orchestrator" | "agent" | "backlog" | "ticket" | "project" | "chat";
   ticketId?: string;
   projectId?: string;
+  /** kind "chat": the session it shows, once one is picked. */
+  chat?: ChatTabTarget;
+}
+
+/** Where a chat tab's session lives: the local node, or `machine/session` on the relay. */
+export interface ChatTabTarget {
+  via: "local" | "relay";
+  /** `session` on the local node, `machine/session` on the relay; `new` starts one. */
+  address: string;
+  /** The repository a new session was asked for (shown; the node's `new` takes none yet). */
+  repo?: string;
 }
 
 export interface Tweaks {

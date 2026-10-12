@@ -32,6 +32,7 @@ import { TicketPageComponent } from '../backlog/ticket-page.component';
 import { ToolWindowComponent } from '../tool-window/tool-window.component';
 import { GraphStripComponent } from '../tool-window/graph-strip.component';
 import { ToolWindowStore } from '../tool-window/tool-window.store';
+import { HarnessChatPanelComponent } from '../harness-chat/harness-chat-panel.component';
 
 declare const ngDevMode: boolean | undefined;
 
@@ -54,6 +55,7 @@ declare const ngDevMode: boolean | undefined;
     CommandOverlaysComponent,
     ToolWindowComponent,
     GraphStripComponent,
+    HarnessChatPanelComponent,
   ],
   template: `
     <div class="shell">
@@ -75,6 +77,14 @@ declare const ngDevMode: boolean | undefined;
           @switch (ui.activeTabKind()) {
             @case ('orchestrator') { <app-overview /> }
             @case ('backlog') { <app-backlog /> }
+            @case ('chat') {
+              <!-- deferred: @orrery/chat + @orrery/client load with the first chat tab -->
+              @defer (on immediate) {
+                <app-harness-chat-panel [tabId]="ui.activeTab()" />
+              } @loading (minimum 0ms) {
+                <div class="chat-loading" aria-busy="true"></div>
+              }
+            }
             @case ('ticket') {
               <app-ticket-page [ticketId]="ui.activeTicketId()!" />
             }

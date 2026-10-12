@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { ClientChannel, Frame } from "@orrery/client";
+import type { ClientChannel, Frame } from "@orrery/client/node";
 
 import { channelConnection, endpointKind } from "../src/index.js";
 

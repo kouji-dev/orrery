@@ -43,12 +43,12 @@ import { mix } from "../utils";
       class="surface rise"
       role="dialog"
       aria-label="Needs you — unblock queue"
-      style="position:fixed;left:50%;top:84px;transform:translateX(-50%);width:min(720px, 92vw);max-height:70vh;display:flex;flex-direction:column;z-index:81;box-shadow:var(--shadow);overflow:hidden"
+      style="position:fixed;left:50%;top:84px;transform:translateX(-50%);width:min(720px, 92vw);max-height:70vh;display:flex;flex-direction:column;z-index:81;box-shadow:var(--shadow);overflow:hidden;background:var(--elev);border-color:var(--hair-2)"
     >
       <!-- header -->
-      <div style="display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-4) var(--sp-6);border-bottom:1px solid var(--hair);flex:none">
+      <div style="display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-5) round(calc(14px * var(--density)), 1px);border-bottom:1px solid var(--hair);flex:none">
         <app-icon name="bell" size="sm" color="var(--ui-ink)" />
-        <span class="up" style="font-size:var(--fs-2xs);color:var(--ink-3)">Needs you</span>
+        <span class="up" style="color:var(--ink-3)">Needs you</span>
         <span class="chip tnum" style="font-size:var(--fs-3xs)">{{ items().length ? (index() + 1) + ' of ' + items().length : '0 pending' }}</span>
         <span style="margin-left:auto;display:inline-flex;align-items:center;gap:var(--sp-3);font-size:var(--fs-2xs);color:var(--ink-4)">
           <span class="kbd">⇧N</span>prev<span class="kbd">N</span>next

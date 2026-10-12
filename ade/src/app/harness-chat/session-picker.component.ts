@@ -1,0 +1,303 @@
+import { ChangeDetectionStrategy, Component, computed, inject, output, signal } from "@angular/core";
+import {
+  KjButtonComponent,
+  KjFieldComponent,
+  KjFieldLabelComponent,
+  KjInputComponent,
+  KjKbdComponent,
+  KjPasswordInputComponent,
+  KjSpinnerComponent,
+  KjTextareaComponent,
+} from "@kouji-ui/components";
+
+import type { ChatTabTarget } from "../models";
+import { IconComponent } from "../shared/icon.component";
+import { SelectComponent } from "../shared/select.component";
+import { StatusDotComponent } from "../shared/status-dot.component";
+import type { AgentStatus } from "../models";
+import { ProjectsStore } from "../stores/projects.store";
+import { HarnessChatService, message } from "./harness-chat.service";
+
+/** What the picker hands the panel: the session, and a first message for a new one. */
+export interface PickedSession {
+  target: ChatTabTarget;
+  firstMessage?: string;
+}
+
+/**
+ * The chat's session picker (platform plan 05): a session on this machine's
+ * node, a `machine/session` through the relay, or a new session, repository
+ * first (design/CloudApp-00-Prototype, "New session").
+ *
+ * Opening the picker starts the local node when none runs (`orrery node up`
+ * through the Tauri side); the picker says so while it waits, and says what to
+ * do when it fails.
+ */
+@Component({
+  selector: "app-harness-session-picker",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    IconComponent,
+    SelectComponent,
+    StatusDotComponent,
+    KjButtonComponent,
+    KjFieldComponent,
+    KjFieldLabelComponent,
+    KjInputComponent,
+    KjKbdComponent,
+    KjPasswordInputComponent,
+    KjSpinnerComponent,
+    KjTextareaComponent,
+  ],
+  host: { class: "hc-picker", role: "region", "aria-label": "Pick a session" },
+  template: `
+    <header class="hc-head">
+      <app-icon name="chat" />
+      <div>
+        <b>Chat on the harness</b>
+        <span>Pick a session, or start one. A session on another machine looks the same as one here.</span>
+      </div>
+    </header>
+
+    @if (newOpen()) {
+      <section class="hc-card hc-new" role="dialog" aria-label="New session" (keydown)="onNewKey($event)">
+        <div class="hc-card-head">
+          <app-icon name="plus" />
+          <b>New session</b>
+          <span>Pick a repository, then where it runs.</span>
+        </div>
+        <kj-field>
+          <kj-field-label>Repository</kj-field-label>
+          <app-select data-testid="hc-repo" [value]="repo()" [options]="repoOptions()" placeholder="This machine's workspace" (valueChange)="repo.set($event)" />
+        </kj-field>
+        <div class="hc-where" role="radiogroup" aria-label="Run on">
+          <span class="hc-label">Run on</span>
+          <button type="button" role="radio" class="hc-where-opt" [attr.aria-checked]="where() === 'local'" (click)="where.set('local')">
+            <app-icon name="cpu" />
+            <span><b>This machine</b><small>{{ nodeLine() }}</small></span>
+          </button>
+          <button type="button" role="radio" class="hc-where-opt" disabled
+            title="Starting a session through the relay needs its session API (platform plan 02)">
+            <app-icon name="globe" />
+            <span><b>Another machine</b><small>through the relay · attach to one that runs</small></span>
+          </button>
+        </div>
+        <kj-field>
+          <kj-field-label>First message</kj-field-label>
+          <kj-textarea data-testid="hc-first" [kjValue]="first()" (input)="first.set($any($event.target).value)" placeholder="What should the agent do?" />
+        </kj-field>
+        <div class="hc-actions">
+          <span class="hc-hint"><kj-kbd>Ctrl</kj-kbd><kj-kbd>Enter</kj-kbd> start</span>
+          <kj-button kjVariant="ghost" (click)="newOpen.set(false)">Cancel</kj-button>
+          <kj-button data-testid="hc-start" [kjDisabled]="starting()" (click)="startNew()">
+            @if (starting()) { <kj-spinner kjSize="sm" /> } @else { <app-icon name="play" size="sm" /> }
+            Start session
+          </kj-button>
+        </div>
+        @if (newError(); as e) { <p class="hc-error" role="alert">{{ e }}</p> }
+      </section>
+    } @else {
+      <div class="hc-cols">
+        <section class="hc-card" aria-label="This machine" data-testid="hc-local">
+          <div class="hc-card-head">
+            <app-status-dot [status]="dot()" />
+            <b>This machine</b>
+            <span>{{ nodeLine() }}</span>
+          </div>
+          @switch (harness.nodeState()) {
+            @case ("starting") {
+              <p class="hc-wait" aria-live="polite"><kj-spinner kjSize="sm" /> Starting the local node (<code>orrery node up</code>)…</p>
+            }
+            @case ("error") {
+              <p class="hc-error" role="alert">{{ harness.nodeError() }}</p>
+              <kj-button kjVariant="outline" (click)="retry()">Retry</kj-button>
+            }
+            @case ("ready") {
+              @if (harness.sessions().length === 0) {
+                <p class="hc-empty">No sessions on this node yet.</p>
+              } @else {
+                <ul class="hc-sessions" aria-label="Sessions on this machine">
+                  @for (s of harness.sessions(); track s.id) {
+                    <li>
+                      <button type="button" class="hc-session" data-testid="hc-session" (click)="attachLocal(s.id)">
+                        <span class="hc-sid">{{ s.id }}</span>
+                        <span class="hc-sub">{{ s.label || "—" }}</span>
+                        <span class="hc-sub tnum">{{ s.clients === 1 ? "1 client" : s.clients + " clients" }}</span>
+                      </button>
+                    </li>
+                  }
+                </ul>
+              }
+            }
+          }
+          <div class="hc-actions">
+            <kj-button data-testid="hc-new" [kjDisabled]="harness.nodeState() === 'starting'" (click)="openNew()">
+              <app-icon name="plus" size="sm" /> New session
+            </kj-button>
+          </div>
+        </section>
+
+        <section class="hc-card" aria-label="Through the relay" data-testid="hc-relay">
+          <div class="hc-card-head">
+            <app-icon name="globe" />
+            <b>Another machine</b>
+            <span>through the relay</span>
+          </div>
+          <kj-field>
+            <kj-field-label>Relay</kj-field-label>
+            <kj-input data-testid="hc-relay-url" [value]="harness.relay().url" (input)="harness.setRelay({ url: $any($event.target).value })" placeholder="wss://relay.example/attach" />
+          </kj-field>
+          <kj-field>
+            <kj-field-label>Token</kj-field-label>
+            <kj-password-input [kjValue]="harness.relay().token" (kjValueChange)="harness.setRelay({ token: $event })" kjPlaceholder="kept for this run only" kjAutocomplete="off" />
+          </kj-field>
+          <div class="hc-row">
+            <kj-field>
+              <kj-field-label>Machine</kj-field-label>
+              <kj-input data-testid="hc-machine" [value]="harness.relay().machine" (input)="harness.setRelay({ machine: $any($event.target).value })" placeholder="cloud-orrery-1" />
+            </kj-field>
+            <kj-field>
+              <kj-field-label>Session</kj-field-label>
+              <kj-input data-testid="hc-remote-session" [value]="remoteSession()" (input)="remoteSession.set($any($event.target).value)" placeholder="api-refactor" />
+            </kj-field>
+          </div>
+          @if (relayError(); as e) { <p class="hc-error" role="alert">{{ e }}</p> }
+          <div class="hc-actions">
+            <kj-button kjVariant="outline" data-testid="hc-attach-relay" [kjDisabled]="!relayReady()" (click)="attachRelay()">Attach</kj-button>
+          </div>
+        </section>
+      </div>
+    }
+  `,
+  styles: [
+    `
+      :host { display: flex; flex-direction: column; gap: var(--sp-8); padding: var(--sp-10); overflow: auto; min-height: 0; animation: rise 320ms var(--ease-out, cubic-bezier(.2,.7,.2,1)) both; }
+      .hc-head { display: flex; gap: var(--sp-5); align-items: flex-start; color: var(--ink-2); }
+      .hc-head b { display: block; color: var(--ink); font-size: var(--fs-sm); }
+      .hc-head span { color: var(--ink-3); }
+      .hc-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--sp-8); }
+      .hc-card { display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--sp-8); border: 1px solid var(--hair); border-radius: var(--r-lg, 8px); background: var(--panel); min-width: 0; }
+      .hc-new { max-width: round(calc(600px * var(--density)), 1px); }
+      .hc-card-head { display: flex; gap: var(--sp-4); align-items: center; }
+      .hc-card-head span { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .hc-sessions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+      .hc-session { all: unset; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--sp-4); width: 100%; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md, 6px); cursor: pointer; }
+      .hc-session:hover, .hc-session:focus-visible { background: var(--ui-sel); }
+      .hc-session:focus-visible { outline: 2px solid var(--ui-focus); }
+      .hc-sid { font-family: var(--mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+      .hc-sub { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .hc-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); }
+      .hc-actions { display: flex; gap: var(--sp-4); align-items: center; justify-content: flex-end; margin-top: auto; }
+      .hc-hint { margin-right: auto; color: var(--ink-3); display: flex; gap: var(--sp-1); align-items: center; }
+      .hc-where { display: flex; flex-direction: column; gap: var(--sp-2); }
+      .hc-label { color: var(--ink-3); }
+      .hc-where-opt { all: unset; box-sizing: border-box; display: flex; gap: var(--sp-4); align-items: center; padding: var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-md, 6px); cursor: pointer; }
+      .hc-where-opt[aria-checked="true"] { border-color: var(--ui-focus); background: var(--ui-sel); }
+      .hc-where-opt[disabled] { opacity: .55; cursor: not-allowed; }
+      .hc-where-opt small { display: block; color: var(--ink-3); }
+      .hc-wait, .hc-empty { color: var(--ink-3); display: flex; gap: var(--sp-3); align-items: center; margin: 0; }
+      .hc-error { color: var(--err, #e5484d); margin: 0; overflow-wrap: anywhere; }
+    `,
+  ],
+})
+export class HarnessSessionPickerComponent {
+  protected readonly harness = inject(HarnessChatService);
+  private readonly projects = inject(ProjectsStore);
+
+  readonly picked = output<PickedSession>();
+
+  protected readonly newOpen = signal(false);
+  protected readonly repo = signal<string>("");
+  protected readonly where = signal<"local" | "relay">("local");
+  protected readonly first = signal("");
+  protected readonly starting = signal(false);
+  protected readonly newError = signal<string | null>(null);
+  protected readonly remoteSession = signal("");
+  protected readonly relayError = signal<string | null>(null);
+
+  protected readonly repoOptions = computed(() => this.projects.all().map((p) => ({ value: p.path, label: p.name })));
+  protected readonly relayReady = computed(() => {
+    const r = this.harness.relay();
+    return !!r.url.trim() && !!r.machine.trim() && !!this.remoteSession().trim();
+  });
+  /** The node's state as the shared status dot draws it (ADE-08). */
+  protected readonly dot = computed<AgentStatus>(() => {
+    const map: Record<string, AgentStatus> = { idle: "idle", starting: "waiting", ready: "running", error: "blocked" };
+    return map[this.harness.nodeState()] ?? "idle";
+  });
+  protected readonly nodeLine = computed(() => {
+    const n = this.harness.node();
+    switch (this.harness.nodeState()) {
+      case "starting":
+        return "starting the node…";
+      case "error":
+        return "the node did not start";
+      case "ready":
+        return n ? `node ${n.fingerprint.slice(0, 8)} · v${n.version}${n.started ? " · started now" : ""}` : "";
+      default:
+        return "local node";
+    }
+  });
+
+  constructor() {
+    void this.harness.ensureLocal(this.defaultWorkspace());
+  }
+
+  private defaultWorkspace(): string | null {
+    return this.projects.all()[0]?.path ?? null;
+  }
+
+  protected retry(): void {
+    this.harness.resetLocal();
+    void this.harness.ensureLocal(this.defaultWorkspace());
+  }
+
+  protected attachLocal(id: string): void {
+    this.picked.emit({ target: { via: "local", address: id } });
+  }
+
+  protected openNew(): void {
+    this.newError.set(null);
+    if (!this.repo()) this.repo.set(this.defaultWorkspace() ?? "");
+    this.newOpen.set(true);
+  }
+
+  protected onNewKey(e: KeyboardEvent): void {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      void this.startNew();
+    } else if (e.key === "Escape") {
+      e.stopPropagation();
+      this.newOpen.set(false);
+    }
+  }
+
+  protected async startNew(): Promise<void> {
+    if (this.starting()) return;
+    this.starting.set(true);
+    this.newError.set(null);
+    try {
+      const repo = this.repo() || null;
+      const id = await this.harness.startLocalSession(repo);
+      const text = this.first().trim();
+      this.picked.emit({ target: { via: "local", address: id, ...(repo ? { repo } : {}) }, ...(text ? { firstMessage: text } : {}) });
+      this.newOpen.set(false);
+      this.first.set("");
+    } catch (e) {
+      this.newError.set(message(e));
+    } finally {
+      this.starting.set(false);
+    }
+  }
+
+  protected attachRelay(): void {
+    const r = this.harness.relay();
+    const address = `${r.machine.trim()}/${this.remoteSession().trim()}`;
+    if (!/^wss?:\/\//.test(r.url.trim())) {
+      this.relayError.set("The relay's address starts with wss:// (or ws:// on a local network).");
+      return;
+    }
+    this.relayError.set(null);
+    this.picked.emit({ target: { via: "relay", address } });
+  }
+}

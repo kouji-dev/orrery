@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 import { render } from "ink";
 
 import { DRAWS } from "./draws.js";
-import { AguiSession, connectClient, type ClientChannel, type Frame } from "@orrery/client";
+import { AguiSession, connectClient, type ClientChannel, type Frame } from "@orrery/client/node";
 
 import { App, type Connection } from "./app.js";
 import { probe } from "@orrery/anim";
@@ -59,8 +59,9 @@ export function resolveEndpoint(argv: string[], env: NodeJS.ProcessEnv): string 
   const endpoint = flag ?? inline ?? env["ORRERY_ENDPOINT"];
   if (!endpoint) {
     throw new Misconfigured(
-      "no endpoint. Pass `--endpoint http://127.0.0.1:PORT` or set `ORRERY_ENDPOINT`.\n" +
-        "`orrery serve` prints one; `orrery --ui ink` sets it for you.",
+      "no endpoint. Pass `--endpoint http://127.0.0.1:PORT` (or `wss://<relay>/client/<machine-id>/<session>` with `--token`) " +
+        "or set `ORRERY_ENDPOINT`.\n" +
+        "`orrery serve` prints one; `orrery --ui ink` sets it for you; `orrery machines` lists remote ones.",
     );
   }
   return endpoint;
@@ -146,8 +147,17 @@ export function sessionConnection(session: AguiSession): ProcessConnection {
 }
 
 /** Which way in an endpoint is: the client role's channel, or `serve`'s HTTP listener. */
-export function endpointKind(endpoint: string): "channel" | "http" {
+export function endpointKind(endpoint: string): "channel" | "http" | "ws" {
+  if (/^wss?:\/\//.test(endpoint)) return "ws";
   return /^https?:\/\//.test(endpoint) ? "http" : "channel";
+}
+
+/** `--token T` (or `--token=T`), else `$ORRERY_CLOUD_TOKEN` (the client token `orrery login` stores in ~/.orrery/cloud.json). */
+export function resolveToken(argv: string[], env: NodeJS.ProcessEnv): string | undefined {
+  const at = argv.indexOf("--token");
+  const flag = at >= 0 ? argv[at + 1] : undefined;
+  const inline = argv.find((a) => a.startsWith("--token="))?.slice("--token=".length);
+  return flag || inline || env["ORRERY_CLOUD_TOKEN"] || undefined;
 }
 
 /**
@@ -190,7 +200,22 @@ export async function main(argv = process.argv.slice(2), env = process.env): Pro
   const endpoint = resolveEndpoint(argv, env);
   const id = resolveSession(argv, env);
   let connection: ProcessConnection;
-  if (endpointKind(endpoint) === "http") {
+  if (endpointKind(endpoint) === "ws") {
+    // The relay (or a node's WebSocket listener): the Orrery Cloud client token.
+    const token = resolveToken(argv, env);
+    const session = AguiSession.connect(endpoint, token ? { token } : {});
+    session.declare("ink", DRAWS);
+    try {
+      await session.attach(id);
+      connection = sessionConnection(session);
+    } catch (error) {
+      throw new Error(
+        `cannot reach ${endpoint} (${error instanceof Error ? error.message : String(error)}). ` +
+          (token ? "" : "No token: pass `--token` or set `ORRERY_CLOUD_TOKEN`. ") +
+          "Run `orrery login` to sign in, and `orrery machines` to see which machines are online.",
+      );
+    }
+  } else if (endpointKind(endpoint) === "http") {
     // `orrery serve` by hand: the HTTP listener.
     const session = AguiSession.connect(endpoint);
     // No manifest over HTTP: say what Ink draws, so the host knows it can

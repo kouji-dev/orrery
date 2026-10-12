@@ -18,7 +18,7 @@ export default defineConfig({
   timeout: 60_000,
   use: { baseURL: `http://localhost:${PORT}` },
   webServer: {
-    command: `npx ng serve --port ${PORT}`,
+    command: `pnpm exec ng serve --port ${PORT}`,
     url: `http://localhost:${PORT}`,
     // Never adopt a stranger's server — that is the bug this file exists to avoid.
     reuseExistingServer: false,

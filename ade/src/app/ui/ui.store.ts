@@ -1,6 +1,6 @@
 import { computed, effect, Injectable, signal } from "@angular/core";
 import { AGENT_TOOLS, ORG } from "../data";
-import { ContextMenuState, GitView, GridRange, MenuItem, Tab, Tweaks, VizMode } from "../models";
+import { ChatTabTarget, ContextMenuState, GitView, GridRange, MenuItem, Tab, Tweaks, VizMode } from "../models";
 import {
   dropAgent,
   firstLeafOf,
@@ -329,6 +329,43 @@ export class UiStore {
     }
     if (this.scopeAgentId() === agentId) this.scopeAgentId.set(null);
   }
+
+  /** Open a harness chat tab (platform plan 05). With no target it shows the
+   *  session picker; an existing tab for the same target is reused. */
+  openChat(target?: ChatTabTarget) {
+    const existing = this.tabs().find(
+      (t) => t.kind === "chat" && (target ? t.chat?.address === target.address && t.chat?.via === target.via : !t.chat),
+    );
+    if (existing) {
+      this.activeTab.set(existing.id);
+      return existing.id;
+    }
+    const id = this.newTabId();
+    this.tabs.update((prev) => [...prev, target ? { id, kind: "chat", chat: target } : { id, kind: "chat" }]);
+    this.activeTab.set(id);
+    return id;
+  }
+
+  /** Point a chat tab at a session (the picker's choice). */
+  setChatTarget(tabId: string, target: ChatTabTarget | null) {
+    this.tabs.update((prev) =>
+      prev.map((t) => {
+        if (t.id !== tabId) return t;
+        if (!target) {
+          const { chat: _drop, ...rest } = t;
+          return rest;
+        }
+        return { ...t, chat: target };
+      }),
+    );
+  }
+
+  /** The active tab's chat target, when it is a chat tab. */
+  readonly activeChat = computed<ChatTabTarget | null>(() => {
+    const id = this.activeTab();
+    const tab = this.tabs().find((t) => t.id === id);
+    return tab?.kind === "chat" ? (tab.chat ?? null) : null;
+  });
 
   /** Focus the always-present pinned backlog tab. */
   openBacklog() {

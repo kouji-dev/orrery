@@ -19,7 +19,7 @@ mod cursor;
 mod gemini;
 mod pi;
 pub mod probe_cache;
-mod resolve;
+pub(crate) mod resolve;
 
 pub use claude::ClaudeAdapter;
 pub use codex::CodexAdapter;

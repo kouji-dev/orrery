@@ -9,6 +9,10 @@ import { expect, Page, test } from "@playwright/test";
  * they cannot be picked up, and nothing can be dropped in front of them.
  */
 
+// Wide enough that three agent tabs fit beside the top bar's Deck/Full IDE switch
+// (ADE-09): the drop zones are measured on visible tabs, not a scrolled strip.
+test.use({ viewport: { width: 1600, height: 900 } });
+
 const seedAgent = (id: string, name: string) => `(() => {
   const bar = window.ng.getComponent(document.querySelector("app-top-bar"));
   bar.agentActions["agentsStore"]["store"].upsert({
