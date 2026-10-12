@@ -1,0 +1,35 @@
+import {
+  type ApplicationConfig,
+  provideBrowserGlobalErrorListeners,
+  provideZonelessChangeDetection,
+  inject,
+  provideAppInitializer,
+} from "@angular/core";
+import { provideRouter, withComponentInputBinding, withInMemoryScrolling } from "@angular/router";
+import { KJ_BUTTON_DEFAULTS, provideKjButton } from "@kouji-ui/core";
+
+import { routes } from "./app.routes";
+import { ThemeService } from "./state/theme";
+import { provideCloudIcons } from "./ui/icons";
+
+export const appConfig: ApplicationConfig = {
+  providers: [
+    provideBrowserGlobalErrorListeners(),
+    provideZonelessChangeDetection(),
+    provideRouter(routes, withComponentInputBinding(), withInMemoryScrolling({ anchorScrolling: "enabled" })),
+    // The ADE's button vocabulary (ade/src/app/app.config.ts) plus Cloud's:
+    // `quiet` (only its label), `danger-soft` (the design's Destroy / Deny:
+    // red ink on a red-tinted ground), `field` (the top bar's search),
+    // `attn` (the needs-you pill), `pill` (an action-pill segment) and
+    // `avatar` (the account button).
+    provideKjButton({
+      variants: [...KJ_BUTTON_DEFAULTS.variants, "danger", "quiet", "danger-soft", "field", "attn", "pill", "avatar", "primary", "warning"],
+      sizes: KJ_BUTTON_DEFAULTS.sizes,
+      defaults: { variant: "ghost", size: "sm" },
+    }),
+    provideCloudIcons(),
+    provideAppInitializer(() => {
+      inject(ThemeService);
+    }),
+  ],
+};

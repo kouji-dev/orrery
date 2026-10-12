@@ -1,0 +1,141 @@
+/**
+ * Reading `config.toml` keys out of the API's layers (harness decision 0003:
+ * whatever the web app shows or sets is a key). A machine's effective value
+ * is its user layer with its machine layer on top, exactly as the node merges
+ * them (`GET /node/config`). Pure.
+ */
+
+import type { ConfigKey, ConfigLayer } from "../api/types";
+import { DEFAULT_AGENT, EXTENSIONS, PERMISSIONS, type PermissionValue, PROVIDERS } from "./catalog";
+
+export type KeyMap = ReadonlyMap<string, ConfigKey>;
+
+export function keyMap(layer: ConfigLayer | null | undefined): Map<string, ConfigKey> {
+  return new Map((layer?.keys ?? []).map((k) => [k.key, k]));
+}
+
+/** User layer, then the machine layer on top. */
+export function merged(user: ConfigLayer | null | undefined, machine: ConfigLayer | null | undefined): Map<string, ConfigKey> {
+  const m = keyMap(user);
+  for (const k of machine?.keys ?? []) m.set(k.key, k);
+  return m;
+}
+
+export function extensionKey(id: string): string {
+  return `extensions.${id}.enabled`;
+}
+
+/** Every extension id the catalogue or a key names, catalogue order first. */
+export function extensionIds(keys: KeyMap): string[] {
+  const ids = EXTENSIONS.map((e) => e.id);
+  for (const k of keys.keys()) {
+    const m = /^extensions\.([^.]+)\./.exec(k);
+    if (m && !ids.includes(m[1]!)) ids.push(m[1]!);
+  }
+  return ids;
+}
+
+/** `extensions.<id>.enabled`, or the catalogue's default. */
+export function extensionEnabled(keys: KeyMap, id: string): boolean {
+  const v = keys.get(extensionKey(id))?.value;
+  if (typeof v === "boolean") return v;
+  return EXTENSIONS.find((e) => e.id === id)?.enabledByDefault ?? false;
+}
+
+export function extensionStates(keys: KeyMap): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  for (const id of extensionIds(keys)) out[id] = extensionEnabled(keys, id);
+  return out;
+}
+
+export function permission(keys: KeyMap, key: string): PermissionValue {
+  const v = keys.get(key)?.value;
+  if (v === "ask" || v === "allow" || v === "deny") return v;
+  return PERMISSIONS.find((p) => p.key === key)?.fallback ?? "ask";
+}
+
+/** Where a provider is set: `cloud` (user layer), `machine` (that machine's layer) or nowhere. */
+export type ProviderWhere = "cloud" | "machine" | "";
+
+export interface ProviderStatus {
+  id: string;
+  where: ProviderWhere;
+  /** The key the credential sits in, as the layer has it. */
+  credential: ConfigKey | null;
+  model: string | null;
+}
+
+function providerCredential(keys: KeyMap, id: string): ConfigKey | null {
+  for (const f of ["apiKey", "auth", "baseUrl"]) {
+    const k = keys.get(`providers.${id}.${f}`);
+    if (k) return k;
+  }
+  // Any other key under the table still means "configured".
+  for (const [name, k] of keys) if (name.startsWith(`providers.${id}.`)) return k;
+  return null;
+}
+
+export function providerStatus(user: KeyMap, machine: KeyMap, id: string): ProviderStatus {
+  const onMachine = providerCredential(machine, id);
+  const inCloud = providerCredential(user, id);
+  const where: ProviderWhere = onMachine ? "machine" : inCloud ? "cloud" : "";
+  const model = (machine.get(`providers.${id}.model`)?.value ?? user.get(`providers.${id}.model`)?.value ?? null) as string | null;
+  return { id, where, credential: onMachine ?? inCloud, model: typeof model === "string" ? model : null };
+}
+
+/** Provider ids a layer pair configures, catalogue order, for a machine card's "Providers" row. */
+export function configuredProviders(user: KeyMap, machine: KeyMap): { id: string; synced: boolean }[] {
+  const ids = new Set<string>(PROVIDERS.map((p) => p.id));
+  for (const k of [...user.keys(), ...machine.keys()]) {
+    const m = /^providers\.([^.]+)\./.exec(k);
+    if (m) ids.add(m[1]!);
+  }
+  const out: { id: string; synced: boolean }[] = [];
+  for (const id of ids) {
+    const s = providerStatus(user, machine, id);
+    if (s.where) out.push({ id, synced: s.where === "cloud" });
+  }
+  return out;
+}
+
+/** `anthropic · gemini (synced)`, or `none yet`. */
+export function providersLine(list: { id: string; synced: boolean }[]): string {
+  if (list.length === 0) return "none yet";
+  const allSynced = list.every((p) => p.synced);
+  const names = list.map((p) => p.id).join(" · ");
+  return allSynced ? `${names} (synced)` : names;
+}
+
+export interface AgentDef {
+  name: string;
+  model: string | null;
+  prompt: string | null;
+  tools: string[];
+  /** Declared by a key (false for the built-in default). */
+  declared: boolean;
+}
+
+/** `[agents.<name>]` tables, plus `main` when none declares it. */
+export function agents(keys: KeyMap): AgentDef[] {
+  const by = new Map<string, AgentDef>();
+  for (const [name, k] of keys) {
+    const m = /^agents\.([^.]+)\.(.+)$/.exec(name);
+    if (!m) continue;
+    const a = by.get(m[1]!) ?? { name: m[1]!, model: null, prompt: null, tools: [], declared: true };
+    if (m[2] === "model" && typeof k.value === "string") a.model = k.value;
+    if (m[2] === "prompt" && typeof k.value === "string") a.prompt = k.value;
+    if (m[2] === "tools" && Array.isArray(k.value)) a.tools = k.value.filter((t): t is string => typeof t === "string");
+    by.set(a.name, a);
+  }
+  if (!by.has(DEFAULT_AGENT)) {
+    by.set(DEFAULT_AGENT, { name: DEFAULT_AGENT, model: null, prompt: "The default agent. Plans, edits and runs tools.", tools: [], declared: false });
+  }
+  const list = [...by.values()];
+  list.sort((a, b) => (a.name === DEFAULT_AGENT ? -1 : b.name === DEFAULT_AGENT ? 1 : a.name.localeCompare(b.name)));
+  return list;
+}
+
+export function boolKey(keys: KeyMap, key: string, fallback: boolean): boolean {
+  const v = keys.get(key)?.value;
+  return typeof v === "boolean" ? v : fallback;
+}

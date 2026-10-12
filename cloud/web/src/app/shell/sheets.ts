@@ -1,0 +1,82 @@
+import { ChangeDetectionStrategy, Component, inject } from "@angular/core";
+import { KjButtonComponent, KjSheetComponent, KjSheetRef, SHEET_DATA } from "@kouji-ui/components";
+import { KjIconDirective } from "@kouji-ui/core";
+import { type ChatState, type ConsentAnswer, OrrerySessionRailComponent, type TranscriptItem } from "@orrery/chat";
+
+export type ConsentItem = Extract<TranscriptItem, { kind: "consent" }>;
+
+export interface ConsentSheetData {
+  item: ConsentItem;
+  /** `cloud-orrery-1 · agent main`. */
+  where: string;
+  answer: (prompt: string, answer: ConsentAnswer) => void;
+}
+
+/**
+ * The phone's consent bottom sheet (design/PhoneApp-04, -07): the harness's
+ * consent element at thumb reach — Allow once, Always, Deny — answered through
+ * the session like any other client; the first answer from any screen wins
+ * (platform invariant 3).
+ */
+@Component({
+  selector: "cw-consent-sheet",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [KjSheetComponent, KjButtonComponent, KjIconDirective],
+  template: `
+    <kj-sheet-shell>
+      <div class="sheet-body consent-sheet">
+        <div class="cs-top">
+          <i kjIcon="terminal" class="ico-15 attn"></i>
+          <span class="eyebrow attn">Run a command?</span>
+          <kj-button class="push" kjVariant="quiet" kjSize="icon" kjAriaLabel="Close" (click)="ref?.close()"><i kjIcon="x" class="ico-15"></i></kj-button>
+        </div>
+        <div class="col gap4">
+          <h2 class="cs-title">{{ data.item.title }}</h2>
+          <span class="small muted">{{ data.where }}</span>
+        </div>
+        <div class="cs-cmd mono">{{ data.item.cmd }}<div class="cs-detail">{{ data.item.detail }}</div></div>
+        @if (data.item.queued > 0) { <p class="mono small faint">+{{ data.item.queued }} queued</p> }
+        <div class="col gap8">
+          <kj-button kjVariant="default" class="full big" (click)="pick('allow-once')"><i kjIcon="check" class="ico-15"></i>Allow once</kj-button>
+          <kj-button kjVariant="outline" class="full big" (click)="pick('allow-always')">Always</kj-button>
+          <kj-button kjVariant="danger-soft" class="full big" (click)="pick('deny')"><i kjIcon="x" class="ico-15"></i>Deny</kj-button>
+        </div>
+        <p class="small faint center">Also asked on every other screen with this session open. The first answer wins.</p>
+      </div>
+    </kj-sheet-shell>
+  `,
+})
+export class ConsentSheetComponent {
+  protected readonly data = inject(SHEET_DATA) as ConsentSheetData;
+  protected readonly ref = inject(KjSheetRef, { optional: true });
+
+  protected pick(answer: ConsentAnswer): void {
+    this.data.answer(this.data.item.prompt.id, answer);
+    this.ref?.close();
+  }
+}
+
+export interface InfoSheetData {
+  state: ChatState | null;
+  openIn: string[];
+}
+
+/** The phone's session details (design/PhoneApp-09): the same rail as the desktop, in a sheet. */
+@Component({
+  selector: "cw-info-sheet",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [KjSheetComponent, KjButtonComponent, KjIconDirective, OrrerySessionRailComponent],
+  template: `
+    <kj-sheet-shell>
+      <div class="sheet-body">
+        <div class="cs-top"><span class="eyebrow">Session</span>
+          <kj-button class="push" kjVariant="quiet" kjSize="icon" kjAriaLabel="Close" (click)="ref?.close()"><i kjIcon="x" class="ico-15"></i></kj-button></div>
+        <orrery-session-rail [state]="data.state" [openIn]="data.openIn" />
+      </div>
+    </kj-sheet-shell>
+  `,
+})
+export class InfoSheetComponent {
+  protected readonly data = inject(SHEET_DATA) as InfoSheetData;
+  protected readonly ref = inject(KjSheetRef, { optional: true });
+}

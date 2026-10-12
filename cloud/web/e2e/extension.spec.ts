@@ -1,0 +1,28 @@
+import { expect, test } from "@playwright/test";
+
+import { mockCloud } from "./mock-api";
+
+test("toggle an extension → the config.toml diff → save to the machine", async ({ page }) => {
+  const st = await mockCloud(page);
+  await page.goto("/extensions?machine=m-cloud1");
+
+  const pending = page.getByRole("complementary", { name: "Pending change" });
+  await expect(pending).toContainText("No unsaved changes");
+
+  await page.getByRole("button", { name: "Toggle web-search" }).click();
+  await expect(page.locator(".ext-row.changed")).toContainText("[extensions.web-search] enabled = true");
+  await expect(pending).toContainText("1 change to save");
+  await expect(pending.locator(".diff-line")).toHaveText([" [extensions.web-search]", "-enabled = false", "+enabled = true"]);
+
+  await pending.getByRole("button", { name: "Save to cloud-orrery-1" }).click();
+  await expect(pending).toContainText("No unsaved changes");
+  expect(st.writes).toContainEqual({ method: "PUT", path: "/machines/m-cloud1/config", body: { key: "extensions.web-search.enabled", value: true } });
+  expect(st.machineLayers["m-cloud1"]!.find((k) => k.key === "extensions.web-search.enabled")?.value).toBe(true);
+  await expect(page.locator(".cw-toast", { hasText: "config.toml updated on cloud-orrery-1" })).toBeVisible();
+
+  // Discard puts the toggles back.
+  await page.getByRole("button", { name: "Toggle git" }).click();
+  await expect(pending).toContainText("1 change to save");
+  await pending.getByRole("button", { name: "Discard" }).click();
+  await expect(pending).toContainText("No unsaved changes");
+});
