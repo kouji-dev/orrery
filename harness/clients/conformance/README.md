@@ -189,13 +189,13 @@ that cannot link Rust snapshots the same frames the Rust clients snapshot.
 ## The design goldens
 
 [`design/`](design) is the other half of the contract (decision 0007): every
-element of `design/harness/` in every state, at 80 and 40 columns, colour and
+element of the TUI design (`design/source/`, frozen from the old `design/harness/`; the canvas's `H1-*`/`HS-*` artboards are the live design) in every state, at 80 and 40 columns, colour and
 mono, and its nine screens, as the design's own renderer draws them.
 
 | Path | What |
 | --- | --- |
 | `design/generate.mjs` | Runs the design's JS headless and writes `golden/`. |
-| `anim/generate.mjs` | Samples `design/ADE/orrery-mark.js` and `orrery-pixel.js` into the `orrery` animation definition the host embeds and sends (decision 0043). `--check` fails when it is out of date. |
+| `anim/generate.mjs` | Samples `anim/source/orrery-mark.js` and `orrery-pixel.js` (frozen from the old `design/ADE/`) into the `orrery` animation definition the host embeds and sends (decision 0043). `--check` fails when it is out of date. |
 | `design/golden/<element>.json` | Each state's rows: text, and the classes on each cell. |
 | `design/props/<element>.json` | The view model that draws each state (`base` + per-state overrides). |
 | `design/props/screens.json` | The nine screens as regions of elements. |

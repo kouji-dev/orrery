@@ -2,9 +2,9 @@
 // Generate the `orrery` animation definition (decision 0043, plan 38 task 1)
 // from the design's own scripts:
 //
-//   design/ADE/orrery-mark.js   the vector mark: run headless, each layer's
+//   harness/clients/conformance/anim/source/orrery-mark.js   the vector mark: run headless, each layer's
 //                               attribute and style writes captured per frame
-//   design/ADE/orrery-pixel.js  the 13 px pixel mark: its frames
+//   harness/clients/conformance/anim/source/orrery-pixel.js  the 13 px pixel mark: its frames
 //
 //   node harness/clients/conformance/anim/generate.mjs           write
 //   node harness/clients/conformance/anim/generate.mjs --check   fail on drift
@@ -90,7 +90,7 @@ function load(file) {
 
 // ---- colours -----------------------------------------------------------------
 
-const markSrc = read('design/ADE/orrery-mark.js');
+const markSrc = read('harness/clients/conformance/anim/source/orrery-mark.js');
 function themeVars(selector) {
   const at = markSrc.indexOf(selector + '{');
   const end = markSrc.indexOf('}', at);
@@ -151,7 +151,7 @@ function resolve(v, theme) {
 
 // ---- the vector mark ---------------------------------------------------------
 
-const { Class: Mark, window: markWindow } = load('design/ADE/orrery-mark.js');
+const { Class: Mark, window: markWindow } = load('harness/clients/conformance/anim/source/orrery-mark.js');
 // The mark draws its dashes in `pathLength="1000"` units, which resvg ignores:
 // it reads them in user units. So every dash value is written in user units
 // here, scaled by the path's real length, and `pathLength` is dropped.
@@ -307,7 +307,7 @@ if (!/id="g"/.test(themes.graphite.statics.defs)) throw new Error('orrery-mark.j
 
 // ---- the pixel fallback ------------------------------------------------------
 
-const { window: pw } = load('design/ADE/orrery-pixel.js');
+const { window: pw } = load('harness/clients/conformance/anim/source/orrery-pixel.js');
 const OP = pw.OrreryPixel;
 const SIZE = 13;
 const pixel = { size: SIZE + 2, themes: {} };
@@ -355,7 +355,7 @@ const text = JSON.stringify(def) + '\n';
 if (process.argv.includes('--check')) {
   const have = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';
   if (have.replace(/\r\n/g, '\n') !== text) {
-    console.error(`${path.relative(root, target)} is out of date with design/ADE/orrery-mark.js and orrery-pixel.js. Run: node harness/clients/conformance/anim/generate.mjs`);
+    console.error(`${path.relative(root, target)} is out of date with harness/clients/conformance/anim/source/orrery-mark.js and orrery-pixel.js. Run: node harness/clients/conformance/anim/generate.mjs`);
     process.exit(1);
   }
   console.log('orrery.anim.json matches the design');

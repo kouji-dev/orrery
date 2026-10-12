@@ -1,0 +1,28 @@
+# design/
+
+A synced copy of the Orrery **Design canvas** on claude.ai. That canvas is the source; this folder is
+a snapshot of it, refreshed on request.
+
+- `canvas.json`: the canvas index (artboards, their frames, order, notes).
+- `*.dc.html`: one file per artboard (a Design Component page). They render inside the canvas
+  editor; on their own they lack its `support.js` runtime.
+
+| Prefix | What |
+|---|---|
+| `Main`, `Tokens-*` | Overview and tokens |
+| `ADE-00…14` | ADE design system: principles, color, type, shape, motion, brand, components, shell, keys, git, updates, extensions |
+| `App-*` | ADE screens |
+| `H1-Chrome-*`, `H1-Content-*` | Harness Tier 1 elements (TUI) |
+| `H2-*` | Harness interactions: agent, context, sessions, input, feedback |
+| `HS-Screen-*`, `HX-*` | Full TUI screens; light and system themes |
+| `Cloud-00…03`, `CloudApp-00…13` | Orrery Cloud (control plane = web app): spec on the ADE system; `CloudApp-00-Prototype` is interactive, `01…13` mount it at each state |
+| `Phone-00…01`, `PhoneApp-00…14` | Phone (Orrery Cloud as a PWA): sizes and components; `PhoneApp-00-Prototype` is interactive, `01…14` mount it at each state |
+
+**Generator inputs are not here.** The scripts the generators run headless were frozen from the old
+Claude Design export (2026-10-11):
+- the TUI sheet is in `harness/clients/conformance/design/source/`;
+- the mark is in `harness/clients/conformance/anim/source/`.
+
+When a generator moves to reading the canvas, its frozen copy goes.
+
+Synced 2026-10-11 from canvas version `1791756423-eb07`.

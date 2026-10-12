@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Dump the design's TUI sheet (design/harness/*.js) as cell goldens.
+// Dump the design's TUI sheet (source/*.js, frozen from the old design/harness/) as cell goldens.
 //
 // The design is the spec: every element, every state, at 80 and 40 columns,
 // in colour and in mono. This runs the design's own renderer headless and
@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../../../..');
-const src = path.join(root, 'design/harness');
+const src = path.join(here, 'source');
 const out = path.join(here, 'golden');
 
 // A document just big enough for the sheet's scripts to load.

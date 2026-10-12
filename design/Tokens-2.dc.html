@@ -1,0 +1,639 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orrery — all design tokens 2</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#c39afc}a:hover{color:#dee0e2}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:#444548;border-radius:6px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:#68696b;background-clip:padding-box}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-corner{background:transparent}
+
+</style>
+</helmet>
+<div style="width: 1440px; min-height: 7267px; box-sizing: border-box; padding: 0 0 72px; padding-left: 72px; padding-right: 72px; background-color: #121315; background-image: linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px); background-size: 34px 34px; color: #dee0e2; font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 14px; letter-spacing: -0.14px; -webkit-font-smoothing: antialiased">
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 64px 0 32px">
+<div style="font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #8a8b8c">Reference</div>
+<h1 style="margin: 0; font-size: 48px; font-weight: 500; letter-spacing: -0.02em; color: #dee0e2">All design tokens · continued</h1>
+<p style="margin: 0; max-width: 760px; font-size: 14px; line-height: 1.6; color: #8a8b8c">Every custom property in orrery-tokens.css (extracted verbatim from the running app), the v3 diff override in orrery-v4.css, and the harness terminal palette — 351 declarations across 25 scopes. Swatches resolve against Graphite dark.</p>
+</div><div style="display: flex; flex-direction: column; gap: 20px"><div style="background: #17181a; border: 1px solid #353739; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 10px"><span style="font-size: 17px; font-weight: 500; color: #dee0e2">Theme · light (Paper)</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8a8b8c">[data-theme=&quot;light&quot;] · orrery-tokens.css · 32</span></div>
+<div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--bg</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #dedede"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#dedede</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45">L 90.1%  app shell, gutters</div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #e8e8e8"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#e8e8e8</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45">L 93.1%  sidebars, rail, status bar</div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #f2f2f2"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#f2f2f2</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45">L 96.1%  editor — the ONE bright surface</div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel-3</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #e4e4e4"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#e4e4e4</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45">L 91.9%  rows, inputs, tab strip (recessed)</div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--elev</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #f7f7f7"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#f7f7f7</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45">L 97.6%  popovers — capped, never #fff</div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--hair</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #d1d1d1"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#d1d1d1</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--hair-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #bababa"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#bababa</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--bg-grid</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: rgba(0, 0, 0, 0.022)"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">rgba(0, 0, 0, 0.022)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #3b3b3b"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#3b3b3b</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45">10.0:1 on panel-2</div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #515151"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#515151</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45">7.1:1</div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-3</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #6e6e6e"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#6e6e6e</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45">4.6:1</div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-4</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #8c8c8c"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#8c8c8c</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45">3.0:1 — non-text / disabled ONLY</div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--accent</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #8d4dcc"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#8d4dcc</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--accent-fill</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #752cb3"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#752cb3</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45">white text 7.6:1 · vs editor 6.8:1</div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--accent-on</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #ffffff"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#ffffff</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--accent-ink</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #8d4dcc"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#8d4dcc</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45">4.6:1 — accent as text/icon</div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--accent-rgb</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">141, 77, 204</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--sem-add</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #1e7d3e"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#1e7d3e</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--sem-del</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #bf4240"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#bf4240</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--sem-attn</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #996100"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#996100</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--sem-change</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #1c6dc8"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#1c6dc8</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--sem-live</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #00788b"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#00788b</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--code-add-bg</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">color-mix(in oklch, var(--sem-add), transparent 90%)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--code-add-ink</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #146b33"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#146b33</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--code-del-bg</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">color-mix(in oklch, var(--sem-del), transparent 90%)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--code-del-ink</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #a83234"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#a83234</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--glow</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">0 0 0 1px color-mix(in oklch, var(--accent), transparent 50%)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--shadow</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">0 6px 18px -10px rgba(0, 0, 0, 0.28)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--scan</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: rgba(0,0,0,0.015)"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">rgba(0,0,0,0.015)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--scrim</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: rgba(30, 30, 30, 0.34)"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">rgba(30, 30, 30, 0.34)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--desk-1</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #c4c4c4"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#c4c4c4</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--desk-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #a8a8a8"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#a8a8a8</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div>
+</div><div style="background: #17181a; border: 1px solid #353739; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 10px"><span style="font-size: 17px; font-weight: 500; color: #dee0e2">html, html[data-theme], html[data-preset]</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8a8b8c">html, html[data-theme], html[data-preset] · orrery-v4.css · v3 diff override · 4</span></div>
+<div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--code-add-bg</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">color-mix(in oklch, var(--ink), transparent 93%)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--code-del-bg</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">color-mix(in oklch, var(--ink), transparent 97%)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--code-add-ink</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--ink)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--code-del-ink</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--ink-3)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div>
+</div><div style="background: #17181a; border: 1px solid #353739; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 10px"><span style="font-size: 17px; font-weight: 500; color: #dee0e2">.v3-seg</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8a8b8c">.v3-seg · orrery-v4.css · v3 diff override · 1</span></div>
+<div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ctl-h-sm</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">22px</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div>
+</div><div style="background: #17181a; border: 1px solid #353739; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 10px"><span style="font-size: 17px; font-weight: 500; color: #dee0e2">Preset · Carbon</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8a8b8c">[data-preset=&quot;carbon&quot;][data-theme=&quot;dark&quot;] · appV4 · surface preset · 13</span></div>
+<div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--bg</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #131313"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#131313</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #181818"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#181818</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #1e1e1e"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#1e1e1e</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel-3</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #242424"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#242424</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--elev</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #2d2d2d"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#2d2d2d</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--hair</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #373737"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#373737</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--hair-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #454545"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#454545</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #dfdfdf"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#dfdfdf</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #b1b1b1"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#b1b1b1</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-3</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #8a8a8a"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#8a8a8a</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-4</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #696969"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#696969</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--bg-grid</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: rgba(255,255,255,.02)"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">rgba(255,255,255,.02)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--scan</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: rgba(255,255,255,.02)"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">rgba(255,255,255,.02)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div>
+</div><div style="background: #17181a; border: 1px solid #353739; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 10px"><span style="font-size: 17px; font-weight: 500; color: #dee0e2">Preset · Darcula</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8a8b8c">[data-preset=&quot;darcula&quot;][data-theme=&quot;dark&quot;] · appV4 · surface preset · 13</span></div>
+<div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--bg</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #2f3133"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#2f3133</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #3c3f41"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#3c3f41</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #2b2b2b"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#2b2b2b</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel-3</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #45494a"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#45494a</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--elev</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #4b4f51"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#4b4f51</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--hair</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #4e5254"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#4e5254</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--hair-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #5c6164"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#5c6164</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #cdd1d5"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#cdd1d5</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #a9b1b8"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#a9b1b8</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-3</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #868e96"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#868e96</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-4</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #6a7076"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#6a7076</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--bg-grid</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: rgba(255,255,255,.02)"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">rgba(255,255,255,.02)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--scan</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: rgba(255,255,255,.02)"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">rgba(255,255,255,.02)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div>
+</div><div style="background: #17181a; border: 1px solid #353739; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 10px"><span style="font-size: 17px; font-weight: 500; color: #dee0e2">Preset · One Dark</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8a8b8c">[data-preset=&quot;one-dark&quot;][data-theme=&quot;dark&quot;] · appV4 · surface preset · 13</span></div>
+<div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--bg</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #1c2027"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#1c2027</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #21252b"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#21252b</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #282c34"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#282c34</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel-3</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #2f343d"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#2f343d</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--elev</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #353b45"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#353b45</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--hair</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #3a4149"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#3a4149</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--hair-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #4b5263"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#4b5263</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #c8ced9"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#c8ced9</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #a3abb8"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#a3abb8</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-3</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #828a97"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#828a97</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-4</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #666e7b"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#666e7b</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--bg-grid</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: rgba(255,255,255,.02)"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">rgba(255,255,255,.02)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--scan</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: rgba(255,255,255,.02)"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">rgba(255,255,255,.02)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div>
+</div><div style="background: #17181a; border: 1px solid #353739; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 10px"><span style="font-size: 17px; font-weight: 500; color: #dee0e2">Preset · Nebula dark</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8a8b8c">[data-preset=&quot;nebula&quot;][data-theme=&quot;dark&quot;] · appV4 · surface preset · 17</span></div>
+<div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--bg</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #090a0f"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#090a0f</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #0e1018"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#0e1018</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #11141e"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#11141e</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel-3</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #161a26"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#161a26</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--elev</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #1a1f2e"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#1a1f2e</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--hair</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: rgba(255,255,255,.07)"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">rgba(255,255,255,.07)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--hair-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: rgba(255,255,255,.12)"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">rgba(255,255,255,.12)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #e8ebf2"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#e8ebf2</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #aab2c5"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#aab2c5</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-3</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #6b7488"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#6b7488</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-4</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #444b5e"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#444b5e</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--bg-grid</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: rgba(255,255,255,.018)"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">rgba(255,255,255,.018)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--scan</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: rgba(255,255,255,.02)"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">rgba(255,255,255,.02)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--code-add-ink</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #5ef0bb"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#5ef0bb</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--code-del-ink</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #ff8ba0"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#ff8ba0</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--glow</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">0 0 0 1px rgba(var(--accent-rgb),.35), 0 0 24px -4px rgba(var(--accent-rgb),.45)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--shadow</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">0 12px 40px -12px rgba(0,0,0,.7)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div>
+</div><div style="background: #17181a; border: 1px solid #353739; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 10px"><span style="font-size: 17px; font-weight: 500; color: #dee0e2">Preset · Nebula light</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8a8b8c">[data-preset=&quot;nebula&quot;][data-theme=&quot;light&quot;] · appV4 · surface preset · 12</span></div>
+<div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--bg</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #eef0f4"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#eef0f4</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #ffffff"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#ffffff</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #f6f7fa"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#f6f7fa</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--panel-3</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #eceef3"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#eceef3</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--elev</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #ffffff"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#ffffff</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--hair</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: rgba(20,24,40,.10)"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">rgba(20,24,40,.10)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--hair-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: rgba(20,24,40,.16)"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">rgba(20,24,40,.16)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #161a26"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#161a26</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-2</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #4a5266"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#4a5266</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-3</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #7b8398"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#7b8398</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--ink-4</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #aab0bf"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#aab0bf</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--glow</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">0 0 0 1px rgba(var(--accent-rgb),.30), 0 0 20px -6px rgba(var(--accent-rgb),.35)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div>
+</div><div style="background: #17181a; border: 1px solid #353739; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 10px"><span style="font-size: 17px; font-weight: 500; color: #dee0e2">.twk-panel</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8a8b8c">.twk-panel · appV4 · component-scoped · 5</span></div>
+<div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--twk-glass</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: rgba(250,249,247,.78)"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">rgba(250,249,247,.78)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--twk-ink</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #29261b"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#29261b</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--twk-on</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #ffffff"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#ffffff</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--twk-shade</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #000000"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#000000</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--twk-live</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; border-radius: 5px; flex: none; border: 1px solid #444548; background: #34c759"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">#34c759</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div>
+</div><div style="background: #17181a; border: 1px solid #353739; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 10px"><span style="font-size: 17px; font-weight: 500; color: #dee0e2">.wn-modal</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8a8b8c">.wn-modal · appV4 · component-scoped · 5</span></div>
+<div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--feat</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--sem-change)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--fix</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--sem-add)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--perf</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--lane-1)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--refactor</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--ui-ink)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--chore</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--ink-3)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div>
+</div><div style="background: #17181a; border: 1px solid #353739; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 10px"><span style="font-size: 17px; font-weight: 500; color: #dee0e2">.dvcon</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8a8b8c">.dvcon · appV4 · component-scoped · 9</span></div>
+<div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--lat-g</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--sem-add)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--lat-a</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--sem-attn)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--lat-r</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--sem-del)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--lat-g-bg</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">color-mix(in oklch,var(--sem-add),transparent 90%)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--lat-a-bg</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">color-mix(in oklch,var(--sem-attn),transparent 86%)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--lat-r-bg</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">color-mix(in oklch,var(--sem-del),transparent 82%)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--lat-r-ring</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">color-mix(in oklch,var(--sem-del),transparent 60%)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--dvadd</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--code-add-ink)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--dvdel</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--code-del-ink)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div>
+</div><div style="background: #17181a; border: 1px solid #353739; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 10px"><span style="font-size: 17px; font-weight: 500; color: #dee0e2">.set-modal</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8a8b8c">.set-modal · appV4 · component-scoped · 2</span></div>
+<div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--set-amber</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--sem-attn)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--set-danger</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--sem-del)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div>
+</div><div style="background: #17181a; border: 1px solid #353739; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 10px"><span style="font-size: 17px; font-weight: 500; color: #dee0e2">.set-tool</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8a8b8c">.set-tool · appV4 · component-scoped · 6</span></div>
+<div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--tile-align</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">flex-start</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--tile-text-align</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">left</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--tile-radius</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">11px</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--tile-gap</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">9px</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--tile-pad</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">11px</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--tile-font</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--font-mono)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div>
+</div><div style="background: #17181a; border: 1px solid #353739; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 10px"><span style="font-size: 17px; font-weight: 500; color: #dee0e2">.set-tool.on</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8a8b8c">.set-tool.on · appV4 · component-scoped · 3</span></div>
+<div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--tile-fg</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--ink)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--tile-border</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--ui-line)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--tile-bg</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">var(--ui-sel)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div>
+</div><div style="background: #17181a; border: 1px solid #353739; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 10px"><span style="font-size: 17px; font-weight: 500; color: #dee0e2">.set-tool.on.warn</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8a8b8c">.set-tool.on.warn · appV4 · component-scoped · 2</span></div>
+<div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--tile-border</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">color-mix(in oklch,var(--set-amber),transparent 44%)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div><div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--tile-bg</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">color-mix(in oklch,var(--set-amber),transparent 90%)</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div>
+</div><div style="background: #17181a; border: 1px solid #353739; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 10px"><span style="font-size: 17px; font-weight: 500; color: #dee0e2">.set-tool.off</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8a8b8c">.set-tool.off · appV4 · component-scoped · 1</span></div>
+<div style="display: grid; grid-template-columns: 280px 360px minmax(0, 1fr); gap: 16px; padding: 7px 0; border-top: 1px solid #353739; align-items: center">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #dee0e2">--tile-lift</div>
+<div style="display: flex; gap: 10px; align-items: center; min-width: 0"><span style="width: 18px; height: 18px; flex: none"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #b0b1b3; overflow-wrap: anywhere">0px</span></div>
+<div style="font-size: 13px; color: #8a8b8c; line-height: 1.45"></div>
+</div>
+</div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":7267}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
