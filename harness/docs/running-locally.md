@@ -427,7 +427,7 @@ While a turn runs, the agent's state is pinned to the last element of the turn:
 under the element, what it is doing — `thinking · 3s`, `running  shell · 5s`,
 `needs approval`, `needs your answer`, `working · 1s` for a command — over a dim
 `esc to interrupt`, and beside those two lines, like a spinner, the design's
-13 px pixel mark (`design/Orrery Marks.html`, "Agent states") pooled to 7 × 7
+13 px pixel mark (`harness/clients/conformance/anim/source/orrery-pixel.js`) pooled to 7 × 7
 dots and drawn as braille: 4 × 2 cells in a 5-column gutter. A finished turn
 stays live while `done · 12s` or `error · …` plays once, then goes to
 scrollback. A long reply follows its tail, so the mark stays under the newest
@@ -521,7 +521,7 @@ model qwen3:4b in=0 out=0
 
 ### Keys, overlays and themes (decision 0007)
 
-The screen is the design's (`design/harness/`): banner and thread, the
+The screen is the design's (`harness/clients/conformance/design/source/`): banner and thread, the
 overlay and dock over the input, the footer with the permission mode, key
 hints, tokens, cost and model.
 

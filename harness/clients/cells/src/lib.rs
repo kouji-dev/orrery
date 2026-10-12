@@ -1,6 +1,6 @@
 //! The terminal design, as cells.
 //!
-//! `design/harness/` is the spec for how a harness looks in a terminal: 63
+//! The TUI design (frozen in `harness/clients/conformance/design/source/`) is the spec for how a harness looks in a terminal: 63
 //! elements, each in every state, at 80 and at 40 columns, in colour and in
 //! mono. This crate is that design, ported line for line: every element is a
 //! pure function from a view model and a width to [`Item`]s — rows of

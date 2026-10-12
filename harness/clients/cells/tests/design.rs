@@ -2,7 +2,7 @@
 //! colour and in mono — against the design's own goldens, cell by cell.
 //!
 //! Goldens: `harness/clients/conformance/design/golden/<id>.json`, written by
-//! `generate.mjs` from `design/harness/`. Props: `…/design/props/<id>.json`,
+//! `generate.mjs` from `design/source/`. Props: `…/design/props/<id>.json`,
 //! `{ "base": {…}, "states": { "<state>": {…} } }`, merged shallowly the way
 //! the design merges them. `DESIGN_ONLY=footer,input` narrows the run.
 
