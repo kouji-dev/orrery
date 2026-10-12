@@ -69,6 +69,8 @@ export const STATE_CHANGED = "orrery.state.changed";
 export interface SessionConnectOptions {
   /** The `WebSocket` implementation for a `ws://` endpoint (the global one when absent). */
   WebSocket?: WebSocketCtor;
+  /** Bearer token for a `ws://` endpoint with none in its authority (sent in the Hello). */
+  token?: string;
 }
 
 /**
@@ -101,7 +103,7 @@ export class AguiSession {
       return new AguiSession(
         new WebSocketTransport({
           url: parsed.url,
-          ...(parsed.token ? { token: parsed.token } : {}),
+          ...(parsed.token || options.token ? { token: (parsed.token ?? options.token) as string } : {}),
           ...(options.WebSocket ? { WebSocket: options.WebSocket } : {}),
         }),
         null,
@@ -168,9 +170,9 @@ export class AguiSession {
   }
 
   /**
-   * Submit a turn. Resolves with the turn's id where the transport answers
-   * requests (HTTP), and `null` where it does not (the WebSocket and the pipe:
-   * the turn shows up as its `RUN_STARTED`).
+   * Submit a turn. Resolves with the turn's id from the server's answer
+   * (the HTTP body, or the WebSocket `reply` value), and `null` when the
+   * answer carries none.
    */
   async submit(text: string): Promise<string | null> {
     const answer = await this.control({
@@ -236,7 +238,8 @@ export class AguiSession {
    * call an extension makes in any runtime: `onChange` gets the key's value
    * now, then every change, picked out of the `events()` stream. Resolves to
    * `stop()`. Rejects, naming the key, when it does not exist or is private.
-   * Needs a transport that answers requests (HTTP).
+   * Works over HTTP and WebSocket: both answer requests, and changes arrive
+   * as `orrery.state.changed` frames.
    */
   async watch(ext: string, key: string, onChange: (value: unknown) => void): Promise<() => Promise<void>> {
     const answer = (await this.control({
@@ -247,7 +250,7 @@ export class AguiSession {
       key,
     })) as { watch: number; value: unknown } | null;
     if (answer === null) {
-      throw new Error(`watch needs a transport that answers requests; ${this.transport.kind} does not`);
+      throw new Error(`the ${this.transport.kind} server returned no answer to state.watch`);
     }
     this.watchers.set(answer.watch, onChange);
     onChange(answer.value);

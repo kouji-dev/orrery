@@ -20,11 +20,11 @@ the relay. Typing, steering and answering consent work exactly as they do in bar
 
 ## Work
 
-- [ ] Interactive `attach`: the same renderer as bare `orrery`, with full input
-- [ ] `[machine/]session` addressing; resolve machines through the control plane
-- [ ] `orrery sessions`, `orrery machines` (plus `--json`)
+- [ ] Interactive `attach`: the same renderer as bare `orrery`, with full input — on this machine since harness decision 0044; through the relay the same code path over a WebSocket (decision 0045), not yet driven through ConPTY
+- [x] `[machine/]session` addressing; resolve machines through the control plane (by name or id; harness decision 0045)
+- [x] `orrery sessions`, `orrery machines` (plus `--json`: the control plane's body verbatim)
 - [x] `@orrery/client`: transport interface + WebSocket transport; move `channel.ts` to a Node-only entry
-- [ ] Ink attaches through the relay
+- [ ] Ink attaches through the relay — built: `--endpoint wss://<relay>/client/<machine-id>/<session>` with `--token` or `ORRERY_CLOUD_TOKEN`, and the WebSocket transport resolves requests with their replies (harness decision 0045); not yet run against a live relay
 
 ## Depends on
 

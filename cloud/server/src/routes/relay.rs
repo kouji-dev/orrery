@@ -4,7 +4,7 @@
 
 use axum::Json;
 use axum::extract::State;
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -66,12 +66,29 @@ pub async fn verify(
     Json(b): Json<Verify>,
 ) -> ApiResult<Json<Value>> {
     let now = state.now();
-    let p = state
+    let (p, public_key) = state
         .db
-        .call(move |c| Ok(lookup_token(c, now, &b.token)?))
+        .call(move |c| {
+            let Some(p) = lookup_token(c, now, &b.token)? else {
+                return Ok(None);
+            };
+            // A node's paired key, so the relay can check the node's
+            // signature over its challenge (harness decision 0045).
+            let public_key: Option<String> = match &p.machine_id {
+                Some(m) => c
+                    .query_row("SELECT public_key FROM machines WHERE id = ?1", [m], |r| r.get(0))
+                    .optional()?
+                    .flatten(),
+                None => None,
+            };
+            Ok(Some((p, public_key)))
+        })
         .await?
         .ok_or_else(|| ApiError::unauthorized("unknown, revoked or expired token"))?;
-    Ok(Json(
-        json!({ "account_id": p.account_id, "scope": p.scope.as_str(), "machine_id": p.machine_id }),
-    ))
+    Ok(Json(json!({
+        "account_id": p.account_id,
+        "scope": p.scope.as_str(),
+        "machine_id": p.machine_id,
+        "public_key": public_key,
+    })))
 }

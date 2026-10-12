@@ -1,0 +1,112 @@
+//! `orrery-relay`: one binary, one optional config file (platform plan 02).
+//!
+//! ```text
+//! RELAY_TOKEN=… CLOUD_URL=https://cloud.example orrery-relay --listen 0.0.0.0:8790
+//! orrery-relay --config /etc/orrery/relay.toml
+//! ```
+//!
+//! | Flag | Variable | `relay.toml` key | Default |
+//! |---|---|---|---|
+//! | `--listen` | `RELAY_LISTEN` | `listen` | `127.0.0.1:8790` |
+//! | `--cloud` | `CLOUD_URL` | `cloud_url` | required |
+//! | `--relay-token` | `RELAY_TOKEN` | `relay_token` | required (the control plane's `RELAY_TOKEN`) |
+//! | `--tls-cert` | `RELAY_TLS_CERT` | `tls_cert` | unset: plain HTTP, TLS by a reverse proxy |
+//! | `--tls-key` | `RELAY_TLS_KEY` | `tls_key` | unset |
+//!
+//! A flag or variable wins over the file.
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use clap::Parser;
+use orrery_relay::server::{self, RelayConfig};
+use serde::Deserialize;
+
+/// The relay that joins any client to any session on any enrolled machine.
+#[derive(Debug, Parser)]
+#[command(name = "orrery-relay", version)]
+struct Args {
+    /// Where to listen.
+    #[arg(long, env = "RELAY_LISTEN")]
+    listen: Option<String>,
+    /// The Orrery Cloud it asks about tokens and tells about presence.
+    #[arg(long = "cloud", env = "CLOUD_URL")]
+    cloud_url: Option<String>,
+    /// Its bearer for the control plane's `/relay/*` hooks.
+    #[arg(long, env = "RELAY_TOKEN", hide_env_values = true)]
+    relay_token: Option<String>,
+    /// A PEM certificate chain: serve TLS itself.
+    #[arg(long, env = "RELAY_TLS_CERT")]
+    tls_cert: Option<PathBuf>,
+    /// The PEM private key for `--tls-cert`.
+    #[arg(long, env = "RELAY_TLS_KEY")]
+    tls_key: Option<PathBuf>,
+    /// A TOML file with the same keys.
+    #[arg(long, env = "RELAY_CONFIG")]
+    config: Option<PathBuf>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    listen: Option<String>,
+    cloud_url: Option<String>,
+    relay_token: Option<String>,
+    tls_cert: Option<PathBuf>,
+    tls_key: Option<PathBuf>,
+}
+
+fn die(why: impl std::fmt::Display) -> ! {
+    eprintln!("orrery-relay: {why}");
+    std::process::exit(2)
+}
+
+#[tokio::main]
+async fn main() {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "orrery_relay=info".into()),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+    let args = Args::parse();
+    let file: File = match &args.config {
+        Some(path) => {
+            let text = std::fs::read_to_string(path)
+                .unwrap_or_else(|e| die(format!("{}: {e}", path.display())));
+            toml::from_str(&text).unwrap_or_else(|e| die(format!("{}: {e}", path.display())))
+        }
+        None => File::default(),
+    };
+    let listen = args
+        .listen
+        .or(file.listen)
+        .unwrap_or_else(|| "127.0.0.1:8790".to_owned());
+    let addr: SocketAddr = listen
+        .parse()
+        .unwrap_or_else(|_| die(format!("`{listen}` is not an address (try 0.0.0.0:8790)")));
+    let cloud_url = args.cloud_url.or(file.cloud_url).unwrap_or_else(|| {
+        die("set the control plane's URL: --cloud https://… or CLOUD_URL")
+    });
+    let relay_token = args
+        .relay_token
+        .or(file.relay_token)
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| {
+            die("set the relay token the control plane expects: --relay-token or RELAY_TOKEN (the cloud's RELAY_TOKEN)")
+        });
+    let cfg = RelayConfig::new(cloud_url.clone(), relay_token);
+    let tls = (args.tls_cert.or(file.tls_cert), args.tls_key.or(file.tls_key));
+    let scheme = if matches!(tls, (Some(_), Some(_))) { "https" } else { "http" };
+    let running = match tls {
+        (Some(cert), Some(key)) => server::serve_tls(addr, cfg, &cert, &key).await,
+        (None, None) => server::serve(addr, cfg).await,
+        _ => die("TLS needs both --tls-cert and --tls-key"),
+    }
+    .unwrap_or_else(|e| die(format!("could not listen on {addr}: {e}")));
+    tracing::info!(addr = %running.addr(), cloud = %cloud_url, "relay listening");
+    println!("{scheme}://{}", running.addr());
+    let _ = tokio::signal::ctrl_c().await;
+    running.shutdown();
+}

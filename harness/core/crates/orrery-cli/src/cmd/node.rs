@@ -10,6 +10,7 @@
 //! orrery node down [--uninstall]
 //! orrery node status [--json]  whether it runs, where, and its sessions
 //! orrery node token --name <n> a token for a client on another machine
+//! orrery node join <relay>     enrol with Orrery Cloud; dial the relay when running
 //! orrery node run              the node in the foreground: what `up` starts
 //! ```
 //!
@@ -65,6 +66,18 @@ pub fn dispatch(cli: &Cli, command: &NodeCommand) -> ! {
         NodeCommand::Status => status(cli),
         NodeCommand::Token { name } => token(name),
         NodeCommand::Run { listen } => run(cli, listen.as_deref()),
+        NodeCommand::Join {
+            relay,
+            cloud,
+            name,
+            env_file,
+        } => crate::cmd::cloud::join(
+            cli,
+            relay.as_deref(),
+            cloud.as_deref(),
+            name.as_deref(),
+            env_file.as_deref(),
+        ),
     }
 }
 
@@ -369,6 +382,16 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
         (pipe_ep, http_ep)
     });
 
+    // Joined to Orrery Cloud (`orrery node join`): dial the relay, heartbeat,
+    // keep the configuration fresh. Lives as long as the node.
+    let joined = harness.block_on(async {
+        crate::cmd::cloud::start(&dir, Arc::clone(&table), crate::cmd::serve::TICK)
+    });
+    let relayed = joined
+        .as_ref()
+        .and_then(|_| crate::cmd::cloud::node_cloud(&dir))
+        .map(|c| (c.relay_url, c.machine_id));
+
     let file = NodeFile {
         pid: std::process::id(),
         pipe: pipe_ep.clone(),
@@ -397,13 +420,18 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
         let _ = writeln!(out, "{http_ep}");
         let _ = out.flush();
     }
-    Report::success(format!("node {} · pid {}", file.fingerprint, file.pid))
+    let mut said = Report::success(format!("node {} · pid {}", file.fingerprint, file.pid))
         .step("attach from this machine", "orrery attach")
         .step(
             "a client elsewhere needs a token",
             "orrery node token --name <client>",
-        )
-        .note("^C or `orrery node down` to stop; sessions outlive clients")
+        );
+    if let Some((relay, machine)) = &relayed {
+        said = said.note(format!(
+            "dialling the relay {relay} as machine {machine}: `orrery attach {machine}/<session>` from anywhere signed in"
+        ));
+    }
+    said.note("^C or `orrery node down` to stop; sessions outlive clients")
         .eprint();
 
     harness.block_on(async {
@@ -413,6 +441,7 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
         }
         hosting.leave().await;
     });
+    drop(joined);
     // Only our own record: another node may have been started since.
     if read_node_file(&dir).is_some_and(|f| f.pid == std::process::id()) {
         let _ = std::fs::remove_file(node_file(&dir));

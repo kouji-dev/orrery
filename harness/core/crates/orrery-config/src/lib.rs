@@ -23,6 +23,7 @@
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod cloud;
 pub mod discover;
 pub mod edit;
 pub mod error;

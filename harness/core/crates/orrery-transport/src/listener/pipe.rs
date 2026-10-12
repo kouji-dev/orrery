@@ -22,6 +22,7 @@ use std::sync::Arc;
 
 use crate::error::TransportError;
 use crate::frame::{Codec, Hello, WireFormat, read_body, write_body};
+use crate::reply::Inbound;
 use crate::listener::ControlHandler;
 use crate::listener::http::Declared;
 use crate::node::{NodeSession, Sessions, with_history};
@@ -217,19 +218,29 @@ where
         write_body(&mut writer, &codec.encode(&frame)?).await?;
     }
 
-    // One task reads control requests, one writes frames. A client that stops
-    // reading stalls its own writer and nothing else. Requests go to this
-    // connection's session, whichever id they carry.
-    let control = Arc::clone(&session.control);
+    // One task reads control requests and answers each with a reply frame
+    // (harness decision 0045), one writes frames; they share the writer a
+    // whole frame at a time. A client that stops reading stalls its own
+    // writer and nothing else. Requests go to this connection's session,
+    // whichever id they carry.
+    let writer = std::sync::Arc::new(tokio::sync::Mutex::new(writer));
+    let replies = std::sync::Arc::clone(&writer);
+    let mine = session.clone();
     let mut reader_task = tokio::spawn(async move {
         loop {
             let Ok(body) = read_body(&mut reader).await else {
                 return;
             };
-            let Ok(request) = codec.decode::<Request>(&body) else {
+            let reply = match codec.decode::<Request>(&body) {
+                Ok(request) => crate::reply::answer_request(&mine, request),
+                Err(e) => crate::reply::Reply::err(None, format!("not a control request: {e}")),
+            };
+            let Ok(body) = codec.encode(&reply) else {
                 continue;
             };
-            let _ = control.control(request);
+            if write_body(&mut *replies.lock().await, &body).await.is_err() {
+                return;
+            }
         }
     });
 
@@ -240,7 +251,8 @@ where
                 if seen.is_some_and(|seen| frame.seq <= seen) {
                     continue;
                 }
-                write_body(&mut writer, &codec.encode(&frame)?).await?;
+                let body = codec.encode(&frame)?;
+                write_body(&mut *writer.lock().await, &body).await?;
             }
         }
         Ok::<(), TransportError>(())
@@ -309,10 +321,20 @@ where
         &self.ack
     }
 
-    /// The next frame, or `None` when the connection closes.
+    /// The next frame, or `None` when the connection closes. Replies to
+    /// requests are stepped over: [`PipeClient::next_message`] has them.
     pub async fn next_frame(&mut self) -> Option<Frame> {
-        let body = read_body(&mut self.reader).await.ok()?;
-        self.codec.decode(&body).ok()
+        next_frame_of(&mut self.reader, self.codec).await
+    }
+
+    /// The next frame or reply, or `None` when the connection closes.
+    pub async fn next_message(&mut self) -> Option<Inbound> {
+        loop {
+            let body = read_body(&mut self.reader).await.ok()?;
+            if let Ok(message) = self.codec.decode::<Inbound>(&body) {
+                return Some(message);
+            }
+        }
     }
 
     /// Send a control request.
@@ -350,10 +372,23 @@ pub struct PipeFrames<S> {
 }
 
 impl<S: AsyncRead> PipeFrames<S> {
-    /// The next frame, or `None` when the connection closes.
+    /// The next frame, or `None` when the connection closes. Replies to
+    /// requests are stepped over.
     pub async fn next_frame(&mut self) -> Option<Frame> {
-        let body = read_body(&mut self.reader).await.ok()?;
-        self.codec.decode(&body).ok()
+        next_frame_of(&mut self.reader, self.codec).await
+    }
+}
+
+/// The next frame on a pipe, stepping over replies (decision 0045).
+async fn next_frame_of<R: AsyncRead + Unpin>(reader: &mut R, codec: Codec) -> Option<Frame> {
+    loop {
+        let body = read_body(reader).await.ok()?;
+        match codec.decode::<Inbound>(&body) {
+            Ok(Inbound::Frame(frame)) => return Some(frame),
+            Ok(Inbound::Reply(_)) => {}
+            // What it always did with a body it could not read: the end.
+            Err(_) => return None,
+        }
     }
 }
 

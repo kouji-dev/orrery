@@ -98,6 +98,11 @@ jsonschema = "0.26"
 ciborium = "0.2"
 interprocess = { version = "2", features = ["tokio"] }
 axum = "0.7"
+# The WebSocket client half of the node's `/ws` listener and the relay (platform
+# plan 02): the same tungstenite axum's `ws` feature links, so one copy. TLS
+# through the rustls + ring stack already in the tree.
+tokio-tungstenite = { version = "0.24", default-features = false, features = ["connect", "handshake", "__rustls-tls"] }
+rustls-platform-verifier = "0.7"
 tower = "0.5"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 wasmtime = "43"

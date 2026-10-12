@@ -19,12 +19,22 @@ Nothing. The frames it will carry already exist (`orrery-transport`: `Hello`/`He
 
 ## Work
 
-- [ ] WebSocket listener: one frame per message, unchanged
-- [ ] Relay: routes `client ↔ (machine, session)`; one outbound socket per node, multiplexing its sessions
-- [ ] Node side: dial out, reconnect with backoff, report presence (online, offline, busy)
-- [ ] Pairing: `node join` shows a device code; the control plane approves it ([`plans/03`](03-cloud.md))
-- [ ] Settle E2E (platform decision); if yes, a Noise channel between the client device key and the node key
-- [ ] Self-host packaging: one binary, one config file, TLS through a reverse proxy or built in
+- [x] WebSocket listener: one frame per message, unchanged
+- [x] Relay: routes `client ↔ (machine, session)`; one outbound socket per node, multiplexing its sessions
+- [x] Node side: dial out, reconnect with backoff, report presence (online, offline; "busy" is the cloud's `needs`, from `/node/notify`)
+- [x] Pairing: `node join` shows a device code; the control plane approves it ([`plans/03`](03-cloud.md))
+- [x] Settle E2E (platform decision); if yes, a Noise channel between the client device key and the node key — settled "not for now" by [decision 0008](../decisions/0008-sign-in-network-relay.md)
+- [ ] Self-host packaging: one binary, one config file, TLS through a reverse proxy or built in — the binary, the config file and built-in TLS are built; built-in TLS is not exercised by a test, and there is no container image or service unit yet
+
+Landed 2026-10-13 as harness [decision 0045](../../harness/docs/decisions/0045-relay-and-the-ws-wire.md):
+`orrery-transport::listener::ws` (`/ws` on the node's HTTP listener), a `{"t":"reply"}` answer to every
+request on the pipe and the WebSocket, the `orrery-relay` crate and binary, `orrery node join`
+(device code, or `--env-file` for an instance), `orrery login`, `orrery machines`, `orrery sessions`, and
+`orrery attach <machine>/<session>` through the relay. Tests: `orrery-transport` `tests/ws.rs`,
+`orrery-relay` `tests/relay.rs` (node + relay + two clients, consent from the other, drop and reconnect,
+wrong key), `orrery-cli` `tests/cloud.rs` (join against a mock cloud, config into the user layer,
+`machines --json`, a turn through the relay with the real binary). Not done by hand yet: relay on
+localhost with `orrery attach` in a real terminal, and killing the node to watch it go offline and back.
 
 ## Depends on
 

@@ -124,6 +124,24 @@ pub enum NodeCommand {
         #[arg(long, value_name = "NAME", default_value = "client")]
         name: String,
     },
+    /// Enrol this machine with Orrery Cloud through a relay: a device code
+    /// to approve in the web app, then the node dials the relay whenever it
+    /// runs, and takes its configuration from the cloud.
+    Join {
+        /// The relay, `https://relay.example` (it says where its cloud is).
+        #[arg(value_name = "RELAY")]
+        relay: Option<String>,
+        /// The control plane, when the relay should not be asked.
+        #[arg(long, value_name = "URL")]
+        cloud: Option<String>,
+        /// What to call this machine in the web app. Its host name otherwise.
+        #[arg(long, value_name = "NAME")]
+        name: Option<String>,
+        /// A cloud instance's join file (`ORRERY_CLOUD_URL`,
+        /// `ORRERY_RELAY_URL`, `ORRERY_JOIN_TOKEN`): no device code.
+        #[arg(long, value_name = "PATH")]
+        env_file: Option<std::path::PathBuf>,
+    },
     /// Run the node in the foreground: what `up` starts, and what a service
     /// runs.
     Run {
@@ -206,6 +224,27 @@ pub enum Command {
         #[arg(long, short = 'p', value_name = "PROMPT")]
         submit: Option<String>,
     },
+    /// Sign in to Orrery Cloud with a device code, to reach your other
+    /// machines through the relay (`orrery attach <machine>/<session>`).
+    Login {
+        /// The relay, `https://relay.example` (it says where its cloud is).
+        #[arg(value_name = "RELAY")]
+        relay: String,
+        /// The control plane, when the relay should not be asked.
+        #[arg(long, value_name = "URL")]
+        cloud: Option<String>,
+        /// What to call this client in the web app.
+        #[arg(long, value_name = "NAME")]
+        name: Option<String>,
+    },
+    /// Forget this terminal's Orrery Cloud sign-in.
+    Logout,
+    /// The machines on your account, and whether each is online. `--json`
+    /// for a script.
+    Machines,
+    /// The sessions on your machines, from Orrery Cloud. `--json` for a
+    /// script.
+    Sessions,
     /// This machine's node: the long-running kernel that holds its sessions.
     Node {
         /// What to do with it.

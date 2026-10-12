@@ -5,6 +5,7 @@
 //! | [`inproc`] | `orrery` (ratatui), `orrery run`, single-shot |
 //! | [`pipe`] | `orrery attach` on the same machine |
 //! | [`http`] | Ink, any AG-UI client, the ADE later |
+//! | [`ws`] | a browser, the relay, `orrery attach machine/session` |
 //!
 //! TCP + TLS is phase 4, same frames, `tokio-rustls`.
 //!
@@ -16,9 +17,11 @@
 //! a [`Request`](orrery_proto::Request) frame on the byte-stream transports,
 //! and a plain method call in-process. Three spellings, one vocabulary.
 
+pub mod channel;
 pub mod http;
 pub mod inproc;
 pub mod pipe;
+pub mod ws;
 
 use orrery_proto::Request;
 

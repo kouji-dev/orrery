@@ -109,6 +109,17 @@ async function fakeWs(refuse?: string): Promise<Fake> {
         return;
       }
       requests.push(value);
+      // Decision 0045: every request is answered; `t` picks the reply.
+      const reqId = value["id"];
+      const t = value["t"];
+      if (t === "test.silent") return;
+      const reply =
+        t === "test.fail"
+          ? { t: "reply", reqId, ok: false, error: "nope: run `orrery login`" }
+          : t === "test.echo"
+            ? { t: "reply", reqId, ok: true, value: { echoed: value["n"] } }
+            : { t: "reply", reqId, ok: true, value: t === "turn.submit" ? { turn: "turn-9" } : null };
+      socket.send(JSON.stringify(reply));
     });
   });
   const { port } = wss.address() as AddressInfo;
@@ -246,17 +257,31 @@ describe("AguiSession over a WebSocket", () => {
     await expect(session.submit("hi")).rejects.toThrow("not connected; call connect() first");
   });
 
-  it("submits over an open socket, resolving null (no reply on the wire)", async () => {
+  it("submits over an open socket, resolving the reply's turn id", async () => {
     const fake = await fakeWs();
     const session = AguiSession.connect(fake.url);
     live.push({ fake, transport: session.transport });
     await session.attach("s1");
     const it = session.events()[Symbol.asyncIterator]();
     await it.next();
-    expect(await session.submit("hello")).toBeNull();
+    expect(await session.submit("hello")).toBe("turn-9");
     await until(() => fake.requests.length > 0);
     expect(fake.requests[0]).toMatchObject({ t: "turn.submit", session: "s1", input: { text: "hello" } });
     await it.return?.(undefined);
+  });
+
+  it("send resolves with the reply value, rejects on ok:false, rejects pending on close", async () => {
+    const fake = await fakeWs();
+    const transport = new WebSocketTransport({ url: fake.url, WebSocket: WsWebSocket as unknown as WebSocketCtor });
+    live.push({ fake, transport });
+    await transport.connect({ format: "json", protocol: "1.0" });
+    await expect(transport.send({ t: "test.echo", id: "r1", n: 7 })).resolves.toEqual({ echoed: 7 });
+    await expect(transport.send({ t: "test.fail", id: "r2" })).rejects.toThrow("nope: run `orrery login`");
+    const waiting = transport.send({ t: "test.silent", id: "r3" });
+    const settled = expect(waiting).rejects.toThrow(/closed/);
+    await until(() => fake.requests.some((r) => r["id"] === "r3"));
+    fake.hangUp();
+    await settled;
   });
 
   it("over HTTP keeps the turn id the control answer carries", async () => {

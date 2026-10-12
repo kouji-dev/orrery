@@ -55,14 +55,20 @@ things) and as a client (chatting), because it is both.
 
 **A machine joins.**
 1. The user runs `orrery node join <relay>` on the machine.
-2. The node shows a device code, and the user approves it in the web app.
-3. The node keeps one outbound WebSocket to the relay and multiplexes all its sessions over it.
+2. The node shows a device code, and the user approves it in the web app. (A cloud instance joins with
+   a one-time token instead: `orrery node join --env-file`.)
+3. Whenever it runs, the node keeps one outbound WebSocket to the relay, proves its key by signing the
+   relay's challenge, and multiplexes all its sessions over it.
+4. It takes its configuration from the control plane (`/node/config`), merged into its user layer
+   (decision 0007; harness decision 0045).
 
 **A client attaches.**
-1. The client asks the control plane which machines and sessions it may see.
-2. It opens a WebSocket to the relay, naming a `(machine, session)` pair.
-3. The relay joins it to the node's stream.
-4. The frames are the harness's own: `Hello`/`HelloAck`, then AG-UI frames out and requests in.
+1. The client is paired to the account once (`orrery login`, a device code), then asks the control
+   plane which machines and sessions it may see.
+2. It opens a WebSocket to the relay, naming a `(machine, session)` pair, with its client token.
+3. The relay checks the token's account owns that machine, and joins it to the node's stream.
+4. The frames are the harness's own: `Hello`/`HelloAck`, then AG-UI frames out and requests in, each
+   request answered by a reply (harness decision 0045).
 5. A client that joins late gets a snapshot, then the live stream (harness decision 0006).
 
 **Consent.**

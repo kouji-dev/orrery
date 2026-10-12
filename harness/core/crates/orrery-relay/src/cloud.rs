@@ -1,0 +1,477 @@
+//! Orrery Cloud's REST API (`cloud/server`, `/api/v1`), as the relay, a node
+//! and a person's CLI call it. Shapes follow `cloud/server/README.md`.
+//!
+//! | Caller | Routes |
+//! |---|---|
+//! | relay (`RELAY_TOKEN`) | `/relay/verify`, `/relay/presence` |
+//! | a node pairing or joining | `/pair/start`, `/pair/poll`, `/instances/join` |
+//! | a node (node token) | `/node/heartbeat`, `/node/config`, `/node/auth` |
+//! | a person (client token) | `/machines`, `/sessions` |
+
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+/// What went wrong talking to the control plane.
+#[derive(Debug, thiserror::Error)]
+pub enum CloudError {
+    /// It answered with an error (`{error, message}`).
+    #[error("{message} ({code}, HTTP {status})")]
+    Api {
+        /// The HTTP status.
+        status: u16,
+        /// The stable code: `authorization_pending`, `unauthorized`, …
+        code: String,
+        /// What to do, in its words.
+        message: String,
+    },
+    /// It could not be reached.
+    #[error("could not reach Orrery Cloud at {url}: {why}")]
+    Network {
+        /// Where.
+        url: String,
+        /// What the network said.
+        why: String,
+    },
+    /// It answered something this build does not read.
+    #[error("Orrery Cloud answered something unexpected: {0}")]
+    Decode(String),
+}
+
+impl CloudError {
+    /// The API error code, when it is one.
+    #[must_use]
+    pub fn code(&self) -> Option<&str> {
+        match self {
+            CloudError::Api { code, .. } => Some(code),
+            _ => None,
+        }
+    }
+
+    /// Whether the credential was refused (revoked, expired, unknown).
+    #[must_use]
+    pub fn is_unauthorized(&self) -> bool {
+        matches!(self, CloudError::Api { status: 401, .. })
+    }
+}
+
+/// The control plane, at one base URL.
+#[derive(Clone, Debug)]
+pub struct Cloud {
+    api: String,
+    http: reqwest::Client,
+}
+
+/// Who a token belongs to (`POST /relay/verify`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Verified {
+    /// The account.
+    pub account_id: String,
+    /// `web`, `client` or `node`.
+    pub scope: String,
+    /// For a node token: its machine.
+    #[serde(default)]
+    pub machine_id: Option<String>,
+    /// For a node token: the machine's paired Ed25519 key, base64.
+    #[serde(default)]
+    pub public_key: Option<String>,
+}
+
+/// The start of a device-code pairing (`POST /pair/start`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairStart {
+    /// Secret: what the device polls with.
+    pub device_code: String,
+    /// What the person types or checks: `ABCD-EFGH`.
+    pub user_code: String,
+    /// Where they approve it.
+    pub verification_uri: String,
+    /// The same, with the code filled in.
+    #[serde(default)]
+    pub verification_uri_complete: Option<String>,
+    /// Seconds between polls.
+    #[serde(default = "five")]
+    pub interval: u64,
+    /// Seconds until the code expires.
+    #[serde(default)]
+    pub expires_in: u64,
+}
+
+fn five() -> u64 {
+    5
+}
+
+/// A credential the control plane issued (`/pair/poll`, `/instances/join`,
+/// `/node/auth`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Issued {
+    /// The bearer token.
+    pub access_token: String,
+    /// `client` or `node`.
+    #[serde(default)]
+    pub scope: String,
+    /// The account.
+    #[serde(default)]
+    pub account_id: Option<String>,
+    /// For a node: its new machine id.
+    #[serde(default)]
+    pub machine_id: Option<String>,
+}
+
+/// One session in a heartbeat (`POST /node/heartbeat`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionReport {
+    /// Its id.
+    pub id: String,
+    /// What to call it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// `running`, `waiting`, `done`, `failed` or `idle`.
+    pub state: String,
+    /// Whether it waits for the person.
+    #[serde(default)]
+    pub needs_you: bool,
+}
+
+/// `https://cloud.example` → `https://cloud.example/api/v1`.
+#[must_use]
+pub fn api_base(url: &str) -> String {
+    let url = url.trim().trim_end_matches('/');
+    if url.ends_with("/api/v1") {
+        url.to_owned()
+    } else {
+        format!("{url}/api/v1")
+    }
+}
+
+/// An HTTP client on the tree's one crypto stack (ring).
+#[must_use]
+pub fn http_client() -> reqwest::Client {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .unwrap_or_default()
+}
+
+impl Cloud {
+    /// The control plane at `url` (with or without `/api/v1`).
+    #[must_use]
+    pub fn new(url: &str) -> Self {
+        Self {
+            api: api_base(url),
+            http: http_client(),
+        }
+    }
+
+    /// The API base, `…/api/v1`.
+    #[must_use]
+    pub fn api(&self) -> &str {
+        &self.api
+    }
+
+    async fn send(
+        &self,
+        builder: reqwest::RequestBuilder,
+        path: &str,
+    ) -> Result<reqwest::Response, CloudError> {
+        let response = builder.send().await.map_err(|e| CloudError::Network {
+            url: format!("{}{path}", self.api),
+            why: e.to_string(),
+        })?;
+        if response.status().is_success() {
+            return Ok(response);
+        }
+        let status = response.status().as_u16();
+        let body: Value = response.json().await.unwrap_or(Value::Null);
+        Err(CloudError::Api {
+            status,
+            code: body["error"].as_str().unwrap_or("http_error").to_owned(),
+            message: body["message"]
+                .as_str()
+                .map_or_else(|| format!("HTTP {status} from {path}"), str::to_owned),
+        })
+    }
+
+    async fn post<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        bearer: Option<&str>,
+        body: &Value,
+    ) -> Result<T, CloudError> {
+        let mut builder = self.http.post(format!("{}{path}", self.api)).json(body);
+        if let Some(token) = bearer {
+            builder = builder.bearer_auth(token);
+        }
+        self.send(builder, path)
+            .await?
+            .json()
+            .await
+            .map_err(|e| CloudError::Decode(e.to_string()))
+    }
+
+    async fn get(&self, path: &str, bearer: &str) -> Result<reqwest::Response, CloudError> {
+        let builder = self
+            .http
+            .get(format!("{}{path}", self.api))
+            .bearer_auth(bearer);
+        self.send(builder, path).await
+    }
+
+    // ------------------------------------------------------------ relay
+
+    /// Who holds `token`. The relay's question, asked with `RELAY_TOKEN`.
+    ///
+    /// # Errors
+    ///
+    /// [`CloudError::Api`] `401` when nobody does.
+    pub async fn verify(&self, relay_token: &str, token: &str) -> Result<Verified, CloudError> {
+        self.post("/relay/verify", Some(relay_token), &json!({ "token": token }))
+            .await
+    }
+
+    /// Tell the control plane a node came or went.
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn presence(
+        &self,
+        relay_token: &str,
+        machine_id: &str,
+        online: bool,
+    ) -> Result<(), CloudError> {
+        let _: Value = self
+            .post(
+                "/relay/presence",
+                Some(relay_token),
+                &json!({ "machine_id": machine_id, "online": online }),
+            )
+            .await?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------ pairing
+
+    /// Start a device-code pairing. A node sends its public key (base64).
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn pair_start(
+        &self,
+        kind: &str,
+        name: &str,
+        os: Option<&str>,
+        public_key: Option<&str>,
+    ) -> Result<PairStart, CloudError> {
+        self.post(
+            "/pair/start",
+            None,
+            &json!({ "kind": kind, "name": name, "os": os, "public_key": public_key }),
+        )
+        .await
+    }
+
+    /// Poll once. `authorization_pending` and `slow_down` come back as
+    /// [`CloudError::Api`] with that code.
+    ///
+    /// # Errors
+    ///
+    /// As any call; RFC 8628's codes as [`CloudError::code`].
+    pub async fn pair_poll(&self, device_code: &str) -> Result<Issued, CloudError> {
+        self.post("/pair/poll", None, &json!({ "device_code": device_code }))
+            .await
+    }
+
+    /// An instance's node trades its one-time join token.
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn instance_join(
+        &self,
+        join_token: &str,
+        public_key: &str,
+        os: Option<&str>,
+        node_version: Option<&str>,
+    ) -> Result<Issued, CloudError> {
+        self.post(
+            "/instances/join",
+            None,
+            &json!({ "join_token": join_token, "public_key": public_key, "os": os, "node_version": node_version }),
+        )
+        .await
+    }
+
+    // ------------------------------------------------------------ node
+
+    /// A fresh node token for a signature of
+    /// `orrery-node-auth:<machine_id>:<timestamp>`.
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn node_auth(
+        &self,
+        machine_id: &str,
+        timestamp: i64,
+        signature: &str,
+    ) -> Result<Issued, CloudError> {
+        self.post(
+            "/node/auth",
+            None,
+            &json!({ "machine_id": machine_id, "timestamp": timestamp, "signature": signature }),
+        )
+        .await
+    }
+
+    /// Presence and the session summary.
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn heartbeat(
+        &self,
+        node_token: &str,
+        sessions: &[SessionReport],
+    ) -> Result<Value, CloudError> {
+        self.post(
+            "/node/heartbeat",
+            Some(node_token),
+            &json!({ "sessions": sessions }),
+        )
+        .await
+    }
+
+    /// Describe the machine.
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn register(&self, node_token: &str, body: &Value) -> Result<Value, CloudError> {
+        self.post("/node/register", Some(node_token), body).await
+    }
+
+    /// This node's `config.toml` from the control plane: the user layer and
+    /// its machine layer, secrets decrypted (decision 0007).
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn node_config(&self, node_token: &str) -> Result<String, CloudError> {
+        self.get("/node/config", node_token)
+            .await?
+            .text()
+            .await
+            .map_err(|e| CloudError::Decode(e.to_string()))
+    }
+
+    // ------------------------------------------------------------ people
+
+    /// `GET /machines`.
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn machines(&self, token: &str) -> Result<Value, CloudError> {
+        self.get("/machines", token)
+            .await?
+            .json()
+            .await
+            .map_err(|e| CloudError::Decode(e.to_string()))
+    }
+
+    /// `GET /sessions`.
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn sessions(&self, token: &str) -> Result<Value, CloudError> {
+        self.get("/sessions", token)
+            .await?
+            .json()
+            .await
+            .map_err(|e| CloudError::Decode(e.to_string()))
+    }
+}
+
+/// What a relay says about itself at `GET /info`: where its control plane is,
+/// so `orrery node join <relay>` and `orrery login <relay>` need one URL.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelayInfo {
+    /// The control plane's base URL.
+    pub cloud_url: String,
+    /// The relay's version.
+    #[serde(default)]
+    pub version: String,
+}
+
+/// Ask a relay where its control plane is.
+///
+/// # Errors
+///
+/// [`CloudError::Network`] when it cannot be reached or does not answer.
+pub async fn relay_info(relay_url: &str) -> Result<RelayInfo, CloudError> {
+    let url = format!("{}/info", http_url(relay_url));
+    let network = |why: String| CloudError::Network {
+        url: url.clone(),
+        why,
+    };
+    let response = http_client()
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| network(e.to_string()))?;
+    if !response.status().is_success() {
+        return Err(network(format!("HTTP {}", response.status())));
+    }
+    response
+        .json()
+        .await
+        .map_err(|e| CloudError::Decode(e.to_string()))
+}
+
+/// A relay URL in `http(s)://` form, without a trailing slash.
+#[must_use]
+pub fn http_url(relay_url: &str) -> String {
+    let url = relay_url.trim().trim_end_matches('/');
+    if let Some(rest) = url.strip_prefix("wss://") {
+        format!("https://{rest}")
+    } else if let Some(rest) = url.strip_prefix("ws://") {
+        format!("http://{rest}")
+    } else if url.starts_with("http://") || url.starts_with("https://") {
+        url.to_owned()
+    } else {
+        format!("https://{url}")
+    }
+}
+
+/// A relay URL in `ws(s)://` form, without a trailing slash.
+#[must_use]
+pub fn ws_url(relay_url: &str) -> String {
+    let url = http_url(relay_url);
+    if let Some(rest) = url.strip_prefix("https://") {
+        format!("wss://{rest}")
+    } else if let Some(rest) = url.strip_prefix("http://") {
+        format!("ws://{rest}")
+    } else {
+        url
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn urls_normalise() {
+        assert_eq!(api_base("https://c.example/"), "https://c.example/api/v1");
+        assert_eq!(api_base("http://x/api/v1"), "http://x/api/v1");
+        assert_eq!(ws_url("https://r.example/"), "wss://r.example");
+        assert_eq!(ws_url("http://127.0.0.1:1"), "ws://127.0.0.1:1");
+        assert_eq!(ws_url("r.example"), "wss://r.example");
+        assert_eq!(http_url("wss://r.example"), "https://r.example");
+    }
+}

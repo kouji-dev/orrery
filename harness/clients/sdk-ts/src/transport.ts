@@ -79,8 +79,9 @@ export type Unsubscribe = () => void;
  *   with no subscriber are buffered and handed to the first one, so none is
  *   lost between the two calls.
  * - `send` delivers one [`Request`]. It resolves with the server's answer
- *   where the transport carries one (HTTP), and with `null` where it does not
- *   (the pipe and the WebSocket, where an answer is visible as frames).
+ *   (HTTP: the `/control` body; WebSocket: the `value` of the `reply` message
+ *   whose `reqId` is `request.id`, harness decision 0045) and rejects with the
+ *   server's error text when it refuses.
  * - `close` ends the stream; every close listener is told once.
  */
 export interface Transport {

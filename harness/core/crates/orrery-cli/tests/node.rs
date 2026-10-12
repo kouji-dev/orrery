@@ -419,8 +419,9 @@ fn node_token_refused_names_how_to_get_one() {
     );
 }
 
-/// `machine/session` naming another machine is refused until the relay
-/// exists; nothing running is said with the command that starts one.
+/// `machine/session` naming another machine goes through the relay, which
+/// needs a sign-in: without one it is refused, naming `orrery login`;
+/// nothing running is said with the command that starts one.
 #[test]
 fn attach_names_what_it_cannot_reach() {
     let (dir, home) = (workspace(), home_with(""));
@@ -431,7 +432,7 @@ fn attach_names_what_it_cannot_reach() {
     );
     assert_eq!(remote.status.code(), Some(2));
     assert!(
-        String::from_utf8_lossy(&remote.stderr).contains("relay"),
+        String::from_utf8_lossy(&remote.stderr).contains("orrery login"),
         "{}",
         String::from_utf8_lossy(&remote.stderr)
     );

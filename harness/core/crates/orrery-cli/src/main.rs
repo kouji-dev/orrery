@@ -89,6 +89,12 @@ fn main() {
             submit.as_deref(),
         ),
         Some(Command::Node { command }) => cmd::node::dispatch(&cli, command),
+        Some(Command::Login { relay, cloud, name }) => {
+            cmd::cloud::login(&cli, relay, cloud.as_deref(), name.as_deref())
+        }
+        Some(Command::Logout) => cmd::cloud::logout(),
+        Some(Command::Machines) => cmd::cloud::machines(&cli),
+        Some(Command::Sessions) => cmd::cloud::sessions(&cli),
         Some(Command::Replay { session }) => cmd::replay::dispatch(&cli, session),
         Some(Command::Session { command }) => cmd::session::dispatch(&cli, command),
         Some(Command::Install {

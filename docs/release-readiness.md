@@ -16,8 +16,8 @@ Status legend: ✅ verified · 🟡 built, not verified end-to-end · ❌ missin
 | Pipe clients answer consent; late-join snapshot to the joiner only; store fallback | 🟡 | |
 | `orrery attach [machine/]session` interactive, same renderer as bare `orrery` | 🟡 | |
 | `run -p` / `--json` unchanged | 🟡 | targeted tests |
-| Node joins a relay and reconnects with backoff | ❌ | plan 02 |
-| Node fetches its config (providers, extensions, agents, permissions) from the control plane | ❌ | decision 0007 |
+| Node joins a relay and reconnects with backoff | 🟡 | `orrery node join` (device code / `--env-file`), signed challenge; `orrery-relay` tests/relay.rs (drop + reconnect), `orrery-cli` tests/cloud.rs; not done by hand |
+| Node fetches its config (providers, extensions, agents, permissions) from the control plane | 🟡 | `/node/config` merged into `~/.orrery/config.toml` (hand keys kept, 0600); at join, every 5 min, on relay hint; `orrery-config` cloud tests, `orrery-cli` tests/cloud.rs against a mock cloud |
 | Session runner: container per session from `orrery-universal`, limits, workspace mount | 🟡 | `orrery-runner` library; Docker test (`ORRERY_RUNNER_DOCKER=1`) passes on Docker 29 with the alpine stand-in; not wired into `orrery node` |
 | Environment detection → manifest; `.orrery/environment.toml`; cache layer | 🟡 | `orrery-runner` detect/manifest tests; cache commit + reuse in the Docker test; not run against the real universal image |
 | Live file changes streamed to clients | 🟡 | producer only: `orrery-runner::watch` (`orrery.session.changes`); node and clients not wired |
@@ -27,10 +27,10 @@ Status legend: ✅ verified · 🟡 built, not verified end-to-end · ❌ missin
 
 | Check | State | Evidence |
 |---|---|---|
-| WebSocket listener in `orrery-transport`, one frame per message | ❌ | |
-| `orrery-relay` binary: routes client ↔ (machine, session); presence to the control plane | ❌ | |
-| TLS (behind a reverse proxy or built in); RELAY_TOKEN to the control plane | ❌ | |
-| Two clients on one session through the relay see each other's turns; consent first-answer-wins | ❌ | |
+| WebSocket listener in `orrery-transport`, one frame per message | 🟡 | `listener/ws.rs` (`/ws` on the node's HTTP port), reply frame on ws + pipe; `orrery-transport` tests/ws.rs |
+| `orrery-relay` binary: routes client ↔ (machine, session); presence to the control plane | 🟡 | `orrery-relay` tests/relay.rs (mock cloud); real `attach machine/session -p` through it in `orrery-cli` tests/cloud.rs |
+| TLS (behind a reverse proxy or built in); RELAY_TOKEN to the control plane | 🟡 | built-in TLS (`RELAY_TLS_CERT/KEY`) built, untested; RELAY_TOKEN on `/relay/*` exercised against a mock |
+| Two clients on one session through the relay see each other's turns; consent first-answer-wins | 🟡 | in-process: `relay_two_clients_one_turn_consent_from_the_other`; not yet two real terminals |
 
 ## 3 · Orrery Cloud server (plan 03)
 
@@ -110,3 +110,14 @@ Each entry: what, why, how to reverse. The user reviews this list; anything wron
 15. **2026-10-13 · Default limits are placeholders: 4 GiB (no swap), 2 CPUs, 1024 PIDs, 20 GiB disk.** The limits research replaces them.
 16. **2026-10-13 · Unpinned versions default to the universal image's first entry** (`node 22`, `python 3.13`, `java temurin-21`, …) and Java versions are written `temurin-<major>` to match what the image preinstalls.
 17. **2026-10-13 · Change counts are against the git index** (what `git diff` shows), not HEAD. Reverse: diff against HEAD for "what the session changed since it started".
+18. **2026-10-13 · Every request on a pipe or WebSocket is answered by `{"t":"reply","reqId","ok","value"|"error"}`** (harness decision 0045); on HTTP the `/control` body is the `value`. Pipe readers in Rust skip replies; old third-party pipe readers would see an extra frame. Reverse: replies only when the `Hello` asks for them.
+19. **2026-10-13 · A node authenticates to the relay with its node token plus an Ed25519 signature over `orrery-relay:<machine>:<nonce>`**; `/relay/verify` now also returns `public_key` (additive change in `cloud/server`). Reverse: token only.
+20. **2026-10-13 · The relay removes `token` from the client's `Hello` before forwarding** (the only change it makes to a message); the node admits relayed clients on the relay's word. Confirms entry 5: `Hello.machine` is not read, the machine comes from the path `/client/<machine>/<session>`. Reverse: forward unchanged and let nodes verify cloud tokens.
+21. **2026-10-13 · The relay caches token verifications for 60 s** (revocation lag up to 60 s) and drops a client more than 4096 messages behind. Reverse: shorter TTL / revoke push from the cloud.
+22. **2026-10-13 · `node join <relay>` and `login <relay>` ask the relay `GET /info` for the cloud URL**; `--cloud` overrides. Reverse: require `--cloud`.
+23. **2026-10-13 · Cloud config merge: a key typed on the machine wins and is never overwritten**; keys the cloud wrote are tracked in `~/.orrery/node/cloud-keys.json` and removed when the cloud drops them. Reverse: cloud wins over hand keys.
+24. **2026-10-13 · Heartbeats report every session as `idle`** (the node's table does not know if a run is going). Reverse: expose run state on the hub.
+25. **2026-10-13 · `orrery machines --json` / `sessions --json` print the control plane's body verbatim.** Reverse: a CLI-owned shape.
+26. **2026-10-13 · Ink reaches the relay with `--endpoint wss://…/client/<machine-id>/<session>` and `--token` or `ORRERY_CLOUD_TOKEN`**; it does not resolve machine names itself. Reverse: read `~/.orrery/cloud.json` in Ink.
+27. **2026-10-13 · cloud-init was not changed to start the node after `node join --env-file`** (a root systemd unit needs plan 07's call). Reverse: add `orrery node up --install` (or a system unit) to cloud-init.
+28. **2026-10-13 · The relay's tokio-tungstenite 0.24 pin matches axum 0.7's `ws`; `wss` clients verify with `rustls-platform-verifier` 0.7** (already in the tree via reqwest). Reverse: webpki roots.

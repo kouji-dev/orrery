@@ -218,6 +218,13 @@ impl NodeKey {
         format!("{signed}.{sig}")
     }
 
+    /// Sign `message` with the private half: how the node proves itself to
+    /// the relay and to Orrery Cloud (`/node/auth`), harness decision 0045.
+    #[must_use]
+    pub fn sign(&self, message: &[u8]) -> Vec<u8> {
+        self.pair.sign(message).as_ref().to_vec()
+    }
+
     /// What checks this key's tokens; holds only the public half.
     #[must_use]
     pub fn verifier(&self) -> TokenVerifier {

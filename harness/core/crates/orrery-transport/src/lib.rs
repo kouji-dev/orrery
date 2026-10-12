@@ -30,6 +30,7 @@ pub mod frame;
 pub mod listener;
 pub mod node;
 pub mod replay;
+pub mod reply;
 pub mod seq;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};

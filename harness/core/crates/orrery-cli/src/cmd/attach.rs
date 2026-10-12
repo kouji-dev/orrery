@@ -27,12 +27,18 @@
 //! consent, so it is on the node's consent board while attached). Anywhere
 //! else (`-p`, `--json`, a pipe) it watches one run and exits, as before.
 //!
-//! A `machine/` prefix is parsed now and reaches only this machine: another
-//! machine is reached through the relay (platform plan 02), which this build
-//! does not have.
+//! # A session on another machine
+//!
+//! `orrery attach <machine>/<session>` reaches a machine on your Orrery Cloud
+//! account through the relay (platform plans 02 and 04, harness decision
+//! 0045): `orrery login <relay>` first; `<machine>` is its name or id as
+//! `orrery machines` lists it. The connection is a WebSocket to
+//! `<relay>/client/<machine-id>/<session>`, speaking the pipe's protocol one
+//! frame per message, so the same TUI (or the same one-run watch) works
+//! over it unchanged.
 //!
 //! Implementation plan: `harness/docs/plans/17-cli.md` task 4, and platform
-//! `docs/plans/01-node.md`.
+//! `docs/plans/01-node.md`, `02-relay.md`, `04-tui.md`.
 
 use std::sync::Arc;
 
@@ -44,6 +50,7 @@ use orrery_client_host::{Control, Frames, NoControl, RenderCtx};
 use orrery_proto::{ReqId, Request, Seq, SessionId, TurnId, UserInput};
 use orrery_transport::frame::Hello;
 use orrery_transport::listener::pipe::{self, PipeClient};
+use orrery_transport::listener::ws;
 
 use crate::args::Cli;
 use crate::exit::{Exit, fail, fail_with};
@@ -58,13 +65,20 @@ pub enum Target {
     Endpoint(String),
     /// A session on this machine's node: `None` is its first, `new` a new one.
     Local(Option<String>),
+    /// A session on another machine, through the relay.
+    Remote {
+        /// Its name or id at Orrery Cloud.
+        machine: String,
+        /// The session: `None` is its node's first, `new` a new one.
+        session: Option<String>,
+    },
 }
 
 /// Read `attach`'s argument (module docs).
 ///
 /// # Errors
 ///
-/// A machine other than this one: the relay does not exist yet.
+/// None today; kept for the address forms still to come.
 pub fn target(arg: Option<&str>) -> Result<Target, String> {
     // Nothing named is this machine's node, never `$ORRERY_ENDPOINT`: that
     // variable is the channel a host hands the client it spawned, and a
@@ -83,15 +97,17 @@ pub fn target(arg: Option<&str>) -> Result<Target, String> {
         Some((machine, session)) => (Some(machine), session),
         None => (None, arg),
     };
+    let session = session.trim();
+    let session = (!session.is_empty()).then(|| session.to_owned());
     if let Some(machine) = machine
         && !is_this_machine(machine)
     {
-        return Err(format!(
-            "`{machine}` is another machine; reaching one goes through the relay (platform plan 02), which this build does not have. Attach to a session here: `orrery attach <session>`"
-        ));
+        return Ok(Target::Remote {
+            machine: machine.trim().to_owned(),
+            session,
+        });
     }
-    let session = session.trim();
-    Ok(Target::Local((!session.is_empty()).then(|| session.to_owned())))
+    Ok(Target::Local(session))
 }
 
 /// Whether a `machine/` prefix names this machine.
@@ -118,8 +134,14 @@ pub fn dispatch(
         .map(str::to_owned)
         .or_else(|| std::env::var("ORRERY_NODE_TOKEN").ok())
         .filter(|t| !t.trim().is_empty());
+    let mut relayed = None;
     let (endpoint, session) = match target(endpoint).unwrap_or_else(|e| fail(Exit::Usage, e)) {
         Target::Endpoint(endpoint) => (endpoint, None),
+        Target::Remote { machine, session } => {
+            relayed = Some(relay_route(&machine, session.as_deref()));
+            // A placeholder the parser takes; the relay route is used below.
+            ("http://relay.invalid".to_owned(), session)
+        }
         Target::Local(session) => {
             let Some(node) = crate::cmd::node::running(&crate::cmd::node::node_dir()) else {
                 fail_with(
@@ -161,8 +183,13 @@ pub fn dispatch(
         && submit.is_none()
         && ui::stdin_is_tty()
         && ui::stdout_is_tty();
-    if person && let Endpoint::Pipe { name } = &endpoint {
-        interactive(&catalog, &def, name, session, token, since);
+    if person {
+        if let Some(route) = &relayed {
+            interactive(&catalog, &def, &Conn::Relay(route.clone()), session, None, since);
+        }
+        if let Endpoint::Pipe { name } = &endpoint {
+            interactive(&catalog, &def, &Conn::Pipe(name.clone()), session, token, since);
+        }
     }
 
     // A described client attaches on its own, over the endpoint it is handed in
@@ -209,7 +236,10 @@ pub fn dispatch(
             token,
             ..Hello::default()
         };
-        let source = connect(&endpoint, hello, submit.as_deref()).await;
+        let source = match &relayed {
+            Some(route) => relay_connect(route, hello, submit.as_deref()).await,
+            None => connect(&endpoint, hello, submit.as_deref()).await,
+        };
         let mut frames = Attached {
             source,
             done: false,
@@ -332,7 +362,7 @@ async fn pipe_connect(
 fn interactive(
     catalog: &orrery_client_host::ClientCatalog,
     def: &orrery_client_host::ClientDef,
-    name: &str,
+    conn: &Conn,
     session: Option<String>,
     token: Option<String>,
     since: Option<u64>,
@@ -356,34 +386,45 @@ fn interactive(
         .enable_all()
         .build()
         .unwrap_or_else(|e| fail(Exit::Kernel, format!("could not start a runtime: {e}")));
+    let hello = Hello {
+        session,
+        since,
+        token,
+        client: Some(def.id.clone()),
+        draws: Some(draws),
+        ..Hello::default()
+    };
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Request>();
     // Connected before the renderer takes the terminal, so a refusal is
     // said on a terminal that still works.
-    let client = runtime.block_on(pipe_connect(
-        name,
-        Hello {
-            session,
-            since,
-            token,
-            client: Some(def.id.clone()),
-            draws: Some(draws),
-            ..Hello::default()
-        },
-    ));
-    let session: SessionId = client
-        .ack()
-        .session
-        .as_deref()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or_default();
-    let (frames, mut requests) = client.into_split();
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Request>();
-    runtime.spawn(async move {
-        while let Some(request) = rx.recv().await {
-            if requests.send(&request).await.is_err() {
-                return;
-            }
+    let (session, frames) = match conn {
+        Conn::Pipe(name) => {
+            let client = runtime.block_on(pipe_connect(name, hello));
+            let session = ack_session(client.ack());
+            let (frames, mut requests) = client.into_split();
+            runtime.spawn(async move {
+                while let Some(request) = rx.recv().await {
+                    if requests.send(&request).await.is_err() {
+                        return;
+                    }
+                }
+            });
+            (session, LiveFrames::Pipe(frames))
         }
-    });
+        Conn::Relay(route) => {
+            let client = runtime.block_on(ws_connect(route, hello));
+            let session = ack_session(client.ack());
+            let (frames, requests) = client.into_split();
+            runtime.spawn(async move {
+                while let Some(request) = rx.recv().await {
+                    if requests.send(&request).is_err() {
+                        return;
+                    }
+                }
+            });
+            (session, LiveFrames::Ws(frames))
+        }
+    };
     let run = Arc::new(std::sync::Mutex::new(None));
     let remote = Arc::new(Remote {
         tx,
@@ -429,9 +470,128 @@ fn interactive(
     }
 }
 
+/// How the whole TUI reaches its session.
+enum Conn {
+    /// This machine's node, over its pipe.
+    Pipe(String),
+    /// Another machine, through the relay.
+    Relay(RelayRoute),
+}
+
+/// The frames of a pipe or of a relayed WebSocket.
+enum LiveFrames {
+    Pipe(orrery_transport::listener::pipe::PipeFrames<interprocess::local_socket::tokio::Stream>),
+    Ws(ws::WsFrames),
+}
+
+impl LiveFrames {
+    async fn next_frame(&mut self) -> Option<Frame> {
+        match self {
+            LiveFrames::Pipe(f) => f.next_frame().await,
+            LiveFrames::Ws(f) => f.next_frame().await,
+        }
+    }
+}
+
+/// The session a handshake put this connection on.
+fn ack_session(ack: &orrery_transport::listener::pipe::HelloAck) -> SessionId {
+    ack.session
+        .as_deref()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_default()
+}
+
+/// A session on another machine, as the relay addresses it.
+#[derive(Clone, Debug)]
+pub struct RelayRoute {
+    /// `wss://<relay>/client/<machine-id>[/<session>]`.
+    pub url: String,
+    /// The client token `orrery login` stored.
+    pub token: String,
+    /// The machine, as the person named it.
+    pub machine: String,
+}
+
+/// Resolve `<machine>/<session>` through Orrery Cloud, or exit saying how to
+/// sign in or which machines there are.
+fn relay_route(machine: &str, session: Option<&str>) -> RelayRoute {
+    let Some(login) = crate::cmd::cloud::client_login() else {
+        fail_with(
+            Exit::Usage,
+            &Report::failure(format!(
+                "`{machine}` is another machine: it is reached through the relay, signed in to Orrery Cloud"
+            ))
+            .step("sign in", "orrery login https://<relay>")
+            .step("or attach to a session here", "orrery attach <session>"),
+        );
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap_or_else(|e| fail(Exit::Kernel, format!("could not start a runtime: {e}")));
+    let machines = runtime
+        .block_on(crate::cmd::cloud::list_machines(&login))
+        .unwrap_or_else(|e| {
+            fail_with(
+                Exit::Kernel,
+                &Report::failure(format!("could not list your machines ({e})"))
+                    .step("sign in again if the token was revoked", "orrery login https://<relay>"),
+            )
+        });
+    let found = crate::cmd::cloud::pick_machine(&machines, machine)
+        .unwrap_or_else(|e| fail(Exit::Usage, e));
+    let id = found["id"].as_str().unwrap_or(machine).to_owned();
+    if found["presence"].as_str() == Some("offline") {
+        Report::warning(format!("`{machine}` looks offline; trying the relay anyway"))
+            .note("start its node there: `orrery node up`")
+            .eprint();
+    }
+    let session = session.map(|s| format!("/{s}")).unwrap_or_default();
+    RelayRoute {
+        url: format!(
+            "{}/client/{id}{session}",
+            orrery_relay::cloud::ws_url(&login.relay_url)
+        ),
+        token: login.token,
+        machine: machine.to_owned(),
+    }
+}
+
+/// Connect through the relay, or exit saying why not.
+async fn ws_connect(route: &RelayRoute, hello: Hello) -> ws::WsClient {
+    match ws::connect(&route.url, hello, Some(&route.token)).await {
+        Ok(client) => client,
+        Err(orrery_transport::TransportError::Refused(why)) => fail(Exit::Usage, why),
+        Err(e) => fail_with(
+            Exit::Kernel,
+            &Report::failure(format!(
+                "could not reach `{}` through the relay ({e})",
+                route.machine
+            ))
+            .step("is it online?", "orrery machines"),
+        ),
+    }
+}
+
+/// Watch one run through the relay, submitting first if asked.
+async fn relay_connect(route: &RelayRoute, hello: Hello, submit: Option<&str>) -> Source {
+    let client = ws_connect(route, hello).await;
+    if let Some(prompt) = submit {
+        let request = Request::TurnSubmit {
+            id: ReqId::new(),
+            session: ack_session(client.ack()),
+            input: UserInput::text(prompt),
+        };
+        if let Err(e) = client.request(&request).await {
+            fail(Exit::Kernel, format!("could not submit the turn: {e}"));
+        }
+    }
+    Source::Ws(Box::new(client))
+}
+
 /// A node session's frames, noting the run in flight so Esc can name it.
 struct Live {
-    frames: orrery_transport::listener::pipe::PipeFrames<interprocess::local_socket::tokio::Stream>,
+    frames: LiveFrames,
     run: Arc<std::sync::Mutex<Option<TurnId>>>,
 }
 
@@ -539,6 +699,8 @@ enum Source {
     Pipe(Box<PipeClient<interprocess::local_socket::tokio::Stream>>),
     /// HTTP + SSE, subscribed through `GET /events`.
     Http(Box<AguiSession>),
+    /// A WebSocket through the relay.
+    Ws(Box<ws::WsClient>),
 }
 
 impl Source {
@@ -551,6 +713,7 @@ impl Source {
             let next = match self {
                 Source::Pipe(client) => client.next_frame().await.map(Ok),
                 Source::Http(session) => session.next_frame().await,
+                Source::Ws(client) => client.next_frame().await.map(Ok),
             };
             match next? {
                 Ok(frame) => return Some(frame),
@@ -573,7 +736,19 @@ mod tests {
         assert_eq!(target(Some("new")), Ok(Target::Local(Some("new".into()))));
         assert_eq!(target(Some("local/abc")), Ok(Target::Local(Some("abc".into()))));
         assert_eq!(target(Some("localhost/")), Ok(Target::Local(None)));
-        let why = target(Some("far-away-box/abc")).unwrap_err();
-        assert!(why.contains("relay"), "{why}");
+        assert_eq!(
+            target(Some("far-away-box/abc")),
+            Ok(Target::Remote {
+                machine: "far-away-box".into(),
+                session: Some("abc".into())
+            })
+        );
+        assert_eq!(
+            target(Some("far-away-box/")),
+            Ok(Target::Remote {
+                machine: "far-away-box".into(),
+                session: None
+            })
+        );
     }
 }

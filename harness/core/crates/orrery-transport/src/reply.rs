@@ -1,0 +1,157 @@
+//! The answer to a control request, on the transports that carry frames.
+//!
+//! `POST /control` has always answered in its response body. A pipe and a
+//! WebSocket carry frames one way and requests the other, and a request used
+//! to get nothing back: what it did showed up as frames, and what it *said*
+//! (`sessions.list`, a `state.watch`'s first value, a refusal) was lost.
+//! Harness decision 0045 gives it a frame of its own:
+//!
+//! ```json
+//! {"t":"reply","reqId":"<the request's id>","ok":true,"value":{...}}
+//! {"t":"reply","reqId":"<the request's id>","ok":false,"error":"what to do"}
+//! ```
+//!
+//! One per request, after the request has been handled, on the same stream as
+//! the frames. A frame always has a `seq` and never a `t`; a reply always has
+//! a `t` and never a `seq`, so a client that does not know replies skips them
+//! (the TS SDK's frame filter already does). Over HTTP the response body is
+//! the reply's `value` and a non-2xx status is `ok: false`.
+
+use orrery_agui::Frame;
+use serde::{Deserialize, Serialize};
+
+/// The tag a [`Reply`] carries in `t`.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReplyTag {
+    /// `"reply"`, the only value.
+    #[default]
+    #[serde(rename = "reply")]
+    Reply,
+}
+
+/// The answer to one control request (module docs).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Reply {
+    /// Always `"reply"`.
+    pub t: ReplyTag,
+    /// The `id` of the request this answers. Absent only when the request
+    /// was so malformed it had none.
+    #[serde(rename = "reqId", default, skip_serializing_if = "Option::is_none")]
+    pub req_id: Option<String>,
+    /// Whether the request was carried out.
+    pub ok: bool,
+    /// What it answered, when `ok`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<serde_json::Value>,
+    /// Why not, in words that say what to do, when not `ok`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl Reply {
+    /// A request carried out.
+    #[must_use]
+    pub fn ok(req_id: Option<String>, value: serde_json::Value) -> Self {
+        Self {
+            t: ReplyTag::Reply,
+            req_id,
+            ok: true,
+            value: Some(value),
+            error: None,
+        }
+    }
+
+    /// A request refused or failed.
+    #[must_use]
+    pub fn err(req_id: Option<String>, error: impl Into<String>) -> Self {
+        Self {
+            t: ReplyTag::Reply,
+            req_id,
+            ok: false,
+            value: None,
+            error: Some(error.into()),
+        }
+    }
+}
+
+/// What arrives from a server after the handshake: a frame, or a reply.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum Inbound {
+    /// The answer to a request this client sent.
+    Reply(Reply),
+    /// An AG-UI frame.
+    Frame(Frame),
+}
+
+/// Answer one control request a frame-carrying transport received as text
+/// (`raw` is the request's JSON): the node's own questions by the table, the
+/// rest by the connection's session.
+///
+/// `local` is whether the client is on this machine, which `node.stop`
+/// requires.
+#[must_use]
+pub fn answer(
+    sessions: &crate::node::Sessions,
+    session: &crate::node::NodeSession,
+    raw: serde_json::Value,
+    local: bool,
+) -> Reply {
+    use crate::listener::http::{NODE_STOP, SESSIONS_LIST};
+    let req_id = raw
+        .get("id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    match raw.get("t").and_then(serde_json::Value::as_str) {
+        Some(SESSIONS_LIST) => return Reply::ok(req_id, sessions.list_value()),
+        Some(NODE_STOP) if local => {
+            return if sessions.stop() {
+                Reply::ok(req_id, serde_json::json!({ "stopping": true }))
+            } else {
+                Reply::err(req_id, "this listener cannot be stopped over the wire")
+            };
+        }
+        Some(NODE_STOP) => {
+            return Reply::err(
+                req_id,
+                "a node is stopped from its own machine: `orrery node down` there",
+            );
+        }
+        _ => {}
+    }
+    let request: orrery_proto::Request = match serde_json::from_value(raw) {
+        Ok(request) => request,
+        Err(e) => return Reply::err(req_id, format!("not a control request: {e}")),
+    };
+    answer_request(session, request)
+}
+
+/// Answer one decoded control request on a session.
+#[must_use]
+pub fn answer_request(session: &crate::node::NodeSession, request: orrery_proto::Request) -> Reply {
+    let req_id = Some(request.id().to_string());
+    match session.control.control(request) {
+        Ok(value) => Reply::ok(req_id, value),
+        Err(e) => Reply::err(req_id, e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reply_and_a_frame_tell_themselves_apart() {
+        let reply = serde_json::to_string(&Reply::ok(Some("r1".into()), serde_json::json!(1))).unwrap();
+        assert_eq!(reply, r#"{"t":"reply","reqId":"r1","ok":true,"value":1}"#);
+        assert!(matches!(serde_json::from_str::<Inbound>(&reply).unwrap(), Inbound::Reply(_)));
+        let frame = Frame::new(
+            3,
+            orrery_agui::AguiEvent::StateSnapshot {
+                snapshot: serde_json::json!({}),
+            },
+        );
+        let text = serde_json::to_string(&frame).unwrap();
+        assert!(matches!(serde_json::from_str::<Inbound>(&text).unwrap(), Inbound::Frame(f) if f.seq == 3));
+    }
+}

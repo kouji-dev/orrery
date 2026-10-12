@@ -23,9 +23,11 @@ looks the same as a local one.
 
 - [x] Chat component on the TS SDK: messages, tool lines, reasoning, consent, status, the mark (`@orrery/anim` browser entry: SVG drawn directly, no resvg)
 - [x] Passes `harness/clients/conformance` (every Tier 1 element, harness decision 0042)
-- [ ] ADE panel: pick a machine and session, or start one on the local node
-- [ ] Start a local node from the ADE when none is running
-- [ ] E2E spec for the panel (`playwright test e2e/<chat>.spec.ts`)
+- [x] ADE panel: pick a machine and session, or start one on the local node (`ade/src/app/harness-chat/`; README: [`harness/clients/ade`](../../harness/clients/ade/README.md))
+- [x] Start a local node from the ADE when none is running (`ade/src-tauri/src/harness/`: `orrery node up`, frames over IPC since the node sends no CORS headers)
+- [x] E2E spec for the panel (`playwright test e2e/harness-chat.spec.ts`, a scripted node from the conformance fixtures)
+- [ ] Verified against a real `orrery node` (fixture provider) in the running app, and a relayed machine (needs plan 02)
+- [ ] A new session takes its repository on the wire (`?session=new` has no workspace today; the node opens in its own) and names its id in the answer
 
 ## Depends on
 

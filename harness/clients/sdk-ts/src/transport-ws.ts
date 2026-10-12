@@ -14,8 +14,12 @@
  * Only JSON: CBOR is negotiable on the pipe, but a browser has no CBOR codec
  * and the relay forwards bytes it never decodes (platform invariant 5).
  *
- * As on the pipe, a request has no reply on the wire: what it did shows up as
- * frames. `send` resolves with `null`.
+ * Every request is answered by a reply message (harness decision 0045):
+ * `{"t":"reply","reqId":"<request id>","ok":true,"value":…}` or
+ * `{"t":"reply","reqId":"…","ok":false,"error":"what to do"}`. Replies carry
+ * no `seq`; frames always have `seq` and never `t`. `send` resolves with the
+ * `value` or rejects with the `error`, matched on `request.id` == `reqId`;
+ * it rejects on close, and after 30 s with no reply.
  *
  * Browser-safe. In Node ≥ 22 the global `WebSocket` works; any other
  * implementation (the `ws` package) can be passed as `WebSocket`.
@@ -58,6 +62,14 @@ export interface WebSocketTransportOptions {
 }
 
 const OPEN = 1;
+/** How long `send` waits for its reply. */
+const REPLY_TIMEOUT_MS = 30_000;
+
+interface Pending {
+  resolve(value: unknown): void;
+  reject(error: Error): void;
+  timer: ReturnType<typeof setTimeout>;
+}
 
 function text(data: unknown): string | null {
   if (typeof data === "string") return data;
@@ -75,6 +87,7 @@ export class WebSocketTransport implements Transport {
   private readonly Ctor: WebSocketCtor;
   private socket: WebSocketLike | null = null;
   private hub = new FrameHub();
+  private readonly pending = new Map<string, Pending>();
 
   constructor(options: WebSocketTransportOptions) {
     this.url = options.url;
@@ -124,6 +137,17 @@ export class WebSocketTransport implements Transport {
           resolve({ format: "json", ...ack } as HelloAck);
           return;
         }
+        const reply = value as { t?: unknown; reqId?: unknown; ok?: unknown; value?: unknown; error?: unknown };
+        if (typeof reply === "object" && reply !== null && reply.t === "reply") {
+          if (typeof reply.reqId !== "string") return;
+          const waiting = this.pending.get(reply.reqId);
+          if (!waiting) return;
+          this.pending.delete(reply.reqId);
+          clearTimeout(waiting.timer);
+          if (reply.ok === true) waiting.resolve(reply.value ?? null);
+          else waiting.reject(new Error(typeof reply.error === "string" ? reply.error : "the server refused the request"));
+          return;
+        }
         const frame = value as Frame;
         if (typeof frame !== "object" || frame === null || typeof frame.seq !== "number") return;
         hub.push(frame);
@@ -139,6 +163,7 @@ export class WebSocketTransport implements Transport {
           acked = true;
           reject(new Error(`ws ${this.url}: closed before the HelloAck (${event.code}${event.reason ? ` ${event.reason}` : ""})`));
         }
+        if (this.socket === null) this.failPending(why);
         hub.end(clean ? undefined : why);
       });
     });
@@ -153,13 +178,34 @@ export class WebSocketTransport implements Transport {
     if (!socket || socket.readyState !== OPEN) {
       throw new Error(`ws ${this.url}: not connected; call connect() first`);
     }
-    socket.send(JSON.stringify(request));
-    return null;
+    return new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(request.id);
+        reject(new Error(`ws ${this.url}: no reply to \`${request.t}\` in ${REPLY_TIMEOUT_MS / 1000} s`));
+      }, REPLY_TIMEOUT_MS);
+      this.pending.set(request.id, { resolve, reject, timer });
+      try {
+        socket.send(JSON.stringify(request));
+      } catch (error) {
+        clearTimeout(timer);
+        this.pending.delete(request.id);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  }
+
+  private failPending(why: Error): void {
+    for (const [id, p] of [...this.pending]) {
+      clearTimeout(p.timer);
+      this.pending.delete(id);
+      p.reject(new Error(`${why.message}; the request got no reply`));
+    }
   }
 
   async close(): Promise<void> {
     const socket = this.socket;
     this.socket = null;
+    this.failPending(new Error(`ws ${this.url}: closed`));
     socket?.close(1000, "bye");
     this.hub.end();
   }

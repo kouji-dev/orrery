@@ -50,6 +50,8 @@ The sessions table lives beside the `Hub` (`orrery_transport::node::Sessions`), 
 `orrery node token --name <client>` issues tokens; `ORRERY_NODE_TOKEN` carries one (`ORRERY_TOKEN` is the
 client role's). `orrery attach [machine/]session` is the interactive TUI; `machine/` other than this one
 is refused until the relay (plan 02). `node join` is not built: it belongs with enrolment (plan 03).
+*Since 2026-10-13 (harness decision 0045): `node join` is built with plan 02, and `machine/` reaches
+other machines through the relay.*
 
 ## Depends on
 

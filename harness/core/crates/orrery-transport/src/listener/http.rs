@@ -28,6 +28,11 @@
 //! `POST /control` request's own `session` select one of the node's sessions
 //! ([`crate::node`]). `POST /control` also answers `{"t":"sessions.list"}`
 //! (and the `query` of `sessions`) for the node itself.
+//!
+//! # `/ws`
+//!
+//! The same listener upgrades `GET /ws` to a WebSocket that speaks the pipe's
+//! protocol one frame per message ([`crate::listener::ws`]).
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -239,12 +244,15 @@ pub async fn serve_node(
     sessions: Arc<Sessions>,
     config: HttpConfig,
 ) -> Result<HttpServer, TransportError> {
+    let ws = crate::listener::ws::router(Arc::clone(&sessions), config.tick);
     let state = AppState { sessions, config };
     let app = Router::new()
         .route("/run", post(run))
         .route("/events", get(events))
         .route("/control", post(control_rpc))
-        .with_state(state);
+        .with_state(state)
+        // The same sessions as a WebSocket (harness decision 0045).
+        .merge(ws);
     let listener = tokio::net::TcpListener::bind(addr).await?;
     let addr = listener.local_addr()?;
     let task = tokio::spawn(async move {
