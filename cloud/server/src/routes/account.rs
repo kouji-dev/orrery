@@ -1,0 +1,354 @@
+//! Sign-in (decision 0008): GitHub OAuth web flow and email magic links. Both
+//! end in a web session cookie and a redirect to the web app.
+
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Redirect, Response};
+use rusqlite::{OptionalExtension, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::AppState;
+use crate::auth::{
+    Scope, User, WEB_SESSION_TTL, account_for_email, clear_cookie, issue_token, session_cookie,
+};
+use crate::crypto::{new_token, sha256_hex};
+use crate::error::{ApiError, ApiResult};
+use crate::new_id;
+
+const OAUTH_STATE_TTL: i64 = 600;
+const MAGIC_TTL: i64 = 900;
+
+fn signed_in(state: &AppState, token: &str) -> Response {
+    let mut resp = Redirect::to(&format!("{}/", state.cfg.base_url)).into_response();
+    if let Ok(v) = session_cookie(state, token).parse() {
+        resp.headers_mut().insert(header::SET_COOKIE, v);
+    }
+    resp
+}
+
+fn github_redirect_uri(state: &AppState) -> String {
+    format!("{}/api/v1/auth/github/callback", state.cfg.base_url)
+}
+
+pub async fn github_start(State(state): State<AppState>) -> ApiResult<Redirect> {
+    let gh = state.svc.github.clone().ok_or_else(|| {
+        ApiError::unavailable(
+            "github_not_configured",
+            "GitHub sign-in is off on this server: set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET, or use an email link",
+        )
+    })?;
+    let st = new_token("ocs");
+    let now = state.now();
+    let st2 = st.clone();
+    state
+        .db
+        .call(move |c| {
+            c.execute("DELETE FROM oauth_states WHERE expires_at <= ?1", [now])?;
+            c.execute(
+                "INSERT INTO oauth_states (state, created_at, expires_at) VALUES (?1, ?2, ?3)",
+                params![st2, now, now + OAUTH_STATE_TTL],
+            )?;
+            Ok(())
+        })
+        .await?;
+    Ok(Redirect::to(
+        &gh.authorize_url(&st, &github_redirect_uri(&state)),
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct CallbackQuery {
+    code: Option<String>,
+    state: Option<String>,
+    error: Option<String>,
+}
+
+pub async fn github_callback(
+    State(state): State<AppState>,
+    Query(q): Query<CallbackQuery>,
+) -> ApiResult<Response> {
+    let gh = state.svc.github.clone().ok_or_else(|| {
+        ApiError::unavailable(
+            "github_not_configured",
+            "GitHub sign-in is off on this server",
+        )
+    })?;
+    if let Some(e) = q.error {
+        return Err(ApiError::bad_request(
+            "github_denied",
+            format!("GitHub said `{e}`; try signing in again"),
+        ));
+    }
+    let (Some(code), Some(st)) = (q.code, q.state) else {
+        return Err(ApiError::bad_request(
+            "bad_callback",
+            "missing `code` or `state`; start sign-in again",
+        ));
+    };
+    let now = state.now();
+    let valid = state
+        .db
+        .call(move |c| {
+            Ok(c.execute(
+                "DELETE FROM oauth_states WHERE state = ?1 AND expires_at > ?2",
+                params![st, now],
+            )? == 1)
+        })
+        .await?;
+    if !valid {
+        return Err(ApiError::bad_request(
+            "bad_state",
+            "this sign-in attempt expired or was already used; start again",
+        ));
+    }
+    let user = gh
+        .exchange(&code, &github_redirect_uri(&state))
+        .await
+        .map_err(|e| ApiError::upstream(format!("GitHub sign-in failed: {e}")))?;
+    let token = state
+        .db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            let by_github: Option<String> = tx
+                .query_row("SELECT id FROM accounts WHERE github_id = ?1", [user.id], |r| r.get(0))
+                .optional()?;
+            let account_id = match by_github {
+                Some(id) => id,
+                None => {
+                    // Link to the email account only when GitHub vouches for the email.
+                    let by_email: Option<String> = match &user.verified_email {
+                        Some(e) => tx
+                            .query_row("SELECT id FROM accounts WHERE email = ?1 AND github_id IS NULL", [e], |r| {
+                                r.get(0)
+                            })
+                            .optional()?,
+                        None => None,
+                    };
+                    match by_email {
+                        Some(id) => id,
+                        None => {
+                            let id = new_id();
+                            let email_free = match &user.verified_email {
+                                Some(e) => tx
+                                    .query_row("SELECT id FROM accounts WHERE email = ?1", [e], |r| {
+                                        r.get::<_, String>(0)
+                                    })
+                                    .optional()?
+                                    .is_none(),
+                                None => false,
+                            };
+                            let email = if email_free { user.verified_email.clone() } else { None };
+                            tx.execute(
+                                "INSERT INTO accounts (id, email, created_at) VALUES (?1, ?2, ?3)",
+                                params![id, email, now],
+                            )?;
+                            id
+                        }
+                    }
+                }
+            };
+            tx.execute(
+                "UPDATE accounts SET github_id = ?1, github_login = ?2, name = COALESCE(name, ?3) WHERE id = ?4",
+                params![user.id, user.login, user.name, account_id],
+            )?;
+            let (_, token) = issue_token(&tx, now, &account_id, Scope::Web, None, Some("web"), Some(WEB_SESSION_TTL))?;
+            tx.commit()?;
+            Ok(token)
+        })
+        .await?;
+    Ok(signed_in(&state, &token))
+}
+
+#[derive(Deserialize)]
+pub struct MagicStart {
+    email: String,
+}
+
+fn normalize_email(e: &str) -> ApiResult<String> {
+    let e = e.trim().to_lowercase();
+    let ok = e.len() <= 254
+        && e.split_once('@')
+            .is_some_and(|(l, d)| !l.is_empty() && d.contains('.') && !d.starts_with('.'))
+        && !e.contains(char::is_whitespace);
+    if ok {
+        Ok(e)
+    } else {
+        Err(ApiError::bad_request(
+            "bad_email",
+            "enter an email address like you@example.com",
+        ))
+    }
+}
+
+pub async fn magic_start(
+    State(state): State<AppState>,
+    Json(body): Json<MagicStart>,
+) -> ApiResult<impl IntoResponse> {
+    let email = normalize_email(&body.email)?;
+    let token = new_token("ocm");
+    let now = state.now();
+    let (hash, em) = (sha256_hex(&token), email.clone());
+    state
+        .db
+        .call(move |c| {
+            c.execute("DELETE FROM magic_links WHERE expires_at <= ?1", [now])?;
+            c.execute(
+                "INSERT INTO magic_links (hash, email, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)",
+                params![hash, em, now, now + MAGIC_TTL],
+            )?;
+            Ok(())
+        })
+        .await?;
+    let link = format!(
+        "{}/api/v1/auth/magic/verify?token={token}",
+        state.cfg.base_url
+    );
+    let body = format!(
+        "Sign in to Orrery Cloud:\n\n{link}\n\nThe link works once and expires in 15 minutes. \
+         If you did not ask for it, ignore this mail."
+    );
+    state
+        .svc
+        .mailer
+        .send(&email, "Your Orrery sign-in link", &body)
+        .await
+        .map_err(|e| ApiError::upstream(format!("could not send the sign-in mail: {e}")))?;
+    // Same answer whether or not the address has an account.
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({ "sent": true, "expires_in": MAGIC_TTL })),
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct MagicVerify {
+    token: String,
+}
+
+pub async fn magic_verify(
+    State(state): State<AppState>,
+    Query(q): Query<MagicVerify>,
+) -> ApiResult<Response> {
+    let now = state.now();
+    let hash = sha256_hex(&q.token);
+    let token = state
+        .db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            let used = tx.execute(
+                "UPDATE magic_links SET used_at = ?1 WHERE hash = ?2 AND used_at IS NULL AND expires_at > ?1",
+                params![now, hash],
+            )?;
+            if used != 1 {
+                return Err(ApiError::bad_request(
+                    "link_used_or_expired",
+                    "this sign-in link was already used or has expired; ask for a new one",
+                ));
+            }
+            let email: String = tx.query_row("SELECT email FROM magic_links WHERE hash = ?1", [&hash], |r| r.get(0))?;
+            let account_id = account_for_email(&tx, now, &email)?;
+            let (_, token) = issue_token(&tx, now, &account_id, Scope::Web, None, Some("web"), Some(WEB_SESSION_TTL))?;
+            tx.commit()?;
+            Ok(token)
+        })
+        .await?;
+    Ok(signed_in(&state, &token))
+}
+
+pub async fn logout(State(state): State<AppState>, User(p): User) -> ApiResult<Response> {
+    let now = state.now();
+    state
+        .db
+        .call(move |c| {
+            Ok(c.execute(
+                "UPDATE tokens SET revoked_at = ?1 WHERE id = ?2",
+                params![now, p.token_id],
+            )?)
+        })
+        .await?;
+    let mut resp = StatusCode::NO_CONTENT.into_response();
+    if let Ok(v) = clear_cookie(&state).parse() {
+        resp.headers_mut().insert(header::SET_COOKIE, v);
+    }
+    Ok(resp)
+}
+
+pub async fn me(State(state): State<AppState>, User(p): User) -> ApiResult<Json<Value>> {
+    let scope = p.scope.as_str();
+    let id = p.account_id.clone();
+    let acct = state
+        .db
+        .call(move |c| {
+            Ok(c.query_row(
+                "SELECT id, email, github_login, name, created_at FROM accounts WHERE id = ?1",
+                [id],
+                |r| {
+                    Ok(json!({
+                        "id": r.get::<_, String>(0)?,
+                        "email": r.get::<_, Option<String>>(1)?,
+                        "github_login": r.get::<_, Option<String>>(2)?,
+                        "name": r.get::<_, Option<String>>(3)?,
+                        "created_at": r.get::<_, i64>(4)?,
+                    }))
+                },
+            )?)
+        })
+        .await?;
+    Ok(Json(json!({ "account": acct, "scope": scope })))
+}
+
+pub async fn list_tokens(State(state): State<AppState>, User(p): User) -> ApiResult<Json<Value>> {
+    let now = state.now();
+    let current = p.token_id.clone();
+    let rows = state
+        .db
+        .call(move |c| {
+            let mut st = c.prepare(
+                "SELECT id, scope, label, machine_id, created_at, last_used_at, expires_at FROM tokens
+                 WHERE account_id = ?1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?2)
+                 ORDER BY created_at DESC",
+            )?;
+            let rows = st
+                .query_map(params![p.account_id, now], |r| {
+                    let id: String = r.get(0)?;
+                    Ok(json!({
+                        "id": id,
+                        "scope": r.get::<_, String>(1)?,
+                        "label": r.get::<_, Option<String>>(2)?,
+                        "machine_id": r.get::<_, Option<String>>(3)?,
+                        "created_at": r.get::<_, i64>(4)?,
+                        "last_used_at": r.get::<_, Option<i64>>(5)?,
+                        "expires_at": r.get::<_, Option<i64>>(6)?,
+                        "current": id == current,
+                    }))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .await?;
+    Ok(Json(json!({ "tokens": rows })))
+}
+
+pub async fn revoke_token(
+    State(state): State<AppState>,
+    User(p): User,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
+    let now = state.now();
+    let n = state
+        .db
+        .call(move |c| {
+            Ok(c.execute(
+                "UPDATE tokens SET revoked_at = ?1 WHERE id = ?2 AND account_id = ?3 AND revoked_at IS NULL",
+                params![now, id, p.account_id],
+            )?)
+        })
+        .await?;
+    if n == 0 {
+        Err(ApiError::not_found("token"))
+    } else {
+        Ok(StatusCode::NO_CONTENT)
+    }
+}

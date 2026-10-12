@@ -1,0 +1,21 @@
+# The toolchains preinstalled in orrery-universal. A repo's own .tool-versions,
+# .nvmrc, .python-version or mise.toml picks one of these per directory; a
+# version not listed is fetched during the session's setup phase.
+[tools]
+node = ["22", "20"]
+python = ["3.13", "3.12", "3.11"]
+java = ["temurin-21", "temurin-17"]
+go = ["1.23"]
+rust = ["stable"]
+dotnet = ["8"]
+ruby = ["3.3"]
+php = ["8.3"]
+bun = ["latest"]
+deno = ["latest"]
+maven = ["3.9"]
+gradle = ["8"]
+
+[settings]
+experimental = true
+legacy_version_file = true   # .nvmrc, .python-version, .ruby-version, .java-version
+idiomatic_version_file_enable_tools = ["node", "python", "ruby", "java", "go"]

@@ -27,7 +27,7 @@ was a bullet of plan [03](03-cloud.md) and moves here.
 
 ## Work
 
-- [ ] Provisioner: create / destroy an instance; cloud-init; join the relay; show state and price
+- [x] Provisioner: create / destroy an instance; cloud-init; join the relay; show state and price — server: `cloud/server` (Hetzner behind `CloudProvider`, one-time join token; `orrery node join --env-file` is assumed from plan 01)
 - [ ] Universal image: Dockerfile, CI build, version list, pre-pull on join
 - [ ] Session runner in the node: start a container per session, mount the workspace, memory/CPU/PID/disk limits
 - [ ] Detection → environment manifest; `.orrery/environment.toml` documented as config
@@ -35,8 +35,8 @@ was a bullet of plan [03](03-cloud.md) and moves here.
 - [ ] Cache layer per repo + lockfile hashes; shared package caches on the instance
 - [ ] Sidecar services from `environment.toml` / compose
 - [ ] Live file-change stream to clients; the web app and ADE show the diff as it happens
-- [ ] Network: no inbound except control plane and relay; owner SSH optional (decision 0008)
-- [ ] Billing: monthly per instance, Stripe
+- [ ] Network: no inbound except control plane and relay; owner SSH optional (decision 0008) — server: cloud-init denies all inbound (`ufw`), optional `HETZNER_FIREWALL_ID`; owner SSH not offered yet
+- [ ] Billing: monthly per instance, Stripe — server: line items, total and next invoice in `cloud/server`; the real Stripe client is still to write (`BillingProvider` has only the mock)
 - [ ] Per-session logs and metrics, visible in the web app
 - [ ] Limits research: defaults for CPU, memory, disk, time, cost; what is diagnosed automatically; isolation level
 

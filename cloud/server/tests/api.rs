@@ -1,0 +1,1166 @@
+//! End-to-end API tests against the router, every outside service mocked.
+//! Run one area with `cargo test -p orrery-cloud --test api <filter>`.
+
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use ed25519_dalek::{Signer, SigningKey};
+use orrery_cloud::crypto::b64;
+use orrery_cloud::integrations::GitHubUser;
+use orrery_cloud::testing::TestApp;
+use serde_json::{Value, json};
+use std::sync::atomic::Ordering;
+use tower::ServiceExt;
+
+struct Resp {
+    status: StatusCode,
+    body: Value,
+    text: String,
+    headers: axum::http::HeaderMap,
+}
+
+async fn call(
+    app: &TestApp,
+    method: Method,
+    uri: &str,
+    token: Option<&str>,
+    body: Option<Value>,
+) -> Resp {
+    let mut req = Request::builder().method(method).uri(uri);
+    if let Some(t) = token {
+        req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
+    }
+    let req = match body {
+        Some(b) => req
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(b.to_string())),
+        None => req.body(Body::empty()),
+    }
+    .unwrap();
+    let resp = app.router().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    let body = serde_json::from_str(&text).unwrap_or(Value::Null);
+    Resp {
+        status,
+        body,
+        text,
+        headers,
+    }
+}
+
+async fn get(app: &TestApp, uri: &str, token: Option<&str>) -> Resp {
+    call(app, Method::GET, uri, token, None).await
+}
+async fn post(app: &TestApp, uri: &str, token: Option<&str>, body: Value) -> Resp {
+    call(app, Method::POST, uri, token, Some(body)).await
+}
+
+fn session_from(resp: &Resp) -> String {
+    let c = resp
+        .headers
+        .get(header::SET_COOKIE)
+        .expect("set-cookie")
+        .to_str()
+        .unwrap();
+    c.split(';')
+        .next()
+        .unwrap()
+        .strip_prefix("orrery_session=")
+        .unwrap()
+        .to_string()
+}
+
+fn magic_token(app: &TestApp) -> String {
+    let sent = app.mailer.sent.lock().unwrap();
+    let body = &sent.last().expect("a mail").2;
+    let at = body.find("token=").unwrap() + 6;
+    body[at..].split_whitespace().next().unwrap().to_string()
+}
+
+/// Sign in by magic link; returns the web session token.
+async fn sign_in(app: &TestApp, email: &str) -> String {
+    let r = post(
+        app,
+        "/api/v1/auth/magic/start",
+        None,
+        json!({ "email": email }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED);
+    let t = magic_token(app);
+    let r = get(app, &format!("/api/v1/auth/magic/verify?token={t}"), None).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.text);
+    session_from(&r)
+}
+
+fn keypair() -> (SigningKey, String) {
+    let sk = SigningKey::from_bytes(&orrery_cloud::crypto::random_bytes::<32>());
+    let pk = b64(sk.verifying_key().as_bytes());
+    (sk, pk)
+}
+
+/// Pair a node through the device-code flow; returns (node token, machine id, signing key).
+async fn pair_node(app: &TestApp, web: &str, name: &str) -> (String, String, SigningKey) {
+    let (sk, pk) = keypair();
+    let s = post(
+        app,
+        "/api/v1/pair/start",
+        None,
+        json!({ "kind": "node", "name": name, "os": "Windows 11", "public_key": pk }),
+    )
+    .await;
+    assert_eq!(s.status, StatusCode::CREATED, "{}", s.text);
+    let code = s.body["user_code"].as_str().unwrap().to_string();
+    let device = s.body["device_code"].as_str().unwrap().to_string();
+    let r = post(
+        app,
+        "/api/v1/pair/approve",
+        Some(web),
+        json!({ "user_code": code }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let r = post(
+        app,
+        "/api/v1/pair/poll",
+        None,
+        json!({ "device_code": device }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    (
+        r.body["access_token"].as_str().unwrap().into(),
+        r.body["machine_id"].as_str().unwrap().into(),
+        sk,
+    )
+}
+
+async fn heartbeat(app: &TestApp, node: &str, sessions: Value) -> Resp {
+    post(
+        app,
+        "/api/v1/node/heartbeat",
+        Some(node),
+        json!({ "sessions": sessions }),
+    )
+    .await
+}
+
+async fn pair_client(app: &TestApp, web: &str) -> String {
+    let s = post(
+        app,
+        "/api/v1/pair/start",
+        None,
+        json!({ "kind": "client", "name": "phone" }),
+    )
+    .await;
+    let code = s.body["user_code"].as_str().unwrap().to_string();
+    post(
+        app,
+        "/api/v1/pair/approve",
+        Some(web),
+        json!({ "user_code": code }),
+    )
+    .await;
+    let r = post(
+        app,
+        "/api/v1/pair/poll",
+        None,
+        json!({ "device_code": s.body["device_code"] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.body["access_token"].as_str().unwrap().into()
+}
+
+// ---------------------------------------------------------------- sign-in
+
+#[tokio::test]
+async fn magic_link_issue_and_consume_once() {
+    let app = TestApp::new();
+    let r = post(
+        &app,
+        "/api/v1/auth/magic/start",
+        None,
+        json!({ "email": "Ada@Example.com" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED);
+    assert_eq!(app.mailer.sent.lock().unwrap()[0].0, "ada@example.com");
+    let t = magic_token(&app);
+
+    let first = get(&app, &format!("/api/v1/auth/magic/verify?token={t}"), None).await;
+    assert_eq!(first.status, StatusCode::SEE_OTHER);
+    let cookie = first.headers[header::SET_COOKIE].to_str().unwrap();
+    assert!(
+        cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax"),
+        "{cookie}"
+    );
+    let web = session_from(&first);
+
+    let again = get(&app, &format!("/api/v1/auth/magic/verify?token={t}"), None).await;
+    assert_eq!(again.status, StatusCode::BAD_REQUEST);
+    assert_eq!(again.body["error"], "link_used_or_expired");
+
+    let me = get(&app, "/api/v1/me", Some(&web)).await;
+    assert_eq!(me.body["account"]["email"], "ada@example.com");
+    assert_eq!(me.body["scope"], "web");
+
+    // Expired links fail too.
+    post(
+        &app,
+        "/api/v1/auth/magic/start",
+        None,
+        json!({ "email": "ada@example.com" }),
+    )
+    .await;
+    let t2 = magic_token(&app);
+    app.state.clock.advance(16 * 60);
+    let late = get(&app, &format!("/api/v1/auth/magic/verify?token={t2}"), None).await;
+    assert_eq!(late.status, StatusCode::BAD_REQUEST);
+
+    let bad = post(
+        &app,
+        "/api/v1/auth/magic/start",
+        None,
+        json!({ "email": "nope" }),
+    )
+    .await;
+    assert_eq!(bad.body["error"], "bad_email");
+}
+
+#[tokio::test]
+async fn github_oauth_with_mock_provider() {
+    let app = TestApp::new();
+    let ada = sign_in(&app, "ada@example.com").await;
+    app.github.add(
+        "good-code",
+        GitHubUser {
+            id: 42,
+            login: "ada".into(),
+            verified_email: Some("ada@example.com".into()),
+            name: Some("Ada".into()),
+        },
+    );
+    let start = get(&app, "/api/v1/auth/github/start", None).await;
+    assert_eq!(start.status, StatusCode::SEE_OTHER);
+    let loc = start.headers[header::LOCATION]
+        .to_str()
+        .unwrap()
+        .to_string();
+    let state = loc
+        .split("state=")
+        .nth(1)
+        .unwrap()
+        .split('&')
+        .next()
+        .unwrap()
+        .to_string();
+
+    let bad = get(
+        &app,
+        "/api/v1/auth/github/callback?code=good-code&state=forged",
+        None,
+    )
+    .await;
+    assert_eq!(bad.body["error"], "bad_state");
+
+    let cb = get(
+        &app,
+        &format!("/api/v1/auth/github/callback?code=good-code&state={state}"),
+        None,
+    )
+    .await;
+    assert_eq!(cb.status, StatusCode::SEE_OTHER, "{}", cb.text);
+    let web = session_from(&cb);
+    let me = get(&app, "/api/v1/me", Some(&web)).await;
+    let me_email = get(&app, "/api/v1/me", Some(&ada)).await;
+    assert_eq!(
+        me.body["account"]["id"], me_email.body["account"]["id"],
+        "verified email links to the existing account"
+    );
+    assert_eq!(me.body["account"]["github_login"], "ada");
+
+    let replay = get(
+        &app,
+        &format!("/api/v1/auth/github/callback?code=good-code&state={state}"),
+        None,
+    )
+    .await;
+    assert_eq!(replay.body["error"], "bad_state", "state is single use");
+}
+
+// ---------------------------------------------------------------- pairing
+
+#[tokio::test]
+async fn pairing_flow_node_and_client() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+    let (sk, pk) = keypair();
+
+    let s = post(
+        &app,
+        "/api/v1/pair/start",
+        None,
+        json!({ "kind": "node", "name": "studio-pc", "os": "Windows 11", "public_key": pk }),
+    )
+    .await;
+    assert_eq!(s.status, StatusCode::CREATED);
+    let code = s.body["user_code"].as_str().unwrap().to_string();
+    let device = s.body["device_code"].as_str().unwrap().to_string();
+    assert_eq!(s.body["interval"], 5);
+
+    let p = post(
+        &app,
+        "/api/v1/pair/poll",
+        None,
+        json!({ "device_code": device }),
+    )
+    .await;
+    assert_eq!(p.body["error"], "authorization_pending");
+    let p = post(
+        &app,
+        "/api/v1/pair/poll",
+        None,
+        json!({ "device_code": device }),
+    )
+    .await;
+    assert_eq!(p.body["error"], "slow_down");
+
+    // What the web shows before approving; the code is accepted without the dash, any case.
+    let shown = get(
+        &app,
+        &format!("/api/v1/pair/code/{}", code.replace('-', "").to_lowercase()),
+        Some(&web),
+    )
+    .await;
+    assert_eq!(shown.body["name"], "studio-pc");
+    assert_eq!(shown.body["kind"], "node");
+
+    // A client token may not approve: it needs the web session.
+    let client = pair_client(&app, &web).await;
+    let r = post(
+        &app,
+        "/api/v1/pair/approve",
+        Some(&client),
+        json!({ "user_code": code }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    let r = post(
+        &app,
+        "/api/v1/pair/approve",
+        Some(&web),
+        json!({ "user_code": code }),
+    )
+    .await;
+    assert_eq!(r.body["status"], "approved");
+
+    app.state.clock.advance(5);
+    let p = post(
+        &app,
+        "/api/v1/pair/poll",
+        None,
+        json!({ "device_code": device }),
+    )
+    .await;
+    assert_eq!(p.status, StatusCode::OK, "{}", p.text);
+    assert_eq!(p.body["scope"], "node");
+    let node = p.body["access_token"].as_str().unwrap().to_string();
+    let machine_id = p.body["machine_id"].as_str().unwrap().to_string();
+    assert!(node.starts_with("ocn_"));
+
+    app.state.clock.advance(5);
+    let again = post(
+        &app,
+        "/api/v1/pair/poll",
+        None,
+        json!({ "device_code": device }),
+    )
+    .await;
+    assert_eq!(
+        again.body["error"], "invalid_grant",
+        "a device code yields one token"
+    );
+
+    let list = get(&app, "/api/v1/machines", Some(&web)).await;
+    assert_eq!(list.body["machines"][0]["id"], machine_id.as_str());
+    assert_eq!(list.body["machines"][0]["kind"], "computer");
+
+    // The node proves its ed25519 identity to get a fresh token.
+    let ts = app.state.now();
+    let sig = sk.sign(format!("orrery-node-auth:{machine_id}:{ts}").as_bytes());
+    let r = post(
+        &app,
+        "/api/v1/node/auth",
+        None,
+        json!({ "machine_id": machine_id, "timestamp": ts, "signature": b64(&sig.to_bytes()) }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let (other, _) = keypair();
+    let bad = other.sign(format!("orrery-node-auth:{machine_id}:{ts}").as_bytes());
+    let r = post(
+        &app,
+        "/api/v1/node/auth",
+        None,
+        json!({ "machine_id": machine_id, "timestamp": ts, "signature": b64(&bad.to_bytes()) }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+
+    // Denied and expired codes.
+    let s2 = post(
+        &app,
+        "/api/v1/pair/start",
+        None,
+        json!({ "kind": "client", "name": "tui" }),
+    )
+    .await;
+    post(
+        &app,
+        "/api/v1/pair/deny",
+        Some(&web),
+        json!({ "user_code": s2.body["user_code"] }),
+    )
+    .await;
+    let p = post(
+        &app,
+        "/api/v1/pair/poll",
+        None,
+        json!({ "device_code": s2.body["device_code"] }),
+    )
+    .await;
+    assert_eq!(p.body["error"], "access_denied");
+    let s3 = post(
+        &app,
+        "/api/v1/pair/start",
+        None,
+        json!({ "kind": "client", "name": "ade" }),
+    )
+    .await;
+    app.state.clock.advance(601);
+    let p = post(
+        &app,
+        "/api/v1/pair/poll",
+        None,
+        json!({ "device_code": s3.body["device_code"] }),
+    )
+    .await;
+    assert_eq!(p.body["error"], "expired_token");
+
+    let r = post(
+        &app,
+        "/api/v1/pair/start",
+        None,
+        json!({ "kind": "node", "name": "x" }),
+    )
+    .await;
+    assert_eq!(r.body["error"], "bad_public_key");
+}
+
+// ---------------------------------------------------------------- scopes + vault
+
+#[tokio::test]
+async fn token_scopes_client_cannot_fetch_secrets_node_can() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+    let client = pair_client(&app, &web).await;
+    let (node, _, _) = pair_node(&app, &web, "studio-pc").await;
+
+    let r = post(&app, "/api/v1/config", Some(&web), json!({})).await;
+    assert_eq!(r.status, StatusCode::METHOD_NOT_ALLOWED);
+    let put = call(
+        &app,
+        Method::PUT,
+        "/api/v1/config",
+        Some(&web),
+        Some(json!({ "key": "providers.anthropic.apiKey", "value": "sk-ant-0123456789abcdef" })),
+    )
+    .await;
+    assert_eq!(put.status, StatusCode::OK, "{}", put.text);
+
+    let r = get(&app, "/api/v1/node/config", Some(&client)).await;
+    assert_eq!(
+        r.status,
+        StatusCode::FORBIDDEN,
+        "client token cannot reach node config"
+    );
+    let r = get(&app, "/api/v1/node/config", Some(&web)).await;
+    assert_eq!(
+        r.status,
+        StatusCode::FORBIDDEN,
+        "web session cannot reach node config"
+    );
+    let r = get(&app, "/api/v1/node/config", None).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+
+    let r = get(&app, "/api/v1/node/config", Some(&node)).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.text.contains("sk-ant-0123456789abcdef"));
+
+    // A node token is not a person.
+    let r = get(&app, "/api/v1/machines", Some(&node)).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    // A client sees the masked view only.
+    let r = get(&app, "/api/v1/config", Some(&client)).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(!r.text.contains("sk-ant-0123456789abcdef"));
+
+    // Revoked tokens stop working.
+    let tokens = get(&app, "/api/v1/tokens", Some(&web)).await;
+    let node_tok = tokens.body["tokens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["scope"] == "node")
+        .unwrap()["id"]
+        .clone();
+    let r = call(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/tokens/{}", node_tok.as_str().unwrap()),
+        Some(&web),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        get(&app, "/api/v1/node/config", Some(&node)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn vault_roundtrip_masked_web_view_and_audit() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+    let (node, machine_id, _) = pair_node(&app, &web, "studio-pc").await;
+    let secret = "sk-ant-api03-SECRETVALUE-wxyz";
+    let put = |key: &'static str, value: Value| {
+        let app = &app;
+        let web = web.clone();
+        async move {
+            call(
+                app,
+                Method::PUT,
+                "/api/v1/config",
+                Some(&web),
+                Some(json!({ "key": key, "value": value })),
+            )
+            .await
+        }
+    };
+    assert_eq!(
+        put("providers.anthropic.apiKey", json!(secret))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        put("providers.anthropic.model", json!("claude-sonnet"))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        put("permissions.push", json!("ask")).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        put("extensions.git.enabled", json!(true)).await.status,
+        StatusCode::OK
+    );
+
+    let view = get(&app, "/api/v1/config", Some(&web)).await;
+    assert!(
+        !view.text.contains(secret),
+        "web never sees the secret: {}",
+        view.text
+    );
+    assert!(!view.text.contains("SECRETVALUE"));
+    let key = view.body["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["key"] == "providers.anthropic.apiKey")
+        .unwrap();
+    assert_eq!(key["secret"], true);
+    assert_eq!(key["value"], Value::Null);
+    assert_eq!(key["masked"], "••••wxyz");
+    assert!(view.body["toml"].as_str().unwrap().contains("••••wxyz"));
+
+    let r = get(&app, "/api/v1/node/config", Some(&node)).await;
+    assert_eq!(r.headers[header::CACHE_CONTROL], "no-store");
+    let parsed: toml::Table = toml::from_str(&r.text).unwrap();
+    assert_eq!(
+        parsed["providers"]["anthropic"]["apiKey"].as_str(),
+        Some(secret)
+    );
+
+    let audit = get(&app, "/api/v1/config/deliveries", Some(&web)).await;
+    let d = &audit.body["deliveries"][0];
+    assert_eq!(d["machine_id"], machine_id.as_str());
+    assert_eq!(d["secret_keys"], json!(["providers.anthropic.apiKey"]));
+    assert!(!audit.text.contains(secret));
+
+    // Stored ciphertext never holds the plaintext.
+    let raw: Vec<u8> = app
+        .state
+        .db
+        .call(|c| {
+            Ok(c.query_row(
+                "SELECT ciphertext FROM config_keys WHERE key = 'providers.anthropic.apiKey'",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&raw).contains("SECRETVALUE"));
+
+    // Validation.
+    assert_eq!(
+        put("theme.color", json!("x")).await.body["error"],
+        "bad_section"
+    );
+    assert_eq!(
+        put("providers.anthropic.apiKey.sub", json!("x")).await.body["error"],
+        "key_clash"
+    );
+    assert_eq!(
+        put("providers.openai.apiKey", json!(5)).await.body["error"],
+        "bad_secret"
+    );
+}
+
+#[tokio::test]
+async fn config_merge_produces_valid_toml() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+    let (node, machine_id, _) = pair_node(&app, &web, "build-box").await;
+    let user = [
+        ("providers.anthropic.model", json!("claude-sonnet")),
+        ("providers.gemini.apiKey", json!("$GEMINI_API_KEY")),
+        ("agents.reviewer.model", json!("gemini-2.5-pro")),
+        ("agents.reviewer.tools", json!(["read", "grep"])),
+        ("permissions.shell", json!("ask")),
+        ("permissions.commit", json!("allow")),
+        ("extensions.web-search.enabled", json!(false)),
+        (
+            "extensions.git.limits",
+            json!({ "max_files": 50, "ratio": 0.5 }),
+        ),
+    ];
+    for (k, v) in user {
+        let r = call(
+            &app,
+            Method::PUT,
+            "/api/v1/config",
+            Some(&web),
+            Some(json!({ "key": k, "value": v, "secret": false })),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::OK, "{k}: {}", r.text);
+    }
+    // The machine layer overrides the user layer.
+    let mpath = format!("/api/v1/machines/{machine_id}/config");
+    let r = call(
+        &app,
+        Method::PUT,
+        &mpath,
+        Some(&web),
+        Some(json!({ "key": "permissions.shell", "value": "allow" })),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    call(
+        &app,
+        Method::PUT,
+        &mpath,
+        Some(&web),
+        Some(json!({ "key": "providers.ollama.baseUrl", "value": "http://localhost:11434" })),
+    )
+    .await;
+    let r = get(&app, &mpath, Some(&web)).await;
+    let merged_web: toml::Table = toml::from_str(r.body["merged_toml"].as_str().unwrap())
+        .expect("web merged view is valid TOML");
+    assert_eq!(merged_web["permissions"]["shell"].as_str(), Some("allow"));
+
+    let r = get(&app, "/api/v1/node/config", Some(&node)).await;
+    let t: toml::Table =
+        toml::from_str(&r.text).unwrap_or_else(|e| panic!("invalid TOML: {e}\n{}", r.text));
+    assert_eq!(t["permissions"]["shell"].as_str(), Some("allow"));
+    assert_eq!(t["permissions"]["commit"].as_str(), Some("allow"));
+    assert_eq!(
+        t["providers"]["gemini"]["apiKey"].as_str(),
+        Some("$GEMINI_API_KEY")
+    );
+    assert_eq!(
+        t["providers"]["ollama"]["baseUrl"].as_str(),
+        Some("http://localhost:11434")
+    );
+    assert_eq!(
+        t["agents"]["reviewer"]["tools"].as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(
+        t["extensions"]["web-search"]["enabled"].as_bool(),
+        Some(false)
+    );
+    assert_eq!(
+        t["extensions"]["git"]["limits"]["max_files"].as_integer(),
+        Some(50)
+    );
+
+    // Delete a key; it leaves the merged file.
+    let r = call(
+        &app,
+        Method::DELETE,
+        &format!("{mpath}/keys/providers.ollama.baseUrl"),
+        Some(&web),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    let r = get(&app, "/api/v1/node/config", Some(&node)).await;
+    let t: toml::Table = toml::from_str(&r.text).unwrap();
+    assert!(t["providers"].get("ollama").is_none());
+}
+
+// ---------------------------------------------------------------- presence
+
+#[tokio::test]
+async fn presence_transitions() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+    let (node, machine_id, _) = pair_node(&app, &web, "studio-pc").await;
+    let mpath = format!("/api/v1/machines/{machine_id}");
+    assert_eq!(
+        get(&app, &mpath, Some(&web)).await.body["presence"],
+        "offline",
+        "paired but never heard from"
+    );
+
+    let r = post(
+        &app,
+        "/api/v1/node/register",
+        Some(&node),
+        json!({ "os": "Windows 11", "node_version": "0.25.0", "repos": ["kouji-dev/orrery"] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.body["presence"], "online");
+    let r = post(
+        &app,
+        "/api/v1/node/register",
+        Some(&node),
+        json!({ "kind": "instance" }),
+    )
+    .await;
+    assert_eq!(r.body["error"], "kind_fixed");
+
+    let r = heartbeat(&app, &node, json!([{ "id": "api-refactor", "repo": "kouji-dev/orrery", "state": "waiting", "needs_you": true }])).await;
+    assert_eq!(r.body["presence"], "needs");
+    let m = get(&app, &mpath, Some(&web)).await.body;
+    assert_eq!(m["sessions"][0]["id"], "api-refactor");
+    assert_eq!(m["repos"], json!(["kouji-dev/orrery"]));
+
+    let r = heartbeat(
+        &app,
+        &node,
+        json!([{ "id": "api-refactor", "state": "running" }]),
+    )
+    .await;
+    assert_eq!(r.body["presence"], "online");
+
+    // The relay says the node dropped: offline at once.
+    let r = post(
+        &app,
+        "/api/v1/relay/presence",
+        Some("relay-secret"),
+        json!({ "machine_id": machine_id, "online": false }),
+    )
+    .await;
+    assert_eq!(r.body["presence"], "offline");
+    let r = post(
+        &app,
+        "/api/v1/relay/presence",
+        Some("wrong"),
+        json!({ "machine_id": machine_id, "online": true }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    let r = post(
+        &app,
+        "/api/v1/relay/presence",
+        Some("relay-secret"),
+        json!({ "machine_id": machine_id, "online": true }),
+    )
+    .await;
+    assert_eq!(r.body["presence"], "online");
+
+    // Heartbeats stop: offline after the stale window.
+    app.state.clock.advance(91);
+    assert_eq!(
+        get(&app, &mpath, Some(&web)).await.body["presence"],
+        "offline"
+    );
+    let r = heartbeat(&app, &node, json!([])).await;
+    assert_eq!(r.body["presence"], "online");
+
+    let r = heartbeat(&app, &node, json!([{ "id": "x", "state": "sleeping" }])).await;
+    assert_eq!(r.body["error"], "bad_session_state");
+
+    // The relay can check who holds a token.
+    let r = post(
+        &app,
+        "/api/v1/relay/verify",
+        Some("relay-secret"),
+        json!({ "token": node }),
+    )
+    .await;
+    assert_eq!(r.body["scope"], "node");
+    assert_eq!(r.body["machine_id"], machine_id.as_str());
+
+    // Removing a machine revokes its node token.
+    let r = call(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/machines/{machine_id}"),
+        Some(&web),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        heartbeat(&app, &node, json!([])).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+// ---------------------------------------------------------------- instances + billing
+
+async fn wait_state(app: &TestApp, web: &str, id: &str, want: &str) -> Value {
+    for _ in 0..200 {
+        let r = get(app, &format!("/api/v1/instances/{id}"), Some(web)).await;
+        if r.body["state"] == want {
+            return r.body;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    panic!("instance never reached `{want}`");
+}
+
+#[tokio::test]
+async fn instance_create_to_ready_with_mock_provider_and_billing() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+
+    let sizes = get(&app, "/api/v1/instances/sizes", None).await;
+    assert_eq!(sizes.body["sizes"][0]["id"], "cx22");
+    assert_eq!(sizes.body["sizes"][0]["total_cents"], 835);
+
+    let r = post(
+        &app,
+        "/api/v1/instances",
+        Some(&web),
+        json!({ "name": "cloud-orrery-2", "size": "cx22", "region": "fsn1" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    assert_eq!(r.body["state"], "creating");
+    assert_eq!(r.body["price"]["monthly_cents"], 835);
+    let id = r.body["id"].as_str().unwrap().to_string();
+
+    let inst = wait_state(&app, &web, &id, "installing").await;
+    assert_eq!(inst["provider_server_id"], "1000");
+
+    // cloud-init carries the one-time token, the image and the firewall.
+    let user_data = app.provider.created.lock().unwrap()[0].user_data.clone();
+    assert!(user_data.starts_with("#cloud-config"));
+    assert!(user_data.contains("ufw default deny incoming"));
+    assert!(user_data.contains("docker pull ghcr.io/kouji-dev/orrery-universal:latest"));
+    assert!(user_data.contains("orrery node join --env-file /etc/orrery/join.env"));
+    let join_token = user_data
+        .split("ORRERY_JOIN_TOKEN=")
+        .nth(1)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .trim()
+        .to_string();
+    assert!(join_token.starts_with("ocj_"));
+    assert_eq!(app.provider.created.lock().unwrap()[0].server_type, "cx22");
+
+    // The node joins with the token, once.
+    let (_, pk) = keypair();
+    let j = post(&app, "/api/v1/instances/join", None, json!({ "join_token": join_token, "public_key": pk, "os": "Ubuntu 24.04", "node_version": "0.25.0" })).await;
+    assert_eq!(j.status, StatusCode::OK, "{}", j.text);
+    let node = j.body["access_token"].as_str().unwrap().to_string();
+    let machine_id = j.body["machine_id"].as_str().unwrap().to_string();
+    let again = post(
+        &app,
+        "/api/v1/instances/join",
+        None,
+        json!({ "join_token": join_token, "public_key": pk }),
+    )
+    .await;
+    assert_eq!(again.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        get(&app, &format!("/api/v1/instances/{id}"), Some(&web))
+            .await
+            .body["state"],
+        "joining"
+    );
+
+    // First heartbeat → ready.
+    post(
+        &app,
+        "/api/v1/node/heartbeat",
+        Some(&node),
+        json!({ "sessions": [] }),
+    )
+    .await;
+    let inst = get(&app, &format!("/api/v1/instances/{id}"), Some(&web))
+        .await
+        .body;
+    assert_eq!(inst["state"], "ready");
+    let steps: Vec<&str> = inst["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["state"].as_str().unwrap())
+        .collect();
+    assert_eq!(steps.first(), Some(&"creating"));
+    assert!(
+        steps.ends_with(&["installing", "joining", "ready"]),
+        "{steps:?}"
+    );
+
+    // It is a machine like any other, with its price.
+    let m = get(&app, &format!("/api/v1/machines/{machine_id}"), Some(&web))
+        .await
+        .body;
+    assert_eq!(m["kind"], "instance");
+    assert_eq!(m["presence"], "online");
+    assert_eq!(m["instance"]["monthly_cents"], 835);
+    let r = call(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/machines/{machine_id}"),
+        Some(&web),
+        None,
+    )
+    .await;
+    assert_eq!(r.body["error"], "is_instance");
+
+    // A second, larger instance; the bill is the sum.
+    let r = post(
+        &app,
+        "/api/v1/instances",
+        Some(&web),
+        json!({ "name": "big-one", "size": "cx42" }),
+    )
+    .await;
+    let id2 = r.body["id"].as_str().unwrap().to_string();
+    let bill = get(&app, "/api/v1/billing", Some(&web)).await.body;
+    assert_eq!(bill["total_cents"], 835 + 2519);
+    assert_eq!(bill["items"].as_array().unwrap().len(), 2);
+    assert_eq!(bill["currency"], "EUR");
+    assert!(bill["next_invoice_date"].as_str().unwrap().ends_with("-01"));
+    assert_eq!(app.billing.items.lock().unwrap().len(), 2);
+
+    // Power off and on.
+    let r = post(
+        &app,
+        &format!("/api/v1/instances/{id}/power-off"),
+        Some(&web),
+        json!({}),
+    )
+    .await;
+    assert_eq!(r.body["state"], "off", "{}", r.text);
+    let r = post(
+        &app,
+        &format!("/api/v1/instances/{id}/power-off"),
+        Some(&web),
+        json!({}),
+    )
+    .await;
+    assert_eq!(r.body["error"], "bad_state");
+    let r = post(
+        &app,
+        &format!("/api/v1/instances/{id}/power-on"),
+        Some(&web),
+        json!({}),
+    )
+    .await;
+    assert_eq!(r.body["state"], "ready");
+
+    // Destroy: server gone, machine gone, node token revoked, billing ended.
+    wait_state(&app, &web, &id2, "installing").await;
+    let r = call(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/instances/{id}"),
+        Some(&web),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.body["state"], "destroyed");
+    assert!(
+        app.provider
+            .destroyed
+            .lock()
+            .unwrap()
+            .contains(&"1000".to_string())
+    );
+    assert_eq!(
+        get(&app, &format!("/api/v1/machines/{machine_id}"), Some(&web))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        post(&app, "/api/v1/node/heartbeat", Some(&node), json!({}))
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    let bill = get(&app, "/api/v1/billing", Some(&web)).await.body;
+    assert_eq!(bill["total_cents"], 2519);
+    assert_eq!(
+        app.billing
+            .items
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|i| i.ended)
+            .count(),
+        1
+    );
+    let list = get(&app, "/api/v1/instances", Some(&web)).await.body;
+    assert_eq!(list["instances"].as_array().unwrap().len(), 1);
+
+    // Validation.
+    let r = post(
+        &app,
+        "/api/v1/instances",
+        Some(&web),
+        json!({ "name": "big-one", "size": "cx22" }),
+    )
+    .await;
+    assert_eq!(r.body["error"], "name_taken");
+    let r = post(
+        &app,
+        "/api/v1/instances",
+        Some(&web),
+        json!({ "name": "x", "size": "cx99" }),
+    )
+    .await;
+    assert_eq!(r.body["error"], "bad_size");
+    let r = post(
+        &app,
+        "/api/v1/instances",
+        Some(&web),
+        json!({ "name": "Bad Name", "size": "cx22" }),
+    )
+    .await;
+    assert_eq!(r.body["error"], "bad_name");
+}
+
+#[tokio::test]
+async fn instance_failure_stops_billing() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+    app.provider.fail_create.store(true, Ordering::SeqCst);
+    let r = post(
+        &app,
+        "/api/v1/instances",
+        Some(&web),
+        json!({ "name": "doomed", "size": "cx32" }),
+    )
+    .await;
+    let id = r.body["id"].as_str().unwrap().to_string();
+    let inst = wait_state(&app, &web, &id, "failed").await;
+    assert!(inst["failure"].as_str().unwrap().contains("unavailable"));
+    assert_eq!(
+        get(&app, "/api/v1/billing", Some(&web)).await.body["total_cents"],
+        0
+    );
+
+    // A server that never starts times out, is deleted, and billing stops.
+    app.provider.fail_create.store(false, Ordering::SeqCst);
+    app.provider.never_running.store(true, Ordering::SeqCst);
+    let r = post(
+        &app,
+        "/api/v1/instances",
+        Some(&web),
+        json!({ "name": "stuck", "size": "cx22" }),
+    )
+    .await;
+    let id = r.body["id"].as_str().unwrap().to_string();
+    wait_state(&app, &web, &id, "failed").await;
+    assert_eq!(app.provider.destroyed.lock().unwrap().len(), 1);
+    assert_eq!(
+        get(&app, "/api/v1/billing", Some(&web)).await.body["total_cents"],
+        0
+    );
+}
+
+// ---------------------------------------------------------------- push
+
+#[tokio::test]
+async fn push_subscribe_and_needs_you_notify() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+    let (node, machine_id, _) = pair_node(&app, &web, "studio-pc").await;
+    let r = post(&app, "/api/v1/push/subscriptions", Some(&web), json!({ "endpoint": "https://push.example/abc", "keys": { "p256dh": "BPk", "auth": "xyz" } })).await;
+    assert_eq!(r.status, StatusCode::CREATED);
+    let r = post(
+        &app,
+        "/api/v1/push/subscriptions",
+        Some(&web),
+        json!({ "endpoint": "http://insecure", "keys": { "p256dh": "a", "auth": "b" } }),
+    )
+    .await;
+    assert_eq!(r.body["error"], "bad_endpoint");
+
+    let r = post(
+        &app,
+        "/api/v1/node/notify",
+        Some(&node),
+        json!({ "session_id": "api-refactor" }),
+    )
+    .await;
+    assert_eq!(r.body["sent"], 1);
+    let sent = app.push.sent.lock().unwrap().clone();
+    let payload: Value = serde_json::from_str(&sent[0].1).unwrap();
+    assert_eq!(
+        payload,
+        json!({ "kind": "needs", "machine_id": machine_id, "session_id": "api-refactor" }),
+        "ids only, no content"
+    );
+
+    let r = post(
+        &app,
+        "/api/v1/relay/notify",
+        Some("relay-secret"),
+        json!({ "machine_id": machine_id, "session_id": "s2", "kind": "done" }),
+    )
+    .await;
+    assert_eq!(r.body["sent"], 1);
+    let r = post(
+        &app,
+        "/api/v1/node/notify",
+        Some(&web),
+        json!({ "session_id": "x" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+}

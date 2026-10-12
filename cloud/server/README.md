@@ -1,0 +1,122 @@
+# orrery-cloud — the control plane server
+
+The server half of Orrery Cloud ([platform plan 03](../../docs/plans/03-cloud.md), provisioner and
+billing from [plan 07](../../docs/plans/07-cloud-instance.md)). REST + JSON under `/api/v1`.
+
+```bash
+CLOUD_DEV=1 cargo run -p orrery-cloud            # http://127.0.0.1:8787, fixed dev key, mails to the log
+cargo test -p orrery-cloud --test api pairing    # one area; never the whole workspace
+```
+
+## Environment
+
+| Variable | Default | What |
+|---|---|---|
+| `CLOUD_DATABASE_URL` | `sqlite://orrery-cloud.db` | SQLite file (`sqlite://path`, a path, or `:memory:`) |
+| `CLOUD_BASE_URL` | `http://localhost:8787` | Public URL: links, redirects, `Secure` cookies when `https` |
+| `CLOUD_BIND` | `127.0.0.1:8787` | Listen address |
+| `CLOUD_MASTER_KEY` | required | base64 of 32 random bytes (`openssl rand -base64 32`); wraps every account's data key |
+| `CLOUD_DEV` | off | `1`: allow a missing master key (fixed dev key, loud warning) |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | unset | GitHub sign-in; unset → `503 github_not_configured` |
+| `HETZNER_TOKEN` | unset | Cloud instances; unset → `503 instances_not_configured` |
+| `HETZNER_FIREWALL_ID` | unset | Firewall attached to every instance (no inbound rules) |
+| `RELAY_TOKEN` | unset | Bearer for `/relay/*`; unset → `503 relay_hook_disabled` |
+| `CLOUD_RELAY_URL` | base URL | Written into the instance's join file |
+| `CLOUD_IMAGE` | `ghcr.io/kouji-dev/orrery-universal:latest` | Universal image pre-pulled by cloud-init |
+| `CLOUD_INSTALL_URL` | `$CLOUD_BASE_URL/install.sh` | Script cloud-init pipes to `sh` to install `orrery` |
+| `SMTP_URL` | unset | Recognised, not wired yet: mail goes to the log |
+
+## Auth
+
+| Credential | How you get it | Sent as | Reaches |
+|---|---|---|---|
+| **web** session | GitHub or magic link | `orrery_session` cookie (HttpOnly, SameSite=Lax, 30 days) or bearer | everything a person does; the only one that approves pairings |
+| **client** token | pairing, `kind: "client"` | `Authorization: Bearer occ_…` | person endpoints (masked config only) |
+| **node** token | pairing, `kind: "node"`, or instance join | `Authorization: Bearer ocn_…` | `/node/*` only, bound to one machine; the only route to decrypted secrets |
+| relay | `RELAY_TOKEN` | bearer | `/relay/*` |
+
+Tokens are 256-bit random; only their SHA-256 is stored. Every error is
+`{ "error": "<code>", "message": "<what to do>" }`.
+
+## Routes (`/api/v1`)
+
+| Method | Path | Auth | What |
+|---|---|---|---|
+| GET | `/health` | — | `{ok:true}` |
+| GET | `/auth/github/start` | — | 303 to GitHub (state stored 10 min) |
+| GET | `/auth/github/callback?code&state` | — | sign in or link by verified email → cookie, 303 to the app |
+| POST | `/auth/magic/start` `{email}` | — | 202 always; mails a one-time link (15 min) |
+| GET | `/auth/magic/verify?token` | — | consumes once → cookie, 303; reused/expired → 400 `link_used_or_expired` |
+| POST | `/auth/logout` | person | revokes the current token, clears the cookie |
+| GET | `/me` | person | account + scope |
+| GET / DELETE | `/tokens`, `/tokens/:id` | person | list / revoke web, client and node tokens |
+| POST | `/pair/start` `{kind, name, os?, public_key?}` | — | `device_code`, `user_code` (`ABCD-EFGH`), `verification_uri`, `interval` 5, `expires_in` 600. Nodes send their ed25519 public key |
+| GET | `/pair/code/:user_code` | web | what is being paired (kind, name, os) |
+| POST | `/pair/approve`, `/pair/deny` `{user_code}` | web | |
+| POST | `/pair/poll` `{device_code}` | — | RFC 8628 errors (`authorization_pending`, `slow_down`, `access_denied`, `expired_token`, `invalid_grant`); once approved: client token, or node token + new `machine_id` |
+| POST | `/node/auth` `{machine_id, timestamp, signature}` | — | fresh node token for a signature of `orrery-node-auth:<machine_id>:<timestamp>` by the paired key (±5 min) |
+| POST | `/node/register` `{name?, os?, size?, node_version?, repos?}` | node | describe the machine (`kind` is fixed by how it joined) |
+| POST | `/node/heartbeat` `{sessions:[{id, title?, repo?, agent?, state, needs_you?}]}` | node | presence + session summary; first one makes a joining instance `ready` |
+| GET | `/node/config` | node | merged `config.toml` (user layer, then machine layer), secrets decrypted, `no-store`; audited |
+| POST | `/node/notify` `{session_id, kind?}` | node | push `needs`/`done`/`failed` to the account's subscriptions (ids only) |
+| GET | `/machines`, `/machines/:id` | person | presence `online`/`offline`/`needs`, OS, size, repos, sessions, instance price |
+| DELETE | `/machines/:id` | person | remove + revoke its tokens; an instance → 409 `is_instance` (destroy it instead) |
+| GET | `/sessions` | person | session summaries across machines |
+| GET / PUT | `/config` `{key, value, secret?}` | person | user layer; secrets masked (`••••wxyz`), never returned |
+| DELETE | `/config/keys/:key` | person | |
+| GET / PUT | `/machines/:id/config` | person | machine layer + `merged_toml` (masked) |
+| DELETE | `/machines/:id/config/keys/:key` | person | |
+| GET | `/config/deliveries` | person | audit: which machine got which secret key names, when |
+| GET | `/instances/sizes` | — | Small/Medium/Large (cx22/cx32/cx42): provider + fee + total, EUR cents; regions |
+| POST | `/instances` `{name, size, region?}` | person | 202; billing item first, then provisioning in the background |
+| GET | `/instances[?all=true]`, `/instances/:id` | person | state, price, steps |
+| POST | `/instances/:id/power-off`, `/power-on` | person | `ready` ⇄ `off` (billing continues: the provider bills stopped servers) |
+| DELETE | `/instances/:id` | person | delete server, remove machine, revoke node tokens, end billing |
+| POST | `/instances/join` `{join_token, public_key, os?, node_version?}` | one-time token | node token for the instance's node |
+| GET | `/billing` | person | live line items, `total_cents`, `next_invoice_date` (1st of next month, UTC) |
+| POST | `/relay/presence` `{machine_id, online}` | relay | presence change |
+| POST | `/relay/verify` `{token}` | relay | `{account_id, scope, machine_id}` of a node or client token |
+| POST | `/relay/notify` `{machine_id, session_id, kind?}` | relay | push, for when nobody is watching |
+| GET / POST | `/push/subscriptions` `{endpoint, keys:{p256dh, auth}}` | person | Web Push subscriptions |
+| DELETE | `/push/subscriptions/:id` | person | |
+
+### Instance states
+
+`creating` (server requested) → `installing` (server running; cloud-init installs Docker and
+`orrery`, pulls the universal image) → `joining` (node used its one-time token) → `ready` (first
+heartbeat). Provider error or no start within `provision_max_polls` → `failed`: the server is deleted
+and billing stops. `DELETE` → `destroyed` from any state.
+
+cloud-init: `ufw` denies all inbound (decision 0008), writes `/etc/orrery/join.env` (root, 0600),
+installs `orrery`, `docker pull`s the image, runs `orrery node join --env-file /etc/orrery/join.env`,
+then shreds the file.
+
+## Config sync and the vault (decision 0007)
+
+Keys are dotted `config.toml` paths under `providers`, `extensions`, `agents`, `permissions`
+(`providers.anthropic.apiKey`, `extensions.git.enabled`, `permissions.push`). Values are any JSON
+that maps to TOML. A key is secret when `secret: true` or its last segment is `apiKey`, `token`,
+`secret`, `password`, … ; `"$VAR"` values stay plain references (harness decision 0003).
+
+Envelope encryption: each account has a random 256-bit data key, stored wrapped by AES-256-GCM
+under a key derived from `CLOUD_MASTER_KEY` with HKDF-SHA256 (salt = account id). Each secret is
+sealed with the data key, the account, layer and key name bound as associated data.
+
+## Storage
+
+SQLite through the workspace's `rusqlite` pin (WAL), migrations in `migrations/` applied at start
+and recorded in `_migrations`. `sqlx` cannot join this workspace: its `libsqlite3-sys` range
+conflicts with `rusqlite` 0.40's (`links = "sqlite3"`).
+
+## Outside services
+
+All behind traits in `src/integrations.rs` and `src/provider.rs`; tests use the mocks in
+`src/testing.rs`, no network.
+
+| Service | Trait | Running | Tests |
+|---|---|---|---|
+| GitHub OAuth | `GitHubOAuth` | `GitHubWeb` (reqwest) | `MockGitHub` |
+| Mail | `Mailer` | `LogMailer` | `MemoryMailer` |
+| Web Push | `PushSender` | `LogPush` | `MemoryPush` |
+| Billing (Stripe-shaped) | `BillingProvider` | `MockBilling` (records only) | `MockBilling` |
+| VPS | `CloudProvider` | `Hetzner` (API v1) | `MockProvider` |

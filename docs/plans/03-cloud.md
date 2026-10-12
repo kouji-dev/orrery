@@ -21,14 +21,14 @@ model for the UI.
 
 ## Work
 
-- [ ] Accounts and sign-in: GitHub first-class, email magic link; passkeys later (decision 0008)
-- [ ] Device-code pairing for machines and clients
-- [ ] Machine list: state, OS, repos, providers, sessions; start, attach and stop a session; instances show their monthly price
-- [ ] Extensions, agents and **providers** per machine, and in the user layer: show and edit `config.toml` keys; every edit writes a key (harness decision 0003)
-- [ ] Vault for provider keys (envelope encryption) and config sync to the user's nodes (decision 0007)
+- [x] Accounts and sign-in: GitHub first-class, email magic link; passkeys later (decision 0008) — server: `cloud/server` (web screens in `cloud/web`; SMTP sender not wired, mail goes to the log)
+- [x] Device-code pairing for machines and clients — server: `cloud/server` (RFC 8628 shape, ed25519 node identity; the `orrery node` side is plan 01)
+- [ ] Machine list: state, OS, repos, providers, sessions; start, attach and stop a session; instances show their monthly price — server: registry, presence, session summaries and instance price done in `cloud/server`; start/attach/stop go through the relay (plan 02)
+- [x] Extensions, agents and **providers** per machine, and in the user layer: show and edit `config.toml` keys; every edit writes a key (harness decision 0003) — server API in `cloud/server`; UI in `cloud/web`
+- [x] Vault for provider keys (envelope encryption) and config sync to the user's nodes (decision 0007) — server: `cloud/server` (`GET /api/v1/node/config`, audited); the node fetching it is plan 01
 - [ ] Provisioner → moved to [`plans/07`](07-cloud-instance.md)
-- [ ] Push service for the phone ([`plans/06`](06-phone.md))
-- [ ] Billing: monthly per instance (decision 0005); teams later
+- [ ] Push service for the phone ([`plans/06`](06-phone.md)) — server: subscriptions and the "needs you" notify done in `cloud/server`; real Web Push (VAPID + payload encryption) still behind `LogPush`
+- [x] Billing: monthly per instance (decision 0005); teams later — server: `cloud/server`, Stripe behind a trait (mock only, see plan 07)
 
 ## Depends on
 

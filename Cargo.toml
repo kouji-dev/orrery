@@ -19,6 +19,9 @@ members = [
   "harness/clients/ported", "harness/clients/cells",
   "harness/clients/anim",
   "harness/xtask",
+  # Orrery Cloud: the control plane server (platform plan 03). Not a default
+  # member: built and tested by name, like the ADE.
+  "cloud/server",
 ]
 # `cargo build` at the root builds the harness and no Tauri code.
 default-members = [
@@ -59,6 +62,9 @@ miniz_oxide = "0.8"
 # provider from reqwest itself) so no second crypto stack lands in the tree.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# The node's Ed25519 key and the client tokens it signs (platform plan 01).
+# Already in the tree under rustls: no second crypto stack.
+ring = "0.17"
 tempfile = "3.27.0"
 # gitoxide: the ADE's git backend, and now `orrery-ext-git`. One pin, so the two
 # trees link one copy. No network features — clone/push/fetch/pull stay on the

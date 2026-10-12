@@ -1,0 +1,479 @@
+//! Config sync (decision 0007). What the web app sets is a `config.toml` key
+//! (harness decision 0003): a dotted key under `providers`, `extensions`,
+//! `agents` or `permissions`, in the user layer or one machine's layer.
+//!
+//! Secrets (`apiKey`, `token`, … or `secret: true`) are sealed by the vault.
+//! People only ever see them masked. A node, with its node token, fetches its
+//! merged `config.toml` with secrets decrypted, and every delivery is audited.
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::{StatusCode, header};
+use axum::response::IntoResponse;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::AppState;
+use crate::auth::{NodeAuth, User};
+use crate::crypto::{Vault, mask_hint, value_aad};
+use crate::error::{ApiError, ApiResult};
+use crate::new_id;
+
+pub const SECTIONS: &[&str] = &["providers", "extensions", "agents", "permissions"];
+const SECRET_NAMES: &[&str] = &[
+    "apikey",
+    "api_key",
+    "token",
+    "secret",
+    "password",
+    "clientsecret",
+    "client_secret",
+    "accesstoken",
+    "refreshtoken",
+];
+pub const USER_LAYER: &str = "user";
+
+pub fn validate_key(key: &str) -> ApiResult<()> {
+    let parts: Vec<&str> = key.split('.').collect();
+    let seg_ok = |s: &&str| {
+        !s.is_empty()
+            && s.len() <= 64
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    };
+    if parts.len() < 2 || !parts.iter().all(seg_ok) {
+        return Err(ApiError::bad_request(
+            "bad_key",
+            format!(
+                "`{key}` is not a config key: use a dotted path like `providers.anthropic.apiKey`"
+            ),
+        ));
+    }
+    if !SECTIONS.contains(&parts[0]) {
+        return Err(ApiError::bad_request(
+            "bad_section",
+            format!(
+                "`{}` cannot be synced: the sections are {}",
+                parts[0],
+                SECTIONS.join(", ")
+            ),
+        ));
+    }
+    Ok(())
+}
+
+pub fn is_secret_name(key: &str) -> bool {
+    let last = key.rsplit('.').next().unwrap_or(key).to_ascii_lowercase();
+    SECRET_NAMES.contains(&last.as_str())
+}
+
+fn json_to_toml(v: &Value) -> ApiResult<toml::Value> {
+    Ok(match v {
+        Value::Null => {
+            return Err(ApiError::bad_request(
+                "bad_value",
+                "null is not a TOML value; delete the key instead",
+            ));
+        }
+        Value::Bool(b) => toml::Value::Boolean(*b),
+        Value::Number(n) => match (n.as_i64(), n.as_f64()) {
+            (Some(i), _) => toml::Value::Integer(i),
+            (None, Some(f)) => toml::Value::Float(f),
+            _ => return Err(ApiError::bad_request("bad_value", "number out of range")),
+        },
+        Value::String(s) => toml::Value::String(s.clone()),
+        Value::Array(a) => {
+            toml::Value::Array(a.iter().map(json_to_toml).collect::<ApiResult<_>>()?)
+        }
+        Value::Object(o) => {
+            let mut t = toml::Table::new();
+            for (k, v) in o {
+                t.insert(k.clone(), json_to_toml(v)?);
+            }
+            toml::Value::Table(t)
+        }
+    })
+}
+
+/// Insert `value` at the dotted `key`, replacing anything in the way, so a
+/// later layer wins over an earlier one.
+fn insert_path(root: &mut toml::Table, key: &str, value: toml::Value) {
+    let mut parts = key.split('.').peekable();
+    let mut table = root;
+    while let Some(p) = parts.next() {
+        if parts.peek().is_none() {
+            table.insert(p.to_string(), value);
+            return;
+        }
+        let entry = table
+            .entry(p.to_string())
+            .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+        if !entry.is_table() {
+            *entry = toml::Value::Table(toml::Table::new());
+        }
+        table = entry.as_table_mut().expect("just made a table");
+    }
+}
+
+struct Row {
+    key: String,
+    value: Option<String>,
+    secret: bool,
+    ciphertext: Option<Vec<u8>>,
+    nonce: Option<Vec<u8>>,
+    hint: Option<String>,
+    updated_at: i64,
+}
+
+fn load_layer(conn: &Connection, account_id: &str, layer: &str) -> rusqlite::Result<Vec<Row>> {
+    let mut st = conn.prepare(
+        "SELECT key, value, secret, ciphertext, nonce, hint, updated_at FROM config_keys
+         WHERE account_id = ?1 AND layer = ?2 ORDER BY key",
+    )?;
+    st.query_map(params![account_id, layer], |r| {
+        Ok(Row {
+            key: r.get(0)?,
+            value: r.get(1)?,
+            secret: r.get(2)?,
+            ciphertext: r.get(3)?,
+            nonce: r.get(4)?,
+            hint: r.get(5)?,
+            updated_at: r.get(6)?,
+        })
+    })?
+    .collect()
+}
+
+/// A layer as people see it: secrets masked.
+fn masked_value(r: &Row) -> toml::Value {
+    if r.secret {
+        toml::Value::String(r.hint.clone().unwrap_or_else(|| "••••".into()))
+    } else {
+        r.value
+            .as_deref()
+            .and_then(|v| serde_json::from_str::<Value>(v).ok())
+            .and_then(|v| json_to_toml(&v).ok())
+            .unwrap_or(toml::Value::String(String::new()))
+    }
+}
+
+fn render(rows: &[&Row], value: impl Fn(&Row) -> ApiResult<toml::Value>) -> ApiResult<String> {
+    let mut root = toml::Table::new();
+    for r in rows {
+        insert_path(&mut root, &r.key, value(r)?);
+    }
+    toml::to_string(&root).map_err(|e| ApiError::internal(format!("render toml: {e}")))
+}
+
+fn layer_json(rows: &[Row]) -> Vec<Value> {
+    rows.iter()
+        .map(|r| {
+            let value = if r.secret {
+                Value::Null
+            } else {
+                r.value.as_deref().and_then(|v| serde_json::from_str(v).ok()).unwrap_or(Value::Null)
+            };
+            json!({
+                "key": r.key,
+                "value": value,
+                "secret": r.secret,
+                "masked": if r.secret { Some(r.hint.clone().unwrap_or_else(|| "••••".into())) } else { None },
+                "updated_at": r.updated_at,
+            })
+        })
+        .collect()
+}
+
+/// The account's data key, created on first use.
+fn dek(conn: &Connection, vault: &Vault, account_id: &str, now: i64) -> ApiResult<[u8; 32]> {
+    let row: Option<(Vec<u8>, Vec<u8>)> = conn
+        .query_row(
+            "SELECT wrapped_key, nonce FROM vault_keys WHERE account_id = ?1",
+            [account_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let (wrapped, nonce) = match row {
+        Some(r) => r,
+        None => {
+            let s = vault.new_wrapped_dek(account_id);
+            conn.execute(
+                "INSERT INTO vault_keys (account_id, wrapped_key, nonce, created_at) VALUES (?1, ?2, ?3, ?4)",
+                params![account_id, s.ciphertext, s.nonce.to_vec(), now],
+            )?;
+            (s.ciphertext, s.nonce.to_vec())
+        }
+    };
+    vault
+        .unwrap_dek(account_id, &wrapped, &nonce)
+        .map_err(|e| ApiError::internal(e.to_string()))
+}
+
+fn ensure_machine(conn: &Connection, account_id: &str, machine_id: &str) -> ApiResult<()> {
+    let ok: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM machines WHERE id = ?1 AND account_id = ?2)",
+        params![machine_id, account_id],
+        |r| r.get(0),
+    )?;
+    if ok {
+        Ok(())
+    } else {
+        Err(ApiError::not_found("machine"))
+    }
+}
+
+// ---------------------------------------------------------------- people
+
+async fn get_layer(
+    state: AppState,
+    account_id: String,
+    machine: Option<String>,
+) -> ApiResult<Json<Value>> {
+    state
+        .db
+        .call(move |c| {
+            let layer = machine.clone().unwrap_or_else(|| USER_LAYER.into());
+            if let Some(m) = &machine {
+                ensure_machine(c, &account_id, m)?;
+            }
+            let rows = load_layer(c, &account_id, &layer)?;
+            let refs: Vec<&Row> = rows.iter().collect();
+            let mut out = json!({
+                "layer": if machine.is_some() { "machine" } else { "user" },
+                "keys": layer_json(&rows),
+                "toml": render(&refs, |r| Ok(masked_value(r)))?,
+            });
+            if machine.is_some() {
+                let user = load_layer(c, &account_id, USER_LAYER)?;
+                let merged: Vec<&Row> = user.iter().chain(rows.iter()).collect();
+                out["machine_id"] = json!(layer);
+                out["merged_toml"] = json!(render(&merged, |r| Ok(masked_value(r)))?);
+            }
+            Ok(Json(out))
+        })
+        .await
+}
+
+pub async fn user_get(State(state): State<AppState>, User(p): User) -> ApiResult<Json<Value>> {
+    get_layer(state, p.account_id, None).await
+}
+
+pub async fn machine_get(
+    State(state): State<AppState>,
+    User(p): User,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    get_layer(state, p.account_id, Some(id)).await
+}
+
+#[derive(Deserialize)]
+pub struct PutKey {
+    key: String,
+    value: Value,
+    secret: Option<bool>,
+}
+
+async fn put_key(
+    state: AppState,
+    account_id: String,
+    machine: Option<String>,
+    b: PutKey,
+) -> ApiResult<()> {
+    validate_key(&b.key)?;
+    let secret = b.secret.unwrap_or_else(|| is_secret_name(&b.key));
+    let as_toml = json_to_toml(&b.value)?;
+    if secret && !as_toml.is_str() {
+        return Err(ApiError::bad_request(
+            "bad_secret",
+            format!("`{}` is a secret, so its value must be a string", b.key),
+        ));
+    }
+    let now = state.now();
+    let vault = state.vault.clone();
+    state
+        .db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            let layer = match &machine {
+                Some(m) => {
+                    ensure_machine(&tx, &account_id, m)?;
+                    m.clone()
+                }
+                None => USER_LAYER.to_string(),
+            };
+            // A key cannot be both a value and a table in one layer.
+            let clash: Option<String> = tx
+                .query_row(
+                    "SELECT key FROM config_keys WHERE account_id = ?1 AND layer = ?2 AND key != ?3
+                     AND (substr(key, 1, length(?3) + 1) = ?3 || '.' OR substr(?3, 1, length(key) + 1) = key || '.')",
+                    params![account_id, layer, b.key],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(other) = clash {
+                return Err(ApiError::conflict(
+                    "key_clash",
+                    format!("`{}` clashes with `{other}`: a key is either a value or a table; delete `{other}` first", b.key),
+                ));
+            }
+            let (value, ct, nonce, hint) = if secret {
+                let plain = as_toml.as_str().unwrap_or_default();
+                let key = dek(&tx, &vault, &account_id, now)?;
+                let sealed = Vault::seal(&key, &value_aad(&account_id, &layer, &b.key), plain.as_bytes());
+                (None, Some(sealed.ciphertext), Some(sealed.nonce.to_vec()), Some(mask_hint(plain)))
+            } else {
+                (Some(serde_json::to_string(&b.value)?), None, None, None)
+            };
+            tx.execute(
+                "INSERT INTO config_keys (account_id, layer, key, value, secret, ciphertext, nonce, hint, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT (account_id, layer, key) DO UPDATE SET value = excluded.value, secret = excluded.secret,
+                   ciphertext = excluded.ciphertext, nonce = excluded.nonce, hint = excluded.hint,
+                   updated_at = excluded.updated_at",
+                params![account_id, layer, b.key, value, secret, ct, nonce, hint, now],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+}
+
+pub async fn user_put(
+    State(state): State<AppState>,
+    User(p): User,
+    Json(b): Json<PutKey>,
+) -> ApiResult<Json<Value>> {
+    let acct = p.account_id.clone();
+    put_key(state.clone(), p.account_id, None, b).await?;
+    get_layer(state, acct, None).await
+}
+
+pub async fn machine_put(
+    State(state): State<AppState>,
+    User(p): User,
+    Path(id): Path<String>,
+    Json(b): Json<PutKey>,
+) -> ApiResult<Json<Value>> {
+    let acct = p.account_id.clone();
+    put_key(state.clone(), p.account_id, Some(id.clone()), b).await?;
+    get_layer(state, acct, Some(id)).await
+}
+
+async fn delete_key(
+    state: AppState,
+    account_id: String,
+    layer: String,
+    key: String,
+) -> ApiResult<StatusCode> {
+    let n = state
+        .db
+        .call(move |c| {
+            Ok(c.execute(
+                "DELETE FROM config_keys WHERE account_id = ?1 AND layer = ?2 AND key = ?3",
+                params![account_id, layer, key],
+            )?)
+        })
+        .await?;
+    if n == 0 {
+        Err(ApiError::not_found("config key"))
+    } else {
+        Ok(StatusCode::NO_CONTENT)
+    }
+}
+
+pub async fn user_delete(
+    State(state): State<AppState>,
+    User(p): User,
+    Path(key): Path<String>,
+) -> ApiResult<StatusCode> {
+    delete_key(state, p.account_id, USER_LAYER.into(), key).await
+}
+
+pub async fn machine_delete(
+    State(state): State<AppState>,
+    User(p): User,
+    Path((id, key)): Path<(String, String)>,
+) -> ApiResult<StatusCode> {
+    delete_key(state, p.account_id, id, key).await
+}
+
+pub async fn deliveries(State(state): State<AppState>, User(p): User) -> ApiResult<Json<Value>> {
+    let rows = state
+        .db
+        .call(move |c| {
+            let mut st = c.prepare(
+                "SELECT d.id, d.machine_id, m.name, d.delivered_at, d.key_count, d.secret_keys
+                 FROM config_deliveries d LEFT JOIN machines m ON m.id = d.machine_id
+                 WHERE d.account_id = ?1 ORDER BY d.delivered_at DESC LIMIT 200",
+            )?;
+            let rows = st
+                .query_map([&p.account_id], |r| {
+                    let secret_keys: String = r.get(5)?;
+                    Ok(json!({
+                        "id": r.get::<_, String>(0)?,
+                        "machine_id": r.get::<_, String>(1)?,
+                        "machine_name": r.get::<_, Option<String>>(2)?,
+                        "delivered_at": r.get::<_, i64>(3)?,
+                        "key_count": r.get::<_, i64>(4)?,
+                        "secret_keys": serde_json::from_str::<Value>(&secret_keys).unwrap_or(json!([])),
+                    }))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .await?;
+    Ok(Json(json!({ "deliveries": rows })))
+}
+
+// ---------------------------------------------------------------- nodes
+
+/// `config.toml` for this node: user layer, then its machine layer on top,
+/// secrets decrypted. Node token only; every call is written to the audit log.
+pub async fn node_config(
+    State(state): State<AppState>,
+    node: NodeAuth,
+) -> ApiResult<impl IntoResponse> {
+    let now = state.now();
+    let vault = state.vault.clone();
+    let body = state
+        .db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            let user = load_layer(&tx, &node.account_id, USER_LAYER)?;
+            let machine = load_layer(&tx, &node.account_id, &node.machine_id)?;
+            let rows: Vec<&Row> = user.iter().chain(machine.iter()).collect();
+            let key = if rows.iter().any(|r| r.secret) { Some(dek(&tx, &vault, &node.account_id, now)?) } else { None };
+            let account = node.account_id.clone();
+            let machine_id = node.machine_id.clone();
+            let toml = render(&rows, |r| {
+                if !r.secret {
+                    return Ok(masked_value(r));
+                }
+                let layer = if user.iter().any(|u| std::ptr::eq(u, r)) { USER_LAYER } else { machine_id.as_str() };
+                let (Some(k), Some(ct), Some(n)) = (key.as_ref(), r.ciphertext.as_ref(), r.nonce.as_ref()) else {
+                    return Err(ApiError::internal("secret row without ciphertext"));
+                };
+                let plain = Vault::open(k, &value_aad(&account, layer, &r.key), ct, n)
+                    .map_err(|e| ApiError::internal(format!("{} ({})", e, r.key)))?;
+                Ok(toml::Value::String(String::from_utf8(plain).map_err(|_| ApiError::internal("secret is not utf-8"))?))
+            })?;
+            let mut secret_keys: Vec<&str> = rows.iter().filter(|r| r.secret).map(|r| r.key.as_str()).collect();
+            secret_keys.dedup();
+            tx.execute(
+                "INSERT INTO config_deliveries (id, account_id, machine_id, delivered_at, key_count, secret_keys)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![new_id(), node.account_id, node.machine_id, now, rows.len() as i64, serde_json::to_string(&secret_keys)?],
+            )?;
+            tx.commit()?;
+            Ok(toml)
+        })
+        .await?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/toml; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        body,
+    ))
+}
