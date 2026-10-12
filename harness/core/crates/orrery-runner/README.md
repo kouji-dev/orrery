@@ -1,0 +1,150 @@
+# orrery-runner
+
+The session runner of platform plan [07](../../../../docs/plans/07-cloud-instance.md): one Docker
+container per session from the universal image ([decision 0006](../../../../docs/decisions/0006-sessions-in-containers.md)),
+environment detection, `.orrery/environment.toml`, the per-repo cache layer, sidecar services, live
+file changes, and the commit/push decision ([decision 0008](../../../../docs/decisions/0008-sign-in-network-relay.md) §4).
+
+A library plus `orrery-runner`, a dev binary for manual runs. Nothing in `orrery node` calls it yet;
+the wiring is below.
+
+## API
+
+| Module | Entry points |
+|---|---|
+| `detect` | `detect(root) -> EnvironmentManifest` — pure, no network, no AI |
+| `manifest` | `EnvironmentManifest {image, test, registries, toolchains, installs, services, resources}`; `load(root)`, `resolve(root) -> Resolved {manifest, source}`, `propose(&manifest) -> String`, `to_toml` / `from_toml`, `over` (merge) |
+| `runner` | `Runner::connect(RunnerConfig)`; `start(session, workspace, &manifest, &Limits) -> Container`; `setup(&c, &manifest, on_line) -> SetupReport`; `exec(&c, cmd, dir, on_line) -> exit code`; `hibernate`, `resume`, `destroy`, `state`, `find(session)`; `cache_for`, `commit_cache`; `remove_labelled` |
+| `watch` | `watch(root, DEBOUNCE, sink) -> Watch`; `Watch::changeset()`; `Batch::to_custom_event()`; `diff_file(root, rel)` |
+| `git_policy` | `GitPolicy::from_config(&toml) / from_lists(allow, ask, deny)`; `check(GitAction, target) -> Decision {Allow, Ask, Deny}{message}` |
+| `cache` | `repo_key`, `repo_hash`, `lock_hash`, `image_ref` — the cache tag `orrery-cache:<repo>-<lock>` |
+
+## `.orrery/environment.toml` (configuration)
+
+The repo's own description of its environment. Written by hand or committed from what
+`propose()` produced on a first run; both routes give the same manifest (harness decision 0003),
+and a test checks that the proposed file alone reproduces the detected manifest.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `detect` | bool, default `true` | `false`: this file is the whole truth; nothing detected is merged in |
+| `image` | string | Start from this image instead of `orrery-universal` |
+| `test` | string | The test command, run from the root |
+| `registries` | [string] | Hosts the installs reach (informative; for a later egress policy) |
+| `[[toolchain]]` `tool`, `version`, `dir` | strings; `dir` default `.` | A `mise` tool and version for a directory |
+| `[[install]]` `dir`, `cmd` | strings; `dir` default `.` | One install per package root, `sh -lc` in `/work/<dir>` |
+| `[[service]]` `name`, `image`, `env` | strings, table | A sidecar in the session's network namespace: reachable on `127.0.0.1` |
+| `[resources]` `memory`, `cpus`, `pids`, `disk` | `"4g"`, `2.5`, `1024`, `"20g"` | Limit overrides, capped by the instance's maximum |
+
+**Precedence.** The file over detection, **entry by entry**: a toolchain by `(tool, dir)`, an
+install by `dir`, a service by `name`; scalars when set. A broken file is an error naming the fix;
+it is never silently replaced by detection. `devcontainer.json` counts as the repo's word: its
+`postCreateCommand` replaces the detected root install, its `features` pin versions.
+
+**Detection** reads: `package.json` + `pnpm-lock.yaml` / `package-lock.json` / `yarn.lock` /
+`bun.lock`, `.nvmrc`, `.node-version`, `engines.node`, `packageManager`; `pyproject.toml`
+(`requires-python`), `uv.lock`, `poetry.lock`, `Pipfile`, `requirements.txt`, `.python-version`;
+`Cargo.toml` (`[workspace]`), `rust-toolchain(.toml)`; `go.mod`; `pom.xml` (`maven.compiler.release`,
+`release`, `java.version`), `mvnw`; `build.gradle(.kts)` / `settings.gradle(.kts)`
+(`JavaLanguageVersion.of`, `jvmToolchain`, `VERSION_x`), `gradlew`; `Gemfile`, `.ruby-version`;
+`*.sln`, `*.csproj`, `*.fsproj`, `global.json`; `.tool-versions`, `mise.toml`; `compose.yaml` /
+`docker-compose.yml` (services with an `image`); `.devcontainer/devcontainer.json`. A monorepo
+gives the union; a version left at the image default is dropped where a parent directory pins the
+tool, because `mise` already applies the parent's pin there.
+
+## Permissions: commit and push
+
+The harness's ordinary permission lists, naming the git tools (decision 0008 §4):
+
+```toml
+[permissions]
+allow = ["tool(git.commit)"]
+ask   = ["tool(git.push)"]     # deny, then ask, then allow; first match wins
+```
+
+Only rules that name `git.` count: the built-in floor `tool(*)` does not quietly allow a push. An
+action no rule names is **asked**. `check()` returns the decision and the text (the consent
+question, or the refusal with its fix); the prompt itself is the harness's consent flow.
+
+## Live changes: `orrery.session.changes`
+
+One AG-UI `CUSTOM` event per debounced flush (250 ms per path):
+
+```json
+{ "type": "CUSTOM", "name": "orrery.session.changes",
+  "value": {
+    "changed": [ { "path": "src/a.rs", "kind": "modified", "add": 2, "del": 1 } ],
+    "files":   [ { "path": "src/a.rs", "kind": "modified", "add": 2, "del": 1 },
+                 { "path": "new.rs",   "kind": "added",    "add": 12, "del": 0 } ],
+    "totals":  { "files": 2, "add": 14, "del": 1 } } }
+```
+
+`kind` is `added` (untracked) · `modified` · `deleted` · `clean` (matches the index again: drop it);
+`binary: true` when either side has a NUL byte (no line counts). `files` is the whole change set, so
+a client that joins late is current after one event. Counts are against the **git index**, with
+gitoxide's blob diff; `.gitignore`d files and `.git/` are silent. Proposed (not made): a
+`orrery_agui::map::SESSION_CHANGES` constant beside `TASK`, and typed `FileChanged` in
+`orrery-proto` once a second producer exists.
+
+## Docker specifics
+
+- Per session: network `orrery-<session>` (bridge, outbound allowed, no other session on it),
+  container `orrery-<session>`, sidecars `orrery-<session>-<service>` with
+  `--network container:<id>`. Labels: `orrery.session`, `orrery.role` (`session` / `sidecar` /
+  `network`), `orrery.service`, `orrery.base`, `orrery.cache`, `orrery.from-cache`,
+  `orrery.disk-quota`.
+- Mounts: workspace → `/work` (rw); `<cache_root>/{pnpm,cargo-registry,m2,pip}` →
+  `/caches/*` (ro unless `RunnerConfig::writable_caches`). No Docker socket, ever.
+- Limits: `Memory` = `MemorySwap` (hard, no swap), `NanoCpus`, `PidsLimit`, and `StorageOpt
+  size` for the writable layer. Where the storage driver refuses a size (overlay2 on ext4 — most
+  VPSes), the container is created without it and `Container::disk_quota` is `false`; on this
+  machine (Docker Desktop 29) the daemon accepted it. The fix on an instance is an xfs `/var/lib/docker` mounted with
+  `pquota`, which the provisioner's cloud-init can set up.
+- Cache layer: after a successful `setup`, `docker commit` to `orrery-cache:<repo>-<lock>`; the next
+  `start` with the same repo, lockfiles, toolchains, installs and base image starts from it and
+  `setup` runs nothing.
+
+## Wiring into `orrery node` (a later, small change)
+
+1. `orrery-cli` node: on `session.start` with `where = "cloud"` (or a node config key
+   `[node] sessions = "container"`), `manifest::resolve(workspace)` → `Limits::default().with(...)`
+   → `Runner::start` → `Runner::setup`, streaming `OutputLine`s as the session's event log lines
+   (`container started · <image>`, then the install output) and the `SetupReport` as one
+   `orrery.session.setup` CUSTOM event.
+2. The harness inside the container: `orrery serve` runs **in** the container (`exec` the
+   binary, mounted read-only from the host at `/opt/orrery`), listening on a pipe in `/work/.orrery/`
+   or a loopback port; the node attaches to it like any local session, so relay, consent and
+   late-join need nothing new.
+3. Live changes: `watch::watch(workspace, DEBOUNCE, …)` per session in the node; each `Batch`
+   becomes `AguiEvent::Custom { name: "orrery.session.changes", value }` on the session's stream.
+4. Git tools (`orrery-ext-git` when commit/push land): call `GitPolicy::from_config(merged
+   config).check(action, target)`; `Ask` goes through the existing consent request with the
+   returned message.
+5. Node lifecycle: idle → `hibernate`; reattach → `find` + `resume`; session deleted → `destroy`;
+   node start → `find` per known session to rebuild handles.
+6. First run without a file: if setup fails, the agent's self-heal turn runs; afterwards
+   `propose(&manifest)` is offered as a change to `.orrery/environment.toml`.
+
+## Tests
+
+```bash
+cargo test -p orrery-runner                                  # detection, manifest, watch, policy
+ORRERY_RUNNER_DOCKER=1 cargo test -p orrery-runner docker    # real Docker; builds tests/docker stand-in
+```
+
+The Docker test uses `ghcr.io/kouji-dev/orrery-universal:latest` when present, else builds the
+alpine stand-in in `tests/docker/`. It labels everything `orrery.runner.test=<run>` and removes it
+all at the end, pass or fail.
+
+## Open issues
+
+- **Read-only caches vs installs.** With `/caches/*` read-only, an install that must add to the
+  pnpm store or the cargo registry fails. Today: `writable_caches = true` for setup, or a warm-cache
+  job on the instance. To settle with the limits research.
+- **`node_modules` and other in-workspace outputs are not in the cache layer**: `/work` is a bind
+  mount, and `docker commit` excludes mounts. The layer caches toolchains and anything installed
+  outside `/work`; in-tree installs rerun (fast from the shared caches).
+- `[[toolchain]]` entries are installed during setup (`mise install tool@version`, when the image
+  has `mise`) but activated only through the repo's own version files; a pin that exists only in
+  `environment.toml` is not yet written where `mise` reads it.
+- Sidecars have no limits of their own yet.

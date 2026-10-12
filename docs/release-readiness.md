@@ -18,10 +18,10 @@ Status legend: ✅ verified · 🟡 built, not verified end-to-end · ❌ missin
 | `run -p` / `--json` unchanged | 🟡 | targeted tests |
 | Node joins a relay and reconnects with backoff | ❌ | plan 02 |
 | Node fetches its config (providers, extensions, agents, permissions) from the control plane | ❌ | decision 0007 |
-| Session runner: container per session from `orrery-universal`, limits, workspace mount | ❌ | plan 07 |
-| Environment detection → manifest; `.orrery/environment.toml`; cache layer | ❌ | plan 07 |
-| Live file changes streamed to clients | ❌ | plan 07 |
-| Permissions `commit` / `push` honoured by the git tools (consent per key) | ❌ | decision 0008 §4 |
+| Session runner: container per session from `orrery-universal`, limits, workspace mount | 🟡 | `orrery-runner` library; Docker test (`ORRERY_RUNNER_DOCKER=1`) passes on Docker 29 with the alpine stand-in; not wired into `orrery node` |
+| Environment detection → manifest; `.orrery/environment.toml`; cache layer | 🟡 | `orrery-runner` detect/manifest tests; cache commit + reuse in the Docker test; not run against the real universal image |
+| Live file changes streamed to clients | 🟡 | producer only: `orrery-runner::watch` (`orrery.session.changes`); node and clients not wired |
+| Permissions `commit` / `push` honoured by the git tools (consent per key) | 🟡 | `orrery-runner::git_policy` decides; git write tools do not exist yet |
 
 ## 2 · Relay (plan 02)
 
@@ -100,3 +100,13 @@ Each entry: what, why, how to reverse. The user reviews this list; anything wron
 5. **2026-10-12 · WebSocket Hello carries `token`, `machine`, `client`, `draws`** (additive; servers that do not know them ignore them). To be confirmed against the relay implementation.
 6. **2026-10-12 · No `deny-always` consent key**; input sent to a run that takes none is queued (matches the mockups).
 7. **2026-10-13 · WIP commits land on the branch per milestone** ("wip(platform): …") because the run is autonomous; the user reviews them with `git log`.
+8. **2026-10-13 · The session runner is its own crate, `orrery-runner`, pinning `bollard` 0.19 and `notify` 6.1.1 locally** (notify is the ADE's version: one copy). Not wired into `orrery node` yet; the README holds the wiring plan. Reverse: fold it into `orrery-cli` when wired.
+9. **2026-10-13 · `environment.toml` merges over detection entry by entry** (toolchain by `(tool, dir)`, install by `dir`, service by `name`), with `detect = false` to make the file the whole truth. Decision 0006 §4 reads "file if present, else detected"; merging lets a file pin one thing without restating a monorepo. Reverse: default `detect` to `false`.
+10. **2026-10-13 · Arrays of tables are singular: `[[toolchain]]`, `[[install]]`, `[[service]]`** (Cargo's `[[bin]]` idiom). Reverse: rename before anyone commits a file.
+11. **2026-10-13 · Commit/push permissions are the ordinary lists naming `tool(git.commit)` / `tool(git.push)`**; only rules naming `git.` count, so the floor `tool(*)` does not allow a push, and an unnamed action is **asked**. Reverse: dedicated keys (`[permissions.git] commit = "allow"`) or let `tool(*)` count.
+12. **2026-10-13 · One bridge network per session** (`orrery-<session>`) so containers of two sessions cannot reach each other (decision 0006 §1); sidecars share the session's network namespace and answer on `127.0.0.1`. Reverse: a shared network with ICC off.
+13. **2026-10-13 · Caches mount read-only by default** (the image README's contract), with `RunnerConfig::writable_caches` as the switch; installs that add to a store fail read-only. Open with the limits research.
+14. **2026-10-13 · Disk quota is `StorageOpt size`, dropped silently-but-recorded (`Container::disk_quota = false`) where the driver refuses**, rather than failing the session. Reverse: refuse to start without a quota.
+15. **2026-10-13 · Default limits are placeholders: 4 GiB (no swap), 2 CPUs, 1024 PIDs, 20 GiB disk.** The limits research replaces them.
+16. **2026-10-13 · Unpinned versions default to the universal image's first entry** (`node 22`, `python 3.13`, `java temurin-21`, …) and Java versions are written `temurin-<major>` to match what the image preinstalls.
+17. **2026-10-13 · Change counts are against the git index** (what `git diff` shows), not HEAD. Reverse: diff against HEAD for "what the session changed since it started".

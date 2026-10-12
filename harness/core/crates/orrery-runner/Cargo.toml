@@ -1,0 +1,34 @@
+[package]
+name = "orrery-runner"
+version = "0.0.0"
+description = "The session runner: one Docker container per session from the universal image, environment detection, .orrery/environment.toml, the per-repo cache layer, sidecars, live file changes."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "orrery-runner"
+path = "src/main.rs"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }
+serde_yaml_ng = { workspace = true }
+blake3 = { workspace = true }
+gix = { workspace = true }
+tokio = { workspace = true, features = ["signal"] }
+futures-util = { workspace = true }
+clap = { workspace = true }
+# Local pins: only this crate talks to Docker. `notify` is the version the ADE
+# already resolves, so the tree links one copy.
+bollard = "0.19"
+notify = "6.1.1"
+
+[dev-dependencies]
+tempfile = { workspace = true }
+orrery-agui = { path = "../orrery-agui" }
+

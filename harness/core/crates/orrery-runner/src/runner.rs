@@ -1,0 +1,1130 @@
+//! One Docker container per session (platform decision 0006).
+//!
+//! [`Runner::start`] creates, for a session id:
+//!
+//! - a bridge network `orrery-<session>` of its own: outbound allowed
+//!   (decision 0008 §2), no route to another session's container;
+//! - the session container from the universal image (or this repo's cache
+//!   layer), the workspace at `/work` (rw), the instance's package caches at
+//!   `/caches/{pnpm,cargo-registry,m2,pip}` (ro by default), a hard memory
+//!   limit with no swap, a CPU quota, a PID limit, a writable-layer size where
+//!   the storage driver supports one, and **no Docker socket**;
+//! - one sidecar per declared service, in the session container's network
+//!   namespace (`--network container:<id>`), so `127.0.0.1:5432` is Postgres.
+//!
+//! Everything carries the label `orrery.session=<id>`, which is how
+//! [`Runner::find`] rebuilds a handle after a node restart and how cleanup
+//! finds what to remove.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+
+use bollard::Docker;
+use bollard::exec::StartExecResults;
+use bollard::models::{
+    ContainerConfig, ContainerCreateBody, ExecConfig, HostConfig, Mount, MountTypeEnum,
+    NetworkCreateRequest,
+};
+use bollard::query_parameters::{
+    CommitContainerOptionsBuilder, CreateContainerOptionsBuilder, CreateImageOptionsBuilder,
+    InspectContainerOptions, ListContainersOptionsBuilder, ListImagesOptionsBuilder,
+    ListNetworksOptionsBuilder, RemoveContainerOptionsBuilder, RemoveImageOptionsBuilder,
+    StartContainerOptions, StopContainerOptionsBuilder,
+};
+use futures_util::StreamExt;
+use serde::Serialize;
+
+use crate::cache;
+use crate::manifest::{EnvironmentManifest, Resources};
+
+/// The universal image's repository.
+pub const UNIVERSAL: &str = "ghcr.io/kouji-dev/orrery-universal";
+
+/// Label: the session a container, network or cache image belongs to.
+pub const LABEL_SESSION: &str = "orrery.session";
+/// Label: `session` or `sidecar`.
+pub const LABEL_ROLE: &str = "orrery.role";
+/// Label: a sidecar's service name.
+pub const LABEL_SERVICE: &str = "orrery.service";
+/// Label: the base image a session started from.
+pub const LABEL_BASE: &str = "orrery.base";
+/// Label: the cache image this session's setup commits to.
+pub const LABEL_CACHE: &str = "orrery.cache";
+/// Label: `true` when the session started from its cache layer.
+pub const LABEL_FROM_CACHE: &str = "orrery.from-cache";
+/// Label: `true` when the writable-layer size was applied.
+pub const LABEL_DISK_QUOTA: &str = "orrery.disk-quota";
+
+/// The package caches mounted under `/caches`.
+pub const CACHES: &[&str] = &["pnpm", "cargo-registry", "m2", "pip"];
+
+/// How the runner is set up on this machine.
+#[derive(Clone, Debug)]
+pub struct RunnerConfig {
+    /// The base image: `ghcr.io/kouji-dev/orrery-universal:2026.10`.
+    pub image: String,
+    /// The host directory holding the shared package caches
+    /// (`<cache_root>/pnpm`, …). Created when missing.
+    pub cache_root: PathBuf,
+    /// Mount the caches read-write. Off by default (the image README's
+    /// contract); see the README's open issues.
+    pub writable_caches: bool,
+    /// Pull an image that is not present.
+    pub pull: bool,
+    /// Extra labels on everything created (tests use one to clean up).
+    pub labels: BTreeMap<String, String>,
+}
+
+impl Default for RunnerConfig {
+    fn default() -> Self {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map_or_else(|| PathBuf::from("."), PathBuf::from);
+        Self {
+            image: format!("{UNIVERSAL}:latest"),
+            cache_root: home.join(".orrery").join("caches"),
+            writable_caches: false,
+            pull: true,
+            labels: BTreeMap::new(),
+        }
+    }
+}
+
+/// Resource limits of one session container.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Limits {
+    /// Hard memory limit, bytes. Swap is set equal: no swap.
+    pub memory_bytes: i64,
+    /// CPU quota in billionths of a CPU (`2_000_000_000` = 2 CPUs).
+    pub nano_cpus: i64,
+    /// Maximum processes.
+    pub pids: i64,
+    /// Writable-layer size, bytes, where the storage driver supports it.
+    pub disk_bytes: Option<i64>,
+}
+
+impl Default for Limits {
+    /// 4 GiB, 2 CPUs, 1024 processes, 20 GiB of disk: placeholders until the
+    /// limits research (plan 07) sets real defaults.
+    fn default() -> Self {
+        Self {
+            memory_bytes: 4 << 30,
+            nano_cpus: 2_000_000_000,
+            pids: 1024,
+            disk_bytes: Some(20 << 30),
+        }
+    }
+}
+
+impl Limits {
+    /// These limits with a repo's `[resources]` applied, each capped at `max`.
+    /// A value that does not parse is ignored (the default stays).
+    #[must_use]
+    pub fn with(&self, r: &Resources, max: &Limits) -> Limits {
+        let mut out = self.clone();
+        if let Some(m) = r.memory.as_deref().and_then(parse_size) {
+            out.memory_bytes = m.min(max.memory_bytes);
+        }
+        if let Some(c) = r.cpus.filter(|c| *c > 0.0) {
+            #[allow(clippy::cast_possible_truncation)]
+            let n = (c * 1e9) as i64;
+            out.nano_cpus = n.min(max.nano_cpus);
+        }
+        if let Some(p) = r.pids.filter(|p| *p > 0) {
+            out.pids = p.min(max.pids);
+        }
+        if let Some(d) = r.disk.as_deref().and_then(parse_size) {
+            out.disk_bytes = Some(max.disk_bytes.map_or(d, |m| d.min(m)));
+        }
+        out
+    }
+}
+
+/// `4g`, `512m`, `1.5G`, `1024k`, `2048` (bytes) → bytes.
+#[must_use]
+pub fn parse_size(s: &str) -> Option<i64> {
+    let s = s.trim().to_ascii_lowercase();
+    let s = s.trim_end_matches('b').trim_end_matches('i');
+    let (num, mult) = match s.chars().last()? {
+        'k' => (&s[..s.len() - 1], 1i64 << 10),
+        'm' => (&s[..s.len() - 1], 1 << 20),
+        'g' => (&s[..s.len() - 1], 1 << 30),
+        't' => (&s[..s.len() - 1], 1 << 40),
+        _ => (s, 1),
+    };
+    let n: f64 = num.trim().parse().ok()?;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    let v = (n * mult as f64) as i64;
+    (v > 0).then_some(v)
+}
+
+/// A running (or hibernated) session.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Container {
+    /// The session id.
+    pub session_id: String,
+    /// Docker's container id.
+    pub id: String,
+    /// The container's name: `orrery-<session>`.
+    pub name: String,
+    /// The image it was created from (the cache layer or the base).
+    pub image: String,
+    /// The universal (or the manifest's) image under it.
+    pub base_image: String,
+    /// The session's network.
+    pub network: String,
+    /// Sidecars, by service name → container id.
+    pub sidecars: BTreeMap<String, String>,
+    /// Started from this repo's cache layer: setup has nothing to do.
+    pub from_cache: bool,
+    /// Where a successful setup is committed: `orrery-cache:<repo>-<lock>`.
+    pub cache_image: String,
+    /// Whether the writable-layer size limit was applied.
+    pub disk_quota: bool,
+}
+
+/// Which stream a line came from.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Stream {
+    /// Standard output.
+    Stdout,
+    /// Standard error.
+    Stderr,
+}
+
+/// One line of a command's output, without its newline.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct OutputLine {
+    /// Where it came from.
+    pub stream: Stream,
+    /// The text, lossily decoded.
+    pub text: String,
+}
+
+/// One step of setup.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Step {
+    /// The directory, relative to `/work`.
+    pub dir: String,
+    /// The command.
+    pub cmd: String,
+    /// Its exit code.
+    pub exit_code: i64,
+}
+
+/// What setup did.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SetupReport {
+    /// Started from the cache layer: nothing ran.
+    pub from_cache: bool,
+    /// The steps run, in order; stops at the first failure.
+    pub steps: Vec<Step>,
+    /// Every step succeeded.
+    pub ok: bool,
+    /// The cache image committed after success.
+    pub committed: Option<String>,
+}
+
+/// Whether a session's container exists and runs.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    /// Running.
+    Running,
+    /// Created or stopped (hibernated).
+    Stopped,
+    /// Not there.
+    Missing,
+}
+
+/// Why a runner call failed. Each message says what to do.
+#[derive(Debug, thiserror::Error)]
+pub enum RunnerError {
+    /// The Docker daemon could not be reached or refused a call.
+    #[error("docker: {context}: {source}\n  fix: is Docker running? `docker version` must answer")]
+    Docker {
+        /// What the runner was doing.
+        context: String,
+        /// The daemon's error.
+        source: bollard::errors::Error,
+    },
+    /// The image is not present and pulling is off (or failed).
+    #[error(
+        "image {image} is not available: {detail}\n  fix: `docker pull {image}`, or build it from cloud/image"
+    )]
+    Image {
+        /// The image.
+        image: String,
+        /// Why.
+        detail: String,
+    },
+    /// The workspace does not exist.
+    #[error("workspace {0} does not exist\n  fix: clone the repository there first")]
+    Workspace(PathBuf),
+}
+
+type Result<T, E = RunnerError> = std::result::Result<T, E>;
+
+fn ctx(context: impl Into<String>) -> impl FnOnce(bollard::errors::Error) -> RunnerError {
+    let context = context.into();
+    move |source| RunnerError::Docker { context, source }
+}
+
+fn is_not_found(e: &bollard::errors::Error) -> bool {
+    matches!(
+        e,
+        bollard::errors::Error::DockerResponseServerError {
+            status_code: 404,
+            ..
+        }
+    )
+}
+
+fn is_storage_opt_unsupported(e: &bollard::errors::Error) -> bool {
+    match e {
+        bollard::errors::Error::DockerResponseServerError { message, .. } => {
+            let m = message.to_ascii_lowercase();
+            m.contains("storage-opt") || m.contains("storage opt") || m.contains("storageopt")
+        }
+        _ => false,
+    }
+}
+
+/// A Docker name part: `[a-zA-Z0-9_.-]`, anything else becomes `-`.
+#[must_use]
+pub fn sanitize(id: &str) -> String {
+    let s: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    s.trim_start_matches(['.', '-']).to_owned()
+}
+
+/// The session runner over one Docker daemon.
+#[derive(Clone, Debug)]
+pub struct Runner {
+    docker: Docker,
+    cfg: RunnerConfig,
+}
+
+impl Runner {
+    /// Connect to the local daemon (the socket, or the named pipe on Windows).
+    ///
+    /// # Errors
+    ///
+    /// When no daemon address can be set up.
+    pub fn connect(cfg: RunnerConfig) -> Result<Self> {
+        let docker = Docker::connect_with_local_defaults().map_err(ctx("connect"))?;
+        Ok(Self { docker, cfg })
+    }
+
+    /// Over an existing client.
+    #[must_use]
+    pub fn with_docker(docker: Docker, cfg: RunnerConfig) -> Self {
+        Self { docker, cfg }
+    }
+
+    /// The configuration.
+    #[must_use]
+    pub fn config(&self) -> &RunnerConfig {
+        &self.cfg
+    }
+
+    /// The Docker client, for calls this API does not wrap.
+    #[must_use]
+    pub fn docker(&self) -> &Docker {
+        &self.docker
+    }
+
+    /// Check the daemon answers.
+    ///
+    /// # Errors
+    ///
+    /// When it does not.
+    pub async fn ping(&self) -> Result<()> {
+        self.docker.ping().await.map_err(ctx("ping"))?;
+        Ok(())
+    }
+
+    fn labels(&self, session: &str, role: &str) -> HashMap<String, String> {
+        let mut l: HashMap<String, String> = self.cfg.labels.clone().into_iter().collect();
+        l.insert(LABEL_SESSION.to_owned(), session.to_owned());
+        l.insert(LABEL_ROLE.to_owned(), role.to_owned());
+        l
+    }
+
+    /// Whether an image is present locally.
+    ///
+    /// # Errors
+    ///
+    /// When the daemon fails for another reason than "not found".
+    pub async fn has_image(&self, image: &str) -> Result<bool> {
+        match self.docker.inspect_image(image).await {
+            Ok(_) => Ok(true),
+            Err(e) if is_not_found(&e) => Ok(false),
+            Err(e) => Err(ctx(format!("inspect image {image}"))(e)),
+        }
+    }
+
+    /// Make sure `image` is present, pulling it when allowed.
+    ///
+    /// # Errors
+    ///
+    /// When it is absent and cannot be pulled.
+    pub async fn ensure_image(&self, image: &str) -> Result<()> {
+        if self.has_image(image).await? {
+            return Ok(());
+        }
+        if !self.cfg.pull {
+            return Err(RunnerError::Image {
+                image: image.to_owned(),
+                detail: "not present, and pulling is off".to_owned(),
+            });
+        }
+        let (repo, tag) = split_ref(image);
+        let opts = CreateImageOptionsBuilder::new()
+            .from_image(repo)
+            .tag(tag)
+            .build();
+        let mut pull = self.docker.create_image(Some(opts), None, None);
+        while let Some(step) = pull.next().await {
+            step.map_err(|e| RunnerError::Image {
+                image: image.to_owned(),
+                detail: e.to_string(),
+            })?;
+        }
+        Ok(())
+    }
+
+    /// The cache image a workspace + manifest maps to, and whether it exists.
+    ///
+    /// # Errors
+    ///
+    /// When the daemon fails.
+    pub async fn cache_for(
+        &self,
+        workspace: &Path,
+        manifest: &EnvironmentManifest,
+    ) -> Result<(String, bool)> {
+        let base = self.base_image(manifest);
+        let image = cache::image_ref(
+            &cache::repo_hash(&cache::repo_key(workspace)),
+            &cache::lock_hash(workspace, manifest, &base),
+        );
+        let exists = self.has_image(&image).await?;
+        Ok((image, exists))
+    }
+
+    fn base_image(&self, manifest: &EnvironmentManifest) -> String {
+        manifest
+            .image
+            .clone()
+            .unwrap_or_else(|| self.cfg.image.clone())
+    }
+
+    /// Start the session's container (and its sidecars). Starts from the
+    /// repo's cache layer when one matches the lockfiles.
+    ///
+    /// # Errors
+    ///
+    /// When the workspace is missing, an image cannot be had, or Docker
+    /// refuses a call. Whatever was created before the failure is removed.
+    pub async fn start(
+        &self,
+        session_id: &str,
+        workspace: &Path,
+        manifest: &EnvironmentManifest,
+        limits: &Limits,
+    ) -> Result<Container> {
+        if !workspace.is_dir() {
+            return Err(RunnerError::Workspace(workspace.to_path_buf()));
+        }
+        let name = format!("orrery-{}", sanitize(session_id));
+        let base = self.base_image(manifest);
+        let (cache_image, cached) = self.cache_for(workspace, manifest).await?;
+        let image = if cached {
+            cache_image.clone()
+        } else {
+            base.clone()
+        };
+        self.ensure_image(&image).await?;
+
+        // The session's own network: outbound yes, no other session on it.
+        let net_labels = self.labels(session_id, "network");
+        let _ = self.docker.remove_network(&name).await;
+        self.docker
+            .create_network(NetworkCreateRequest {
+                name: name.clone(),
+                driver: Some("bridge".to_owned()),
+                labels: Some(net_labels),
+                ..Default::default()
+            })
+            .await
+            .map_err(ctx(format!("create network {name}")))?;
+
+        let result = self
+            .create_session_container(
+                session_id,
+                &name,
+                workspace,
+                &image,
+                &base,
+                &cache_image,
+                cached,
+                limits,
+            )
+            .await;
+        let (id, disk_quota) = match result {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = self.docker.remove_network(&name).await;
+                return Err(e);
+            }
+        };
+        let mut container = Container {
+            session_id: session_id.to_owned(),
+            id,
+            name: name.clone(),
+            image,
+            base_image: base,
+            network: name,
+            sidecars: BTreeMap::new(),
+            from_cache: cached,
+            cache_image,
+            disk_quota,
+        };
+        if let Err(e) = self
+            .docker
+            .start_container(&container.id, None::<StartContainerOptions>)
+            .await
+        {
+            let _ = self.destroy(&container).await;
+            return Err(ctx(format!("start {}", container.name))(e));
+        }
+        for svc in &manifest.services {
+            match self.start_sidecar(&container, svc).await {
+                Ok(id) => {
+                    container.sidecars.insert(svc.name.clone(), id);
+                }
+                Err(e) => {
+                    let _ = self.destroy(&container).await;
+                    return Err(e);
+                }
+            }
+        }
+        Ok(container)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn create_session_container(
+        &self,
+        session_id: &str,
+        name: &str,
+        workspace: &Path,
+        image: &str,
+        base: &str,
+        cache_image: &str,
+        cached: bool,
+        limits: &Limits,
+    ) -> Result<(String, bool)> {
+        let mut mounts = vec![Mount {
+            target: Some("/work".to_owned()),
+            source: Some(host_path(workspace)),
+            typ: Some(MountTypeEnum::BIND),
+            read_only: Some(false),
+            ..Default::default()
+        }];
+        for c in CACHES {
+            let dir = self.cfg.cache_root.join(c);
+            let _ = std::fs::create_dir_all(&dir);
+            mounts.push(Mount {
+                target: Some(format!("/caches/{c}")),
+                source: Some(host_path(&dir)),
+                typ: Some(MountTypeEnum::BIND),
+                read_only: Some(!self.cfg.writable_caches),
+                ..Default::default()
+            });
+        }
+        let mut labels = self.labels(session_id, "session");
+        labels.insert(LABEL_BASE.to_owned(), base.to_owned());
+        labels.insert(LABEL_CACHE.to_owned(), cache_image.to_owned());
+        labels.insert(LABEL_FROM_CACHE.to_owned(), cached.to_string());
+        let host = HostConfig {
+            mounts: Some(mounts),
+            memory: Some(limits.memory_bytes),
+            memory_swap: Some(limits.memory_bytes),
+            nano_cpus: Some(limits.nano_cpus),
+            pids_limit: Some(limits.pids),
+            network_mode: Some(name.to_owned()),
+            storage_opt: limits
+                .disk_bytes
+                .map(|d| HashMap::from([("size".to_owned(), d.to_string())])),
+            ..Default::default()
+        };
+        let body = |host: HostConfig, disk: bool| {
+            let mut labels = labels.clone();
+            labels.insert(LABEL_DISK_QUOTA.to_owned(), disk.to_string());
+            ContainerCreateBody {
+                image: Some(image.to_owned()),
+                cmd: Some(vec!["sleep".to_owned(), "infinity".to_owned()]),
+                working_dir: Some("/work".to_owned()),
+                env: Some(vec![format!("ORRERY_SESSION={session_id}")]),
+                labels: Some(labels),
+                host_config: Some(host),
+                ..Default::default()
+            }
+        };
+        let opts = || CreateContainerOptionsBuilder::new().name(name).build();
+        let _ = self
+            .docker
+            .remove_container(
+                name,
+                Some(RemoveContainerOptionsBuilder::new().force(true).build()),
+            )
+            .await;
+        let wants_disk = host.storage_opt.is_some();
+        match self
+            .docker
+            .create_container(Some(opts()), body(host.clone(), wants_disk))
+            .await
+        {
+            Ok(r) => Ok((r.id, wants_disk)),
+            Err(e) if wants_disk && is_storage_opt_unsupported(&e) => {
+                // overlay2 on ext4 (Docker Desktop, most VPSes) has no
+                // per-container size: create without it, and say so.
+                let host = HostConfig {
+                    storage_opt: None,
+                    ..host
+                };
+                let r = self
+                    .docker
+                    .create_container(Some(opts()), body(host, false))
+                    .await
+                    .map_err(ctx(format!("create {name}")))?;
+                Ok((r.id, false))
+            }
+            Err(e) => Err(ctx(format!("create {name}"))(e)),
+        }
+    }
+
+    async fn start_sidecar(&self, c: &Container, svc: &crate::manifest::Service) -> Result<String> {
+        self.ensure_image(&svc.image).await?;
+        let name = format!("{}-{}", c.name, sanitize(&svc.name));
+        let mut labels = self.labels(&c.session_id, "sidecar");
+        labels.insert(LABEL_SERVICE.to_owned(), svc.name.clone());
+        let _ = self
+            .docker
+            .remove_container(
+                &name,
+                Some(RemoveContainerOptionsBuilder::new().force(true).build()),
+            )
+            .await;
+        let r = self
+            .docker
+            .create_container(
+                Some(CreateContainerOptionsBuilder::new().name(&name).build()),
+                ContainerCreateBody {
+                    image: Some(svc.image.clone()),
+                    env: Some(svc.env.iter().map(|(k, v)| format!("{k}={v}")).collect()),
+                    labels: Some(labels),
+                    host_config: Some(HostConfig {
+                        network_mode: Some(format!("container:{}", c.id)),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(ctx(format!("create sidecar {name}")))?;
+        self.docker
+            .start_container(&r.id, None::<StartContainerOptions>)
+            .await
+            .map_err(ctx(format!("start sidecar {name}")))?;
+        Ok(r.id)
+    }
+
+    /// Run `cmd` with `sh -lc` in `/work/<dir>` (or `/work`), calling
+    /// `on_line` for every output line as it arrives. Returns the exit code.
+    ///
+    /// # Errors
+    ///
+    /// When Docker refuses the exec.
+    pub async fn exec(
+        &self,
+        c: &Container,
+        cmd: &str,
+        dir: Option<&str>,
+        on_line: &mut (dyn FnMut(OutputLine) + Send),
+    ) -> Result<i64> {
+        let workdir = match dir {
+            None | Some(".") | Some("") => "/work".to_owned(),
+            Some(d) => format!("/work/{}", d.trim_start_matches("./")),
+        };
+        let exec = self
+            .docker
+            .create_exec(
+                &c.id,
+                ExecConfig {
+                    attach_stdout: Some(true),
+                    attach_stderr: Some(true),
+                    cmd: Some(vec!["sh".to_owned(), "-lc".to_owned(), cmd.to_owned()]),
+                    working_dir: Some(workdir),
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(ctx(format!("exec in {}", c.name)))?;
+        let started = self
+            .docker
+            .start_exec(&exec.id, None)
+            .await
+            .map_err(ctx(format!("start exec in {}", c.name)))?;
+        if let StartExecResults::Attached { mut output, .. } = started {
+            let mut out = LineBuf::default();
+            let mut err = LineBuf::default();
+            while let Some(chunk) = output.next().await {
+                match chunk.map_err(ctx("read exec output"))? {
+                    bollard::container::LogOutput::StdOut { message }
+                    | bollard::container::LogOutput::Console { message } => {
+                        out.push(&message, Stream::Stdout, on_line);
+                    }
+                    bollard::container::LogOutput::StdErr { message } => {
+                        err.push(&message, Stream::Stderr, on_line);
+                    }
+                    bollard::container::LogOutput::StdIn { .. } => {}
+                }
+            }
+            out.finish(Stream::Stdout, on_line);
+            err.finish(Stream::Stderr, on_line);
+        }
+        let inspect = self
+            .docker
+            .inspect_exec(&exec.id)
+            .await
+            .map_err(ctx("inspect exec"))?;
+        Ok(inspect.exit_code.unwrap_or(-1))
+    }
+
+    /// The setup phase: make the manifest's toolchains present (when the
+    /// image has `mise`), run every install in order, stop at the first
+    /// failure, and on success commit the container as this repo's cache
+    /// layer. Nothing runs when the session started from the cache.
+    ///
+    /// # Errors
+    ///
+    /// When Docker refuses a call. A failing install is not an error: it is
+    /// in the report, with its exit code.
+    pub async fn setup(
+        &self,
+        c: &Container,
+        manifest: &EnvironmentManifest,
+        on_line: &mut (dyn FnMut(OutputLine) + Send),
+    ) -> Result<SetupReport> {
+        if c.from_cache {
+            return Ok(SetupReport {
+                from_cache: true,
+                steps: Vec::new(),
+                ok: true,
+                committed: None,
+            });
+        }
+        let mut steps = Vec::new();
+        let mut silent = |_: OutputLine| {};
+        let has_mise = self.exec(c, "command -v mise", None, &mut silent).await? == 0;
+        let mut plan: Vec<(String, String)> = Vec::new();
+        if has_mise {
+            for t in &manifest.toolchains {
+                plan.push((
+                    t.dir.clone(),
+                    format!("mise install {}@{}", t.tool, t.version),
+                ));
+            }
+        }
+        for i in &manifest.installs {
+            plan.push((i.dir.clone(), i.cmd.clone()));
+        }
+        let mut ok = true;
+        for (dir, cmd) in plan {
+            let code = self.exec(c, &cmd, Some(&dir), on_line).await?;
+            steps.push(Step {
+                dir,
+                cmd,
+                exit_code: code,
+            });
+            if code != 0 {
+                ok = false;
+                break;
+            }
+        }
+        let committed = if ok {
+            Some(self.commit_cache(c).await?)
+        } else {
+            None
+        };
+        Ok(SetupReport {
+            from_cache: false,
+            steps,
+            ok,
+            committed,
+        })
+    }
+
+    /// Commit the container's writable layer to its cache image. `/work` and
+    /// `/caches` are bind mounts and are not in it.
+    ///
+    /// # Errors
+    ///
+    /// When Docker refuses the commit.
+    pub async fn commit_cache(&self, c: &Container) -> Result<String> {
+        let (repo, tag) = split_ref(&c.cache_image);
+        let mut labels: HashMap<String, String> = self.cfg.labels.clone().into_iter().collect();
+        labels.insert(LABEL_CACHE.to_owned(), c.cache_image.clone());
+        labels.insert(LABEL_BASE.to_owned(), c.base_image.clone());
+        self.docker
+            .commit_container(
+                CommitContainerOptionsBuilder::new()
+                    .container(&c.id)
+                    .repo(repo)
+                    .tag(tag)
+                    .pause(true)
+                    .comment("orrery session cache layer")
+                    .build(),
+                ContainerConfig {
+                    labels: Some(labels),
+                    cmd: Some(vec!["sleep".to_owned(), "infinity".to_owned()]),
+                    working_dir: Some("/work".to_owned()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(ctx(format!("commit {}", c.name)))?;
+        Ok(c.cache_image.clone())
+    }
+
+    /// Stop the session (sidecars first), keeping the container, its
+    /// writable layer and the workspace.
+    ///
+    /// # Errors
+    ///
+    /// When Docker refuses a stop.
+    pub async fn hibernate(&self, c: &Container) -> Result<()> {
+        for id in c.sidecars.values() {
+            self.stop(id).await?;
+        }
+        self.stop(&c.id).await
+    }
+
+    async fn stop(&self, id: &str) -> Result<()> {
+        match self
+            .docker
+            .stop_container(id, Some(StopContainerOptionsBuilder::new().t(5).build()))
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(bollard::errors::Error::DockerResponseServerError {
+                status_code: 304, ..
+            }) => Ok(()),
+            Err(e) => Err(ctx(format!("stop {id}"))(e)),
+        }
+    }
+
+    /// Start a hibernated session again (the session first, then sidecars,
+    /// which live in its network namespace).
+    ///
+    /// # Errors
+    ///
+    /// When Docker refuses a start.
+    pub async fn resume(&self, c: &Container) -> Result<()> {
+        for id in std::iter::once(&c.id).chain(c.sidecars.values()) {
+            match self
+                .docker
+                .start_container(id, None::<StartContainerOptions>)
+                .await
+            {
+                Ok(())
+                | Err(bollard::errors::Error::DockerResponseServerError {
+                    status_code: 304, ..
+                }) => {}
+                Err(e) => return Err(ctx(format!("resume {id}"))(e)),
+            }
+        }
+        Ok(())
+    }
+
+    /// Remove the sidecars, the container and the network. The workspace
+    /// and the cache image stay.
+    ///
+    /// # Errors
+    ///
+    /// When Docker refuses a removal of something that exists.
+    pub async fn destroy(&self, c: &Container) -> Result<()> {
+        let rm = RemoveContainerOptionsBuilder::new()
+            .force(true)
+            .v(true)
+            .build();
+        for id in c.sidecars.values().chain(std::iter::once(&c.id)) {
+            match self.docker.remove_container(id, Some(rm.clone())).await {
+                Ok(()) => {}
+                Err(e) if is_not_found(&e) => {}
+                Err(e) => return Err(ctx(format!("remove {id}"))(e)),
+            }
+        }
+        match self.docker.remove_network(&c.network).await {
+            Ok(()) => Ok(()),
+            Err(e) if is_not_found(&e) => Ok(()),
+            Err(e) => Err(ctx(format!("remove network {}", c.network))(e)),
+        }
+    }
+
+    /// Whether the session's container runs.
+    ///
+    /// # Errors
+    ///
+    /// When Docker fails for another reason than "not found".
+    pub async fn state(&self, c: &Container) -> Result<State> {
+        match self
+            .docker
+            .inspect_container(&c.id, None::<InspectContainerOptions>)
+            .await
+        {
+            Ok(i) => Ok(if i.state.and_then(|s| s.running).unwrap_or(false) {
+                State::Running
+            } else {
+                State::Stopped
+            }),
+            Err(e) if is_not_found(&e) => Ok(State::Missing),
+            Err(e) => Err(ctx("inspect")(e)),
+        }
+    }
+
+    /// Rebuild a session's handle from its labels (after a node restart).
+    ///
+    /// # Errors
+    ///
+    /// When Docker fails.
+    pub async fn find(&self, session_id: &str) -> Result<Option<Container>> {
+        let filters = HashMap::from([(
+            "label".to_owned(),
+            vec![format!("{LABEL_SESSION}={session_id}")],
+        )]);
+        let list = self
+            .docker
+            .list_containers(Some(
+                ListContainersOptionsBuilder::new()
+                    .all(true)
+                    .filters(&filters)
+                    .build(),
+            ))
+            .await
+            .map_err(ctx("list containers"))?;
+        let mut session = None;
+        let mut sidecars = BTreeMap::new();
+        for s in list {
+            let labels = s.labels.unwrap_or_default();
+            let id = s.id.unwrap_or_default();
+            match labels.get(LABEL_ROLE).map(String::as_str) {
+                Some("session") => {
+                    session = Some((id, labels, s.image.unwrap_or_default(), s.names))
+                }
+                Some("sidecar") => {
+                    if let Some(svc) = labels.get(LABEL_SERVICE) {
+                        sidecars.insert(svc.clone(), id);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some((id, labels, image, names)) = session else {
+            return Ok(None);
+        };
+        let name = names.and_then(|n| n.first().cloned()).map_or_else(
+            || format!("orrery-{}", sanitize(session_id)),
+            |n| n.trim_start_matches('/').to_owned(),
+        );
+        let get = |k: &str| labels.get(k).cloned().unwrap_or_default();
+        Ok(Some(Container {
+            session_id: session_id.to_owned(),
+            id,
+            network: name.clone(),
+            name,
+            image,
+            base_image: get(LABEL_BASE),
+            sidecars,
+            from_cache: get(LABEL_FROM_CACHE) == "true",
+            cache_image: get(LABEL_CACHE),
+            disk_quota: get(LABEL_DISK_QUOTA) == "true",
+        }))
+    }
+
+    /// Remove every container, network and image carrying `key=value`
+    /// (containers first). For tests and for `orrery node` cleanup.
+    ///
+    /// # Errors
+    ///
+    /// When a listing fails; individual removals are best-effort.
+    pub async fn remove_labelled(&self, key: &str, value: &str) -> Result<()> {
+        let filters = HashMap::from([("label".to_owned(), vec![format!("{key}={value}")])]);
+        let containers = self
+            .docker
+            .list_containers(Some(
+                ListContainersOptionsBuilder::new()
+                    .all(true)
+                    .filters(&filters)
+                    .build(),
+            ))
+            .await
+            .map_err(ctx("list containers"))?;
+        // Sidecars first: they hold the session's network namespace.
+        let (side, rest): (Vec<_>, Vec<_>) = containers.into_iter().partition(|c| {
+            c.labels
+                .as_ref()
+                .and_then(|l| l.get(LABEL_ROLE))
+                .is_some_and(|r| r == "sidecar")
+        });
+        let rm = RemoveContainerOptionsBuilder::new()
+            .force(true)
+            .v(true)
+            .build();
+        for c in side.into_iter().chain(rest) {
+            if let Some(id) = c.id {
+                let _ = self.docker.remove_container(&id, Some(rm.clone())).await;
+            }
+        }
+        let nets = self
+            .docker
+            .list_networks(Some(
+                ListNetworksOptionsBuilder::new().filters(&filters).build(),
+            ))
+            .await
+            .map_err(ctx("list networks"))?;
+        for n in nets {
+            if let Some(name) = n.name {
+                let _ = self.docker.remove_network(&name).await;
+            }
+        }
+        let images = self
+            .docker
+            .list_images(Some(
+                ListImagesOptionsBuilder::new()
+                    .all(true)
+                    .filters(&filters)
+                    .build(),
+            ))
+            .await
+            .map_err(ctx("list images"))?;
+        for i in images {
+            let _ = self
+                .docker
+                .remove_image(
+                    &i.id,
+                    Some(RemoveImageOptionsBuilder::new().force(true).build()),
+                    None,
+                )
+                .await;
+        }
+        Ok(())
+    }
+}
+
+/// `repo:tag` → (`repo`, `tag`); no tag → `latest`. A registry port
+/// (`host:5000/x`) is not a tag.
+fn split_ref(image: &str) -> (&str, &str) {
+    match image.rsplit_once(':') {
+        Some((repo, tag)) if !tag.contains('/') => (repo, tag),
+        _ => (image, "latest"),
+    }
+}
+
+/// A host path as Docker's bind mount wants it.
+fn host_path(p: &Path) -> String {
+    let abs = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir().map_or_else(|_| p.to_path_buf(), |d| d.join(p))
+    };
+    let s = abs.to_string_lossy().into_owned();
+    s.strip_prefix(r"\\?\").map_or(s.clone(), str::to_owned)
+}
+
+#[derive(Default)]
+struct LineBuf(Vec<u8>);
+
+impl LineBuf {
+    fn push(&mut self, bytes: &[u8], stream: Stream, on_line: &mut (dyn FnMut(OutputLine) + Send)) {
+        self.0.extend_from_slice(bytes);
+        while let Some(i) = self.0.iter().position(|b| *b == b'\n') {
+            let line: Vec<u8> = self.0.drain(..=i).collect();
+            let text = String::from_utf8_lossy(&line[..line.len() - 1])
+                .trim_end_matches('\r')
+                .to_owned();
+            on_line(OutputLine { stream, text });
+        }
+    }
+    fn finish(&mut self, stream: Stream, on_line: &mut (dyn FnMut(OutputLine) + Send)) {
+        if !self.0.is_empty() {
+            let text = String::from_utf8_lossy(&self.0).into_owned();
+            self.0.clear();
+            on_line(OutputLine { stream, text });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_parse() {
+        assert_eq!(parse_size("4g"), Some(4 << 30));
+        assert_eq!(parse_size("512M"), Some(512 << 20));
+        assert_eq!(parse_size("1.5GiB"), Some(3 << 29));
+        assert_eq!(parse_size("2048"), Some(2048));
+        assert_eq!(parse_size("lots"), None);
+    }
+
+    #[test]
+    fn overrides_are_capped() {
+        let max = Limits {
+            memory_bytes: 8 << 30,
+            nano_cpus: 4_000_000_000,
+            pids: 4096,
+            disk_bytes: Some(50 << 30),
+        };
+        let r = Resources {
+            memory: Some("16g".into()),
+            cpus: Some(1.5),
+            pids: None,
+            disk: Some("10g".into()),
+        };
+        let l = Limits::default().with(&r, &max);
+        assert_eq!(l.memory_bytes, 8 << 30, "capped");
+        assert_eq!(l.nano_cpus, 1_500_000_000);
+        assert_eq!(l.pids, 1024, "default kept");
+        assert_eq!(l.disk_bytes, Some(10 << 30));
+    }
+
+    #[test]
+    fn refs_split() {
+        assert_eq!(split_ref("a/b:1"), ("a/b", "1"));
+        assert_eq!(split_ref("host:5000/x"), ("host:5000/x", "latest"));
+        assert_eq!(sanitize("s/1 x"), "s-1-x");
+    }
+
+    #[test]
+    fn lines_split_across_chunks() {
+        let mut got = Vec::new();
+        let mut sink = |l: OutputLine| got.push(l.text);
+        let mut b = LineBuf::default();
+        b.push(b"he", Stream::Stdout, &mut sink);
+        b.push(b"llo\r\nwor", Stream::Stdout, &mut sink);
+        b.finish(Stream::Stdout, &mut sink);
+        assert_eq!(got, vec!["hello", "wor"]);
+    }
+}
