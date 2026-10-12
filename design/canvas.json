@@ -49,6 +49,10 @@
     {
       "id": "phone-screens",
       "name": "Phone · App screens"
+    },
+    {
+      "id": "landing",
+      "name": "Landing · orrery.kouji.dev (as shipped)"
     }
   ],
   "boards": {
@@ -924,6 +928,42 @@
       "title": "Phone spec 02 · Sizes & components",
       "page": "phone-system"
     },
+    "Landing-01-Home.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1985,
+      "title": "Landing · Home",
+      "page": "landing",
+      "expand": "fill"
+    },
+    "Landing-02-Home-phone.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 390,
+      "h": 1786,
+      "title": "Landing · Home (phone)",
+      "page": "landing",
+      "expand": "fill"
+    },
+    "Landing-03-Changelog.dc.html": {
+      "x": 1990,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Landing · Changelog",
+      "page": "landing",
+      "expand": "fill"
+    },
+    "Landing-04-404.dc.html": {
+      "x": 3510,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Landing · 404",
+      "page": "landing",
+      "expand": "fill"
+    },
     "CloudApp-00-Prototype.dc.html": {
       "x": 0,
       "y": 0,
@@ -965,76 +1005,92 @@
       "title": "Cloud app · Session · details open",
       "page": "cloud-screens"
     },
-    "CloudApp-05-Session-answered.dc.html": {
+    "CloudApp-05-Session-push.dc.html": {
       "x": 1520,
       "y": 2428,
       "w": 1440,
       "h": 908,
-      "title": "Cloud app · Session · answered and done",
+      "title": "Cloud app · Session · tests pass, asks to push",
       "page": "cloud-screens"
     },
-    "CloudApp-06-Extensions.dc.html": {
+    "CloudApp-06-Session-done.dc.html": {
       "x": 3040,
       "y": 2428,
+      "w": 1440,
+      "h": 908,
+      "title": "Cloud app · Session · pushed, PR open",
+      "page": "cloud-screens"
+    },
+    "CloudApp-07-Extensions.dc.html": {
+      "x": 0,
+      "y": 3456,
       "w": 1440,
       "h": 908,
       "title": "Cloud app · Extensions · pending change",
       "page": "cloud-screens"
     },
-    "CloudApp-07-Agents.dc.html": {
-      "x": 0,
+    "CloudApp-08-Agents.dc.html": {
+      "x": 1520,
       "y": 3456,
       "w": 1440,
       "h": 908,
       "title": "Cloud app · Agents",
       "page": "cloud-screens"
     },
-    "CloudApp-08-Permissions.dc.html": {
-      "x": 1520,
-      "y": 3456,
-      "w": 1440,
-      "h": 908,
-      "title": "Cloud app · Permissions",
-      "page": "cloud-screens"
-    },
-    "CloudApp-09-Add-machine.dc.html": {
+    "CloudApp-09-Providers.dc.html": {
       "x": 3040,
       "y": 3456,
       "w": 1440,
       "h": 908,
-      "title": "Cloud app · Add a machine",
+      "title": "Cloud app · Providers · configured centrally",
       "page": "cloud-screens"
     },
-    "CloudApp-10-Provisioning.dc.html": {
+    "CloudApp-10-Permissions.dc.html": {
       "x": 0,
       "y": 4484,
       "w": 1440,
       "h": 908,
-      "title": "Cloud app · Creating a cloud machine",
+      "title": "Cloud app · Permissions · commit and push",
       "page": "cloud-screens"
     },
-    "CloudApp-11-Settings.dc.html": {
+    "CloudApp-11-Add-machine.dc.html": {
       "x": 1520,
       "y": 4484,
       "w": 1440,
       "h": 908,
-      "title": "Cloud app · Settings",
+      "title": "Cloud app · Add a machine · create an instance",
       "page": "cloud-screens"
     },
-    "CloudApp-12-Search.dc.html": {
+    "CloudApp-12-Provisioning.dc.html": {
       "x": 3040,
       "y": 4484,
+      "w": 1440,
+      "h": 908,
+      "title": "Cloud app · Creating an instance",
+      "page": "cloud-screens"
+    },
+    "CloudApp-13-Settings.dc.html": {
+      "x": 0,
+      "y": 5512,
+      "w": 1440,
+      "h": 908,
+      "title": "Cloud app · Settings · instances and billing",
+      "page": "cloud-screens"
+    },
+    "CloudApp-14-Search.dc.html": {
+      "x": 1520,
+      "y": 5512,
       "w": 1440,
       "h": 908,
       "title": "Cloud app · Search Ctrl K",
       "page": "cloud-screens"
     },
-    "CloudApp-13-New-session.dc.html": {
-      "x": 0,
+    "CloudApp-15-New-session.dc.html": {
+      "x": 3040,
       "y": 5512,
       "w": 1440,
       "h": 908,
-      "title": "Cloud app · New session",
+      "title": "Cloud app · New session · repo first",
       "page": "cloud-screens"
     },
     "PhoneApp-00-Prototype.dc.html": {
@@ -1094,12 +1150,20 @@
       "title": "Phone · Chat · details open",
       "page": "phone-screens"
     },
-    "PhoneApp-07-Chat-answered.dc.html": {
+    "PhoneApp-07-Push-consent.dc.html": {
       "x": 2820,
       "y": 1300,
       "w": 390,
       "h": 844,
-      "title": "Phone · Chat · answered and done",
+      "title": "Phone · Consent · push and open a PR",
+      "page": "phone-screens"
+    },
+    "PhoneApp-15-Chat-done.dc.html": {
+      "x": 3290,
+      "y": 1300,
+      "w": 390,
+      "h": 844,
+      "title": "Phone · Chat · pushed, PR open",
       "page": "phone-screens"
     },
     "PhoneApp-08-Chat-running.dc.html": {
@@ -1269,20 +1333,26 @@
     "Cloud-03-shell.dc.html",
     "Phone-00-Cover.dc.html",
     "Phone-01-components.dc.html",
+    "Landing-01-Home.dc.html",
+    "Landing-02-Home-phone.dc.html",
+    "Landing-03-Changelog.dc.html",
+    "Landing-04-404.dc.html",
     "CloudApp-00-Prototype.dc.html",
     "CloudApp-01-Machines.dc.html",
     "CloudApp-02-Machine-detail.dc.html",
     "CloudApp-03-Session.dc.html",
     "CloudApp-04-Session-details.dc.html",
-    "CloudApp-05-Session-answered.dc.html",
-    "CloudApp-06-Extensions.dc.html",
-    "CloudApp-07-Agents.dc.html",
-    "CloudApp-08-Permissions.dc.html",
-    "CloudApp-09-Add-machine.dc.html",
-    "CloudApp-10-Provisioning.dc.html",
-    "CloudApp-11-Settings.dc.html",
-    "CloudApp-12-Search.dc.html",
-    "CloudApp-13-New-session.dc.html",
+    "CloudApp-05-Session-push.dc.html",
+    "CloudApp-06-Session-done.dc.html",
+    "CloudApp-07-Extensions.dc.html",
+    "CloudApp-08-Agents.dc.html",
+    "CloudApp-09-Providers.dc.html",
+    "CloudApp-10-Permissions.dc.html",
+    "CloudApp-11-Add-machine.dc.html",
+    "CloudApp-12-Provisioning.dc.html",
+    "CloudApp-13-Settings.dc.html",
+    "CloudApp-14-Search.dc.html",
+    "CloudApp-15-New-session.dc.html",
     "PhoneApp-00-Prototype.dc.html",
     "PhoneApp-01-Boot.dc.html",
     "PhoneApp-02-Home.dc.html",
@@ -1290,7 +1360,8 @@
     "PhoneApp-04-Consent.dc.html",
     "PhoneApp-05-Chat-waiting.dc.html",
     "PhoneApp-06-Chat-details.dc.html",
-    "PhoneApp-07-Chat-answered.dc.html",
+    "PhoneApp-07-Push-consent.dc.html",
+    "PhoneApp-15-Chat-done.dc.html",
     "PhoneApp-08-Chat-running.dc.html",
     "PhoneApp-09-Session-info.dc.html",
     "PhoneApp-10-Commands.dc.html",
@@ -1440,7 +1511,7 @@
       "x": 1520,
       "y": 0,
       "w": 420,
-      "text": "Press Play on the prototype. Everything is live: pick a machine, open the Needs-you session, answer the consent (tests then run), send a message, toggle an extension and save, change a permission, pair a computer, create a cloud machine, Ctrl K search, New session.",
+      "text": "Press Play. Everything is live: pick a machine, open the Needs-you session, answer the consent (install → tests → commit → asks to push → PR), send a message, toggle an extension and save, configure a provider (synced to every machine), change a permission, pair a computer, create an instance with a monthly price, Ctrl K, New session (repo first).",
       "page": "cloud-screens",
       "color": "purple"
     },
@@ -1448,9 +1519,17 @@
       "x": 470,
       "y": 0,
       "w": 360,
-      "text": "Press Play. The boot draws the mark, then Home; a push arrives after a few seconds. Tap it, answer the consent, watch the run finish. Tap / for commands, the layers icon for session info, the tabs for Machines and Settings.",
+      "text": "Press Play. Boot draws the mark, then Home; a push arrives after a few seconds. Tap it, answer the consent, watch install → tests → commit → a second consent to push → PR. Tap / for commands, the layers icon for session info, the tabs for Machines (instances with price) and Settings (billing).",
       "page": "phone-screens",
       "color": "purple"
+    },
+    "landing": {
+      "x": 0,
+      "y": -300,
+      "text": "Landing · the live site, baked 2026-10-12 (to be reworked for the platform)",
+      "kind": "title1",
+      "maxW": 5030,
+      "page": "landing"
     }
   },
   "designSystems": []

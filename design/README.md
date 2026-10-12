@@ -15,8 +15,9 @@ a snapshot of it, refreshed on request.
 | `H1-Chrome-*`, `H1-Content-*` | Harness Tier 1 elements (TUI) |
 | `H2-*` | Harness interactions: agent, context, sessions, input, feedback |
 | `HS-Screen-*`, `HX-*` | Full TUI screens; light and system themes |
-| `Cloud-00…03`, `CloudApp-00…13` | Orrery Cloud (control plane = web app): spec on the ADE system; `CloudApp-00-Prototype` is interactive, `01…13` mount it at each state |
-| `Phone-00…01`, `PhoneApp-00…14` | Phone (Orrery Cloud as a PWA): sizes and components; `PhoneApp-00-Prototype` is interactive, `01…14` mount it at each state |
+| `Cloud-00…03`, `CloudApp-00…15` | Orrery Cloud (control plane = web app): spec on the ADE system; `CloudApp-00-Prototype` is interactive (instances with a monthly price, providers configured centrally, sessions by repo, live changes, commit/push through permissions), `01…15` mount it at each state |
+| `Phone-00…01`, `PhoneApp-00…15` | Phone (Orrery Cloud as a PWA): sizes and components; `PhoneApp-00-Prototype` is interactive, `01…15` mount it at each state |
+| `Landing-01…04` | The live landing site (home at 1440 and 390, changelog, 404), rendered headlessly from `landing/` and baked; to be reworked for the platform |
 
 **Generator inputs are not here.** The scripts the generators run headless were frozen from the old
 Claude Design export (2026-10-11):
