@@ -13,6 +13,7 @@ pub mod layers;
 pub mod ledger;
 pub mod mcp;
 pub mod models;
+pub mod node;
 pub mod permissions;
 pub mod providers;
 pub mod registry;
@@ -305,9 +306,11 @@ pub fn setup(cli: &Cli) -> Setup {
         },
         driver: resolved.values.str("driver").map(str::to_owned),
         router: resolved.values.str("router").map(str::to_owned),
+        endpoint: None,
         holder: match &cli.command {
             None => "interactive".to_owned(),
             Some(crate::args::Command::Serve { .. }) => "serve".to_owned(),
+            Some(crate::args::Command::Node { .. }) => "node".to_owned(),
             Some(_) => "run".to_owned(),
         },
     }
@@ -327,7 +330,12 @@ pub fn open_session(cli: &Cli) -> crate::session::Session {
 
 /// Build a session, or exit with the code the failure deserves.
 pub fn session(cli: &Cli) -> crate::session::Session {
-    match crate::session::Session::build(&setup(cli)) {
+    session_from(&setup(cli))
+}
+
+/// [`session`], from a setup already read.
+pub fn session_from(setup: &Setup) -> crate::session::Session {
+    match crate::session::Session::build(setup) {
         Ok(session) => session,
         // The one failure a person meets before they have got anything
         // working, so it is the one that most needs to be a list rather than a

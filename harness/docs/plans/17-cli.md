@@ -166,6 +166,8 @@ Nothing in `core/` changed shape. The consequence, written down in
 
 ### Task 4 · `serve` and `attach`
 
+*Amended by [decision 0044](../decisions/0044-node.md): `serve` becomes `orrery node` (many sessions, tokens, a daemon), and `attach [machine/]session` is the interactive TUI.*
+
 Files: `src/cmd/{serve,attach}.rs`
 
 - [x] **Failing test first, and it is the "no privileged client" proof.** ~~`serve::two_renderers_one_session` — start `serve`, attach ratatui and the Ink client, submit one turn, assert both render it.~~ **Amended: the two renderers are ratatui and json, not ratatui and Ink.** The proof itself holds and is asserted — one `serve`, two renderer *processes*, neither of them the process holding the kernel, both over the same pipe, same handshake, same control RPC, both rendering the same turn including the tool call. Ink cannot be the second one **today**, for a reason that is not about privilege: AG-UI's HTTP transport has one way in, `POST /run`, and its SSE body carries that run's frames. There was no passive subscribe route, so an Ink client could only render a turn it started itself, and its only way to start one is a keystroke in its composer. `serve::the_ink_client_reaches_the_kernel` asserts the half this command owns — Ink attaches to the same kernel over the endpoint `serve` printed, with nothing but `ORRERY_ENDPOINT` and `ORRERY_SESSION`, and gets as far as Ink's own raw-mode requirement. **The `GET /events` route has since landed in plan 08's crate**, and `serve::attach_over_http_renders_the_turn` is this test in its literal form for a passive HTTP renderer; a headless *Ink* still stops at raw mode, which is Ink's own.

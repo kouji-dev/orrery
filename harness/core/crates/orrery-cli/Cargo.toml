@@ -84,7 +84,10 @@ orrery-ext-api = { workspace = true }
 orrery-client-host = { workspace = true }
 orrery-registry = { path = "../orrery-registry" }
 orrery-client = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
+# Whether the node a pidfile names is still running, and what it is.
+sysinfo = { workspace = true }
 thiserror = { workspace = true }
 # `signal`: a quit by the terminal closing or `serve` being stopped ends the
 # run `closed`, not killed (decision 0028).

@@ -21,6 +21,8 @@ indexmap = { workspace = true }
 interprocess = { workspace = true }
 axum = { workspace = true }
 tracing = { workspace = true }
+ring = { workspace = true }
+base64 = { workspace = true }
 
 [dev-dependencies]
 uuid = { workspace = true }

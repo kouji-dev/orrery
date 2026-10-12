@@ -227,6 +227,8 @@ serde_json = { workspace = true }
 parking_lot = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+# `tests/lease.rs` only: reads the writer lease back out of the default store.
+rusqlite = { workspace = true }
 # `tests/parity.rs` only: the other two runtime hosts, and the `native` worked
 # example. This is the one core crate allowed to name an `extensions/` crate,
 # which is why the four-runtime comparison lives here and nowhere else.

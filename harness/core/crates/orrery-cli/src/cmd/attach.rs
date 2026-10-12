@@ -17,13 +17,31 @@
 //! is refused, because that is this process's own kernel and there is nothing
 //! to connect to.
 //!
-//! Implementation plan: `harness/docs/plans/17-cli.md` task 4.
+//! # A session on this machine's node
+//!
+//! `orrery attach [machine/]session` reaches a session on the node
+//! (`orrery node up`) by name: nothing for its first session, `new` for a
+//! new one. At a terminal with nothing to submit it is the **whole TUI**,
+//! the same renderer bare `orrery` draws, with every key: typing submits,
+//! Esc cancels, and a consent prompt is answered here (this client draws
+//! consent, so it is on the node's consent board while attached). Anywhere
+//! else (`-p`, `--json`, a pipe) it watches one run and exits, as before.
+//!
+//! A `machine/` prefix is parsed now and reaches only this machine: another
+//! machine is reached through the relay (platform plan 02), which this build
+//! does not have.
+//!
+//! Implementation plan: `harness/docs/plans/17-cli.md` task 4, and platform
+//! `docs/plans/01-node.md`.
+
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_agui::Frame;
 use orrery_client::{AguiSession, Endpoint};
-use orrery_client_host::{Frames, NoControl, RenderCtx};
-use orrery_proto::{ReqId, Request, Seq, SessionId, UserInput};
+use orrery_agui::AguiEvent;
+use orrery_client_host::{Control, Frames, NoControl, RenderCtx};
+use orrery_proto::{ReqId, Request, Seq, SessionId, TurnId, UserInput};
 use orrery_transport::frame::Hello;
 use orrery_transport::listener::pipe::{self, PipeClient};
 
@@ -33,8 +51,87 @@ use crate::render;
 use crate::style::Report;
 use crate::ui;
 
-/// Attach the selected renderer to an endpoint, replaying from `since`.
-pub fn dispatch(cli: &Cli, endpoint: &str, since: Option<u64>, submit: Option<&str>) -> ! {
+/// What `attach` was pointed at.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Target {
+    /// An endpoint, as `serve` printed it.
+    Endpoint(String),
+    /// A session on this machine's node: `None` is its first, `new` a new one.
+    Local(Option<String>),
+}
+
+/// Read `attach`'s argument (module docs).
+///
+/// # Errors
+///
+/// A machine other than this one: the relay does not exist yet.
+pub fn target(arg: Option<&str>) -> Result<Target, String> {
+    // Nothing named is this machine's node, never `$ORRERY_ENDPOINT`: that
+    // variable is the channel a host hands the client it spawned, and a
+    // shell inside such a host would otherwise attach somewhere it did not
+    // name. `orrery attach $ORRERY_ENDPOINT` says it out loud.
+    let Some(arg) = arg.map(str::trim).filter(|a| !a.is_empty()) else {
+        return Ok(Target::Local(None));
+    };
+    if ["pipe:", "http://", "https://", "inproc:"]
+        .iter()
+        .any(|p| arg.starts_with(p))
+    {
+        return Ok(Target::Endpoint(arg.to_owned()));
+    }
+    let (machine, session) = match arg.split_once('/') {
+        Some((machine, session)) => (Some(machine), session),
+        None => (None, arg),
+    };
+    if let Some(machine) = machine
+        && !is_this_machine(machine)
+    {
+        return Err(format!(
+            "`{machine}` is another machine; reaching one goes through the relay (platform plan 02), which this build does not have. Attach to a session here: `orrery attach <session>`"
+        ));
+    }
+    let session = session.trim();
+    Ok(Target::Local((!session.is_empty()).then(|| session.to_owned())))
+}
+
+/// Whether a `machine/` prefix names this machine.
+fn is_this_machine(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    if name.is_empty() || name == "local" || name == "localhost" {
+        return true;
+    }
+    ["COMPUTERNAME", "HOSTNAME"]
+        .iter()
+        .filter_map(|v| std::env::var(v).ok())
+        .any(|host| host.to_ascii_lowercase() == name)
+}
+
+/// Attach the selected renderer to an endpoint or a node's session.
+pub fn dispatch(
+    cli: &Cli,
+    endpoint: Option<&str>,
+    token: Option<&str>,
+    since: Option<u64>,
+    submit: Option<&str>,
+) -> ! {
+    let token = token
+        .map(str::to_owned)
+        .or_else(|| std::env::var("ORRERY_NODE_TOKEN").ok())
+        .filter(|t| !t.trim().is_empty());
+    let (endpoint, session) = match target(endpoint).unwrap_or_else(|e| fail(Exit::Usage, e)) {
+        Target::Endpoint(endpoint) => (endpoint, None),
+        Target::Local(session) => {
+            let Some(node) = crate::cmd::node::running(&crate::cmd::node::node_dir()) else {
+                fail_with(
+                    Exit::Usage,
+                    &Report::failure("no node is running on this machine")
+                        .step("start one", "orrery node up")
+                        .step("or attach to an endpoint", "orrery attach pipe:<name>"),
+                );
+            };
+            (node.pipe, session)
+        }
+    };
     let endpoint = endpoint
         .parse::<Endpoint>()
         .unwrap_or_else(|e| fail(Exit::Usage, e));
@@ -59,6 +156,15 @@ pub fn dispatch(cli: &Cli, endpoint: &str, since: Option<u64>, submit: Option<&s
     )
         .unwrap_or_else(|e| fail(Exit::Usage, e));
 
+    // At a terminal with nothing to submit: the whole TUI, keys and all.
+    let person = !matches!(def.role, orrery_client_host::Role::Machine)
+        && submit.is_none()
+        && ui::stdin_is_tty()
+        && ui::stdout_is_tty();
+    if person && let Endpoint::Pipe { name } = &endpoint {
+        interactive(&catalog, &def, name, session, token, since);
+    }
+
     // A described client attaches on its own, over the endpoint it is handed in
     // ORRERY_ENDPOINT. There is nothing for `attach` to do on its behalf, and
     // that is true of every spawned client rather than of one named here.
@@ -68,7 +174,7 @@ pub fn dispatch(cli: &Cli, endpoint: &str, since: Option<u64>, submit: Option<&s
         fail_with(
             Exit::Usage,
             &Report::failure(format!("`{}` attaches on its own", def.label()))
-                .step("start a kernel", "orrery serve")
+                .step("start a kernel", "orrery node up")
                 .step(
                     "then point the client at it",
                     "ORRERY_ENDPOINT=http://... <client>",
@@ -97,7 +203,13 @@ pub fn dispatch(cli: &Cli, endpoint: &str, since: Option<u64>, submit: Option<&s
 
     let submit = submit.map(str::to_owned);
     let code = runtime.block_on(async move {
-        let source = connect(&endpoint, since, submit.as_deref()).await;
+        let hello = Hello {
+            since,
+            session,
+            token,
+            ..Hello::default()
+        };
+        let source = connect(&endpoint, hello, submit.as_deref()).await;
         let mut frames = Attached {
             source,
             done: false,
@@ -138,32 +250,22 @@ impl Frames for Attached {
 ///
 /// One function for both byte transports, because "no privileged client" is a
 /// claim about code paths rather than about features.
-async fn connect(endpoint: &Endpoint, since: Option<u64>, submit: Option<&str>) -> Source {
+async fn connect(endpoint: &Endpoint, hello: Hello, submit: Option<&str>) -> Source {
+    let since = hello.since;
     match endpoint {
         Endpoint::Pipe { name } => {
-            let mut client = match pipe::connect(
-                name,
-                Hello {
-                    since,
-                    ..Hello::default()
-                },
-            )
-            .await
-            {
-                Ok(client) => client,
-                Err(e) => fail_with(
-                    Exit::Kernel,
-                    &Report::failure(format!("could not reach `pipe:{name}` ({e})"))
-                        .step("start one", "orrery serve")
-                        .note("a kernel that has stopped takes its pipe with it"),
-                ),
-            };
+            let mut client = pipe_connect(name, hello).await;
             if let Some(prompt) = submit {
                 let request = Request::TurnSubmit {
                     id: ReqId::new(),
-                    // The kernel serves one session; it answers on the one it
-                    // has, whichever id a client names.
-                    session: SessionId::new(),
+                    // The session this connection is on; a pipe connection's
+                    // requests go to it whichever id they name.
+                    session: client
+                        .ack()
+                        .session
+                        .as_deref()
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or_else(SessionId::new),
                     input: UserInput::text(prompt),
                 };
                 if let Err(e) = client.send(&request).await {
@@ -207,6 +309,230 @@ async fn connect(endpoint: &Endpoint, since: Option<u64>, submit: Option<&str>) 
     }
 }
 
+/// Connect over a pipe, or exit saying why not: refused (no token, a bad
+/// one, no such session) or not there.
+async fn pipe_connect(
+    name: &str,
+    hello: Hello,
+) -> PipeClient<interprocess::local_socket::tokio::Stream> {
+    match pipe::connect(name, hello).await {
+        Ok(client) => client,
+        Err(orrery_transport::TransportError::Refused(why)) => fail(Exit::Usage, why),
+        Err(e) => fail_with(
+            Exit::Kernel,
+            &Report::failure(format!("could not reach `pipe:{name}` ({e})"))
+                .step("start one", "orrery node up")
+                .note("a kernel that has stopped takes its pipe with it"),
+        ),
+    }
+}
+
+/// The whole TUI on a node's session: the renderer bare `orrery` draws, fed
+/// by the pipe, its keys sent back down it.
+fn interactive(
+    catalog: &orrery_client_host::ClientCatalog,
+    def: &orrery_client_host::ClientDef,
+    name: &str,
+    session: Option<String>,
+    token: Option<String>,
+    since: Option<u64>,
+) -> ! {
+    let Some(factory) = def.factory().cloned() else {
+        fail_with(
+            Exit::Usage,
+            &Report::failure(format!("`{}` attaches on its own", def.label()))
+                .step("point it at the node", "ORRERY_ENDPOINT=pipe:... <client>"),
+        );
+    };
+    // What it draws, declared at the handshake (decision 0041 section 2): a
+    // package's client says what its manifest says; one this build links
+    // draws every element there is (decision 0040).
+    let admitted = ui::admit(def, catalog).unwrap_or_else(|e| fail(Exit::Usage, e));
+    let draws: Vec<String> = admitted
+        .as_ref()
+        .map_or_else(|| catalog.known().iter().cloned().collect(), |a| a.draws.clone());
+
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap_or_else(|e| fail(Exit::Kernel, format!("could not start a runtime: {e}")));
+    // Connected before the renderer takes the terminal, so a refusal is
+    // said on a terminal that still works.
+    let client = runtime.block_on(pipe_connect(
+        name,
+        Hello {
+            session,
+            since,
+            token,
+            client: Some(def.id.clone()),
+            draws: Some(draws),
+            ..Hello::default()
+        },
+    ));
+    let session: SessionId = client
+        .ack()
+        .session
+        .as_deref()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_default();
+    let (frames, mut requests) = client.into_split();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Request>();
+    runtime.spawn(async move {
+        while let Some(request) = rx.recv().await {
+            if requests.send(&request).await.is_err() {
+                return;
+            }
+        }
+    });
+    let run = Arc::new(std::sync::Mutex::new(None));
+    let remote = Arc::new(Remote {
+        tx,
+        session,
+        run: Arc::clone(&run),
+    });
+
+    let ctx = RenderCtx {
+        tty: true,
+        interactive: true,
+    };
+    // The renderer owns the terminal from here.
+    crate::logging::divert();
+    let mut renderer = match factory.open(ctx) {
+        Ok(renderer) => renderer,
+        Err(e) => fail(Exit::Kernel, format!("could not start the renderer: {e}")),
+    };
+    let outcome = runtime.block_on(async move {
+        let frames = Live { frames, run };
+        let control = remote as Arc<dyn Control>;
+        let opts = orrery_client_host::wire::ServeOpts::linked()
+            .with_anims(orrery_client_host::anim::builtin().to_vec());
+        let (mut frames, linked) = match orrery_client_host::wire::link_as(
+            Box::new(frames),
+            control,
+            opts,
+            orrery_ext_api::client::AttachParams::new(),
+        )
+        .await
+        {
+            Ok(linked) => linked,
+            Err(e) => return Err(format!("the client channel did not attach: {e}")),
+        };
+        // The person leaves (Ctrl+D); the session stays on the node.
+        tokio::select! {
+            outcome = renderer.render(&mut frames, &linked) => outcome.map_err(|e| e.to_string()),
+            () = crate::cmd::interactive::quit_signal(false) => Ok(()),
+        }
+    });
+    match outcome {
+        Ok(()) => Exit::Ok.exit(),
+        Err(e) => fail(Exit::Kernel, e),
+    }
+}
+
+/// A node session's frames, noting the run in flight so Esc can name it.
+struct Live {
+    frames: orrery_transport::listener::pipe::PipeFrames<interprocess::local_socket::tokio::Stream>,
+    run: Arc<std::sync::Mutex<Option<TurnId>>>,
+}
+
+#[async_trait]
+impl Frames for Live {
+    async fn next_frame(&mut self) -> Option<Frame> {
+        let frame = self.frames.next_frame().await?;
+        match &frame.event {
+            AguiEvent::RunStarted { run_id, .. } => {
+                *self.run.lock().expect("run") = run_id.parse().ok();
+            }
+            AguiEvent::RunFinished { .. } | AguiEvent::RunError { .. } => {
+                *self.run.lock().expect("run") = None;
+            }
+            _ => {}
+        }
+        Some(frame)
+    }
+}
+
+/// What the person does, as control requests down the pipe: the same
+/// vocabulary `POST /control` takes.
+struct Remote {
+    tx: tokio::sync::mpsc::UnboundedSender<Request>,
+    session: SessionId,
+    run: Arc<std::sync::Mutex<Option<TurnId>>>,
+}
+
+impl Remote {
+    fn send(&self, request: Request) {
+        let _ = self.tx.send(request);
+    }
+}
+
+impl Control for Remote {
+    fn submit(&self, text: String) {
+        self.send(Request::TurnSubmit {
+            id: ReqId::new(),
+            session: self.session,
+            input: UserInput::text(text),
+        });
+    }
+
+    fn cancel(&self) {
+        // The run in flight; with none known, an id no run answers to stops
+        // a flow if one is up (`KernelControl::cancel_run`).
+        let turn = (*self.run.lock().expect("run")).unwrap_or_default();
+        self.send(Request::TurnCancel {
+            id: ReqId::new(),
+            session: self.session,
+            turn,
+        });
+    }
+
+    fn consent(&self, prompt: &str, answer: orrery_proto::ConsentAnswerKind) {
+        if let Ok(prompt) = prompt.parse() {
+            self.send(Request::ConsentAnswer {
+                id: ReqId::new(),
+                prompt,
+                answer,
+            });
+        }
+    }
+
+    fn intent(&self, surface: &str, value: serde_json::Value) {
+        if let Ok(surface) = surface.parse() {
+            self.send(Request::Intent {
+                id: ReqId::new(),
+                session: self.session,
+                surface,
+                value,
+            });
+        }
+    }
+
+    fn ui_intent(&self, node: &str, action: &str, value: serde_json::Value) {
+        let (Ok(node), Ok(action)) = (
+            serde_json::from_value(serde_json::Value::String(node.to_owned())),
+            serde_json::from_value(serde_json::Value::String(action.to_owned())),
+        ) else {
+            return;
+        };
+        self.send(Request::UiIntent {
+            id: ReqId::new(),
+            session: self.session,
+            node,
+            action,
+            value,
+        });
+    }
+
+    fn command(&self, name: &str, args: Option<serde_json::Value>) {
+        self.send(Request::Command {
+            id: ReqId::new(),
+            session: self.session,
+            name: name.to_owned(),
+            args,
+        });
+    }
+}
+
 /// A connected renderer's frames, whichever transport carried them.
 enum Source {
     /// A named pipe or UDS.
@@ -232,5 +558,22 @@ impl Source {
                 Err(e) => Report::warning(e.to_string()).eprint(),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn attach_target_reads_sessions_endpoints_and_machines() {
+        assert_eq!(target(Some("pipe:x")), Ok(Target::Endpoint("pipe:x".into())));
+        assert_eq!(target(Some("http://127.0.0.1:1")), Ok(Target::Endpoint("http://127.0.0.1:1".into())));
+        assert_eq!(target(Some("abc")), Ok(Target::Local(Some("abc".into()))));
+        assert_eq!(target(Some("new")), Ok(Target::Local(Some("new".into()))));
+        assert_eq!(target(Some("local/abc")), Ok(Target::Local(Some("abc".into()))));
+        assert_eq!(target(Some("localhost/")), Ok(Target::Local(None)));
+        let why = target(Some("far-away-box/abc")).unwrap_err();
+        assert!(why.contains("relay"), "{why}");
     }
 }

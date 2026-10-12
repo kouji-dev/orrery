@@ -108,6 +108,16 @@ pub fn dispatch(cli: &Cli, session: &str) -> ! {
 /// The user's own text is not re-emitted, for the same reason a live run does
 /// not emit it: the person typed it, and the frames are what came *back*.
 fn encode(profile: &str, rows: &[TurnRow]) -> Vec<Frame> {
+    encode_rows(profile, rows)
+        .unwrap_or_else(|e| fail(Exit::Kernel, format!("could not replay the session: {e}")))
+}
+
+/// [`encode`], for a caller that must not exit: a node putting a session's
+/// history in front of a late joiner (platform plan 01 gap 6).
+pub(crate) fn encode_rows(
+    profile: &str,
+    rows: &[TurnRow],
+) -> Result<Vec<Frame>, orrery_transport::ReplayError> {
     // Sized from the rows so the ring cannot swallow the front of a long
     // session: `attach(None)` is an error, not a truncation, if it does.
     let hub = Hub::with_capacity(profile, rows.len().saturating_mul(16).max(1024));
@@ -169,7 +179,6 @@ fn encode(profile: &str, rows: &[TurnRow]) -> Vec<Frame> {
     }
 
     hub.attach(None)
-        .unwrap_or_else(|e| fail(Exit::Kernel, format!("could not replay the session: {e}")))
 }
 
 /// One content block, as the frames that carried it.

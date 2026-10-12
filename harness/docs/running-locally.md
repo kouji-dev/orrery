@@ -66,6 +66,7 @@ Start here. `--help` is the map, and every subcommand has its own.
 run          Run one turn, print the final text, and exit
 serve        Start a kernel, print its endpoint, and keep running without a client
 attach       Attach a renderer to a running kernel
+node         This machine's node: the long-running kernel that holds its sessions
 replay       Re-emit a stored session as events, so any renderer can draw any past session
 session      Inspect stored sessions
 install      Install an extension. A bare name is the signed registry
@@ -862,6 +863,49 @@ A **rate limit or quota** (429, `RESOURCE_EXHAUSTED`) is retried with
 back-off (`[retry] maxAttempts`, default 3); a wait the provider asks for
 beyond a minute is not sat out. The run then stops with, e.g.,
 `rate-limited by gemini · retried 2× · try again in 40s`.
+
+## 11 · The node: one kernel, many sessions, many terminals (decision 0044)
+
+`orrery node` is the kernel as a daemon: one per machine, holding many
+sessions, reachable from any terminal on this machine without a token, and
+from elsewhere only with one.
+
+```powershell
+& $orrery --provider fixture:$streams\text-turn.jsonl node up   # detached; --install also starts it at login
+& $orrery node status            # pid, endpoints, sessions (--json for a script)
+& $orrery attach                 # the whole TUI on the node's first session
+& $orrery attach new             # ...on a new one
+& $orrery attach <session-id>    # ...on that one, from a second terminal too
+& $orrery node token --name phone  # a token for a client on another machine
+& $orrery node down
+```
+
+`orrery attach` at a terminal is the same TUI bare `orrery` draws: typing
+submits to the node's session, Esc cancels, and a consent prompt can be
+answered from **any** attached terminal (the first answer wins). With `-p`,
+`--json` or a pipe it watches one run and exits, as it always did.
+
+**Manual check (interactive, both terminals).** No ConPTY driver is
+committed, so this is the step to run by hand after a change to the node,
+`attach` or consent:
+
+1. In a fresh home, put `ask = ["write(./docs/**)"]` under `[permissions]`
+   in `~/.orrery/config.toml`, make `docs/` in the workspace, and
+   `orrery trust grant .`.
+2. `orrery --provider fixture:<streams>/tool-call-write-docs.jsonl --provider fixture:<streams>/text-turn.jsonl node up`.
+3. Terminal A: `orrery attach new`. Terminal B: `orrery attach <the id
+   `node status` lists>`. Both draw the banner; `node status` shows 2 clients.
+4. In A type `write it`. Both draw the run; B shows the consent bar. Press
+   `y` in B: `docs/notes.md` is written and both draw the run ending.
+5. `Ctrl+D` in each leaves; `node status` still lists the session.
+   `orrery node down` stops it.
+
+What was checked on 2026-10-12 with pywinpty + pyte driving two ConPTYs:
+steps 3-5, the composer clearing after Enter, and both clients drawing each
+other's turns.
+
+Non-interactive coverage: `cargo test -p orrery-cli --test node` and
+`cargo test -p orrery-transport --test node`.
 
 ## Child processes
 

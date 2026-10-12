@@ -63,6 +63,18 @@ pub struct Hello {
     /// Replay from just after this. Absent means from the start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<u64>,
+    /// The token the node issued this client (`orrery node token`). A client
+    /// on the node's own machine may leave it out (platform plan 01).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    /// What the client calls itself, in words a refusal can quote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<String>,
+    /// The element ids it draws: its `client/attach` (decision 0041 §2). A
+    /// client that draws `consent` and holds the grant answers prompts;
+    /// one that declares nothing never does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draws: Option<Vec<String>>,
 }
 
 impl Default for Hello {
@@ -72,6 +84,9 @@ impl Default for Hello {
             protocol: orrery_agui::AGUI_PROTOCOL_VERSION.to_owned(),
             session: None,
             since: None,
+            token: None,
+            client: None,
+            draws: None,
         }
     }
 }

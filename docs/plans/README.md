@@ -19,9 +19,9 @@ same sections:
 | [05](05-ade.md) | ADE chat on the harness | not started |
 | [06](06-phone.md) | Web chat and phone | not started |
 | [07](07-cloud-instance.md) | Cloud instance: provisioned VPS, sessions in containers | not started |
+| 08 | Connectors, MCPs and skills (one feature) | not planned yet |
 
 Release readiness and the log of decisions taken during the build: [`../release-readiness.md`](../release-readiness.md).
-| 08 | Connectors, MCPs and skills (one feature) | not planned yet |
 
 A part's internals still follow its own docs. Work in the harness also follows `harness/docs`: its
 vision, decisions and plans, and the docs-before-features rule.

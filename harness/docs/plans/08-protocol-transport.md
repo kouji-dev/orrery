@@ -247,6 +247,8 @@ Files: `orrery-transport/src/lib.rs`
 
 1. **Auth on the HTTP listener.** Loopback plus a bearer token is enough for a developer machine and not enough for §5.1's "remote execution host". Phase 4 needs a real answer (mTLS is in `ProviderAuth`'s vocabulary already). Decide before TLS lands.
 
+   *Amended by [decision 0044](../decisions/0044-node.md): a node's Ed25519 key issues tokens; loopback needs none, anything else must present one.*
+
    **Still open, deliberately.** Phase 1 ships loopback + a bearer token in the endpoint's authority (`http://<token>@host:port`, never a query parameter — a query string ends up in logs, shell history and `ps`). Recorded as a limitation in `listener/http.rs`: no per-session authorisation, no audience check, no replay protection. This is the question phase 4 answers together with TLS, not now.
 
 2. **CBOR negotiation.** Header, query parameter, or a control frame? Pick one and write it down; it is the kind of thing that gets decided twice.

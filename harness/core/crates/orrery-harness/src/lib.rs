@@ -122,6 +122,10 @@ pub struct Harness {
     /// `[prices]` from configuration, laid over whichever provider is in use
     /// (decision 0019).
     config_prices: orrery_kernel::PriceTable,
+    /// Who holds the session's writer lease, and where it can be reached
+    /// (platform plan 01 gap 7). Kept so a fresh conversation, or an
+    /// endpoint learned after the build, is claimed the same way.
+    holder: parking_lot::Mutex<orrery_session::Holder>,
 }
 
 impl std::fmt::Debug for Harness {
@@ -150,6 +154,11 @@ impl Harness {
         let config_prices = config.kernel.prices.clone();
         Ok(Self {
             config_prices,
+            holder: parking_lot::Mutex::new(orrery_session::Holder {
+                pid: std::process::id(),
+                kind: config.holder.clone(),
+                endpoint: config.endpoint.clone(),
+            }),
             runtime,
             kernel: assembled.kernel,
             registry: assembled.registry,
@@ -349,20 +358,37 @@ impl Harness {
         let session = self.store.create(workspace, profile).await?;
         let branch = self.store.open(session).await?.root;
         let old = self.conversation.read().0;
-        self.store
-            .claim(
-                session,
-                orrery_session::Holder {
-                    pid: std::process::id(),
-                    kind: "interactive".to_owned(),
-                    endpoint: None,
-                },
-            )
-            .await?;
+        let holder = self.holder.lock().clone();
+        self.store.claim(session, holder).await?;
         let _ = self.store.release(old).await;
         self.recorder.switch(session);
         *self.conversation.write() = (session, branch);
         Ok(session)
+    }
+
+    /// Write where this process can be reached into the session's writer
+    /// lease (platform plan 01 gap 7): a second process refused the session
+    /// is told where to attach instead of only that it is held.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError`](orrery_session::SessionError) when the store will not
+    /// take the claim.
+    pub async fn advertise(&self, endpoint: Option<String>) -> Result<(), orrery_session::SessionError> {
+        let holder = {
+            let mut holder = self.holder.lock();
+            holder.endpoint = endpoint;
+            holder.clone()
+        };
+        let session = self.conversation.read().0;
+        self.store.claim(session, holder).await
+    }
+
+    /// The writer lease this process holds: its pid, its kind and where it
+    /// can be reached.
+    #[must_use]
+    pub fn holder(&self) -> orrery_session::Holder {
+        self.holder.lock().clone()
     }
 
     /// The main agent's scope.

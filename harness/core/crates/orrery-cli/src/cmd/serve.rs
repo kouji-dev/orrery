@@ -26,10 +26,10 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use orrery_transport::listener::{ControlHandler, http, pipe};
+use orrery_transport::listener::{http, pipe};
+use orrery_transport::node::Sessions;
 
 use crate::args::Cli;
-use crate::control::KernelControl;
 use crate::exit::{Exit, fail, fail_with};
 use crate::style::{self, Report};
 
@@ -38,30 +38,29 @@ use crate::style::{self, Report};
 pub const TICK: Duration = Duration::from_millis(33);
 
 /// Start a kernel with no client attached.
+///
+/// It holds a sessions table like a node does (platform plan 01): the
+/// session it opened is the first, a client may ask for `new`, and a pipe
+/// client that draws consent may answer prompts. Tokens are checked when this
+/// machine's node has a key (`orrery node token` made one); `serve` never
+/// makes one. `orrery node` is the long-running form.
 pub fn dispatch(cli: &Cli, listen: Option<&str>) -> ! {
-    let session = crate::cmd::session(cli);
-    // Flows and a declared screen, so a client that attaches gets the same
-    // commands and the same screen a local one does (decision 0002). No
-    // onboarding: nobody is attached yet to be asked anything.
-    let control = KernelControl::with_flows(&session, crate::cmd::interactive::config_source(cli));
-    if let Some(flows) = control.flows() {
-        let trusted = crate::cmd::layers::resolve_quietly(cli, cli.profile.as_deref())
-            .trust
-            .is_trusted();
-        flows.declare(env!("CARGO_PKG_VERSION"), trusted);
-    }
-    let hub = session.hub();
+    let setup = crate::cmd::setup(cli);
+    let session = crate::cmd::session_from(&setup);
+    let hosting = Arc::new(crate::cmd::node::Hosting::from_setup(cli, setup));
     let id = session.id();
-    let gate = {
-        let resolved = crate::cmd::layers::resolve_quietly(cli, cli.profile.as_deref());
-        crate::ui::HttpGate {
-            answerers: Arc::clone(session.publisher().answerers()),
-            refused: crate::ui::managed_refused_grants(&resolved),
-            known: crate::ui::known_elements(&resolved),
-        }
-    };
+    let harness = session.harness();
+    let first = hosting.host(session);
+    let mut table = Sessions::new().with_factory(Arc::new(crate::cmd::node::NewSessions(
+        Arc::clone(&hosting),
+    )));
+    if let Some(key) = crate::cmd::node::existing_key() {
+        table = table.with_auth(Arc::new(key.verifier()));
+    }
+    table.insert(first);
+    let table = Arc::new(table);
 
-    let endpoints = session.harness().block_on(async {
+    let endpoints = harness.block_on(async {
         let mut endpoints: Vec<String> = Vec::new();
         let want_pipe = listen.is_none_or(|l| l.starts_with("pipe:"));
         let want_http = listen.is_none_or(|l| !l.starts_with("pipe:"));
@@ -70,13 +69,7 @@ pub fn dispatch(cli: &Cli, listen: Option<&str>) -> ! {
             let name = listen
                 .and_then(|l| l.strip_prefix("pipe:"))
                 .map_or_else(|| format!("orrery-{id}"), str::to_owned);
-            // `pipe::serve` takes the handler by value; a closure over the
-            // `Arc` is how one handler serves both listeners.
-            let forward = {
-                let control = Arc::clone(&control);
-                move |request| control.control(request)
-            };
-            match pipe::serve(&name, hub.clone(), TICK, forward) {
+            match pipe::serve_node(&name, Arc::clone(&table), TICK) {
                 // Leaked on purpose: the server lives as long as the process,
                 // and dropping the handle would stop accepting.
                 Ok(server) => {
@@ -100,16 +93,15 @@ pub fn dispatch(cli: &Cli, listen: Option<&str>) -> ! {
                 },
                 None => SocketAddr::from(([127, 0, 0, 1], 0)),
             };
-            match http::serve(
+            // Each session's own gate decides who attaches and who may
+            // answer consent: an HTTP client declares what it draws in
+            // `GET /events` (decision 0041 section 2).
+            match http::serve_node(
                 addr,
-                hub.clone(),
-                Arc::clone(&control) as Arc<dyn orrery_transport::listener::ControlHandler>,
+                Arc::clone(&table),
                 http::HttpConfig {
-                    token: None,
                     tick: TICK,
-                    // An HTTP client has no manifest: it declares what it draws
-                    // in `GET /events` (decision 0041 §2).
-                    gate: Some(Arc::new(gate)),
+                    ..http::HttpConfig::default()
                 },
             )
             .await
@@ -120,6 +112,11 @@ pub fn dispatch(cli: &Cli, listen: Option<&str>) -> ! {
                 }
                 Err(e) => fail(Exit::Kernel, format!("could not listen on {addr}: {e}")),
             }
+        }
+        // Where to attach, in the session's writer lease (platform plan 01
+        // gap 7): a second process refused this session can say so.
+        if let Err(e) = harness.advertise(endpoints.first().cloned()).await {
+            tracing::debug!(error = %e, "the lease does not carry the endpoint");
         }
         endpoints
     });
@@ -147,13 +144,12 @@ pub fn dispatch(cli: &Cli, listen: Option<&str>) -> ! {
         .note("^C to stop; sessions outlive clients")
         .eprint();
 
-    // Sessions outlive clients. Stopping `serve` — ^C, the terminal closing,
-    // `SIGTERM` — is leaving (decision 0028): what runs ends `closed`, and
+    // Sessions outlive clients. Stopping `serve` (^C, the terminal closing,
+    // `SIGTERM`) is leaving (decision 0028): what runs ends `closed`, and
     // `orrery --continue` carries it on.
-    session.harness().block_on(async {
+    harness.block_on(async {
         crate::cmd::interactive::quit_signal(true).await;
-        control.close_all();
-        control.settle(crate::cmd::interactive::SETTLE).await;
+        hosting.leave().await;
     });
     Exit::Ok.exit()
 }

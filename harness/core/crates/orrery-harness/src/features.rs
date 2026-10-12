@@ -205,6 +205,7 @@ pub struct DefaultPackage {
 /// A build without `client-ratatui` ships none, and the message for a missing
 /// client says so rather than pointing at a package this binary cannot draw.
 #[must_use]
+#[allow(clippy::vec_init_then_push)]
 pub fn default_packages() -> Vec<DefaultPackage> {
     #[allow(unused_mut)]
     let mut out = Vec::new();

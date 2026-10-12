@@ -18,9 +18,13 @@ use orrery_proto::Request;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::task::JoinHandle;
 
+use std::sync::Arc;
+
 use crate::error::TransportError;
 use crate::frame::{Codec, Hello, WireFormat, read_body, write_body};
 use crate::listener::ControlHandler;
+use crate::listener::http::Declared;
+use crate::node::{NodeSession, Sessions, with_history};
 use crate::{ClientStream, Hub};
 
 /// What the server says back to a [`Hello`]. Always JSON, like the `Hello`.
@@ -38,6 +42,14 @@ pub struct HelloAck {
     /// client has to ask the session store instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replay_too_old: Option<u64>,
+    /// The session this connection is on: the one `Hello.session` selected,
+    /// or the one `new` started (platform plan 01).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// Why the connection was refused, in words that say what to do. Nothing
+    /// follows a refused acknowledgement; the connection closes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
 }
 
 /// A running pipe listener.
@@ -60,7 +72,7 @@ impl PipeServer {
     }
 }
 
-/// Start accepting connections on `name`.
+/// Start accepting connections on `name`, for one session.
 ///
 /// Every connection gets its own [`ClientStream`], which means its own
 /// coalescer: a client attached from a terminal that has been scrolled away
@@ -78,6 +90,26 @@ pub fn serve<H>(
 where
     H: ControlHandler,
 {
+    let session = NodeSession::new(String::new(), hub, Arc::new(control));
+    serve_node(name, Arc::new(Sessions::single(session)), tick)
+}
+
+/// Start accepting connections on `name`, for every session a node holds.
+///
+/// The `Hello` selects the session (`session`: an id, `new`, or nothing for
+/// the node's first), presents the client's token, and declares what it
+/// draws; see [`crate::node`] and [`crate::auth`]. A named pipe is on this
+/// machine by construction, so a client without a token is let in and one
+/// with a token is held to it.
+///
+/// # Errors
+///
+/// [`TransportError::Io`] when the name is taken or cannot be created.
+pub fn serve_node(
+    name: &str,
+    sessions: Arc<Sessions>,
+    tick: Duration,
+) -> Result<PipeServer, TransportError> {
     let ns = name
         .to_ns_name::<GenericNamespaced>()
         .map_err(TransportError::Io)?;
@@ -86,16 +118,14 @@ where
         .create_tokio()
         .map_err(TransportError::Io)?;
     let owned = name.to_owned();
-    let control = std::sync::Arc::new(control);
     let task = tokio::spawn(async move {
         loop {
             let Ok(conn) = listener.accept().await else {
                 continue;
             };
-            let hub = hub.clone();
-            let control = std::sync::Arc::clone(&control);
+            let sessions = Arc::clone(&sessions);
             tokio::spawn(async move {
-                if let Err(err) = session(conn, hub, tick, control).await {
+                if let Err(err) = connection(conn, sessions, tick).await {
                     tracing::debug!(?err, "pipe connection ended");
                 }
             });
@@ -104,15 +134,30 @@ where
     Ok(PipeServer { name: owned, task })
 }
 
-async fn session<S, H>(
+/// Refuse a connection: an acknowledgement that says why, then nothing.
+async fn refuse<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    hello: &Hello,
+    why: String,
+) -> Result<(), TransportError> {
+    let ack = HelloAck {
+        format: hello.format,
+        protocol: orrery_agui::AGUI_PROTOCOL_VERSION.to_owned(),
+        last_seq: None,
+        replay_too_old: None,
+        session: None,
+        refused: Some(why),
+    };
+    write_body(writer, &Codec::new(WireFormat::Json).encode(&ack)?).await
+}
+
+async fn connection<S>(
     conn: S,
-    hub: Hub,
+    sessions: Arc<Sessions>,
     tick: Duration,
-    control: std::sync::Arc<H>,
 ) -> Result<(), TransportError>
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
-    H: ControlHandler,
 {
     let (mut reader, mut writer) = tokio::io::split(conn);
 
@@ -122,30 +167,61 @@ where
     let hello: Hello = json.decode(&read_body(&mut reader).await?)?;
     let codec = Codec::new(hello.format);
 
-    // Subscribe before replaying, so nothing published in between is lost.
+    // On this machine by construction: no token is fine, a bad one is not.
+    if let Err(why) = crate::auth::admit(sessions.auth(), hello.token.as_deref(), true) {
+        return refuse(&mut writer, &hello, why).await;
+    }
+    let session = match sessions.select(hello.session.as_deref()).await {
+        Ok(session) => session,
+        Err(why) => return refuse(&mut writer, &hello, why).await,
+    };
+    // On the consent board while connected, as an HTTP subscriber is
+    // (decision 0041 section 2): a client that draws consent may answer.
+    let attached = match &session.gate {
+        Some(gate) => match gate.attach(&Declared {
+            client: hello.client.clone(),
+            draws: hello.draws.clone(),
+        }) {
+            Ok(guard) => Some(guard),
+            Err(why) => return refuse(&mut writer, &hello, why).await,
+        },
+        None => None,
+    };
+    let hub = session.hub.clone();
+
+    // Subscribe before joining, so nothing published in between is lost; the
+    // overlap is dropped below by number.
     let mut stream: ClientStream = hub.subscribe(tick);
-    let replay = hub.attach(hello.since);
-    // The screen as it is now, whatever the ring still held: it reaches this
-    // client through the subscription, after the replay.
-    hub.resync_ui();
+    let join = hub.join(hello.since);
+    let (mut replay, replay_too_old) = match join.replay {
+        Ok(frames) => (frames, None),
+        Err(crate::ReplayError::TooOld { earliest }) => match &session.cold {
+            // Past the ring: the store's history, then what the ring holds.
+            Some(cold) => (with_history(cold.history().await, join.held), None),
+            None => (Vec::new(), Some(earliest)),
+        },
+    };
+    // The screen as it stands, to this client alone (platform plan 01 gap 6).
+    replay.extend(join.snapshot);
     let ack = HelloAck {
         format: hello.format,
         protocol: orrery_agui::AGUI_PROTOCOL_VERSION.to_owned(),
-        last_seq: hub.last_seq(),
-        replay_too_old: match &replay {
-            Err(crate::ReplayError::TooOld { earliest }) => Some(*earliest),
-            _ => None,
-        },
+        last_seq: join.last,
+        replay_too_old,
+        session: Some(session.id.clone()).filter(|id| !id.is_empty()),
+        refused: None,
     };
     write_body(&mut writer, &json.encode(&ack)?).await?;
 
-    for frame in replay.unwrap_or_default() {
+    for frame in replay {
         write_body(&mut writer, &codec.encode(&frame)?).await?;
     }
 
     // One task reads control requests, one writes frames. A client that stops
-    // reading stalls its own writer and nothing else.
-    let reader_task = tokio::spawn(async move {
+    // reading stalls its own writer and nothing else. Requests go to this
+    // connection's session, whichever id they carry.
+    let control = Arc::clone(&session.control);
+    let mut reader_task = tokio::spawn(async move {
         loop {
             let Ok(body) = read_body(&mut reader).await else {
                 return;
@@ -157,17 +233,29 @@ where
         }
     });
 
-    let write_result = async {
+    let seen = join.last;
+    let writing = async {
         while let Some(batch) = stream.next_batch().await {
             for frame in batch {
+                if seen.is_some_and(|seen| frame.seq <= seen) {
+                    continue;
+                }
                 write_body(&mut writer, &codec.encode(&frame)?).await?;
             }
         }
         Ok::<(), TransportError>(())
-    }
-    .await;
+    };
+    // The client hanging up ends the reader; that is the connection over,
+    // even with nothing to write (it leaves the consent board now, not at
+    // the next frame).
+    let write_result = tokio::select! {
+        result = writing => result,
+        _ = &mut reader_task => Ok(()),
+    };
 
     reader_task.abort();
+    // Off the consent board with the connection.
+    drop(attached);
     write_result
 }
 
@@ -200,6 +288,9 @@ pub async fn connect(
     let json = Codec::new(WireFormat::Json);
     write_body(&mut writer, &json.encode(&hello)?).await?;
     let ack: HelloAck = json.decode(&read_body(&mut reader).await?)?;
+    if let Some(why) = ack.refused {
+        return Err(TransportError::Refused(why));
+    }
     Ok(PipeClient {
         reader,
         writer,
@@ -224,6 +315,56 @@ where
         self.codec.decode(&body).ok()
     }
 
+    /// Send a control request.
+    ///
+    /// # Errors
+    ///
+    /// [`TransportError::Io`] or [`TransportError::Codec`].
+    pub async fn send(&mut self, request: &Request) -> Result<(), TransportError> {
+        let body = self.codec.encode(request)?;
+        write_body(&mut self.writer, &body).await
+    }
+
+    /// Split into a half that reads frames and a half that sends requests,
+    /// so a renderer can draw while its keys are being sent.
+    #[must_use]
+    pub fn into_split(self) -> (PipeFrames<S>, PipeRequests<S>) {
+        (
+            PipeFrames {
+                reader: self.reader,
+                codec: self.codec,
+            },
+            PipeRequests {
+                writer: self.writer,
+                codec: self.codec,
+            },
+        )
+    }
+}
+
+/// The reading half of a [`PipeClient`].
+#[derive(Debug)]
+pub struct PipeFrames<S> {
+    reader: tokio::io::ReadHalf<S>,
+    codec: Codec,
+}
+
+impl<S: AsyncRead> PipeFrames<S> {
+    /// The next frame, or `None` when the connection closes.
+    pub async fn next_frame(&mut self) -> Option<Frame> {
+        let body = read_body(&mut self.reader).await.ok()?;
+        self.codec.decode(&body).ok()
+    }
+}
+
+/// The writing half of a [`PipeClient`].
+#[derive(Debug)]
+pub struct PipeRequests<S> {
+    writer: tokio::io::WriteHalf<S>,
+    codec: Codec,
+}
+
+impl<S: AsyncWrite> PipeRequests<S> {
     /// Send a control request.
     ///
     /// # Errors

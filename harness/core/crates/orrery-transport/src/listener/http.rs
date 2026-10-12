@@ -11,20 +11,30 @@
 //!
 //! `tower` sits here and nowhere else: at the HTTP edge, never inside the loop.
 //!
-//! # Auth, in phase 1
+//! # Auth
 //!
-//! **Loopback plus a bearer token, and nothing more.** That is enough for a
-//! developer machine and it is not enough for §5.1's remote execution host,
-//! which is phase 4's problem together with TLS. Recorded as a limitation
-//! rather than dressed up: there is no per-session authorisation, no audience
-//! check and no replay protection on the token.
+//! A node ([`serve_node`]) holds to [`crate::auth`]'s rule: a request from a
+//! loopback peer needs no token, a request that carries one
+//! (`Authorization: Bearer <token>`) is held to it, and any other is refused
+//! with a `401` whose body says how to get one (`orrery node token`). The
+//! single-session [`serve`] keeps its fixed bearer token
+//! ([`HttpConfig::token`]) as before. Recorded as limitations rather than
+//! dressed up: a token is good for every session on the node (no
+//! per-session authorisation), and it does not expire.
+//!
+//! # Many sessions
+//!
+//! `GET /events?session=<id|new>`, `POST /run`'s `threadId` and every
+//! `POST /control` request's own `session` select one of the node's sessions
+//! ([`crate::node`]). `POST /control` also answers `{"t":"sessions.list"}`
+//! (and the `query` of `sessions`) for the node itself.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event as SseEvent, Sse};
 use axum::response::{IntoResponse, Response};
@@ -37,6 +47,7 @@ use tokio::task::JoinHandle;
 
 use crate::error::TransportError;
 use crate::listener::ControlHandler;
+use crate::node::{NodeSession, Sessions, with_history};
 use crate::{ClientStream, Hub};
 
 /// What an HTTP client says about itself when it subscribes: it has no
@@ -167,8 +178,7 @@ impl Default for HttpConfig {
 
 #[derive(Clone)]
 struct AppState {
-    hub: Hub,
-    control: Arc<dyn ControlHandler>,
+    sessions: Arc<Sessions>,
     config: HttpConfig,
 }
 
@@ -211,11 +221,25 @@ pub async fn serve(
     control: Arc<dyn ControlHandler>,
     config: HttpConfig,
 ) -> Result<HttpServer, TransportError> {
-    let state = AppState {
-        hub,
-        control,
-        config,
-    };
+    let mut session = NodeSession::new(String::new(), hub, control);
+    session.gate.clone_from(&config.gate);
+    serve_node(addr, Arc::new(Sessions::single(session)), config).await
+}
+
+/// Start the HTTP listener for every session a node holds.
+///
+/// Each session's own gate decides who attaches to it; `config.gate` is not
+/// read here. Tokens are checked by the table's authenticator (module docs).
+///
+/// # Errors
+///
+/// [`TransportError::Io`] when the address cannot be bound.
+pub async fn serve_node(
+    addr: SocketAddr,
+    sessions: Arc<Sessions>,
+    config: HttpConfig,
+) -> Result<HttpServer, TransportError> {
+    let state = AppState { sessions, config };
     let app = Router::new()
         .route("/run", post(run))
         .route("/events", get(events))
@@ -224,42 +248,64 @@ pub async fn serve(
     let listener = tokio::net::TcpListener::bind(addr).await?;
     let addr = listener.local_addr()?;
     let task = tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
+        let _ = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await;
     });
     Ok(HttpServer { addr, task })
 }
 
-fn authorised(state: &AppState, headers: &HeaderMap) -> bool {
-    let Some(expected) = state.config.token.as_deref() else {
-        return true;
-    };
+/// The bearer token a request carries, if any.
+fn bearer(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
-        .is_some_and(|got| got == expected)
+}
+
+/// Whether a request may go on: `Some` is the `401` to send instead.
+fn refused(state: &AppState, headers: &HeaderMap, peer: SocketAddr) -> Option<Response> {
+    if let Some(expected) = state.config.token.as_deref()
+        && bearer(headers) != Some(expected)
+    {
+        return Some(StatusCode::UNAUTHORIZED.into_response());
+    }
+    crate::auth::admit(
+        state.sessions.auth(),
+        bearer(headers),
+        peer.ip().is_loopback(),
+    )
+    .err()
+    .map(|why| (StatusCode::UNAUTHORIZED, why).into_response())
 }
 
 /// `POST /run` — AG-UI's run invocation in, `text/event-stream` out.
 async fn run(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     body: axum::Json<RunAgentInput>,
 ) -> Response {
-    if !authorised(&state, &headers) {
-        return StatusCode::UNAUTHORIZED.into_response();
+    if let Some(refusal) = refused(&state, &headers, peer) {
+        return refusal;
     }
     let input = body.0;
     let session = match input.session() {
         Ok(s) => s,
         Err(why) => return (StatusCode::BAD_REQUEST, why).into_response(),
     };
+    let target = match state.sessions.find(Some(&session.to_string())) {
+        Ok(target) => target,
+        Err(why) => return (StatusCode::NOT_FOUND, why).into_response(),
+    };
 
     // Subscribe *before* submitting, so nothing the turn emits between the two
     // is lost. This client's coalescer is its own.
-    let client = state.hub.subscribe(state.config.tick);
+    let client = target.hub.subscribe(state.config.tick);
 
-    let submitted = state.control.control(Request::TurnSubmit {
+    let submitted = target.control.control(Request::TurnSubmit {
         id: orrery_proto::ReqId::new(),
         session,
         input: input.to_user_input(),
@@ -303,6 +349,9 @@ pub struct EventsQuery {
     /// (decision 0041 §2).
     #[serde(default)]
     pub draws: Option<String>,
+    /// Which of the node's sessions: an id, `new`, or absent for the first.
+    #[serde(default)]
+    pub session: Option<String>,
 }
 
 impl EventsQuery {
@@ -328,30 +377,41 @@ impl EventsQuery {
 /// between the two in which a frame belongs to neither.
 async fn events(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Query(query): Query<EventsQuery>,
 ) -> Response {
-    if !authorised(&state, &headers) {
-        return StatusCode::UNAUTHORIZED.into_response();
+    if let Some(refusal) = refused(&state, &headers, peer) {
+        return refusal;
     }
-    let guard = match &state.config.gate {
+    let session = match state.sessions.select(query.session.as_deref()).await {
+        Ok(session) => session,
+        Err(why) => return (StatusCode::NOT_FOUND, why).into_response(),
+    };
+    let guard = match &session.gate {
         Some(gate) => match gate.attach(&query.declared()) {
             Ok(guard) => Some(guard),
             Err(why) => return (StatusCode::FORBIDDEN, why).into_response(),
         },
         None => None,
     };
-    let client = state.hub.subscribe(state.config.tick);
-    let replay = match state.hub.attach(query.since) {
+    let client = session.hub.subscribe(state.config.tick);
+    let join = session.hub.join(query.since);
+    let mut replay = match join.replay {
         Ok(frames) => frames,
-        // The ring no longer reaches back that far. A cold replay is the
-        // caller's to ask for — say so rather than serve a hole.
+        // Past the ring: the store's history in front of what it holds.
+        Err(_) if session.cold.is_some() => {
+            let cold = session.cold.as_ref().expect("checked");
+            with_history(cold.history().await, join.held)
+        }
+        // The ring no longer reaches back that far, and there is no store to
+        // ask. Say so rather than serve a hole.
         Err(err) => return (StatusCode::GONE, err.to_string()).into_response(),
     };
-    let last = replay.last().map(|f| f.seq);
-    // The screen as it is now, whatever the ring still held: it reaches this
-    // client through the subscription, after the replay.
-    state.hub.resync_ui();
+    // The screen as it stands, to this client alone (platform plan 01 gap
+    // 6). It carries the number of the last frame it includes.
+    replay.extend(join.snapshot);
+    let last = join.last;
     // The replay and the subscription overlap by however many frames landed
     // between the two calls. Numbers a client already has are dropped here
     // rather than deduplicated there.
@@ -371,14 +431,47 @@ async fn events(
 /// `POST /control` — everything AG-UI has no vocabulary for.
 async fn control_rpc(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
-    body: axum::Json<Request>,
+    body: axum::Json<serde_json::Value>,
 ) -> Response {
-    if !authorised(&state, &headers) {
-        return StatusCode::UNAUTHORIZED.into_response();
+    if let Some(refusal) = refused(&state, &headers, peer) {
+        return refusal;
     }
-    match state.control.control(body.0) {
+    // The node's own questions, answered by the table rather than a session.
+    match body.0.get("t").and_then(serde_json::Value::as_str) {
+        Some(SESSIONS_LIST) => return axum::Json(state.sessions.list_value()).into_response(),
+        // Only from the node's own machine: a token lets a client in, it does
+        // not make it the node's owner.
+        Some(NODE_STOP) if peer.ip().is_loopback() => {
+            return if state.sessions.stop() {
+                axum::Json(serde_json::json!({ "stopping": true })).into_response()
+            } else {
+                (StatusCode::NOT_FOUND, "this listener cannot be stopped over the wire").into_response()
+            };
+        }
+        Some(NODE_STOP) => {
+            return (
+                StatusCode::FORBIDDEN,
+                "a node is stopped from its own machine: `orrery node down` there",
+            )
+                .into_response();
+        }
+        _ => {}
+    }
+    let request: Request = match serde_json::from_value(body.0) {
+        Ok(request) => request,
+        Err(e) => return (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()).into_response(),
+    };
+    match state.sessions.control(request) {
         Ok(value) => axum::Json(value).into_response(),
+        Err(TransportError::Refused(why)) => (StatusCode::NOT_FOUND, why).into_response(),
         Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
     }
 }
+
+/// The node-level control request that lists its sessions.
+pub const SESSIONS_LIST: &str = "sessions.list";
+
+/// The node-level control request that stops the node: loopback only.
+pub const NODE_STOP: &str = "node.stop";

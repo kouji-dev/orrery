@@ -95,6 +95,44 @@ pub struct Cli {
     pub command: Option<Command>,
 }
 
+/// `orrery node …`.
+#[derive(Debug, Subcommand)]
+pub enum NodeCommand {
+    /// Start this machine's node in the background, if it is not running.
+    Up {
+        /// Also start it at every login: a scheduled task on Windows, a
+        /// systemd user unit on Linux, a launchd agent on macOS.
+        #[arg(long)]
+        install: bool,
+        /// Where its HTTP listener binds. Loopback on a random port when
+        /// unset; anything else takes clients with a token only.
+        #[arg(long, value_name = "ADDR")]
+        listen: Option<String>,
+    },
+    /// Stop this machine's node.
+    Down {
+        /// Also stop it starting at login.
+        #[arg(long)]
+        uninstall: bool,
+    },
+    /// Whether the node runs, where, and the sessions it holds. `--json`
+    /// for a script.
+    Status,
+    /// Issue a token a client on another machine attaches with.
+    Token {
+        /// Who it is for, as it will be named in the node's records.
+        #[arg(long, value_name = "NAME", default_value = "client")]
+        name: String,
+    },
+    /// Run the node in the foreground: what `up` starts, and what a service
+    /// runs.
+    Run {
+        /// Where its HTTP listener binds.
+        #[arg(long, value_name = "ADDR")]
+        listen: Option<String>,
+    },
+}
+
 /// `--budget 3.5` → 3 500 000 micro-USD.
 fn parse_usd(s: &str) -> Result<u64, String> {
     let usd: f64 = s
@@ -147,16 +185,32 @@ pub enum Command {
         listen: Option<String>,
     },
     /// Attach a renderer to a running kernel.
+    ///
+    /// At a terminal, with nothing to submit, it is the whole TUI on that
+    /// session: drawing, typing, answering consent. Otherwise it watches one
+    /// run and exits.
     Attach {
-        /// The endpoint `serve` printed, or `$ORRERY_ENDPOINT`.
-        #[arg(value_name = "ENDPOINT")]
-        endpoint: String,
+        /// `[machine/]session` on this machine's node (`orrery node up`),
+        /// `new` for a new session, or nothing for its first; or an endpoint
+        /// `serve` printed, or `$ORRERY_ENDPOINT`.
+        #[arg(value_name = "TARGET")]
+        endpoint: Option<String>,
+        /// The token the node issued this client (`orrery node token`). Not
+        /// needed on the node's own machine. Also `$ORRERY_NODE_TOKEN`.
+        #[arg(long, value_name = "TOKEN")]
+        token: Option<String>,
         /// Replay from this sequence number instead of the start.
         #[arg(long, value_name = "SEQ")]
         since: Option<u64>,
         /// Submit one turn after attaching, and render it.
         #[arg(long, short = 'p', value_name = "PROMPT")]
         submit: Option<String>,
+    },
+    /// This machine's node: the long-running kernel that holds its sessions.
+    Node {
+        /// What to do with it.
+        #[command(subcommand)]
+        command: NodeCommand,
     },
     /// Re-emit a stored session as events, so any renderer can draw any past session.
     Replay {

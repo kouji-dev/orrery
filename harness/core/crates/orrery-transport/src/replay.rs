@@ -69,6 +69,12 @@ impl ReplayRing {
         self.frames.is_empty()
     }
 
+    /// Everything the ring still holds, oldest first.
+    #[must_use]
+    pub fn all(&self) -> Vec<Frame> {
+        self.frames.iter().cloned().collect()
+    }
+
     /// Everything after `since`, contiguously.
     ///
     /// `since` is **exclusive**: `since = 5` returns 6 onwards. `None` means

@@ -166,7 +166,7 @@ impl HubPrompter {
             // Somebody subscribed: a client that declared its draws is on the
             // board (able or not); one that declared nothing is not, and
             // cannot answer (decision 0041 §2).
-            "serve" if self.publisher.hub().client_count() > 0 => {
+            "serve" | "node" if self.publisher.hub().client_count() > 0 => {
                 let board = self.publisher.answerers();
                 if board.verdict().is_none() && board.attached() > 0 {
                     None
@@ -177,7 +177,7 @@ impl HubPrompter {
                     }))
                 }
             }
-            "serve" => Some(
+            "serve" | "node" => Some(
                 "denied: no attached client can answer consent (nothing is attached to this kernel; `orrery attach`, or start with --consent always)"
                     .to_owned(),
             ),
@@ -1748,6 +1748,9 @@ pub struct Setup {
     pub session: orrery_harness::resume::SessionChoice,
     /// What kind of process this is, for the writer lease.
     pub holder: String,
+    /// Where this process can be reached, for the writer lease
+    /// (`pipe:<name>`), when that is known before the session is built.
+    pub endpoint: Option<String>,
     /// The loop driver, by name (`driver = "<name>"`).
     pub driver: Option<String>,
     /// The router, by name (`router = "<name>"`).
@@ -1932,6 +1935,7 @@ impl Session {
         config.extension_params = setup.extension_params.clone();
         config.session = setup.session.clone();
         config.holder = setup.holder.clone();
+        config.endpoint = setup.endpoint.clone();
         config.consent = setup.consent;
         config.driver = setup.driver.clone();
         config.router = setup.router.clone();

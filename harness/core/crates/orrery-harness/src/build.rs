@@ -276,6 +276,11 @@ pub struct ResolvedConfig {
     pub session: crate::resume::SessionChoice,
     /// What kind of process holds the session: `interactive`, `serve`, `run`.
     pub holder: String,
+    /// Where the holder can be reached (`pipe:<name>`, `http://…`): written
+    /// to the session's writer lease so a second process that is refused the
+    /// session can say where to attach instead (platform plan 01 gap 7).
+    /// `None` for a process nobody attaches to (`run`).
+    pub endpoint: Option<String>,
     /// The loop driver, by name (`driver = "<name>"`, decision 0009 q3).
     /// `None` is the default loop, which adds nothing.
     pub driver: Option<String>,
@@ -342,6 +347,7 @@ impl ResolvedConfig {
             ),
             session: crate::resume::SessionChoice::New,
             holder: "run".to_owned(),
+            endpoint: None,
             driver: resolved.values.str("driver").map(str::to_owned),
             router: resolved.values.str("router").map(str::to_owned),
             audit: orrery_audit::null(),
@@ -372,6 +378,7 @@ impl ResolvedConfig {
             extension_params: std::collections::BTreeMap::new(),
             session: crate::resume::SessionChoice::New,
             holder: "run".to_owned(),
+            endpoint: None,
             driver: None,
             router: None,
             audit: orrery_audit::null(),
@@ -512,7 +519,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             orrery_session::Holder {
                 pid: std::process::id(),
                 kind: config.holder.clone(),
-                endpoint: None,
+                endpoint: config.endpoint.clone(),
             },
         )
         .await?;

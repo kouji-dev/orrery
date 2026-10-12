@@ -23,10 +23,12 @@
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod auth;
 pub mod coalesce;
 pub mod error;
 pub mod frame;
 pub mod listener;
+pub mod node;
 pub mod replay;
 pub mod seq;
 
@@ -171,6 +173,9 @@ struct Inner {
     /// client that attaches after the ring has moved on can still be given
     /// the whole screen.
     ui: Mutex<Option<serde_json::Value>>,
+    /// Held while frames are numbered, buffered and the UI document moved,
+    /// so a joiner's replay and its snapshot describe the same instant.
+    publishing: Mutex<()>,
 }
 
 /// One session's fan-out: the encoder, the seq authority, the replay ring and
@@ -202,6 +207,7 @@ impl Hub {
                 clock: MonoClock::new(),
                 next_client: AtomicU64::new(1),
                 ui: Mutex::new(None),
+                publishing: Mutex::new(()),
             }),
         }
     }
@@ -229,14 +235,63 @@ impl Hub {
         };
         let now = self.inner.clock.now_ms();
         let mut frames = Vec::with_capacity(encoded.len());
-        for ev in encoded {
-            self.track_ui(&ev);
-            let frame = self.inner.seq.stamp(self.stamp_consent(ev, now));
-            self.inner.ring.lock().expect("ring").push(frame.clone());
-            frames.push(frame);
+        {
+            let _numbering = self.inner.publishing.lock().expect("publishing");
+            for ev in encoded {
+                self.track_ui(&ev);
+                let frame = self.inner.seq.stamp(self.stamp_consent(ev, now));
+                self.inner.ring.lock().expect("ring").push(frame.clone());
+                frames.push(frame);
+            }
         }
         self.fan_out(&frames);
         frames
+    }
+
+    /// Everything a client that joins now needs, for **that client only**
+    /// (platform plan 01 gap 6): the replay from `since` and the screen as it
+    /// stands, taken at one instant so the two agree.
+    ///
+    /// The snapshot is not published: nobody else is sent it, and it takes
+    /// no number of its own. It carries the `seq` of the last frame it
+    /// includes, so the joiner's next live frame is the next number.
+    ///
+    /// When the ring no longer reaches back to `since`, `replay` is the
+    /// error and `held` is what the ring still has, for a caller that can
+    /// put the session store's history in front of it.
+    #[must_use]
+    pub fn join(&self, since: Option<u64>) -> Join {
+        let _numbering = self.inner.publishing.lock().expect("publishing");
+        let (replay, held) = {
+            let ring = self.inner.ring.lock().expect("ring");
+            let replay = ring.since(since);
+            let held = if replay.is_err() { ring.all() } else { Vec::new() };
+            (replay, held)
+        };
+        let now = self.inner.clock.now_ms();
+        let replay = {
+            let ledger = self.inner.consent.lock().expect("consent");
+            replay.map(|frames| {
+                frames
+                    .into_iter()
+                    .map(|f| resolve_replayed_consent(f, &ledger, now))
+                    .collect()
+            })
+        };
+        let last = self.inner.seq.last();
+        let snapshot = self.inner.ui.lock().expect("ui").clone().map(|doc| Frame {
+            seq: last.unwrap_or(0),
+            merged_from: None,
+            event: AguiEvent::StateSnapshot {
+                snapshot: serde_json::json!({ orrery_agui::UI_KEY: doc }),
+            },
+        });
+        Join {
+            replay,
+            held,
+            snapshot,
+            last,
+        }
     }
 
     /// Keep the UI document current as its frames go by.
@@ -273,8 +328,12 @@ impl Hub {
         let ev = AguiEvent::StateSnapshot {
             snapshot: serde_json::json!({ orrery_agui::UI_KEY: doc }),
         };
-        let frame = self.inner.seq.stamp(ev);
-        self.inner.ring.lock().expect("ring").push(frame.clone());
+        let frame = {
+            let _numbering = self.inner.publishing.lock().expect("publishing");
+            let frame = self.inner.seq.stamp(ev);
+            self.inner.ring.lock().expect("ring").push(frame.clone());
+            frame
+        };
         self.fan_out(std::slice::from_ref(&frame));
         Some(frame)
     }
@@ -352,8 +411,12 @@ impl Hub {
                 "by": by,
             }),
         };
-        let frame = self.inner.seq.stamp(ev);
-        self.inner.ring.lock().expect("ring").push(frame.clone());
+        let frame = {
+            let _numbering = self.inner.publishing.lock().expect("publishing");
+            let frame = self.inner.seq.stamp(ev);
+            self.inner.ring.lock().expect("ring").push(frame.clone());
+            frame
+        };
         self.fan_out(std::slice::from_ref(&frame));
         Some(frame)
     }
@@ -395,7 +458,15 @@ impl Hub {
     /// How many clients are connected.
     #[must_use]
     pub fn client_count(&self) -> usize {
-        self.inner.clients.lock().expect("clients").len()
+        // A client that left is pruned at the next publish; until then it is
+        // not counted, so a listing right after it leaves is right.
+        self.inner
+            .clients
+            .lock()
+            .expect("clients")
+            .iter()
+            .filter(|c| !c.tx.is_closed())
+            .count()
     }
 
     /// Replay from the ring, with expired consent prompts already resolved.
@@ -438,6 +509,19 @@ impl Hub {
             }
         }
     }
+}
+
+/// What [`Hub::join`] hands one joining client.
+#[derive(Debug)]
+pub struct Join {
+    /// The frames after `since`, or why the ring cannot serve them.
+    pub replay: Result<Vec<Frame>, ReplayError>,
+    /// When `replay` is too old: every frame the ring still holds.
+    pub held: Vec<Frame>,
+    /// The UI document as it stands, for the joiner alone.
+    pub snapshot: Option<Frame>,
+    /// The last `seq` this session had handed out at the instant of joining.
+    pub last: Option<u64>,
 }
 
 /// A prompt whose deadline lapsed while nobody was attached replays as

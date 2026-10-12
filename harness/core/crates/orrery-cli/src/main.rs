@@ -47,7 +47,15 @@ fn main() {
     logging::install(cli.verbose);
     // Every child this process ever starts is held by one job and ends with
     // it: none is orphaned to show up on its own in the task manager.
-    if let Err(e) = orrery_broker::contain::contain_self() {
+    // Except `node up`, whose one child is the node: it must outlive this
+    // process, which a job that kills on close would not let it do.
+    let starting_a_node = matches!(
+        &cli.command,
+        Some(Command::Node {
+            command: args::NodeCommand::Up { .. }
+        })
+    );
+    if !starting_a_node && let Err(e) = orrery_broker::contain::contain_self() {
         tracing::debug!("children are not held by a job: {e}");
     }
     // Before anything writes. `--json` stdout is a stream somebody is parsing,
@@ -70,9 +78,17 @@ fn main() {
         Some(Command::Serve { listen }) => cmd::serve::dispatch(&cli, listen.as_deref()),
         Some(Command::Attach {
             endpoint,
+            token,
             since,
             submit,
-        }) => cmd::attach::dispatch(&cli, endpoint, *since, submit.as_deref()),
+        }) => cmd::attach::dispatch(
+            &cli,
+            endpoint.as_deref(),
+            token.as_deref(),
+            *since,
+            submit.as_deref(),
+        ),
+        Some(Command::Node { command }) => cmd::node::dispatch(&cli, command),
         Some(Command::Replay { session }) => cmd::replay::dispatch(&cli, session),
         Some(Command::Session { command }) => cmd::session::dispatch(&cli, command),
         Some(Command::Install {

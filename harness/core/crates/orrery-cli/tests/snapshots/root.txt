@@ -6,6 +6,7 @@ Commands:
   run          Run one turn, print the final text, and exit
   serve        Start a kernel, print its endpoint, and keep running without a client
   attach       Attach a renderer to a running kernel
+  node         This machine's node: the long-running kernel that holds its sessions
   replay       Re-emit a stored session as events, so any renderer can draw any past session
   session      Inspect stored sessions
   install      Install an extension. A bare name is the signed registry
@@ -41,12 +42,12 @@ Options:
           Shorthand for `--ui json`
 
       --consent <MODE>
-          Override the profile's consent mode, within the managed clamp
+          What an `ask` rule does: `once` asks the person (default at a terminal), `always` allows, `never` denies (default under `run`). Overrides the profile's `consent`, within the managed clamp
 
           Possible values:
-          - always: Ask every time
-          - once:   Ask once per matching call, then remember for the session
-          - never:  Never ask: deny instead, so CI cannot hang
+          - always: Never ask: every `ask` rule is allowed. For a run whose operator has already decided
+          - once:   Ask the person; `allow always` and `deny always` are remembered for the session. The default at a terminal
+          - never:  Never ask: deny instead, so CI cannot hang. The default under `run`
 
   -v...
           Log level on stderr. Never mixed into `--json` stdout. Repeatable

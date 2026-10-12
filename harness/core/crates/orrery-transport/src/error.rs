@@ -52,6 +52,12 @@ pub enum TransportError {
         max: u64,
     },
 
+    /// The listener would not take this client or this request: no token, a
+    /// token it did not sign, or a session it does not hold. The sentence
+    /// says what to do.
+    #[error("{0}")]
+    Refused(String),
+
     /// The replay could not be served.
     #[error(transparent)]
     Replay(#[from] ReplayError),
