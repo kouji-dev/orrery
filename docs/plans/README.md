@@ -1,0 +1,25 @@
+# Platform plans
+
+One plan per part, in build order ([decision 0004](../decisions/0004-build-order.md)). Each has the
+same sections:
+
+- **Target**: what the part is when done.
+- **Today**: what exists, with the code paths.
+- **New**: what this part adds to the platform.
+- **Work**: the remaining work, as a checklist ticked as it lands.
+- **Depends on**: which parts come first.
+- **Done when**: checked in both modes (interactive and `run -p`/`--json`), with the fixture provider and no paid API.
+
+| # | Part | Status |
+|---|---|---|
+| [01](01-node.md) | Node: `orrery serve` → `orrery node` | not started |
+| [02](02-relay.md) | Relay | not started |
+| [03](03-cloud.md) | Orrery Cloud: control plane = web app | not started |
+| [04](04-tui.md) | TUI on any machine | not started |
+| [05](05-ade.md) | ADE chat on the harness | not started |
+| [06](06-phone.md) | Web chat and phone | not started |
+| [07](07-cloud-instance.md) | Cloud instance: provisioned VPS, sessions in containers | not started |
+| 08 | Connectors, MCPs and skills (one feature) | not planned yet |
+
+A part's internals still follow its own docs. Work in the harness also follows `harness/docs`: its
+vision, decisions and plans, and the docs-before-features rule.

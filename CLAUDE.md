@@ -12,6 +12,10 @@ decision index), then **`harness/docs/decisions/`**, then
 `harness/docs/architecture.md` where no decision amends it. The ADE (`ade/`) is
 one client of the harness.
 
+The **platform** — how the harness, the ADE, the relay, Orrery Cloud and the
+phone fit together — has its own docs in **`docs/`** (`vision.md`,
+`architecture.md`, `decisions/`, `plans/`), kept by the same rules below.
+
 # Docs before features — always
 
 1. **Read first.** Before any new feature or change of behaviour, read

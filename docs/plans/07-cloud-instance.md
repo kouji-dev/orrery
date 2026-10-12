@@ -1,0 +1,57 @@
+# 07 · Cloud instance: a provisioned VPS running sessions in containers
+
+## Target
+
+The user clicks **Create instance**, picks a size, sees the monthly price, and a minute later has a
+machine in their list running `orrery node`. **Run in the cloud** on New session starts a container
+on it from the universal image; the repo's environment is detected, set up once and cached. The
+session shows up on the TUI, the ADE, the web app and the phone like any other
+([decisions 0005](../decisions/0005-instances-and-pricing.md), [0006](../decisions/0006-sessions-in-containers.md)).
+
+## Today
+
+Nothing. `orrery node` is plan [01](01-node.md); the relay is plan [02](02-relay.md); provisioning
+was a bullet of plan [03](03-cloud.md) and moves here.
+
+## New
+
+- **Provisioner** in the control plane: Hetzner API (or a cheaper provider with a good API), cloud-init
+  that installs `orrery`, pulls the universal image and joins the relay with a one-time token.
+- **Universal image** (`cloud/image/`): Ubuntu LTS + `mise` + mainstream toolchains, built and pushed
+  by CI, pre-pulled on every instance.
+- **Session runner** in `orrery node`: one Docker container per session, workspace mounted, resource
+  limits, sidecar services; sub-agents inside.
+- **Environment detection** + `.orrery/environment.toml` + the per-repo cache layer.
+- **Live file changes** from the session's workspace to attached clients, as AG-UI events.
+- **Pricing**: size × monthly provider price + margin, shown before creating; billed monthly.
+
+## Work
+
+- [ ] Provisioner: create / destroy an instance; cloud-init; join the relay; show state and price
+- [ ] Universal image: Dockerfile, CI build, version list, pre-pull on join
+- [ ] Session runner in the node: start a container per session, mount the workspace, memory/CPU/PID/disk limits
+- [ ] Detection → environment manifest; `.orrery/environment.toml` documented as config
+- [ ] Setup order: repo file → detected → agent self-heal on first run, proposing the file
+- [ ] Cache layer per repo + lockfile hashes; shared package caches on the instance
+- [ ] Sidecar services from `environment.toml` / compose
+- [ ] Live file-change stream to clients; the web app and ADE show the diff as it happens
+- [ ] Network: no inbound except control plane and relay; owner SSH optional (decision 0008)
+- [ ] Billing: monthly per instance, Stripe
+- [ ] Per-session logs and metrics, visible in the web app
+- [ ] Limits research: defaults for CPU, memory, disk, time, cost; what is diagnosed automatically; isolation level
+
+## Depends on
+
+[01 · Node](01-node.md), [02 · Relay](02-relay.md), [03 · Orrery Cloud](03-cloud.md) (accounts, config
+sync, decision 0007).
+
+## Done when
+
+- **Create instance** → a machine appears online within a few minutes, with its price.
+- **Run in the cloud** on a Node repo and on a monorepo (Node + Rust): both set up with no prompt
+  from the user, the second session on each starts in under 10 s from the cache.
+- A fixture turn runs; the TUI, the web app and the phone all show it; consent answered from one
+  settles on the others.
+- The agent commits and pushes only as the permission configuration allows.
+- `orrery run -p` against the instance gives the same output as locally.
+- Destroying the instance stops billing and removes it from the list.
