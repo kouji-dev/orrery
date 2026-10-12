@@ -1,0 +1,506 @@
+/**
+ * `orrery-chat`: a whole session, drawn the way the design draws it
+ * (`design/CloudApp-00-Prototype.dc.html`, the session view; the phone
+ * prototype at 390 px). The same component in the ADE and in the web app
+ * (platform decision 0002): it attaches a [`ChatConnection`] — a live
+ * `AguiSession` over any transport, or a fixture — and draws every Tier 1
+ * node and element the host declares (harness decision 0042):
+ *
+ * | Tier 1 | Where |
+ * |---|---|
+ * | `layout` | this component; `data-layout` names the host's mode |
+ * | `banner` | the header: mark, harness, workspace · branch, model, trust |
+ * | `thread` | the transcript (`role="log"`), plus nodes the host puts in it |
+ * | `message` | `orrery-transcript-item` user / assistant |
+ * | `status` | the working line, with the mark in the host's state |
+ * | `consent` | `orrery-consent`, keys `Y` `A` `N` |
+ * | `overlay` | a panel over the thread while it has children |
+ * | `dock` | above the input while it has children |
+ * | `input` | `kj-prompt-input`: placeholder, label, hint, `/` commands; masked for a secret |
+ * | `footer` | model · tokens · cost · context · mode, the views, the queue note |
+ * | `trust` `toast` `retry` `update` `exit` `notify` `mode` | `orrery-ui-node`, wherever the host puts them |
+ */
+
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  booleanAttribute,
+  computed,
+  effect,
+  inject,
+  input,
+  output,
+  signal,
+  untracked,
+  viewChild,
+} from "@angular/core";
+import { KjBadgeComponent, KjButtonComponent, KjPasswordInputComponent, KjPromptInput } from "@kouji-ui/components";
+import type { KjSlashCommand } from "@kouji-ui/core";
+import { from } from "@orrery/cells";
+import type { Node, UiDoc } from "@orrery/protocol";
+
+import { ChatState } from "./chat-state";
+import type { ChatConnection, ConsentAnswer } from "./connection";
+import { OrreryMarkComponent } from "./mark.component";
+import { footerNode } from "./rail";
+import { type ChatTheme, TOKENS_CSS, animTheme } from "./tokens";
+import { OrreryTranscriptItemComponent } from "./transcript-item.component";
+import { OrreryUiNodeComponent, type UiAction } from "./ui-node.component";
+
+type Banner = Extract<Node, { type: "banner" }>;
+type InputNode = Extract<Node, { type: "input" }>;
+
+function prefersDark(): boolean {
+  return typeof matchMedia !== "function" || !matchMedia("(prefers-color-scheme: light)").matches;
+}
+
+@Component({
+  selector: "orrery-chat",
+  standalone: true,
+  imports: [
+    KjBadgeComponent,
+    KjButtonComponent,
+    KjPasswordInputComponent,
+    KjPromptInput,
+    OrreryMarkComponent,
+    OrreryTranscriptItemComponent,
+    OrreryUiNodeComponent,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    "[attr.data-orrery-theme]": "theme()",
+    "[attr.data-layout]": "layoutMode()",
+    "[attr.aria-busy]": "!state()?.connected()",
+  },
+  template: `
+    @if (state(); as s) {
+      <header class="banner" aria-label="Session">
+        <orrery-mark [def]="markDef()" [state]="agentState()" [theme]="markTheme()" [size]="22" [mono]="mono()" label="Orrery" />
+        <div class="facts">
+          <b class="name">{{ title() }}</b>
+          @if (banner(); as b) {
+            <span class="where">{{ b.workspace }}@if (b.branch) { · {{ b.branch }}}</span>
+            @if (!b.trusted) {
+              <span class="untrusted" title="This workspace's own configuration is not in force">untrusted</span>
+            }
+          }
+        </div>
+        <div class="chips">
+          @if (machine()) {
+            <kj-badge variant="secondary" size="sm">{{ machine() }}</kj-badge>
+          }
+          @if (model()) {
+            <span class="agent-chip">{{ model() }}</span>
+          }
+          <span class="state" [attr.data-state]="agentState()">{{ stateLabel() }}</span>
+        </div>
+        <span class="cost">{{ costLine() }}</span>
+        @if (s.live()) {
+          <kj-button kjVariant="outline" kjSize="sm" kjAriaLabel="Stop the turn (Esc)" (click)="stop()">■ Stop</kj-button>
+        }
+      </header>
+      @if (bannerError(); as e) {
+        <div class="banner-error" role="alert">✗ {{ e }}</div>
+      }
+
+      <div class="body">
+        <div class="main">
+          @if (overlay().length > 0 && s.ui(); as doc) {
+            <section class="overlay" aria-label="Overlay">
+              @for (id of overlay(); track id) {
+                <orrery-ui-node [doc]="doc" [id]="id" (act)="onAct($event)" (intent)="onIntent($event)" />
+              }
+              <div class="overlay-keys">esc closes</div>
+            </section>
+          }
+          <div class="thread" #thread role="log" aria-label="Transcript" aria-live="off" [attr.data-empty]="s.items().length === 0" (scroll)="onScroll()">
+            <div class="column">
+              @if (!s.connected() && !s.error()) {
+                <div class="state-note" role="status">connecting to {{ address() || "the session" }}…</div>
+              } @else if (s.items().length === 0 && !s.error()) {
+                <div class="state-note">Nothing here yet. Type a message below; <code>/</code> for commands.</div>
+              }
+              @for (it of s.items(); track it.key) {
+                <orrery-transcript-item
+                  [item]="it"
+                  [doc]="s.ui()"
+                  [markDef]="markDef()"
+                  [animTheme]="markTheme()"
+                  [mono]="mono()"
+                  [agent]="model()"
+                  [consentKeys]="it.kind === 'consent' && it.prompt.id === firstPending()"
+                  (toggle)="s.toggle($event)"
+                  (answer)="onAnswer($event)"
+                  (intent)="onIntent($event)"
+                  (act)="onAct($event)"
+                />
+              }
+              @if (s.error(); as err) {
+                <div class="failed" role="alert">
+                  <b>The session stopped answering.</b> {{ err }}
+                  <span class="hint">Check that the node is running, then reload to re-attach; nothing typed here is lost on the session.</span>
+                </div>
+              } @else if (s.ended()) {
+                <div class="state-note">The session closed the stream.</div>
+              }
+            </div>
+          </div>
+          @if (!following() && s.items().length > 0) {
+            <button type="button" class="jump" (click)="toBottom()">↓ new · end</button>
+          }
+
+          <div class="dockwrap">
+            <div class="column">
+              @if (s.ui(); as doc) {
+                @for (id of notices(); track id) {
+                  <orrery-ui-node [doc]="doc" [id]="id" (act)="onAct($event)" (intent)="onIntent($event)" />
+                }
+                @for (id of dock(); track id) {
+                  <orrery-ui-node class="dock" [doc]="doc" [id]="id" (act)="onAct($event)" (intent)="onIntent($event)" />
+                }
+              }
+              @if (s.queue().length > 0) {
+                <ul class="queue" aria-label="Queued messages">
+                  @for (q of s.queue(); track $index) {
+                    <li><span class="q">⎿ queued:</span> {{ q.text }} <button type="button" class="drop" [attr.aria-label]="'Drop queued message ' + ($index + 1)" (click)="s.dropQueued($index)">×</button></li>
+                  }
+                </ul>
+              }
+              <div class="input" [attr.data-mode]="inputMode()">
+                @if (inputLabel()) {
+                  <span class="label-chip">{{ inputLabel() }} ›</span>
+                }
+                @if (inputMode() === "secret") {
+                  <form class="secret" (submit)="$event.preventDefault(); sendSecret()">
+                    <kj-password-input [(kjValue)]="secret" [kjPlaceholder]="placeholder()" kjAutocomplete="off" />
+                    <kj-button kjVariant="primary" kjSize="sm" kjType="submit">Send</kj-button>
+                  </form>
+                } @else {
+                  <kj-prompt-input
+                    [(kjValue)]="draft"
+                    [kjPlaceholder]="placeholder()"
+                    kjLabel="Message"
+                    [kjStreaming]="false"
+                    [kjDisabled]="inputMode() === 'disabled'"
+                    [kjSlashCommands]="commands()"
+                    (kjSend)="onSend($event)"
+                  />
+                }
+              </div>
+              <div class="footer" role="contentinfo">
+                <span class="badge" aria-hidden="true">✳</span>
+                <span class="fmodel">{{ model() ?? "no model" }}</span>
+                @if (footerFacts()) {
+                  <span>· {{ footerFacts() }}</span>
+                }
+                @if (modeName() && modeName() !== "default") {
+                  <span class="mode">· {{ modeName() }}</span>
+                }
+                @if (views().length > 1) {
+                  <span class="views" role="tablist" aria-label="Views">
+                    @for (v of views(); track v) {
+                      <button type="button" role="tab" [attr.aria-selected]="v === currentView()" [attr.data-state]="viewState(v)" (click)="switchView(v)">{{ v }}</button>
+                    }
+                  </span>
+                }
+                <span class="note">{{ queueNote() }}</span>
+              </div>
+              @if (inputHint()) {
+                <div class="hint-row">{{ inputHint() }}</div>
+              }
+            </div>
+          </div>
+        </div>
+        <ng-content />
+      </div>
+    }
+  `,
+  styles: [
+    TOKENS_CSS,
+    `
+      :host { display: flex; flex-direction: column; min-height: 0; height: 100%; background: var(--oc-bg); container-type: inline-size; }
+      .banner { display: flex; align-items: center; gap: 10px; min-height: 44px; flex-shrink: 0; padding: 0 20px; border-bottom: 1px solid var(--oc-hair); background: var(--oc-panel-2); flex-wrap: wrap; }
+      .facts { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+      .name { font-weight: 500; white-space: nowrap; }
+      .where { font: 12px var(--oc-font-mono); color: var(--oc-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .untrusted { font-size: 12px; color: var(--oc-attn); }
+      .chips { display: flex; align-items: center; gap: 8px; }
+      .agent-chip { padding: 3px 8px; border-radius: var(--oc-r-pill); border: 1px solid color-mix(in oklch, var(--oc-accent), transparent 55%); background: color-mix(in oklch, var(--oc-accent), transparent 88%); color: var(--oc-accent-ink); font: 12px/12px var(--oc-font-mono); }
+      .state { font-size: 12px; color: var(--oc-ink-3); }
+      .state[data-state="thinking"], .state[data-state="executing"], .state[data-state="loading"] { color: var(--oc-live); }
+      .state[data-state="waiting"] { color: var(--oc-attn); }
+      .state[data-state="error"] { color: var(--oc-del); }
+      .state[data-state="done"] { color: var(--oc-add); }
+      .cost { margin-left: auto; font: 12px var(--oc-font-mono); color: var(--oc-ink-4); }
+      .banner-error { padding: 6px 20px; font-size: 13px; color: var(--oc-del); border-bottom: 1px solid var(--oc-hair); }
+      .body { flex: 1; min-height: 0; display: flex; }
+      .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+      .thread { flex: 1; overflow: auto; padding: 18px 40px 24px; overscroll-behavior: contain; }
+      .column { max-width: 768px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+      .state-note { padding: 24px 0; text-align: center; color: var(--oc-ink-3); font-size: 13px; }
+      .state-note code { font: 12px var(--oc-font-mono); }
+      .failed { padding: 10px 12px; border: 1px solid color-mix(in oklch, var(--oc-del), transparent 60%); border-radius: var(--oc-r-md); background: color-mix(in oklch, var(--oc-del), transparent 90%); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+      .failed .hint { color: var(--oc-ink-3); font-size: 12px; }
+      .overlay { position: absolute; inset: 0 0 auto 0; max-height: 70%; overflow: auto; z-index: 2; padding: 14px 40px; background: var(--oc-panel); border-bottom: 1px solid var(--oc-hair); box-shadow: 0 8px 24px -10px rgba(0, 0, 0, .65); display: flex; flex-direction: column; gap: 8px; }
+      .overlay-keys { font: 12px var(--oc-font-mono); color: var(--oc-ink-4); }
+      .jump { position: absolute; left: 50%; transform: translateX(-50%); bottom: 132px; padding: 3px 10px; border-radius: var(--oc-r-pill); border: 1px solid var(--oc-hair); background: var(--oc-panel-2); color: var(--oc-ink-2); font: 12px var(--oc-font-mono); cursor: pointer; }
+      .dockwrap { flex-shrink: 0; padding: 10px 40px 12px; border-top: 1px solid var(--oc-hair); background: var(--oc-panel); }
+      .dockwrap .column { gap: 8px; }
+      .queue { list-style: none; margin: 0; padding: 0; font: 12px var(--oc-font-mono); color: var(--oc-ink-2); }
+      .queue .q { color: var(--oc-ink-4); }
+      .drop { border: 0; background: transparent; color: var(--oc-ink-4); cursor: pointer; font: inherit; }
+      .input { display: flex; gap: 8px; align-items: center; }
+      .input kj-prompt-input, .input .secret { flex: 1; min-width: 0; }
+      .secret { display: flex; gap: 8px; align-items: center; }
+      .label-chip { font: 12px var(--oc-font-mono); color: var(--oc-accent-ink); white-space: nowrap; }
+      .footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font: 12px var(--oc-font-mono); color: var(--oc-ink-4); }
+      .footer .badge { width: 14px; height: 14px; box-sizing: border-box; display: grid; place-items: center; border-radius: 4px; background: color-mix(in oklch, var(--oc-tool), transparent 84%); border: 1px solid color-mix(in oklch, var(--oc-tool), transparent 64%); color: var(--oc-tool); font-size: 8.7px; }
+      .fmodel { color: var(--oc-ink-3); }
+      .mode { color: var(--oc-attn); }
+      .views { display: inline-flex; gap: 4px; }
+      .views button { border: 0; background: transparent; color: var(--oc-ink-3); font: inherit; cursor: pointer; padding: 0 3px; border-radius: 3px; }
+      .views button[aria-selected="true"] { background: var(--oc-ink-2); color: var(--oc-panel); }
+      .views button[data-state="done"] { color: var(--oc-add); }
+      .views button[data-state="failed"] { color: var(--oc-del); }
+      .views button[data-state="stopped"] { color: var(--oc-ink-4); }
+      .note { margin-left: auto; }
+      .hint-row { font: 12px var(--oc-font-mono); color: var(--oc-ink-4); }
+      /* A phone (360–430 px): no side gutters, the banner wraps, the rail is the host's to hide. */
+      @container (max-width: 600px) {
+        .thread { padding: 12px 16px 16px; }
+        .dockwrap { padding: 8px 16px 10px; }
+        .overlay { padding: 12px 16px; }
+        .banner { padding: 6px 16px; }
+        .cost, .where { display: none; }
+        .note { margin-left: 0; flex-basis: 100%; }
+      }
+    `,
+  ],
+})
+export class OrreryChatComponent {
+  /** The session to draw. A new connection starts a new chat. */
+  readonly connection = input<ChatConnection | null>(null);
+  /** Or a state another component already holds (a chat and a rail sharing one). */
+  readonly chatState = input<ChatState | null>(null);
+  /** `[machine/]session`, for the connecting note. */
+  readonly address = input<string | null>(null);
+  /** The machine chip in the header, when the session is not local. */
+  readonly machine = input<string | null>(null);
+  readonly theme = input<ChatTheme>("inherit");
+  /** No colour: the mark draws its glyphs. */
+  readonly mono = input(false, { transform: booleanAttribute });
+
+  /** The state this chat draws, so a rail can share it. */
+  readonly ready = output<ChatState>();
+  /** A `notify` element arrived: the host app decides about an OS notification or a push. */
+  readonly notified = output<{ title: string; body: string }>();
+
+  protected readonly draft = signal("");
+  protected readonly secret = signal("");
+  protected readonly following = signal(true);
+  private readonly threadEl = viewChild<ElementRef<HTMLElement>>("thread");
+  private owned: ChatState | null = null;
+  private readonly _state = signal<ChatState | null>(null);
+  protected readonly state = this._state.asReadonly();
+  private notifiedIds = new Set<string>();
+
+  protected readonly ui = computed((): UiDoc | undefined => this._state()?.ui());
+  private readonly nodes = computed(() => this.ui()?.nodes ?? {});
+  private readonly root = computed(() => {
+    const doc = this.ui();
+    return doc ? doc.nodes[doc.root] : undefined;
+  });
+  protected readonly layoutMode = computed(() => String((this.root() as { mode?: unknown } | undefined)?.mode ?? "fullscreen"));
+  private byType<T extends Node["type"]>(type: T): [string, Extract<Node, { type: T }>] | null {
+    for (const [id, n] of Object.entries(this.nodes())) if (n.type === type) return [id, n as Extract<Node, { type: T }>];
+    return null;
+  }
+  protected readonly banner = computed((): Banner | null => this.byType("banner")?.[1] ?? null);
+  private readonly inputNode = computed((): InputNode | null => this.byType("input")?.[1] ?? null);
+  protected readonly overlay = computed(() => this.byType("overlay")?.[1].children ?? []);
+  protected readonly dock = computed(() => this.byType("dock")?.[1].children ?? []);
+  /** Root children no region claims: elements the host placed at the top level (an update notice, a toast). */
+  protected readonly notices = computed(() => {
+    const root = this.root();
+    const regions = new Set(["banner", "thread", "input", "footer", "status", "overlay", "dock", "layout"]);
+    return (root?.children ?? []).filter((id) => {
+      const n = this.nodes()[id];
+      return n !== undefined && !regions.has(n.type);
+    });
+  });
+  protected readonly title = computed(() => {
+    const b = this.banner();
+    if (!b) return this.address() ?? "Orrery";
+    return b.harness ? `${b.harness}` : b.name;
+  });
+  protected readonly bannerError = computed(() => this.banner()?.error ?? null);
+  protected readonly markDef = computed(() => this._state()?.anims()["orrery"]);
+  protected readonly agentState = computed(() => {
+    const s = this._state();
+    const st = s?.status();
+    if (s && s.pending().length > 0) return "waiting";
+    if (st) return st.state;
+    return s?.live() ? "thinking" : "idle";
+  });
+  protected readonly stateLabel = computed(() => {
+    const s = this._state();
+    if (s?.error()) return "disconnected";
+    if (s && !s.connected()) return "connecting";
+    const st = this.agentState();
+    return st === "waiting" ? "needs you" : st;
+  });
+  private readonly footer = computed(() => (this._state() ? footerNode(this._state()!.state()) : null));
+  protected readonly model = computed(() => this.footer()?.model ?? this.banner()?.model ?? null);
+  protected readonly costLine = computed(() => {
+    const f = this.footer();
+    const parts: string[] = [];
+    if (f?.tokens != null) parts.push(`${from.kilo(f.tokens)} tok`);
+    if (f?.micro_usd != null) parts.push(from.usd(f.micro_usd));
+    return parts.join(" · ");
+  });
+  protected readonly footerFacts = computed(() => {
+    const f = this.footer();
+    const parts: string[] = [];
+    if (f?.tokens != null) parts.push(`${from.kilo(f.tokens)} tok`);
+    if (f?.micro_usd != null) parts.push(from.usd(f.micro_usd));
+    if (f?.context && f.context.limit > 0) parts.push(`ctx ${Math.round((f.context.used / f.context.limit) * 100)}%`);
+    const raw = this.footerRaw();
+    if (typeof raw?.["agents"] === "number" && raw["agents"] > 0) parts.push(`${raw["agents"]} agent${raw["agents"] === 1 ? "" : "s"}`);
+    if (typeof raw?.["tasks"] === "number" && raw["tasks"] > 0) parts.push(`${raw["tasks"]} background task${raw["tasks"] === 1 ? "" : "s"}`);
+    return parts.join(" · ");
+  });
+  private readonly footerRaw = computed(() => this.footer() as unknown as Record<string, unknown> | null);
+  protected readonly modeName = computed(() => (typeof this.footerRaw()?.["mode"] === "string" ? (this.footerRaw()!["mode"] as string) : null));
+  protected readonly views = computed(() => this.footer()?.views ?? []);
+  protected readonly currentView = computed(() => (this.footerRaw()?.["view"] as string | undefined) ?? "main");
+  protected readonly queueNote = computed(() => {
+    const s = this._state();
+    if (!s) return "";
+    if (s.queue().length > 0) return `${s.queue().length} queued · they run after this turn`;
+    return s.live() ? "queued messages run after this turn" : "Enter to send · / commands";
+  });
+  protected readonly inputMode = computed(() => this.inputNode()?.mode ?? "prompt");
+  protected readonly inputLabel = computed(() => this.inputNode()?.label ?? null);
+  protected readonly inputHint = computed(() => this.inputNode()?.hint ?? null);
+  protected readonly placeholder = computed(() => this.inputNode()?.placeholder ?? "Message…   / commands · Enter to send");
+  protected readonly commands = computed((): KjSlashCommand[] =>
+    (this.inputNode()?.commands ?? []).map((c) => ({ name: c.name, label: c.name, description: [c.args, c.summary].filter(Boolean).join(" — ") })),
+  );
+  protected readonly firstPending = computed(() => this._state()?.pending()[0]?.id ?? null);
+  protected readonly markTheme = computed(() => animTheme(this.theme(), prefersDark()));
+
+  constructor() {
+    const destroy = inject(DestroyRef);
+    destroy.onDestroy(() => this.owned?.stop());
+    effect(() => {
+      const shared = this.chatState();
+      const conn = this.connection();
+      untracked(() => this.attach(shared, conn));
+    });
+    // Follow the newest item unless the person scrolled up.
+    effect(() => {
+      this._state()?.items();
+      if (!untracked(this.following)) return;
+      queueMicrotask(() => this.toBottom());
+    });
+    // Tell the host app about each notify element once.
+    effect(() => {
+      for (const [id, n] of Object.entries(this.nodes())) {
+        if (n.type !== "element" || (n as { el?: unknown }).el !== "notify" || this.notifiedIds.has(id)) continue;
+        this.notifiedIds.add(id);
+        const p = ((n as { props?: Record<string, unknown> }).props ?? {}) as { title?: string; body?: string; off?: boolean };
+        if (!p.off) untracked(() => this.notified.emit({ title: p.title ?? "Orrery", body: p.body ?? "" }));
+      }
+    });
+    if (typeof document !== "undefined") {
+      const onKey = (e: KeyboardEvent) => this.onKey(e);
+      document.addEventListener("keydown", onKey);
+      destroy.onDestroy(() => document.removeEventListener("keydown", onKey));
+    }
+  }
+
+  private attach(shared: ChatState | null, conn: ChatConnection | null): void {
+    this.owned?.stop();
+    this.owned = null;
+    this.notifiedIds = new Set();
+    if (shared) {
+      this._state.set(shared);
+    } else if (conn) {
+      const s = new ChatState(conn);
+      this.owned = s;
+      this._state.set(s);
+      void s.run();
+    } else {
+      this._state.set(null);
+      return;
+    }
+    this.ready.emit(this._state()!);
+  }
+
+  protected onSend(text: string): void {
+    const s = this._state();
+    if (!s) return;
+    void s.send(text);
+    this.draft.set("");
+    this.following.set(true);
+  }
+
+  protected sendSecret(): void {
+    const v = this.secret();
+    if (!v) return;
+    // A secret goes as typed and is never kept: not echoed, not queued.
+    void this._state()?.connection.submit(v);
+    this.secret.set("");
+  }
+
+  protected onAnswer(e: { prompt: string; answer: ConsentAnswer }): void {
+    void this._state()?.answer(e.prompt, e.answer);
+  }
+
+  protected onIntent(e: { surface: string; value: unknown }): void {
+    void this._state()?.intent(e.surface, e.value);
+  }
+
+  protected onAct(e: UiAction): void {
+    void this._state()?.uiIntent(e.node, e.action, e.value);
+  }
+
+  protected stop(): void {
+    void this._state()?.cancel();
+  }
+
+  protected viewState(v: string): string {
+    return this.footer()?.view_states?.[v] ?? "running";
+  }
+
+  protected switchView(v: string): void {
+    void this._state()?.uiIntent("tasks", "view.switch", v === "main" ? { agent: null } : { agent: v });
+  }
+
+  protected onScroll(): void {
+    const el = this.threadEl()?.nativeElement;
+    if (!el) return;
+    this.following.set(el.scrollHeight - el.scrollTop - el.clientHeight < 48);
+  }
+
+  protected toBottom(): void {
+    const el = this.threadEl()?.nativeElement;
+    if (el) el.scrollTop = el.scrollHeight;
+    this.following.set(true);
+  }
+
+  /** Esc stops a turn in flight, or closes the overlay (decision 0005). */
+  private onKey(e: KeyboardEvent): void {
+    if (e.key !== "Escape") return;
+    const s = this._state();
+    if (!s) return;
+    if (this.overlay().length > 0) {
+      const id = this.byType("overlay")?.[0];
+      if (id) void s.uiIntent(id, "close", null);
+      return;
+    }
+    if (s.live()) void s.cancel();
+  }
+}

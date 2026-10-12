@@ -1,0 +1,217 @@
+/**
+ * One attached session, as signals: the store's state, what this client
+ * knows on top of it (folds, echoes, answers in flight, the queue), and the
+ * calls that write back. A chat and a rail can share one; each component
+ * reads, none mutates the store.
+ */
+
+import { type Signal, computed, signal } from "@angular/core";
+import { type Frame, type StoreState, SurfaceStore } from "@orrery/client";
+import type { AnimDef, UiDoc } from "@orrery/protocol";
+
+import type { ChatConnection, ConsentAnswer } from "./connection";
+import { type RailModel, rail } from "./rail";
+import { type TranscriptItem, pendingPrompts, statusNode, steerable, transcript } from "./transcript";
+
+/** A message typed while a run that does not take input is in flight. */
+export interface QueuedMessage {
+  text: string;
+  /** `queued` until the run ends, then `sending`. */
+  state: "queued" | "sending";
+}
+
+export class ChatState {
+  private readonly store = new SurfaceStore();
+  private readonly _state = signal<StoreState>(this.store.state());
+  private readonly _toggled = signal<ReadonlySet<string>>(new Set());
+  private readonly _echoes = signal<ReadonlyMap<string, string>>(new Map());
+  private readonly _answering = signal<ReadonlySet<string>>(new Set());
+  private readonly _queue = signal<readonly QueuedMessage[]>([]);
+  private readonly _now = signal<number | null>(null);
+  private readonly _error = signal<string | null>(null);
+  private readonly _ended = signal(false);
+  private readonly _connected = signal(false);
+  /** Texts sent with no turn yet to show them under. */
+  private unclaimed: string[] = [];
+  private clock: { host: number; local: number } | null = null;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private stopped = false;
+
+  /** The store's state, as of the last frame. */
+  readonly state: Signal<StoreState> = this._state.asReadonly();
+  readonly ui: Signal<UiDoc | undefined> = computed(() => this._state().ui);
+  readonly queue: Signal<readonly QueuedMessage[]> = this._queue.asReadonly();
+  /** Why the stream failed, in its words, when it did. */
+  readonly error: Signal<string | null> = this._error.asReadonly();
+  readonly ended: Signal<boolean> = this._ended.asReadonly();
+  /** The first frame arrived. */
+  readonly connected: Signal<boolean> = this._connected.asReadonly();
+
+  readonly items: Signal<TranscriptItem[]> = computed(() =>
+    transcript(this._state(), {
+      toggled: this._toggled(),
+      echoes: this._echoes(),
+      answering: this._answering(),
+      ...(this._now() !== null ? { nowMs: this._now()! } : {}),
+    }),
+  );
+  readonly rail: Signal<RailModel> = computed(() => rail(this._state()));
+  readonly live: Signal<string | null> = computed(() => this._state().live);
+  readonly pending = computed(() => pendingPrompts(this._state()));
+  readonly status = computed(() => statusNode(this._state().ui));
+  /** The animation definitions the host sent (decision 0043), by id. */
+  readonly anims: Signal<Record<string, AnimDef>> = computed(() => this._state().anims ?? {});
+
+  constructor(readonly connection: ChatConnection) {}
+
+  /** Read frames until the stream ends or [`stop`] is called. */
+  async run(): Promise<void> {
+    try {
+      for await (const frame of this.connection.frames()) {
+        if (this.stopped) return;
+        this.apply(frame);
+      }
+      this._ended.set(true);
+    } catch (e) {
+      this._error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.stopTimer();
+    }
+  }
+
+  /** Apply one frame. Public for a host that feeds frames itself. */
+  apply(frame: Frame): void {
+    const changes = this.store.apply(frame);
+    this._connected.set(true);
+    this._state.set(structuredClone(this.store.state()));
+    for (const c of changes) {
+      if (c.kind === "turn-started") {
+        const text = this.unclaimed.shift();
+        if (text !== undefined) {
+          const m = new Map(this._echoes());
+          m.set(c.turn, text);
+          this._echoes.set(m);
+        }
+      } else if (c.kind === "prompt-resolved" && this._answering().has(c.prompt)) {
+        const s = new Set(this._answering());
+        s.delete(c.prompt);
+        this._answering.set(s);
+      } else if (c.kind === "turn-settled") {
+        this.flushQueue();
+      }
+    }
+    this.syncClock();
+  }
+
+  /** A frame this build cannot parse: it still consumes its `seq` (the conformance rule). */
+  applyUnknown(seq: number, what: string): void {
+    this.store.applyUnknown(seq, what);
+    this._state.set(structuredClone(this.store.state()));
+  }
+
+  /**
+   * Send what was typed. To a run that takes input (or none running) it goes
+   * at once; behind any other run it waits in the queue and goes when that
+   * run ends (decision 0008).
+   */
+  async send(text: string): Promise<void> {
+    const t = text.trim();
+    if (t === "") return;
+    if (!steerable(this._state())) {
+      this._queue.set([...this._queue(), { text: t, state: "queued" }]);
+      return;
+    }
+    await this.deliver(t);
+  }
+
+  /** Drop a queued message before it is sent. */
+  dropQueued(index: number): void {
+    this._queue.set(this._queue().filter((_, i) => i !== index));
+  }
+
+  async answer(prompt: string, answer: ConsentAnswer): Promise<void> {
+    if (this._answering().has(prompt)) return;
+    this._answering.set(new Set([...this._answering(), prompt]));
+    try {
+      await this.connection.answer(prompt, answer);
+    } catch (e) {
+      const s = new Set(this._answering());
+      s.delete(prompt);
+      this._answering.set(s);
+      this._error.set(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  /** Stop the run in flight. */
+  async cancel(): Promise<void> {
+    const live = this._state().live;
+    if (live) await this.connection.cancel(live);
+  }
+
+  intent(surface: string, value: unknown): Promise<void> {
+    return this.connection.intent(surface, value);
+  }
+
+  uiIntent(node: string, action: string, value: unknown): Promise<void> {
+    return this.connection.uiIntent(node, action, value);
+  }
+
+  /** Open a closed fold, or close an open one. */
+  toggle(key: string): void {
+    const s = new Set(this._toggled());
+    if (s.has(key)) s.delete(key);
+    else s.add(key);
+    this._toggled.set(s);
+  }
+
+  /** Stop reading and stop the clock. */
+  stop(): void {
+    this.stopped = true;
+    this.stopTimer();
+  }
+
+  private async deliver(text: string): Promise<void> {
+    this.unclaimed.push(text);
+    try {
+      await this.connection.submit(text);
+    } catch (e) {
+      this.unclaimed = this.unclaimed.filter((x) => x !== text);
+      this._error.set(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  private flushQueue(): void {
+    const q = this._queue();
+    if (q.length === 0 || !steerable(this._state())) return;
+    const [head, ...rest] = q;
+    this._queue.set(rest);
+    void this.deliver(head!.text);
+  }
+
+  /** Keep a host-clock estimate while something counts seconds. */
+  private syncClock(): void {
+    const st = statusNode(this._state().ui);
+    const local = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (st?.since_ms != null && (this.clock === null || this.clock.host !== st.since_ms)) {
+      this.clock = { host: st.since_ms, local };
+    }
+    const counting = st !== null && st.state !== "idle" && this._state().live !== null;
+    if (counting && this.timer === null && typeof setInterval !== "undefined") {
+      this.timer = setInterval(() => this.tick(), 1000);
+    } else if (!counting) {
+      this.stopTimer();
+    }
+    this.tick();
+  }
+
+  private tick(): void {
+    if (!this.clock) return;
+    const local = typeof performance !== "undefined" ? performance.now() : Date.now();
+    this._now.set(this.clock.host + (local - this.clock.local));
+  }
+
+  private stopTimer(): void {
+    if (this.timer !== null) clearInterval(this.timer);
+    this.timer = null;
+  }
+}

@@ -1,0 +1,32 @@
+/**
+ * `@orrery/chat` — the Orrery chat as Angular + kouji-ui components, written
+ * once for the ADE and the web app (platform decision 0002, plans 05 and 06).
+ *
+ * ```ts
+ * import { AguiSession } from "@orrery/client";
+ * import { OrreryChatComponent, OrrerySessionRailComponent, sessionConnection } from "@orrery/chat";
+ *
+ * const session = AguiSession.connect("wss://relay.example/attach");
+ * connection = sessionConnection(session, "cloud-orrery-1/api-refactor");
+ * ```
+ * ```html
+ * <orrery-chat [connection]="connection" (ready)="state = $event">
+ *   <orrery-session-rail [state]="state" [openIn]="['cloud-orrery-1', 'this browser']" />
+ * </orrery-chat>
+ * ```
+ */
+
+export * from "./lib/connection";
+export * from "./lib/tier1";
+export * from "./lib/transcript";
+export * from "./lib/rail";
+export * from "./lib/chat-state";
+export { type ChatTheme, TOKENS_CSS, animTheme } from "./lib/tokens";
+export { OrreryChatComponent } from "./lib/chat.component";
+export { OrrerySessionRailComponent } from "./lib/session-rail.component";
+export { OrreryConsentComponent, CONSENT_KEYS } from "./lib/consent.component";
+export { OrreryTranscriptItemComponent } from "./lib/transcript-item.component";
+export { OrreryMarkComponent } from "./lib/mark.component";
+export { OrreryMarkdownComponent } from "./lib/markdown.component";
+export { OrrerySurfaceComponent, type SurfaceLike } from "./lib/surface.component";
+export { OrreryUiNodeComponent, type UiAction } from "./lib/ui-node.component";

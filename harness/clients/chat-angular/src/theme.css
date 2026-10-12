@@ -1,0 +1,8 @@
+/*
+ * @orrery/chat — page-level tokens, for a host that has none (the web app).
+ * The components carry their own defaults; this only lets a page pick a
+ * theme for everything at once:  <body data-orrery-theme="paper">.
+ * The ADE needs nothing: the chat reads its --panel, --ink, --accent.
+ */
+[data-orrery-theme="graphite"] { color-scheme: dark; background: #121315; color: #dee0e2; }
+[data-orrery-theme="paper"] { color-scheme: light; background: #dedede; color: #3b3b3b; }

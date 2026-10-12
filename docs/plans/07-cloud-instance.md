@@ -28,7 +28,7 @@ was a bullet of plan [03](03-cloud.md) and moves here.
 ## Work
 
 - [x] Provisioner: create / destroy an instance; cloud-init; join the relay; show state and price — server: `cloud/server` (Hetzner behind `CloudProvider`, one-time join token; `orrery node join --env-file` is assumed from plan 01)
-- [ ] Universal image: Dockerfile, CI build, version list, pre-pull on join
+- [x] Universal image: Dockerfile, CI build, version list, pre-pull on join — `cloud/image/` (Ubuntu 24.04 + mise, versions in `mise.toml`), `.github/workflows/universal-image.yml` builds and pushes `ghcr.io/kouji-dev/orrery-universal:<YYYY.MM>`; the provisioner's cloud-init pulls it on first boot
 - [ ] Session runner in the node: start a container per session, mount the workspace, memory/CPU/PID/disk limits
 - [ ] Detection → environment manifest; `.orrery/environment.toml` documented as config
 - [ ] Setup order: repo file → detected → agent self-heal on first run, proposing the file

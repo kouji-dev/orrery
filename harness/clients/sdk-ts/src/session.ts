@@ -15,12 +15,18 @@ import { HttpAgent } from "@ag-ui/client";
 
 import { OUT_OF_ORDER } from "./anim.js";
 import type { Frame } from "./events.js";
+import { AGUI_PROTOCOL_VERSION, type Hello, type Request, type Transport, framesOf, parseAddress } from "./transport.js";
+import { HttpSseTransport, sse } from "./transport-http.js";
+import { WebSocketTransport, type WebSocketCtor } from "./transport-ws.js";
 
-/** One of the three ways to reach a kernel. */
+export type { Request } from "./transport.js";
+
+/** One of the four ways to reach a kernel. */
 export type Endpoint =
   | { kind: "inproc" }
   | { kind: "pipe"; name: string }
-  | { kind: "http"; url: string; token?: string };
+  | { kind: "http"; url: string; token?: string }
+  | { kind: "ws"; url: string; token?: string };
 
 /**
  * Parse an endpoint string.
@@ -36,68 +42,98 @@ export function parseEndpoint(raw: string): Endpoint {
     if (!name) throw new Error(`\`${raw}\` is not an endpoint`);
     return { kind: "pipe", name };
   }
-  for (const scheme of ["http://", "https://"]) {
+  for (const scheme of ["http://", "https://", "ws://", "wss://"]) {
     if (!raw.startsWith(scheme)) continue;
     const rest = raw.slice(scheme.length);
     const at = rest.indexOf("@");
     const token = at > 0 ? rest.slice(0, at) : undefined;
     const host = (at >= 0 ? rest.slice(at + 1) : rest).replace(/\/+$/, "");
     if (!host) throw new Error(`\`${raw}\` is not an endpoint`);
-    return { kind: "http", url: `${scheme}${host}`, token };
+    const kind = scheme.startsWith("ws") ? "ws" : "http";
+    return token === undefined ? { kind, url: `${scheme}${host}` } : { kind, url: `${scheme}${host}`, token };
   }
   throw new Error(
-    `\`${raw}\` is not an endpoint: expected \`inproc:\`, \`pipe:<name>\` or \`http://[token@]host:port\``,
+    `\`${raw}\` is not an endpoint: expected \`inproc:\`, \`pipe:<name>\`, \`http://[token@]host:port\` or \`ws://[token@]host:port/path\``,
   );
 }
-
-/** A control request, as `orrery-proto` spells it. */
-export type Request = Record<string, unknown> & { t: string; id: string };
 
 function reqId(): string {
   return crypto.randomUUID();
 }
 
-/** A connected session over HTTP + SSE. */
+
 /** The CUSTOM frame a watched key's change arrives as (decision 0016). */
 export const STATE_CHANGED = "orrery.state.changed";
 
+/** Options for [`AguiSession.connect`] beyond the endpoint. */
+export interface SessionConnectOptions {
+  /** The `WebSocket` implementation for a `ws://` endpoint (the global one when absent). */
+  WebSocket?: WebSocketCtor;
+}
+
+/**
+ * A connected session, over any [`Transport`].
+ *
+ * `AguiSession.connect("http://…")` is the HTTP + SSE transport it always was;
+ * `ws://…` is the WebSocket transport; [`AguiSession.over`] takes any other.
+ * Drawing code holds an `AguiSession` and never learns which.
+ */
 export class AguiSession {
-  private readonly agent: HttpAgent;
+  private agent: HttpAgent | null = null;
   private lastSeq: number | null = null;
   private declared: { client: string; draws: string[] } | null = null;
+  private machine: string | null = null;
   /** Watch id → callback, for `orrery.state.changed` frames (decision 0016). */
   private readonly watchers = new Map<number, (value: unknown) => void>();
 
   private constructor(
-    private readonly url: string,
-    private readonly token: string | undefined,
+    readonly transport: Transport,
     private session: string | null,
-  ) {
-    this.agent = new HttpAgent({
-      url: `${url}/run`,
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-  }
+  ) {}
 
-  /** Connect to an endpoint. Only `http://` is reachable from TypeScript. */
-  static connect(endpoint: Endpoint | string): AguiSession {
+  /** Connect to an endpoint: `http(s)://` or `ws(s)://`. */
+  static connect(endpoint: Endpoint | string, options: SessionConnectOptions = {}): AguiSession {
     const parsed = typeof endpoint === "string" ? parseEndpoint(endpoint) : endpoint;
-    if (parsed.kind !== "http") {
-      throw new Error(
-        `${parsed.kind} is not reachable from TypeScript; use the HTTP listener`,
+    if (parsed.kind === "http") {
+      return new AguiSession(new HttpSseTransport({ url: parsed.url, ...(parsed.token ? { token: parsed.token } : {}) }), null);
+    }
+    if (parsed.kind === "ws") {
+      return new AguiSession(
+        new WebSocketTransport({
+          url: parsed.url,
+          ...(parsed.token ? { token: parsed.token } : {}),
+          ...(options.WebSocket ? { WebSocket: options.WebSocket } : {}),
+        }),
+        null,
       );
     }
-    return new AguiSession(parsed.url, parsed.token, null);
+    throw new Error(
+      `${parsed.kind} is not reachable from this entry; use the HTTP or WebSocket listener (or \`@orrery/client/node\` for the client channel)`,
+    );
   }
 
-  /** The stock `@ag-ui/client` agent, unmodified, for anyone who wants it. */
+  /** A session over a transport this SDK did not build. */
+  static over(transport: Transport): AguiSession {
+    return new AguiSession(transport, null);
+  }
+
+  /** The stock `@ag-ui/client` agent, unmodified, for anyone who wants it. HTTP only. */
   httpAgent(): HttpAgent {
+    const t = this.http("httpAgent()");
+    const auth = t.headers()["Authorization"];
+    this.agent ??= new HttpAgent({ url: `${t.url}/run`, headers: auth ? { Authorization: auth } : {} });
     return this.agent;
   }
 
   /** The last `seq` this session has seen. */
   seq(): number | null {
     return this.lastSeq;
+  }
+
+  /** The session attached to, as `[machine/]session`. */
+  address(): string | null {
+    if (!this.session) return null;
+    return this.machine ? `${this.machine}/${this.session}` : this.session;
   }
 
   /**
@@ -110,25 +146,40 @@ export class AguiSession {
     this.declared = { client, draws: [...draws] };
   }
 
-  /** Attach to a session, optionally replaying from where this client left off. */
-  async attach(session: string, since?: number): Promise<void> {
-    this.session = session;
+  /**
+   * Attach to a session, `[machine/]session`, optionally replaying from where
+   * this client left off.
+   *
+   * Over HTTP this is the `session.attach` request it always was. Over a
+   * transport whose `Hello` names the session (the WebSocket), the address is
+   * remembered and travels in the next `events()`'s `Hello`, as on the pipe.
+   */
+  async attach(address: string, since?: number): Promise<void> {
+    const a = parseAddress(address);
+    this.session = a.session;
+    this.machine = a.machine;
+    if (this.transport.kind !== "http") return;
     await this.control({
       t: "session.attach",
       id: reqId(),
-      session,
+      session: a.session,
       ...(since === undefined ? {} : { since }),
     });
   }
 
-  /** Submit a turn. */
-  async submit(text: string): Promise<string> {
+  /**
+   * Submit a turn. Resolves with the turn's id where the transport answers
+   * requests (HTTP), and `null` where it does not (the WebSocket and the pipe:
+   * the turn shows up as its `RUN_STARTED`).
+   */
+  async submit(text: string): Promise<string | null> {
     const answer = await this.control({
       t: "turn.submit",
       id: reqId(),
       session: this.requireSession(),
       input: { text },
     });
+    if (answer === null || answer === undefined) return null;
     const turn = (answer as { turn?: string }).turn;
     if (!turn) throw new Error(`no turn id in ${JSON.stringify(answer)}`);
     return turn;
@@ -185,6 +236,7 @@ export class AguiSession {
    * call an extension makes in any runtime: `onChange` gets the key's value
    * now, then every change, picked out of the `events()` stream. Resolves to
    * `stop()`. Rejects, naming the key, when it does not exist or is private.
+   * Needs a transport that answers requests (HTTP).
    */
   async watch(ext: string, key: string, onChange: (value: unknown) => void): Promise<() => Promise<void>> {
     const answer = (await this.control({
@@ -193,7 +245,10 @@ export class AguiSession {
       session: this.requireSession(),
       ext,
       key,
-    })) as { watch: number; value: unknown };
+    })) as { watch: number; value: unknown } | null;
+    if (answer === null) {
+      throw new Error(`watch needs a transport that answers requests; ${this.transport.kind} does not`);
+    }
     this.watchers.set(answer.watch, onChange);
     onChange(answer.value);
     let stopped = false;
@@ -224,34 +279,39 @@ export class AguiSession {
   }
 
   /**
-   * Every frame of the session, from now (or from `since`) on: `GET /events`,
-   * parsed as SSE.
+   * Every frame of the session, from now (or from `since`) on: the transport's
+   * `Hello`, then its frames.
    *
    * The passive half: a client that subscribes here sees every run — its own
    * and anybody else's — and the screen the host declares, which the kernel
    * re-sends on every subscription. `run` only ever sees the run it started.
    */
   async *events(since?: number): AsyncGenerator<Frame> {
-    const params = new URLSearchParams();
-    if (since !== undefined) params.set("since", String(since));
+    const hello: Hello = { format: "json", protocol: AGUI_PROTOCOL_VERSION };
+    if (since !== undefined) hello.since = since;
+    // Over HTTP the session travels in `session.attach`, as it always has.
+    if (this.transport.kind !== "http") {
+      if (this.session) hello.session = this.session;
+      if (this.machine) hello.machine = this.machine;
+    }
     if (this.declared) {
-      params.set("client", this.declared.client);
-      params.set("draws", this.declared.draws.join(","));
+      hello.client = this.declared.client;
+      hello.draws = this.declared.draws;
     }
-    const query = params.size > 0 ? `?${params.toString()}` : "";
-    const response = await fetch(`${this.url}/events${query}`, {
-      headers: this.headers(),
-    });
-    if (!response.ok || !response.body) {
-      // A refusal says why in its body (a required element missing).
-      const why = response.ok ? "" : await response.text().catch(() => "");
-      throw new Error(`GET /events: ${response.status}${why ? ` ${why}` : ""}`);
+    await this.transport.connect(hello);
+    for await (const frame of framesOf(this.transport)) {
+      this.seen(frame);
+      yield frame;
     }
-    yield* this.sse(response.body);
+  }
+
+  /** `events()` from where this session left off: what a renderer's `frames()` wants. */
+  frames(): AsyncIterable<Frame> {
+    return this.events(this.lastSeq ?? undefined);
   }
 
   /**
-   * Start a run and yield its frames.
+   * Start a run and yield its frames. HTTP only.
    *
    * `POST /run` with a `RunAgentInput`, parsed as SSE. `@ag-ui/client` would
    * give the same events with its own subscriber API; this form exists because
@@ -259,9 +319,10 @@ export class AguiSession {
    * resumption story.
    */
   async *run(text: string): AsyncGenerator<Frame> {
-    const response = await fetch(`${this.url}/run`, {
+    const t = this.http("run()");
+    const response = await fetch(`${t.url}/run`, {
       method: "POST",
-      headers: this.headers(),
+      headers: t.headers(),
       body: JSON.stringify({
         threadId: this.requireSession(),
         messages: [{ role: "user", content: text }],
@@ -270,39 +331,25 @@ export class AguiSession {
     if (!response.ok || !response.body) {
       throw new Error(`POST /run: ${response.status}`);
     }
-    yield* this.sse(response.body);
-  }
-
-  /** An SSE body, as frames. */
-  private async *sse(body: ReadableStream<Uint8Array>): AsyncGenerator<Frame> {
-    const reader = body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return;
-      buffer += decoder.decode(value, { stream: true });
-      let at = buffer.indexOf("\n\n");
-      while (at >= 0) {
-        const block = buffer.slice(0, at);
-        buffer = buffer.slice(at + 2);
-        for (const line of block.split("\n")) {
-          if (!line.startsWith("data: ")) continue;
-          const frame = JSON.parse(line.slice("data: ".length)) as Frame;
-          if (frame.seq !== OUT_OF_ORDER) this.lastSeq = frame.seq;
-          this.dispatch(frame);
-          yield frame;
-        }
-        at = buffer.indexOf("\n\n");
-      }
+    for await (const frame of sse(response.body)) {
+      this.seen(frame);
+      yield frame;
     }
   }
 
-  private headers(): Record<string, string> {
-    return {
-      "content-type": "application/json",
-      ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
-    };
+  /** Stop the stream. */
+  async close(): Promise<void> {
+    await this.transport.close();
+  }
+
+  private seen(frame: Frame): void {
+    if (frame.seq !== OUT_OF_ORDER) this.lastSeq = frame.seq;
+    this.dispatch(frame);
+  }
+
+  private http(what: string): HttpSseTransport {
+    if (this.transport instanceof HttpSseTransport) return this.transport;
+    throw new Error(`${what} is HTTP-only; over ${this.transport.kind}, use submit() and events()`);
   }
 
   private requireSession(): string {
@@ -311,14 +358,6 @@ export class AguiSession {
   }
 
   private async control(request: Request): Promise<unknown> {
-    const response = await fetch(`${this.url}/control`, {
-      method: "POST",
-      headers: this.headers(),
-      body: JSON.stringify(request),
-    });
-    // The host's refusal says what was wrong ("no state `theme.history`
-    // visible here"): keep it, rather than a bare status.
-    if (!response.ok) throw new Error(`POST /control: ${response.status} ${await response.text().catch(() => "")}`.trim());
-    return response.json();
+    return this.transport.send(request);
   }
 }

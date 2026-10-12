@@ -21,8 +21,8 @@ looks the same as a local one.
 
 ## Work
 
-- [ ] Chat component on the TS SDK: messages, tool lines, reasoning, consent, status, the mark (`@orrery/anim` browser entry: SVG drawn directly, no resvg)
-- [ ] Passes `harness/clients/conformance` (every Tier 1 element, harness decision 0042)
+- [x] Chat component on the TS SDK: messages, tool lines, reasoning, consent, status, the mark (`@orrery/anim` browser entry: SVG drawn directly, no resvg)
+- [x] Passes `harness/clients/conformance` (every Tier 1 element, harness decision 0042)
 - [ ] ADE panel: pick a machine and session, or start one on the local node
 - [ ] Start a local node from the ADE when none is running
 - [ ] E2E spec for the panel (`playwright test e2e/<chat>.spec.ts`)

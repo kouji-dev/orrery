@@ -1,0 +1,354 @@
+/**
+ * `orrery-ui-node`: one node of the UI document the host declares (harness
+ * decision 0002), wherever it sits — the thread, the dock, the overlay, the
+ * footer. The Tier 1 elements that arrive as `element` nodes (`trust`,
+ * `toast`, `retry`, `update`, `exit`, `notify`, `mode`) are drawn from their
+ * `@orrery/cells` view models, the same props the terminal clients draw.
+ *
+ * A choice goes back as `ui.intent { node, action, value }` — `choose` with
+ * the option's index for an element, the list's own action with the item's
+ * value — exactly as the terminal clients send it.
+ */
+
+import { ChangeDetectionStrategy, Component, computed, input, output } from "@angular/core";
+import { KjButtonComponent, KjKbdComponent, KjProgressBarComponent } from "@kouji-ui/components";
+import { el, from } from "@orrery/cells";
+import type { Node, UiDoc } from "@orrery/protocol";
+
+import { OrrerySurfaceComponent } from "./surface.component";
+import { TIER1_ELEMENTS } from "./tier1";
+
+/** An action on a node, for `ChatConnection.uiIntent`. */
+export interface UiAction {
+  node: string;
+  action: string;
+  value: unknown;
+}
+
+const MODE_LABEL: Record<string, string> = { default: "default", accept: "accept edits", plan: "plan", bypass: "bypass permissions" };
+const MODES = ["default", "accept", "plan", "bypass"];
+
+@Component({
+  selector: "orrery-ui-node",
+  standalone: true,
+  imports: [OrrerySurfaceComponent, KjButtonComponent, KjKbdComponent, KjProgressBarComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    "[attr.data-type]": "node()?.type ?? null",
+    "[attr.data-el]": "elName()",
+  },
+  template: `
+    @if (node(); as n) {
+      @switch (n.type) {
+        @case ("surface") {
+          <orrery-surface [surface]="surfaceOf(n)" (intent)="intent.emit($event)" />
+        }
+        @case ("list") {
+          <div class="list" role="listbox" [attr.aria-label]="listTitle(n)">
+            @for (it of listItems(n); track it.value) {
+              <button type="button" role="option" class="row" [disabled]="it.disabled || !listAction(n)" [attr.aria-selected]="it.value === listSelected(n)" (click)="act(listAction(n), it.value)">
+                <span class="label">{{ it.label }}</span>
+                @if (it.detail) {
+                  <span class="detail">{{ it.detail }}</span>
+                }
+              </button>
+            } @empty {
+              <div class="muted">nothing to choose</div>
+            }
+          </div>
+        }
+        @case ("button") {
+          <kj-button kjVariant="primary" kjSize="sm" (click)="act(buttonAction(n), null)">{{ buttonLabel(n) }}</kj-button>
+        }
+        @case ("command") {
+          <div class="command">
+            <div class="line"><span class="prompt">$</span> {{ commandLine(n) }}<span class="exit">{{ commandExit(n) }}</span></div>
+            @if (commandOutput(n); as out) {
+              <pre class="out">{{ out }}</pre>
+            }
+          </div>
+        }
+        @case ("collapsible") {
+          <details class="coll" [open]="collOpen(n)">
+            <summary>{{ collTitle(n) }}</summary>
+            @for (c of n.children ?? []; track c) {
+              <orrery-ui-node [doc]="doc()" [id]="c" (act)="act$.emit($event)" (intent)="intent.emit($event)" />
+            }
+          </details>
+        }
+        @case ("element") {
+          @switch (elName()) {
+            @case ("trust") {
+              <section class="card trust" aria-label="Trust this folder">
+                <div class="title"><span class="warn">▲</span> Do you trust the files in this folder?</div>
+                <div class="path">{{ p()["path"] }}</div>
+                <p class="muted">{{ trustFound() }}</p>
+                @for (f of trustLines(); track $index) {
+                  <div class="mono">{{ f }}</div>
+                }
+                @if (p()["error"]) {
+                  <div class="err">✗ {{ p()["error"] }}</div>
+                }
+                <div class="opts">
+                  @for (o of trustOptions(); track $index) {
+                    <kj-button [kjVariant]="$index === 0 ? 'primary' : $index === trustOptions().length - 1 ? 'destructive' : 'outline'" kjSize="sm" [kjDisabled]="!!p()['error'] && $index === 0" (click)="choose($index)">{{ $index + 1 }}. {{ o }}</kj-button>
+                  }
+                </div>
+              </section>
+            }
+            @case ("toast") {
+              <div class="toasts" role="status">
+                @for (t of toasts(); track $index) {
+                  <div class="toast" [attr.data-kind]="t.kind"><span class="g">{{ t.kind === "info" ? "i" : t.kind === "warning" ? "▲" : "✓" }}</span>{{ t.text }}</div>
+                }
+              </div>
+            }
+            @case ("retry") {
+              <div class="retry" role="status" [attr.data-state]="p()['state'] ?? 'waiting'">
+                @if ((p()["state"] ?? "waiting") === "waiting") {
+                  <span class="warn">▲</span> {{ p()["text"] }} <b>{{ p()["countdown"] }}</b>
+                  <kj-progress-bar kjSize="xs" kjVariant="warning" [kjValue]="num('left')" [kjMax]="10" kjAriaLabel="Time until the retry" />
+                  <kj-button kjVariant="outline" kjSize="sm" (click)="act('retry', null)">Retry now</kj-button>
+                } @else if (p()["state"] === "retrying") {
+                  <span class="live"></span> {{ p()["text"] }}
+                } @else {
+                  <span class="err">✗ {{ p()["text"] }}</span>
+                }
+              </div>
+            }
+            @case ("update") {
+              <div class="update" [attr.data-state]="p()['state'] ?? 'available'">
+                @switch (p()["state"] ?? "available") {
+                  @case ("installing") { ↑ installing {{ p()["latest"] }} <kj-progress-bar kjSize="xs" [kjValue]="num('progress')" [kjMax]="100" kjAriaLabel="Installing the update" /> }
+                  @case ("failed") { <span class="err">✗ {{ p()["error"] }}</span> }
+                  @case ("managed") { ↑ {{ p()["latest"] }} available · updates are managed by your org }
+                  @case ("done") { <span class="ok">✓</span> updated to {{ p()["latest"] }} · restart to apply }
+                  @default { ↑ orrery {{ p()["latest"] }} available <span class="muted">(you have {{ p()["current"] }})</span> }
+                }
+              </div>
+            }
+            @case ("exit") {
+              <section class="card exit" aria-label="Session ended">
+                <div class="title">orrery <span class="muted">· {{ p()["harness"] ?? "" }} · session ended</span></div>
+                @for (r of exitRows(); track $index) {
+                  <div class="kv"><span class="muted">{{ r[0] }}</span><span>{{ r[1] }}</span></div>
+                }
+                @if (p()["error"]) {
+                  <div class="err">✗ {{ p()["error"] }}</div>
+                } @else if (p()["resume"]) {
+                  <div class="kv"><span class="muted">resume</span><code>{{ p()["resume"] }}</code></div>
+                }
+              </section>
+            }
+            @case ("notify") {
+              <div class="notify" role="status">
+                <b>{{ p()["title"] }}</b>
+                @if (p()["body"]) { <span class="muted"> · {{ p()["body"] }}</span> }
+                @if (p()["off"]) { <span class="muted"> · notifications off</span> }
+              </div>
+            }
+            @case ("mode") {
+              <div class="mode" [attr.data-mode]="modeNow()">
+                @if (p()["state"] === "error") {
+                  <span class="err">✗ {{ p()["note"] }}</span>
+                } @else if (p()["state"] === "locked") {
+                  <span class="muted">{{ p()["note"] }}</span>
+                } @else if (p()["state"] === "all") {
+                  @for (m of modes; track m) {
+                    <div><span class="badge">{{ modeLabel(m) }}</span></div>
+                  }
+                } @else {
+                  mode → <span class="badge">{{ modeLabel(modeNow()) }}</span>
+                  <span class="muted"> · next: {{ modeLabel(modeNext()) }}</span>
+                  <kj-kbd kjSize="sm">shift+tab</kj-kbd>
+                }
+              </div>
+            }
+            @default {
+              <!-- A Tier 2 element (decision 0042 open question): drawn as its name and props, never dropped silently. -->
+              <div class="tier2" [attr.data-el]="elName()">
+                <span class="muted">{{ elName() }}</span>
+                @if (choices() !== null) {
+                  <div class="opts">
+                    @for (i of range(choices()!); track i) {
+                      <kj-button kjVariant="outline" kjSize="sm" (click)="choose(i)">{{ i + 1 }}</kj-button>
+                    }
+                  </div>
+                }
+              </div>
+            }
+          }
+        }
+        @case ("status") {
+          <div class="status" [attr.data-state]="statusState(n)">{{ statusTitle(n) }}</div>
+        }
+        @default {
+          @for (c of n.children ?? []; track c) {
+            <orrery-ui-node [doc]="doc()" [id]="c" (act)="act$.emit($event)" (intent)="intent.emit($event)" />
+          }
+        }
+      }
+    }
+  `,
+  styles: [
+    `
+      :host { display: block; font-size: 13px; }
+      .muted { color: var(--oc-ink-3); }
+      .warn { color: var(--oc-attn); }
+      .err { color: var(--oc-del); }
+      .ok { color: var(--oc-add); }
+      .mono, code { font: 12px var(--oc-font-mono); }
+      .card { border: 1px solid var(--oc-hair); border-radius: var(--oc-r-md); background: var(--oc-panel); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+      .card.trust { border-color: color-mix(in oklch, var(--oc-attn), transparent 55%); }
+      .title { font-weight: 500; }
+      .path { font: 13px var(--oc-font-mono); }
+      p { margin: 0; }
+      .opts { display: flex; flex-wrap: wrap; gap: 8px; }
+      .list { display: flex; flex-direction: column; border: 1px solid var(--oc-hair); border-radius: var(--oc-r-md); overflow: hidden; }
+      .row { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; padding: 7px 11px; cursor: pointer; border-bottom: 1px solid var(--oc-hair); }
+      .row:last-child { border-bottom: 0; }
+      .row:hover, .row:focus-visible, .row[aria-selected="true"] { background: color-mix(in oklch, var(--oc-accent), transparent 88%); }
+      .row:focus-visible { box-shadow: inset 0 0 0 2px var(--oc-accent); }
+      .row[disabled] { cursor: default; color: var(--oc-ink-4); }
+      .detail { font-size: 12px; color: var(--oc-ink-3); }
+      .command { font: 12px/18px var(--oc-font-mono); background: var(--oc-code-bg); border: 1px solid var(--oc-hair); border-radius: var(--oc-r-sm); padding: 6px 10px; }
+      .command .prompt { color: var(--oc-ink-4); }
+      .command .exit { float: right; color: var(--oc-ink-4); }
+      .out { margin: 4px 0 0; white-space: pre-wrap; color: var(--oc-ink-2); }
+      .coll summary { cursor: pointer; color: var(--oc-ink-2); }
+      .toasts { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+      .toast { display: inline-flex; gap: 7px; padding: 4px 10px; border-radius: var(--oc-r-pill); border: 1px solid var(--oc-hair); background: var(--oc-panel-2); font-size: 12px; }
+      .toast .g { color: var(--oc-add); }
+      .toast[data-kind="info"] .g { color: var(--oc-live); }
+      .toast[data-kind="warning"] .g { color: var(--oc-attn); }
+      .retry, .update, .notify, .mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font: 12px var(--oc-font-mono); color: var(--oc-ink-2); }
+      .retry kj-progress-bar, .update kj-progress-bar { flex: 1 1 80px; }
+      .live { width: 6px; height: 6px; border-radius: 50%; background: var(--oc-live); animation: oc-pulse 1.4s ease-in-out infinite; }
+      .badge { padding: 1px 7px; border-radius: var(--oc-r-pill); border: 1px solid color-mix(in oklch, var(--oc-accent), transparent 55%); background: color-mix(in oklch, var(--oc-accent), transparent 88%); color: var(--oc-accent-ink); }
+      .kv { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px; font: 12px var(--oc-font-mono); }
+      .tier2 { display: flex; flex-direction: column; gap: 6px; font: 12px var(--oc-font-mono); }
+      .status { font: 12px var(--oc-font-mono); color: var(--oc-ink-3); }
+      @keyframes oc-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .55 } }
+    `,
+  ],
+})
+export class OrreryUiNodeComponent {
+  readonly doc = input.required<UiDoc>();
+  readonly id = input.required<string>();
+  /** A choice made on this node or one under it. */
+  readonly act$ = output<UiAction>({ alias: "act" });
+  readonly intent = output<{ surface: string; value: unknown }>();
+
+  protected readonly modes = MODES;
+  protected readonly node = computed((): Node | undefined => this.doc().nodes[this.id()]);
+  protected readonly elName = computed(() => {
+    const n = this.node();
+    return n?.type === "element" ? String((n as { el?: unknown }).el ?? "") : null;
+  });
+  /** The element's props (its `@orrery/cells` view model). */
+  protected readonly p = computed((): Record<string, unknown> => {
+    const n = this.node() as { props?: unknown } | undefined;
+    const props = n?.props;
+    return props && typeof props === "object" && !Array.isArray(props) ? (props as Record<string, unknown>) : {};
+  });
+  protected readonly choices = computed(() => (this.elName() ? from.options(this.elName()!, this.p()) : null));
+  protected readonly tier1 = computed(() => this.elName() !== null && (TIER1_ELEMENTS as readonly string[]).includes(this.elName()!));
+
+  protected readonly trustOptions = computed(() => {
+    const o = (this.p() as unknown as el.sessions.TrustView).options ?? [];
+    return o.length > 0 ? o : ["Yes, trust this folder", "Trust for this session only", "No, exit"];
+  });
+  protected readonly trustFound = computed(() => {
+    const t = this.p() as unknown as el.sessions.TrustView;
+    const files = t.files ?? [];
+    const hooks = t.hooks ?? [];
+    const mcp = t.mcp ?? [];
+    const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+    if (files.length > 0) return `Orrery can read, edit and run files here. It found ${n(files.length, "file", "files")} that will load with your permissions:`;
+    if (hooks.length === 0 && mcp.length === 0) return "Orrery can read, edit and run files here. It found no hooks or servers in .orrery/.";
+    return `Orrery can read, edit and run files here. It found ${n(hooks.length, "hook", "hooks")} and ${n(mcp.length, "MCP server", "MCP servers")} in .orrery/ that will run with your permissions:`;
+  });
+  protected readonly trustLines = computed(() => {
+    const t = this.p() as unknown as el.sessions.TrustView;
+    if ((t.files ?? []).length > 0) return t.files!;
+    const out: string[] = [];
+    if ((t.hooks ?? []).length > 0) out.push(`hooks  ${t.hooks!.join(" · ")}`);
+    if ((t.mcp ?? []).length > 0) out.push(`mcp    ${t.mcp!.join(" · ")}`);
+    return out;
+  });
+  protected readonly toasts = computed(() => ((this.p() as unknown as el.feedback.ToastView).toasts ?? []).slice(-2));
+  protected readonly exitRows = computed(() => (this.p() as unknown as el.feedback.ExitView).rows ?? []);
+  protected readonly modeNow = computed(() => String(this.p()["mode"] ?? "default"));
+  protected readonly modeNext = computed(() => {
+    const next = this.p()["next"];
+    if (typeof next === "string") return next;
+    return MODES[(Math.max(MODES.indexOf(this.modeNow()), 0) + 1) % MODES.length]!;
+  });
+
+  protected num(key: string): number {
+    const v = this.p()[key];
+    return typeof v === "number" ? v : 0;
+  }
+
+  protected modeLabel(m: string): string {
+    return MODE_LABEL[m] ?? m;
+  }
+
+  protected range(n: number): number[] {
+    return Array.from({ length: n }, (_, i) => i);
+  }
+
+  protected choose(i: number): void {
+    this.act("choose", i);
+  }
+
+  protected act(action: string | null | undefined, value: unknown): void {
+    if (!action) return;
+    this.act$.emit({ node: this.id(), action, value });
+  }
+
+  // Narrowing helpers: the template cannot narrow a union by `type`.
+  protected surfaceOf(n: Node) {
+    return (n as Extract<Node, { type: "surface" }>).surface;
+  }
+  protected listItems(n: Node) {
+    return ((n as { items?: { label: string; value: string; detail?: string | null; disabled?: boolean }[] }).items ?? []);
+  }
+  protected listAction(n: Node): string | null {
+    return ((n as { action?: string | null }).action ?? null);
+  }
+  protected listSelected(n: Node): string | null {
+    return ((n as { selected?: string | null }).selected ?? null);
+  }
+  protected listTitle(n: Node): string {
+    return String((n as { title?: unknown }).title ?? "Choices");
+  }
+  protected buttonAction(n: Node): string {
+    return String((n as { action?: unknown }).action ?? "press");
+  }
+  protected buttonLabel(n: Node): string {
+    return String((n as { label?: unknown }).label ?? "");
+  }
+  protected commandLine(n: Node): string {
+    return String((n as { line?: unknown }).line ?? "");
+  }
+  protected commandExit(n: Node): string {
+    const e = (n as { exit?: number | null }).exit;
+    return e != null ? `exit ${e}` : "";
+  }
+  protected commandOutput(n: Node): string {
+    return String((n as { output?: unknown }).output ?? "").trimEnd();
+  }
+  protected collOpen(n: Node): boolean {
+    return (n as { open?: boolean }).open === true;
+  }
+  protected collTitle(n: Node): string {
+    return String((n as { title?: unknown }).title ?? "");
+  }
+  protected statusState(n: Node): string {
+    return String((n as { state?: unknown }).state ?? "idle");
+  }
+  protected statusTitle(n: Node): string {
+    return String((n as { title?: unknown }).title ?? "");
+  }
+}

@@ -1,0 +1,259 @@
+/**
+ * `orrery-surface`: every core surface (plan 09's twelve), drawn on the web.
+ * The transcript draws tool calls, diffs and messages in the design's own
+ * cards; this draws the rest wherever they land — a turn, the thread, the dock.
+ * A question or a form answers through `intent`, never by writing state.
+ */
+
+import { ChangeDetectionStrategy, Component, computed, input, output, signal } from "@angular/core";
+import { KjButtonComponent, KjProgressBarComponent } from "@kouji-ui/components";
+import type { Surface, SurfaceKind, TreeNode } from "@orrery/protocol";
+
+import { OrreryMarkdownComponent } from "./markdown.component";
+
+/** A surface's id and kind: a store `SurfaceView` or a protocol `Surface`. */
+export interface SurfaceLike {
+  id?: string | null;
+  status?: string | null;
+  kind: SurfaceKind;
+}
+
+interface TreeRow {
+  depth: number;
+  label: string;
+  open: boolean;
+  leaf: boolean;
+}
+
+function treeRows(nodes: TreeNode[], depth = 0, out: TreeRow[] = []): TreeRow[] {
+  for (const n of nodes) {
+    const kids = n.children ?? [];
+    out.push({ depth, label: n.label, open: n.expanded ?? false, leaf: kids.length === 0 });
+    if (n.expanded) treeRows(kids, depth + 1, out);
+  }
+  return out;
+}
+
+const TASK_GLYPH: Record<string, string> = { done: "✓", running: "●", failed: "✗", cancelled: "■", pending: "○" };
+
+@Component({
+  selector: "orrery-surface",
+  standalone: true,
+  imports: [OrreryMarkdownComponent, KjButtonComponent, KjProgressBarComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { "[attr.data-kind]": "k().t" },
+  template: `
+    @switch (k().t) {
+      @case ("text") {
+        <span class="text" [attr.data-style]="text().style ?? null">{{ text().value }}</span>
+      }
+      @case ("markdown") {
+        <orrery-markdown [source]="md().value" [streaming]="!md().complete" />
+      }
+      @case ("table") {
+        <div class="scroll">
+          <table>
+            <thead><tr>@for (c of table().columns; track $index) {<th>{{ c }}</th>}</tr></thead>
+            <tbody>
+              @for (r of table().rows ?? []; track $index) {
+                <tr>@for (cell of r; track $index) {<td [attr.data-style]="cell.style ?? null">{{ cell.text }}</td>}</tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+      @case ("tree") {
+        <ul class="tree" role="tree">
+          @for (r of tree(); track $index) {
+            <li role="treeitem" [style.padding-left.px]="r.depth * 14" [attr.aria-expanded]="r.leaf ? null : r.open">
+              <span class="chev">{{ r.leaf ? "·" : r.open ? "▾" : "▸" }}</span>{{ r.label }}
+            </li>
+          }
+        </ul>
+      }
+      @case ("diff") {
+        <div class="diff">
+          <div class="path">{{ diff().path }}</div>
+          @for (h of diff().hunks ?? []; track $index) {
+            @for (l of h.lines; track $index) {
+              <div class="dl" [attr.data-kind]="l.kind"><span class="sign">{{ l.kind === "add" ? "+" : l.kind === "remove" ? "-" : " " }}</span><span>{{ l.text }}</span></div>
+            }
+          }
+        </div>
+      }
+      @case ("progress") {
+        <div class="progress">
+          <span class="label">{{ progress().label }}</span>
+          <kj-progress-bar kjSize="sm" [kjValue]="progress().done ?? 0" [kjMax]="progress().total ?? 100" [kjAriaLabel]="progress().label" />
+          <span class="count">{{ progress().done ?? 0 }}@if (progress().total != null) {/{{ progress().total }}}</span>
+        </div>
+      }
+      @case ("stream") {
+        <div class="stream"><span class="live" [attr.data-status]="surface().status ?? null"></span>{{ stream().id }} · {{ surface().status ?? "running" }}</div>
+      }
+      @case ("task") {
+        <ul class="tasks">
+          @for (i of task().items ?? []; track i.id) {
+            <li [attr.data-status]="i.status"><span class="g">{{ glyph(i.status) }}</span>{{ i.label }}</li>
+          }
+        </ul>
+      }
+      @case ("question") {
+        <div class="question">
+          <div class="prompt">{{ question().prompt }}</div>
+          <div class="choices">
+            @for (c of question().choices ?? []; track c.value) {
+              <kj-button [kjVariant]="c.value === question().default ? 'primary' : 'outline'" kjSize="sm" [kjDisabled]="answered()" (click)="answer(c.value)">{{ c.label }}</kj-button>
+            }
+          </div>
+          @if (question().free) {
+            <form class="free" (submit)="$event.preventDefault(); answer(free.value)">
+              <input #free class="field" type="text" aria-label="Your answer" placeholder="Type an answer" [disabled]="answered()" />
+              <kj-button kjVariant="outline" kjSize="sm" kjType="submit" [kjDisabled]="answered()">Send</kj-button>
+            </form>
+          }
+        </div>
+      }
+      @case ("form") {
+        <form class="form" (submit)="$event.preventDefault(); submitForm($event)">
+          @for (f of form().fields ?? []; track f.name) {
+            <label class="f">
+              <span>{{ f.label }}@if (f.required) {<span aria-hidden="true"> *</span>}</span>
+              @if (fieldKind(f) === "bool") {
+                <input type="checkbox" [name]="f.name" [checked]="f.default === 'true'" />
+              } @else if (fieldKind(f) === "secret") {
+                <input class="field" type="password" [name]="f.name" [required]="f.required" autocomplete="off" />
+              } @else if (fieldKind(f) === "choice") {
+                <select class="field" [name]="f.name" [required]="f.required">
+                  @for (c of choices(f); track c.value) {
+                    <option [value]="c.value" [selected]="c.value === f.default">{{ c.label }}</option>
+                  }
+                </select>
+              } @else if (fieldKind(f) === "number") {
+                <input class="field" type="number" [name]="f.name" [required]="f.required" [value]="f.default ?? ''" />
+              } @else {
+                <input class="field" type="text" [name]="f.name" [required]="f.required" [value]="f.default ?? ''" />
+              }
+            </label>
+          }
+          <kj-button kjVariant="primary" kjSize="sm" kjType="submit" [kjDisabled]="answered()">{{ form().submit || "Submit" }}</kj-button>
+        </form>
+      }
+      @case ("stack") {
+        <div class="stack" [attr.data-dir]="stack().dir">
+          @if (stack().title) {
+            <div class="stack-title">{{ stack().title }}</div>
+          }
+          @for (c of stack().children ?? []; track $index) {
+            <orrery-surface [surface]="c" (intent)="intent.emit($event)" />
+          }
+        </div>
+      }
+      @case ("custom") {
+        @if (fallback(); as fb) {
+          <orrery-surface [surface]="fb" (intent)="intent.emit($event)" />
+        } @else {
+          <span class="text" data-style="muted">{{ custom().kind }}</span>
+        }
+      }
+    }
+  `,
+  styles: [
+    `
+      :host { display: block; font-size: 13px; }
+      .text[data-style="muted"] { color: var(--oc-ink-3); }
+      .text[data-style="error"] { color: var(--oc-del); }
+      .text[data-style="success"] { color: var(--oc-add); }
+      .text[data-style="warning"] { color: var(--oc-attn); }
+      .text[data-style="code"], .text[data-style="emphasis"] { font-family: var(--oc-font-mono); color: var(--oc-accent-ink); }
+      .scroll { overflow-x: auto; }
+      table { border-collapse: collapse; font: 12px var(--oc-font-mono); }
+      th, td { text-align: left; padding: 3px 10px 3px 0; border-bottom: 1px solid var(--oc-hair); white-space: nowrap; }
+      th { color: var(--oc-ink-3); font-weight: 500; }
+      ul { list-style: none; margin: 0; padding: 0; }
+      .tree li, .tasks li { font: 12px/20px var(--oc-font-mono); }
+      .chev, .g { display: inline-block; width: 16px; color: var(--oc-ink-4); }
+      .tasks li[data-status="done"] .g { color: var(--oc-add); }
+      .tasks li[data-status="running"] .g { color: var(--oc-live); }
+      .tasks li[data-status="failed"] .g { color: var(--oc-del); }
+      .diff { font: 12px/18px var(--oc-font-mono); background: var(--oc-code-bg); border-radius: var(--oc-r-sm); padding: 6px 0; overflow-x: auto; }
+      .diff .path { padding: 0 11px 4px; color: var(--oc-ink-3); }
+      .dl { display: grid; grid-template-columns: 14px minmax(0, 1fr); padding: 0 11px; white-space: pre; }
+      .dl[data-kind="add"] { color: var(--oc-code-add-ink); background: color-mix(in oklch, var(--oc-add), transparent 88%); }
+      .dl[data-kind="remove"] { color: var(--oc-code-del-ink); background: color-mix(in oklch, var(--oc-del), transparent 88%); }
+      .progress { display: grid; grid-template-columns: auto minmax(60px, 1fr) auto; gap: 10px; align-items: center; font: 12px var(--oc-font-mono); }
+      .stream { font: 12px var(--oc-font-mono); color: var(--oc-ink-3); display: flex; gap: 7px; align-items: center; }
+      .live { width: 6px; height: 6px; border-radius: 50%; background: var(--oc-live); animation: oc-pulse 1.4s ease-in-out infinite; }
+      .live:not([data-status="running"]):not(:not([data-status])) { background: var(--oc-ink-4); animation: none; }
+      .question, .form { display: flex; flex-direction: column; gap: 8px; }
+      .prompt { font-weight: 500; }
+      .choices, .free { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .f { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--oc-ink-3); }
+      .field { height: 30px; box-sizing: border-box; padding: 5px 9px; background: var(--oc-panel-2); border: 1px solid var(--oc-hair); border-radius: var(--oc-r-sm); color: var(--oc-ink); font: 13px var(--oc-font-ui); }
+      .field:focus-visible { outline: none; border-color: var(--oc-accent); box-shadow: 0 0 0 3px color-mix(in oklch, var(--oc-accent), transparent 84%); }
+      .stack { display: flex; flex-direction: column; gap: 6px; }
+      .stack[data-dir="row"] { flex-direction: row; flex-wrap: wrap; }
+      .stack-title { font-size: 12px; color: var(--oc-ink-3); }
+      @keyframes oc-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .55 } }
+    `,
+  ],
+})
+export class OrrerySurfaceComponent {
+  readonly surface = input.required<SurfaceLike>();
+  /** What the surface produced: `{ surface, value }`, for `ChatConnection.intent`. */
+  readonly intent = output<{ surface: string; value: unknown }>();
+
+  protected readonly answered = signal(false);
+  protected readonly k = computed(() => this.surface().kind);
+  protected readonly text = computed(() => this.k() as Extract<SurfaceKind, { t: "text" }>);
+  protected readonly md = computed(() => this.k() as Extract<SurfaceKind, { t: "markdown" }>);
+  protected readonly table = computed(() => this.k() as Extract<SurfaceKind, { t: "table" }>);
+  protected readonly diff = computed(() => this.k() as Extract<SurfaceKind, { t: "diff" }>);
+  protected readonly progress = computed(() => this.k() as Extract<SurfaceKind, { t: "progress" }>);
+  protected readonly stream = computed(() => this.k() as Extract<SurfaceKind, { t: "stream" }>);
+  protected readonly task = computed(() => this.k() as Extract<SurfaceKind, { t: "task" }>);
+  protected readonly question = computed(() => this.k() as Extract<SurfaceKind, { t: "question" }>);
+  protected readonly form = computed(() => this.k() as Extract<SurfaceKind, { t: "form" }>);
+  protected readonly stack = computed(() => this.k() as Extract<SurfaceKind, { t: "stack" }>);
+  protected readonly custom = computed(() => this.k() as Extract<SurfaceKind, { t: "custom" }>);
+  protected readonly tree = computed(() => treeRows((this.k() as Extract<SurfaceKind, { t: "tree" }>).nodes ?? []));
+  /** A custom surface's fallback, when it is a surface this client draws. */
+  protected readonly fallback = computed((): Surface | null => {
+    const fb = this.custom().fallback as Surface | null | undefined;
+    return fb && typeof fb === "object" && "kind" in fb ? fb : null;
+  });
+
+  protected glyph(status: string): string {
+    return TASK_GLYPH[status] ?? "○";
+  }
+
+  protected fieldKind(f: { kind: unknown }): "bool" | "secret" | "choice" | "number" | "text" {
+    const t = (f.kind as { t?: string } | null)?.t ?? "text";
+    return t === "bool" || t === "secret" || t === "choice" || t === "number" ? t : "text";
+  }
+
+  protected choices(f: { kind: unknown }): { label: string; value: string }[] {
+    return ((f.kind as { choices?: { label: string; value: string }[] } | null)?.choices ?? []);
+  }
+
+  protected answer(value: string): void {
+    const id = this.surface().id;
+    if (!id || this.answered()) return;
+    this.answered.set(true);
+    this.intent.emit({ surface: id, value });
+  }
+
+  protected submitForm(e: Event): void {
+    const id = this.surface().id;
+    if (!id || this.answered()) return;
+    const el = e.target as HTMLFormElement;
+    const value: Record<string, unknown> = {};
+    for (const f of this.form().fields ?? []) {
+      const input = el.elements.namedItem(f.name) as HTMLInputElement | null;
+      if (!input) continue;
+      value[f.name] = input.type === "checkbox" ? input.checked : input.value;
+    }
+    this.answered.set(true);
+    this.intent.emit({ surface: id, value });
+  }
+}

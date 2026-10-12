@@ -1,0 +1,133 @@
+/**
+ * `orrery-session-rail`: the session's side panel (the prototype's
+ * `<aside aria-label="Session">`) — the plan and its todos, the live changes,
+ * the agents, the context meter and where else the session is open. It reads
+ * the same [`ChatState`] the chat draws from; put it inside `orrery-chat` (it
+ * is projected beside the transcript) or anywhere else.
+ */
+
+import { ChangeDetectionStrategy, Component, computed, input } from "@angular/core";
+import { KjProgressBarComponent } from "@kouji-ui/components";
+
+import type { ChatState } from "./chat-state";
+import type { RailModel } from "./rail";
+import { type ChatTheme, TOKENS_CSS } from "./tokens";
+
+const EMPTY: RailModel = { todos: [], done: 0, changes: [], agents: [], context: null, tokens: null, cost: null, model: null, live: false };
+
+@Component({
+  selector: "orrery-session-rail",
+  standalone: true,
+  imports: [KjProgressBarComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { role: "complementary", "aria-label": "Session", "[attr.data-orrery-theme]": "theme()" },
+  template: `
+    @let r = model();
+    <section aria-label="Plan">
+      <div class="head"><h2>Plan</h2><span class="count">{{ r.todos.length > 0 ? r.done + " of " + r.todos.length : "" }}</span></div>
+      @if (r.todos.length > 0) {
+        <kj-progress-bar kjSize="xs" [kjValue]="r.done" [kjMax]="r.todos.length" kjAriaLabel="Plan progress" />
+        <ul class="todos">
+          @for (t of r.todos; track $index) {
+            <li [attr.data-status]="t.status"><span class="g">{{ t.glyph }}</span>{{ t.label }}</li>
+          }
+        </ul>
+      } @else {
+        <p class="empty">No plan yet. It shows here when the agent writes one.</p>
+      }
+    </section>
+    <section aria-label="Live changes">
+      <div class="head"><h2>Live changes · {{ r.changes.length }} file{{ r.changes.length === 1 ? "" : "s" }}</h2>
+        @if (r.live) {
+          <span class="live"><span class="dot"></span>live</span>
+        }
+      </div>
+      @for (c of r.changes; track c.path) {
+        <div class="change"><span class="cdot"></span><span class="path" [title]="c.path">{{ c.path }}</span><span class="add">+{{ c.add }}</span><span class="del">@if (c.del > 0) {−{{ c.del }}}</span></div>
+      } @empty {
+        <p class="empty">Nothing changed yet.</p>
+      }
+      <p class="note">Streamed from the session's worktree as the agent edits. Leaves by git, per the permissions.</p>
+    </section>
+    <section aria-label="Agents">
+      <div class="head"><h2>Agents</h2></div>
+      @for (a of r.agents; track a.name) {
+        <div class="agent" [class.child]="a.child" [attr.data-state]="a.state">
+          @if (a.child) {<span class="tree" aria-hidden="true">└</span>}
+          <span class="state-dot" aria-hidden="true"></span>
+          <span class="aname">{{ a.name }}</span>
+          <span class="astate">{{ a.child ? a.state : (r.model ?? a.state) }}</span>
+        </div>
+      }
+    </section>
+    <section aria-label="Context">
+      <div class="head"><h2>Context</h2><span class="count">{{ r.context ? r.context.pct + "%" : "—" }}</span></div>
+      <kj-progress-bar kjSize="xs" [kjValue]="r.context?.pct ?? 0" [kjMax]="100" [kjVariant]="(r.context?.pct ?? 0) >= 85 ? 'warning' : 'primary'" kjAriaLabel="Context window used" />
+      <div class="facts"><span>{{ r.tokens ?? "0" }} tok</span><span>{{ r.cost ?? "" }}</span></div>
+    </section>
+    @if (openIn().length > 0) {
+      <section aria-label="Open in">
+        <div class="head"><h2>Open in</h2></div>
+        <div class="chips">
+          @for (o of openIn(); track o; let last = $last) {
+            <span class="chip" [class.here]="last">{{ o }}</span>
+          }
+        </div>
+      </section>
+    }
+  `,
+  styles: [
+    TOKENS_CSS,
+    `
+      :host { display: flex; flex-direction: column; width: 300px; flex-shrink: 0; border-left: 1px solid var(--oc-hair); background: var(--oc-panel); overflow: auto; }
+      section { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--oc-hair); }
+      section:last-child { border-bottom: 0; }
+      .head { display: flex; align-items: center; gap: 6px; }
+      h2 { margin: 0; font-size: 10.5px; font-weight: 400; letter-spacing: 1.26px; text-transform: uppercase; color: var(--oc-ink-4); }
+      .count { margin-left: auto; font: 12px var(--oc-font-mono); color: var(--oc-ink-3); }
+      ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+      .todos li { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--oc-ink-2); }
+      .todos li[data-status="done"] { color: var(--oc-ink-3); }
+      .todos .g { width: 14px; font: 12px var(--oc-font-mono); color: var(--oc-ink-4); }
+      .todos li[data-status="done"] .g { color: var(--oc-add); }
+      .todos li[data-status="running"] .g { color: var(--oc-live); }
+      .todos li[data-status="failed"] .g { color: var(--oc-del); }
+      .empty, .note { margin: 0; font-size: 12px; color: var(--oc-ink-4); }
+      .live { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font: 11px var(--oc-font-mono); color: var(--oc-live); }
+      .live .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--oc-live); animation: oc-pulse 1.4s ease-in-out infinite; }
+      .change { display: flex; align-items: center; gap: 7px; font: 12px var(--oc-font-mono); }
+      .cdot { width: 5px; height: 5px; border-radius: 50%; background: var(--oc-change); flex-shrink: 0; }
+      .path { color: var(--oc-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .add { margin-left: auto; color: var(--oc-code-add-ink); }
+      .del { color: var(--oc-code-del-ink); }
+      .agent { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+      .agent.child { padding-left: 16px; color: var(--oc-ink-3); }
+      .tree { color: var(--oc-ink-4); }
+      .state-dot { width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--oc-ink-4); flex-shrink: 0; }
+      .agent[data-state="thinking"] .state-dot, .agent[data-state="executing"] .state-dot, .agent[data-state="running"] .state-dot, .agent[data-state="loading"] .state-dot { background: var(--oc-live); border-color: var(--oc-live); animation: oc-pulse 1.4s ease-in-out infinite; }
+      .agent[data-state="waiting"] .state-dot { background: var(--oc-attn); border-color: var(--oc-attn); }
+      .agent[data-state="failed"] .state-dot, .agent[data-state="error"] .state-dot { background: var(--oc-del); border-color: var(--oc-del); }
+      .agent[data-state="done"] .state-dot { border-color: var(--oc-add); }
+      .aname { font-weight: 500; }
+      .child .aname { font-weight: 400; }
+      .astate { margin-left: auto; font: 12px var(--oc-font-mono); color: var(--oc-ink-4); }
+      .facts { display: flex; justify-content: space-between; font: 12px var(--oc-font-mono); color: var(--oc-ink-3); }
+      .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+      .chip { padding: 2px 7px; border-radius: var(--oc-r-pill); border: 1px solid var(--oc-hair); background: var(--oc-panel-2); color: var(--oc-ink-2); font-size: 12px; }
+      .chip.here { border-color: color-mix(in oklch, var(--oc-accent), transparent 55%); background: color-mix(in oklch, var(--oc-accent), transparent 88%); color: var(--oc-accent-ink); }
+      @keyframes oc-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .55 } }
+    `,
+  ],
+})
+export class OrrerySessionRailComponent {
+  /** The chat's state (`orrery-chat`'s `ready` output, or one the host made). */
+  readonly state = input<ChatState | null>(null);
+  /** Where else the session is open, the last being this screen: `["cloud-orrery-1 · tmux", "this browser"]`. */
+  readonly openIn = input<readonly string[]>([]);
+  readonly theme = input<ChatTheme>("inherit");
+
+  protected readonly model = computed((): RailModel => {
+    const s = this.state();
+    return s ? s.rail() : EMPTY;
+  });
+}

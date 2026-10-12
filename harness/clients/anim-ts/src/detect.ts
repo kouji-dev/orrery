@@ -1,6 +1,8 @@
 /** What the terminal can show: asked once at startup, never assumed. */
 
-export type Protocol = "kitty" | "iterm2" | "sixel";
+import type { Protocol } from "./mode.js";
+
+export type { Protocol } from "./mode.js";
 
 /** Image id used in the Kitty support query. */
 const QUERY_ID = 31;

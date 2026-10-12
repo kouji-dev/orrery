@@ -1,14 +1,14 @@
 /**
  * The fixture runner, shared by every TypeScript client.
  *
+ * Browser-safe: this half parses a scenario from its text and replays it.
+ * Reading the fixtures from disk (`load`, `loadAll`, `fixturesDir`) is in
+ * `@orrery/client/node`; a browser bundles the files' text instead.
+ *
  * `sdk-ts` runs these and so does Ink (plan 09c). The **same files** the Rust
  * SDK runs: a scenario only one language checks is a scenario that has stopped
  * being a contract.
  */
-
-import { readFileSync, readdirSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import type { Frame } from "./events.js";
 import { type StoreState, SurfaceStore } from "./store.js";
@@ -51,15 +51,9 @@ const KNOWN = new Set([
   "CUSTOM",
 ]);
 
-/** Where the fixtures live, relative to this package. */
-export function fixturesDir(): string {
-  return join(dirname(fileURLToPath(import.meta.url)), "../../conformance");
-}
-
-/** Load one scenario file. Throws naming the file and the line. */
-export function load(path: string): Scenario {
+/** Parse one scenario from its text. Throws naming the file and the line. */
+export function parse(text: string, name: string, path: string = `${name}.jsonl`): Scenario {
   const steps: Step[] = [];
-  const text = readFileSync(path, "utf8");
   text.split(/\r?\n/).forEach((raw, index) => {
     const line = raw.trim();
     if (!line || line.startsWith("#")) return;
@@ -85,8 +79,12 @@ export function load(path: string): Scenario {
       throw new Error(`${path}:${index + 1}: expected \`ev\` or \`expect\``);
     }
   });
-  const name = basename(path).replace(/\.jsonl$/, "");
   return { name, path, steps };
+}
+
+/** The frames of a scenario, in order: what a fixture-backed fake connection plays. */
+export function framesOf(scenario: Scenario): Frame[] {
+  return scenario.steps.flatMap((s) => (s.kind === "event" ? [s.frame] : []));
 }
 
 /**
@@ -102,14 +100,6 @@ export function load(path: string): Scenario {
  * recursive.
  */
 export const SCENARIO_COUNT = 33;
-
-/** Load every `*.jsonl` scenario in a directory, sorted by name. */
-export function loadAll(dir: string = fixturesDir()): Scenario[] {
-  return readdirSync(dir)
-    .filter((f) => f.endsWith(".jsonl"))
-    .sort()
-    .map((f) => load(join(dir, f)));
-}
 
 /** Every checkpoint in a scenario, with the store as it stood at each. */
 export function checkpoints(

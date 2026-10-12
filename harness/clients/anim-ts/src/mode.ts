@@ -1,4 +1,5 @@
-import type { Protocol } from "./detect.js";
+/** An inline-image protocol a terminal answers for. Here, not in `detect.ts`, so the browser entry never loads Node types. */
+export type Protocol = "kitty" | "iterm2" | "sixel";
 
 /** What to draw with: the image, the pixel mark, or glyphs. */
 export type Mode = { mode: "image"; protocol: Protocol } | { mode: "pixel" } | { mode: "glyphs" };

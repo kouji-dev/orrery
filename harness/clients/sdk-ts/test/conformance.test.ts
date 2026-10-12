@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { conformance, SurfaceStore, type Frame } from "../src/index.js";
+import { conformance, SurfaceStore, type Frame } from "../src/node.js";
 
 const scenarios = conformance.loadAll();
 

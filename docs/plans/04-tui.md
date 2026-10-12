@@ -23,7 +23,7 @@ the relay. Typing, steering and answering consent work exactly as they do in bar
 - [ ] Interactive `attach`: the same renderer as bare `orrery`, with full input
 - [ ] `[machine/]session` addressing; resolve machines through the control plane
 - [ ] `orrery sessions`, `orrery machines` (plus `--json`)
-- [ ] `@orrery/client`: transport interface + WebSocket transport; move `channel.ts` to a Node-only entry
+- [x] `@orrery/client`: transport interface + WebSocket transport; move `channel.ts` to a Node-only entry
 - [ ] Ink attaches through the relay
 
 ## Depends on

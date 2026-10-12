@@ -8,7 +8,7 @@ import net from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { CLIENT_PROTOCOL, connectClient, type Frame } from "../src/index.js";
+import { CLIENT_PROTOCOL, connectClient, type Frame } from "../src/node.js";
 
 interface Msg {
   id?: number;

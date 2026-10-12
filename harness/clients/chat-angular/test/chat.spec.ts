@@ -1,0 +1,193 @@
+/**
+ * `orrery-chat` against a fixture connection: the transcript's item kinds,
+ * consent answered from the card and settled by the session, the working
+ * line with the mark, the queue and its note, the input, and the rail.
+ */
+
+import { Component, signal } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
+import { afterEach, describe, expect, it } from "vitest";
+
+import type { Frame } from "@orrery/client";
+
+import { type ChatConnection, type ChatState, FixtureConnection, OrreryChatComponent, OrrerySessionRailComponent } from "../src/public-api";
+import { Script, apiRefactor, apiRefactorAfter } from "./script";
+import { MARK, frames, settle } from "./fixtures";
+
+@Component({
+  standalone: true,
+  imports: [OrreryChatComponent, OrrerySessionRailComponent],
+  template: `
+    <orrery-chat [connection]="connection()" address="cloud-orrery-1/api-refactor" machine="cloud-orrery-1" theme="graphite" (ready)="state.set($event)">
+      <orrery-session-rail [state]="state()" [openIn]="['cloud-orrery-1 · tmux', 'this browser']" />
+    </orrery-chat>
+  `,
+})
+class Host {
+  readonly connection = signal<ChatConnection | null>(null);
+  readonly state = signal<ChatState | null>(null);
+}
+
+async function mount(conn: ChatConnection) {
+  const fixture = TestBed.createComponent(Host);
+  fixture.componentInstance.connection.set(conn);
+  fixture.detectChanges();
+  await settle();
+  fixture.detectChanges();
+  const el = fixture.nativeElement as HTMLElement;
+  const refresh = async () => {
+    await settle();
+    fixture.detectChanges();
+  };
+  return { fixture, el, refresh };
+}
+
+function kinds(el: HTMLElement): string[] {
+  return [...el.querySelectorAll("orrery-transcript-item")].map((x) => x.getAttribute("data-kind")!);
+}
+
+afterEach(() => TestBed.resetTestingModule());
+
+describe("orrery-chat", () => {
+  it("draws the session as the design does: user, reasoning, tools, edits, assistant, consent", async () => {
+    const conn = new FixtureConnection(apiRefactor(MARK).frames);
+    const { el } = await mount(conn);
+    // The plan is a task surface in the turn (the terminal draws it inline too); the rail summarises it.
+    expect(kinds(el)).toEqual(["user", "reason", "surface", "tools", "edits", "asst", "tools", "consent"]);
+    expect(el.querySelector('[data-kind="user"] .bubble')!.textContent).toContain("Split `api/routes.rs` by resource");
+    expect(el.querySelector('[data-kind="reason"] .fold')!.textContent).toContain("Thought for 9s");
+    expect(el.querySelector('[data-kind="tools"] .title')!.textContent).toBe("ran 2 tools");
+    expect(el.querySelector('[data-kind="edits"] .title')!.textContent).toBe("edited 2 files");
+    expect([...el.querySelectorAll('[data-kind="edits"] .fname')].map((x) => x.textContent)).toEqual(["api/routes/users.rs", "api/routes.rs"]);
+    expect(el.querySelector('[data-kind="asst"] orrery-markdown')!.textContent).toContain("Split routes.rs into three modules");
+    // The banner: the harness, where it runs, the model, the state.
+    expect(el.querySelector(".banner .name")!.textContent).toBe("api-refactor");
+    expect(el.querySelector(".banner .where")!.textContent).toContain("/work/orrery · agent/api-refactor");
+    expect(el.querySelector(".banner .state")!.textContent).toBe("needs you");
+    // An element the host put at the top level: the update notice.
+    expect(el.querySelector('orrery-ui-node[data-el="update"]')!.textContent).toContain("orrery 0.25.0 available");
+  });
+
+  it("opens a fold on click and shows the diff", async () => {
+    const { el, refresh } = await mount(new FixtureConnection(apiRefactor().frames));
+    expect(el.querySelector(".diff")).toBeNull();
+    (el.querySelector('[data-kind="edits"] .card-head') as HTMLButtonElement).click();
+    await refresh();
+    const rows = [...el.querySelectorAll('[data-kind="edits"] .dl')];
+    expect(rows.some((r) => r.getAttribute("data-kind") === "add" && r.textContent!.includes("merge(users::routes())"))).toBe(true);
+    expect(rows.some((r) => r.getAttribute("data-kind") === "remove")).toBe(true);
+  });
+
+  it("answers consent from the card, waits, and shows it settled once the session says so", async () => {
+    const start = apiRefactor();
+    const conn = new FixtureConnection(start.frames);
+    const { el, refresh } = await mount(conn);
+    const card = el.querySelector("orrery-consent")!;
+    expect(card.querySelector(".title")!.textContent).toBe("Allow bash?");
+    expect(card.querySelector(".cmd .line")!.textContent).toBe("pnpm add -D supertest && pnpm install");
+    const allow = [...card.querySelectorAll("button")].find((b) => b.textContent!.includes("Allow once"))!;
+    allow.click();
+    await refresh();
+    expect(conn.sent).toContainEqual({ t: "answer", prompt: "prompt-1", answer: "allow-once" });
+    // Not settled until the session says so: the card waits.
+    expect(el.querySelector("orrery-consent")!.getAttribute("aria-busy")).toBe("true");
+    conn.push({ seq: start.next, type: "CUSTOM", name: "orrery.consent.resolved", value: { prompt_id: "prompt-1", answer: "allow-once", by: "user" } } as Frame);
+    conn.push(...apiRefactorAfter(start.next + 1, true));
+    await refresh();
+    expect(el.querySelector("orrery-consent")).toBeNull();
+    const events = [...el.querySelectorAll('[data-kind="event"]')].map((x) => x.textContent!.trim());
+    expect(events).toContain("Allowed once · by you · first answer wins");
+    expect(events.at(-1)).toMatch(/^done · 41s · 4 tools/);
+  });
+
+  it("an answer from another screen settles the card here too", async () => {
+    const conn = new FixtureConnection(frames("ui-consent").slice(0, 6));
+    const { el, refresh } = await mount(conn);
+    expect(el.querySelector("orrery-consent .queued")!.textContent).toBe("+1 queued");
+    conn.push(frames("ui-consent")[6]!);
+    await refresh();
+    expect(el.querySelector("orrery-consent")!.getAttribute("data-prompt")).toBe("prompt-2");
+    expect(el.querySelector('[data-kind="event"]')!.textContent).toContain("Always allowed · by you");
+  });
+
+  it("draws the working line with the host's mark while a turn runs", async () => {
+    const s = new Script().anim(MARK);
+    s.started("turn-1").ev({ type: "TEXT_MESSAGE_START", messageId: "m", role: "assistant" });
+    const { el } = await mount(new FixtureConnection(s.frames));
+    const working = el.querySelector('[data-kind="working"]')!;
+    expect(working.textContent).toContain("working · thinking");
+    const mark = working.querySelector("orrery-mark")!;
+    expect(mark.getAttribute("data-state")).toBe("thinking");
+    const img = mark.querySelector("img")!;
+    expect(img.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
+    // Stop is offered while it runs.
+    expect([...el.querySelectorAll(".banner button")].some((b) => b.textContent!.includes("Stop"))).toBe(true);
+  });
+
+  it("queues what is typed behind a run that does not take input, says so, and sends it after", async () => {
+    const start = apiRefactor();
+    const conn = new FixtureConnection(start.frames);
+    const { el, refresh, fixture } = await mount(conn);
+    expect(el.querySelector(".footer .note")!.textContent).toBe("queued messages run after this turn");
+    const chat = fixture.debugElement.children[0]!.componentInstance as OrreryChatComponent;
+    (chat as unknown as { onSend(t: string): void }).onSend("then update the docs");
+    await refresh();
+    expect(conn.sent.filter((x) => x.t === "submit")).toEqual([]);
+    expect(el.querySelector(".queue")!.textContent).toContain("queued: then update the docs");
+    expect(el.querySelector(".footer .note")!.textContent).toBe("1 queued · they run after this turn");
+    conn.push({ seq: start.next, type: "CUSTOM", name: "orrery.consent.resolved", value: { prompt_id: "prompt-1", answer: "deny", by: "user" } } as Frame);
+    conn.push(...apiRefactorAfter(start.next + 1, false));
+    await refresh();
+    expect(conn.sent).toContainEqual({ t: "submit", text: "then update the docs" });
+    expect(el.querySelector(".queue")).toBeNull();
+  });
+
+  it("sends at once when nothing runs, and echoes it under the turn it starts", async () => {
+    const conn = new FixtureConnection([]);
+    const { el, refresh, fixture } = await mount(conn);
+    expect(el.querySelector(".state-note")!.textContent).toContain("connecting to cloud-orrery-1/api-refactor");
+    const chat = fixture.debugElement.children[0]!.componentInstance as unknown as { onSend(t: string): void };
+    chat.onSend("hello");
+    conn.push({ seq: 1, type: "RUN_STARTED", threadId: "s", runId: "t1" } as Frame);
+    await refresh();
+    expect(conn.sent).toEqual([{ t: "submit", text: "hello" }]);
+    expect(el.querySelector('[data-kind="user"] .bubble')!.textContent).toBe("hello");
+  });
+
+  it("feeds the input from the host's node: placeholder and / commands", async () => {
+    const { el } = await mount(new FixtureConnection(apiRefactor().frames));
+    const ta = el.querySelector("kj-prompt-input textarea") as HTMLTextAreaElement;
+    expect(ta.getAttribute("placeholder")).toBe("Message main…   / commands · @ files · Enter to send");
+    expect(el.querySelector(".footer")!.textContent).toContain("41.2k tok · $0.38 · ctx 31%");
+  });
+
+  it("the rail shows the plan, the live changes, the agents, the context and where it is open", async () => {
+    const { el } = await mount(new FixtureConnection(apiRefactor().frames));
+    const rail = el.querySelector("orrery-session-rail")!;
+    expect(rail.querySelector('[aria-label="Plan"] .count')!.textContent).toBe("2 of 5");
+    expect([...rail.querySelectorAll(".todos li")].map((l) => l.getAttribute("data-status"))).toEqual(["done", "done", "running", "pending", "pending"]);
+    expect([...rail.querySelectorAll(".change .path")].map((x) => x.textContent)).toEqual(["api/routes/users.rs", "api/routes.rs"]);
+    expect([...rail.querySelectorAll(".agent .aname")].map((x) => x.textContent)).toEqual(["main", "test-writer"]);
+    expect(rail.querySelector('[aria-label="Context"] .count')!.textContent).toBe("31%");
+    expect([...rail.querySelectorAll(".chip")].map((x) => x.textContent)).toEqual(["cloud-orrery-1 · tmux", "this browser"]);
+  });
+
+  it("says when the stream fails, in its words, and what to do", async () => {
+    const failing: ChatConnection = {
+      frames: () => ({
+        async *[Symbol.asyncIterator]() {
+          throw new Error("ws wss://relay: closed before the HelloAck (1006)");
+        },
+      }),
+      submit: async () => null,
+      cancel: async () => {},
+      answer: async () => {},
+      intent: async () => {},
+      uiIntent: async () => {},
+    };
+    const { el } = await mount(failing);
+    expect(el.querySelector(".failed")!.textContent).toContain("closed before the HelloAck (1006)");
+    expect(el.querySelector(".failed .hint")!.textContent).toContain("reload to re-attach");
+    expect(el.querySelector(".banner .state")!.textContent).toBe("disconnected");
+  });
+});
