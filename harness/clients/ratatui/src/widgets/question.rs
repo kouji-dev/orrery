@@ -192,7 +192,10 @@ pub fn consent_bar(
     let keys = if expired {
         match &prompt.resolved {
             Some(resolution) => format!("closed: {:?} by {}", resolution.answer, resolution.by),
-            None => format!("the deadline passed: denied — no answer in {} s", prompt.deadline_ms.div_ceil(1000)),
+            None => format!(
+                "the deadline passed: denied — no answer in {} s",
+                prompt.deadline_ms.div_ceil(1000)
+            ),
         }
     } else {
         const KEYS: &str = "[y] allow once  [a] always  [n] deny  [d] never";

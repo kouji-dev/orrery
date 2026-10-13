@@ -18,7 +18,6 @@ use ratatui::style::{Color, Modifier, Style};
 
 use orrery_cells::{Fill, Item, Line, Seg};
 
-
 /// The spinner's frames, 140 ms each.
 pub const SPIN: [char; 6] = ['·', '✢', '✳', '∗', '✻', '✽'];
 
@@ -167,7 +166,11 @@ impl Paint {
     /// A painter.
     #[must_use]
     pub fn new(kind: ThemeKind, now_ms: u64) -> Self {
-        Self { kind, now_ms, caret: false }
+        Self {
+            kind,
+            now_ms,
+            caret: false,
+        }
     }
 
     /// Whether blinking things are in their bright half.
@@ -180,7 +183,13 @@ impl Paint {
         let mut fg = p.ink;
         let mut bg: Option<u32> = None;
         let mut st = Style::default();
-        for (k, c) in [("i", p.ink), ("b", p.ink), ("d2", p.ink2), ("d", p.ink3), ("dd", p.ink4)] {
+        for (k, c) in [
+            ("i", p.ink),
+            ("b", p.ink),
+            ("d2", p.ink2),
+            ("d", p.ink3),
+            ("dd", p.ink4),
+        ] {
             if has(k) {
                 fg = c;
             }
@@ -188,7 +197,14 @@ impl Paint {
         if has("b") {
             st = st.add_modifier(Modifier::BOLD);
         }
-        for (k, c) in [("ok", p.ok), ("er", p.er), ("at", p.at), ("lv", p.lv), ("ch", p.ch), ("ac", p.ac)] {
+        for (k, c) in [
+            ("ok", p.ok),
+            ("er", p.er),
+            ("at", p.at),
+            ("lv", p.lv),
+            ("ch", p.ch),
+            ("ac", p.ac),
+        ] {
             if has(k) {
                 fg = c;
             }
@@ -225,11 +241,19 @@ impl Paint {
             fg = p.on;
         }
         if has("addb") {
-            bg = Some(if p.add_bg == 0 { mix(p.ok, p.bg, 0.12) } else { p.add_bg });
+            bg = Some(if p.add_bg == 0 {
+                mix(p.ok, p.bg, 0.12)
+            } else {
+                p.add_bg
+            });
             fg = p.add_ink;
         }
         if has("delb") {
-            bg = Some(if p.del_bg == 0 { mix(p.er, p.bg, 0.12) } else { p.del_bg });
+            bg = Some(if p.del_bg == 0 {
+                mix(p.er, p.bg, 0.12)
+            } else {
+                p.del_bg
+            });
             fg = p.del_ink;
         }
         if has("hl") {
@@ -349,7 +373,9 @@ impl Paint {
             st = st.add_modifier(Modifier::CROSSED_OUT);
         }
         if ["sel", "inv", "btn", "hl", "sel2"].iter().any(|k| has(k)) {
-            st = st.remove_modifier(Modifier::DIM).add_modifier(Modifier::REVERSED);
+            st = st
+                .remove_modifier(Modifier::DIM)
+                .add_modifier(Modifier::REVERSED);
         }
         st
     }
@@ -469,7 +495,10 @@ impl Paint {
                             buf,
                         ),
                         Fill::Preview { lines, theme } => {
-                            let inner = Paint { kind: ThemeKind::named(theme).unwrap_or(self.kind), ..*self };
+                            let inner = Paint {
+                                kind: ThemeKind::named(theme).unwrap_or(self.kind),
+                                ..*self
+                            };
                             inner.items(lines, Rect::new(area.x, y, bw, bottom - y), buf);
                         }
                     }
@@ -541,14 +570,22 @@ mod tests {
     use orrery_cells::t;
 
     fn text(buf: &Buffer, y: u16) -> String {
-        (0..buf.area.width).map(|x| buf[(x, y)].symbol().to_owned()).collect::<String>()
+        (0..buf.area.width)
+            .map(|x| buf[(x, y)].symbol().to_owned())
+            .collect::<String>()
     }
 
     #[test]
     fn a_row_is_one_cell_per_character_and_reports_its_caret() {
         let mut buf = Buffer::empty(Rect::new(0, 0, 12, 1));
         let p = Paint::new(ThemeKind::Graphite, 0);
-        let caret = p.row(&vec![t("› ", "ac"), t("hi", "i"), t(" ", "cur")], 0, 0, 12, &mut buf);
+        let caret = p.row(
+            &vec![t("› ", "ac"), t("hi", "i"), t(" ", "cur")],
+            0,
+            0,
+            12,
+            &mut buf,
+        );
         assert_eq!(text(&buf, 0).trim_end(), "› hi");
         assert_eq!(caret, Some(Position::new(4, 0)));
         assert_eq!(buf[(0, 0)].fg, rgb(GRAPHITE.ac));
@@ -562,7 +599,13 @@ mod tests {
             let mut buf = Buffer::empty(Rect::new(0, 0, 12, 1));
             let mut p = Paint::new(ThemeKind::Graphite, now);
             p.caret = true;
-            let _ = p.row(&vec![t("› ", "ac"), t("hi", "i"), t(" ", "cur")], 0, 0, 12, &mut buf);
+            let _ = p.row(
+                &vec![t("› ", "ac"), t("hi", "i"), t(" ", "cur")],
+                0,
+                0,
+                12,
+                &mut buf,
+            );
             assert_eq!(buf[(4, 0)].bg, rgb(GRAPHITE.ink2), "at {now} ms");
         }
     }
@@ -573,7 +616,11 @@ mod tests {
         let s = p.style("b ac");
         assert_eq!(s.fg, Some(rgb(GRAPHITE.ac)));
         assert!(s.add_modifier.contains(Modifier::BOLD));
-        assert_eq!(p.style("chip er").fg, Some(rgb(GRAPHITE.ink)), "a chip's ink wins");
+        assert_eq!(
+            p.style("chip er").fg,
+            Some(rgb(GRAPHITE.ink)),
+            "a chip's ink wins"
+        );
         assert_eq!(p.style("bgp d").bg, Some(rgb(GRAPHITE.panel2)));
     }
 

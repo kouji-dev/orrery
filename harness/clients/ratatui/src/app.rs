@@ -442,11 +442,15 @@ impl App {
         // A toast leaving, or ctrl+c disarming, is a change on screen.
         let now = self.now_ms;
         let before = self.toasts.len();
-        self.toasts.retain(|(_, _, at)| now.saturating_sub(*at) < 3100);
+        self.toasts
+            .retain(|(_, _, at)| now.saturating_sub(*at) < 3100);
         if before != self.toasts.len() || !self.toasts.is_empty() {
             self.dirty = true;
         }
-        if self.armed_at.is_some_and(|at| now.saturating_sub(at) >= 2000) {
+        if self
+            .armed_at
+            .is_some_and(|at| now.saturating_sub(at) >= 2000)
+        {
             self.armed_at = None;
             self.dirty = true;
         }
@@ -477,7 +481,9 @@ impl App {
     /// Whether the run in flight is one input joins: the host says so on the
     /// run (`TurnMeta::steerable`, decision 0008). A flow's run is not.
     pub(crate) fn steerable(&self) -> bool {
-        let Some(doc) = self.store.ui() else { return false };
+        let Some(doc) = self.store.ui() else {
+            return false;
+        };
         self.store
             .state()
             .turns
@@ -552,7 +558,13 @@ impl App {
     /// reasoning. Ctrl+O. `false` when there is none.
     pub fn toggle_newest_fold(&mut self) -> bool {
         let found = self.store.state().turns.iter().rev().find_map(|t| {
-            if let Some(id) = t.surfaces.iter().rev().find(|s| foldable(&s.kind)).map(|s| s.id.clone()) {
+            if let Some(id) = t
+                .surfaces
+                .iter()
+                .rev()
+                .find(|s| foldable(&s.kind))
+                .map(|s| s.id.clone())
+            {
                 return Some((Some(id), t.id.clone()));
             }
             t.reasoning.is_some().then(|| (None, t.id.clone()))
@@ -614,7 +626,12 @@ impl App {
             self.bar_to(row - bar.y);
             return true;
         }
-        if let Some(surface) = self.fold_rows.iter().find(|(y, _)| *y == row).map(|(_, s)| s.clone()) {
+        if let Some(surface) = self
+            .fold_rows
+            .iter()
+            .find(|(y, _)| *y == row)
+            .map(|(_, s)| s.clone())
+        {
             self.toggle_fold(&surface);
             return true;
         }
@@ -633,7 +650,11 @@ impl App {
     /// A left click, and what it sends: on a running task's `✕` in the tasks
     /// list, the stop (decision 0027); anywhere else what [`App::click`] does.
     pub fn click_at(&mut self, col: u16, row: u16) -> Vec<Outgoing> {
-        if let Some((_, _, id)) = self.stop_rows.iter().find(|(y, x, _)| *y == row && (x.saturating_sub(1)..=x + 1).contains(&col)) {
+        if let Some((_, _, id)) = self
+            .stop_rows
+            .iter()
+            .find(|(y, x, _)| *y == row && (x.saturating_sub(1)..=x + 1).contains(&col))
+        {
             return vec![fullscreen::stop_task(id)];
         }
         // A click on the task indicator opens the list (decision 0031 §3).
@@ -701,9 +722,16 @@ impl App {
     /// (`/theme`, `/cost`) unless the host runs them.
     pub(crate) fn all_commands(&self) -> Vec<CommandSpec> {
         let mut all = self.commands.clone();
-        for (name, summary) in [("/theme", "pick a theme · previews as you move"), ("/cost", "tokens and cost, per turn")] {
+        for (name, summary) in [
+            ("/theme", "pick a theme · previews as you move"),
+            ("/cost", "tokens and cost, per turn"),
+        ] {
             if !all.iter().any(|c| c.name == name) {
-                all.push(CommandSpec { name: name.into(), args: String::new(), summary: summary.into() });
+                all.push(CommandSpec {
+                    name: name.into(),
+                    args: String::new(),
+                    summary: summary.into(),
+                });
             }
         }
         // Alphabetical. A command sorts before the longer ones it leads
@@ -812,7 +840,11 @@ impl App {
                         .is_some_and(|r| r.complete);
                     let now = self.now_ms;
                     let clock = self.thought_clock.entry(turn).or_insert((now, None));
-                    clock.1 = if complete { clock.1.or(Some(now)) } else { None };
+                    clock.1 = if complete {
+                        clock.1.or(Some(now))
+                    } else {
+                        None
+                    };
                 }
                 StoreChange::TurnStarted { turn } => {
                     // The setup block has said what it had to (a failure stays).
@@ -827,12 +859,9 @@ impl App {
                 StoreChange::TurnSettled { turn } => {
                     // A refused run settling says nothing about the one still
                     // running beside it.
-                    self.footer.in_turn = self
-                        .store
-                        .state()
-                        .turns
-                        .iter()
-                        .any(|t| !t.settled && t.id != turn && t.id != orrery_client::DETACHED_TURN);
+                    self.footer.in_turn = self.store.state().turns.iter().any(|t| {
+                        !t.settled && t.id != turn && t.id != orrery_client::DETACHED_TURN
+                    });
                     self.note_ended(&turn);
                     self.notify_settled(&turn);
                     let stopped = self.store.turn(&turn).is_some_and(|t| t.cancelled);
@@ -1065,7 +1094,10 @@ impl App {
     /// What the toasts on screen say, oldest first.
     #[must_use]
     pub fn toast_texts(&self) -> Vec<String> {
-        self.toasts.iter().map(|(text, _, _)| text.clone()).collect()
+        self.toasts
+            .iter()
+            .map(|(text, _, _)| text.clone())
+            .collect()
     }
 
     /// The consent prompt awaiting an answer, if there is one.
@@ -1109,9 +1141,7 @@ impl App {
         let spinning = self
             .intro
             .as_ref()
-            .filter(|(_, _, start)| {
-                self.now_ms.saturating_sub(*start) < widgets::banner::INTRO_MS
-            })
+            .filter(|(_, _, start)| self.now_ms.saturating_sub(*start) < widgets::banner::INTRO_MS)
             .map(|(turn, _, _)| turn.clone());
         if spinning.is_none() {
             self.intro = None;
@@ -1199,7 +1229,10 @@ impl App {
             .saturating_add(queued_h);
         let free = area.height.saturating_sub(chrome);
         // A cloud session's setup and changes, between the turn and the input.
-        let session = self.session_rows(usize::from(area.width), Self::session_cap(usize::from(free)));
+        let session = self.session_rows(
+            usize::from(area.width),
+            Self::session_cap(usize::from(free)),
+        );
         let session_h = u16::try_from(session.len()).unwrap_or(0);
         let live_h = free.saturating_sub(session_h);
 
@@ -1334,18 +1367,36 @@ impl App {
 
     /// A tool call started or settled: when, on this client's clock.
     fn note_tool(&mut self, turn: &str, surface: &str) {
-        let Some(view) = self.store.turn(turn).and_then(|t| t.surfaces.iter().find(|s| s.id == surface)) else {
+        let Some(view) = self
+            .store
+            .turn(turn)
+            .and_then(|t| t.surfaces.iter().find(|s| s.id == surface))
+        else {
             return;
         };
-        let orrery_proto::SurfaceKind::Stack { title: Some(_), children, .. } = &view.kind else { return };
+        let orrery_proto::SurfaceKind::Stack {
+            title: Some(_),
+            children,
+            ..
+        } = &view.kind
+        else {
+            return;
+        };
         if !orrery_cells::from::is_tool_call(children) {
             return;
         }
         let now = self.now_ms;
-        let clock = self.tool_clock.entry(surface.to_owned()).or_insert((now, None));
+        let clock = self
+            .tool_clock
+            .entry(surface.to_owned())
+            .or_insert((now, None));
         let done = matches!(
             view.status,
-            Some(orrery_proto::Status::Done | orrery_proto::Status::Failed | orrery_proto::Status::Cancelled)
+            Some(
+                orrery_proto::Status::Done
+                    | orrery_proto::Status::Failed
+                    | orrery_proto::Status::Cancelled
+            )
         );
         if done && clock.1.is_none() {
             clock.1 = Some(now);
@@ -1355,23 +1406,34 @@ impl App {
     /// A tool call's duration so far, as its row shows it.
     pub(crate) fn tool_dur(&self, surface: &str) -> Option<String> {
         let (start, end) = self.tool_clock.get(surface)?;
-        Some(orrery_cells::from::dur(end.unwrap_or(self.now_ms).saturating_sub(*start)))
+        Some(orrery_cells::from::dur(
+            end.unwrap_or(self.now_ms).saturating_sub(*start),
+        ))
     }
 
     /// A turn ended: the window title says how, and while the window is
     /// away the bell rings and the OS is told (element L2·36).
     fn notify_settled(&mut self, turn: &str) {
-        let Some(line) = self.prompts.get(turn).cloned() else { return };
+        let Some(line) = self.prompts.get(turn).cloned() else {
+            return;
+        };
         if line.starts_with('/') {
             return;
         }
-        let Some(view) = self.store.turn(turn) else { return };
+        let Some(view) = self.store.turn(turn) else {
+            return;
+        };
         let (glyph, word, body) = match (&view.error, view.cancelled) {
             (Some(e), _) => ("✗", "error", e.message.clone()),
             (None, true) => ("×", "interrupted", "Turn interrupted".to_owned()),
-            (None, false) => ("✓", "done", format!("Turn done · {}", line.chars().take(40).collect::<String>())),
+            (None, false) => (
+                "✓",
+                "done",
+                format!("Turn done · {}", line.chars().take(40).collect::<String>()),
+            ),
         };
-        self.effects.push(keys::Effect::Title(format!("{glyph} orrery — {word}")));
+        self.effects
+            .push(keys::Effect::Title(format!("{glyph} orrery — {word}")));
         if !self.focused {
             self.effects.push(keys::Effect::Bell);
             self.effects.push(keys::Effect::Notify(body));
@@ -1430,19 +1492,24 @@ impl App {
         }
         // A question or form the turn ends on is waiting for a person, as much
         // as a consent prompt is.
-        let open_question = self.store.live().and_then(|t| t.surfaces.last()).is_some_and(|s| {
-            !matches!(
-                s.status,
-                Some(
-                    orrery_proto::Status::Done
-                        | orrery_proto::Status::Failed
-                        | orrery_proto::Status::Cancelled
+        let open_question = self
+            .store
+            .live()
+            .and_then(|t| t.surfaces.last())
+            .is_some_and(|s| {
+                !matches!(
+                    s.status,
+                    Some(
+                        orrery_proto::Status::Done
+                            | orrery_proto::Status::Failed
+                            | orrery_proto::Status::Cancelled
+                    )
+                ) && matches!(
+                    s.kind,
+                    orrery_proto::SurfaceKind::Question { .. }
+                        | orrery_proto::SurfaceKind::Form { .. }
                 )
-            ) && matches!(
-                s.kind,
-                orrery_proto::SurfaceKind::Question { .. } | orrery_proto::SurfaceKind::Form { .. }
-            )
-        });
+            });
         if asking || open_question {
             return Some(StatusView {
                 state: AgentState::Waiting,
@@ -1465,15 +1532,18 @@ impl App {
         let live = self.store.live();
         // A tool call still running is the newest thing that is executing.
         let running = live.and_then(|t| {
-            t.surfaces.iter().rev().find_map(|s| match (&s.status, &s.kind) {
-                (
-                    Some(orrery_proto::Status::Running),
-                    orrery_proto::SurfaceKind::Stack {
-                        title: Some(name), ..
-                    },
-                ) => Some(name.clone()),
-                _ => None,
-            })
+            t.surfaces
+                .iter()
+                .rev()
+                .find_map(|s| match (&s.status, &s.kind) {
+                    (
+                        Some(orrery_proto::Status::Running),
+                        orrery_proto::SurfaceKind::Stack {
+                            title: Some(name), ..
+                        },
+                    ) => Some(name.clone()),
+                    _ => None,
+                })
         });
         // The call itself, with its arguments, is the element beside the mark.
         if let Some(name) = running {
@@ -1660,7 +1730,10 @@ impl App {
                         };
                         self.consent_at = 0;
                         self.explain = false;
-                        return vec![Outgoing::Consent { prompt: prompt.id, answer }];
+                        return vec![Outgoing::Consent {
+                            prompt: prompt.id,
+                            answer,
+                        }];
                     }
                     _ => {}
                 }
@@ -1749,7 +1822,10 @@ impl App {
                 // In an agent's view typing goes to that agent (decision 0031
                 // §4): at once, busy or not, and not echoed in main's thread —
                 // the host puts it in the agent's inbox and its view shows it.
-                if matches!(out, Outgoing::Submit(_)) && self.fullscreen() && self.agent_view().is_some() {
+                if matches!(out, Outgoing::Submit(_))
+                    && self.fullscreen()
+                    && self.agent_view().is_some()
+                {
                     return vec![out];
                 }
                 // A prompt typed while the run works steers it: the host folds
@@ -1764,7 +1840,8 @@ impl App {
                 }
                 // `/tasks` is host chrome, not a run (decision 0027): it goes
                 // at once, busy or not, and echoes nothing.
-                if matches!(&out, Outgoing::Command { name, .. } if name == "tasks" || name.starts_with("tasks ")) {
+                if matches!(&out, Outgoing::Command { name, .. } if name == "tasks" || name.starts_with("tasks "))
+                {
                     return vec![out];
                 }
                 // A command typed while something runs waits its turn: it is
@@ -2089,9 +2166,10 @@ fn outcome_line(turn: &TurnView) -> Option<(String, orrery_proto::TextStyle)> {
 /// The consent bar's keys. Deliberately not the composer's.
 fn consent_key(key: KeyEvent) -> Option<orrery_proto::ConsentAnswerKind> {
     // `^D` is not `d`: a chord answers nothing.
-    if key.modifiers.intersects(
-        crossterm::event::KeyModifiers::CONTROL | crossterm::event::KeyModifiers::ALT,
-    ) {
+    if key
+        .modifiers
+        .intersects(crossterm::event::KeyModifiers::CONTROL | crossterm::event::KeyModifiers::ALT)
+    {
         return None;
     }
     // The design's keys (element L1·7): y once, a always (scoped), n deny, d deny
@@ -2125,8 +2203,12 @@ pub(crate) fn foldable(kind: &orrery_proto::SurfaceKind) -> bool {
 
 pub(crate) fn holds_agent_result(kind: &orrery_proto::SurfaceKind) -> bool {
     match kind {
-        orrery_proto::SurfaceKind::Custom { kind, .. } => kind == orrery_cells::from::AGENT_RESULT_KIND,
-        orrery_proto::SurfaceKind::Stack { children, .. } => children.iter().any(|c| holds_agent_result(&c.kind)),
+        orrery_proto::SurfaceKind::Custom { kind, .. } => {
+            kind == orrery_cells::from::AGENT_RESULT_KIND
+        }
+        orrery_proto::SurfaceKind::Stack { children, .. } => {
+            children.iter().any(|c| holds_agent_result(&c.kind))
+        }
         _ => false,
     }
 }

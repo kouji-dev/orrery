@@ -64,11 +64,11 @@ impl App {
     pub(super) fn fullscreen(&self) -> bool {
         self.may_fill
             && self.store.ui().is_some_and(|doc| {
-            matches!(
-                doc.nodes.get(&doc.root).map(|n| &n.kind),
-                Some(NodeKind::Layout { .. })
-            )
-        })
+                matches!(
+                    doc.nodes.get(&doc.root).map(|n| &n.kind),
+                    Some(NodeKind::Layout { .. })
+                )
+            })
     }
 
     /// Take in a change to the document: the commands the input completes,
@@ -171,7 +171,6 @@ impl App {
             .unwrap_or_default()
     }
 
-
     /// Where a list's cursor is: where this client moved it, else where the
     /// host declared it, else on the first item that can be chosen — the one
     /// Enter would choose, so the dock always shows it.
@@ -226,7 +225,8 @@ impl App {
                     }
                     | NodeKind::Button { .. } => Some((id.clone(), node.kind.clone())),
                     NodeKind::Element { el, props }
-                        if live && orrery_cells::from::options(el, props).is_some_and(|n| n > 0) =>
+                        if live
+                            && orrery_cells::from::options(el, props).is_some_and(|n| n > 0) =>
                     {
                         Some((id.clone(), node.kind.clone()))
                     }
@@ -245,24 +245,36 @@ impl App {
             .find(|n| matches!(n.kind, NodeKind::Overlay {}))
             .map(|n| n.children.clone())
             .unwrap_or_default();
-        Self::dock_children(doc).into_iter().chain(overlay).find_map(|id| match &doc.nodes.get(&id)?.kind {
-            NodeKind::Element { el, props } if el == "tasks" => {
-                let rows = props
-                    .get("items")
-                    .and_then(serde_json::Value::as_array)
-                    .map(|a| {
-                        a.iter()
-                            .map(|r| {
-                                let s = |k: &str| r.get(k).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
-                                (s("id"), s("state"), Some(s("agent")).filter(|a| !a.is_empty()))
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                Some((id, rows))
-            }
-            _ => None,
-        })
+        Self::dock_children(doc)
+            .into_iter()
+            .chain(overlay)
+            .find_map(|id| match &doc.nodes.get(&id)?.kind {
+                NodeKind::Element { el, props } if el == "tasks" => {
+                    let rows = props
+                        .get("items")
+                        .and_then(serde_json::Value::as_array)
+                        .map(|a| {
+                            a.iter()
+                                .map(|r| {
+                                    let s = |k: &str| {
+                                        r.get(k)
+                                            .and_then(serde_json::Value::as_str)
+                                            .unwrap_or_default()
+                                            .to_owned()
+                                    };
+                                    (
+                                        s("id"),
+                                        s("state"),
+                                        Some(s("agent")).filter(|a| !a.is_empty()),
+                                    )
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    Some((id, rows))
+                }
+                _ => None,
+            })
     }
 
     /// Whether the footer shows the task indicator: anything running
@@ -270,7 +282,9 @@ impl App {
     pub(crate) fn indicator_shown(&self) -> bool {
         self.store.ui().is_some_and(|doc| {
             doc.nodes.values().any(|n| match &n.kind {
-                NodeKind::Footer { tasks, agents, .. } => tasks.unwrap_or(0) + agents.unwrap_or(0) > 0,
+                NodeKind::Footer { tasks, agents, .. } => {
+                    tasks.unwrap_or(0) + agents.unwrap_or(0) > 0
+                }
                 _ => false,
             })
         })
@@ -286,13 +300,21 @@ impl App {
     /// `agentview` element the host put over the thread, and its props.
     pub(crate) fn agent_view(&self) -> Option<(NodeId, orrery_cells::el::agent::AgentViewV)> {
         let doc = self.store.ui()?;
-        let overlay = doc.nodes.values().find(|n| matches!(n.kind, NodeKind::Overlay {}))?;
-        overlay.children.iter().find_map(|id| match &doc.nodes.get(id)?.kind {
-            NodeKind::Element { el, props } if el == "agentview" => {
-                serde_json::from_value(props.clone()).ok().map(|p| (id.clone(), p))
-            }
-            _ => None,
-        })
+        let overlay = doc
+            .nodes
+            .values()
+            .find(|n| matches!(n.kind, NodeKind::Overlay {}))?;
+        overlay
+            .children
+            .iter()
+            .find_map(|id| match &doc.nodes.get(id)?.kind {
+                NodeKind::Element { el, props } if el == "agentview" => {
+                    serde_json::from_value(props.clone())
+                        .ok()
+                        .map(|p| (id.clone(), p))
+                }
+                _ => None,
+            })
     }
 
     /// The views the footer's switcher offers and the one on screen, as the
@@ -316,9 +338,12 @@ impl App {
             .ui()
             .and_then(|doc| {
                 doc.nodes.values().find_map(|n| match &n.kind {
-                    NodeKind::Footer { view_states, .. } => {
-                        Some(view_states.iter().map(|(k, v)| (k.clone(), v.word().to_owned())).collect())
-                    }
+                    NodeKind::Footer { view_states, .. } => Some(
+                        view_states
+                            .iter()
+                            .map(|(k, v)| (k.clone(), v.word().to_owned()))
+                            .collect(),
+                    ),
                     _ => None,
                 })
             })
@@ -329,7 +354,9 @@ impl App {
     /// list closed.
     pub(crate) fn switcher_cursor(&self) -> Option<usize> {
         let n = self.views().0.len();
-        self.switcher_focus.filter(|_| n > 1 && self.tasks_node().is_none()).map(|i| i.min(n - 1))
+        self.switcher_focus
+            .filter(|_| n > 1 && self.tasks_node().is_none())
+            .map(|i| i.min(n - 1))
     }
 
     /// Give the keys back to the input from the footer.
@@ -356,14 +383,21 @@ impl App {
     /// it, Enter switches to the view under the cursor (`view.switch`), ↑
     /// goes to the indicator when it shows, else to the input, Esc to the
     /// input. Anything else gives the keys back and is typed as usual.
-    fn switcher_key(&mut self, key: crossterm::event::KeyEvent) -> Option<Vec<crate::event::Outgoing>> {
+    fn switcher_key(
+        &mut self,
+        key: crossterm::event::KeyEvent,
+    ) -> Option<Vec<crate::event::Outgoing>> {
         use crossterm::event::KeyCode;
         let at = self.switcher_cursor()?;
         let (views, _) = self.views();
         let n = views.len();
         match key.code {
             KeyCode::Left | KeyCode::Right => {
-                let next = if key.code == KeyCode::Left { at.checked_sub(1).unwrap_or(n - 1) } else { (at + 1) % n };
+                let next = if key.code == KeyCode::Left {
+                    at.checked_sub(1).unwrap_or(n - 1)
+                } else {
+                    (at + 1) % n
+                };
                 self.switcher_focus = Some(next);
                 self.dirty = true;
                 Some(Vec::new())
@@ -414,7 +448,10 @@ impl App {
     /// and history at its newest entry, and only while it shows; ↑ goes
     /// back. Focused, Enter opens the list and Esc gives the keys back;
     /// anything else gives them back and is typed as usual.
-    pub(super) fn indicator_key(&mut self, key: crossterm::event::KeyEvent) -> Option<Vec<crate::event::Outgoing>> {
+    pub(super) fn indicator_key(
+        &mut self,
+        key: crossterm::event::KeyEvent,
+    ) -> Option<Vec<crate::event::Outgoing>> {
         use crossterm::event::{KeyCode, KeyModifiers};
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             if self.indicator_focus || self.switcher_focus.is_some() {
@@ -448,7 +485,9 @@ impl App {
         // A process's log takes no typing, but ↓ still reaches the footer:
         // the way back is there.
         if key.code == KeyCode::Down
-            && !key.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT)
+            && !key
+                .modifiers
+                .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT)
             && self.composer.at_bottom()
             && self.overlay.is_none()
             && (self.takes_typing() || self.agent_view().is_some())
@@ -470,22 +509,40 @@ impl App {
     /// cursor, Esc closes it and the input has the keys again. Other typing
     /// is swallowed: the list has the keys until it closes. Ctrl chords fall
     /// through.
-    pub(super) fn tasks_key(&mut self, key: crossterm::event::KeyEvent) -> Option<Vec<crate::event::Outgoing>> {
+    pub(super) fn tasks_key(
+        &mut self,
+        key: crossterm::event::KeyEvent,
+    ) -> Option<Vec<crate::event::Outgoing>> {
         use crossterm::event::{KeyCode, KeyModifiers};
         let (id, rows) = self.tasks_node()?;
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             return None;
         }
         let n = rows.len();
-        let at = self.node_cursor.get(id.as_str()).and_then(|c| c.parse::<usize>().ok()).unwrap_or(0).min(n.saturating_sub(1));
+        let at = self
+            .node_cursor
+            .get(id.as_str())
+            .and_then(|c| c.parse::<usize>().ok())
+            .unwrap_or(0)
+            .min(n.saturating_sub(1));
         match key.code {
             KeyCode::Up | KeyCode::Down if n > 0 => {
-                let next = if key.code == KeyCode::Up { at.checked_sub(1).unwrap_or(n - 1) } else { (at + 1) % n };
-                self.node_cursor.insert(id.as_str().to_owned(), next.to_string());
+                let next = if key.code == KeyCode::Up {
+                    at.checked_sub(1).unwrap_or(n - 1)
+                } else {
+                    (at + 1) % n
+                };
+                self.node_cursor
+                    .insert(id.as_str().to_owned(), next.to_string());
                 self.dirty = true;
                 Some(Vec::new())
             }
-            KeyCode::Char('x') => Some(rows.get(at).filter(|(_, st, _)| st == "running").map(|(task, _, _)| vec![stop_task(task)]).unwrap_or_default()),
+            KeyCode::Char('x') => Some(
+                rows.get(at)
+                    .filter(|(_, st, _)| st == "running")
+                    .map(|(task, _, _)| vec![stop_task(task)])
+                    .unwrap_or_default(),
+            ),
             KeyCode::Enter if n > 0 => {
                 self.node_cursor.remove(id.as_str());
                 let (task, _, agent) = &rows[at];
@@ -576,7 +633,12 @@ impl App {
                     .node_cursor
                     .get(id.as_str())
                     .and_then(|c| c.parse::<usize>().ok())
-                    .or_else(|| props.get("selected").and_then(serde_json::Value::as_u64).and_then(|v| usize::try_from(v).ok()))
+                    .or_else(|| {
+                        props
+                            .get("selected")
+                            .and_then(serde_json::Value::as_u64)
+                            .and_then(|v| usize::try_from(v).ok())
+                    })
                     .unwrap_or(0)
                     .min(n.saturating_sub(1));
                 let choose = |i: usize| crate::event::Outgoing::UiIntent {
@@ -586,8 +648,13 @@ impl App {
                 };
                 match code {
                     KeyCode::Up | KeyCode::Down => {
-                        let next = if code == KeyCode::Up { at.checked_sub(1).unwrap_or(n - 1) } else { (at + 1) % n };
-                        self.node_cursor.insert(id.as_str().to_owned(), next.to_string());
+                        let next = if code == KeyCode::Up {
+                            at.checked_sub(1).unwrap_or(n - 1)
+                        } else {
+                            (at + 1) % n
+                        };
+                        self.node_cursor
+                            .insert(id.as_str().to_owned(), next.to_string());
                         self.dirty = true;
                         Some(Vec::new())
                     }
@@ -637,5 +704,4 @@ impl App {
     pub fn scrolled(&self) -> u16 {
         self.scroll
     }
-
 }

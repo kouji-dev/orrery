@@ -31,11 +31,11 @@ use std::io::{Stdout, Write, stdout};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossterm::ExecutableCommand;
-use crossterm::event::{
-    DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste, EnableFocusChange,
-    EnableMouseCapture,
-};
 use crossterm::cursor::{SetCursorStyle, Show};
+use crossterm::event::{
+    DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
+    EnableFocusChange, EnableMouseCapture,
+};
 use crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use ratatui::backend::CrosstermBackend;
@@ -210,8 +210,10 @@ pub fn probe_graphics() {
     let grid = crossterm::terminal::size().unwrap_or((80, 24));
     let mut out = stdout();
     let mut input = orrery_anim::StdinReplies::new();
-    let caps = orrery_anim::probe(&mut out, &mut input, &env, grid)
-        .unwrap_or(Caps { protocol: None, cell_px: DEFAULT_CELL });
+    let caps = orrery_anim::probe(&mut out, &mut input, &env, grid).unwrap_or(Caps {
+        protocol: None,
+        cell_px: DEFAULT_CELL,
+    });
     // Dropping it gives the console its input mode back and discards the
     // reply bytes nobody read.
     drop(input);
@@ -241,7 +243,10 @@ pub fn draw_frame<W: Write>(
     use crossterm::QueueableCommand;
     use crossterm::cursor::Hide;
     use crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
-    terminal.backend_mut().queue(BeginSynchronizedUpdate)?.queue(Hide)?;
+    terminal
+        .backend_mut()
+        .queue(BeginSynchronizedUpdate)?
+        .queue(Hide)?;
     let mut caret = None;
     // No cursor position on the frame: ratatui then hides it after the cells,
     // which it already is.
@@ -388,10 +393,12 @@ mod tests {
     #[test]
     fn paper_is_the_terminal_s_default_colours_and_the_rest_restore_them() {
         use crate::paint::ThemeKind;
-        assert_eq!(default_colours(ThemeKind::Paper), "\x1b]11;#f2f2f2\x07\x1b]10;#3b3b3b\x07");
+        assert_eq!(
+            default_colours(ThemeKind::Paper),
+            "\x1b]11;#f2f2f2\x07\x1b]10;#3b3b3b\x07"
+        );
         for kind in [ThemeKind::Graphite, ThemeKind::Ansi16, ThemeKind::Mono] {
             assert_eq!(default_colours(kind), "\x1b]111\x07\x1b]110\x07");
         }
     }
-
 }

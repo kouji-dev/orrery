@@ -39,7 +39,11 @@ impl App {
     fn close_overlay(&mut self) {
         if let Some(Overlay::Theme { was, .. }) = self.overlay.take() {
             self.theme_kind = was;
-            self.theme = if was == ThemeKind::Mono { crate::theme::Theme::monochrome() } else { crate::theme::Theme::colour() };
+            self.theme = if was == ThemeKind::Mono {
+                crate::theme::Theme::monochrome()
+            } else {
+                crate::theme::Theme::colour()
+            };
             self.rows_clear();
         }
     }
@@ -51,14 +55,19 @@ impl App {
     /// Open the theme picker on the theme in use.
     pub fn open_theme_picker(&mut self) {
         let was = self.theme_kind;
-        let at = THEMES.iter().position(|(id, _)| ThemeKind::named(id) == Some(was)).unwrap_or(0);
+        let at = THEMES
+            .iter()
+            .position(|(id, _)| ThemeKind::named(id) == Some(was))
+            .unwrap_or(0);
         self.overlay = Some(Overlay::Theme { at, was });
         self.dirty = true;
     }
 
     /// Open the key sheet.
     pub fn open_help(&mut self) {
-        self.overlay = Some(Overlay::Help { filter: String::new() });
+        self.overlay = Some(Overlay::Help {
+            filter: String::new(),
+        });
         self.dirty = true;
     }
 
@@ -73,7 +82,9 @@ impl App {
                         self.overlay = None;
                         return Some(Vec::new());
                     }
-                    KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => filter.push(c),
+                    KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        filter.push(c)
+                    }
                     KeyCode::Backspace => {
                         filter.pop();
                     }
@@ -82,9 +93,17 @@ impl App {
                 self.overlay = Some(Overlay::Help { filter });
             }
             (Overlay::Cost, _) => {}
-            (Overlay::History { mut query, mut back }, code) => {
+            (
+                Overlay::History {
+                    mut query,
+                    mut back,
+                },
+                code,
+            ) => {
                 match code {
-                    KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::CONTROL) => back += 1,
+                    KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        back += 1
+                    }
                     KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
                         query.push(c);
                         back = 0;
@@ -121,13 +140,19 @@ impl App {
                     KeyCode::Enter => {
                         let entry = self.palette_entries(&query).get(at).cloned();
                         self.overlay = None;
-                        let Some(e) = entry else { return Some(Vec::new()) };
+                        let Some(e) = entry else {
+                            return Some(Vec::new());
+                        };
                         match e.line.as_str() {
                             "?" => self.open_help(),
-                            "/theme" if e.group == "settings" || !self.host_runs("/theme") => self.open_theme_picker(),
+                            "/theme" if e.group == "settings" || !self.host_runs("/theme") => {
+                                self.open_theme_picker()
+                            }
                             _ if e.runs => {
                                 self.composer.set_text(e.line);
-                                return Some(self.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
+                                return Some(
+                                    self.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+                                );
                             }
                             _ => self.composer.set_text(e.line),
                         }
@@ -144,14 +169,22 @@ impl App {
                     KeyCode::Down => (at + 1) % n,
                     KeyCode::Enter => {
                         self.overlay = None;
-                        self.toasts.push((format!("theme set to {}", THEMES[at].0), "info".into(), self.now_ms));
+                        self.toasts.push((
+                            format!("theme set to {}", THEMES[at].0),
+                            "info".into(),
+                            self.now_ms,
+                        ));
                         return Some(Vec::new());
                     }
                     _ => return Some(Vec::new()),
                 };
                 // The screen behind redraws in the highlighted theme.
                 self.theme_kind = ThemeKind::named(THEMES[at].0).unwrap_or(was);
-                self.theme = if self.theme_kind == ThemeKind::Mono { crate::theme::Theme::monochrome() } else { crate::theme::Theme::colour() };
+                self.theme = if self.theme_kind == ThemeKind::Mono {
+                    crate::theme::Theme::monochrome()
+                } else {
+                    crate::theme::Theme::colour()
+                };
                 self.rows_clear();
                 self.overlay = Some(Overlay::Theme { at, was });
             }
@@ -170,23 +203,45 @@ impl App {
         }
         // ctrl+k: the palette; ctrl+r: history, searched in the input.
         if ctrl && key.code == KeyCode::Char('k') && self.takes_typing() {
-            self.overlay = Some(Overlay::Palette { query: String::new(), at: 0 });
+            self.overlay = Some(Overlay::Palette {
+                query: String::new(),
+                at: 0,
+            });
             return Some(Vec::new());
         }
-        if ctrl && key.code == KeyCode::Char('r') && self.takes_typing() && !self.composer.history().is_empty() {
-            self.overlay = Some(Overlay::History { query: String::new(), back: 0 });
+        if ctrl
+            && key.code == KeyCode::Char('r')
+            && self.takes_typing()
+            && !self.composer.history().is_empty()
+        {
+            self.overlay = Some(Overlay::History {
+                query: String::new(),
+                back: 0,
+            });
             return Some(Vec::new());
         }
         // shift+tab cycles the permission mode where the policy has modes;
         // this one has only its default, and says so rather than pretend.
         if key.code == KeyCode::BackTab && self.takes_typing() {
-            self.toasts.push(("permission modes: only default is wired in this harness".into(), "info".into(), self.now_ms));
+            self.toasts.push((
+                "permission modes: only default is wired in this harness".into(),
+                "info".into(),
+                self.now_ms,
+            ));
             return Some(Vec::new());
         }
         // ctrl+c on an empty input, nothing running: armed; again within two
         // seconds, quit (element L1·11).
-        if ctrl && key.code == KeyCode::Char('c') && !self.busy() && self.composer.text().is_empty() && self.prompt().is_none() {
-            if self.armed_at.is_some_and(|at| self.now_ms.saturating_sub(at) < 2000) {
+        if ctrl
+            && key.code == KeyCode::Char('c')
+            && !self.busy()
+            && self.composer.text().is_empty()
+            && self.prompt().is_none()
+        {
+            if self
+                .armed_at
+                .is_some_and(|at| self.now_ms.saturating_sub(at) < 2000)
+            {
                 self.running = false;
                 return Some(vec![Outgoing::Exit]);
             }
@@ -258,11 +313,16 @@ impl App {
                     let text = self.turn_text(at);
                     self.effects.push(super::keys::Effect::Copy(text.clone()));
                     let lines = text.lines().count();
-                    self.toasts.push((format!("copied {lines} line{}", if lines == 1 { "" } else { "s" }), "success".into(), self.now_ms));
+                    self.toasts.push((
+                        format!("copied {lines} line{}", if lines == 1 { "" } else { "s" }),
+                        "success".into(),
+                        self.now_ms,
+                    ));
                     self.selected_turn = None;
                 }
                 KeyCode::Char('e') => {
-                    if let Some(line) = self.store.state().turns.get(at).and_then(|t| self.echo(t)) {
+                    if let Some(line) = self.store.state().turns.get(at).and_then(|t| self.echo(t))
+                    {
                         self.composer.set_text(line);
                     }
                     self.selected_turn = None;
@@ -308,7 +368,11 @@ impl App {
                     self.slash_at = 0;
                     return Some(Vec::new());
                 }
-                KeyCode::Enter if !key.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT) => {
+                KeyCode::Enter
+                    if !key
+                        .modifiers
+                        .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT) =>
+                {
                     if let Some(name) = self.slash_pick() {
                         self.composer.set_text(name);
                     }
@@ -343,14 +407,20 @@ impl App {
             self.paste_chip = None;
             return Some(Vec::new());
         }
-        if self.input_error.is_some() && matches!(key.code, KeyCode::Esc | KeyCode::Char(_) | KeyCode::Backspace) {
+        if self.input_error.is_some()
+            && matches!(
+                key.code,
+                KeyCode::Esc | KeyCode::Char(_) | KeyCode::Backspace
+            )
+        {
             self.input_error = None;
             if key.code == KeyCode::Esc {
                 return Some(Vec::new());
             }
         }
         // `?` on an empty input: the key sheet.
-        if key.code == KeyCode::Char('?') && self.composer.text().is_empty() && self.takes_typing() {
+        if key.code == KeyCode::Char('?') && self.composer.text().is_empty() && self.takes_typing()
+        {
             self.open_help();
             return Some(Vec::new());
         }
@@ -361,9 +431,11 @@ impl App {
     fn suggestion(&self, n: usize) -> Option<String> {
         let doc = self.store.ui()?;
         doc.nodes.values().find_map(|node| match &node.kind {
-            orrery_proto::NodeKind::Element { el, props } if el == "firstrun" => {
-                props.get("suggestions")?.get(n)?.as_str().map(str::to_owned)
-            }
+            orrery_proto::NodeKind::Element { el, props } if el == "firstrun" => props
+                .get("suggestions")?
+                .get(n)?
+                .as_str()
+                .map(str::to_owned),
             _ => None,
         })
     }
@@ -375,17 +447,28 @@ impl App {
             return None;
         }
         // Every match: the popup scrolls to follow the cursor.
-        Some(self.all_commands().iter().filter(|c| c.name.starts_with(text)).count())
+        Some(
+            self.all_commands()
+                .iter()
+                .filter(|c| c.name.starts_with(text))
+                .count(),
+        )
     }
 
     fn slash_pick(&self) -> Option<String> {
         let text = self.composer.text();
-        self.all_commands().iter().filter(|c| c.name.starts_with(text)).nth(self.slash_at).map(|c| c.name.clone())
+        self.all_commands()
+            .iter()
+            .filter(|c| c.name.starts_with(text))
+            .nth(self.slash_at)
+            .map(|c| c.name.clone())
     }
 
     fn prompted_before(&self, at: usize) -> Option<usize> {
         let turns = &self.store.state().turns;
-        (0..at.min(turns.len())).rev().find(|&i| self.echo(&turns[i]).is_some_and(|e| !e.starts_with('/')))
+        (0..at.min(turns.len()))
+            .rev()
+            .find(|&i| self.echo(&turns[i]).is_some_and(|e| !e.starts_with('/')))
     }
 
     fn prompted_after(&self, at: usize) -> Option<usize> {
@@ -395,7 +478,9 @@ impl App {
 
     /// A turn's answer as plain text: what `c` copies.
     fn turn_text(&self, at: usize) -> String {
-        let Some(turn) = self.store.state().turns.get(at) else { return String::new() };
+        let Some(turn) = self.store.state().turns.get(at) else {
+            return String::new();
+        };
         turn.surfaces
             .iter()
             .filter_map(|s| match &s.kind {

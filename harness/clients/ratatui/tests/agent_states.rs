@@ -56,8 +56,14 @@ fn thinking_then_running_a_tool_pins_to_the_last_element() {
     app.advance(2_000);
     let (lines, marked) = screen(&mut app);
     let at = row_of(&lines, "thinking · 2s");
-    assert!(marked.contains(&at), "the mark is beside the words: {marked:?}");
-    assert!(marked.len() <= 2, "a text line's mark: two rows at most: {marked:?}");
+    assert!(
+        marked.contains(&at),
+        "the mark is beside the words: {marked:?}"
+    );
+    assert!(
+        marked.len() <= 2,
+        "a text line's mark: two rows at most: {marked:?}"
+    );
     assert!(
         lines[at].find("thinking").unwrap() >= GUTTER,
         "the words are right of the gutter"
@@ -73,7 +79,11 @@ fn thinking_then_running_a_tool_pins_to_the_last_element() {
     let call = row_of(&lines, "\"command\":\"dir\"");
     let words = row_of(&lines, "running  shell");
     assert_eq!(words, call + 1, "the state's words are under the element");
-    assert_eq!(marked, [words, words + 1], "the mark moved to the call's foot, beside the words");
+    assert_eq!(
+        marked,
+        [words, words + 1],
+        "the mark moved to the call's foot, beside the words"
+    );
     assert!(
         lines[call].find("command").unwrap() >= GUTTER,
         "the call is drawn right of the gutter"
@@ -147,16 +157,21 @@ fn an_open_question_is_waiting() {
     app.apply(&frame(
         serde_json::json!({"seq":1,"type":"RUN_STARTED","threadId":"s","runId":"t"}),
     ));
-    app.apply(&frame(serde_json::json!({"seq":2,"type":"STATE_DELTA","delta":[{
-        "op":"replace","path":"/surfaces/q-1","value":{"id":"q-1","status":"running","kind":{
-            "t":"question","prompt":"Which crate?","multi":false,"free":false,
-            "choices":[{"value":"a","label":"alpha"},{"value":"b","label":"beta"}]
-        }}
-    }]})));
+    app.apply(&frame(
+        serde_json::json!({"seq":2,"type":"STATE_DELTA","delta":[{
+            "op":"replace","path":"/surfaces/q-1","value":{"id":"q-1","status":"running","kind":{
+                "t":"question","prompt":"Which crate?","multi":false,"free":false,
+                "choices":[{"value":"a","label":"alpha"},{"value":"b","label":"beta"}]
+            }}
+        }]}),
+    ));
     let (lines, marked) = screen(&mut app);
     row_of(&lines, "Which crate?");
     let beta = row_of(&lines, "beta");
     let at = row_of(&lines, "needs your answer");
     assert_eq!(at, beta + 1, "the words are under the question");
-    assert!(marked.contains(&at), "the waiting mark is at the question's foot: {marked:?}");
+    assert!(
+        marked.contains(&at),
+        "the waiting mark is at the question's foot: {marked:?}"
+    );
 }

@@ -6,12 +6,12 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use orrery_agui::Frame;
 use orrery_anim::{Caps, Protocol};
 use orrery_client_ratatui::app::App;
 use orrery_client_ratatui::marks;
 use orrery_client_ratatui::paint::ThemeKind;
 use orrery_client_ratatui::scrollback::lines_of;
-use orrery_agui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
@@ -48,7 +48,10 @@ fn screen_doc(state: &str) -> serde_json::Value {
 
 fn app(kind: ThemeKind, state: &str, cols: u16) -> App {
     let mut app = App::new(cols).with_theme_kind(kind);
-    app.apply(&frame(1, serde_json::json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": screen_doc(state) } })));
+    app.apply(&frame(
+        1,
+        serde_json::json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": screen_doc(state) } }),
+    ));
     app
 }
 
@@ -59,7 +62,10 @@ fn draw(app: &mut App, cols: u16) -> Buffer {
 }
 
 fn caps(p: Option<Protocol>) -> Caps {
-    Caps { protocol: p, cell_px: (8, 16) }
+    Caps {
+        protocol: p,
+        cell_px: (8, 16),
+    }
 }
 
 /// Rows of `buf` as text, trailing space trimmed.
@@ -74,7 +80,10 @@ fn pixel_path_banner_at_100_columns() {
     let mut a = app(ThemeKind::Graphite, "idle", 100);
     let buf = draw(&mut a, 100);
     insta::assert_snapshot!("pixel-100", text(&buf));
-    assert!(buf.content.iter().all(|c| !c.skip), "no box is reserved without an image protocol");
+    assert!(
+        buf.content.iter().all(|c| !c.skip),
+        "no box is reserved without an image protocol"
+    );
 }
 
 #[test]
@@ -107,7 +116,11 @@ fn image_path_reserves_the_boxes_and_writes_the_escape_at_them() {
         .flat_map(|y| (0..100u16).map(move |x| (x, y)))
         .filter(|&(x, y)| buf[(x, y)].skip)
         .collect();
-    assert!(reserved.len() >= 15 * 8, "the banner box and the status mark: {}", reserved.len());
+    assert!(
+        reserved.len() >= 15 * 8,
+        "the banner box and the status mark: {}",
+        reserved.len()
+    );
     let (x0, y0) = *reserved.iter().min_by_key(|&&(x, y)| (y, x)).unwrap();
     let mut out = Vec::new();
     marks::emit(&mut out, (100, 20)).unwrap();
@@ -117,7 +130,11 @@ fn image_path_reserves_the_boxes_and_writes_the_escape_at_them() {
         "the banner's image goes at its top-left cell ({x0},{y0}): {:?}",
         &text[..text.len().min(80)]
     );
-    assert!(text.contains(",c=15,r=8,"), "sized to the box: {:?}", &text[..text.len().min(90)]);
+    assert!(
+        text.contains(",c=15,r=8,"),
+        "sized to the box: {:?}",
+        &text[..text.len().min(90)]
+    );
     assert_eq!(text.matches("_Ga=T,").count(), 1, "one image for one box");
 }
 
@@ -131,11 +148,19 @@ fn the_two_cell_mark_is_an_image_too_when_the_banner_box_is_dropped() {
         .flat_map(|y| (0..40u16).map(move |x| (x, y)))
         .filter(|&(x, y)| buf[(x, y)].skip)
         .collect();
-    assert_eq!(reserved, vec![(3, 0), (4, 0)], "the title's 2 x 1 mark, nothing else");
+    assert_eq!(
+        reserved,
+        vec![(3, 0), (4, 0)],
+        "the title's 2 x 1 mark, nothing else"
+    );
     let mut out = Vec::new();
     marks::emit(&mut out, (40, 20)).unwrap();
     let text = String::from_utf8_lossy(&out).into_owned();
-    assert!(text.starts_with("7[1;4H[?80hP0;1;0q"), "{:?}", &text[..text.len().min(60)]);
+    assert!(
+        text.starts_with("7[1;4H[?80hP0;1;0q"),
+        "{:?}",
+        &text[..text.len().min(60)]
+    );
 }
 
 #[test]

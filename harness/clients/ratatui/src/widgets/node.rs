@@ -32,7 +32,12 @@ fn lines(
     let indent = "  ".repeat(depth);
     let mut out = Vec::new();
     let mut push = |text: String, style: Option<TextStyle>| {
-        for line in super::wrap(&text, width.saturating_sub(u16::try_from(indent.len()).unwrap_or(0)).max(1)) {
+        for line in super::wrap(
+            &text,
+            width
+                .saturating_sub(u16::try_from(indent.len()).unwrap_or(0))
+                .max(1),
+        ) {
             out.push((format!("{indent}{line}"), style));
         }
     };

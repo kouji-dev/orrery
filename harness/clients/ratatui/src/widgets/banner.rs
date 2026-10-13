@@ -87,7 +87,13 @@ pub fn render_at(
         pixel::still(word, text_area, buf);
         row = pixel::cells(word).1 + 1;
     } else {
-        super::put(buf, text_area, row, "Orrery", theme.text(Some(TextStyle::Emphasis)));
+        super::put(
+            buf,
+            text_area,
+            row,
+            "Orrery",
+            theme.text(Some(TextStyle::Emphasis)),
+        );
         row += 1;
     }
     let mut line = |text: &str, style: Style| {

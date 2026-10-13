@@ -75,7 +75,9 @@ impl AgentState {
         def.pixel
             .as_ref()
             .and_then(|p| p.themes.get("graphite")?.get(self.name()))
-            .map_or(1000, |s| (s.frames.len() as f64 * 1000.0 / s.fps.max(1.0)) as u64)
+            .map_or(1000, |s| {
+                (s.frames.len() as f64 * 1000.0 / s.fps.max(1.0)) as u64
+            })
     }
 }
 
@@ -85,7 +87,11 @@ pub const MARK_COLS: u16 = 15;
 pub const MARK_ROWS: u16 = 8;
 
 fn rgb(pixel: u32) -> Color {
-    Color::Rgb(((pixel >> 16) & 0xff) as u8, ((pixel >> 8) & 0xff) as u8, (pixel & 0xff) as u8)
+    Color::Rgb(
+        ((pixel >> 16) & 0xff) as u8,
+        ((pixel >> 8) & 0xff) as u8,
+        (pixel & 0xff) as u8,
+    )
 }
 
 /// Draw a sprite at the top left of `area`, two pixel rows per terminal row,
@@ -198,7 +204,9 @@ pub fn paint_small(sprite: &Sprite, area: Rect, buf: &mut Buffer) {
             let mut weights: Vec<(u32, u64)> = Vec::new();
             for (dy, row) in BRAILLE.iter().enumerate() {
                 for (dx, bit) in row.iter().enumerate() {
-                    let Some(c) = sprite.at(x0 + dx, y0 + dy) else { continue };
+                    let Some(c) = sprite.at(x0 + dx, y0 + dy) else {
+                        continue;
+                    };
                     bits |= bit;
                     let w = FLOOR + luma(c) * luma(c);
                     match weights.iter_mut().find(|(k, _)| *k == c) {
@@ -270,7 +278,12 @@ pub fn paint_tiny(sprite: &Sprite, area: Rect, buf: &mut Buffer) {
 #[must_use]
 pub fn frame(state: AgentState, light: bool, ms: u64) -> Option<Sprite> {
     let def = crate::marks::def("orrery");
-    orrery_anim::pixel_for(&def, if light { "paper" } else { "graphite" }, state.name(), ms)
+    orrery_anim::pixel_for(
+        &def,
+        if light { "paper" } else { "graphite" },
+        state.name(),
+        ms,
+    )
 }
 
 /// Draw the state mark `ms` into its animation; `light` on a light palette.
@@ -318,13 +331,19 @@ pub fn still(still: &Still, area: Rect, buf: &mut Buffer) {
         if key == b'.' {
             return None;
         }
-        still.palette.get(usize::from(key.wrapping_sub(b'a'))).copied()
+        still
+            .palette
+            .get(usize::from(key.wrapping_sub(b'a')))
+            .copied()
     };
     let width = u16::try_from(still.rows.first().map_or(0, |r| r.len())).unwrap_or(u16::MAX);
     for cy in 0..height.min(area.height) {
         for cx in 0..width.min(area.width) {
             let (x, y) = (usize::from(cx), usize::from(cy) * 2);
-            let (symbol, style) = match (colour(still.rows.get(y), x), colour(still.rows.get(y + 1), x)) {
+            let (symbol, style) = match (
+                colour(still.rows.get(y), x),
+                colour(still.rows.get(y + 1), x),
+            ) {
                 (Some(t), Some(b)) => ("▀", Style::default().fg(rgb(t)).bg(rgb(b))),
                 (Some(t), None) => ("▀", Style::default().fg(rgb(t))),
                 (None, Some(b)) => ("▄", Style::default().fg(rgb(b))),
@@ -370,7 +389,18 @@ mod tests {
     fn every_state_the_design_names_is_in_the_definition() {
         let def = crate::marks::def("orrery");
         let names: Vec<&str> = STATES.iter().map(|s| s.name()).collect();
-        assert_eq!(names, ["idle", "loading", "thinking", "executing", "waiting", "done", "error"]);
+        assert_eq!(
+            names,
+            [
+                "idle",
+                "loading",
+                "thinking",
+                "executing",
+                "waiting",
+                "done",
+                "error"
+            ]
+        );
         for s in STATES {
             assert!(def.states.contains_key(s.name()), "{}", s.name());
             assert_eq!(AgentState::named(s.name()), s);
@@ -385,7 +415,13 @@ mod tests {
     fn the_mark_is_fifteen_by_eight_and_floats_on_the_terminal() {
         assert_eq!((MARK_COLS, MARK_ROWS), (15, 8));
         let mut buf = Buffer::empty(Rect::new(0, 0, 20, 10));
-        mark(AgentState::Idle, false, 0, Rect::new(0, 0, 20, 10), &mut buf);
+        mark(
+            AgentState::Idle,
+            false,
+            0,
+            Rect::new(0, 0, 20, 10),
+            &mut buf,
+        );
         assert_eq!(buf[(0, 0)].symbol(), " ", "the margin is transparent");
         let drawn = (0..8)
             .flat_map(|y| (0..15).map(move |x| (x, y)))
@@ -400,14 +436,23 @@ mod tests {
     fn on_paper_the_mark_uses_the_light_frames() {
         let colours = |light| -> Vec<Color> {
             let mut buf = Buffer::empty(Rect::new(0, 0, 20, 10));
-            mark(AgentState::Idle, light, 0, Rect::new(0, 0, 20, 10), &mut buf);
+            mark(
+                AgentState::Idle,
+                light,
+                0,
+                Rect::new(0, 0, 20, 10),
+                &mut buf,
+            );
             (0..8)
                 .flat_map(|y| (0..15).map(move |x| (x, y)))
                 .flat_map(|p| [buf[p].fg, buf[p].bg])
                 .collect()
         };
         let (dark, light) = (colours(false), colours(true));
-        assert!(light.contains(&rgb(0xd4_2f7c)), "drawn in the light gradient");
+        assert!(
+            light.contains(&rgb(0xd4_2f7c)),
+            "drawn in the light gradient"
+        );
         assert!(!light.contains(&rgb(0xff_5d9e)), "not the dark one");
         assert!(dark.contains(&rgb(0xff_5d9e)));
         assert!(!light.contains(&rgb(0xff_ffff)), "no white core on paper");
@@ -418,7 +463,15 @@ mod tests {
         let b = bands(15);
         assert_eq!(
             b,
-            vec![vec![0, 1, 2], vec![3, 4], vec![5, 6], vec![7], vec![8, 9], vec![10, 11], vec![12, 13, 14]]
+            vec![
+                vec![0, 1, 2],
+                vec![3, 4],
+                vec![5, 6],
+                vec![7],
+                vec![8, 9],
+                vec![10, 11],
+                vec![12, 13, 14]
+            ]
         );
     }
 
@@ -436,7 +489,10 @@ mod tests {
             .filter(|&(x, y)| buf[(x, y)].symbol() != " ")
             .collect();
         assert!(drawn.len() >= 6, "the curve and core are drawn: {drawn:?}");
-        assert!(drawn.iter().all(|&(x, y)| x < PIN_COLS && y < PIN_ROWS), "and nothing outside it: {drawn:?}");
+        assert!(
+            drawn.iter().all(|&(x, y)| x < PIN_COLS && y < PIN_ROWS),
+            "and nothing outside it: {drawn:?}"
+        );
     }
 
     #[test]
@@ -445,27 +501,45 @@ mod tests {
         let lit: std::collections::BTreeSet<(u16, u16)> = (0..30)
             .flat_map(|i| {
                 let mut buf = Buffer::empty(Rect::new(0, 0, 4, 2));
-                mark_small(AgentState::Thinking, i * 1000 / 12, Rect::new(0, 0, 4, 2), &mut buf);
+                mark_small(
+                    AgentState::Thinking,
+                    i * 1000 / 12,
+                    Rect::new(0, 0, 4, 2),
+                    &mut buf,
+                );
                 (0..2u16)
                     .flat_map(|y| (0..4u16).map(move |x| (x, y)))
                     .filter(|&(x, y)| buf[(x, y)].fg == white)
                     .collect::<Vec<_>>()
             })
             .collect();
-        assert!(lit.len() >= 6, "white visits most cells in one orbit: {lit:?}");
+        assert!(
+            lit.len() >= 6,
+            "white visits most cells in one orbit: {lit:?}"
+        );
     }
 
     #[test]
     fn states_animate_and_loop() {
-        assert_ne!(frame(AgentState::Thinking, false, 0), frame(AgentState::Thinking, false, 200));
+        assert_ne!(
+            frame(AgentState::Thinking, false, 0),
+            frame(AgentState::Thinking, false, 200)
+        );
         let cycle = AgentState::Thinking.cycle_ms();
-        assert_eq!(frame(AgentState::Thinking, false, 0), frame(AgentState::Thinking, false, cycle));
+        assert_eq!(
+            frame(AgentState::Thinking, false, 0),
+            frame(AgentState::Thinking, false, cycle)
+        );
     }
 
     #[test]
     fn tiny_is_two_braille_cells() {
         let mut buf = Buffer::empty(Rect::new(0, 0, 4, 1));
-        paint_tiny(&frame(AgentState::Idle, false, 0).unwrap(), Rect::new(0, 0, 2, 1), &mut buf);
+        paint_tiny(
+            &frame(AgentState::Idle, false, 0).unwrap(),
+            Rect::new(0, 0, 2, 1),
+            &mut buf,
+        );
         assert!(buf[(0, 0)].symbol() != " " && buf[(1, 0)].symbol() != " ");
         assert_eq!(buf[(2, 0)].symbol(), " ");
     }

@@ -88,7 +88,10 @@ impl Ctx {
     const fn new() -> Self {
         Self {
             mode: Mode::Pixel,
-            caps: Caps { protocol: None, cell_px: orrery_anim::detect::DEFAULT_CELL },
+            caps: Caps {
+                protocol: None,
+                cell_px: orrery_anim::detect::DEFAULT_CELL,
+            },
             defs: BTreeMap::new(),
             players: BTreeMap::new(),
             since: Vec::new(),
@@ -112,13 +115,21 @@ impl Ctx {
             s.seen = true;
             return (now.saturating_sub(s.at), s.at);
         }
-        self.since.push(Since { kind, anim: mark.anim.clone(), state: mark.state.clone(), at: now, seen: true });
+        self.since.push(Since {
+            kind,
+            anim: mark.anim.clone(),
+            state: mark.state.clone(),
+            at: now,
+            seen: true,
+        });
         (0, now)
     }
 
     fn player(&mut self, anim: &str, kind: Kind, slot: u16, def: Arc<AnimDef>) -> &mut Player {
         let id = 0x4f00 + (u32::from(kind == Kind::Tiny) << 4) + u32::from(slot);
-        self.players.entry((anim.to_owned(), kind, slot)).or_insert_with(|| Player::new(def, id))
+        self.players
+            .entry((anim.to_owned(), kind, slot))
+            .or_insert_with(|| Player::new(def, id))
     }
 }
 
@@ -130,7 +141,10 @@ fn lock() -> MutexGuard<'static, Ctx> {
 
 /// The host's own definition, when `id` is one it sends.
 fn builtin(id: &str) -> Option<Arc<AnimDef>> {
-    orrery_client_host::anim::builtin().iter().find(|d| d.id == id).cloned()
+    orrery_client_host::anim::builtin()
+        .iter()
+        .find(|d| d.id == id)
+        .cloned()
 }
 
 /// The definition `id` names: the one the host sent, else the host's built-in
@@ -141,7 +155,9 @@ fn builtin(id: &str) -> Option<Arc<AnimDef>> {
 /// If `id` is neither received nor built in: callers ask for `orrery`.
 #[must_use]
 pub fn def(id: &str) -> Arc<AnimDef> {
-    lock().def_of(id).unwrap_or_else(|| panic!("no animation `{id}`"))
+    lock()
+        .def_of(id)
+        .unwrap_or_else(|| panic!("no animation `{id}`"))
 }
 
 /// What the terminal answered (see `orrery_anim::probe`) and whether it has
@@ -213,11 +229,21 @@ pub fn draw(spot: &Spot<'_>, buf: &mut Buffer) {
         return;
     }
     let mut g = lock();
-    let Some(def) = g.def_of(&spot.mark.anim) else { return };
+    let Some(def) = g.def_of(&spot.mark.anim) else {
+        return;
+    };
     let (elapsed, since_at) = g.elapsed(spot.kind, spot.mark, spot.now_ms);
-    let theme = if spot.theme == ThemeKind::Paper { "paper" } else { "graphite" };
+    let theme = if spot.theme == ThemeKind::Paper {
+        "paper"
+    } else {
+        "graphite"
+    };
     // The terminal's sixteen colours cannot show the sprites: glyphs.
-    let mode = if spot.theme == ThemeKind::Ansi16 { Mode::Glyphs } else { g.mode };
+    let mode = if spot.theme == ThemeKind::Ansi16 {
+        Mode::Glyphs
+    } else {
+        g.mode
+    };
     let caps = g.caps;
     let plan = match mode {
         Mode::Image(_) => {
@@ -231,9 +257,12 @@ pub fn draw(spot: &Spot<'_>, buf: &mut Buffer) {
                 }
                 _ => spot.full,
             };
-            let slot = u16::try_from(g.placed.iter().filter(|p| p.kind == spot.kind).count()).unwrap_or(MAX_SLOTS);
+            let slot = u16::try_from(g.placed.iter().filter(|p| p.kind == spot.kind).count())
+                .unwrap_or(MAX_SLOTS);
             if spot.area.width >= cw && spot.area.height >= ch && slot < MAX_SLOTS {
-                let frame = g.player(&spot.mark.anim, spot.kind, slot, def).frame(&spot.mark.state, elapsed);
+                let frame = g
+                    .player(&spot.mark.anim, spot.kind, slot, def)
+                    .frame(&spot.mark.state, elapsed);
                 g.placed.push(Placed {
                     kind: spot.kind,
                     slot,
@@ -250,7 +279,14 @@ pub fn draw(spot: &Spot<'_>, buf: &mut Buffer) {
                 Plan::Nothing
             }
         }
-        m => match g.player(&spot.mark.anim, spot.kind, 0, def).draw(&spot.mark.state, elapsed, spot.full, &caps, m, theme) {
+        m => match g.player(&spot.mark.anim, spot.kind, 0, def).draw(
+            &spot.mark.state,
+            elapsed,
+            spot.full,
+            &caps,
+            m,
+            theme,
+        ) {
             Draw::Pixel(s) => Plan::Sprite(s),
             Draw::Glyph(t) => Plan::Glyph(t),
             _ => Plan::Nothing,
@@ -298,7 +334,11 @@ pub fn due(now_ms: u64) -> bool {
     let g = lock();
     g.placed.iter().any(|p| {
         g.def_of(&p.anim)
-            .and_then(|d| d.states.get(&p.state).map(|s| frame_at(s, now_ms.saturating_sub(p.at))))
+            .and_then(|d| {
+                d.states
+                    .get(&p.state)
+                    .map(|s| frame_at(s, now_ms.saturating_sub(p.at)))
+            })
             .is_some_and(|f| f != p.frame)
     })
 }
@@ -318,13 +358,20 @@ pub fn emit<W: Write>(out: &mut W, size: (u16, u16)) -> io::Result<()> {
         g.sent.clear();
         g.sent_size = Some(size);
     }
-    let Mode::Image(protocol) = g.mode else { return Ok(()) };
+    let Mode::Image(protocol) = g.mode else {
+        return Ok(());
+    };
     let caps = g.caps;
     let mut bytes: Vec<u8> = Vec::new();
     // Placements that left: Kitty keeps the picture until told, the others
     // are erased by ratatui rewriting the cells.
     let live: Vec<(Kind, u16)> = g.placed.iter().map(|p| (p.kind, p.slot)).collect();
-    let gone: Vec<(Kind, u16)> = g.sent.keys().filter(|k| !live.contains(k)).copied().collect();
+    let gone: Vec<(Kind, u16)> = g
+        .sent
+        .keys()
+        .filter(|k| !live.contains(k))
+        .copied()
+        .collect();
     for k in gone {
         g.sent.remove(&k);
         if protocol == Protocol::Kitty {
@@ -335,12 +382,20 @@ pub fn emit<W: Write>(out: &mut W, size: (u16, u16)) -> io::Result<()> {
     let placed = std::mem::take(&mut g.placed);
     for p in &placed {
         let key = format!("{}/{}/{}/{}", p.anim, p.state, p.frame, p.theme);
-        if g.sent.get(&(p.kind, p.slot)).is_some_and(|s| s.rect == p.rect && s.key == key) {
+        if g.sent
+            .get(&(p.kind, p.slot))
+            .is_some_and(|s| s.rect == p.rect && s.key == key)
+        {
             continue;
         }
-        let Some(def) = g.def_of(&p.anim) else { continue };
+        let Some(def) = g.def_of(&p.anim) else {
+            continue;
+        };
         let cells = (p.rect.width, p.rect.height);
-        let seq = g.player(&p.anim, p.kind, p.slot, def).image(&p.state, p.frame, cells, &caps, protocol, p.theme).to_vec();
+        let seq = g
+            .player(&p.anim, p.kind, p.slot, def)
+            .image(&p.state, p.frame, cells, &caps, protocol, p.theme)
+            .to_vec();
         // Sixel scrolls the screen when it reaches the last line; DECSDM
         // (?80) switches that off for the picture.
         let seq = if protocol == Protocol::Sixel {
@@ -363,7 +418,9 @@ pub fn emit<W: Write>(out: &mut W, size: (u16, u16)) -> io::Result<()> {
 /// alternate screen, or `None` when none was written.
 #[must_use]
 pub fn cleanup() -> Option<&'static str> {
-    IMAGES.swap(false, Ordering::SeqCst).then_some("\x1b_Ga=d,d=A,q=2\x1b\\")
+    IMAGES
+        .swap(false, Ordering::SeqCst)
+        .then_some("\x1b_Ga=d,d=A,q=2\x1b\\")
 }
 
 /// Serialises tests that configure the one global state.
@@ -399,7 +456,10 @@ mod tests {
     }
 
     fn caps(p: Option<Protocol>) -> Caps {
-        Caps { protocol: p, cell_px: (8, 16) }
+        Caps {
+            protocol: p,
+            cell_px: (8, 16),
+        }
     }
 
     #[test]
@@ -409,10 +469,16 @@ mod tests {
         let mark = AnimRef::orrery("idle");
         let mut buf = Buffer::empty(Rect::new(0, 0, 30, 12));
         begin_frame();
-        draw(&spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite), &mut buf);
+        draw(
+            &spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite),
+            &mut buf,
+        );
         let drawn = buf.content.iter().filter(|c| c.symbol() != " ").count();
         assert!(drawn > 20, "{drawn}");
-        assert!(buf.content.iter().all(|c| !c.skip), "no box is reserved without images");
+        assert!(
+            buf.content.iter().all(|c| !c.skip),
+            "no box is reserved without images"
+        );
         let mut out = Vec::new();
         emit(&mut out, (30, 12)).unwrap();
         assert!(out.is_empty(), "nothing to write beyond the cells");
@@ -425,7 +491,10 @@ mod tests {
         let mark = AnimRef::orrery("error");
         let mut buf = Buffer::empty(Rect::new(0, 0, 10, 3));
         begin_frame();
-        draw(&spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Ansi16), &mut buf);
+        draw(
+            &spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Ansi16),
+            &mut buf,
+        );
         assert_eq!(buf[(2, 1)].symbol(), "✗");
         assert_eq!(buf[(3, 1)].symbol(), " ");
         let mut mono = Buffer::empty(Rect::new(0, 0, 10, 3));
@@ -440,20 +509,36 @@ mod tests {
         let mark = AnimRef::orrery("idle");
         let mut buf = Buffer::empty(Rect::new(0, 0, 30, 12));
         begin_frame();
-        draw(&spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite), &mut buf);
+        draw(
+            &spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite),
+            &mut buf,
+        );
         assert!(buf[(2, 1)].skip && buf[(16, 8)].skip && !buf[(17, 8)].skip && !buf[(2, 9)].skip);
-        assert!(buf.content.iter().all(|c| c.symbol() == " "), "the cells stay blank");
+        assert!(
+            buf.content.iter().all(|c| c.symbol() == " "),
+            "the cells stay blank"
+        );
 
         let mut out = Vec::new();
         emit(&mut out, (30, 12)).unwrap();
         let text = String::from_utf8_lossy(&out).into_owned();
-        assert!(text.starts_with("\x1b7\x1b[2;3H\x1b_Ga=T,"), "cursor saved, moved to the box: {:?}", &text[..40]);
-        assert!(text.contains(",c=15,r=8,") && text.ends_with("\x1b8"), "sized in cells, cursor restored");
+        assert!(
+            text.starts_with("\x1b7\x1b[2;3H\x1b_Ga=T,"),
+            "cursor saved, moved to the box: {:?}",
+            &text[..40]
+        );
+        assert!(
+            text.contains(",c=15,r=8,") && text.ends_with("\x1b8"),
+            "sized in cells, cursor restored"
+        );
 
         // The same frame again writes nothing; a new one does; a resize does.
         begin_frame();
         let mut buf = Buffer::empty(Rect::new(0, 0, 30, 12));
-        draw(&spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite), &mut buf);
+        draw(
+            &spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite),
+            &mut buf,
+        );
         let mut again = Vec::new();
         emit(&mut again, (30, 12)).unwrap();
         assert!(again.is_empty());
@@ -475,7 +560,10 @@ mod tests {
         configure(caps(Some(Protocol::Kitty)), true, false);
         let mark = AnimRef::orrery("idle");
         begin_frame();
-        draw(&spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite), &mut Buffer::empty(Rect::new(0, 0, 30, 12)));
+        draw(
+            &spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite),
+            &mut Buffer::empty(Rect::new(0, 0, 30, 12)),
+        );
         emit(&mut Vec::new(), (30, 12)).unwrap();
         // Scrolled half off: the visible part is shorter than the box.
         begin_frame();
@@ -496,11 +584,17 @@ mod tests {
         configure(caps(Some(Protocol::Sixel)), true, false);
         let mark = AnimRef::orrery("idle");
         begin_frame();
-        draw(&spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Paper), &mut Buffer::empty(Rect::new(0, 0, 30, 12)));
+        draw(
+            &spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Paper),
+            &mut Buffer::empty(Rect::new(0, 0, 30, 12)),
+        );
         let mut out = Vec::new();
         emit(&mut out, (30, 12)).unwrap();
         let text = String::from_utf8_lossy(&out).into_owned();
-        assert!(text.contains("\x1b[?80h\x1bP0;1;0q") && text.contains("\x1b\\\x1b[?80l"), "{text:?}");
+        assert!(
+            text.contains("\x1b[?80h\x1bP0;1;0q") && text.contains("\x1b\\\x1b[?80l"),
+            "{text:?}"
+        );
     }
 
     #[test]
@@ -509,7 +603,10 @@ mod tests {
         configure(caps(Some(Protocol::Kitty)), true, false);
         let mark = AnimRef::orrery("thinking"); // 12 fps
         begin_frame();
-        draw(&spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Graphite), &mut Buffer::empty(Rect::new(0, 0, 30, 12)));
+        draw(
+            &spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Graphite),
+            &mut Buffer::empty(Rect::new(0, 0, 30, 12)),
+        );
         assert!(!due(40), "still frame 0");
         assert!(due(90), "frame 1 at 83 ms");
     }
@@ -524,7 +621,10 @@ mod tests {
         let mark = AnimRef::orrery("idle");
         let mut buf = Buffer::empty(Rect::new(0, 0, 10, 3));
         begin_frame();
-        draw(&spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Ansi16), &mut buf);
+        draw(
+            &spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Ansi16),
+            &mut buf,
+        );
         assert_eq!(buf[(2, 1)].symbol(), "Q");
     }
 }

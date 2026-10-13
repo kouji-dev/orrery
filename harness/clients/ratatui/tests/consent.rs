@@ -215,7 +215,8 @@ fn esc_on_consent_denies_and_stops_and_a_chord_is_not_a_letter() {
     );
     let mut app = app_awaiting_consent();
     assert!(
-        app.key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT)).is_empty(),
+        app.key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT))
+            .is_empty(),
         "alt+a allows nothing"
     );
 }
@@ -225,12 +226,20 @@ fn esc_on_consent_denies_and_stops_and_a_chord_is_not_a_letter() {
 #[test]
 fn four_answers_each_on_a_key() {
     use orrery_proto::ConsentAnswerKind::{AllowAlways, AllowOnce, Deny, DenyAlways};
-    for (ch, want) in [('y', AllowOnce), ('a', AllowAlways), ('n', Deny), ('d', DenyAlways)] {
+    for (ch, want) in [
+        ('y', AllowOnce),
+        ('a', AllowAlways),
+        ('n', Deny),
+        ('d', DenyAlways),
+    ] {
         let mut app = app_awaiting_consent();
         let id = app.prompt().unwrap().id.clone();
         assert_eq!(
             app.key(KeyEvent::from(KeyCode::Char(ch))),
-            vec![Outgoing::Consent { prompt: id, answer: want }],
+            vec![Outgoing::Consent {
+                prompt: id,
+                answer: want
+            }],
             "`{ch}`"
         );
     }
@@ -242,7 +251,10 @@ fn four_answers_each_on_a_key() {
     }
     assert_eq!(
         app.key(KeyEvent::from(KeyCode::Enter)),
-        vec![Outgoing::Consent { prompt: id, answer: DenyAlways }]
+        vec![Outgoing::Consent {
+            prompt: id,
+            answer: DenyAlways
+        }]
     );
 }
 

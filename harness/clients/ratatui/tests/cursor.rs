@@ -34,10 +34,22 @@ fn busy_app() -> App {
             "status": { "type": "status", "state": "idle", "title": "ready" }
         }
     });
-    app.apply(&frame(1, serde_json::json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": screen } })));
-    app.apply(&frame(2, serde_json::json!({ "type": "RUN_STARTED", "threadId": "s", "runId": "r1" })));
-    app.apply(&frame(3, serde_json::json!({ "type": "TEXT_MESSAGE_START", "messageId": "m", "role": "assistant" })));
-    app.apply(&frame(4, serde_json::json!({ "type": "TEXT_MESSAGE_CONTENT", "messageId": "m", "delta": "working" })));
+    app.apply(&frame(
+        1,
+        serde_json::json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": screen } }),
+    ));
+    app.apply(&frame(
+        2,
+        serde_json::json!({ "type": "RUN_STARTED", "threadId": "s", "runId": "r1" }),
+    ));
+    app.apply(&frame(
+        3,
+        serde_json::json!({ "type": "TEXT_MESSAGE_START", "messageId": "m", "role": "assistant" }),
+    ));
+    app.apply(&frame(
+        4,
+        serde_json::json!({ "type": "TEXT_MESSAGE_CONTENT", "messageId": "m", "delta": "working" }),
+    ));
     app
 }
 
@@ -64,7 +76,9 @@ impl Tap {
 fn terminal(tap: &Tap) -> Terminal<CrosstermBackend<Tap>> {
     Terminal::with_options(
         CrosstermBackend::new(tap.clone()),
-        TerminalOptions { viewport: Viewport::Fixed(Rect::new(0, 0, 60, 20)) },
+        TerminalOptions {
+            viewport: Viewport::Fixed(Rect::new(0, 0, 60, 20)),
+        },
     )
     .expect("a terminal over a byte buffer")
 }
@@ -87,7 +101,9 @@ fn tokens(bytes: &[u8]) -> Vec<Tok> {
             while j < bytes.len() && !(0x40..=0x7e).contains(&bytes[j]) {
                 j += 1;
             }
-            out.push(Tok::Csi(String::from_utf8_lossy(&bytes[start..=j.min(bytes.len() - 1)]).into_owned()));
+            out.push(Tok::Csi(
+                String::from_utf8_lossy(&bytes[start..=j.min(bytes.len() - 1)]).into_owned(),
+            ));
             i = j + 1;
         } else if bytes[i] == 0x1b && bytes.get(i + 1) == Some(&b']') {
             while i < bytes.len() && bytes[i] != 0x07 {
@@ -116,19 +132,46 @@ fn csi(t: &Tok, s: &str) -> bool {
 /// first cell; shown at most once, last, right after the move to `caret`.
 fn assert_no_flash(bytes: &[u8], caret: Option<(u16, u16)>) {
     let toks = tokens(bytes);
-    let shown = format!("{:?}", String::from_utf8_lossy(bytes).replace('\x1b', "ESC"));
-    assert!(csi(&toks[0], "?2026h"), "the frame opens a synchronized update: {shown}");
-    assert!(csi(toks.last().expect("bytes"), "?2026l"), "the frame closes it: {shown}");
-    let first_text = toks.iter().position(|t| *t == Tok::Text).expect("the frame writes cells");
-    let first_hide = toks.iter().position(|t| csi(t, HIDE)).expect("the cursor is hidden");
-    assert!(first_hide < first_text, "hidden before the first cell: {shown}");
-    let shows: Vec<usize> = toks.iter().enumerate().filter(|(_, t)| csi(t, SHOW)).map(|(i, _)| i).collect();
+    let shown = format!(
+        "{:?}",
+        String::from_utf8_lossy(bytes).replace('\x1b', "ESC")
+    );
+    assert!(
+        csi(&toks[0], "?2026h"),
+        "the frame opens a synchronized update: {shown}"
+    );
+    assert!(
+        csi(toks.last().expect("bytes"), "?2026l"),
+        "the frame closes it: {shown}"
+    );
+    let first_text = toks
+        .iter()
+        .position(|t| *t == Tok::Text)
+        .expect("the frame writes cells");
+    let first_hide = toks
+        .iter()
+        .position(|t| csi(t, HIDE))
+        .expect("the cursor is hidden");
+    assert!(
+        first_hide < first_text,
+        "hidden before the first cell: {shown}"
+    );
+    let shows: Vec<usize> = toks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| csi(t, SHOW))
+        .map(|(i, _)| i)
+        .collect();
     match caret {
         None => assert!(shows.is_empty(), "no caret, never shown: {shown}"),
         Some((x, y)) => {
             assert_eq!(shows.len(), 1, "shown once: {shown}");
             let at = shows[0];
-            assert_eq!(at, toks.len() - 2, "shown last, nothing drawn after: {shown}");
+            assert_eq!(
+                at,
+                toks.len() - 2,
+                "shown last, nothing drawn after: {shown}"
+            );
             assert_eq!(
                 toks[at - 1],
                 Tok::Csi(format!("{};{}H", y + 1, x + 1)),
@@ -201,8 +244,14 @@ fn ratatui_s_own_cursor_handling_flashes() {
         let bytes = tap.take();
         let toks = tokens(&bytes);
         let first_text = toks.iter().position(|t| *t == Tok::Text).expect("cells");
-        assert!(!toks[..first_text].iter().any(|t| csi(t, HIDE)), "frame {n}: cells written with the cursor as it was");
+        assert!(
+            !toks[..first_text].iter().any(|t| csi(t, HIDE)),
+            "frame {n}: cells written with the cursor as it was"
+        );
         let show = toks.iter().position(|t| csi(t, SHOW)).expect("shown");
-        assert!(matches!(&toks[show + 1], Tok::Csi(c) if c.ends_with('H')), "frame {n}: shown, then moved");
+        assert!(
+            matches!(&toks[show + 1], Tok::Csi(c) if c.ends_with('H')),
+            "frame {n}: shown, then moved"
+        );
     }
 }

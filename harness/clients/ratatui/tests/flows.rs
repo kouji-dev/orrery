@@ -107,13 +107,20 @@ fn tab_completes_a_command_and_the_hint_says_what_fits() {
         } }]
     })));
     let names: Vec<&str> = app.suggestions().iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, ["/providers", "/profile"], "every command it could be");
+    assert_eq!(
+        names,
+        ["/providers", "/profile"],
+        "every command it could be"
+    );
     let drawn = screen(&mut app);
     assert!(
         drawn.contains("/profile [name]"),
         "with its arguments: {drawn}"
     );
-    assert!(drawn.contains("switch the profile"), "and what it does: {drawn}");
+    assert!(
+        drawn.contains("switch the profile"),
+        "and what it does: {drawn}"
+    );
 
     app.key(key(KeyCode::Tab));
     assert_eq!(app.composer().text(), "/providers ", "Tab takes the first");

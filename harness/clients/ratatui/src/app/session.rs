@@ -40,7 +40,12 @@ impl App {
         // 0046 §3): say so, rather than letting it vanish until the turn starts.
         if !setup.is_empty() && self.setup.busy() {
             for line in self.typed.iter().take(1) {
-                setup.extend(res(&format!("queued: {line} · runs once setup is ready"), w, "d", false));
+                setup.extend(res(
+                    &format!("queued: {line} · runs once setup is ready"),
+                    w,
+                    "d",
+                    false,
+                ));
             }
         }
         let mut rows = cap_tail(setup, cap);
@@ -51,7 +56,11 @@ impl App {
                 machine: None,
                 git: git_outcome(&self.store.state().turns),
             };
-            let files = changes.files.iter().filter(|f| f.kind != ChangeKind::Clean).count();
+            let files = changes
+                .files
+                .iter()
+                .filter(|f| f.kind != ChangeKind::Clean)
+                .count();
             rows.extend(cap_changes(changes_lines(&view, w, m), left, files));
         }
         rows
@@ -76,7 +85,9 @@ fn cap_tail(rows: Vec<Line>, max: usize) -> Vec<Line> {
     let head = it.next();
     let rest: Vec<Line> = it.collect();
     let skip = rest.len().saturating_sub(max - 1);
-    head.into_iter().chain(rest.into_iter().skip(skip)).collect()
+    head.into_iter()
+        .chain(rest.into_iter().skip(skip))
+        .collect()
 }
 
 /// The changes block cut to `max` rows: its head, the first files, and
@@ -91,7 +102,10 @@ fn cap_changes(rows: Vec<Line>, max: usize, files: usize) -> Vec<Line> {
         _ => {
             let shown = max - 2;
             let mut o: Vec<Line> = rows.into_iter().take(1 + shown).collect();
-            o.push(vec![sp(2), t(format!("… {} more", files.saturating_sub(shown)), "d")]);
+            o.push(vec![
+                sp(2),
+                t(format!("… {} more", files.saturating_sub(shown)), "d"),
+            ]);
             o
         }
     }

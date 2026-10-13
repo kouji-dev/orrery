@@ -131,7 +131,13 @@ fn head_lines(head: Head<'_>, width: u16) -> Vec<(String, HeadLine)> {
 #[must_use]
 pub fn thought_row(head: Head<'_>, width: u16) -> Option<u16> {
     head.thought?;
-    let lines = head_lines(Head { thought: None, ..head }, width);
+    let lines = head_lines(
+        Head {
+            thought: None,
+            ..head
+        },
+        width,
+    );
     u16::try_from(lines.len()).ok()
 }
 
@@ -268,9 +274,7 @@ impl LiveRegion {
             }
             let style = match kind {
                 HeadLine::Echo | HeadLine::Thought => theme.muted(),
-                HeadLine::Reasoning => theme
-                    .muted()
-                    .add_modifier(ratatui::style::Modifier::ITALIC),
+                HeadLine::Reasoning => theme.muted().add_modifier(ratatui::style::Modifier::ITALIC),
             };
             widgets::put(
                 buf,
@@ -379,7 +383,13 @@ impl LiveRegion {
         };
         let width = usize::from(words.width);
         widgets::put(buf, words, 0, &widgets::elide(&pin.title, width), pin.style);
-        widgets::put(buf, words, 1, &widgets::elide(&pin.detail, width), theme.muted());
+        widgets::put(
+            buf,
+            words,
+            1,
+            &widgets::elide(&pin.detail, width),
+            theme.muted(),
+        );
     }
 
     /// Draw one surface of the turn, with the live cursor on a question and

@@ -81,7 +81,9 @@ impl RendererFactory for Factory {
                 let app = if ctx.interactive {
                     App::new(width)
                         .with_theme_kind(detect_theme())
-                        .with_theme_named(std::env::var("ORRERY_THEME").is_ok_and(|v| !v.is_empty()))
+                        .with_theme_named(
+                            std::env::var("ORRERY_THEME").is_ok_and(|v| !v.is_empty()),
+                        )
                 } else {
                     App::new(width).inline_only()
                 };
@@ -119,7 +121,11 @@ pub fn detect_theme() -> crate::paint::ThemeKind {
         || var("WT_SESSION").is_some()
         || var("TERM_PROGRAM").is_some()
         || cfg!(windows);
-    if truecolor { ThemeKind::Graphite } else { ThemeKind::Ansi16 }
+    if truecolor {
+        ThemeKind::Graphite
+    } else {
+        ThemeKind::Ansi16
+    }
 }
 
 /// The TUI on a real terminal.
@@ -169,7 +175,10 @@ impl Renderer for Tui {
             // cursor on.
             let _ = std::io::Write::write_all(&mut out, b"\r");
             for l in &lines {
-                let _ = std::io::Write::write_all(&mut out, format!("{}\r\n", crate::paint::ansi(&paint, l)).as_bytes());
+                let _ = std::io::Write::write_all(
+                    &mut out,
+                    format!("{}\r\n", crate::paint::ansi(&paint, l)).as_bytes(),
+                );
             }
             let _ = std::io::Write::flush(&mut out);
         }
@@ -451,7 +460,9 @@ fn base64(bytes: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut o = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for c in bytes.chunks(3) {
-        let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+        let n = (u32::from(c[0]) << 16)
+            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*c.get(2).unwrap_or(&0));
         for i in 0..4 {
             if i <= c.len() {
                 o.push(A[((n >> (18 - 6 * i)) & 63) as usize] as char);
@@ -497,15 +508,15 @@ fn key_reader() -> tokio::sync::mpsc::UnboundedReceiver<Input> {
                 crossterm::event::Event::Mouse(mouse) => match mouse.kind {
                     crossterm::event::MouseEventKind::ScrollUp => Input::Scroll(3),
                     crossterm::event::MouseEventKind::ScrollDown => Input::Scroll(-3),
-                    crossterm::event::MouseEventKind::Down(
-                        crossterm::event::MouseButton::Left,
-                    ) => Input::Click(mouse.column, mouse.row),
-                    crossterm::event::MouseEventKind::Drag(
-                        crossterm::event::MouseButton::Left,
-                    ) => Input::Drag(mouse.column, mouse.row),
-                    crossterm::event::MouseEventKind::Up(
-                        crossterm::event::MouseButton::Left,
-                    ) => Input::Release,
+                    crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left) => {
+                        Input::Click(mouse.column, mouse.row)
+                    }
+                    crossterm::event::MouseEventKind::Drag(crossterm::event::MouseButton::Left) => {
+                        Input::Drag(mouse.column, mouse.row)
+                    }
+                    crossterm::event::MouseEventKind::Up(crossterm::event::MouseButton::Left) => {
+                        Input::Release
+                    }
                     _ => continue,
                 },
                 _ => continue,
@@ -536,10 +547,20 @@ mod tests {
     /// The package names the entry this crate links, and says what it is for.
     #[test]
     fn its_manifest_names_the_entry_it_links() {
-        assert!(MANIFEST.contains(&format!("entry = \"{ENTRY}\"")), "{MANIFEST}");
+        assert!(
+            MANIFEST.contains(&format!("entry = \"{ENTRY}\"")),
+            "{MANIFEST}"
+        );
         assert!(MANIFEST.contains("role = \"human\""));
         assert!(MANIFEST.contains("runtime = \"native\""));
-        assert!(factory().open(RenderCtx { tty: false, interactive: false }).is_ok());
+        assert!(
+            factory()
+                .open(RenderCtx {
+                    tty: false,
+                    interactive: false
+                })
+                .is_ok()
+        );
     }
 
     /// With no terminal, opening still succeeds: a piped session is meant to
