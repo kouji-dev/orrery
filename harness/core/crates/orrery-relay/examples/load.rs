@@ -238,7 +238,10 @@ async fn start_relay(args: &Args, cloud: SocketAddr, extra: &[String]) -> Target
     let pid = child.id();
     let health = format!("http://{addr}/health");
     for _ in 0..200 {
-        if reqwest::get(&health).await.is_ok_and(|r| r.status().is_success()) {
+        if reqwest::get(&health)
+            .await
+            .is_ok_and(|r| r.status().is_success())
+        {
             break;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
@@ -265,7 +268,12 @@ fn memory_kib(pid: u32) -> Option<u64> {
             .output()
             .ok()?;
         let line = String::from_utf8_lossy(&out.stdout).into_owned();
-        let field = line.trim().rsplit("\",\"").next()?.trim_matches('"').to_owned();
+        let field = line
+            .trim()
+            .rsplit("\",\"")
+            .next()?
+            .trim_matches('"')
+            .to_owned();
         field
             .chars()
             .filter(char::is_ascii_digit)
@@ -288,7 +296,12 @@ fn memory_kib(pid: u32) -> Option<u64> {
 
 /// The `n`th loopback source address in `region` (`127.<region>.<n / 250>.<n % 250 + 1>`).
 fn source(region: u8, n: usize) -> IpAddr {
-    IpAddr::V4(Ipv4Addr::new(127, region, (n / 250) as u8, (n % 250 + 1) as u8))
+    IpAddr::V4(Ipv4Addr::new(
+        127,
+        region,
+        (n / 250) as u8,
+        (n % 250 + 1) as u8,
+    ))
 }
 
 enum Dial {
@@ -405,7 +418,9 @@ fn close_in(raw: &[u8]) -> Option<(u16, String)> {
     while i + 2 <= raw.len() {
         let op = raw[i] & 0x0f;
         let (len, head) = match raw[i + 1] & 0x7f {
-            126 if i + 4 <= raw.len() => (usize::from(u16::from_be_bytes([raw[i + 2], raw[i + 3]])), 4),
+            126 if i + 4 <= raw.len() => {
+                (usize::from(u16::from_be_bytes([raw[i + 2], raw[i + 3]])), 4)
+            }
             127 => return None,
             n => (usize::from(n), 2),
         };
@@ -511,7 +526,8 @@ async fn node(
                 }
                 Ok(ToNode::Data { ch, body }) => {
                     let send = |body: String| {
-                        let _ = tx.send(serde_json::to_string(&ToRelay::Data { ch, body }).unwrap());
+                        let _ =
+                            tx.send(serde_json::to_string(&ToRelay::Data { ch, body }).unwrap());
                     };
                     if body.contains("\"hello\"") {
                         send(hello_ack());
@@ -538,7 +554,10 @@ async fn node(
                                 },
                             ));
                         }
-                        send(frame_json(next(), AguiEvent::TextMessageEnd { message_id: id }));
+                        send(frame_json(
+                            next(),
+                            AguiEvent::TextMessageEnd { message_id: id },
+                        ));
                         stats
                             .frames_out
                             .fetch_add(args.frames as u64 + 2, Ordering::Relaxed);
@@ -660,7 +679,12 @@ async fn load(args: Arc<Args>, target: Arc<Target>, plane: &Plane) -> bool {
     let per_session = args.clients.div_ceil(args.nodes * args.sessions);
     println!(
         "load: {} nodes, {} clients ({} sessions/node, ~{per_session} clients/session), {} turns × {} frames, node pace {}/s",
-        args.nodes, args.clients, args.sessions, args.turns, args.frames + 2, args.node_pace
+        args.nodes,
+        args.clients,
+        args.sessions,
+        args.turns,
+        args.frames + 2,
+        args.node_pace
     );
     let peak = Arc::new(AtomicU64::new(0));
     let sampling = Arc::new(std::sync::atomic::AtomicBool::new(true));
@@ -787,20 +811,24 @@ async fn load(args: Arc<Args>, target: Arc<Target>, plane: &Plane) -> bool {
         frames as f64 / wall.as_secs_f64(),
         stats.frames_out.load(Ordering::Relaxed)
     );
-    let mib = |k: Option<u64>| k.map_or("?".to_owned(), |k| format!("{:.1} MiB", k as f64 / 1024.0));
+    let mib =
+        |k: Option<u64>| k.map_or("?".to_owned(), |k| format!("{:.1} MiB", k as f64 / 1024.0));
     println!(
         "relay memory: idle {}, {} nodes {}, all attached {}, peak {}",
         mib(baseline),
         args.nodes,
         mib(with_nodes),
         mib(all_attached),
-        mib(
-            [baseline, with_nodes, all_attached, Some(peak.load(Ordering::Relaxed))]
-                .into_iter()
-                .flatten()
-                .max()
-                .filter(|k| *k > 0)
-        )
+        mib([
+            baseline,
+            with_nodes,
+            all_attached,
+            Some(peak.load(Ordering::Relaxed))
+        ]
+        .into_iter()
+        .flatten()
+        .max()
+        .filter(|k| *k > 0))
     );
     let mut by: HashMap<String, usize> = HashMap::new();
     for f in &failures {
@@ -860,9 +888,15 @@ async fn limits(args: Arc<Args>, target: Arc<Target>, plane: &Plane) -> bool {
         );
         node_keys.insert(i, Arc::clone(&key));
         if i < 1002 {
-            node(Arc::clone(&target), i, key, Arc::clone(&quiet), Arc::clone(&stats))
-                .await
-                .expect("limit node");
+            node(
+                Arc::clone(&target),
+                i,
+                key,
+                Arc::clone(&quiet),
+                Arc::clone(&stats),
+            )
+            .await
+            .expect("limit node");
         }
     }
     let mut checks = Vec::new();
@@ -888,7 +922,9 @@ async fn limits(args: Arc<Args>, target: Arc<Target>, plane: &Plane) -> bool {
     // Client rate: three seconds' worth at once.
     let rate = n("client_msgs_per_sec");
     if rate > 0 {
-        let (mut ws, _) = attach(&target, 1000, "rate", fresh()).await.expect("attach");
+        let (mut ws, _) = attach(&target, 1000, "rate", fresh())
+            .await
+            .expect("attach");
         for k in 0..rate * 3 + 10 {
             if ws
                 .send(Message::Text(format!("{{\"noop\":{k}}}")))
@@ -914,12 +950,15 @@ async fn limits(args: Arc<Args>, target: Arc<Target>, plane: &Plane) -> bool {
             _ => panic!("node 1002 dial"),
         };
         let nonce = match serde_json::from_str::<ToNode>(
-            &next_text(&mut ws, Duration::from_secs(5)).await.expect("challenge"),
+            &next_text(&mut ws, Duration::from_secs(5))
+                .await
+                .expect("challenge"),
         ) {
             Ok(ToNode::Challenge { nonce }) => nonce,
             other => panic!("{other:?}"),
         };
-        let sig = node_keys[&1002].sign(orrery_relay::challenge_message(&machine(1002), &nonce).as_bytes());
+        let sig = node_keys[&1002]
+            .sign(orrery_relay::challenge_message(&machine(1002), &nonce).as_bytes());
         let auth = serde_json::to_string(&ToRelay::Auth {
             signature: base64::engine::general_purpose::STANDARD.encode(sig),
         })
@@ -1058,7 +1097,9 @@ async fn limits(args: Arc<Args>, target: Arc<Target>, plane: &Plane) -> bool {
     // the raw bytes the relay sent.
     let idle = l["idle_timeout_secs"].as_u64().unwrap_or(90);
     {
-        let (mut ws, _) = attach(&target, 1001, "idle", fresh()).await.expect("attach");
+        let (mut ws, _) = attach(&target, 1001, "idle", fresh())
+            .await
+            .expect("attach");
         let started = Instant::now();
         tokio::time::sleep(Duration::from_secs(idle) + Duration::from_secs(idle / 3 + 2)).await;
         let raw = read_raw(ws.get_mut(), Duration::from_secs(10)).await;
@@ -1067,7 +1108,11 @@ async fn limits(args: Arc<Args>, target: Arc<Target>, plane: &Plane) -> bool {
         checks.push(check(
             "idle timeout",
             ok,
-            format!("{closed:?} in {} raw bytes, {:.1} s after the last word", raw.len(), started.elapsed().as_secs_f64()),
+            format!(
+                "{closed:?} in {} raw bytes, {:.1} s after the last word",
+                raw.len(),
+                started.elapsed().as_secs_f64()
+            ),
         ));
     }
 

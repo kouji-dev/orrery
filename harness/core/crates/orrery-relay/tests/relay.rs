@@ -35,6 +35,13 @@ const MACHINE: &str = "m-1";
 /// A token only the limits test presents: the mock counts how often it is asked.
 const JUNK: &str = "occ_junk";
 static JUNK_ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Tokens starting with this are Alice's (account a-1) until [`REVOKED`] names them.
+const REVOCABLE: &str = "occ_rev_";
+/// What the mock control plane has revoked.
+static REVOKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// A token that expires a second after each answer; the mock counts the asks.
+const BRIEF: &str = "occ_brief";
+static BRIEF_ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 type Presence = Arc<Mutex<Vec<(String, bool)>>>;
 
@@ -58,7 +65,20 @@ async fn mock_cloud(public_key: String) -> (String, Presence) {
                     if b["token"] == JUNK {
                         JUNK_ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     }
+                    let token = b["token"].as_str().unwrap_or_default();
+                    let revoked = REVOKED.lock().unwrap().iter().any(|t| t == token);
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_secs();
                     let body = match b["token"].as_str() {
+                        Some(t) if t.starts_with(REVOCABLE) && !revoked => {
+                            serde_json::json!({ "account_id": "a-1", "scope": "client", "machine_id": null })
+                        }
+                        Some(BRIEF) => {
+                            BRIEF_ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            serde_json::json!({ "account_id": "a-1", "scope": "client", "machine_id": null, "expires_at": now + 1 })
+                        }
                         Some(NODE_TOKEN) => serde_json::json!({
                             "account_id": "a-1", "scope": "node", "machine_id": MACHINE, "public_key": public_key,
                         }),
@@ -517,6 +537,17 @@ async fn a_relay_ticket_opens_its_session_only() {
         }
         Err(other) => panic!("{other:?}"),
     }
+    // Single use (security review L4): spent on the socket it opened, the
+    // relay refuses it from its cache, not only the control plane.
+    let why = refused(
+        ws::connect(
+            &format!("{base}/client/{MACHINE}/ticketed"),
+            Hello::default(),
+            Some(TICKET),
+        )
+        .await,
+    );
+    assert!(why.contains("not accepted"), "{why}");
 }
 
 /// The relay serving TLS itself (`RELAY_TLS_CERT` / `RELAY_TLS_KEY`) with a
@@ -775,10 +806,19 @@ type Raw =
 /// A bare WebSocket to `url` with Alice's token as a header: what a
 /// misbehaving client can do that `ws::connect` never would.
 async fn raw(url: &str) -> Result<Raw, (u16, String)> {
+    raw_as(url, ALICE, None).await
+}
+
+/// A bare WebSocket with `token`, and `X-Forwarded-For: forwarded` if given.
+async fn raw_as(url: &str, token: &str, forwarded: Option<&str>) -> Result<Raw, (u16, String)> {
     use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest as _};
     let mut req = url.into_client_request().unwrap();
     req.headers_mut()
-        .insert("authorization", format!("Bearer {ALICE}").parse().unwrap());
+        .insert("authorization", format!("Bearer {token}").parse().unwrap());
+    if let Some(f) = forwarded {
+        req.headers_mut()
+            .insert("x-forwarded-for", f.parse().unwrap());
+    }
     match tokio_tungstenite::connect_async(req).await {
         Ok((ws, _)) => Ok(ws),
         Err(tungstenite::Error::Http(r)) => Err((
@@ -1061,4 +1101,197 @@ async fn a_failed_start_is_refused_at_once_with_its_reason() {
         started.elapsed() < Duration::from_secs(5),
         "not after the whole wait"
     );
+}
+
+// ---------------------------------------------------------------- revocation
+
+fn sha256_hex(s: &str) -> String {
+    ring::digest::digest(&ring::digest::SHA256, s.as_bytes())
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// `POST <relay>/revoke` with `body`: the status and the body.
+async fn post_revoke(w: &World, bearer: &str, body: serde_json::Value) -> (u16, String) {
+    let r = reqwest::Client::new()
+        .post(format!("{}/revoke", w.relay.url()))
+        .bearer_auth(bearer)
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    (r.status().as_u16(), r.text().await.unwrap())
+}
+
+/// Security review M1 (a): an open socket whose token the control plane now
+/// refuses is closed at its next re-check, with 4401 `token_revoked`; the
+/// others stay.
+#[tokio::test]
+async fn relay_reverify_closes_a_revoked_socket() {
+    let w = world_full(
+        None,
+        server::Limits {
+            reverify: Duration::from_secs(1),
+            ..server::Limits::default()
+        },
+    )
+    .await;
+    let url = client_url(&w).replacen("http", "ws", 1);
+    let token = "occ_rev_reverify";
+    let mut doomed = raw_as(&url, token, None).await.expect("attach");
+    send_hello(&mut doomed).await;
+    let mut kept = raw(&url).await.expect("attach");
+    send_hello(&mut kept).await;
+    let r = w.relay.relay().clone();
+    eventually("the node and both clients are in", || r.open_sockets() == 3).await;
+    REVOKED.lock().unwrap().push(token.to_owned());
+    let (code, why) = close_of(&mut doomed).await;
+    assert_eq!(code, server::CLOSE_REVOKED, "{why}");
+    assert!(
+        why.starts_with("token_revoked") && why.contains("orrery login"),
+        "{why}"
+    );
+    // Alice's socket is still relayed after more re-checks, the node online.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    w.session.hub.publish(&Event::TurnStarted {
+        seq: Seq(1),
+        turn: TurnId::new(),
+    });
+    let read = async {
+        use futures_util::StreamExt as _;
+        while let Some(Ok(m)) = kept.next().await {
+            assert!(!m.is_close(), "Alice's socket was closed: {m:?}");
+            if m.to_text().is_ok_and(|t| t.contains("RUN_STARTED")) {
+                return;
+            }
+        }
+        panic!("Alice's socket ended");
+    };
+    tokio::time::timeout(Duration::from_secs(5), read)
+        .await
+        .expect("Alice still gets frames");
+    assert_eq!(w.relay.relay().online(), vec![MACHINE.to_owned()]);
+}
+
+/// Security review M1 (b): `POST /revoke` closes the matching sockets now
+/// (by token hash; by machine: its node and the clients on it; by account)
+/// and drops their cached answers. It takes only the relay token.
+#[tokio::test]
+async fn relay_revoke_closes_matching_sockets_at_once() {
+    let w = world().await;
+    let url = client_url(&w).replacen("http", "ws", 1);
+
+    let (status, _) = post_revoke(&w, ALICE, serde_json::json!({ "account_id": "a-1" })).await;
+    assert_eq!(status, 401, "only the relay token");
+    let (status, why) = post_revoke(&w, RELAY_TOKEN, serde_json::json!({})).await;
+    assert_eq!(status, 400, "{why}");
+    assert!(why.contains("token_hash"), "{why}");
+
+    // By token: the control plane revoked it, then told the relay.
+    let token = "occ_rev_hash";
+    let mut one = raw_as(&url, token, None).await.expect("attach");
+    send_hello(&mut one).await;
+    let mut other = raw(&url).await.expect("attach");
+    send_hello(&mut other).await;
+    let r = w.relay.relay().clone();
+    eventually("the node and both clients are in", || r.open_sockets() == 3).await;
+    REVOKED.lock().unwrap().push(token.to_owned());
+    let (status, body) = post_revoke(
+        &w,
+        RELAY_TOKEN,
+        serde_json::json!({ "token_hash": sha256_hex(token) }),
+    )
+    .await;
+    assert_eq!((status, body.as_str()), (200, r#"{"closed":1}"#));
+    let (code, why) = close_of(&mut one).await;
+    assert_eq!(code, server::CLOSE_REVOKED, "{why}");
+    // Its cached answer went with it: the relay asks again, and is refused.
+    let (status, why) = raw_as(&url, token, None).await.expect_err("refused");
+    assert_eq!(status, 401, "{why}");
+
+    // By machine: its node and every client on it.
+    let (status, body) = post_revoke(
+        &w,
+        RELAY_TOKEN,
+        serde_json::json!({ "machine_id": MACHINE }),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let closed: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(closed["closed"], 2, "the node and Alice's socket: {body}");
+    let (code, why) = close_of(&mut other).await;
+    assert_eq!(code, server::CLOSE_REVOKED, "{why}");
+    // The mock still vouches for the node, so it dials back in.
+    let mut again = None;
+    for _ in 0..250 {
+        if let Ok(ws) = raw(&url).await {
+            again = Some(ws);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let mut again = again.expect("the node dialled again");
+
+    // By account: everything of it.
+    send_hello(&mut again).await;
+    eventually("the new node and the client are in", || {
+        r.open_sockets() == 2
+    })
+    .await;
+    let (status, body) =
+        post_revoke(&w, RELAY_TOKEN, serde_json::json!({ "account_id": "a-1" })).await;
+    assert_eq!(status, 200);
+    let closed: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(closed["closed"], 2, "{body}");
+    let (code, why) = close_of(&mut again).await;
+    assert_eq!(code, server::CLOSE_REVOKED, "{why}");
+}
+
+/// Security review L4 (relay half): an answer is reused no longer than the
+/// token's own `expires_at`, not the full cache minute.
+#[tokio::test]
+async fn relay_cache_ends_with_the_token() {
+    let w = world().await;
+    let url = client_url(&w).replacen("http", "ws", 1);
+    let mut first = raw_as(&url, BRIEF, None).await.expect("attach");
+    send_hello(&mut first).await;
+    let asked = BRIEF_ASKED.load(std::sync::atomic::Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+    let mut second = raw_as(&url, BRIEF, None).await.expect("attach");
+    send_hello(&mut second).await;
+    assert!(
+        BRIEF_ASKED.load(std::sync::atomic::Ordering::SeqCst) > asked,
+        "asked again once the token's own expiry passed"
+    );
+}
+
+/// Security review M7 (relay half): an IPv6 client counts by its /64.
+#[tokio::test]
+async fn relay_limits_count_an_ipv6_prefix_as_one_address() {
+    let w = world_full(
+        None,
+        server::Limits {
+            connects_per_minute: 2,
+            trust_forwarded: true,
+            ..server::Limits::default()
+        },
+    )
+    .await;
+    let url = client_url(&w).replacen("http", "ws", 1);
+    for host in ["2001:db8::1", "2001:db8::2"] {
+        let mut ws = raw_as(&url, ALICE, Some(host))
+            .await
+            .expect("within the rate");
+        send_hello(&mut ws).await;
+    }
+    let (status, body) = raw_as(&url, ALICE, Some("2001:db8::ffff:3"))
+        .await
+        .expect_err("the same /64");
+    assert_eq!(status, 429, "{body}");
+    let mut ws = raw_as(&url, ALICE, Some("2001:db8:0:1::1"))
+        .await
+        .expect("another /64 is another address");
+    send_hello(&mut ws).await;
 }

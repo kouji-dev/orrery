@@ -147,13 +147,30 @@ relay; a stolen cookie is the whole account.
 - A client token cannot revoke a web session (`403`, "do it from the web app") —
   `server/routes/account.rs:448-470`: a stolen device token cannot lock the person out of the page
   where they would revoke it.
-- The relay caches a verification 60 s (`VERIFY_TTL`), refusals too — `relay/server.rs:448-478`:
-  revocation and expiry take effect within a minute on a relay.
+- The relay caches a verification 60 s (`VERIFY_TTL`), refusals too, and never past the token's own
+  `expires_at` from `/relay/verify` (`relay/server.rs:558` `cache_for`, `:806` `verify`; review L4
+  relay half, fixed 2026-10-13). The cache holds 10 000 answers, the least recently used evicted
+  first (`:108`, `:322` `Lru`; review I4, fixed 2026-10-13): a new socket's check sees a revocation
+  within a minute.
+- Open relay sockets are re-checked and closed on revocation (review M1, fixed 2026-10-13). Every
+  `RELAY_REVERIFY_SECS` (300 s) the relay asks `/relay/verify` again about each open node and client
+  socket's token (`relay/server.rs:743` `register`, `:821` `recheck`) and closes it with `4401`
+  `token_revoked: …` (`:128` `CLOSE_REVOKED`, `:430`) on a refusal, another account or (a node)
+  another machine; a cloud it cannot reach closes nothing. For at once, `POST /revoke
+  {token_hash | machine_id | account_id}` (`RELAY_TOKEN`, constant-time; `:1837`, `:703`
+  `Relay::revoke`) closes the matching sockets (a machine: its node and the clients on it) and drops
+  their cached answers. A relay ticket is not re-checked (single use, spent at verify); `/revoke` by
+  machine or account covers it. Tests: `relay` `relay_reverify_closes_a_revoked_socket`,
+  `relay_revoke_closes_matching_sockets_at_once`, `relay_cache_ends_with_the_token`;
+  `server::tests` `a_cached_answer_ends_with_its_token`, `lru_evicts_the_least_recently_used_not_everything`.
+  **Cloud half open:** `revoke_token`, machine `remove` and account `close` do not call `/revoke`
+  yet, so until they do a revocation reaches an open socket at its next re-check (≤ 5 min).
 - Relay tickets are single use (review L4, server half, fixed 2026-10-13): `/relay/verify` spends a
   ticket as it admits it (label `ticket:` → `ticket-used:`, `server/routes/relay.rs:90`), a spent
-  one is refused, and the answer carries the token's `expires_at`. The relay still caches the first
-  answer for `VERIFY_TTL`, so the relay half (cache no longer than `expires_at`) is open. Test:
-  `api` `logout_revokes_the_web_apps_relay_tokens`.
+  one is refused, and the answer carries the token's `expires_at`. Relay half fixed 2026-10-13: the
+  relay caches the answer no longer than `expires_at`, and once a ticket opened its socket the relay
+  refuses it from its cache too (`relay/server.rs:839` `spend`, `:1708`). Tests: `api`
+  `logout_revokes_the_web_apps_relay_tokens`; `relay` `a_relay_ticket_opens_its_session_only`.
 - The ADE's webview never holds the client token (review L5, fixed 2026-10-13):
   `cloud_relay_ticket` mints a relay ticket in Rust for each socket and hands only that over
   (`ade/src-tauri/src/cloud/mod.rs:456`). Test: `cloud::tests::a_ticket_answer_yields_only_the_ticket`.
@@ -216,14 +233,25 @@ sockets, drives cloud lookups with junk tokens, or reaches another account's mac
   `Hello`/challenge answer within 10 s and 90 s idle with pings every 25 s (`4408`) —
   `:807,895,1122,1282`. Tests: `orrery-relay` `tests/relay.rs` `relay_limits_*`.
 - Refused verifications are cached 60 s like accepted ones (a junk token is one cloud call a minute),
-  keyed by the token's SHA-256, at most 10 000 entries — `relay/server.rs:83,448-478`.
+  keyed by the token's SHA-256, at most 10 000 entries, least recently used evicted first —
+  `relay/server.rs:108,322,806-835`.
+- Per-address keys (review M7, relay half, fixed 2026-10-13): an IPv4 address (and IPv4-mapped IPv6)
+  by itself, an IPv6 address by its `/64` (`relay/server.rs:309` `bucket_ip`, applied in `:902`
+  `admit` to the peer or the trusted `X-Forwarded-For` hop), for both sockets per address and new
+  sockets a minute; the new-socket buckets hold at most 50 000 addresses, least recently used
+  evicted first (`:112` `MAX_ADDRS`, `:879` `connect_rate`), replacing the prune-full-buckets-only
+  sweep. The open-socket counts drop an address at zero. Tests: `relay`
+  `relay_limits_count_an_ipv6_prefix_as_one_address`; `server::tests`
+  `ipv6_counts_by_its_64_and_mapped_ipv4_as_ipv4`.
+- An open socket's token is re-checked every 300 s (`RELAY_REVERIFY_SECS`) and the socket closed with
+  `4401 token_revoked` when refused; `POST /revoke` closes at once (§2.2, review M1).
 - New sockets per address: 120 a minute (`connects_per_minute`, `RELAY_MAX_CONNECTS_PER_MINUTE`),
   bursts of the same, counted before the upgrade and before any token check, so refused and failed
   attempts count too; over it, `429` with `Retry-After` naming the setting —
   `relay/server.rs:505-568` (`connect_rate`, `admit`), `:766-785` (`Refusal`); listed by `/info`
   (`:155`). Test: `relay_limits_connects_per_minute`.
-- `/hint` requires `RELAY_TOKEN`, compared in constant time (SHA-256 of both, XOR-folded) —
-  `relay/server.rs:256,1326`; Orrery Cloud's Caddy refuses `/relay/hint` from outside (`cloud/Caddyfile`).
+- `/hint` and `/revoke` require `RELAY_TOKEN`, compared in constant time (SHA-256 of both,
+  XOR-folded) — `relay/server.rs:256,1837`; Orrery Cloud's Caddy refuses `/relay/hint` from outside (`cloud/Caddyfile`).
 - Deployment: only 443 open, distroless nonroot image, read-only root, no capabilities
   (`cloud/deploy/relay/compose.yml`); the systemd unit runs as a dynamic user with a syscall filter
   (`cloud/deploy/relay/orrery-relay.service`).
@@ -438,7 +466,8 @@ behind; or a stolen device token that closes the account.
 
 Closed 2026-10-13: the web chat's account-wide token (§2.2, relay tickets), sign-in bound to the
 browser that started it (§2.2), push endpoints allow-listed (§2.7), per-address buckets by IPv6 `/64`
-with a capped map (§2.2; the relay's are still per address), relay limits (§2.4), client token TTL + clean "sign in again" in every client
+with a capped map (§2.2, §2.4, cloud and relay), open relay sockets re-checked and closed on
+revocation (§2.2, relay half; the cloud's `/revoke` calls still to add), relay limits (§2.4), client token TTL + clean "sign in again" in every client
 (§2.2), client tokens may not revoke web sessions (§2.2), the web app's `X-CSRF-Token` (§2.3),
 the server's request body limit (§2.3), server rate limits beyond sign-in and pairing (§2.2), the
 relay's new-connection rate per address (§2.4), magic links per email address (§2.2), account

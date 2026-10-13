@@ -23,7 +23,7 @@ by `.github/workflows/relay.yml` on every `harness-v*` tag from the same commit 
 |---|---|---|
 | `RELAY_DOMAIN` | yes (compose) | Public host name; Caddy's certificate |
 | `CLOUD_URL` | yes | The Orrery Cloud origin the relay asks about tokens and tells about presence (`/api/v1` is added) |
-| `RELAY_TOKEN` | yes | The control plane's `RELAY_TOKEN`, exactly. Guards the cloud's `/relay/*` hooks and the relay's `/hint` |
+| `RELAY_TOKEN` | yes | The control plane's `RELAY_TOKEN`, exactly. Guards the cloud's `/relay/*` hooks and the relay's `/hint` and `/revoke` |
 | `RELAY_PUBLIC_CLOUD_URL` | no | The cloud URL `GET /info` tells clients, when `CLOUD_URL` is a private address (the one-image compose sets it to the public origin); default `CLOUD_URL` |
 | `RELAY_LISTEN` | no | `0.0.0.0:8790` in the image, `127.0.0.1:8790` for the bare binary |
 | `RELAY_TLS_CERT`, `RELAY_TLS_KEY` | no | PEM files: the relay serves TLS itself (no Caddy) |
@@ -49,10 +49,21 @@ close frame whose reason names the limit and the variable that moves it.
 | `RELAY_MAX_CONNECTS_PER_MINUTE` | `120` new sockets a minute per address (bursts of the same), refused ones included | `429` with `Retry-After`, before the upgrade |
 | `RELAY_HELLO_TIMEOUT_SECS` | `10`: a client's `Hello`, a node's answer to the challenge | close `4408` |
 | `RELAY_IDLE_TIMEOUT_SECS` | `90`: nothing heard, not even a pong (the relay pings every 25 s) | close `4408` |
+| `RELAY_REVERIFY_SECS` | `300`: how often each open socket's token is checked with the cloud again (`0` off; a relay ticket is not re-checked) | close `4401`, reason `token_revoked: …`, when the cloud refuses it, or it now names another account or machine; an unreachable cloud closes nothing |
 | `RELAY_TRUST_FORWARDED` | off | — set to `1` behind a proxy that writes `X-Forwarded-For` (both compose files do): addresses are then the last hop, not the proxy |
 
-Token checks are cached for 60 s, refusals included: a junk token costs the cloud one call a minute.
-`/hint` compares `RELAY_TOKEN` in constant time.
+Token checks are cached for 60 s, refusals included (a junk token costs the cloud one call a minute),
+never past the token's own `expires_at`; the cache holds 10 000 answers, least recently used evicted
+first. A relay ticket that opened a socket is refused from then on. Addresses are counted by
+themselves for IPv4 and by their `/64` for IPv6; new-socket buckets are held for at most 50 000
+addresses, least recently used evicted first.
+
+**Revocation.** The cloud calls `POST /revoke` (bearer `RELAY_TOKEN`) with any of
+`{"token_hash": "<SHA-256 hex of the token>", "machine_id": "…", "account_id": "…"}`; the relay closes
+every matching open socket now with `4401 token_revoked` (a machine: its node and the clients
+attached to it), drops their cached answers, and answers `{"closed": n}`. `400` without a field,
+`401` without the relay token. Between calls, the re-check above catches what was missed.
+`/hint` and `/revoke` compare `RELAY_TOKEN` in constant time.
 
 ### Capacity
 

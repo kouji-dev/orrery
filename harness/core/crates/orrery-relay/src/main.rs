@@ -28,6 +28,7 @@
 //! | `--max-connects-per-minute` | `RELAY_MAX_CONNECTS_PER_MINUTE` | `connects_per_minute` | `120` new sockets a minute per address (`429` + `Retry-After`) |
 //! | `--hello-timeout-secs` | `RELAY_HELLO_TIMEOUT_SECS` | `hello_timeout_secs` | `10` |
 //! | `--idle-timeout-secs` | `RELAY_IDLE_TIMEOUT_SECS` | `idle_timeout_secs` | `90` (pings every 25 s, or a third of it) |
+//! | `--reverify-secs` | `RELAY_REVERIFY_SECS` | `reverify_secs` | `300`: re-check each open socket's token this often; closed with `4401 token_revoked` when refused (`0` off) |
 //! | `--trust-forwarded` | `RELAY_TRUST_FORWARDED` | `trust_forwarded` | off: count the peer; on: the last `X-Forwarded-For` hop (behind Caddy) |
 //!
 //! A flag or variable wins over the file.
@@ -111,6 +112,10 @@ struct LimitArgs {
     /// Seconds of silence (not even a pong) before a socket is closed [90].
     #[arg(long = "idle-timeout-secs", env = "RELAY_IDLE_TIMEOUT_SECS")]
     idle_timeout_secs: Option<u64>,
+    /// Seconds between re-checks of each open socket's token with the
+    /// control plane; a refused one is closed with 4401 `token_revoked` [300].
+    #[arg(long = "reverify-secs", env = "RELAY_REVERIFY_SECS")]
+    reverify_secs: Option<u64>,
     /// Count addresses by the last X-Forwarded-For hop: set behind a proxy
     /// that writes it (Caddy), never when clients reach the relay directly.
     #[arg(
@@ -171,6 +176,7 @@ impl LimitArgs {
                 d.hello_timeout,
             ),
             idle_timeout,
+            reverify: secs(self.reverify_secs, file.reverify_secs, d.reverify),
             trust_forwarded: self
                 .trust_forwarded
                 .or(file.trust_forwarded)

@@ -80,9 +80,22 @@ pub struct Verified {
     /// For a relay ticket: the one session it opens (absent: any on its machine).
     #[serde(default)]
     pub session_id: Option<String>,
+    /// Unix seconds the token ends at (absent: it does not expire, or the
+    /// control plane predates the field). The relay caches the answer no
+    /// longer than this (security review L4).
+    #[serde(default)]
+    pub expires_at: Option<i64>,
 }
 
 impl Verified {
+    /// A relay ticket (`POST /relay/ticket`): a client token bound to one
+    /// machine. Single use: the relay spends it on the socket it opens and
+    /// does not re-verify it (the control plane already has).
+    #[must_use]
+    pub fn is_ticket(&self) -> bool {
+        self.scope == "client" && self.machine_id.is_some()
+    }
+
     /// Why this client token may not open `machine` / `session`: a relay
     /// ticket is bound to one machine (and maybe one session).
     #[must_use]
@@ -344,8 +357,12 @@ impl Cloud {
     ///
     /// [`CloudError::Api`] `401` when nobody does.
     pub async fn verify(&self, relay_token: &str, token: &str) -> Result<Verified, CloudError> {
-        self.post("/relay/verify", Some(relay_token), &json!({ "token": token }))
-            .await
+        self.post(
+            "/relay/verify",
+            Some(relay_token),
+            &json!({ "token": token }),
+        )
+        .await
     }
 
     /// Tell the control plane a node came or went.
@@ -483,8 +500,12 @@ impl Cloud {
         sessions: &[SessionReport],
         extensions: &[ExtensionReport],
     ) -> Result<Value, CloudError> {
-        self.post("/node/heartbeat", Some(node_token), &heartbeat_body(sessions, extensions))
-            .await
+        self.post(
+            "/node/heartbeat",
+            Some(node_token),
+            &heartbeat_body(sessions, extensions),
+        )
+        .await
     }
 
     /// Describe the machine.
@@ -517,7 +538,12 @@ impl Cloud {
     /// # Errors
     ///
     /// As any call.
-    pub async fn notify(&self, node_token: &str, session: &str, kind: &str) -> Result<Value, CloudError> {
+    pub async fn notify(
+        &self,
+        node_token: &str,
+        session: &str,
+        kind: &str,
+    ) -> Result<Value, CloudError> {
         self.post(
             "/node/notify",
             Some(node_token),
