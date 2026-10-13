@@ -2,6 +2,7 @@
 
     python scripts/stack/stack.py up [--container] [--tls] [--no-build]
     python scripts/stack/stack.py status
+    python scripts/stack/stack.py instance [--size cx22] [--install-url URL]
     python scripts/stack/stack.py down
 
 `up` starts, each as its own process with its own copy of the binary:
@@ -27,8 +28,14 @@ and a Linux `orrery` (`--linux-bin`, or built in Docker into the volume
 `--tls` has the relay serve TLS itself (`RELAY_TLS_CERT` / `RELAY_TLS_KEY`)
 with a dev CA and certificate from `orrery-relay gen-dev-cert` (<dir>/tls),
 and has the node and the terminal trust that CA through the configuration key
-`[cloud] tls_ca` in <dir>/home/.orrery/config.toml: every relay URL is then
-`https://` / `wss://`.
+`[cloud] tls_ca` in <dir>/home/.orrery/config.toml, and the cloud through
+`CLOUD_TLS_CA` (its `/hint` calls): every relay URL is then `https://` / `wss://`.
+
+`instance` (on a stack that is up) mints a cloud instance's one-time join as
+`POST /instances` would, with no provider, and renders the instance's
+cloud-init user data into <dir>/instance (`--size`, `--install-url`,
+`--image`, `--instance-host` = the name a container reaches this machine by):
+docs/stack-walkthrough.md "Instance join on Ubuntu".
 
 Every PID is written to <dir>/state.json; `down` stops those PIDs only, after
 checking each one still runs one of <dir>/bin's copies (never by name: the
@@ -39,9 +46,12 @@ Standard library only. Ports: --cloud-port 8787, --relay-port 8790 (a busy
 one is replaced by a free one, and said).
 """
 import argparse
+import base64
+import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import ssl
@@ -50,6 +60,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -361,6 +372,9 @@ class Stack:
                          RELAY_TOKEN=RELAY_TOKEN, CLOUD_RELAY_URL=f"{'wss' if a.tls else 'ws'}://127.0.0.1:{relay_port}",
                          CLOUD_RELAY_HTTP_URL=relay_url, CLOUD_RATE_LIMIT="1000",
                          RUST_LOG="orrery_cloud=info,info", NO_COLOR="1")
+        if ca:
+            # The cloud calls the relay's `/hint` over TLS too: it trusts the dev CA the same way.
+            cloud_env["CLOUD_TLS_CA"] = ca
         cloud = spawn([os.path.join(self.bin, "orrery-cloud-stack" + EXE)], cloud_env,
                       os.path.join(self.logs, "cloud.log"))
         self.state["pids"]["cloud"] = cloud.pid
@@ -509,6 +523,62 @@ class Stack:
         self.state["pids"] = {}
         self.save()
 
+    # -------------------------------------------------------------- instance
+
+    def instance(self, a):
+        """A cloud instance's one-time join, minted the way `POST /instances`
+        mints it (an `instances` row in state `installing` holding the token's
+        sha256), but with no provider: the machine is whatever boots the user
+        data. Writes <out>/join.env and <out>/params.json (the
+        `CloudInitParams` the cloud would render), then renders
+        <out>/user-data through `orrery_cloud::provider::cloud_init` (an
+        ignored test in `cloud/server/tests/production.rs`)."""
+        if not self.state.get("web_token"):
+            die(f"no stack in {self.dir}: `up` first")
+        st, me, _ = self.api("GET", "/me")
+        if st != 200:
+            die(f"/me answered {st} {me}")
+        account = me["account"]["id"]
+        host = a.instance_host
+        cloud_url = re.sub(r"//127\.0\.0\.1:", f"//{host}:", self.state["cloud_url"])
+        relay = re.sub(r"^http", "ws", self.state["relay_url"])
+        relay_url = re.sub(r"//127\.0\.0\.1:", f"//{host}:", relay)
+        token = "ocj_" + base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("=")
+        iid = str(uuid.uuid4())
+        name = a.instance_name
+        import sqlite3  # noqa: PLC0415 (only this command needs it)
+        db = sqlite3.connect(os.path.join(self.dir, "data", "orrery-cloud.db"), timeout=10)
+        with db:
+            db.execute("UPDATE instances SET state = 'destroyed', join_token_hash = NULL "
+                       "WHERE account_id = ? AND name = ? AND state != 'destroyed'", (account, name))
+            db.execute("INSERT INTO instances (id, account_id, name, size, region, provider, state, join_token_hash,"
+                       " provider_cents, fee_cents, currency, created_at) VALUES (?, ?, ?, ?, 'local', 'local',"
+                       " 'installing', ?, 0, 0, 'EUR', ?)",
+                       (iid, account, name, a.size, hashlib.sha256(token.encode()).hexdigest(), int(time.time())))
+            db.execute("INSERT INTO instance_steps (instance_id, seq, state, detail, at) VALUES (?, 1, 'installing',"
+                       " 'stack.py instance: user data written for a local boot', ?)", (iid, int(time.time())))
+        db.close()
+        out = os.path.abspath(a.out or os.path.join(self.dir, "instance"))
+        os.makedirs(out, exist_ok=True)
+        with open(os.path.join(out, "join.env"), "w", newline="\n") as f:
+            f.write(f"ORRERY_CLOUD_URL={cloud_url}\nORRERY_RELAY_URL={relay_url}\n"
+                    f"ORRERY_INSTANCE_ID={iid}\nORRERY_JOIN_TOKEN={token}\n")
+        params = {"instance_id": iid, "cloud_url": cloud_url, "relay_url": relay_url, "join_token": token,
+                  "install_url": a.install_url, "image": a.image, "ssh_keys": [], "size": a.size}
+        params_file = os.path.join(out, "params.json")
+        with open(params_file, "w") as f:
+            json.dump(params, f, indent=2)
+        self.state["instance"] = {"id": iid, "name": name, "out": out}
+        self.save()
+        say(f"instance {name} {iid}: state installing, one-time token in {out}/join.env")
+        r = subprocess.run(["cargo", "test", "-q", "-p", "orrery-cloud", "--test", "production",
+                            "cloud_init_user_data_for_a_local_boot", "--", "--ignored", "--exact"],
+                           cwd=REPO, env=dict(os.environ, ORRERY_CLOUD_INIT_PARAMS=params_file),
+                           capture_output=True, text=True, check=False)
+        if r.returncode != 0:
+            die(f"rendering the user data failed:\n{(r.stdout + r.stderr)[-1200:]}")
+        say(f"user data     {out}/user-data (orrery_cloud::provider::cloud_init, size {a.size})")
+
     def status(self):
         for name, pid in (self.state.get("pids") or {}).items():
             say(f"{name:<6} pid {pid}: {'running' if exe_of(pid) else 'gone'}")
@@ -524,7 +594,7 @@ class Stack:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["up", "down", "status", "restart-node"])
+    ap.add_argument("cmd", choices=["up", "down", "status", "restart-node", "instance"])
     ap.add_argument("--dir", default=os.path.join(REPO, ".stack"))
     ap.add_argument("--cloud-port", type=int, default=8787)
     ap.add_argument("--relay-port", type=int, default=8790)
@@ -539,12 +609,21 @@ def main():
     ap.add_argument("--idle-secs", type=int, default=None, help="ORRERY_NODE_IDLE_SECS (tests' knob)")
     ap.add_argument("--stream", action="append", default=None,
                     help="fixture streams for the node, one per pass (default: text-turn)")
+    ap.add_argument("--instance-name", default="stack-instance", help="instance: its name")
+    ap.add_argument("--instance-host", default="host.docker.internal",
+                    help="instance: the host name the instance reaches this stack by")
+    ap.add_argument("--size", default="cx22", help="instance: the size id (picks the [node] limits)")
+    ap.add_argument("--install-url", default="https://orrery.kouji.dev/install.sh", help="instance: CLOUD_INSTALL_URL")
+    ap.add_argument("--image", default="ghcr.io/kouji-dev/orrery-universal:latest", help="instance: CLOUD_IMAGE")
+    ap.add_argument("--out", default=None, help="instance: where join.env, params.json, user-data go")
     a = ap.parse_args()
     s = Stack(a.dir)
     if a.cmd == "up":
         s.up(a)
     elif a.cmd == "down":
         s.down()
+    elif a.cmd == "instance":
+        s.instance(a)
     elif a.cmd == "restart-node":
         pid = (s.state.get("pids") or {}).get("node")
         if pid:

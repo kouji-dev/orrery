@@ -122,6 +122,58 @@ trust the CA through the key (decision 0003), not a variable. Every relay URL is
 
 In-process: `cargo test -p orrery-relay --test relay relay_serves_tls_itself_node_and_client_over_wss`.
 
+## Instance join on Ubuntu (2026-10-13)
+
+A cloud instance's join path booted for real: the user data `orrery_cloud::provider::cloud_init`
+renders, run by **cloud-init itself** (its systemd units at boot, NoCloud seed) on an Ubuntu 24.04
+systemd container, installing a static musl `orrery` with `landing/install.sh` from a local fake
+release, joining the stack's cloud with a one-time token.
+
+```bash
+# 1. The stack (cloud 8867, relay 8869), then a one-time instance join: an `instances` row in
+#    state `installing` holding the token's sha256, as `POST /instances` writes it (no provider),
+#    and the user data rendered by the template (an ignored test in cloud/server/tests/production.rs).
+python scripts/stack/stack.py up --dir .stack-ubu --cloud-port 8867 --relay-port 8869 --no-build
+python scripts/stack/stack.py instance --dir .stack-ubu --size cx22 \
+  --install-url http://host.docker.internal:8871/install.sh --image alpine:3.20
+#    -> .stack-ubu/instance/{params.json,join.env,user-data}; URLs use host.docker.internal
+#       (a container reaches the host's 127.0.0.1 listeners through it on Docker Desktop)
+
+# 2. A Linux build and a fake release (manifest + archive + install.sh whose LATEST_URL points at it;
+#    that one line is the only difference from landing/install.sh)
+docker build -f cloud/deploy/relay/Dockerfile --target bin \
+  --build-arg PACKAGES="-p orrery-relay -p orrery-cli" --output type=local,dest=out .
+#    tar.gz of orrery + orrery-relay named orrery-0.0.0-test-x86_64-unknown-linux-musl.tar.gz in rel/
+node harness/install/make-manifest.mjs --version 0.0.0-test --dir rel \
+  --base-url http://host.docker.internal:8871 --allow-missing
+sed 's#^LATEST_URL=.*#LATEST_URL="http://host.docker.internal:8871/harness-latest.json"#' \
+  landing/install.sh > rel/install.sh
+(cd rel && python -m http.server 8871 --bind 127.0.0.1) &
+
+# 3. Ubuntu 24.04 with systemd and cloud-init (FROM jrei/systemd-ubuntu:24.04, apt install cloud-init,
+#    datasource_list: [ NoCloud, None ]), the seed mounted where NoCloud reads it:
+#    seed/user-data (the rendered file) and seed/meta-data (`instance-id: <instance id>`)
+docker run -d --privileged --cgroupns=host --tmpfs /run --tmpfs /run/lock \
+  -v /sys/fs/cgroup:/sys/fs/cgroup:rw -v "$PWD/seed:/var/lib/cloud/seed/nocloud:ro" \
+  --label orrery-stack-test=1 --name orrery-ubu-test orrery-ubu-cloudinit:24.04
+docker exec orrery-ubu-test cloud-init status --wait --long
+```
+
+| Check | Result |
+|---|---|
+| cloud-init | `status: done`, `errors: []`, datasource `NoCloud`; only warnings: SSH host keys (no `openssh-server` in the image) |
+| `packages`, ufw, Docker | `docker.io` 29.1.3 installed, `ufw` deny incoming / enabled, `dockerd` up (privileged container), `docker pull alpine:3.20` done (stand-in for the universal image) |
+| `install.sh` | read the manifest, downloaded, sha256 checked, installed `/usr/local/bin/orrery`, `joined as machine …`, `node up · pid …` · `a system unit, /etc/systemd/system/orrery-node.service` |
+| `/root/.orrery/config.toml` | `0600`, `[node] sessions = "container"`, `image`, `max_sessions = 2`, `reserve_memory = "1g"`, `idle_minutes = 15`, `retain_days = 14`, `[budget]` (cx22 row, decision 0009) |
+| Join file | `/etc/orrery/` empty: shredded after the join; the token posted again → `401 this join token is unknown or was already used` |
+| Instance on the cloud | `installing → joining → ready` ("the node is online"); `orrery machines` on the host: `stack-instance online linux` |
+| `systemctl` | `orrery-node` enabled + active; `systemctl restart` → new PID, active; `kill -9` the main PID → `NRestarts=1`, active again |
+| Reboot (`docker restart`) | systemd brings the node back at boot (`MainPID` new, relay dialled), cloud-init does not re-run `runcmd` (same instance id); online on the host again |
+
+Nothing broke: no change to `install.sh`, `install.ps1` or the template. Not covered: a session on the
+instance (container sessions need the universal image and a repository; the join path is what this
+checks), a real VM kernel (the container shares Docker Desktop's), Hetzner's own image and network.
+
 ## Not covered here
 
 - The real universal image (10–15 GB), a real Hetzner server, TLS: see

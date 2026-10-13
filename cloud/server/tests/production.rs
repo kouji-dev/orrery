@@ -1734,6 +1734,23 @@ fn cloud_init_runs_the_node_agents_contract() {
     assert_eq!(orrery_cloud::config::DEFAULT_INSTALL_URL, "https://orrery.kouji.dev/install.sh");
 }
 
+/// Not a check: renders the user data for a local boot of the template
+/// (`scripts/stack/stack.py instance`, docs/stack-walkthrough.md "Instance
+/// join on Ubuntu"). `ORRERY_CLOUD_INIT_PARAMS` names a `CloudInitParams`
+/// JSON file; the user data goes next to it as `user-data`.
+#[test]
+#[ignore = "a tool: run by stack.py instance"]
+fn cloud_init_user_data_for_a_local_boot() {
+    let path = std::path::PathBuf::from(
+        std::env::var("ORRERY_CLOUD_INIT_PARAMS").expect("ORRERY_CLOUD_INIT_PARAMS=<params.json>"),
+    );
+    let params: orrery_cloud::provider::CloudInitParams =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("read params")).expect("CloudInitParams JSON");
+    let out = path.with_file_name("user-data");
+    std::fs::write(&out, orrery_cloud::provider::cloud_init(&params)).expect("write user-data");
+    println!("{}", out.display());
+}
+
 /// `POST /relay/ticket`: a 60-second client token bound to one machine and
 /// session, which the relay's verify reports and no API route accepts.
 #[tokio::test]
