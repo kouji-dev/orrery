@@ -6,6 +6,10 @@ Commands:
   run          Run one turn, print the final text, and exit
   serve        Start a kernel, print its endpoint, and keep running without a client
   attach       Attach a renderer to a running kernel
+  login        Sign in to Orrery Cloud with a device code, to reach your other machines through the relay (`orrery attach <machine>/<session>`)
+  logout       Forget this terminal's Orrery Cloud sign-in
+  machines     The machines on your account, and whether each is online. `--json` for a script
+  sessions     The sessions on your machines, from Orrery Cloud. `--json` for a script
   node         This machine's node: the long-running kernel that holds its sessions
   replay       Re-emit a stored session as events, so any renderer can draw any past session
   session      Inspect stored sessions

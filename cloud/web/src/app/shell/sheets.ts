@@ -3,6 +3,8 @@ import { KjButtonComponent, KjSheetComponent, KjSheetRef, SHEET_DATA } from "@ko
 import { KjIconDirective } from "@kouji-ui/core";
 import { type ChatState, type ConsentAnswer, OrrerySessionRailComponent, type TranscriptItem } from "@orrery/chat";
 
+import { SessionActivityComponent } from "../ui/session-activity.component";
+
 export type ConsentItem = Extract<TranscriptItem, { kind: "consent" }>;
 
 export interface ConsentSheetData {
@@ -59,19 +61,26 @@ export class ConsentSheetComponent {
 export interface InfoSheetData {
   state: ChatState | null;
   openIn: string[];
+  /** For the activity under the rail. */
+  machine?: string;
+  session?: string;
+  live?: boolean;
 }
 
 /** The phone's session details (design/PhoneApp-09): the same rail as the desktop, in a sheet. */
 @Component({
   selector: "cw-info-sheet",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KjSheetComponent, KjButtonComponent, KjIconDirective, OrrerySessionRailComponent],
+  imports: [KjSheetComponent, KjButtonComponent, KjIconDirective, OrrerySessionRailComponent, SessionActivityComponent],
   template: `
     <kj-sheet-shell>
       <div class="sheet-body">
         <div class="cs-top"><span class="eyebrow">Session</span>
           <kj-button class="push" kjVariant="quiet" kjSize="icon" kjAriaLabel="Close" (click)="ref?.close()"><i kjIcon="x" class="ico-15"></i></kj-button></div>
         <orrery-session-rail [state]="data.state" [openIn]="data.openIn" />
+        @if (data.machine && data.session) {
+          <cw-session-activity [machine]="data.machine" [session]="data.session" [live]="!!data.live" />
+        }
       </div>
     </kj-sheet-shell>
   `,

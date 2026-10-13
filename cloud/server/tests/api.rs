@@ -1164,3 +1164,222 @@ async fn push_subscribe_and_needs_you_notify() {
     .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
 }
+
+// ---------------------------------------------------------------- observability
+
+/// The node's pending `logs` commands for a session: `(id, since)`.
+async fn logs_commands(app: &TestApp, node: &str, session: &str) -> Vec<(String, Value)> {
+    let r = get(app, "/api/v1/node/commands", Some(node)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.body["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["kind"] == "logs" && c["session_id"] == session)
+        .map(|c| (c["id"].as_str().unwrap().to_owned(), c["args"]["since"].clone()))
+        .collect()
+}
+
+fn lines(from: u64, n: u64) -> Value {
+    Value::Array(
+        (from..from + n)
+            .map(|i| json!({ "seq": i, "at": 1_760_000_000, "level": "info", "source": "node", "text": format!("line {i}") }))
+            .collect(),
+    )
+}
+
+#[tokio::test]
+async fn session_logs_come_from_the_node_through_a_logs_command() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "logs@example.com").await;
+    let (node, mid, _) = pair_node(&app, &web, "pc").await;
+    heartbeat(&app, &node, json!([{ "id": "s1", "state": "running" }])).await;
+    let url = format!("/api/v1/sessions/{mid}/s1/logs");
+
+    // Nothing stored yet: the node is asked, and woken.
+    let r = get(&app, &url, Some(&web)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.body["lines"], json!([]));
+    assert_eq!(r.body["refreshing"], true);
+    assert!(app.hint.sent.lock().unwrap().iter().any(|(m, w)| m == &mid && w == "commands"));
+    let asked = logs_commands(&app, &node, "s1").await;
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].1.is_null(), "first ask has no `since`");
+
+    // Asked again while one is pending: no second command.
+    get(&app, &url, Some(&web)).await;
+    assert_eq!(logs_commands(&app, &node, "s1").await.len(), 1);
+
+    // The node answers in the ack.
+    let ack = post(
+        &app,
+        &format!("/api/v1/node/commands/{}/ack", asked[0].0),
+        Some(&node),
+        json!({ "ok": true, "logs": { "lines": lines(100, 3) } }),
+    )
+    .await;
+    assert_eq!(ack.status, StatusCode::OK, "{}", ack.text);
+    let r = get(&app, &url, Some(&web)).await;
+    let texts: Vec<&str> = r.body["lines"].as_array().unwrap().iter().map(|l| l["text"].as_str().unwrap()).collect();
+    assert_eq!(texts, ["line 100", "line 101", "line 102"]);
+    assert_eq!(r.body["next"], 102);
+    assert_eq!(r.body["refreshing"], false, "asked less than {}s ago", 2);
+    let r = get(&app, &format!("{url}?since=101"), Some(&web)).await;
+    assert_eq!(r.body["lines"].as_array().unwrap().len(), 1);
+
+    // Later: asked again from the newest line it has.
+    app.state.clock.advance(3);
+    let r = get(&app, &url, Some(&web)).await;
+    assert_eq!(r.body["refreshing"], true);
+    let asked = logs_commands(&app, &node, "s1").await;
+    assert_eq!(asked[0].1, 102);
+
+    // Bounded: only the last 500 lines stay.
+    post(
+        &app,
+        &format!("/api/v1/node/commands/{}/ack", asked[0].0),
+        Some(&node),
+        json!({ "ok": true, "logs": { "lines": lines(103, 500) } }),
+    )
+    .await;
+    let r = get(&app, &url, Some(&web)).await;
+    let got = r.body["lines"].as_array().unwrap();
+    assert_eq!(got.len(), 500);
+    assert_eq!(got[0]["seq"], 103);
+
+    // A node that cannot send its log says why; it is not asked again at once.
+    app.state.clock.advance(3);
+    get(&app, &url, Some(&web)).await;
+    let asked = logs_commands(&app, &node, "s1").await;
+    post(
+        &app,
+        &format!("/api/v1/node/commands/{}/ack", asked[0].0),
+        Some(&node),
+        json!({ "ok": false, "error": "`logs` is not something this node does; update it" }),
+    )
+    .await;
+    app.state.clock.advance(3);
+    let r = get(&app, &url, Some(&web)).await;
+    assert!(r.body["note"].as_str().unwrap().contains("update it"), "{}", r.text);
+    assert_eq!(r.body["refreshing"], false);
+    assert!(logs_commands(&app, &node, "s1").await.is_empty());
+    // A refused `logs` never fails the session.
+    let m = get(&app, &format!("/api/v1/machines/{mid}"), Some(&web)).await;
+    assert_eq!(m.body["sessions"][0]["state"], "running");
+
+    // Another account sees nothing.
+    let other = sign_in(&app, "other@example.com").await;
+    assert_eq!(get(&app, &url, Some(&other)).await.status, StatusCode::NOT_FOUND);
+
+    // The log goes with the session.
+    heartbeat(&app, &node, json!([])).await;
+    assert_eq!(get(&app, &url, Some(&web)).await.status, StatusCode::NOT_FOUND);
+    let left: i64 = app
+        .state
+        .db
+        .call(|c| Ok(c.query_row("SELECT COUNT(*) FROM session_logs", [], |r| r.get(0))?))
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[tokio::test]
+async fn session_metrics_ride_the_heartbeat() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "metrics@example.com").await;
+    let (node, mid, _) = pair_node(&app, &web, "box").await;
+    let now = app.state.now();
+    heartbeat(
+        &app,
+        &node,
+        json!([{
+            "id": "s1", "state": "running", "tokens": { "input": 1500, "output": 420 }, "cost_usd": 0.0125,
+            "metrics": { "turns": 3, "started_at": now - 600, "last_activity_at": now - 5, "cpu_pct": 37.5,
+                         "mem_bytes": 512_000_000u64, "mem_limit_bytes": 2_147_483_648u64,
+                         "last_error": "x".repeat(900), "secret": "dropped" }
+        }]),
+    )
+    .await;
+    let r = get(&app, &format!("/api/v1/sessions/{mid}/s1/metrics"), Some(&web)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let m = &r.body;
+    assert_eq!(m["turns"], 3);
+    assert_eq!(m["tokens"]["input"], 1500);
+    assert_eq!(m["cost_usd"], 0.0125);
+    assert_eq!(m["duration_s"], 600);
+    assert_eq!(m["cpu_pct"], 37.5);
+    assert_eq!(m["mem_limit_bytes"], 2_147_483_648u64);
+    assert!(m["idle_s"].is_null(), "running: not idle");
+    assert_eq!(m["last_error"].as_str().unwrap().chars().count(), 500);
+    assert!(m.get("secret").is_none());
+    // The machine's session rows carry the same numbers.
+    let d = get(&app, &format!("/api/v1/machines/{mid}"), Some(&web)).await;
+    assert_eq!(d.body["sessions"][0]["metrics"]["turns"], 3);
+    // A report without `metrics` keeps the last; a finished one shows how long it has idled.
+    app.state.clock.advance(30);
+    heartbeat(&app, &node, json!([{ "id": "s1", "state": "done" }])).await;
+    let r = get(&app, &format!("/api/v1/sessions/{mid}/s1/metrics"), Some(&web)).await;
+    assert_eq!(r.body["turns"], 3);
+    assert_eq!(r.body["idle_s"], 35);
+    assert_eq!(
+        get(&app, &format!("/api/v1/sessions/{mid}/nope/metrics"), Some(&web)).await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+async fn scrape(app: &TestApp, token: Option<&str>, peer: Option<&str>, forwarded: bool) -> Resp {
+    let mut req = Request::builder().method(Method::GET).uri("/metrics");
+    if let Some(t) = token {
+        req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
+    }
+    if forwarded {
+        req = req.header("x-forwarded-for", "203.0.113.9");
+    }
+    let mut req = req.body(Body::empty()).unwrap();
+    if let Some(p) = peer {
+        req.extensions_mut()
+            .insert(axum::extract::ConnectInfo(p.parse::<std::net::SocketAddr>().unwrap()));
+    }
+    let resp = app.router().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap();
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    Resp { status, body: Value::Null, text, headers }
+}
+
+#[tokio::test]
+async fn server_metrics_need_the_token_or_loopback() {
+    let app = TestApp::with(|c| c.metrics_token = Some("scrape-me".into()), |_| {});
+    let web = sign_in(&app, "ops@example.com").await;
+    let (node, _mid, _) = pair_node(&app, &web, "pc").await;
+    heartbeat(&app, &node, json!([{ "id": "a", "state": "running" }, { "id": "b", "state": "waiting", "needs_you": true }])).await;
+    get(&app, "/api/v1/machines", Some(&web)).await;
+
+    let r = scrape(&app, None, None, false).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    assert!(r.text.contains("CLOUD_METRICS_TOKEN"), "{}", r.text);
+    assert_eq!(scrape(&app, Some("wrong"), None, false).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        scrape(&app, None, Some("127.0.0.1:5555"), true).await.status,
+        StatusCode::UNAUTHORIZED,
+        "forwarded by a proxy: not loopback"
+    );
+    assert_eq!(scrape(&app, None, Some("10.0.0.2:5555"), false).await.status, StatusCode::UNAUTHORIZED);
+
+    let r = scrape(&app, None, Some("127.0.0.1:5555"), false).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let r = scrape(&app, Some("scrape-me"), None, false).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(r.headers[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/plain; version=0.0.4"));
+    let t = &r.text;
+    assert!(t.contains("# TYPE orrery_cloud_http_requests_total counter"), "{t}");
+    assert!(t.contains("orrery_cloud_http_requests_total{method=\"GET\",route=\"/api/v1/machines\",status=\"200\"} 1"), "{t}");
+    assert!(t.contains("route=\"/api/v1/auth/magic/verify\""), "{t}");
+    assert!(!t.contains("token="), "never a raw path or query: {t}");
+    assert!(t.contains("orrery_cloud_machines{presence=\"needs\"} 1"), "{t}");
+    assert!(t.contains("orrery_cloud_sessions{state=\"running\"} 1"), "{t}");
+    assert!(t.contains("orrery_cloud_sessions{state=\"waiting\"} 1"), "{t}");
+    assert!(t.contains("orrery_cloud_push_total{result=\"sent\"}"), "{t}");
+    assert!(t.contains("orrery_cloud_relay_hints_total{result=\"failed\"} 0"), "{t}");
+}

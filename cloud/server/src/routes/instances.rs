@@ -553,6 +553,7 @@ pub async fn provision(state: AppState, instance_id: String, join_token: String)
         install_url: state.cfg.install_url.clone(),
         image: state.cfg.image.clone(),
         ssh_keys,
+        size: size.clone(),
     });
     // Provider names are global to our project, so the user's name is a label.
     let req = CreateServer {

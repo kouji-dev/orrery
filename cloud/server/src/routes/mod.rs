@@ -11,6 +11,7 @@ pub mod commands;
 pub mod config;
 pub mod instances;
 pub mod machines;
+pub mod observe;
 pub mod pair;
 pub mod push;
 pub mod relay;
@@ -25,6 +26,11 @@ fn production() -> Router<AppState> {
         .route(
             "/sessions/:machine/:session/stop",
             post(commands::stop_session),
+        )
+        .route("/sessions/:machine/:session/logs", get(observe::logs))
+        .route(
+            "/sessions/:machine/:session/metrics",
+            get(observe::metrics),
         )
         .route("/node/commands", get(commands::node_commands))
         .route("/node/commands/:id/ack", post(commands::node_ack))

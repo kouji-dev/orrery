@@ -673,3 +673,118 @@ async fn the_node_restarts_when_the_cloud_asks() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
+
+/// Per-session metrics and logs (platform plan 07): the node's heartbeat
+/// carries each session's turns, tokens and times, and a queued `logs`
+/// command is answered in its ack with the lines of that session's log after
+/// `since` (node events: started, turns). An unknown session is refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_node_reports_session_metrics_and_answers_logs_commands() {
+    let (_cloud, relay, shared) = cloud_and_relay().await;
+    let (dir, home) = (workspace(), home_with(""));
+    let out = orrery(dir.path(), home.path(), &["node", "join", &relay]).await;
+    assert!(out.status.success(), "{}", said(&out));
+    let mut args = base(dir.path(), &["text-turn.jsonl"]);
+    args.extend(["node".to_owned(), "run".to_owned()]);
+    let mut child = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home.path())
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the node runs");
+    struct Kill(Child);
+    impl Drop for Kill {
+        fn drop(&mut self) {
+            // The node this test started, by its handle.
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut first = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut first).unwrap();
+    let _node = Kill(child);
+    let started = Instant::now();
+    while !shared.lock().unwrap().online || shared.lock().unwrap().heartbeats == 0 {
+        assert!(started.elapsed() < Duration::from_secs(30), "it never heartbeat");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let hint = |what: &'static str| {
+        let relay = relay.clone();
+        async move {
+            let r = reqwest_post(&format!("{relay}/hint"), RELAY_TOKEN, &json!({ "machine_id": MACHINE, "what": what })).await;
+            assert!(r.starts_with("HTTP/1.1 2"), "{r}");
+        }
+    };
+    let ack_of = |id: &'static str| {
+        let shared = Arc::clone(&shared);
+        async move {
+            let started = Instant::now();
+            loop {
+                if let Some((_, body)) = shared.lock().unwrap().acks.iter().find(|(a, _)| a == id) {
+                    return body.clone();
+                }
+                assert!(started.elapsed() < Duration::from_secs(20), "`{id}` was never acknowledged");
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+    };
+
+    // A session with a first turn, from the cloud.
+    let repo = tempfile::tempdir().unwrap();
+    for a in [
+        &["init", "-q", "-b", "main"][..],
+        &["-c", "user.name=t", "-c", "user.email=t@e", "commit", "-q", "--allow-empty", "-m", "first"][..],
+    ] {
+        assert!(Command::new("git").arg("-C").arg(repo.path()).args(a).status().unwrap().success());
+    }
+    let wanted = orrery_proto::SessionId::new().to_string();
+    shared.lock().unwrap().commands.push(json!({
+        "id": "c-1", "kind": "start_session", "session_id": wanted,
+        "args": { "repo": repo.path().display().to_string() },
+        "prompt": "what is in Cargo.toml?",
+    }));
+    hint("commands").await;
+    assert_eq!(ack_of("c-1").await["ok"], true);
+
+    // Its turn shows in the heartbeat: turns, tokens, times.
+    let started = Instant::now();
+    let report = loop {
+        let beat = shared.lock().unwrap().last_heartbeat.clone().unwrap_or_default();
+        let found = beat["sessions"]
+            .as_array()
+            .and_then(|s| s.iter().find(|r| r["id"] == wanted.as_str()).cloned());
+        if let Some(r) = found.filter(|r| r["metrics"]["turns"].as_u64() >= Some(1) && r["state"] == "done") {
+            break r;
+        }
+        assert!(started.elapsed() < Duration::from_secs(45), "no metrics for the session: {beat}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    assert!(report["tokens"]["input"].is_u64(), "{report}");
+    assert!(report["metrics"]["started_at"].as_i64().is_some_and(|t| t > 1_600_000_000), "{report}");
+    assert!(report["metrics"]["last_activity_at"].is_i64(), "{report}");
+    assert!(report["metrics"]["cpu_pct"].is_null(), "a host session has no container figures: {report}");
+
+    // `logs`: the whole ring, then only what came after.
+    shared.lock().unwrap().commands.push(json!({ "id": "l-1", "kind": "logs", "session_id": wanted, "args": { "since": null } }));
+    hint("commands").await;
+    let body = ack_of("l-1").await;
+    assert_eq!(body["ok"], true, "{body}");
+    let lines = body["logs"]["lines"].as_array().cloned().unwrap_or_default();
+    let texts: Vec<&str> = lines.iter().filter_map(|l| l["text"].as_str()).collect();
+    assert!(texts.contains(&"started on a repository"), "{texts:?}");
+    assert!(texts.contains(&"turn 1 started"), "{texts:?}");
+    assert!(texts.iter().any(|t| t.starts_with("turn 1 finished")), "{texts:?}");
+    assert!(lines.iter().all(|l| l["seq"].is_u64() && l["at"].is_i64() && l["source"] == "node"), "{body}");
+    let last = lines.last().unwrap()["seq"].as_u64().unwrap();
+    shared.lock().unwrap().commands.push(json!({ "id": "l-2", "kind": "logs", "session_id": wanted, "args": { "since": last } }));
+    hint("commands").await;
+    let body = ack_of("l-2").await;
+    assert_eq!(body["logs"]["lines"], json!([]), "nothing new: {body}");
+
+    shared.lock().unwrap().commands.push(json!({ "id": "l-3", "kind": "logs", "session_id": "nobody", "args": {} }));
+    hint("commands").await;
+    let body = ack_of("l-3").await;
+    assert_eq!(body["ok"], false, "{body}");
+    assert!(body["error"].as_str().unwrap().contains("nobody"), "{body}");
+}

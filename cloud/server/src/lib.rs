@@ -16,6 +16,7 @@ pub mod db;
 pub mod error;
 pub mod integrations;
 pub mod mail;
+pub mod metrics;
 pub mod provider;
 pub mod rotate;
 pub mod routes;
@@ -66,6 +67,8 @@ pub struct Inner {
     pub clock: Clock,
     pub svc: Services,
     pub limiter: web::RateLimiter,
+    /// Counters behind `GET /metrics` ([`metrics`]).
+    pub metrics: Arc<metrics::Metrics>,
 }
 
 #[derive(Clone)]
@@ -79,8 +82,18 @@ impl Deref for AppState {
 }
 
 impl AppState {
-    pub fn new(cfg: Config, svc: Services) -> Result<Self, String> {
+    pub fn new(cfg: Config, mut svc: Services) -> Result<Self, String> {
         let db = Db::open(&cfg.database_url)?;
+        // Pushes and relay hints are counted for `/metrics`, whatever sends them.
+        let metrics = Arc::new(metrics::Metrics::default());
+        svc.push = Arc::new(metrics::CountedPush {
+            inner: svc.push,
+            metrics: metrics.clone(),
+        });
+        svc.relay = Arc::new(metrics::CountedHint {
+            inner: svc.relay,
+            metrics: metrics.clone(),
+        });
         let vault = Vault::new(cfg.master_key);
         let limiter = web::RateLimiter::new(cfg.rate_limit_per_minute);
         Ok(Self(Arc::new(Inner {
@@ -90,6 +103,7 @@ impl AppState {
             clock: Clock::default(),
             svc,
             limiter,
+            metrics,
         })))
     }
 

@@ -26,6 +26,7 @@ cargo test -p orrery-cloud --test api pairing    # one area; never the whole wor
 | `CLOUD_INSTALL_URL` | `https://orrery.kouji.dev/install.sh` | Script cloud-init pipes to `sh` with `ORRERY_JOIN_ENV`: installs `orrery`, joins, starts the node |
 | `CLOUD_RELAY_ATTACH_URL` | `<CLOUD_RELAY_URL>/client`, else `<base, ws>/relay/attach` | Absolute WebSocket base clients attach to (`attach_ws_url`, `/me` `relay.attach_base_url`) |
 | `SMTP_URL` | unset | Recognised, not wired yet: mail goes to the log |
+| `CLOUD_METRICS_TOKEN` | unset | Bearer for `GET /metrics`; unset → loopback (not forwarded) only |
 
 ## Auth
 
@@ -62,7 +63,11 @@ Tokens are 256-bit random; only their SHA-256 is stored. Every error is
 | POST | `/node/notify` `{session_id, kind?}` | node | push `needs`/`done`/`failed` to the account's subscriptions (ids only) |
 | GET | `/machines`, `/machines/:id` | person | presence `online`/`offline`/`needs`, OS, size, repos, sessions, instance price |
 | DELETE | `/machines/:id` | person | remove + revoke its tokens; an instance → 409 `is_instance` (destroy it instead) |
-| GET | `/sessions` | person | session summaries across machines |
+| GET | `/sessions` | person | session summaries across machines, each with `metrics` |
+| GET | `/sessions/:machine/:session/metrics` | person | turns, tokens, cost, `duration_s`, `idle_s`, the container's CPU and memory, `last_error` (from the heartbeat) |
+| GET | `/sessions/:machine/:session/logs?since=<seq>` | person | the stored log tail (500 lines) after `since`; asks the node for newer lines with a `logs` command (see below) |
+| GET | `/node/commands` | node | pending commands: `start_session` (with `prompt`), `stop_session`, `restart`, `logs {since}` |
+| POST | `/node/commands/:id/ack` `{ok, error?, logs?}` | node | done or why not; a `logs` ack carries `{lines: [{seq, at, level, source, text}]}` |
 | GET / PUT | `/config` `{key, value, secret?}` | person | user layer; secrets masked (`••••wxyz`), never returned |
 | DELETE | `/config/keys/:key` | person | |
 | GET / PUT | `/machines/:id/config` | person | machine layer + `merged_toml` (masked) |
@@ -81,6 +86,21 @@ Tokens are 256-bit random; only their SHA-256 is stored. Every error is
 | POST | `/relay/ticket` `{machine_id, session_id?}` | person | a client token for the relay, 60 s, that opens that machine (and session) only and reaches no API route: `{ticket, expires_in, attach_ws_url}` |
 | GET / POST | `/push/subscriptions` `{endpoint, keys:{p256dh, auth}}` | person | Web Push subscriptions |
 | DELETE | `/push/subscriptions/:id` | person | |
+
+Outside `/api/v1`: `GET /healthz`, `GET /readyz`, and `GET /metrics` (Prometheus text, a bearer equal
+to `CLOUD_METRICS_TOKEN` or loopback that no proxy forwarded; series listed in
+[`../README.md`](../README.md#monitoring)).
+
+### Session metrics and logs
+
+**Metrics** ride the heartbeat: a session report may carry `tokens`, `cost_usd` and
+`metrics {turns, started_at, last_activity_at, cpu_pct, mem_bytes, mem_limit_bytes, last_error}`
+(unknown keys dropped, `last_error` cut to 500 characters, a report without `metrics` keeps the last).
+**Logs** use the node command channel, like a restart: `GET …/logs` queues `logs {since}` (at most
+every 2 s, never two pending, not again for 60 s after the node refused one) and hints the relay; the
+node acks with the lines after `since` from its ring (node events, a container's setup output and the
+stderr of its `orrery serve`). The server keeps the last 500 lines per session and drops them with
+the session's row. A node too old to know `logs` refuses it, and `note` says so.
 
 ### Instance states
 

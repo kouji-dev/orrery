@@ -51,6 +51,7 @@ pub fn wrap(api: Router, state: AppState) -> Router {
     let mut app = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
+        .route("/metrics", get(metrics))
         .with_state(state.clone())
         .merge(api);
     if let Some(dist) = state.cfg.web_dist.clone() {
@@ -85,6 +86,92 @@ async fn readyz(State(state): State<AppState>) -> Response {
         Err(_) => {
             ApiError::unavailable("not_ready", "the database does not answer").into_response()
         }
+    }
+}
+
+/// `GET /metrics`: Prometheus text ([`crate::metrics`]). A bearer equal to
+/// `CLOUD_METRICS_TOKEN`, or loopback that no proxy forwarded.
+async fn metrics(State(state): State<AppState>, req: Request) -> Response {
+    let bearer = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim);
+    let token_ok = match (&state.cfg.metrics_token, bearer) {
+        (Some(want), Some(got)) => ct_eq(want.as_bytes(), got.as_bytes()),
+        _ => false,
+    };
+    let forwarded = req.headers().contains_key("x-forwarded-for")
+        || req.headers().contains_key(header::FORWARDED);
+    let loopback = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .is_some_and(|c| c.0.ip().is_loopback());
+    let direct = loopback && !forwarded;
+    if !(token_ok || direct) {
+        let mut resp = (
+            StatusCode::UNAUTHORIZED,
+            "metrics are read from loopback, or with `Authorization: Bearer <CLOUD_METRICS_TOKEN>`
+",
+        )
+            .into_response();
+        resp.headers_mut().insert(
+            header::WWW_AUTHENTICATE,
+            HeaderValue::from_static("Bearer realm=\"metrics\""),
+        );
+        return resp;
+    }
+    let now = state.now();
+    let gauges = state
+        .db
+        .call(move |c| {
+            let mut g = crate::metrics::Gauges::default();
+            let mut st = c.prepare(
+                "SELECT m.last_seen_at, m.relay_online, m.relay_at,
+                   (SELECT COUNT(*) FROM machine_sessions s WHERE s.machine_id = m.id AND s.needs_you = 1)
+                 FROM machines m",
+            )?;
+            let rows = st.query_map([], |r| {
+                Ok(crate::routes::machines::presence(
+                    now,
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get::<_, i64>(3)? > 0,
+                ))
+            })?;
+            for p in rows {
+                *g.machines.entry(p?).or_insert(0) += 1;
+            }
+            let mut st = c.prepare("SELECT state, COUNT(*) FROM machine_sessions GROUP BY state")?;
+            for r in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
+                let (k, n) = r?;
+                g.sessions.insert(k, n);
+            }
+            let mut st = c.prepare("SELECT state, COUNT(*) FROM instances GROUP BY state")?;
+            for r in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
+                let (k, n) = r?;
+                g.instances.insert(k, n);
+            }
+            g.commands_pending = c.query_row(
+                "SELECT COUNT(*) FROM node_commands WHERE state = 'pending'",
+                [],
+                |r| r.get(0),
+            )?;
+            Ok(g)
+        })
+        .await;
+    match gauges {
+        Ok(g) => (
+            [(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("text/plain; version=0.0.4; charset=utf-8"),
+            )],
+            state.metrics.render(&g),
+        )
+            .into_response(),
+        Err(e) => e.into_response(),
     }
 }
 
@@ -153,9 +240,14 @@ async fn context(State(state): State<AppState>, req: Request, next: Next) -> Res
             header::CACHE_CONTROL,
             HeaderValue::from_static("public, max-age=31536000, immutable"),
         );
+    } else if path == "/metrics" {
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     } else if !path.starts_with("/healthz") && !path.starts_with("/readyz") {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     }
+    state
+        .metrics
+        .request(method.as_str(), &route, status.as_u16());
     let ms = started.elapsed().as_millis() as u64;
     let _e = span.enter();
     if status.is_server_error() {

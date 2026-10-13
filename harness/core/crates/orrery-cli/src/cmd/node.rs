@@ -355,7 +355,10 @@ impl Hosting {
     /// screen, its consent gate and its history.
     pub(crate) fn host(&self, session: Session) -> NodeSession {
         let workspace = self.setup.workspace.clone();
-        self.host_in(session, &workspace)
+        let node = self.host_in(session, &workspace);
+        // Turns, tokens, errors and the log the control plane shows (plan 07).
+        crate::cmd::node_sessions::activity().track(&node.id, &node.hub, "started");
+        node
     }
 
     /// [`Hosting::host`], for a session working in `workspace`: its live
@@ -469,6 +472,7 @@ impl SessionFactory for NewSessions {
         let mut node = self.0.host_in(session, &prepared.workspace);
         node.id.clone_from(&id);
         node.repo.clone_from(&prepared.repo);
+        crate::cmd::node_sessions::activity().track(&id, &node.hub, "started on a repository");
         let (hosting, keep) = (Arc::clone(&self.0), self.0.node.keep_workspace);
         node.on_end = Some(Arc::new(move || {
             hosting.unwatch(&kernel_id);

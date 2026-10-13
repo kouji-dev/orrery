@@ -7,6 +7,7 @@
 import type { ConfigLayer, DisplayMoney, ExtensionReport, Instance, InstanceSize, Machine, SessionState, SessionSummary } from "../api/types";
 import { DEFAULT_AGENT } from "./catalog";
 import { configuredProviders, keyMap, providersLine } from "./config";
+import { metricsLine } from "./activity";
 import { ago, duration, money, monthly, plural, shownMonthly } from "./format";
 
 /** A presence or session state, as the dot and its label draw it (design/Cloud-01 §02). */
@@ -67,6 +68,8 @@ export interface SessionView {
   openIn: string[];
   /** `12.4k in · 3.1k out · $0.08`, or `""`. */
   usage: string;
+  /** `3 turns · 12m · 37% cpu · 512 MB`, or `""`. */
+  metrics: string;
 }
 
 const STATE_LABEL: Record<SessionState, string> = {
@@ -161,10 +164,11 @@ export function sessionView(s: SessionSummary, machines: readonly Machine[], now
     model: s.model ?? null,
     openIn: s.open_in ?? [],
     usage: usageLine(s),
+    metrics: metricsLine(s.metrics),
   };
 }
 
-function kilo(n: number): string {
+export function kilo(n: number): string {
   return n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k` : String(n);
 }
 

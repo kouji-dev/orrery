@@ -228,6 +228,9 @@ import { DotComponent } from "../ui/dot.component";
                 <span class="st push" [attr.data-state]="x.state">{{ x.label }}</span>
                 <i kjIcon="chevron-right" class="ico-13 faint"></i>
               </a>
+              @if (x.metrics || x.usage) {
+                <span class="d-session-metrics mono faint" [attr.title]="x.usage || null">{{ x.metrics }}{{ x.metrics && x.usage ? ' · ' : '' }}{{ x.usage }}</span>
+              }
               @if (x.state === 'running' || x.state === 'waiting') {
                 <kj-button kjVariant="quiet" class="start d-stop" [kjAriaLabel]="'Stop ' + x.id" [kjLoading]="busy()" (click)="stop(m, x.id)"><i kjIcon="stop" class="ico-13"></i>Stop {{ x.id }}</kj-button>
               }

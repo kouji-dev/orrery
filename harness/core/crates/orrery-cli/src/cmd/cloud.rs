@@ -684,6 +684,11 @@ pub fn start(
             loop {
                 let list = sessions.list();
                 let reports = session_reports(&list);
+                let activity = crate::cmd::node_sessions::activity();
+                activity.retain(&list.iter().map(|s| s.id.as_str()).collect::<Vec<_>>());
+                for r in &reports {
+                    activity.note_waiting(&r.id, r.needs_you);
+                }
                 let held = token.lock().expect("token").clone();
                 if let Some(before) = &seen {
                     for (info, report) in list.iter().zip(&reports) {
@@ -704,7 +709,10 @@ pub fn start(
                     .as_ref()
                     .is_none_or(|(last, at)| *last != reports || at.elapsed() >= HEARTBEAT);
                 if due {
-                    let answered = cloud.heartbeat(&held, &reports, &extensions).await;
+                    // The numbers ride along, but only a change of state
+                    // makes a heartbeat early (CPU moves every sample).
+                    let full = with_activity(reports.clone(), activity);
+                    let answered = cloud.heartbeat(&held, &full, &extensions).await;
                     // A node that missed a hint learns from the heartbeat's answer.
                     if let Ok(answer) = &answered
                         && pending(&answer["pending_commands"])
@@ -789,6 +797,28 @@ pub async fn run_commands(cloud: &Cloud, token: &str, sessions: &Arc<Sessions>) 
                 };
                 sessions.start(spec).await.err()
             }
+            Some("logs") => {
+                // The lines after `since`, the container's `serve` stderr read first.
+                let Some(s) = session else {
+                    let _ = cloud.node_ack(token, id, Some("logs names no session")).await;
+                    continue;
+                };
+                let activity = crate::cmd::node_sessions::activity();
+                if let Some(read) = activity.refresh(&s) {
+                    let _ = tokio::time::timeout(Duration::from_secs(5), read).await;
+                }
+                let since = c["args"]["since"].as_u64();
+                match activity.lines_since(&s, since) {
+                    Some(lines) => {
+                        let lines = serde_json::to_value(lines).unwrap_or_default();
+                        if let Err(e) = cloud.node_ack_logs(token, id, &lines).await {
+                            tracing::warn!(command = id, error = %e, "could not send a session's log");
+                        }
+                        continue;
+                    }
+                    None => Some(format!("this node holds no session `{s}`")),
+                }
+            }
             Some("stop_session") => match session {
                 Some(s) => sessions.end(&s).err(),
                 None => Some("stop_session names no session".to_owned()),
@@ -835,8 +865,28 @@ pub fn session_reports(list: &[orrery_transport::node::SessionInfo]) -> Vec<Sess
                 s.state.clone()
             },
             needs_you: s.needs_you,
+            tokens: None,
+            cost_usd: None,
+            metrics: None,
         })
         .collect()
+}
+
+/// The heartbeat's sessions with what [`Activity`](crate::cmd::node_sessions::Activity)
+/// counted for each: tokens, cost, turns, times, CPU and memory, last error.
+#[must_use]
+pub fn with_activity(
+    mut reports: Vec<SessionReport>,
+    activity: &crate::cmd::node_sessions::Activity,
+) -> Vec<SessionReport> {
+    for r in &mut reports {
+        if let Some((tokens, cost, metrics)) = activity.report(&r.id) {
+            r.tokens = Some(tokens);
+            r.cost_usd = cost;
+            r.metrics = Some(metrics);
+        }
+    }
+    reports
 }
 
 /// Whether a session's change is worth a push to the person's devices, when
@@ -930,6 +980,9 @@ mod tests {
             branch: None,
             state: state.into(),
             needs_you: needs,
+            tokens: None,
+            cost_usd: None,
+            metrics: None,
         };
         let was = |s: &str, n: bool| (s.to_owned(), n);
         assert_eq!(notice(Some(&was("running", false)), &r("waiting", true), 0), Some("needs"));

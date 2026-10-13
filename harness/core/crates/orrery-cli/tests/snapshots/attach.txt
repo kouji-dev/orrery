@@ -6,7 +6,7 @@ Usage: orrery attach [OPTIONS] [TARGET]
 
 Arguments:
   [TARGET]
-          `[machine/]session` on this machine's node (`orrery node up`), `new` for a new session, or nothing for its first; or an endpoint `serve` printed, or `$ORRERY_ENDPOINT`
+          Where to attach. Nothing: this machine's node, its first session. `<session>` or `new`: that session on this machine's node. `<machine>/<session>`: another machine, through the relay (`orrery login` first). `http(s)://[token@]host:port`: a node's or `serve`'s listener, over its WebSocket `/ws` (`?session=<id|new>` picks one). `ws(s)://...`: a WebSocket as given, e.g. `wss://<relay>/client/<machine>/<session>`. `pipe:<name>`: a pipe. Anything with `://` is an endpoint, never a machine
 
 Options:
       --profile <NAME>

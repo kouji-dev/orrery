@@ -35,6 +35,7 @@ export const CLOUD_ICON_PATHS: Record<string, string> = {
   menu: "M4 6h16M4 12h16M4 18h16",
   // The names kouji's own components ask for (select caret, toasts, alerts).
   "chevron-down": "M6 9l6 6 6-6",
+  "chevron-up": "M6 15l6-6 6 6",
   circle: "M12 4a8 8 0 100 16 8 8 0 000-16z",
   info: "M12 4a8 8 0 100 16 8 8 0 000-16zM12 11v5M12 8h.01",
   "x-circle": "M12 4a8 8 0 100 16 8 8 0 000-16zM9 9l6 6M15 9l-6 6",

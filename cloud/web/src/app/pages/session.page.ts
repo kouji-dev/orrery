@@ -8,6 +8,7 @@ import { CloudStore } from "../state/cloud.store";
 import { LayoutService } from "../state/layout";
 import { SESSION_STREAMS } from "../state/session-streams";
 import { UiStore } from "../state/ui.store";
+import { SessionActivityComponent } from "../ui/session-activity.component";
 
 /**
  * A session (design/CloudApp-03…06; the phone's chat, design/PhoneApp-05…08).
@@ -20,7 +21,7 @@ import { UiStore } from "../state/ui.store";
 @Component({
   selector: "cw-session-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrreryChatComponent, OrrerySessionRailComponent],
+  imports: [OrreryChatComponent, OrrerySessionRailComponent, SessionActivityComponent],
   host: { class: "page session-page" },
   template: `
     @if (status(); as st) {
@@ -29,7 +30,10 @@ import { UiStore } from "../state/ui.store";
     @if (connection(); as c) {
       <orrery-chat class="cw-chat" [connection]="c" [address]="address()" [machine]="machineName()" (ready)="chat.set($event)">
         @if (!layout.phone()) {
-          <orrery-session-rail [state]="chat()" [openIn]="openIn()" />
+          <div class="cw-rail-col">
+            <orrery-session-rail [state]="chat()" [openIn]="openIn()" />
+            <cw-session-activity [machine]="machine()!" [session]="session()!" [live]="live()" />
+          </div>
         }
       </orrery-chat>
     }
@@ -60,6 +64,11 @@ export class SessionPage {
   protected readonly openIn = computed(() => {
     const name = this.machineName();
     return name ? [name, this.layout.phone() ? "this phone" : "this browser"] : ["this browser"];
+  });
+  /** Running or waiting: the activity refreshes every few seconds. */
+  protected readonly live = computed(() => {
+    const st = this.summary()?.state;
+    return st === "running" || st === "waiting";
   });
   private readonly summary = computed(() => this.store.sessions().find((x) => x.id === this.session() && x.machine === this.machine()) ?? null);
 
@@ -130,7 +139,10 @@ export class SessionPage {
 
   private openInfo(): void {
     this.closeSheet();
-    this.sheet = this.sheets.open(InfoSheetComponent, { ariaLabel: "Session details", data: { state: this.chat(), openIn: this.openIn() } });
+    this.sheet = this.sheets.open(InfoSheetComponent, {
+      ariaLabel: "Session details",
+      data: { state: this.chat(), openIn: this.openIn(), machine: this.machine(), session: this.session(), live: this.live() },
+    });
     this.sheet.afterClosed$.subscribe(() => this.ui.sessionInfo.set(false));
   }
 

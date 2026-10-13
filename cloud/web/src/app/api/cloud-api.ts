@@ -10,6 +10,8 @@ import type {
   PairInfo,
   PairStart,
   PairToken,
+  SessionLogs,
+  SessionMetrics,
   SessionSummary,
   Sizes,
   SshKey,
@@ -160,6 +162,14 @@ export class CloudApi {
   }
   stopSession(machine: string, session: string): Promise<{ state: "stopping" | "cancelled" }> {
     return this.call("POST", `/sessions/${enc(machine)}/${enc(session)}/stop`);
+  }
+  /** The stored tail of a session's log (after `since`); the node is asked for newer lines. */
+  sessionLogs(machine: string, session: string, since?: number | null): Promise<SessionLogs> {
+    const q = since != null ? `?since=${since}` : "";
+    return this.call("GET", `/sessions/${enc(machine)}/${enc(session)}/logs${q}`);
+  }
+  sessionMetrics(machine: string, session: string): Promise<SessionMetrics> {
+    return this.call("GET", `/sessions/${enc(machine)}/${enc(session)}/metrics`);
   }
   /** The node restarts itself; `hard` reboots an instance's server. */
   restartMachine(id: string, hard = false): Promise<{ restart: "node" | "reboot"; woken: boolean }> {

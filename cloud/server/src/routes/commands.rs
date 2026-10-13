@@ -415,6 +415,8 @@ pub struct Ack {
     #[serde(default = "ok")]
     ok: bool,
     error: Option<String>,
+    /// A `logs` command's answer: the lines after its `since`.
+    logs: Option<super::observe::LogBatch>,
 }
 
 fn ok() -> bool {
@@ -455,11 +457,14 @@ pub async fn node_ack(
                 "UPDATE node_commands SET state = ?1, failure = ?2, sealed = NULL, nonce = NULL, acked_at = ?3 WHERE id = ?4",
                 params![st, failure, now, id],
             )?;
-            if let (Some(s), true) = (&session_id, failure.is_some()) {
+            if let (Some(s), true, true) = (&session_id, failure.is_some(), kind != "logs") {
                 tx.execute(
                     "UPDATE machine_sessions SET state = 'failed', updated_at = ?1 WHERE machine_id = ?2 AND session_id = ?3",
                     params![now, node.machine_id, s],
                 )?;
+            }
+            if let (true, Some(s), Some(batch), None) = (kind == "logs", &session_id, &b.logs, &failure) {
+                super::observe::store_logs(&tx, &node.machine_id, s, batch)?;
             }
             if kind == "restart" && failure.is_none() {
                 tx.execute("UPDATE machines SET uptime_s = 0 WHERE id = ?1", [&node.machine_id])?;

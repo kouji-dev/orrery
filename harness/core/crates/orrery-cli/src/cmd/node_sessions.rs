@@ -599,7 +599,7 @@ pub fn containers(
         .workspaces
         .clone()
         .unwrap_or_else(|| node_dir.join("workspaces"));
-    Ok(Arc::new(Containers {
+    let containers = Arc::new(Containers {
         settings: settings.clone(),
         runner,
         rt: Arc::new(rt),
@@ -609,7 +609,21 @@ pub fn containers(
         workspaces,
         serve_args,
         held: Mutex::new(Vec::new()),
-    }))
+    });
+    // A `logs` command reads the session's `serve` stderr first.
+    let weak = Arc::downgrade(&containers);
+    activity().set_refresh(Arc::new(move |id: &str| {
+        let host = weak.upgrade()?;
+        let boxed = host
+            .held
+            .lock()
+            .expect("held")
+            .iter()
+            .find(|b| b.id == id)
+            .cloned()?;
+        Some(host.rt.spawn(async move { boxed.sample(false).await }))
+    }));
+    Ok(containers)
 }
 
 /// What a container session is doing.
@@ -728,8 +742,16 @@ impl Containers {
             setup_log,
         });
         self.held.lock().expect("held").push(Arc::clone(&boxed));
+        let note = if boxed.container.lock().expect("container").is_some() {
+            "restored after a node restart; hibernated until the next message"
+        } else {
+            "started in a container"
+        };
+        activity().track(&boxed.id, &boxed.hub, note);
         let idle = Arc::clone(&boxed);
         self.rt.spawn(async move { idle.idle_loop().await });
+        let stats = Arc::clone(&boxed);
+        self.rt.spawn(async move { stats.stats_loop().await });
         boxed
     }
 
@@ -1055,7 +1077,70 @@ impl Boxed {
         }
     }
 
+    /// Every `ORRERY_NODE_STATS_SECS` (10 s): the container's CPU and
+    /// memory, and what its `serve` wrote to stderr since the last look.
+    async fn stats_loop(self: Arc<Self>) {
+        let every = std::env::var("ORRERY_NODE_STATS_SECS")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .map_or(Duration::from_secs(10), Duration::from_secs);
+        loop {
+            tokio::time::sleep(every).await;
+            match self.phase() {
+                Phase::Ended => return,
+                Phase::Ready => self.sample(true).await,
+                _ => activity().set_usage(&self.id, None),
+            }
+        }
+    }
+
+    /// Read the `serve`'s new stderr lines into the log, and with `stats`
+    /// the container's CPU and memory. Nothing while it is not running.
+    async fn sample(&self, stats: bool) {
+        if self.phase() != Phase::Ready {
+            return;
+        }
+        let Some(c) = self.container.lock().expect("container").clone() else {
+            return;
+        };
+        let runner = self.host.runner.clone();
+        if stats {
+            match runner.stats(&c).await {
+                Ok(u) => activity().set_usage(&self.id, Some(u)),
+                Err(e) => tracing::debug!(session = %self.id, error = %e, "container stats"),
+            }
+        }
+        let offset = activity().serve_offset(&self.id);
+        let mut header: Option<(u64, u64)> = None;
+        let mut lines: Vec<String> = Vec::new();
+        let read = runner
+            .exec(&c, &serve_log_read(offset), None, &mut |l| {
+                if header.is_none() && l.text.starts_with("@@ ") {
+                    let mut it = l.text[3..].split_whitespace().map(|n| n.parse::<u64>().ok());
+                    if let (Some(Some(from)), Some(Some(size))) = (it.next(), it.next()) {
+                        header = Some((from, size));
+                    }
+                } else {
+                    lines.push(l.text);
+                }
+            })
+            .await;
+        if let Err(e) = read {
+            tracing::debug!(session = %self.id, error = %e, "reading the serve's stderr");
+            return;
+        }
+        let Some((from, size)) = header else { return };
+        activity().set_serve_offset(&self.id, size.min(from + SERVE_LOG_CHUNK));
+        for line in lines {
+            let text = plain(&line);
+            if !text.is_empty() {
+                activity().log(&self.id, level_of(&text), "serve", &text);
+            }
+        }
+    }
+
     fn end(&self) {
+        activity().log(&self.id, "info", "node", "stopped");
         self.set(Phase::Ended);
         self.link.lock().expect("link").take();
         self.watch.lock().expect("watch").take();
@@ -1297,6 +1382,379 @@ pub fn self_heal_brief_text(
     )
 }
 
+// ------------------------------------------------------------- activity
+
+/// Log lines a node keeps per session (the control plane keeps as many).
+pub const LOG_RING: usize = 500;
+
+/// How much of the `serve`'s stderr one read takes, in bytes.
+const SERVE_LOG_CHUNK: u64 = 64 * 1024;
+
+/// Where the `serve` inside a session container writes its stderr.
+pub const SERVE_LOG: &str = "/tmp/orrery-serve.log";
+
+/// One line of a session's log on the node (platform plan 07: per-session
+/// logs). What it says is the node's own words, setup output and the
+/// `serve`'s stderr: never the transcript.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LogLine {
+    /// Increasing for the node's life and past a restart (it starts at the
+    /// node's start in Unix milliseconds), so a `since` never goes backwards.
+    pub seq: u64,
+    /// Unix seconds.
+    pub at: i64,
+    /// `error`, `warn` or `info`.
+    pub level: &'static str,
+    /// `node` (its events), `setup` (a container's setup output) or `serve`
+    /// (the stderr of the `orrery serve` inside a container).
+    pub source: &'static str,
+    /// The line.
+    pub text: String,
+}
+
+#[derive(Default)]
+struct Track {
+    started_at: i64,
+    turns: u64,
+    input: u64,
+    output: u64,
+    micro_usd: Option<u64>,
+    last_activity_at: Option<i64>,
+    last_error: Option<String>,
+    usage: Option<orrery_runner::runner::ContainerUsage>,
+    needs_you: bool,
+    serve_offset: u64,
+    ring: std::collections::VecDeque<LogLine>,
+}
+
+/// Asks a container session to read its `serve`'s stderr now; the handle
+/// finishes when it has.
+pub type Refresh = Arc<dyn Fn(&str) -> Option<tokio::task::JoinHandle<()>> + Send + Sync>;
+
+/// What every session on this node has done: turns, tokens, cost, when it
+/// last did anything, its container's CPU and memory, its last error, and a
+/// ring of [`LOG_RING`] log lines. The heartbeat reads the numbers; a `logs`
+/// command reads the ring.
+pub struct Activity {
+    next: std::sync::atomic::AtomicU64,
+    table: Mutex<std::collections::HashMap<String, Track>>,
+    refresh: Mutex<Option<Refresh>>,
+}
+
+impl Default for Activity {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The node's [`Activity`].
+#[must_use]
+pub fn activity() -> &'static Activity {
+    static ACTIVITY: std::sync::OnceLock<Activity> = std::sync::OnceLock::new();
+    ACTIVITY.get_or_init(Activity::new)
+}
+
+fn unix_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or_default()
+}
+
+/// A log line without terminal colours or control characters.
+#[must_use]
+pub fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for n in chars.by_ref() {
+                    if n.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        if c == '\t' || !c.is_control() {
+            out.push(c);
+        }
+    }
+    out.trim_end().to_owned()
+}
+
+/// The level a `tracing` line was written at.
+fn level_of(line: &str) -> &'static str {
+    if line.contains(" ERROR ") || line.starts_with("ERROR") {
+        "error"
+    } else if line.contains(" WARN ") || line.starts_with("WARN") {
+        "warn"
+    } else {
+        "info"
+    }
+}
+
+impl Activity {
+    /// An empty table. The node has one ([`activity`]).
+    #[must_use]
+    pub fn new() -> Self {
+        let start = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+            .unwrap_or_default();
+        Self {
+            next: std::sync::atomic::AtomicU64::new(start.max(1)),
+            table: Mutex::new(std::collections::HashMap::new()),
+            refresh: Mutex::new(None),
+        }
+    }
+
+    /// Follow a session from now: its numbers and its log, read off every
+    /// frame its hub publishes. `note` is the first line (`started`, …).
+    pub fn track(&'static self, id: &str, hub: &Hub, note: &str) {
+        self.table
+            .lock()
+            .expect("activity")
+            .entry(id.to_owned())
+            .or_insert_with(|| Track {
+                started_at: unix_secs(),
+                ..Track::default()
+            });
+        self.log(id, "info", "node", note);
+        let id = id.to_owned();
+        hub.tap(Arc::new(move |event| self.observe(&id, event)));
+    }
+
+    /// One frame of a tracked session.
+    pub fn observe(&self, id: &str, event: &orrery_agui::AguiEvent) {
+        use orrery_agui::AguiEvent;
+        let mut table = self.table.lock().expect("activity");
+        let Some(t) = table.get_mut(id) else { return };
+        t.last_activity_at = Some(unix_secs());
+        let line: Option<(&'static str, &'static str, String)> = match event {
+            AguiEvent::RunStarted { .. } => {
+                t.turns += 1;
+                Some(("info", "node", format!("turn {} started", t.turns)))
+            }
+            AguiEvent::RunFinished { result, .. } => {
+                let usage = result
+                    .clone()
+                    .and_then(|v| serde_json::from_value::<orrery_proto::Usage>(v).ok());
+                if let Some(u) = &usage {
+                    t.input = t.input.saturating_add(u.input_tokens);
+                    t.output = t.output.saturating_add(u.output_tokens);
+                    if let Some(m) = u.micro_usd {
+                        t.micro_usd = Some(t.micro_usd.unwrap_or(0).saturating_add(m));
+                    }
+                }
+                Some((
+                    "info",
+                    "node",
+                    match usage {
+                        Some(u) => format!(
+                            "turn {} finished · {} in / {} out tokens",
+                            t.turns, u.input_tokens, u.output_tokens
+                        ),
+                        None => format!("turn {} finished", t.turns),
+                    },
+                ))
+            }
+            AguiEvent::RunError { message, .. } => {
+                t.last_error = Some(message.clone());
+                Some(("error", "node", format!("turn failed: {message}")))
+            }
+            AguiEvent::Custom { name, value } if name == orrery_agui::CONSENT_REQUEST => Some((
+                "info",
+                "node",
+                match value["prompt"]["rule"].as_str() {
+                    Some(rule) => format!("consent asked ({rule})"),
+                    None => "consent asked".to_owned(),
+                },
+            )),
+            AguiEvent::Custom { name, value } if name == SETUP_EVENT => setup_line(t, value),
+            _ => None,
+        };
+        if let Some((level, source, text)) = line {
+            self.push(t, level, source, text);
+        }
+    }
+
+    fn push(&self, t: &mut Track, level: &'static str, source: &'static str, text: String) {
+        let seq = self.next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        t.ring.push_back(LogLine {
+            seq,
+            at: unix_secs(),
+            level,
+            source,
+            text,
+        });
+        while t.ring.len() > LOG_RING {
+            t.ring.pop_front();
+        }
+    }
+
+    /// Add a line to a tracked session's log.
+    pub fn log(&self, id: &str, level: &'static str, source: &'static str, text: &str) {
+        let mut table = self.table.lock().expect("activity");
+        if let Some(t) = table.get_mut(id) {
+            self.push(t, level, source, text.to_owned());
+        }
+    }
+
+    /// What the heartbeat saw: a consent that closed is logged as answered.
+    pub fn note_waiting(&self, id: &str, needs_you: bool) {
+        let mut table = self.table.lock().expect("activity");
+        let Some(t) = table.get_mut(id) else { return };
+        let answered = t.needs_you && !needs_you;
+        t.needs_you = needs_you;
+        if answered {
+            self.push(t, "info", "node", "consent answered".to_owned());
+        }
+    }
+
+    /// The lines after `since` (the whole ring without one). `None`: the
+    /// node does not know that session.
+    #[must_use]
+    pub fn lines_since(&self, id: &str, since: Option<u64>) -> Option<Vec<LogLine>> {
+        let table = self.table.lock().expect("activity");
+        let t = table.get(id)?;
+        Some(
+            t.ring
+                .iter()
+                .filter(|l| since.is_none_or(|s| l.seq > s))
+                .cloned()
+                .collect(),
+        )
+    }
+
+    /// The container's CPU and memory now; `None` while it is not running.
+    pub fn set_usage(&self, id: &str, usage: Option<orrery_runner::runner::ContainerUsage>) {
+        if let Some(t) = self.table.lock().expect("activity").get_mut(id) {
+            t.usage = usage;
+        }
+    }
+
+    fn serve_offset(&self, id: &str) -> u64 {
+        self.table
+            .lock()
+            .expect("activity")
+            .get(id)
+            .map_or(0, |t| t.serve_offset)
+    }
+
+    fn set_serve_offset(&self, id: &str, at: u64) {
+        if let Some(t) = self.table.lock().expect("activity").get_mut(id) {
+            t.serve_offset = at;
+        }
+    }
+
+    /// The heartbeat's numbers for a session: tokens, cost, the rest.
+    #[must_use]
+    pub fn report(
+        &self,
+        id: &str,
+    ) -> Option<(
+        orrery_relay::cloud::TokenCounts,
+        Option<f64>,
+        orrery_relay::cloud::SessionMetrics,
+    )> {
+        let table = self.table.lock().expect("activity");
+        let t = table.get(id)?;
+        #[allow(clippy::cast_precision_loss)]
+        let cost = t.micro_usd.map(|m| m as f64 / 1_000_000.0);
+        Some((
+            orrery_relay::cloud::TokenCounts {
+                input: t.input,
+                output: t.output,
+            },
+            cost,
+            orrery_relay::cloud::SessionMetrics {
+                turns: Some(t.turns),
+                started_at: Some(t.started_at),
+                last_activity_at: t.last_activity_at,
+                cpu_pct: t.usage.and_then(|u| u.cpu_pct),
+                mem_bytes: t.usage.and_then(|u| u.mem_bytes),
+                mem_limit_bytes: t.usage.and_then(|u| u.mem_limit_bytes),
+                last_error: t.last_error.clone(),
+            },
+        ))
+    }
+
+    /// Forget every session the node no longer holds.
+    pub fn retain(&self, ids: &[&str]) {
+        self.table
+            .lock()
+            .expect("activity")
+            .retain(|k, _| ids.contains(&k.as_str()));
+    }
+
+    /// How a container node reads a session's `serve` stderr on demand.
+    pub fn set_refresh(&self, refresh: Refresh) {
+        *self.refresh.lock().expect("refresh") = Some(refresh);
+    }
+
+    /// Read a container session's `serve` stderr now, when the node has
+    /// containers; the handle finishes when it has.
+    #[must_use]
+    pub fn refresh(&self, id: &str) -> Option<tokio::task::JoinHandle<()>> {
+        let hook = self.refresh.lock().expect("refresh").clone();
+        hook.and_then(|f| f(id))
+    }
+}
+
+/// A setup event's line in the log, if it is worth one.
+fn setup_line(
+    t: &mut Track,
+    value: &serde_json::Value,
+) -> Option<(&'static str, &'static str, String)> {
+    let phase = value["phase"].as_str().unwrap_or_default();
+    Some(match phase {
+        "install" => ("info", "setup", plain(value["line"].as_str().unwrap_or_default())),
+        "failed" => {
+            let why = value["error"].as_str().unwrap_or("unknown").to_owned();
+            t.last_error = Some(why.clone());
+            ("error", "node", format!("container session failed: {why}"))
+        }
+        "setup" => {
+            if value["report"]["ok"].as_bool() == Some(false) {
+                (
+                    "warn",
+                    "node",
+                    "setup failed; the first turn asks the agent to fix it".to_owned(),
+                )
+            } else {
+                ("info", "node", "setup done".to_owned())
+            }
+        }
+        "started" => (
+            "info",
+            "node",
+            if value["from_cache"].as_bool() == Some(true) {
+                "container started from the repo's cache".to_owned()
+            } else {
+                "container started".to_owned()
+            },
+        ),
+        "self-heal" => ("info", "node", "self-heal brief sent to the agent".to_owned()),
+        "hibernated" | "resumed" | "ready" | "starting" | "resolving" => {
+            ("info", "node", format!("container {phase}"))
+        }
+        _ => return None,
+    })
+}
+
+/// The shell line that reads the `serve`'s stderr from byte `offset`: a
+/// header `@@ <from> <size>` (from 0 again when the file is shorter, a new
+/// container), then at most [`SERVE_LOG_CHUNK`] bytes.
+#[must_use]
+pub fn serve_log_read(offset: u64) -> String {
+    format!(
+        "f={SERVE_LOG}; n=$(wc -c < \"$f\" 2>/dev/null || echo 0); o={offset}; [ \"$n\" -lt \"$o\" ] && o=0; echo \"@@ $o $n\"; tail -c +$((o+1)) \"$f\" 2>/dev/null | head -c {SERVE_LOG_CHUNK}"
+    )
+}
+
 #[cfg(test)]
 mod gap_tests {
     use super::*;
@@ -1429,6 +1887,115 @@ mod gap_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn leaked() -> &'static Activity {
+        Box::leak(Box::new(Activity::new()))
+    }
+
+    #[test]
+    fn activity_counts_turns_tokens_cost_and_errors_off_the_frames() {
+        let a = leaked();
+        let hub = Hub::new("s1");
+        a.track("s1", &hub, "started");
+        hub.publish_agui(vec![
+            orrery_agui::AguiEvent::RunStarted { thread_id: "s1".into(), run_id: "1".into() },
+            orrery_agui::AguiEvent::RunFinished {
+                thread_id: "s1".into(),
+                run_id: "1".into(),
+                result: Some(serde_json::json!({
+                    "input_tokens": 120, "output_tokens": 30, "cache_hits": 0, "micro_usd": 2500
+                })),
+            },
+            orrery_agui::AguiEvent::RunStarted { thread_id: "s1".into(), run_id: "2".into() },
+            orrery_agui::AguiEvent::RunError { message: "provider said 529".into(), code: None },
+        ]);
+        let (tokens, cost, m) = a.report("s1").expect("tracked");
+        assert_eq!((tokens.input, tokens.output), (120, 30));
+        assert_eq!(cost, Some(0.0025));
+        assert_eq!(m.turns, Some(2));
+        assert_eq!(m.last_error.as_deref(), Some("provider said 529"));
+        assert!(m.last_activity_at.is_some());
+        let lines: Vec<String> = a.lines_since("s1", None).unwrap().into_iter().map(|l| l.text).collect();
+        assert_eq!(
+            lines,
+            [
+                "started",
+                "turn 1 started",
+                "turn 1 finished · 120 in / 30 out tokens",
+                "turn 2 started",
+                "turn failed: provider said 529",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_log_ring_is_bounded_and_read_after_a_seq() {
+        let a = leaked();
+        let hub = Hub::new("s2");
+        a.track("s2", &hub, "started");
+        for i in 0..(LOG_RING + 20) {
+            a.log("s2", "info", "node", &format!("line {i}"));
+        }
+        let all = a.lines_since("s2", None).unwrap();
+        assert_eq!(all.len(), LOG_RING);
+        assert_eq!(all.last().unwrap().text, format!("line {}", LOG_RING + 19));
+        assert!(all.windows(2).all(|w| w[0].seq < w[1].seq));
+        let since = all[all.len() - 3].seq;
+        let tail = a.lines_since("s2", Some(since)).unwrap();
+        assert_eq!(tail.len(), 2);
+        assert!(a.lines_since("nobody", None).is_none());
+        // A node that restarts starts its numbers past the old ones.
+        assert!(Activity::new().next.load(std::sync::atomic::Ordering::SeqCst) > 1_600_000_000_000);
+    }
+
+    #[test]
+    fn setup_consent_and_hibernation_reach_the_log() {
+        let a = leaked();
+        let hub = Hub::new("s3");
+        a.track("s3", &hub, "started in a container");
+        let setup = |v: serde_json::Value| orrery_agui::AguiEvent::Custom { name: SETUP_EVENT.into(), value: v };
+        hub.publish_agui(vec![
+            setup(serde_json::json!({ "phase": "started", "from_cache": true })),
+            setup(serde_json::json!({ "phase": "install", "line": "\u{1b}[32mok\u{1b}[0m pnpm i" })),
+            orrery_agui::AguiEvent::Custom {
+                name: orrery_agui::CONSENT_REQUEST.into(),
+                value: serde_json::json!({ "prompt": { "rule": "tool(builtin.shell)" } }),
+            },
+            setup(serde_json::json!({ "phase": "hibernated" })),
+        ]);
+        a.note_waiting("s3", true);
+        a.note_waiting("s3", false);
+        let lines: Vec<(String, &str)> = a
+            .lines_since("s3", None)
+            .unwrap()
+            .into_iter()
+            .map(|l| (l.text, l.source))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                ("started in a container".to_owned(), "node"),
+                ("container started from the repo's cache".to_owned(), "node"),
+                ("ok pnpm i".to_owned(), "setup"),
+                ("consent asked (tool(builtin.shell))".to_owned(), "node"),
+                ("container hibernated".to_owned(), "node"),
+                ("consent answered".to_owned(), "node"),
+            ]
+        );
+        a.retain(&[]);
+        assert!(a.report("s3").is_none());
+    }
+
+    #[test]
+    fn the_serve_log_read_restarts_on_a_shorter_file() {
+        let line = serve_log_read(4096);
+        assert!(line.contains("o=4096"), "{line}");
+        assert!(line.contains("[ \"$n\" -lt \"$o\" ] && o=0"), "{line}");
+        assert!(line.contains("head -c 65536"), "{line}");
+        assert_eq!(level_of("2026-10-13T10:00:00Z  WARN orrery: slow"), "warn");
+        assert_eq!(level_of("2026-10-13T10:00:00Z ERROR orrery: no"), "error");
+        assert_eq!(plain("\u{1b}[2m10:00\u{1b}[0m  INFO hi\r"), "10:00  INFO hi");
+    }
 
     #[test]
     fn a_url_gets_one_clone_directory() {

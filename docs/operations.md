@@ -132,14 +132,26 @@ it is restarted.
 | `GET https://<cloud>/readyz` | `{"ok":true,"database":"ok"}` | readiness, external uptime check |
 | `GET https://<relay>/health` | `{"ok":true}` | relay liveness |
 | `GET https://<relay>/info` | `{cloud_url, version}` | which cloud and version a relay runs |
+| `GET https://<cloud>/metrics` | Prometheus text: requests by route template and status, machines by presence, sessions by state, instances, pending node commands, pushes and relay hints sent/failed | scrape with `Authorization: Bearer $CLOUD_METRICS_TOKEN`; from the host itself, loopback needs no token (`docker compose exec cloud wget -qO- http://127.0.0.1:8787/metrics`) |
+| web app → a session → **Activity** | turns, tokens, cost, how long, idle, the container's CPU and memory, last error; the log tail | what one session is doing (also `GET /api/v1/sessions/:machine/:session/{metrics,logs}`) |
 | `orrery node status --json` | `running`, sessions | on a machine |
 | `orrery machines --json` | presence of every machine | from any signed-in client |
 
 Logs: `docker compose logs -f cloud|relay|caddy`; `CLOUD_LOG_FORMAT=json` for a log shipper; every
 response carries a request id. Alert on: `/readyz` failing twice, certificate expiry under 14 days,
 the disk under 15 % (SQLite + backups), a backup older than 26 h, many `node failed the challenge`
-lines in the relay log. Per-session logs and metrics in the web app, and server metrics, are not
-built yet (release-readiness §7).
+lines in the relay log. From `/metrics`: a rising `orrery_cloud_http_requests_total{status=~"5.."}`,
+`orrery_cloud_relay_hints_total{result="failed"}` growing (the relay is unreachable from the control
+plane: nodes start late), `orrery_cloud_push_total{result="failed"}` growing (VAPID or push service),
+`orrery_cloud_node_commands_pending` that stays up (nodes not picking work up),
+`orrery_cloud_machines{presence="offline"}` jumping (relay or network). Set `CLOUD_METRICS_TOKEN` in
+`cloud/.env` before exposing a scraper; without it only loopback reads `/metrics`.
+
+A session's log on the control plane is a tail (500 lines) the node sends when someone looks: node
+events (started, turns, consent asked and answered, hibernated, resumed, stopped, errors), a
+container's setup output and the stderr of its `orrery serve` (warnings and errors by default). The
+transcript is never in it. On the machine itself the node's own log is `~/.orrery/node/node.log` (or the
+systemd journal, `journalctl -u orrery-node`).
 
 ## 8 · Incidents
 

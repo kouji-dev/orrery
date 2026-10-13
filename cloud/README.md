@@ -76,6 +76,7 @@ it, and ports 80 and 443 open. Instances need a Hetzner Cloud project; billing n
 | `CLOUD_RATE_LIMIT` | `20` | Attempts per minute per address on sign-in, pairing codes, node auth and joins |
 | `CLOUD_TRUST_PROXY` | off (image: on) | Client address = last `X-Forwarded-For` hop (only behind one proxy, like Caddy here) |
 | `CLOUD_LOG_FORMAT` | text | `json` for one JSON object per line |
+| `CLOUD_METRICS_TOKEN` | unset | Bearer for `GET /metrics`; unset → loopback only (see [Monitoring](#monitoring)) |
 | `RUST_LOG` | `orrery_cloud=info,info` | Log filter |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | unset | GitHub sign-in |
 | `SMTP_URL`, `SMTP_FROM` | unset | Magic-link mail (`smtps://user:pass@host`, `smtp://user:pass@host?tls=required`) |
@@ -97,7 +98,7 @@ it, and ports 80 and 443 open. Instances need a Hetzner Cloud project; billing n
 | `/relay/attach/<machine>/<session>` | relay `/client/<machine>/<session>` (WebSocket; the web app's chat) |
 | `/relay/*` | relay (`/relay/node` for nodes, `/relay/info`) |
 | `/relay/hint` | refused (internal: the control plane calls the relay directly) |
-| everything else | `orrery-cloud`: `/api/v1/*`, `/healthz`, `/readyz`, the web app |
+| everything else | `orrery-cloud`: `/api/v1/*`, `/healthz`, `/readyz`, `/metrics` (bearer only: a forwarded request is never loopback), the web app |
 
 Caddy's access log drops the query string's `token`, cookies and `Authorization`.
 
@@ -181,6 +182,26 @@ not link `libsqlite3-sys`, so it avoids the conflict that rules out `sqlx`. The 
 4. Run `tests/api.rs` and `tests/production.rs` against both (`CLOUD_TEST_DATABASE_URL`).
 5. Move the rate limiter to the database (or Redis) before running more than one server process.
 
+## Monitoring
+
+`GET /metrics` (root, not `/api/v1`) is Prometheus text: `orrery_cloud_http_requests_total{method,route,status}`
+(the route *template*, never a raw path), `orrery_cloud_machines{presence}`, `orrery_cloud_sessions{state}`,
+`orrery_cloud_instances{state}`, `orrery_cloud_node_commands_pending`, `orrery_cloud_push_total{result}`,
+`orrery_cloud_relay_hints_total{result}`, `orrery_cloud_uptime_seconds`, `orrery_cloud_build_info{version}`.
+Counters are per process and start at zero on a restart.
+
+It answers a bearer equal to `CLOUD_METRICS_TOKEN`, or a request straight from loopback with no
+`X-Forwarded-For`/`Forwarded` header (a request Caddy forwarded is refused without the token). Anything
+else: `401` naming both ways.
+
+```bash
+curl -s -H "Authorization: Bearer $CLOUD_METRICS_TOKEN" https://<domain>/metrics | head
+docker compose exec cloud wget -qO- http://127.0.0.1:8787/metrics   # loopback, no token
+```
+
+Per-session metrics and logs are for the person, in the web app (session view → Activity) and under
+`/api/v1/sessions/:machine/:session/{metrics,logs}`; runbook in [`docs/operations.md`](../docs/operations.md) §7.
+
 ## API additions
 
 New in this round; the full table is in [`server/README.md`](server/README.md) (to be merged there).
@@ -194,12 +215,15 @@ All under `/api/v1`; every error is `{error, message}`.
 | POST | `/sessions` `{machine_id, repo, agent, prompt, branch?, model?}` | person | 202 `{id, machine_id, state: "starting", attach_url: "/relay/attach/<m>/<s>", woken}`; 409 `machine_offline` |
 | POST | `/sessions/:machine/:session/stop` | person | 202 `stopping` (node told) or `cancelled` (start not picked up yet) |
 | POST | `/machines/:id/restart` `{hard?}` | person | node restarts itself; `hard` reboots an instance's server |
-| GET | `/node/commands` | node | pending `start_session` (with `prompt`), `stop_session`, `restart`; expire after 10 min |
-| POST | `/node/commands/:id/ack` `{ok, error?}` | node | done/failed; the sealed prompt is erased |
-| POST | `/node/heartbeat` (extended) | node | adds `uptime_s`, `latency_ms`, `location`, `extensions: [{id, version, enabled?, kind?}]`, and per session `branch`, `model`, `tokens {input, output}`, `cost_usd`, `open_in []`; answers `pending_commands` |
+| GET | `/node/commands` | node | pending `start_session` (with `prompt`), `stop_session`, `restart`, `logs {since}`; expire after 10 min |
+| POST | `/node/commands/:id/ack` `{ok, error?, logs?: {lines: [{seq, at, level, source, text}]}}` | node | done/failed; the sealed prompt is erased; a `logs` ack's lines are stored (last 500 per session) |
+| GET | `/sessions/:machine/:session/metrics` | person | `{state, turns, tokens, cost_usd, started_at, duration_s, last_activity_at, idle_s, cpu_pct, mem_bytes, mem_limit_bytes, last_error, reported_at}` |
+| GET | `/sessions/:machine/:session/logs?since=<seq>` | person | `{lines, next, refreshing, note}`: the stored tail after `since`; queues a `logs` command for the node (at most every 2 s, none while one is pending, none for 60 s after the node refused one) |
+| GET | `/metrics` (root) | `CLOUD_METRICS_TOKEN` or loopback | Prometheus text ([Monitoring](#monitoring)) |
+| POST | `/node/heartbeat` (extended) | node | adds `uptime_s`, `latency_ms`, `location`, `extensions: [{id, version, enabled?, kind?}]`, and per session `branch`, `model`, `tokens {input, output}`, `cost_usd`, `open_in []`, `metrics {turns, started_at, last_activity_at, cpu_pct, mem_bytes, mem_limit_bytes, last_error}` (unknown keys dropped; absent keeps the last); answers `pending_commands` |
 | POST | `/node/register` (extended) | node | adds `location`, `extensions` |
 | GET | `/machines`, `/machines/:id` (extended) | person | adds `extensions`, `uptime_s` (live), `latency_ms`, `location` (or the instance's region), `restart_requested_at` |
-| GET | `/sessions` (extended) | person | adds `attach_url`, `branch`, `model`, `tokens`, `cost_usd`, `open_in` |
+| GET | `/sessions` (extended) | person | adds `attach_url`, `branch`, `model`, `tokens`, `cost_usd`, `open_in`, `metrics` (as `…/metrics` answers) |
 | PUT | `/config`, `/machines/:id/config` | person | also `{keys: [{key, value, secret?}], delete?: [key]}`: all or nothing |
 | — | `notify.*` keys | — | `notify.needs/done/failed/digest/quiet` (bool), `notify.quietStart/quietEnd` (`"HH:MM"`), `notify.utcOffset` (minutes); user layer only, never sent to nodes; pushes honour them (`needs` still comes through quiet hours) |
 | GET / POST | `/ssh-keys` `{public_key, name?}` | person | owner SSH keys (fingerprint `SHA256:…`) |

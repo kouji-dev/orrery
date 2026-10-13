@@ -114,10 +114,11 @@ fn sessions_of(
     account_id: &str,
     machine_id: Option<&str>,
     attach_base: &str,
+    now: i64,
 ) -> rusqlite::Result<Vec<Value>> {
     let mut st = conn.prepare(
         "SELECT s.machine_id, s.session_id, s.title, s.repo, s.agent, s.state, s.needs_you, s.updated_at,
-           s.branch, s.model, s.tokens_in, s.tokens_out, s.cost_usd, s.open_in
+           s.branch, s.model, s.tokens_in, s.tokens_out, s.cost_usd, s.open_in, s.metrics
          FROM machine_sessions s JOIN machines m ON m.id = s.machine_id
          WHERE m.account_id = ?1 AND (?2 IS NULL OR s.machine_id = ?2)
          ORDER BY s.updated_at DESC",
@@ -126,6 +127,16 @@ fn sessions_of(
         let machine: String = r.get(0)?;
         let id: String = r.get(1)?;
         let open_in: String = r.get(13)?;
+        let state: String = r.get(5)?;
+        let metrics = super::observe::metrics_view(
+            r.get::<_, Option<String>>(14)?.as_deref(),
+            &state,
+            r.get(10)?,
+            r.get(11)?,
+            r.get(12)?,
+            r.get(7)?,
+            now,
+        );
         Ok(json!({
             "attach_url": attach_url(&machine, &id),
             "attach_ws_url": format!("{attach_base}/{machine}/{id}"),
@@ -134,7 +145,7 @@ fn sessions_of(
             "title": r.get::<_, Option<String>>(2)?,
             "repo": r.get::<_, Option<String>>(3)?,
             "agent": r.get::<_, Option<String>>(4)?,
-            "state": r.get::<_, String>(5)?,
+            "state": state,
             "needs_you": r.get::<_, bool>(6)?,
             "updated_at": r.get::<_, i64>(7)?,
             "branch": r.get::<_, Option<String>>(8)?,
@@ -142,6 +153,7 @@ fn sessions_of(
             "tokens": { "input": r.get::<_, Option<i64>>(10)?, "output": r.get::<_, Option<i64>>(11)? },
             "cost_usd": r.get::<_, Option<f64>>(12)?,
             "open_in": serde_json::from_str::<Value>(&open_in).unwrap_or(json!([])),
+            "metrics": metrics,
         }))
     })?
     .collect()
@@ -225,7 +237,7 @@ pub async fn get_one(
             let mut m = machine_query(c, now, &p.account_id, Some(&id))?
                 .pop()
                 .ok_or_else(|| ApiError::not_found("machine"))?;
-            m["sessions"] = Value::Array(sessions_of(c, &p.account_id, Some(&id), &base)?);
+            m["sessions"] = Value::Array(sessions_of(c, &p.account_id, Some(&id), &base, now)?);
             Ok(Json(m))
         })
         .await
@@ -233,9 +245,10 @@ pub async fn get_one(
 
 pub async fn sessions(State(state): State<AppState>, User(p): User) -> ApiResult<Json<Value>> {
     let base = state.cfg.attach_base_url.clone();
+    let now = state.now();
     let rows = state
         .db
-        .call(move |c| Ok(sessions_of(c, &p.account_id, None, &base)?))
+        .call(move |c| Ok(sessions_of(c, &p.account_id, None, &base, now)?))
         .await?;
     Ok(Json(json!({ "sessions": rows })))
 }
@@ -369,6 +382,9 @@ pub struct SessionReport {
     /// Which clients have it open right now: `tui`, `ade`, `web`, `phone`, …
     #[serde(default)]
     open_in: Vec<String>,
+    /// Turns, times, the container's CPU and memory, the last error
+    /// ([`super::observe::SessionMetrics`]); absent keeps the last report's.
+    metrics: Option<super::observe::SessionMetrics>,
 }
 
 #[derive(Deserialize)]
@@ -442,14 +458,21 @@ pub async fn heartbeat(
                     AND state = 'pending' AND session_id IS NOT NULL)",
                 params![node.machine_id, reported],
             )?;
+            // A session's log goes with its row.
+            tx.execute(
+                "DELETE FROM session_logs WHERE machine_id = ?1
+                   AND session_id NOT IN (SELECT session_id FROM machine_sessions WHERE machine_id = ?1)",
+                [&node.machine_id],
+            )?;
             // What the node does not say (a web start's repo, agent, branch,
             // model) stays as the start wrote it.
             for s in &b.sessions {
                 let open_in = serde_json::to_string(&s.open_in)?;
+                let metrics = s.metrics.clone().map(super::observe::SessionMetrics::stored);
                 tx.execute(
                     "INSERT INTO machine_sessions (machine_id, session_id, title, repo, agent, state, needs_you, updated_at,
-                       branch, model, tokens_in, tokens_out, cost_usd, open_in)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                       branch, model, tokens_in, tokens_out, cost_usd, open_in, metrics)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
                      ON CONFLICT (machine_id, session_id) DO UPDATE SET
                        title = COALESCE(excluded.title, title), repo = COALESCE(excluded.repo, repo),
                        agent = COALESCE(excluded.agent, agent), state = excluded.state,
@@ -457,9 +480,10 @@ pub async fn heartbeat(
                        branch = COALESCE(excluded.branch, branch), model = COALESCE(excluded.model, model),
                        tokens_in = COALESCE(excluded.tokens_in, tokens_in),
                        tokens_out = COALESCE(excluded.tokens_out, tokens_out),
-                       cost_usd = COALESCE(excluded.cost_usd, cost_usd), open_in = excluded.open_in",
+                       cost_usd = COALESCE(excluded.cost_usd, cost_usd), open_in = excluded.open_in,
+                       metrics = COALESCE(excluded.metrics, metrics)",
                     params![node.machine_id, s.id, s.title, s.repo, s.agent, s.state, s.needs_you, now,
-                            s.branch, s.model, s.tokens.input, s.tokens.output, s.cost_usd, open_in],
+                            s.branch, s.model, s.tokens.input, s.tokens.output, s.cost_usd, open_in, metrics],
                 )?;
             }
             let pending: i64 = tx.query_row(

@@ -57,6 +57,8 @@ pub struct Config {
     pub trust_proxy: bool,
     /// The relay's HTTP base for `/hint` (from `CLOUD_RELAY_URL`, ws → http).
     pub relay_http_url: Option<String>,
+    /// Bearer for `GET /metrics` (`CLOUD_METRICS_TOKEN`). Unset: loopback only.
+    pub metrics_token: Option<String>,
     pub bind: SocketAddr,
     pub provision_poll: Duration,
     pub provision_max_polls: u32,
@@ -146,6 +148,7 @@ impl Config {
             web_dist: var("CLOUD_WEB_DIST").map(PathBuf::from),
             rate_limit_per_minute,
             trust_proxy: var("CLOUD_TRUST_PROXY").is_some_and(|v| v == "1" || v == "true"),
+            metrics_token: var("CLOUD_METRICS_TOKEN"),
             bind,
             provision_poll: Duration::from_secs(5),
             provision_max_polls: 120,
@@ -182,6 +185,7 @@ impl Config {
             rate_limit_per_minute: 20,
             trust_proxy: false,
             relay_http_url: Some("https://relay.test".into()),
+            metrics_token: None,
             bind: "127.0.0.1:0".parse().expect("static addr"),
             provision_poll: Duration::from_millis(5),
             provision_max_polls: 20,

@@ -223,6 +223,60 @@ fn deny_leaves_the_file_unwritten_and_the_run_finishes() {
     drop(watcher);
 }
 
+/// Found in the real-app run: `turn.cancel` while the prompt was open left
+/// the bar up on every client until the deadline. The cancel settles it as
+/// denied by `cancelled`, announced live, and the file stays unwritten.
+#[test]
+fn a_cancel_while_asking_settles_the_prompt_on_every_client() {
+    let (dir, home) = (workspace(), home_with(RULES));
+    std::fs::create_dir_all(dir.path().join("docs")).unwrap();
+    let served = serve(dir.path(), home.path());
+    let (watcher, seen) = watch_declared(&served.http, "acme", &draws_with(&["consent"]));
+    std::thread::sleep(Duration::from_millis(500));
+
+    let sent = post_control(
+        &served.http,
+        &serde_json::json!({
+            "t": "turn.submit",
+            "id": orrery_proto::ReqId::new().to_string(),
+            "session": served.session,
+            "input": { "text": "write it" },
+        }),
+    );
+    let turn = sent
+        .split("\"turn\":\"")
+        .nth(1)
+        .and_then(|t| t.split('"').next())
+        .expect("the run's id")
+        .to_owned();
+    wait_for("consent request", &seen, "orrery.consent.request");
+    let reply = post_control(
+        &served.http,
+        &serde_json::json!({
+            "t": "turn.cancel",
+            "id": orrery_proto::ReqId::new().to_string(),
+            "session": served.session,
+            "turn": turn,
+        }),
+    );
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+    let text = wait_for("settled frame", &seen, "orrery.consent.resolved");
+    let resolved = text
+        .lines()
+        .find(|l| l.contains("orrery.consent.resolved"))
+        .unwrap();
+    assert!(
+        resolved.contains("\"by\":\"cancelled\"") && resolved.contains("\"answer\":\"deny\""),
+        "settled as denied by the cancel: {resolved}"
+    );
+    wait_for("run end", &seen, "RUN_FINISHED");
+    assert!(
+        !dir.path().join("docs/notes.md").exists(),
+        "the write never ran"
+    );
+    drop(watcher);
+}
+
 #[test]
 fn with_nobody_attached_the_ask_is_denied_at_once() {
     let (dir, home) = (workspace(), home_with(RULES));

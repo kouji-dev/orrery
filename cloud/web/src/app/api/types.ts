@@ -93,6 +93,51 @@ export interface SessionSummary {
   cost_usd?: number | null;
   /** Every screen attached right now. */
   open_in?: string[];
+  /** What the node counted (cloud/server/README.md, "Session metrics and logs"). */
+  metrics?: SessionMetrics;
+}
+
+/** `GET /sessions/:machine/:session/metrics`, and each session row's `metrics`. */
+export interface SessionMetrics {
+  state?: SessionState;
+  turns: number | null;
+  tokens: { input: number | null; output: number | null };
+  cost_usd: number | null;
+  /** Epoch seconds. */
+  started_at: number | null;
+  duration_s: number | null;
+  last_activity_at: number | null;
+  /** Seconds since the last frame, when it is not running. */
+  idle_s: number | null;
+  /** The container's CPU now, percent of one core. */
+  cpu_pct: number | null;
+  mem_bytes: number | null;
+  mem_limit_bytes: number | null;
+  last_error: string | null;
+  /** When the node last reported, epoch seconds. */
+  reported_at: number;
+}
+
+/** One line of a session's log. */
+export interface SessionLogLine {
+  seq: number;
+  /** Epoch seconds. */
+  at: number;
+  level: "error" | "warn" | "info" | "debug";
+  /** `node` (its events), `setup` (container setup output), `serve` (the serve's stderr). */
+  source: string;
+  text: string;
+}
+
+/** `GET /sessions/:machine/:session/logs`. */
+export interface SessionLogs {
+  lines: SessionLogLine[];
+  /** The newest `seq` stored: pass it back as `since`. */
+  next: number | null;
+  /** The node was asked for newer lines; ask again in a moment. */
+  refreshing: boolean;
+  /** Why there may be nothing new (machine offline, node too old). */
+  note: string | null;
 }
 
 export interface ConfigKey {

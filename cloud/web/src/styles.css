@@ -917,3 +917,26 @@ cw-shell.app.phone { grid-template-rows: auto minmax(0, 1fr) auto; font-size: 15
 .p-seg [role="tab"] { flex: 1; justify-content: center; }
 /* `warning` — @orrery/chat asks for it (a consent's "Always"): attention ink on its tint. */
 .kj-button[data-variant="warning"] { --kj-button-bg: var(--attn-fill); --kj-button-fg: var(--sem-attn); --kj-button-border-color: var(--attn-line); --kj-button-bg-hover: color-mix(in oklch, var(--sem-attn), transparent 80%); --kj-button-fg-hover: var(--sem-attn); }
+
+/* Session activity (plan 07): under the rail on desktop, in the details sheet on the phone. */
+.cw-rail-col { display: flex; flex-direction: column; width: 300px; flex-shrink: 0; min-height: 0; border-left: 1px solid var(--hair); background: var(--panel); overflow: auto; }
+.cw-rail-col orrery-session-rail { width: auto; flex-shrink: 0; border-left: 0; overflow: visible; }
+.act { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--hair); min-width: 0; }
+.act-head { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.act-live { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-micro); color: var(--sem-live); }
+.act-cells { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.act-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 6px 8px; border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--panel-2); }
+.act-cell dt { font-size: var(--fs-micro); color: var(--ink-4); }
+.act-cell dd { margin: 0; font-size: var(--fs-meta); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.act-error { margin: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: var(--r-sm); border: 1px solid color-mix(in oklch, var(--sem-del), transparent 55%); color: var(--sem-del); overflow-wrap: anywhere; }
+.act-log { max-height: 320px; overflow: auto; padding: 6px 8px; border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--panel-2); font-size: 11.5px; line-height: 1.5; overscroll-behavior: contain; }
+.act-log p { margin: 0; font-family: inherit; }
+.act-line { display: grid; grid-template-columns: auto auto 1fr; gap: 6px; color: var(--log-info); }
+.act-line .t { color: var(--log-sys); }
+.act-line .s { color: var(--ink-3); }
+.act-line .x { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.act-line[data-level="warn"] .x { color: var(--log-warn); }
+.act-line[data-level="error"] .x { color: var(--log-err); }
+.act-note { margin: 0; }
+.d-session-metrics { margin: -4px 0 0 8px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sheet-body .act { padding: 12px 0 0; border-bottom: 0; }
