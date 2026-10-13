@@ -108,12 +108,15 @@ export function App({
       })
       .then((s) => {
         if (alive) stop = s;
-        else void s();
+        else s().catch(() => {});
       })
       .catch(() => {});
     return () => {
       alive = false;
-      void stop?.();
+      // best effort: on unmount the host may already be gone (a closed
+      // server, a dropped relay) — a failed unwatch must not surface as an
+      // unhandled rejection
+      stop?.().catch(() => {});
     };
     // Once, as the subscription above.
     // eslint-disable-next-line react-hooks/exhaustive-deps

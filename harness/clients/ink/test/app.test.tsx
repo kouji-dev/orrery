@@ -115,4 +115,31 @@ describe("the app", () => {
     ui.cleanup();
   });
 
+  // Regression (release-gate sweep): the unmount-time unwatch reached a
+  // server the smoke test had already closed — ECONNREFUSED surfaced as an
+  // unhandled rejection and failed the run. A failed stop is swallowed.
+  it("a_failed_unwatch_on_unmount_is_not_an_unhandled_rejection", async () => {
+    const connection = new FakeConnection(frames("tool-call"));
+    let stopCalled = false;
+    (connection as unknown as { watch: unknown }).watch = async () => async () => {
+      stopCalled = true;
+      throw new TypeError("fetch failed");
+    };
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const ui = render(<App connection={connection} session="sess-1" />);
+      await settle(8);
+      connection.close();
+      ui.unmount();
+      await settle(4);
+      expect(stopCalled).toBe(true);
+      expect(unhandled).toEqual([]);
+      ui.cleanup();
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
 });

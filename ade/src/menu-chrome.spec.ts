@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const css = readFileSync(resolve(__dirname, "styles.css"), "utf8");
+// normalised: a CRLF checkout (core.autocrlf) must not break the multi-line selector matches below
+const css = readFileSync(resolve(__dirname, "styles.css"), "utf8").replace(/\r\n/g, "\n");
 const kj = readFileSync(resolve(__dirname, "../node_modules/@kouji-ui/components/src/dropdown-menu/dropdown-menu.css"), "utf8");
 
 /** The one menu recipe (styles.css "context menus") vs the kouji dropdown

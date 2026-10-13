@@ -283,6 +283,10 @@ test("Search Everywhere · Symbols warms the index, shows its progress and re-qu
   const emit = (payload: unknown) => `window.__nav.handlers.forEach((h) => h(${JSON.stringify(payload)}))`;
   await page.evaluate(emit({ root: AGENT, state: "indexing", files: 0, done: 2341, total: 10020, elapsedMs: 800 }));
   await expect(se).toContainText("indexing 2,341 / 10,020 files…");
+  // the start edge re-asks after a 60 ms debounce; wait for it, or a "ready"
+  // landing inside that window coalesces both edges into one query (a race
+  // the release sweep hit under load)
+  await expect.poll(searches).toEqual(["hel", "hel"]);
   await page.evaluate(emit({ root: AGENT, state: "indexing", files: 0, done: 5000, total: 10020, elapsedMs: 1200 }));
   await expect(se).toContainText("indexing 5,000 / 10,020 files…");
   await page.evaluate(emit({ root: AGENT, state: "ready", files: 10020, done: 10020, total: 10020, elapsedMs: 4000 }));

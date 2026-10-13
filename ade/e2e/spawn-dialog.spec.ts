@@ -124,8 +124,8 @@ test("a long source-branch name stays on one line with an ellipsis, and the dial
   expect(geom.clipped).toBe(true);
   // one line: the trigger is nowhere near two lines tall
   expect(geom.height).toBeLessThan(geom.lineH * 2);
-  // the card did not stretch past its fixed width (540px on the density ramp)
-  expect(geom.dialogW).toBeLessThanOrEqual(560);
+  // the card did not stretch past its fixed width (600px on the density ramp since 2e21eeb)
+  expect(geom.dialogW).toBeLessThanOrEqual(620);
 });
 
 test("Ticket is the same kouji picker as Model, with its status groups intact", async ({ page }) => {

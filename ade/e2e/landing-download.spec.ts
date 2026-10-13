@@ -160,10 +160,10 @@ test("agent chips render via <orrery-agent> with brand icons", async ({ page }) 
   await open(page, { platform: "Win32" });
 
   const strip = page.locator(".toolstrip");
-  await expect(strip.locator("orrery-agent")).toHaveCount(5); // 4 tools + "and more"
-  await expect(strip.locator("orrery-agent svg use")).toHaveCount(5);
+  await expect(strip.locator("orrery-agent")).toHaveCount(6); // 5 agents (Pi since 2026-09-17) + "and more"
+  await expect(strip.locator("orrery-agent svg use")).toHaveCount(6);
   await expect(strip).toContainText("and more");
-  await expect(page.locator(".spin orrery-agent")).toHaveCount(4); // hero orbit nodes
+  await expect(page.locator(".spin orrery-agent")).toHaveCount(5); // hero orbit nodes
   await expect(page.locator(".spin")).toContainText("Claude Code");
 });
 

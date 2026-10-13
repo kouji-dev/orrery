@@ -81,7 +81,11 @@ test("the palette lists and runs the tool-window commands", async ({ page }) => 
   // Enter runs whatever row is HIGHLIGHTED — wait for the palette to settle on
   // one, or a loaded machine can press Enter between the query landing and the
   // list re-rendering under it.
+  // …and on THIS row: a highlight left on a row from a partial query ("commit
+  // gr…" can rank a disabled command first) makes Enter a no-op that keeps
+  // the palette open (pick() ignores disabled commands).
   await expect(page.locator(".kj-command-item[data-active]")).toHaveCount(1);
+  await expect(page.locator(".kj-command-item[data-active]")).toContainText("Show Commit Graph");
   await page.keyboard.press("Enter");
   // Enter must first CLOSE the palette (the command ran); only then does the
   // dock mount. Splitting the two makes a failure say which half broke.
