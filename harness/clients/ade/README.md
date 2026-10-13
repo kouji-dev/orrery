@@ -17,10 +17,14 @@ the chat tab is the harness's own.
 | `orrery-chat` | [`@orrery/chat`](../chat-angular) | The whole session: every Tier 1 element |
 | `orrery-session-rail` | `@orrery/chat` | Plan, live changes, agents, context, "open in", projected into the chat |
 | `app-harness-chat-panel` | `ade/src/app/harness-chat/` | A tab (`Tab.kind = "chat"`): the picker, or the chat on the picked session |
-| `app-harness-session-picker` | same | This machine's node and its sessions, a relayed `machine/session`, or a new session (repository first) |
+| `app-harness-session-picker` | same | This machine's node and its sessions, the account's machines and their sessions (through the relay), or a new session on either (repository first) |
+| `app-deck` | `ade/src/app/deck/` | The deck (design App-01): every agent on one rail — external agents and harness sessions, local or relayed — and the selected one's conversation |
+| `app-needs-you-pill` | `ade/src/app/needs-you/` | Needs you (App-04): every prompt waiting, across agents, answered inline |
+| `app-cloud-sign-in`, `app-cloud-machines` | `ade/src/app/cloud/` | Orrery Cloud: the device-code sign-in, the machines and sessions (Settings → Orrery Cloud, and the picker) |
 
 The chat is the same component the web app and the phone embed (platform
 decision 0002 §4); the ADE only says which session and where it runs. The
+deck's detail pane mounts the same panel on the selected session. The
 panel is loaded with `@defer` on the first chat tab, so `@orrery/chat` and
 `@orrery/client` stay out of the initial bundle.
 
@@ -47,16 +51,53 @@ Both routes end in `sessionConnection(AguiSession, "[machine/]session")`
    the webview over a Tauri `Channel`, untouched. In TS this is
    `NodeIpcTransport`, an `@orrery/client` `Transport`; `AguiSession.over(it)`
    is the session.
-4. A new session: `harness_session_new` opens `?session=new` and names the id
-   `sessions.list` gained (the node does not say it in the answer).
+4. A new session: `harness_session_new` asks `sessions.new {repo, branch,
+   agent, prompt}` and returns the node's `{id, machine, repo, branch}`; the
+   node runs the prompt itself (`prompted`). A node without `sessions.new`
+   falls back to `?session=new` and the id `sessions.list` gained (no
+   repository, and the chat sends the first message once attached).
 
-**Another machine.** `AguiSession.connect({ kind: "ws", url, token })`: the
-relay's WebSocket, straight from the webview, with `machine` and `session` in
-the `Hello`. The relay address is remembered; the token is held for the run
-only, until device pairing (platform decision 0008) lands.
+**Another machine.** Through the relay, with the ADE's own sign-in to Orrery
+Cloud (`ade/src-tauri/src/cloud/`), the same flow as `orrery login <relay>`:
+
+1. Settings → Orrery Cloud (or the picker's "Another machine"): the relay's
+   address; the relay names its cloud at `GET /info`; a device code
+   (`/pair/start {kind: "client"}`) the person approves in the web app, polled
+   (`/pair/poll`, RFC 8628's `slow_down` honoured).
+2. The client token is kept by the Rust side in one owner-only file,
+   `<app data>/cloud/sign-in.json` (`0600` on unix; the user's profile ACL on
+   Windows), never in the webview's storage and never in memory only.
+   `cloud_status` tells the webview whether it is signed in, never the token.
+3. `GET /machines` and `/sessions` run on the Rust side (bearer token, no CORS
+   for the ADE's origin). A refused token says to sign in again; an
+   unreachable cloud says to check the address; an offline machine says
+   `orrery node up` there.
+4. Attaching: `cloud_relay_ticket(machine, session)` hands the webview
+   `wss://<relay>/client/<machine>/<session>` and the token for that one
+   socket's `Hello` (a browser cannot set a header on a WebSocket); the relay
+   strips it before the machine sees anything (harness decision 0045 §5).
+   `AguiSession.connect({ kind: "ws", url, token })`.
+5. A new session on a machine: `sessions.new` on `/client/<machine>`; an older
+   node falls back to a `Hello` naming the session `new` and the
+   `sessions.list` diff.
 
 A remote session draws exactly like a local one: same component, same
 transport contract, only the address differs.
+
+## The deck and Needs you
+
+The deck shows every agent: the runtime's external agents (PTYs) and every
+harness session `HarnessFleetService` reaches — this machine's node when one
+runs (the deck never starts one) and, when signed in, the account's sessions on
+other machines. Each harness session has a passive watcher (`fleet-watchers.ts`,
+loaded on first use): one more client that replays the session from the start
+and folds its frames into running / done / the consent prompts waiting. That is
+how Needs you knows a prompt was raised before the ADE looked, and lets go of
+one another client answered first (the `orrery.consent.resolved` frame; the
+host refuses a late answer, harness decision 0041). External agents' prompts
+come from the hook bridge, as before, and are answered through it.
+
+Keys: `ade/docs/keys.md` (j / k walk the rail, ⌥N the next blocked card).
 
 ## Which Tier 1 elements come from `@orrery/chat`
 
@@ -71,12 +112,24 @@ decision 0041).
 ## Tests
 
 - `ade/src/app/harness-chat/harness-chat.spec.ts` (vitest): the IPC transport,
-  the service (node start, failure, new session, relay hello), the picker and
-  the attach flow, against `FixtureHarnessBackend`, a scripted node.
+  the service (node start, failure, `sessions.new` and its fallback, local and
+  relayed; the relay's client route and the token in the hello), the picker and
+  the attach flow, against `FixtureHarnessBackend` (a scripted node, cloud and
+  relay).
+- `ade/src/app/deck/deck.spec.ts`, `needs-you/needs-you.spec.ts`,
+  `commands/keymap.spec.ts` (vitest): the deck's order and walk, the fleet and
+  its watchers (a prompt settled elsewhere), Needs you's count and answers,
+  the ADE-10 key table.
+- `ade/e2e/deck.spec.ts`, `needs-you.spec.ts`, `relay-session.spec.ts`: the
+  same in the app, the cloud and the relay played in the page (a WebSocket
+  that speaks the relay's client route).
 - `ade/e2e/harness-chat.spec.ts` (Playwright, dev server): the same flow in the
   app, the node played from the `consent-prompt` conformance scenario
   (`window.__ORRERY_HARNESS_FIXTURE__`, read by dev builds only).
 - `ade/src-tauri/src/harness/mod.rs` unit tests: loopback-only, SSE framing,
-  the new session's id, `node.json`, never running the installed app.
+  `sessions.new` and the list-diff fallback, `node.json`, never running the
+  installed app. `ade/src-tauri/src/cloud/mod.rs`: the token store (round
+  trip, owner-only, a broken file), relay addresses, the poll codes, errors
+  that say what to do.
 
 No paid API anywhere: the fixture provider, or a scripted node.

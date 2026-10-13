@@ -124,8 +124,34 @@ impl Batch {
         serde_json::json!({
             "type": "CUSTOM",
             "name": EVENT,
-            "value": serde_json::to_value(self).expect("a batch serialises"),
+            "value": serde_json::to_value(self.to_changes()).expect("a batch serialises"),
         })
+    }
+
+    /// The batch as the typed event body (`orrery_proto::SessionChanges`).
+    #[must_use]
+    pub fn to_changes(&self) -> orrery_proto::SessionChanges {
+        let conv = |f: &FileChanged| orrery_proto::FileChange {
+            path: f.path.clone(),
+            kind: match f.kind {
+                ChangeKind::Added => orrery_proto::ChangeKind::Added,
+                ChangeKind::Modified => orrery_proto::ChangeKind::Modified,
+                ChangeKind::Deleted => orrery_proto::ChangeKind::Deleted,
+                ChangeKind::Clean => orrery_proto::ChangeKind::Clean,
+            },
+            add: f.add,
+            del: f.del,
+            binary: f.binary,
+        };
+        orrery_proto::SessionChanges {
+            changed: self.changed.iter().map(conv).collect(),
+            files: self.files.iter().map(conv).collect(),
+            totals: orrery_proto::ChangeTotals {
+                files: self.totals.files,
+                add: self.totals.add,
+                del: self.totals.del,
+            },
+        }
     }
 
     fn new(changed: Vec<FileChanged>, set: &ChangeSet) -> Self {

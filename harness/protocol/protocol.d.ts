@@ -1393,6 +1393,10 @@ export type QueryOf =
       t: "profiles";
       [k: string]: unknown;
     };
+/**
+ * How a file differs from the index.
+ */
+export type ChangeKind = "added" | "modified" | "deleted" | "clean";
 
 /**
  * The root the schema is generated from.
@@ -1407,6 +1411,7 @@ export interface Protocol {
   load_outcome: LoadOutcome;
   message: Message;
   request: Request;
+  session_changes: SessionChanges;
   surface: Surface;
   surface_patch: SurfacePatch;
   tool_descriptor: ToolDescriptor;
@@ -2055,6 +2060,68 @@ export interface UserInput {
    * What they typed.
    */
   text: string;
+  [k: string]: unknown;
+}
+/**
+ * The body of `orrery.session.changes`.
+ */
+export interface SessionChanges {
+  /**
+   * The files that changed in this flush.
+   */
+  changed: FileChange[];
+  /**
+   * The whole set after it.
+   */
+  files: FileChange[];
+  /**
+   * Totals of the whole set.
+   */
+  totals: ChangeTotals;
+  [k: string]: unknown;
+}
+/**
+ * One file's change, relative to the git index.
+ */
+export interface FileChange {
+  /**
+   * Lines added.
+   */
+  add: number;
+  /**
+   * Binary content: no line counts.
+   */
+  binary?: boolean;
+  /**
+   * Lines removed.
+   */
+  del: number;
+  /**
+   * How it differs.
+   */
+  kind: ChangeKind;
+  /**
+   * Path relative to the workspace root, `/`-separated.
+   */
+  path: string;
+  [k: string]: unknown;
+}
+/**
+ * Totals of a change set.
+ */
+export interface ChangeTotals {
+  /**
+   * Lines added.
+   */
+  add: number;
+  /**
+   * Lines removed.
+   */
+  del: number;
+  /**
+   * Files.
+   */
+  files: number;
   [k: string]: unknown;
 }
 /**

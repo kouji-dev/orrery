@@ -182,7 +182,7 @@ fn prepare_unix(
     // only async-signal-safe calls are allowed. `setsid` and `setrlimit` are
     // both on that list, and nothing here allocates.
     unsafe {
-        std::os::unix::process::CommandExt::pre_exec(command, move || {
+        command.pre_exec(move || {
             libc::setsid();
             if let Some(bytes) = memory {
                 let limit = libc::rlimit {

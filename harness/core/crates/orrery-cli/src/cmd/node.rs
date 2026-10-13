@@ -61,7 +61,9 @@ pub const SERVICE: &str = "orrery-node";
 /// `orrery node …`.
 pub fn dispatch(cli: &Cli, command: &NodeCommand) -> ! {
     match command {
-        NodeCommand::Up { install, listen } => up(cli, *install, listen.as_deref()),
+        NodeCommand::Up { install, listen: _ } => {
+            up_with(cli, *install, std::env::args().skip(1).collect())
+        }
         NodeCommand::Down { uninstall } => down(*uninstall),
         NodeCommand::Status => status(cli),
         NodeCommand::Token { name } => token(name),
@@ -188,6 +190,14 @@ pub(crate) struct Hosting {
     /// Every session built, kept for the life of the process: a session
     /// owns a runtime, and dropping one on a runtime thread is a panic.
     kept: Mutex<Vec<(Session, Arc<KernelControl>)>>,
+    /// `[node]`: where sessions run, how long they idle.
+    pub(crate) node: orrery_config::node::NodeSettings,
+    /// What is wrong with `[node]`, said when the node starts.
+    node_error: Option<String>,
+    /// The container sessions, on a node with `sessions = "container"`.
+    containers: std::sync::OnceLock<Arc<crate::cmd::node_sessions::Containers>>,
+    /// Each host session's live-changes watch, by session id.
+    watches: Mutex<Vec<(String, orrery_runner::Watch)>>,
 }
 
 impl Hosting {
@@ -201,7 +211,19 @@ impl Hosting {
     /// The same, from a setup already read.
     pub(crate) fn from_setup(cli: &Cli, setup: Setup) -> Self {
         let resolved = crate::cmd::layers::resolve_quietly(cli, cli.profile.as_deref());
+        let effective = resolved.values.effective();
+        let (node, node_error) = match effective
+            .as_table()
+            .map_or_else(|| Ok(Default::default()), orrery_config::node::NodeSettings::from_config)
+        {
+            Ok(node) => (node, None),
+            Err(why) => (Default::default(), Some(why)),
+        };
         Self {
+            node,
+            node_error,
+            containers: std::sync::OnceLock::new(),
+            watches: Mutex::new(Vec::new()),
             workspace: setup.workspace.display().to_string(),
             setup,
             config: crate::cmd::interactive::config_source(cli),
@@ -217,9 +239,43 @@ impl Hosting {
         &self.setup
     }
 
+    /// Where a node's repositories and worktrees go.
+    pub(crate) fn workspaces_root(&self) -> PathBuf {
+        self.node
+            .workspaces
+            .clone()
+            .unwrap_or_else(|| node_dir().join("workspaces"))
+    }
+
+    /// Stop a session's live-changes watch.
+    pub(crate) fn unwatch(&self, id: &str) {
+        self.watches
+            .lock()
+            .expect("watches")
+            .retain(|(w, _)| w != id);
+    }
+
     /// Put a built session on the node: its control surface, its declared
     /// screen, its consent gate and its history.
     pub(crate) fn host(&self, session: Session) -> NodeSession {
+        let workspace = self.setup.workspace.clone();
+        self.host_in(session, &workspace)
+    }
+
+    /// [`Hosting::host`], for a session working in `workspace`: its live
+    /// changes are watched there (decision 0046 §2), unless the node that
+    /// started this process watches them itself (`ORRERY_NO_WATCH`: the
+    /// `serve` inside a session container).
+    pub(crate) fn host_in(&self, session: Session, workspace: &Path) -> NodeSession {
+        if std::env::var_os("ORRERY_NO_WATCH").is_none()
+            && let Some(watch) =
+                crate::cmd::node_sessions::watch_changes(workspace, &session.hub())
+        {
+            self.watches
+                .lock()
+                .expect("watches")
+                .push((session.id().to_string(), watch));
+        }
         let control = KernelControl::with_flows(&session, self.config.clone());
         // Flows and a declared screen, so a client that attaches gets the
         // same commands and the same screen a local one does (decision 0002).
@@ -242,7 +298,7 @@ impl Hosting {
             harness: session.harness(),
             profile: self.setup.profile.clone(),
         }));
-        node.label = Some(self.workspace.clone());
+        node.label = Some(workspace.display().to_string());
         self.kept
             .lock()
             .expect("kept sessions")
@@ -274,10 +330,63 @@ pub(crate) struct NewSessions(pub(crate) Arc<Hosting>);
 
 impl SessionFactory for NewSessions {
     fn create(&self) -> Result<NodeSession, String> {
+        self.create_with(&orrery_transport::node::NewSession::default())
+    }
+
+    /// `sessions.new` (harness decision 0046): on a repository when one is
+    /// named, in a container on a container node.
+    fn create_with(&self, spec: &orrery_transport::node::NewSession) -> Result<NodeSession, String> {
+        if let Some(containers) = self.0.containers.get() {
+            return containers.create(spec);
+        }
+        let chosen = crate::cmd::node_sessions::chosen_id(spec)?;
+        let tag = chosen
+            .clone()
+            .unwrap_or_else(|| orrery_proto::SessionId::new().to_string());
+        let mut prepared = crate::cmd::node_sessions::prepare(
+            spec,
+            &self.0.workspaces_root(),
+            &tag,
+            Some(&self.0.setup.workspace),
+        )?;
         let mut setup = self.0.setup.clone();
         setup.session = orrery_harness::resume::SessionChoice::New;
-        let session = Session::open(&setup).map_err(|e| e.to_string())?;
-        Ok(self.0.host(session))
+        setup.workspace.clone_from(&prepared.workspace);
+        if let Some(agent) = spec.agent.as_deref().filter(|a| !a.trim().is_empty()) {
+            setup.profile = agent.to_owned();
+        }
+        let session = match Session::open(&setup) {
+            Ok(s) => s,
+            Err(e) => {
+                prepared.remove();
+                return Err(e.to_string());
+            }
+        };
+        // The id the asker chose (the control plane's) is the one clients
+        // name; the kernel's own stays inside it.
+        let kernel_id = session.id().to_string();
+        let id = chosen.unwrap_or_else(|| kernel_id.clone());
+        prepared.rename(&tag, &id);
+        let mut node = self.0.host_in(session, &prepared.workspace);
+        node.id.clone_from(&id);
+        node.repo.clone_from(&prepared.repo);
+        let (hosting, keep) = (Arc::clone(&self.0), self.0.node.keep_workspace);
+        node.on_end = Some(Arc::new(move || {
+            hosting.unwatch(&kernel_id);
+            if !keep {
+                prepared.remove();
+            }
+        }));
+        if let Some(prompt) = spec.prompt.as_deref().filter(|p| !p.trim().is_empty())
+            && let Ok(session) = id.parse()
+        {
+            let _ = node.control.control(orrery_proto::Request::TurnSubmit {
+                id: orrery_proto::ReqId::new(),
+                session,
+                input: orrery_proto::UserInput::text(prompt),
+            });
+        }
+        Ok(node)
     }
 }
 
@@ -320,12 +429,14 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
     let key = NodeKey::load_or_create(&dir).unwrap_or_else(|e| fail(Exit::Kernel, e));
     let name = pipe_name(&dir);
     let hosting = Arc::new(Hosting::from_cli(cli, Some(format!("pipe:{name}"))));
-    // A node opens with nothing set up when nothing is: an attached client is
-    // where a person sets a provider up, as in bare `orrery`.
-    let first = Session::open(hosting.setup()).unwrap_or_else(|e| fail(Exit::Kernel, e));
-    let harness = first.harness();
-    let first = hosting.host(first);
-
+    if let Some(why) = &hosting.node_error {
+        fail_with(
+            Exit::Usage,
+            &Report::failure(why.clone()).step("see the keys", "orrery config get node"),
+        );
+    }
+    let containerised =
+        hosting.node.sessions == orrery_config::node::SessionsWhere::Container;
     let stop = Arc::new(tokio::sync::Notify::new());
     let table = Arc::new(
         Sessions::new()
@@ -336,7 +447,48 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
                 Arc::new(move || stop.notify_one())
             }),
     );
-    table.insert(first);
+    // A host node opens one session at once, as it always did. A container
+    // node opens none: every session is a container, started by
+    // `sessions.new` (or `new`), and the ones it held before are restored
+    // hibernated.
+    let rt = if containerised {
+        let containers = crate::cmd::node_sessions::containers(
+            &hosting.node,
+            &dir,
+            &cli.provider,
+            // `ORRERY_NODE_LABEL=k=v`: one more label on everything the node
+            // creates in Docker, so a test can remove all of it.
+            std::env::var("ORRERY_NODE_LABEL")
+                .ok()
+                .and_then(|l| l.split_once('=').map(|(k, v)| (k.to_owned(), v.to_owned())))
+                .into_iter()
+                .collect(),
+        )
+        .unwrap_or_else(|why| {
+            fail_with(
+                Exit::Kernel,
+                &Report::failure(why)
+                    .step("run sessions on this machine instead", "orrery config set node.sessions host"),
+            )
+        });
+        for restored in containers.restore() {
+            table.insert(restored);
+        }
+        let _ = hosting.containers.set(containers);
+        NodeRt::Own(
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .unwrap_or_else(|e| fail(Exit::Kernel, format!("could not start a runtime: {e}"))),
+        )
+    } else {
+        // A node opens with nothing set up when nothing is: an attached
+        // client is where a person sets a provider up, as in bare `orrery`.
+        let first = Session::open(hosting.setup()).unwrap_or_else(|e| fail(Exit::Kernel, e));
+        let harness = first.harness();
+        table.insert(hosting.host(first));
+        NodeRt::Harness(harness)
+    };
 
     let addr: SocketAddr = match listen {
         Some(l) => l.trim_start_matches("http://").parse().unwrap_or_else(|_| {
@@ -349,7 +501,7 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
         }),
         None => SocketAddr::from(([127, 0, 0, 1], 0)),
     };
-    let (pipe_ep, http_ep) = harness.block_on(async {
+    let (pipe_ep, http_ep) = rt.block_on(async {
         let pipe_ep = match pipe::serve_node(&name, Arc::clone(&table), crate::cmd::serve::TICK) {
             Ok(server) => {
                 let ep = format!("pipe:{}", server.name());
@@ -384,13 +536,21 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
 
     // Joined to Orrery Cloud (`orrery node join`): dial the relay, heartbeat,
     // keep the configuration fresh. Lives as long as the node.
-    let joined = harness.block_on(async {
-        crate::cmd::cloud::start(&dir, Arc::clone(&table), crate::cmd::serve::TICK)
+    let inventory = crate::cmd::ext::inventory(cli);
+    let joined = rt.block_on(async {
+        crate::cmd::cloud::start(&dir, Arc::clone(&table), crate::cmd::serve::TICK, inventory)
     });
     let relayed = joined
         .as_ref()
         .and_then(|_| crate::cmd::cloud::node_cloud(&dir))
         .map(|c| (c.relay_url, c.machine_id));
+    // What `sessions.new` answers `machine` with: the id on the account once
+    // joined, this machine's name before.
+    table.set_machine(
+        relayed
+            .as_ref()
+            .map_or_else(crate::cmd::cloud::host_name, |(_, m)| m.clone()),
+    );
 
     let file = NodeFile {
         pid: std::process::id(),
@@ -434,13 +594,16 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
     said.note("^C or `orrery node down` to stop; sessions outlive clients")
         .eprint();
 
-    harness.block_on(async {
+    rt.block_on(async {
         tokio::select! {
             () = crate::cmd::interactive::quit_signal(true) => {}
             () = stop.notified() => {}
         }
         hosting.leave().await;
     });
+    if let Some(containers) = hosting.containers.get() {
+        containers.leave();
+    }
     drop(joined);
     // Only our own record: another node may have been started since.
     if read_node_file(&dir).is_some_and(|f| f.pid == std::process::id()) {
@@ -482,8 +645,34 @@ pub fn run_args(args: &[String], cwd: &Path) -> Vec<String> {
     out
 }
 
-/// `orrery node up`.
-fn up(cli: &Cli, install: bool, _listen: Option<&str>) -> ! {
+/// The runtime a node's listeners run on: its first session's, or one of its
+/// own on a container node (which hosts no session in-process).
+enum NodeRt {
+    Harness(Arc<Harness>),
+    Own(tokio::runtime::Runtime),
+}
+
+impl NodeRt {
+    fn block_on<F: std::future::Future>(&self, f: F) -> F::Output {
+        match self {
+            NodeRt::Harness(h) => h.block_on(f),
+            NodeRt::Own(rt) => rt.block_on(f),
+        }
+    }
+}
+
+/// Whether this process runs as root (a cloud instance's cloud-init does).
+pub(crate) fn is_root() -> bool {
+    cfg!(target_os = "linux")
+        && std::process::Command::new("id")
+            .arg("-u")
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
+}
+
+/// `orrery node up`, from the arguments it was started with (`argv`, after
+/// the program name): `join --env-file` calls it as `node up --install`.
+pub fn up_with(cli: &Cli, install: bool, argv: Vec<String>) -> ! {
     let dir = node_dir();
     let exe = std::env::current_exe()
         .unwrap_or_else(|e| fail(Exit::Kernel, format!("where is this binary? {e}")));
@@ -492,8 +681,17 @@ fn up(cli: &Cli, install: bool, _listen: Option<&str>) -> ! {
         .clone()
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_default();
-    let argv: Vec<String> = std::env::args().skip(1).collect();
     let args = run_args(&argv, &cwd);
+
+    // root on Linux (a cloud instance): a system unit, started by systemd,
+    // so the node is not a child of cloud-init's own unit.
+    if install
+        && is_root()
+        && running(&dir).is_none()
+        && std::env::var_os("ORRERY_NODE_NO_SERVICE").is_none()
+    {
+        system_unit_up(&dir, &exe, &args);
+    }
 
     if let Some(file) = running(&dir) {
         if install {
@@ -575,6 +773,60 @@ fn up(cli: &Cli, install: bool, _listen: Option<&str>) -> ! {
         } else {
             "it runs until logout or `orrery node down`; `--install` starts it at every login"
         })
+        .eprint();
+    Exit::Ok.exit()
+}
+
+/// Where the system unit goes on a Linux machine where the node runs as root.
+pub const SYSTEM_UNIT: &str = "/etc/systemd/system/orrery-node.service";
+
+/// A system unit (root, at boot) rather than a user one (at login).
+#[must_use]
+pub fn systemd_system_unit(exe: &Path, args: &[String]) -> String {
+    systemd_unit(exe, args)
+        .replace("WantedBy=default.target", "WantedBy=multi-user.target")
+        .replace(
+            "[Service]\n",
+            "[Service]\nEnvironment=HOME=/root\nWorkingDirectory=/root\n",
+        )
+}
+
+/// Install, enable and start the system unit, wait for the node, report.
+fn system_unit_up(dir: &Path, exe: &Path, args: &[String]) -> ! {
+    let written = std::fs::write(SYSTEM_UNIT, systemd_system_unit(exe, args))
+        .map_err(|e| format!("could not write {SYSTEM_UNIT}: {e}"))
+        .and_then(|()| system("systemctl", &["daemon-reload".into()]))
+        .and_then(|()| {
+            system(
+                "systemctl",
+                &["enable".into(), "--now".into(), format!("{SERVICE}.service")],
+            )
+        });
+    if let Err(why) = written {
+        fail_with(
+            Exit::Kernel,
+            &Report::failure(why).step("see what systemd says", "journalctl -u orrery-node"),
+        );
+    }
+    let deadline = Instant::now() + START_WAIT;
+    let file = loop {
+        if let Some(file) = running(dir) {
+            break file;
+        }
+        if Instant::now() >= deadline {
+            fail_with(
+                Exit::Kernel,
+                &Report::failure(format!(
+                    "the node did not say where it listens within {}s",
+                    START_WAIT.as_secs()
+                ))
+                .step("see what it said", "journalctl -u orrery-node"),
+            );
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    Report::success(format!("node up · pid {} · {}", file.pid, file.fingerprint))
+        .note(format!("a system unit, {SYSTEM_UNIT}: it starts at every boot"))
         .eprint();
     Exit::Ok.exit()
 }
@@ -891,6 +1143,11 @@ fn system(tool: &str, args: &[String]) -> Result<(), String> {
 }
 
 fn install_service(exe: &Path, args: &[String]) {
+    // A test's knob: the node starts, nothing is registered on the machine.
+    if std::env::var_os("ORRERY_NODE_NO_SERVICE").is_some() {
+        Report::warning("not registered to start at login (ORRERY_NODE_NO_SERVICE is set)").eprint();
+        return;
+    }
     let result = if cfg!(windows) {
         system("schtasks", &schtasks_create(exe, args))
     } else if let Some(file) = service_file() {

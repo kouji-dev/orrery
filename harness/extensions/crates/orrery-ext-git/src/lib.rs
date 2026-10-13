@@ -1,21 +1,32 @@
 //! Git tools over gitoxide, reusing the knowledge in ade/src-tauri/src/git/.
 //!
-//! Five read-only verbs — `status`, `log`, `show`, `diff`, `blame` — as a
-//! first-party extension loaded through `orrery-host` like any third-party one:
-//! the ledger shows it, a deny rule disables it, `orrery ext test` runs it.
+//! Five read-only verbs — `status`, `log`, `show`, `diff`, `blame` — over
+//! gitoxide, and three write verbs — `commit`, `push`, `pr` — that run the
+//! system `git` / `gh` through the broker. A first-party extension loaded
+//! through `orrery-host` like any third-party one: the ledger shows it, a deny
+//! rule disables it, `orrery ext test` runs it.
 //!
-//! # Why this is read-only, and what happens when it is not
+//! # The write verbs are gated by permission, not by this crate
 //!
-//! The scaffold's manifest declared `branch` and `commit` and asked for
-//! `write = ["$WORKSPACE/.git/**"]` and `spawn = ["git"]`. None of those three
-//! is implemented, so none of them is declared any more: a manifest that lists
-//! a tool the extension does not have makes the ledger a lie, and a grant it
-//! does not use is a capability handed over for nothing.
+//! `git.commit`, `git.push` and `git.pr` are asked by default and allowed only
+//! when a layer names them (platform decision 0008 §4, harness decision 0041):
 //!
-//! When the write verbs land they go through the broker, under
-//! `write = ["$WORKSPACE/.git/**"]`, and the worktree stays unwritable here —
-//! that is the difference between "this can commit" and "this can edit", and
-//! the second is `builtin.write`'s job under its own grant.
+//! ```toml
+//! [permissions]
+//! allow = ["tool(git.commit)"]
+//! ask   = ["tool(git.push)", "tool(git.pr)"]
+//! ```
+//!
+//! The check runs in `orrery-broker`'s gate before `call` is reached, so by the
+//! time a write verb runs it has been allowed. What this crate adds is the
+//! containment: the verbs `spawn` only `git` and `gh` (the manifest's
+//! `spawn = ["git", "gh"]`), with arguments passed as an argv, never through a
+//! shell, so a commit message cannot become a command.
+//!
+//! The worktree stays unwritable here — that is the difference between "this
+//! can commit" and "this can edit", and the second is `builtin.write`'s job
+//! under its own grant. Push and pull requests need credential helpers, SSH
+//! agents and `gh auth`, which gitoxide does not speak; that is why they spawn.
 //!
 //! # How a policy check happens at all
 //!
@@ -37,7 +48,9 @@ pub mod repo;
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
-use orrery_ext_api::{BrokerError, CallCtx, HostError, NativeExtension, ReadRequest, ToolDef};
+use orrery_ext_api::{
+    BrokerError, CallCtx, HostError, NativeExtension, ReadRequest, SpawnRequest, ToolDef,
+};
 use orrery_proto::{Aspect, Outcome};
 use serde_json::{Value, json};
 
@@ -89,6 +102,166 @@ async fn may_read(ctx: &CallCtx, dir: &Path) -> Option<Outcome> {
     }
 }
 
+/// The argv a write verb runs, or what is wrong with the input.
+///
+/// Pure, so the exact command a consent prompt shows and the one that runs are
+/// one function's two readers.
+fn write_command(tool: &str, input: &Value) -> Result<(&'static str, Vec<String>), String> {
+    let text = |k: &str| {
+        input
+            .get(k)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    match tool {
+        "commit" => {
+            let message = text("message").ok_or("`commit` needs a `message`")?;
+            let mut args = vec!["commit".to_owned()];
+            if input.get("all").and_then(Value::as_bool) == Some(true) {
+                args.push("-a".to_owned());
+            }
+            args.extend(["-m".to_owned(), message]);
+            let paths = strings(input, "paths");
+            if !paths.is_empty() {
+                args.push("--".to_owned());
+                args.extend(paths);
+            }
+            Ok(("git", args))
+        }
+        "push" => {
+            let mut args = vec!["push".to_owned()];
+            match (text("remote"), text("branch")) {
+                (Some(r), Some(b)) => args.extend([r, b]),
+                (None, Some(b)) => args.extend(["origin".to_owned(), b]),
+                (Some(r), None) => args.push(r),
+                (None, None) => {}
+            }
+            Ok(("git", args))
+        }
+        "pr" => {
+            let title = text("title").ok_or("`pr` needs a `title`")?;
+            let mut args = vec![
+                "pr".to_owned(),
+                "create".to_owned(),
+                "--title".to_owned(),
+                title,
+                "--body".to_owned(),
+                text("body").unwrap_or_default(),
+            ];
+            if let Some(base) = text("base") {
+                args.extend(["--base".to_owned(), base]);
+            }
+            Ok(("gh", args))
+        }
+        other => Err(format!("`{other}` is not a write verb")),
+    }
+}
+
+fn strings(input: &Value, key: &str) -> Vec<String> {
+    input
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Run a write verb through the broker's `spawn`.
+async fn write_verb(tool: &str, input: &Value, ctx: &CallCtx) -> Outcome {
+    let (program, args) = match write_command(tool, input) {
+        Ok(c) => c,
+        Err(message) => {
+            return Outcome::Failed {
+                code: "bad_request".to_owned(),
+                message,
+            };
+        }
+    };
+    let dir = repo_arg(input);
+    let in_dir = |req: SpawnRequest| {
+        if dir == Path::new(".") {
+            req
+        } else {
+            req.in_dir(&dir)
+        }
+    };
+    // `commit` of named paths stages them first, so a new file can be named.
+    if tool == "commit" {
+        let paths = strings(input, "paths");
+        if !paths.is_empty() {
+            let add = ["add".to_owned(), "--".to_owned()]
+                .into_iter()
+                .chain(paths);
+            let result = ctx
+                .broker
+                .spawn(in_dir(SpawnRequest::new("git", add)))
+                .await;
+            if let Some(failed) = spawn_failed("git", &result) {
+                return failed;
+            }
+        }
+    }
+    let result = ctx
+        .broker
+        .spawn(in_dir(SpawnRequest::new(program, args)))
+        .await;
+    if let Some(failed) = spawn_failed(program, &result) {
+        return failed;
+    }
+    let out = result.expect("a spawn that did not fail has an output");
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    let shown = if stdout.is_empty() {
+        format!("{program} {tool}: done")
+    } else {
+        stdout.clone()
+    };
+    Outcome::Ok {
+        surface: Some(ctx.ui.text(shown)),
+        value: Some(json!({
+            "stdout": stdout,
+            "stderr": String::from_utf8_lossy(&out.stderr).trim(),
+        })),
+    }
+}
+
+/// The failure of a spawn, or `None` when it exited 0.
+fn spawn_failed(
+    program: &str,
+    result: &Result<orrery_ext_api::SpawnOutput, BrokerError>,
+) -> Option<Outcome> {
+    match result {
+        Ok(out) if out.status == Some(0) => None,
+        Ok(out) => {
+            let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+            let said = if said.is_empty() {
+                String::from_utf8_lossy(&out.stdout).trim().to_owned()
+            } else {
+                said
+            };
+            let message = if out.timed_out {
+                format!("`{program}` timed out")
+            } else {
+                format!("`{program}` exited with {:?}: {said}", out.status)
+            };
+            Some(Outcome::Failed {
+                code: program.to_owned(),
+                message,
+            })
+        }
+        Err(e @ (BrokerError::Denied { .. } | BrokerError::Cancelled { .. })) => {
+            Some(e.clone().into_outcome())
+        }
+        Err(e) => Some(Outcome::Failed {
+            code: program.to_owned(),
+            message: e.to_string(),
+        }),
+    }
+}
+
 /// What the model is told when gitoxide refused.
 fn failed(e: &GitError) -> Outcome {
     let code = match e {
@@ -129,6 +302,7 @@ impl NativeExtension for GitTools {
         // grant is either a whole failed extension or a surprise at the first
         // call. With it, the ledger says at load time which verbs cannot work.
         let reads = [Aspect::Read];
+        let spawns = [Aspect::Spawn];
 
         vec![
             ToolDef::new("status")
@@ -179,10 +353,56 @@ impl NativeExtension for GitTools {
                     "rev": { "type": "string", "description": "As of when. Defaults to HEAD." },
                 })))
                 .requiring(reads),
+            ToolDef::new("commit")
+                .described(
+                    "Record changes as a commit. Asks for consent unless \
+                     `tool(git.commit)` is allowed. Commits what is staged; \
+                     `paths` stages and commits just those files, `all` also \
+                     takes every modified tracked file.",
+                )
+                .with_schema(with(json!({
+                    "message": { "type": "string", "description": "The commit message." },
+                    "paths": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Only these paths, relative to the repository.",
+                    },
+                    "all": { "type": "boolean", "description": "Also commit every modified tracked file." },
+                })))
+                .requiring(spawns),
+            ToolDef::new("push")
+                .described(
+                    "Push commits to a remote. Asks for consent unless \
+                     `tool(git.push)` is allowed.",
+                )
+                .with_schema(with(json!({
+                    "remote": { "type": "string", "description": "Defaults to origin when a branch is named." },
+                    "branch": { "type": "string", "description": "Defaults to the upstream of the current branch." },
+                })))
+                .requiring(spawns),
+            ToolDef::new("pr")
+                .described(
+                    "Open a pull request for the current branch with `gh`. Asks \
+                     for consent unless `tool(git.pr)` is allowed.",
+                )
+                .with_schema(with(json!({
+                    "title": { "type": "string", "description": "The pull request title." },
+                    "body": { "type": "string", "description": "The description. Empty by default." },
+                    "base": { "type": "string", "description": "The branch to merge into. Defaults to the repository's default branch." },
+                })))
+                .requiring(spawns),
         ]
     }
 
     async fn call(&self, tool: &str, input: Value, ctx: &CallCtx) -> Result<Outcome, HostError> {
+        if matches!(tool, "commit" | "push" | "pr") {
+            if ctx.is_cancelled() {
+                return Ok(Outcome::Cancelled {
+                    reason: orrery_proto::CancelReason::User,
+                });
+            }
+            return Ok(write_verb(tool, &input, ctx).await);
+        }
         let dir = repo_arg(&input);
         if let Some(denied) = may_read(ctx, &dir).await {
             return Ok(denied);

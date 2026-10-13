@@ -188,7 +188,7 @@ where
     let mut reader = tokio::spawn(async move {
         while let Some(text) = inbound.next().await {
             let reply = match serde_json::from_str::<serde_json::Value>(&text) {
-                Ok(raw) => answer(&table, &mine, raw, local),
+                Ok(raw) => answer(&table, &mine, raw, local).await,
                 Err(e) => Reply::err(None, format!("not JSON: {e}")),
             };
             let Ok(text) = serde_json::to_string(&reply) else {

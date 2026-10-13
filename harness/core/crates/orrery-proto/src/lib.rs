@@ -26,6 +26,7 @@
 
 pub mod authvar;
 pub mod budget;
+pub mod changes;
 pub mod expr;
 pub mod frame;
 pub mod grant;
@@ -43,6 +44,7 @@ pub mod verdict;
 
 pub use authvar::AuthVar;
 pub use budget::{Budget, BudgetKind, TokenBudget, Usage};
+pub use changes::{ChangeKind, ChangeTotals, FileChange, SessionChanges};
 pub use expr::{CmpOp, Expr, Predicate};
 pub use frame::{
     CancelReason, ConsentAnswerKind, ConsentPrompt, ErrorDetail, ErrorScope, Event, Outcome,

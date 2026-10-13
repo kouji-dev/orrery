@@ -45,6 +45,7 @@ pub mod call;
 pub mod engine;
 pub mod error;
 pub mod explain;
+pub mod git;
 pub mod handler;
 pub mod r#match;
 pub mod parse;

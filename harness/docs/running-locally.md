@@ -907,6 +907,61 @@ other's turns.
 Non-interactive coverage: `cargo test -p orrery-cli --test node` and
 `cargo test -p orrery-transport --test node`.
 
+## 12 · Through the relay, on a repository, in containers (decisions 0045, 0046)
+
+A node joined to a relay is reachable from any machine signed in to the same
+account; `sessions.new` starts a session on a repository; a node with
+`[node] sessions = "container"` runs each session in its own Docker container.
+
+```powershell
+& $orrery node join https://<relay>        # device code; --env-file on an instance (also starts the node)
+& $orrery login https://<relay>            # this terminal
+& $orrery machines                         # presence; `--json` for a script
+& $orrery attach <machine>/<session>       # the whole TUI, through the relay
+```
+
+A session on a repository, from any control path (HTTP shown; the same body
+on the pipe or the WebSocket):
+
+```powershell
+curl.exe -s -X POST http://127.0.0.1:<port>/control -H "content-type: application/json" `
+  -d '{"t":"sessions.new","id":"r1","repo":"https://github.com/o/r.git","branch":"main","prompt":"fix the build"}'
+# {"id":"…","machine":"…","repo":"…","branch":"agent/<id>","workspace":"…"}
+curl.exe -s -X POST http://127.0.0.1:<port>/control -H "content-type: application/json" `
+  -d '{"t":"sessions.end","id":"e1","session":"<id>"}'
+```
+
+Sessions in containers (`~/.orrery/config.toml`; cloud-init writes the first
+line on an instance):
+
+```toml
+[node]
+sessions = "container"
+idle_minutes = 15                       # then the container hibernates
+keep_workspace = false                  # sessions.end removes the clone
+orrery_binary = "/usr/local/bin/orrery" # Linux only; on Windows/macOS name a Linux build
+```
+
+A client attached to such a session sees `orrery.session.setup` events while
+the container starts and installs (`resolving` → `started` → `install` lines →
+`setup` → `ready`), then the session as usual. A setup that fails seeds the
+first turn with a brief to fix it and write `.orrery/environment.toml`.
+
+**Manual checks run on 2026-10-13** (Windows 11, Docker Desktop 29, fixture
+provider only):
+
+| Check | How | Result |
+|---|---|---|
+| Relay on localhost, node joins (device code against a mock cloud), `orrery attach box/<session>` in two real terminals | `.claude/skills/manual-testing/scripts/relay.py` (pywinpty + pyte, two ConPTYs, the real `orrery-relay`) | pass: both draw the banner; a turn typed in A is drawn in A and B |
+| Kill the node → offline → back | same script: the node killed by its own handle, then started again | pass: `orrery machines` says `offline`, then `online`; a third terminal attaches through the relay and runs a turn. The two attached terminals end with the session summary when the node goes; they do not wait and re-attach (open question in 0046) |
+| `git.commit` asks in the TUI | `.claude/skills/manual-testing/scripts/git_consent.py` | pass: the bar shows the exact command and `tool(git.commit)`; `y` commits, `n` leaves the repository as it was |
+| A container session end to end | `ORRERY_RUNNER_DOCKER=1 ORRERY_NODE_LINUX_BIN=<linux orrery> cargo test -p orrery-cli --test node_container` (a Linux build from `docker run rust:1.95-bookworm cargo build --release -p orrery-cli`) | pass: setup fails → self-heal brief → `serve` in the container answers through the node → a change on the host reaches the client → idle → hibernated (container stopped) → a message resumes it and the turn runs → `sessions.end` removes container and clone; nothing left in Docker |
+
+Non-interactive coverage: `cargo test -p orrery-cli --test node_sessions`
+(`sessions.new` on a repository, live changes, `sessions.end`, json never
+carries changes), `--test cloud` (heartbeat shape, config hint, queued
+`start_session`, `join --env-file` starts the node), `--test git_permissions`.
+
 ## Child processes
 
 Everything `orrery` starts — a tool's shell, an MCP server, a language

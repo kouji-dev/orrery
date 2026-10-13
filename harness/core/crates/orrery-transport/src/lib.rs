@@ -152,6 +152,22 @@ impl ConsentLedger {
     pub fn get(&self, id: &str) -> Option<&ConsentEntry> {
         self.entries.get(id)
     }
+
+    /// Whether any prompt is still a question at `now_ms`.
+    #[must_use]
+    pub fn open(&self, now_ms: u64) -> bool {
+        self.entries.values().any(|e| e.resolution(now_ms).is_none())
+    }
+
+    /// A prompt settled somewhere else (a `orrery.consent.resolved` frame):
+    /// it is no longer a question here either.
+    pub fn settled(&mut self, id: &str) {
+        if let Some(e) = self.entries.get_mut(id)
+            && e.answer.is_none()
+        {
+            e.answer = Some((e.fallback, "elsewhere"));
+        }
+    }
 }
 
 struct ClientTx {
@@ -177,6 +193,45 @@ struct Inner {
     /// Held while frames are numbered, buffered and the UI document moved,
     /// so a joiner's replay and its snapshot describe the same instant.
     publishing: Mutex<()>,
+    /// What the session is doing, as its frames say (platform plan 07: the
+    /// heartbeat's `state`).
+    run: Mutex<RunState>,
+    /// When a frame was last published, on [`Inner::clock`].
+    last_activity: AtomicU64,
+}
+
+/// What a session is doing, read off the frames it publishes.
+///
+/// `waiting` is not tracked here: it is a consent prompt still open, which
+/// [`Hub::state`] reads off the ledger at the moment it is asked.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RunState {
+    /// Nothing has run yet.
+    #[default]
+    Idle,
+    /// A run is in flight.
+    Running,
+    /// A run is in flight and waits for a person (an open consent prompt).
+    Waiting,
+    /// The last run finished.
+    Done,
+    /// The last run ended in an error.
+    Failed,
+}
+
+impl RunState {
+    /// The word the heartbeat and `sessions.list` carry.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            RunState::Idle => "idle",
+            RunState::Running => "running",
+            RunState::Waiting => "waiting",
+            RunState::Done => "done",
+            RunState::Failed => "failed",
+        }
+    }
 }
 
 /// One session's fan-out: the encoder, the seq authority, the replay ring and
@@ -209,6 +264,8 @@ impl Hub {
                 next_client: AtomicU64::new(1),
                 ui: Mutex::new(None),
                 publishing: Mutex::new(()),
+                run: Mutex::new(RunState::Idle),
+                last_activity: AtomicU64::new(0),
             }),
         }
     }
@@ -240,6 +297,7 @@ impl Hub {
             let _numbering = self.inner.publishing.lock().expect("publishing");
             for ev in encoded {
                 self.track_ui(&ev);
+                self.track_run(&ev, now);
                 let frame = self.inner.seq.stamp(self.stamp_consent(ev, now));
                 self.inner.ring.lock().expect("ring").push(frame.clone());
                 frames.push(frame);
@@ -247,6 +305,80 @@ impl Hub {
         }
         self.fan_out(&frames);
         frames
+    }
+
+    /// Publish AG-UI events another kernel already encoded: what a node does
+    /// with the frames of a session it bridges (a session in a container,
+    /// platform plan 07), and with events of its own such as
+    /// `orrery.session.changes`. Numbered, buffered and fanned out exactly as
+    /// [`Hub::publish`]'s; a consent prompt among them is put on this hub's
+    /// ledger too, so an answer routes here.
+    pub fn publish_agui(&self, events: Vec<AguiEvent>) -> Vec<Frame> {
+        let now = self.inner.clock.now_ms();
+        let mut frames = Vec::with_capacity(events.len());
+        {
+            let _numbering = self.inner.publishing.lock().expect("publishing");
+            for ev in events {
+                self.track_ui(&ev);
+                self.track_run(&ev, now);
+                let frame = self.inner.seq.stamp(self.stamp_consent(ev, now));
+                self.inner.ring.lock().expect("ring").push(frame.clone());
+                frames.push(frame);
+            }
+        }
+        self.fan_out(&frames);
+        frames
+    }
+
+    /// What the session is doing now: the frames' run state, `waiting` when
+    /// a consent prompt is still open.
+    #[must_use]
+    pub fn state(&self) -> RunState {
+        let run = *self.inner.run.lock().expect("run");
+        if run == RunState::Running && self.needs_you() {
+            return RunState::Waiting;
+        }
+        run
+    }
+
+    /// Whether a consent prompt is open: somebody has to answer.
+    #[must_use]
+    pub fn needs_you(&self) -> bool {
+        let now = self.inner.clock.now_ms();
+        self.inner
+            .consent
+            .lock()
+            .expect("consent")
+            .open(now)
+    }
+
+    /// How long ago, in milliseconds, the session last published a frame.
+    /// `None` when it never has.
+    #[must_use]
+    pub fn idle_ms(&self) -> Option<u64> {
+        let last = self.inner.last_activity.load(Ordering::SeqCst);
+        (last != 0).then(|| self.inner.clock.now_ms().saturating_sub(last))
+    }
+
+    fn track_run(&self, ev: &AguiEvent, now: u64) {
+        // `now` 0 would read as "never"; a frame at the clock's first
+        // millisecond counts as 1.
+        self.inner
+            .last_activity
+            .store(now.max(1), Ordering::SeqCst);
+        let next = match ev {
+            AguiEvent::Custom { name, value } if name == orrery_agui::CONSENT_RESOLVED => {
+                if let Some(id) = value.get("prompt_id").and_then(serde_json::Value::as_str) {
+                    self.inner.consent.lock().expect("consent").settled(id);
+                }
+                return;
+            }
+            AguiEvent::RunStarted { .. } => RunState::Running,
+            AguiEvent::RunFinished { .. } => RunState::Done,
+            AguiEvent::RunError { .. } => RunState::Failed,
+            _ => return,
+        };
+        *self.inner.run.lock().expect("run") = next;
     }
 
     /// Everything a client that joins now needs, for **that client only**

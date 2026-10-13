@@ -5,16 +5,18 @@ runtime = "native"
 id = "git"
 version = "0.1.0"
 
-# Five read-only verbs. `branch` and `commit` were declared here while this
-# crate was a scaffold; they are not implemented, so they are not declared — a
-# manifest that lists a tool the extension does not have makes the ledger a lie.
+# Five read verbs over gitoxide, three write verbs over the system `git` / `gh`.
+# `commit`, `push` and `pr` are asked by default and allowed only when a
+# permission layer names them (`tool(git.commit)`, ...); the gate runs before
+# this extension is called.
 [provides]
-tools = ["status", "log", "show", "diff", "blame"]
+tools = ["status", "log", "show", "diff", "blame", "commit", "push", "pr"]
 
-# Read, and nothing else. gitoxide opens the object database in place, so the
-# bundle asks the broker for permission on the repository path before any verb
-# touches it. The scaffold also asked for `write = ["$WORKSPACE/.git/**"]` and
-# `spawn = ["git"]`; neither is used by anything here, and a grant nothing uses
-# is a capability handed over for nothing. Both come back with the write verbs.
+# Read for the verbs that open the repository. Write is the repository's own
+# `.git` and nothing else: the worktree stays unwritable here, that is
+# `builtin.write`'s job. Spawn is `git` (commit, push) and `gh` (pull requests),
+# argv only, never through a shell.
 [requires]
 read = ["$WORKSPACE/**"]
+write = ["$WORKSPACE/.git/**"]
+spawn = ["git", "gh"]

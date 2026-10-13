@@ -6,7 +6,7 @@ Git tools over gitoxide, reusing the knowledge in ade/src-tauri/src/git/.
 `ExtensionDefinition.tools`, and it loads through `orrery-host` like any third-party
 extension: the ledger shows it, a deny rule disables it, `orrery ext test` runs it.
 
-**Status.** Implemented, read-only: `status`, `log`, `show`, `diff`, `blame`.
+**Status.** Implemented: read verbs `status`, `log`, `show`, `diff`, `blame` (gitoxide) and write verbs `commit`, `push`, `pr` (system `git` / `gh`, through the broker's `spawn`).
 Implementation plan:
 [`harness/docs/plans/06-extension-host.md`](../../../docs/plans/06-extension-host.md).
 
@@ -17,17 +17,30 @@ See [`orrery.toml`](orrery.toml) for what it provides and what it requires.
 | Capability | Why |
 |---|---|
 | `read = ["$WORKSPACE/**"]` | It reports on the tree: status, log, show, diff, blame. Nothing outside the workspace is any of its business. |
+| `write = ["$WORKSPACE/.git/**"]` | The repository's own `.git` (what `commit` changes) and nothing else. The worktree stays unwritable: "can commit" is not "can edit"; that is `builtin.write`'s job. |
+| `spawn = ["git", "gh"]` | `commit` and `push` run `git`, `pr` runs `gh pr create`. Argv only, never a shell, so a message cannot become a command. Push and PRs need credential helpers and `gh auth`, which gitoxide does not speak. |
 
-`write` and `spawn` were in the scaffold's manifest and are **not** here, because
-nothing in this crate uses them and a grant nothing uses is a capability handed
-over for nothing. They come back with the write verbs:
+## The write verbs and permissions
 
-- `write = ["$WORKSPACE/.git/**"]` for staging and committing — the object
-  database and the index, **and nothing else**. The worktree stays unwritable:
-  that is the difference between "this can commit" and "this can edit", and the
-  second is what `builtin.write` is for, under its own grant.
-- `spawn = ["git"]` for push, fetch, clone and pull only, because they need
-  credential helpers, proxies and SSH agents that gitoxide does not speak.
+| Tool | Input | Runs |
+|---|---|---|
+| `git.commit` | `message`, `paths?`, `all?` | `git commit [-a] -m <message> [-- <paths>]` (paths are `git add`ed first) |
+| `git.push` | `remote?`, `branch?` | `git push [<remote|origin> <branch>]` |
+| `git.pr` | `title`, `body?`, `base?` | `gh pr create --title <t> --body <b> [--base <base>]` |
+
+They are **asked by default**: the permission floor never allows them, so
+`allow = ["tool(*)"]` alone still asks. Name them to decide
+(platform decision 0008 §4; consent per harness decision 0041):
+
+```toml
+[permissions]
+allow = ["tool(git.commit)"]   # go ahead
+ask   = ["tool(git.push)"]     # ask each time (the default)
+deny  = ["tool(git.pr)"]       # refuse; the message names this key
+```
+
+The prompt shows the exact command; a refusal says which key to change. With
+nobody to answer (`orrery run`) an ask is refused.
 
 ## How a policy check happens when gitoxide uses `std::fs`
 
@@ -43,7 +56,7 @@ Anything else does not, because the probe asks "may I", not "is it there".
 cargo test -p orrery-ext-git
 ```
 
-Fourteen cases. The refusal path runs against the mock broker in
+The read verbs and the write verbs (`tests/write_verbs.rs`: argv, a real commit with a hostile message, the refusal without `spawn`). The refusal path runs against the mock broker in
 `orrery-ext-api::testing`; the five verbs run against a real repository built in
 a temp directory with the system `git` binary — deliberately not with gitoxide,
 because a test that built its commits with the library under test could not catch

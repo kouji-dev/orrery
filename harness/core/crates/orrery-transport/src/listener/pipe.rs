@@ -226,13 +226,25 @@ where
     let writer = std::sync::Arc::new(tokio::sync::Mutex::new(writer));
     let replies = std::sync::Arc::clone(&writer);
     let mine = session.clone();
+    let table = Arc::clone(&sessions);
     let mut reader_task = tokio::spawn(async move {
         loop {
             let Ok(body) = read_body(&mut reader).await else {
                 return;
             };
-            let reply = match codec.decode::<Request>(&body) {
-                Ok(request) => crate::reply::answer_request(&mine, request),
+            // The node's own requests (`sessions.new`, …) first; they have no
+            // `Request` type, so the body is read as a value once.
+            let reply = match codec.decode::<serde_json::Value>(&body) {
+                Ok(raw) => match table.node_request(&raw).await {
+                    Some(reply) => reply,
+                    None => match serde_json::from_value::<Request>(raw) {
+                        Ok(request) => crate::reply::answer_request(&mine, request),
+                        Err(e) => crate::reply::Reply::err(
+                            None,
+                            format!("not a control request: {e}"),
+                        ),
+                    },
+                },
                 Err(e) => crate::reply::Reply::err(None, format!("not a control request: {e}")),
             };
             let Ok(body) = codec.encode(&reply) else {

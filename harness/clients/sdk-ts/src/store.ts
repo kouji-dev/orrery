@@ -13,7 +13,7 @@
  */
 
 import { EventType } from "@ag-ui/core";
-import type { AnimDef, Status, Surface, SurfaceKind, UiDoc } from "@orrery/protocol";
+import type { AnimDef, SessionChanges, Status, Surface, SurfaceKind, UiDoc } from "@orrery/protocol";
 
 import {
   CONSENT_REQUEST,
@@ -24,6 +24,9 @@ import {
   firstSeq,
 } from "./events.js";
 import { ANIM, OUT_OF_ORDER, parseAnim } from "./anim.js";
+
+/** The `Custom` name live file changes ride under (platform plan 07). */
+export const SESSION_CHANGES = "orrery.session.changes";
 
 /** The turn surfaces land in when replay picks up mid-turn. */
 export const DETACHED_TURN = "(detached)";
@@ -107,6 +110,8 @@ export interface StoreState {
   ui?: UiDoc;
   /** The animation definitions the host sent, by id (decision 0043). */
   anims?: Record<string, AnimDef>;
+  /** The latest live-changes set (platform plan 07): `files` replaced, `clean` dropped. */
+  changes?: SessionChanges;
 }
 
 /** What changed, so a renderer can redraw a part rather than everything. */
@@ -123,6 +128,8 @@ export type StoreChange =
   | { kind: "ui-changed"; path: string }
   /** An animation definition arrived (or was replaced): draw by its id. */
   | { kind: "anim-changed"; id: string }
+  /** The session's live changes arrived: redraw the change list. */
+  | { kind: "changes-updated" }
   /** A renderer's cue to re-attach with `since = <the last seq it saw>`. */
   | { kind: "gap-detected"; expected: number; got: number }
   /** An event this client has no handler for. Ignored, not rejected. */
@@ -558,6 +565,16 @@ export class SurfaceStore {
       } catch (e) {
         return [{ kind: "ignored", what: `${name}: ${(e as Error).message}` }];
       }
+    }
+    if (name === SESSION_CHANGES) {
+      const v = value as Partial<SessionChanges> | null;
+      if (v === null || typeof v !== "object" || !Array.isArray(v.files) || !Array.isArray(v.changed) || v.totals == null) {
+        return [{ kind: "ignored", what: `${name}: not a change set` }];
+      }
+      const set = structuredClone(v) as SessionChanges;
+      set.files = set.files.filter((f) => f.kind !== "clean");
+      this.data.changes = set;
+      return [{ kind: "changes-updated" }];
     }
     if (name === TURN_CANCELLED) {
       const turn = this.target();

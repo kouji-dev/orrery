@@ -79,6 +79,7 @@ async fn docker_session_lifecycle() {
         writable_caches: false,
         pull: true,
         labels,
+        ..RunnerConfig::default()
     };
     let runner = Runner::connect(cfg).unwrap();
     runner.ping().await.expect("docker answers");

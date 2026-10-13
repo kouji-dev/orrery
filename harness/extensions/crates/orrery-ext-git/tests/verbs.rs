@@ -1,4 +1,4 @@
-//! The five verbs, against a real repository built in a temp directory.
+//! The read verbs, against a real repository built in a temp directory.
 //!
 //! # Why a real repository and not the mock broker
 //!
@@ -87,14 +87,17 @@ fn value_of(outcome: &Outcome) -> &Value {
 
 #[tokio::test]
 async fn the_shipped_manifest_is_the_same_shape_a_third_party_ships() {
-    let harness = load_for_test(MANIFEST, &["read"]).expect("it parses");
+    let harness = load_for_test(MANIFEST, &["read", "write", "spawn"]).expect("it parses");
     let names: Vec<String> = harness
         .manifest()
         .contributions()
         .iter()
         .map(|c| c.name.clone())
         .collect();
-    assert_eq!(names, ["status", "log", "show", "diff", "blame"]);
+    assert_eq!(
+        names,
+        ["status", "log", "show", "diff", "blame", "commit", "push", "pr"]
+    );
     // Every declared tool exists, which is the half a scaffold gets wrong.
     let implemented: Vec<String> = GitTools::new()
         .tools()

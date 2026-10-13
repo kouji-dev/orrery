@@ -36,6 +36,11 @@ wrong key), `orrery-cli` `tests/cloud.rs` (join against a mock cloud, config int
 `machines --json`, a turn through the relay with the real binary). Not done by hand yet: relay on
 localhost with `orrery attach` in a real terminal, and killing the node to watch it go offline and back.
 
+Done by hand on 2026-10-13 (`.claude/skills/manual-testing/scripts/relay.py`: the real `orrery-relay`, a
+mock cloud, two ConPTYs): both terminals attach through the relay and draw each other's turns; the node
+killed goes `offline` and comes back `online`, and a new terminal runs a turn through it. Recorded in
+`harness/docs/running-locally.md` §12.
+
 ## Depends on
 
 [01 · Node](01-node.md).

@@ -447,8 +447,18 @@ async fn control_rpc(
         return refusal;
     }
     // The node's own questions, answered by the table rather than a session.
+    if let Some(reply) = state.sessions.node_request(&body.0).await {
+        return if reply.ok {
+            axum::Json(reply.value.unwrap_or_default()).into_response()
+        } else {
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                reply.error.unwrap_or_default(),
+            )
+                .into_response()
+        };
+    }
     match body.0.get("t").and_then(serde_json::Value::as_str) {
-        Some(SESSIONS_LIST) => return axum::Json(state.sessions.list_value()).into_response(),
         // Only from the node's own machine: a token lets a client in, it does
         // not make it the node's owner.
         Some(NODE_STOP) if peer.ip().is_loopback() => {
@@ -478,8 +488,7 @@ async fn control_rpc(
     }
 }
 
-/// The node-level control request that lists its sessions.
-pub const SESSIONS_LIST: &str = "sessions.list";
+pub use crate::node::{SESSIONS_END, SESSIONS_LIST, SESSIONS_NEW};
 
 /// The node-level control request that stops the node: loopback only.
 pub const NODE_STOP: &str = "node.stop";

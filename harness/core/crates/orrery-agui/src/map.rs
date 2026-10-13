@@ -31,6 +31,11 @@ pub const TASK: &str = "orrery.task";
 /// that draw; never on the kernel's json output.
 pub const ANIM: &str = "orrery.ui.anim";
 
+/// The `Custom` name live file changes ride under (platform plan 07): the
+/// whole [`orrery_proto::SessionChanges`] as `value`. For drawing clients;
+/// never on the kernel's json output.
+pub const SESSION_CHANGES: &str = "orrery.session.changes";
+
 /// The `seq` a frame outside the session's order carries. The session's own
 /// numbering starts at 1, so a client that checks contiguity skips this one.
 pub const OUT_OF_ORDER: u64 = 0;
@@ -49,6 +54,19 @@ pub fn anim_frame(def: &orrery_proto::AnimDef) -> crate::Frame {
             value: serde_json::to_value(def).expect("a definition serialises"),
         },
     )
+}
+
+/// A change set as the `Custom` event a client draws.
+///
+/// # Panics
+///
+/// Never in practice: the set is plain data and always serialises.
+#[must_use]
+pub fn changes_event(changes: &orrery_proto::SessionChanges) -> crate::AguiEvent {
+    crate::AguiEvent::Custom {
+        name: SESSION_CHANGES.to_owned(),
+        value: serde_json::to_value(changes).expect("changes serialise"),
+    }
 }
 
 /// The root the shared state's surfaces hang off.
@@ -82,4 +100,21 @@ pub fn field_pointer(id: SurfaceId, path: &[String]) -> String {
         out.push_str(&escape(seg));
     }
     out
+}
+
+#[cfg(test)]
+mod changes_tests {
+    use super::*;
+
+    #[test]
+    fn changes_event_is_a_custom_under_the_name() {
+        let ev = changes_event(&orrery_proto::SessionChanges::default());
+        match ev {
+            crate::AguiEvent::Custom { name, value } => {
+                assert_eq!(name, "orrery.session.changes");
+                assert_eq!(value["totals"]["files"], 0);
+            }
+            other => panic!("not custom: {other:?}"),
+        }
+    }
 }

@@ -11,6 +11,7 @@
     "load_outcome",
     "message",
     "request",
+    "session_changes",
     "surface",
     "surface_patch",
     "tool_descriptor",
@@ -38,6 +39,9 @@
     },
     "request": {
       "$ref": "#/definitions/Request"
+    },
+    "session_changes": {
+      "$ref": "#/definitions/SessionChanges"
     },
     "surface": {
       "$ref": "#/definitions/Surface"
@@ -593,6 +597,68 @@
         "text": {
           "description": "The cell's text, already formatted by whoever knows the units.",
           "type": "string"
+        }
+      }
+    },
+    "ChangeKind": {
+      "description": "How a file differs from the index.",
+      "oneOf": [
+        {
+          "description": "Not in the index (untracked).",
+          "type": "string",
+          "enum": [
+            "added"
+          ]
+        },
+        {
+          "description": "In the index, content differs.",
+          "type": "string",
+          "enum": [
+            "modified"
+          ]
+        },
+        {
+          "description": "In the index, gone from the disk.",
+          "type": "string",
+          "enum": [
+            "deleted"
+          ]
+        },
+        {
+          "description": "Matches the index again: drop it from the view.",
+          "type": "string",
+          "enum": [
+            "clean"
+          ]
+        }
+      ]
+    },
+    "ChangeTotals": {
+      "description": "Totals of a change set.",
+      "type": "object",
+      "required": [
+        "add",
+        "del",
+        "files"
+      ],
+      "properties": {
+        "add": {
+          "description": "Lines added.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "del": {
+          "description": "Lines removed.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "files": {
+          "description": "Files.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
         }
       }
     },
@@ -1863,6 +1929,46 @@
           }
         }
       ]
+    },
+    "FileChange": {
+      "description": "One file's change, relative to the git index.",
+      "type": "object",
+      "required": [
+        "add",
+        "del",
+        "kind",
+        "path"
+      ],
+      "properties": {
+        "add": {
+          "description": "Lines added.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "binary": {
+          "description": "Binary content: no line counts.",
+          "type": "boolean"
+        },
+        "del": {
+          "description": "Lines removed.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "kind": {
+          "description": "How it differs.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ChangeKind"
+            }
+          ]
+        },
+        "path": {
+          "description": "Path relative to the workspace root, `/`-separated.",
+          "type": "string"
+        }
+      }
     },
     "Grant": {
       "description": "What a subject is allowed to do.",
@@ -3661,6 +3767,39 @@
     "Seq": {
       "type": "integer",
       "format": "uint64"
+    },
+    "SessionChanges": {
+      "description": "The body of `orrery.session.changes`.",
+      "type": "object",
+      "required": [
+        "changed",
+        "files",
+        "totals"
+      ],
+      "properties": {
+        "changed": {
+          "description": "The files that changed in this flush.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FileChange"
+          }
+        },
+        "files": {
+          "description": "The whole set after it.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FileChange"
+          }
+        },
+        "totals": {
+          "description": "Totals of the whole set.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ChangeTotals"
+            }
+          ]
+        }
+      }
     },
     "SessionId": {
       "type": "string",

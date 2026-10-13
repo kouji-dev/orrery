@@ -15,6 +15,7 @@ pub mod ledger;
 pub mod mcp;
 pub mod models;
 pub mod node;
+pub mod node_sessions;
 pub mod permissions;
 pub mod providers;
 pub mod registry;

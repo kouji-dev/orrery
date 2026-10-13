@@ -81,6 +81,8 @@ orrery-jsonrpc = { path = "../orrery-jsonrpc" }
 orrery-transport = { path = "../orrery-transport" }
 # The relay link, and Orrery Cloud's API (platform plans 02 and 03).
 orrery-relay = { path = "../orrery-relay" }
+# The session runner: containers per session, live changes (platform plan 07).
+orrery-runner = { path = "../orrery-runner" }
 base64 = { workspace = true }
 orrery-agui = { version = "0.1.0", path = "../orrery-agui" }
 orrery-ext-api = { workspace = true }

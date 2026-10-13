@@ -855,3 +855,38 @@ fn grant_strings(capabilities: &[Capability]) -> Vec<String> {
     }
     out
 }
+
+/// What a node reports it has, in its heartbeat (platform plan 07): every
+/// compiled-in bundle and every installed extension, with its version and
+/// where it comes from. Quiet: a manifest that does not parse is left out
+/// here and reported by `orrery ext list`.
+#[must_use]
+pub fn inventory(cli: &Cli) -> Vec<orrery_relay::cloud::ExtensionReport> {
+    let mut out: Vec<orrery_relay::cloud::ExtensionReport> = compiled_in()
+        .into_iter()
+        .map(|m| orrery_relay::cloud::ExtensionReport {
+            id: m.name.to_string(),
+            version: m.version.to_string(),
+            source: "builtin".to_owned(),
+        })
+        .collect();
+    let resolved = layers::resolve_quietly(cli, cli.profile.as_deref());
+    for found in &resolved.manifest.extensions {
+        let file = if found.source.is_dir() {
+            found.source.join("orrery.toml")
+        } else {
+            found.source.clone()
+        };
+        let Ok(src) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        if let Ok(m) = ExtensionManifest::from_toml_str(&src, file.display().to_string()) {
+            out.push(orrery_relay::cloud::ExtensionReport {
+                id: m.name.to_string(),
+                version: m.version.to_string(),
+                source: format!("{:?}", found.layer).to_lowercase(),
+            });
+        }
+    }
+    out
+}

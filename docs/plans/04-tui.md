@@ -20,7 +20,7 @@ the relay. Typing, steering and answering consent work exactly as they do in bar
 
 ## Work
 
-- [ ] Interactive `attach`: the same renderer as bare `orrery`, with full input — on this machine since harness decision 0044; through the relay the same code path over a WebSocket (decision 0045), not yet driven through ConPTY
+- [x] Interactive `attach`: the same renderer as bare `orrery`, with full input — on this machine since harness decision 0044; through the relay the same code path over a WebSocket (decision 0045); driven through ConPTY on 2026-10-13 (`.claude/skills/manual-testing/scripts/relay.py`: two terminals on one relayed session; node killed → offline → back; `harness/docs/running-locally.md` §12)
 - [x] `[machine/]session` addressing; resolve machines through the control plane (by name or id; harness decision 0045)
 - [x] `orrery sessions`, `orrery machines` (plus `--json`: the control plane's body verbatim)
 - [x] `@orrery/client`: transport interface + WebSocket transport; move `channel.ts` to a Node-only entry

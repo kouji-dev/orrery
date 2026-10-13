@@ -11,17 +11,17 @@ Status legend: ✅ verified · 🟡 built, not verified end-to-end · ❌ missin
 | Check | State | Evidence |
 |---|---|---|
 | `orrery node up/down/status`, survives logout, restarts on boot (Windows task, systemd, launchd) | 🟡 | plan 01 agent; tests `orrery-cli` node |
-| Many sessions per node; `Hello.session`; `sessions.list` | 🟡 | |
+| Many sessions per node; `Hello.session`; `sessions.list`; `sessions.new {repo}` / `sessions.end`; heartbeat with real state + extension inventory | 🟡 | tests `node`, `node_sessions`, `cloud` (heartbeat shape, queued `start_session`) |
 | Token auth; loopback without token for the local TUI; refusal message tells how to get a token | 🟡 | |
 | Pipe clients answer consent; late-join snapshot to the joiner only; store fallback | 🟡 | |
-| `orrery attach [machine/]session` interactive, same renderer as bare `orrery` | 🟡 | |
+| `orrery attach [machine/]session` interactive, same renderer as bare `orrery` | ✅ | through the relay in two ConPTYs (`relay.py`), `harness/docs/running-locally.md` §12; a relayed attach ends when the node goes (no auto re-attach) |
 | `run -p` / `--json` unchanged | 🟡 | targeted tests |
-| Node joins a relay and reconnects with backoff | 🟡 | `orrery node join` (device code / `--env-file`), signed challenge; `orrery-relay` tests/relay.rs (drop + reconnect), `orrery-cli` tests/cloud.rs; not done by hand |
-| Node fetches its config (providers, extensions, agents, permissions) from the control plane | 🟡 | `/node/config` merged into `~/.orrery/config.toml` (hand keys kept, 0600); at join, every 5 min, on relay hint; `orrery-config` cloud tests, `orrery-cli` tests/cloud.rs against a mock cloud |
-| Session runner: container per session from `orrery-universal`, limits, workspace mount | 🟡 | `orrery-runner` library; Docker test (`ORRERY_RUNNER_DOCKER=1`) passes on Docker 29 with the alpine stand-in; not wired into `orrery node` |
+| Node joins a relay and reconnects with backoff | ✅ | `orrery node join` (device code / `--env-file`, which now also starts the node), signed challenge; `orrery-relay` tests/relay.rs, `orrery-cli` tests/cloud.rs; by hand: node killed → offline → restarted → online (`relay.py`) |
+| Node fetches its config (providers, extensions, agents, permissions) from the control plane | 🟡 | `/node/config` merged into `~/.orrery/config.toml` (hand keys kept, 0600); at join, every 5 min, on relay hint (`hint {what: "config"}` → fetched at once: tests/cloud.rs); new sessions use it, running ones keep theirs |
+| Session runner: container per session from `orrery-universal`, limits, workspace mount | 🟡 | wired into `orrery node` (`[node] sessions = "container"`, harness decision 0046): setup, self-heal brief, `serve` inside bridged, hibernate/resume, end; `orrery-cli --test node_container` passes on Docker 29 with a glibc stand-in and a Linux build; not run on an instance or with the real universal image |
 | Environment detection → manifest; `.orrery/environment.toml`; cache layer | 🟡 | `orrery-runner` detect/manifest tests; cache commit + reuse in the Docker test; not run against the real universal image |
-| Live file changes streamed to clients | 🟡 | producer only: `orrery-runner::watch` (`orrery.session.changes`); node and clients not wired |
-| Permissions `commit` / `push` honoured by the git tools (consent per key) | 🟡 | `orrery-runner::git_policy` decides; git write tools do not exist yet |
+| Live file changes streamed to clients | 🟡 | on the wire for host and container sessions (`orrery.session.changes`, typed, both stores, fixture `ui-changes.jsonl`, never on json; tests `node_sessions`, `node_container`); web app / ADE views not built |
+| Permissions `commit` / `push` honoured by the git tools (consent per key) | ✅ | `orrery-ext-git` `commit`/`push`/`pr`; allow/ask/deny with the command and the key; unnamed → ask; `run -p --json` (tests/git_permissions.rs) and the TUI (`git_consent.py`, ConPTY) |
 
 ## 2 · Relay (plan 02)
 
@@ -30,7 +30,7 @@ Status legend: ✅ verified · 🟡 built, not verified end-to-end · ❌ missin
 | WebSocket listener in `orrery-transport`, one frame per message | 🟡 | `listener/ws.rs` (`/ws` on the node's HTTP port), reply frame on ws + pipe; `orrery-transport` tests/ws.rs |
 | `orrery-relay` binary: routes client ↔ (machine, session); presence to the control plane | 🟡 | `orrery-relay` tests/relay.rs (mock cloud); real `attach machine/session -p` through it in `orrery-cli` tests/cloud.rs |
 | TLS (behind a reverse proxy or built in); RELAY_TOKEN to the control plane | 🟡 | built-in TLS (`RELAY_TLS_CERT/KEY`) built, untested; RELAY_TOKEN on `/relay/*` exercised against a mock |
-| Two clients on one session through the relay see each other's turns; consent first-answer-wins | 🟡 | in-process: `relay_two_clients_one_turn_consent_from_the_other`; not yet two real terminals |
+| Two clients on one session through the relay see each other's turns; consent first-answer-wins | ✅ | in-process: `relay_two_clients_one_turn_consent_from_the_other`; two real terminals through the relay (`relay.py`, 2026-10-13) |
 
 ## 3 · Orrery Cloud server (plan 03)
 
@@ -148,3 +148,12 @@ Each entry: what, why, how to reverse. The user reviews this list; anything wron
 48. **2026-10-13 · `harness_session_new` answers `prompted`**: true when the node took the first prompt with `sessions.new`, so the chat does not send it twice; the list-diff fallback is `false`. Reverse: always let the chat send it and never pass `prompt`.
 49. **2026-10-13 · "Later" on the update toast is remembered per version** (`localStorage`), and after an update the digest opens from the version last run. Reverse: in-memory as before.
 50. **2026-10-13 · Pre-existing, not changed:** `cargo clippy -p orrery-ade -- -D warnings` fails on 36 older lints outside the new modules; `e2e/goto-definition.spec.ts` "Search Everywhere · Symbols warms the index…" fails on the branch before these changes too.
+51. **2026-10-13 · A container session runs `orrery serve` inside, from the node's own binary mounted read-only at `/opt/orrery`, and the node bridges it** (harness decision 0046 §3), rather than a kernel on the host executing tools in the container. On a non-Linux node `node.orrery_binary` must name a Linux build. Reverse: tools over `docker exec` from a host kernel.
+52. **2026-10-13 · Only the node's user `config.toml` enters a container** (copied to `~/.orrery/config.toml` inside), never the node key or cloud tokens. Reverse: a per-session config the cloud renders.
+53. **2026-10-13 · A container session works on a clone (`git clone --local`), a host session on a worktree**; both on `agent/<session>`. A worktree's `.git` names a host path the container cannot see. Reverse: mount the repository's `.git` too.
+54. **2026-10-13 · `sessions.new` returns at once on a container node; a turn sent before the container is ready waits, anything else is refused with why.** Reverse: block until ready.
+55. **2026-10-13 · The node watches the workspace from the host; the `serve` inside does not** (`ORRERY_NO_WATCH`). Reverse: watch inside and bridge.
+56. **2026-10-13 · Git: a verb no rule names is asked, via an `ask` floor rule per verb** (`tool(*)` never allows a push); the ask is one line with the exact command and the key. Reverse: allow by default on a computer.
+57. **2026-10-13 · The node runs the control plane's queued `start_session` / `stop_session` under the cloud's session id** (on hint `commands`, at start, every 5 min, and when a heartbeat answers `pending_commands`); `restart` is acknowledged as not supported yet. Reverse: the node mints ids and reports them back.
+58. **2026-10-13 · `node join --env-file` also starts the node: as root on Linux a system unit (`/etc/systemd/system/orrery-node.service`, `enable --now`)**, so cloud-init runs one line. Supersedes entry 27. Reverse: cloud-init writes the unit itself.
+59. **2026-10-13 · Heartbeats report each session's state from its frames** (`running`, `waiting` while consent is open, `done`, `failed`, `idle`) and an `extensions` inventory `{id, version, source}`. Supersedes entry 24.

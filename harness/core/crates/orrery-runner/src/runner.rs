@@ -23,7 +23,7 @@ use bollard::Docker;
 use bollard::exec::StartExecResults;
 use bollard::models::{
     ContainerConfig, ContainerCreateBody, ExecConfig, HostConfig, Mount, MountTypeEnum,
-    NetworkCreateRequest,
+    NetworkCreateRequest, PortBinding,
 };
 use bollard::query_parameters::{
     CommitContainerOptionsBuilder, CreateContainerOptionsBuilder, CreateImageOptionsBuilder,
@@ -73,6 +73,26 @@ pub struct RunnerConfig {
     pub pull: bool,
     /// Extra labels on everything created (tests use one to clean up).
     pub labels: BTreeMap<String, String>,
+    /// More bind mounts on every session container: the node mounts its own
+    /// `orrery` binary read-only at `/opt/orrery` this way.
+    pub mounts: Vec<ExtraMount>,
+    /// Container ports published on the host's loopback, at a port Docker
+    /// picks ([`Runner::host_port`] reads it back): how the node reaches the
+    /// `orrery serve` inside.
+    pub publish: Vec<u16>,
+    /// More environment for every session container (`KEY=value`).
+    pub env: Vec<String>,
+}
+
+/// One more bind mount on a session container.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtraMount {
+    /// On the host.
+    pub source: PathBuf,
+    /// In the container.
+    pub target: String,
+    /// Read-only (the default for anything the node lends a session).
+    pub read_only: bool,
 }
 
 impl Default for RunnerConfig {
@@ -86,6 +106,9 @@ impl Default for RunnerConfig {
             writable_caches: false,
             pull: true,
             labels: BTreeMap::new(),
+            mounts: Vec::new(),
+            publish: Vec::new(),
+            env: Vec::new(),
         }
     }
 }
@@ -552,6 +575,37 @@ impl Runner {
                 ..Default::default()
             });
         }
+        for m in &self.cfg.mounts {
+            mounts.push(Mount {
+                target: Some(m.target.clone()),
+                source: Some(host_path(&m.source)),
+                typ: Some(MountTypeEnum::BIND),
+                read_only: Some(m.read_only),
+                ..Default::default()
+            });
+        }
+        let port_bindings: HashMap<String, Option<Vec<PortBinding>>> = self
+            .cfg
+            .publish
+            .iter()
+            .map(|p| {
+                (
+                    format!("{p}/tcp"),
+                    Some(vec![PortBinding {
+                        host_ip: Some("127.0.0.1".to_owned()),
+                        host_port: Some(String::new()),
+                    }]),
+                )
+            })
+            .collect();
+        let exposed: HashMap<String, HashMap<(), ()>> = self
+            .cfg
+            .publish
+            .iter()
+            .map(|p| (format!("{p}/tcp"), HashMap::new()))
+            .collect();
+        let mut env = vec![format!("ORRERY_SESSION={session_id}")];
+        env.extend(self.cfg.env.iter().cloned());
         let mut labels = self.labels(session_id, "session");
         labels.insert(LABEL_BASE.to_owned(), base.to_owned());
         labels.insert(LABEL_CACHE.to_owned(), cache_image.to_owned());
@@ -563,6 +617,7 @@ impl Runner {
             nano_cpus: Some(limits.nano_cpus),
             pids_limit: Some(limits.pids),
             network_mode: Some(name.to_owned()),
+            port_bindings: (!port_bindings.is_empty()).then_some(port_bindings),
             storage_opt: limits
                 .disk_bytes
                 .map(|d| HashMap::from([("size".to_owned(), d.to_string())])),
@@ -575,7 +630,8 @@ impl Runner {
                 image: Some(image.to_owned()),
                 cmd: Some(vec!["sleep".to_owned(), "infinity".to_owned()]),
                 working_dir: Some("/work".to_owned()),
-                env: Some(vec![format!("ORRERY_SESSION={session_id}")]),
+                env: Some(env.clone()),
+                exposed_ports: (!exposed.is_empty()).then(|| exposed.clone()),
                 labels: Some(labels),
                 host_config: Some(host),
                 ..Default::default()
@@ -710,6 +766,68 @@ impl Runner {
             .await
             .map_err(ctx("inspect exec"))?;
         Ok(inspect.exit_code.unwrap_or(-1))
+    }
+
+    /// Start `argv` in the container and leave it running: what keeps the
+    /// session's `orrery serve` up. Its output goes nowhere; it is the
+    /// process's own business to log.
+    ///
+    /// # Errors
+    ///
+    /// When Docker refuses the exec.
+    pub async fn spawn(&self, c: &Container, argv: &[String], env: &[String]) -> Result<()> {
+        let exec = self
+            .docker
+            .create_exec(
+                &c.id,
+                ExecConfig {
+                    attach_stdout: Some(false),
+                    attach_stderr: Some(false),
+                    cmd: Some(argv.to_vec()),
+                    env: (!env.is_empty()).then(|| env.to_vec()),
+                    working_dir: Some("/work".to_owned()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(ctx(format!("exec in {}", c.name)))?;
+        self.docker
+            .start_exec(
+                &exec.id,
+                Some(bollard::exec::StartExecOptions {
+                    detach: true,
+                    tty: false,
+                    output_capacity: None,
+                }),
+            )
+            .await
+            .map_err(ctx(format!("start exec in {}", c.name)))?;
+        Ok(())
+    }
+
+    /// The host port a published container port is bound to now (it changes
+    /// when the container is stopped and started again). `None` when it is
+    /// not published or the container does not run.
+    ///
+    /// # Errors
+    ///
+    /// When Docker fails.
+    pub async fn host_port(&self, c: &Container, port: u16) -> Result<Option<u16>> {
+        let inspect = self
+            .docker
+            .inspect_container(&c.id, None::<InspectContainerOptions>)
+            .await
+            .map_err(ctx("inspect"))?;
+        Ok(inspect
+            .network_settings
+            .and_then(|n| n.ports)
+            .and_then(|mut ports| ports.remove(&format!("{port}/tcp")))
+            .flatten()
+            .and_then(|bindings| {
+                bindings
+                    .into_iter()
+                    .find_map(|b| b.host_port.and_then(|p| p.parse().ok()))
+            }))
     }
 
     /// The setup phase: make the manifest's toolchains present (when the

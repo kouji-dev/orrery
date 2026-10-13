@@ -55,6 +55,62 @@ impl EngineGate {
             .then_some(PolicyDecision::Allow)
     }
 
+    /// Git writes (`git.commit`, `git.push`, `git.pr`) word their own ask and
+    /// refusal (platform decision 0008 §4): the ask carries the exact command
+    /// and the key that always allows it, the refusal names the key and the fix.
+    fn worded(decision: Decision, r#ref: &ToolRef, input: &serde_json::Value) -> Decision {
+        use orrery_policy::git::{Decision as Git, GitAction, GitPolicy, Rule};
+        let Some(action) = GitAction::from_tool(&r#ref.to_string()) else {
+            return decision;
+        };
+        let command = action.command(input);
+        let target = action.target(input);
+        let policy_for = |rule| {
+            let mut p = GitPolicy::default();
+            match action {
+                GitAction::Commit => p.commit = rule,
+                GitAction::Push => p.push = rule,
+                GitAction::Pr => p.pr = rule,
+            }
+            p
+        };
+        match decision {
+            Decision::Ask {
+                mut prompt,
+                rule,
+                fallback,
+                call,
+                aspect,
+                scope,
+            } => {
+                if let Git::Ask { message } =
+                    policy_for(Rule::Ask).check_command(action, &target, &command)
+                {
+                    prompt.reason = message;
+                }
+                Decision::Ask {
+                    prompt,
+                    rule,
+                    fallback,
+                    call,
+                    aspect,
+                    scope,
+                }
+            }
+            Decision::Deny { rule, .. } => match policy_for(Rule::Deny).check(action, &target) {
+                Git::Deny { message } => Decision::Deny {
+                    rule,
+                    reason: message,
+                },
+                _ => Decision::Deny {
+                    rule,
+                    reason: String::new(),
+                },
+            },
+            other => other,
+        }
+    }
+
     fn decided(decision: Decision) -> PolicyDecision {
         match decision {
             Decision::Allow { .. } => PolicyDecision::Allow,
@@ -82,7 +138,8 @@ impl PolicyCheck for EngineGate {
         if let Some(allowed) = self.typed_by_person(&call, ctx) {
             return allowed;
         }
-        Self::decided(self.engine.check(&call, &ctx.subject, &ctx.scope))
+        let decision = self.engine.check(&call, &ctx.subject, &ctx.scope);
+        Self::decided(Self::worded(decision, r#ref, input))
     }
 
     async fn check_settled(
@@ -97,11 +154,12 @@ impl PolicyCheck for EngineGate {
         }
         // An `ask` waits on the person here (plan 37); every other verdict is
         // the engine's answer as it stands.
-        Self::decided(
-            self.engine
-                .check_settled(&call, &ctx.subject, &ctx.scope)
-                .await,
-        )
+        let decision = Self::worded(
+            self.engine.check(&call, &ctx.subject, &ctx.scope),
+            r#ref,
+            input,
+        );
+        Self::decided(self.engine.settle(decision).await)
     }
 
     fn categorically_denies(&self, subject: &Subject, r#ref: &ToolRef) -> bool {

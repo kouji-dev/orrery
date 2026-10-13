@@ -64,6 +64,23 @@ pub struct NodeSession {
     pub label: Option<String>,
     /// When it started, in Unix milliseconds.
     pub started_ms: u64,
+    /// The repository and branch it works on, when it was started on one
+    /// (`sessions.new { repo }`).
+    pub repo: Option<RepoInfo>,
+    /// What ending it does beyond leaving the table: stop its container,
+    /// remove its worktree (`sessions.end`).
+    pub on_end: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+/// The repository a session was started on.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct RepoInfo {
+    /// What the client named: a git URL or a path on the machine.
+    pub repo: String,
+    /// The session's own branch (`agent/<session>`).
+    pub branch: String,
+    /// Where its worktree is.
+    pub workspace: String,
 }
 
 impl std::fmt::Debug for NodeSession {
@@ -87,7 +104,42 @@ impl NodeSession {
             cold: None,
             label: None,
             started_ms: unix_ms(),
+            repo: None,
+            on_end: None,
         }
+    }
+}
+
+/// What `sessions.new` asks for (platform plan 07, harness decision 0046).
+///
+/// ```json
+/// {"t":"sessions.new","id":"r1","repo":"https://github.com/o/r.git","branch":"main","prompt":"fix the build"}
+/// ```
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct NewSession {
+    /// The id to give the session, when the asker already chose one (the
+    /// control plane's `start_session`). Absent: the node mints one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// A git URL or a path on the machine. Absent: the node's workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    /// The branch the session's worktree starts from. Absent: the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The agent the session runs. Absent: the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// A first turn to submit once the session is up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+}
+
+impl NewSession {
+    /// Whether it asks for anything beyond a bare session.
+    #[must_use]
+    pub fn is_bare(&self) -> bool {
+        self == &Self::default()
     }
 }
 
@@ -102,6 +154,19 @@ pub trait SessionFactory: Send + Sync {
     ///
     /// Why it could not be built, in words a refusal can quote.
     fn create(&self) -> Result<NodeSession, String>;
+
+    /// Build one as `sessions.new` describes it. The default takes only a
+    /// bare request.
+    ///
+    /// # Errors
+    ///
+    /// As [`SessionFactory::create`].
+    fn create_with(&self, spec: &NewSession) -> Result<NodeSession, String> {
+        if spec.is_bare() {
+            return self.create();
+        }
+        Err("this listener starts bare sessions only; `orrery node` starts one on a repository".to_owned())
+    }
 }
 
 /// One row of `sessions.list` and `orrery node status --json`.
@@ -119,6 +184,15 @@ pub struct SessionInfo {
     pub last_seq: Option<u64>,
     /// When it started, in Unix milliseconds.
     pub started_ms: u64,
+    /// What it is doing: `idle`, `running`, `waiting`, `done` or `failed`.
+    #[serde(default)]
+    pub state: String,
+    /// Whether a person has to answer something.
+    #[serde(default)]
+    pub needs_you: bool,
+    /// The repository it works on, when it was started on one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<RepoInfo>,
 }
 
 /// Every session a node holds.
@@ -132,6 +206,9 @@ pub struct Sessions {
     node: bool,
     /// What `node.stop` does, when the node can be stopped over the wire.
     stop: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// What the node is called on its account (its machine id), for the
+    /// answer to `sessions.new`.
+    machine: Mutex<Option<String>>,
 }
 
 impl std::fmt::Debug for Sessions {
@@ -181,6 +258,17 @@ impl Sessions {
     pub fn with_stop(mut self, stop: Arc<dyn Fn() + Send + Sync>) -> Self {
         self.stop = Some(stop);
         self
+    }
+
+    /// Name the machine this node is (its id on the account, once joined).
+    pub fn set_machine(&self, machine: impl Into<String>) {
+        *self.machine.lock().expect("machine") = Some(machine.into());
+    }
+
+    /// The machine this node is, when it has been named.
+    #[must_use]
+    pub fn machine(&self) -> Option<String> {
+        self.machine.lock().expect("machine").clone()
     }
 
     /// Ask the node to stop. False when it cannot be stopped this way.
@@ -250,6 +338,9 @@ impl Sessions {
                 clients: s.hub.client_count(),
                 last_seq: s.hub.last_seq(),
                 started_ms: s.started_ms,
+                state: s.hub.state().as_str().to_owned(),
+                needs_you: s.hub.needs_you(),
+                repo: s.repo.clone(),
             })
             .collect()
     }
@@ -287,6 +378,15 @@ impl Sessions {
         if selector.map(str::trim) != Some(NEW) {
             return self.find(selector);
         }
+        self.start(NewSession::default()).await
+    }
+
+    /// Start a session as `sessions.new` describes it, and hold it.
+    ///
+    /// # Errors
+    ///
+    /// The refusal: no factory, or one that could not build it.
+    pub async fn start(&self, spec: NewSession) -> Result<NodeSession, String> {
         let Some(factory) = self.factory.clone() else {
             return Err("this listener serves one session and cannot start another".to_owned());
         };
@@ -296,7 +396,7 @@ impl Sessions {
         std::thread::Builder::new()
             .name("orrery-node-new-session".to_owned())
             .spawn(move || {
-                let _ = tx.send(factory.create());
+                let _ = tx.send(factory.create_with(&spec));
             })
             .map_err(|e| format!("could not start a session: {e}"))?;
         let session = rx
@@ -304,6 +404,76 @@ impl Sessions {
             .map_err(|_| "the new session's builder stopped before it finished".to_owned())??;
         self.insert(session.clone());
         Ok(session)
+    }
+
+    /// End a session: out of the table, and whatever its `on_end` does.
+    ///
+    /// # Errors
+    ///
+    /// No such session.
+    pub fn end(&self, id: &str) -> Result<(), String> {
+        let gone = self
+            .table
+            .lock()
+            .expect("sessions")
+            .shift_remove(id)
+            .ok_or_else(|| format!("this node has no session `{id}`; `sessions.list` names them"))?;
+        if let Some(on_end) = &gone.on_end {
+            on_end();
+        }
+        Ok(())
+    }
+
+    /// Answer a node-level request the table owns (`sessions.list`,
+    /// `sessions.new`, `sessions.end`), or `None` when it is a session's.
+    ///
+    /// `node.stop` is not here: who may ask for it depends on where the
+    /// client is, which each listener knows.
+    pub async fn node_request(&self, raw: &serde_json::Value) -> Option<crate::reply::Reply> {
+        use crate::reply::Reply;
+        let req_id = raw
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        match raw.get("t").and_then(serde_json::Value::as_str)? {
+            SESSIONS_LIST => Some(Reply::ok(req_id, self.list_value())),
+            SESSIONS_NEW => {
+                let spec: NewSession = match serde_json::from_value(raw.clone()) {
+                    Ok(spec) => spec,
+                    Err(e) => return Some(Reply::err(req_id, format!("sessions.new: {e}"))),
+                };
+                Some(match self.start(spec).await {
+                    Ok(made) => Reply::ok(req_id, self.started_value(&made)),
+                    Err(why) => Reply::err(req_id, why),
+                })
+            }
+            SESSIONS_END => {
+                let Some(id) = raw.get("session").and_then(serde_json::Value::as_str) else {
+                    return Some(Reply::err(req_id, "sessions.end names the `session` to end"));
+                };
+                Some(match self.end(id) {
+                    Ok(()) => Reply::ok(req_id, serde_json::json!({ "ended": id })),
+                    Err(why) => Reply::err(req_id, why),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// The answer to `sessions.new`: `{ id, machine, repo, branch, workspace }`.
+    #[must_use]
+    pub fn started_value(&self, made: &NodeSession) -> serde_json::Value {
+        serde_json::json!({
+            "id": made.id,
+            "machine": self.machine(),
+            "repo": made.repo.as_ref().map(|r| r.repo.clone()),
+            "branch": made.repo.as_ref().map(|r| r.branch.clone()),
+            "workspace": made
+                .repo
+                .as_ref()
+                .map(|r| r.workspace.clone())
+                .or_else(|| made.label.clone()),
+        })
     }
 
     /// The session a control request is about: the id it names, or for a
@@ -353,6 +523,15 @@ impl Sessions {
         serde_json::json!({ "sessions": self.list() })
     }
 }
+
+/// The node-level request that lists its sessions.
+pub const SESSIONS_LIST: &str = "sessions.list";
+
+/// The node-level request that starts a session, on a repository or not.
+pub const SESSIONS_NEW: &str = "sessions.new";
+
+/// The node-level request that ends a session (its container, its worktree).
+pub const SESSIONS_END: &str = "sessions.end";
 
 /// The session id a request names, if it names one.
 #[must_use]
@@ -466,6 +645,97 @@ mod tests {
             serde_json::json!("made"),
             "a request naming the new session reaches it"
         );
+    }
+
+    /// Remembers what `sessions.new` asked for.
+    struct Spec(Mutex<Option<NewSession>>);
+    impl SessionFactory for Spec {
+        fn create(&self) -> Result<NodeSession, String> {
+            self.create_with(&NewSession::default())
+        }
+        fn create_with(&self, spec: &NewSession) -> Result<NodeSession, String> {
+            *self.0.lock().unwrap() = Some(spec.clone());
+            let mut made = session(&SessionId::new().to_string(), "made");
+            made.repo = spec.repo.as_ref().map(|r| RepoInfo {
+                repo: r.clone(),
+                branch: format!("agent/{}", made.id),
+                workspace: "/w".into(),
+            });
+            Ok(made)
+        }
+    }
+
+    #[tokio::test]
+    async fn sessions_new_passes_the_spec_and_answers_where() {
+        let factory = Arc::new(Spec(Mutex::new(None)));
+        let table = Sessions::new().with_factory(Arc::clone(&factory) as Arc<dyn SessionFactory>);
+        table.set_machine("m-1");
+        let reply = table
+            .node_request(&serde_json::json!({
+                "t": "sessions.new", "id": "r1",
+                "repo": "https://example.com/o/r.git", "branch": "main",
+                "agent": "reviewer", "prompt": "go",
+            }))
+            .await
+            .expect("the table answers it");
+        assert!(reply.ok, "{reply:?}");
+        let value = reply.value.unwrap();
+        assert_eq!(value["machine"], "m-1");
+        assert_eq!(value["repo"], "https://example.com/o/r.git");
+        let id = value["id"].as_str().unwrap();
+        assert_eq!(value["branch"], format!("agent/{id}"));
+        assert_eq!(reply.req_id.as_deref(), Some("r1"));
+        let asked = factory.0.lock().unwrap().clone().unwrap();
+        assert_eq!(asked.branch.as_deref(), Some("main"));
+        assert_eq!(asked.agent.as_deref(), Some("reviewer"));
+        assert_eq!(asked.prompt.as_deref(), Some("go"));
+        assert_eq!(table.len(), 1);
+        let listed = table.list();
+        assert_eq!(listed[0].state, "idle");
+        assert!(listed[0].repo.is_some());
+
+        let ended = table
+            .node_request(&serde_json::json!({ "t": "sessions.end", "id": "e1", "session": id }))
+            .await
+            .unwrap();
+        assert!(ended.ok, "{ended:?}");
+        assert!(table.is_empty());
+        let again = table
+            .node_request(&serde_json::json!({ "t": "sessions.end", "id": "e2", "session": id }))
+            .await
+            .unwrap();
+        assert!(!again.ok);
+        assert!(table.node_request(&serde_json::json!({ "t": "turn.submit" })).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_listener_with_one_session_refuses_a_repo() {
+        let table = Sessions::single(session(&SessionId::new().to_string(), "a")).with_factory(Arc::new(Factory));
+        let reply = table
+            .node_request(&serde_json::json!({ "t": "sessions.new", "id": "r", "repo": "/x" }))
+            .await
+            .unwrap();
+        assert!(!reply.ok);
+        assert!(reply.error.unwrap().contains("orrery node"));
+    }
+
+    #[test]
+    fn the_hub_reads_what_a_session_is_doing() {
+        let hub = Hub::new("s");
+        assert_eq!(hub.state(), crate::RunState::Idle);
+        hub.publish_agui(vec![orrery_agui::AguiEvent::RunStarted {
+            thread_id: "s".into(),
+            run_id: "r".into(),
+        }]);
+        assert_eq!(hub.state(), crate::RunState::Running);
+        assert!(hub.idle_ms().is_some());
+        hub.publish_agui(vec![orrery_agui::AguiEvent::RunFinished {
+            thread_id: "s".into(),
+            run_id: "r".into(),
+            result: None,
+        }]);
+        assert_eq!(hub.state(), crate::RunState::Done);
+        assert_eq!(hub.last_seq(), Some(2), "bridged frames are numbered by this hub");
     }
 
     #[tokio::test]

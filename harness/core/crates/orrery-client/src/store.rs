@@ -167,6 +167,10 @@ pub struct StoreState {
     /// The animation definitions the host sent, by id (decision 0043).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub anims: std::collections::BTreeMap<String, orrery_proto::AnimDef>,
+    /// The latest live-changes set for the session (platform plan 07): `files`
+    /// replaced wholesale, `clean` entries dropped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changes: Option<orrery_proto::SessionChanges>,
 }
 
 /// What changed, so a renderer can redraw a part rather than everything.
@@ -222,6 +226,8 @@ pub enum StoreChange {
         /// Its id: `orrery`.
         id: String,
     },
+    /// The session's live changes arrived: redraw the change list.
+    ChangesUpdated,
     /// A frame was lost.
     ///
     /// A renderer's cue to re-attach with `since = <the last seq it saw>`. The
@@ -819,6 +825,16 @@ impl SurfaceStore {
                 },
                 Err(e) => vec![StoreChange::Ignored { what: format!("{name}: {e}") }],
             },
+            orrery_agui::SESSION_CHANGES => {
+                match serde_json::from_value::<orrery_proto::SessionChanges>(value.clone()) {
+                    Ok(mut set) => {
+                        set.files.retain(|f| f.kind != orrery_proto::ChangeKind::Clean);
+                        self.state.changes = Some(set);
+                        vec![StoreChange::ChangesUpdated]
+                    }
+                    Err(e) => vec![StoreChange::Ignored { what: format!("{name}: {e}") }],
+                }
+            }
             orrery_agui::TURN_CANCELLED => {
                 let at = self.target();
                 self.state.turns[at].cancelled = true;

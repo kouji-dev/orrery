@@ -5,8 +5,8 @@ container per session from the universal image ([decision 0006](../../../../docs
 environment detection, `.orrery/environment.toml`, the per-repo cache layer, sidecar services, live
 file changes, and the commit/push decision ([decision 0008](../../../../docs/decisions/0008-sign-in-network-relay.md) §4).
 
-A library plus `orrery-runner`, a dev binary for manual runs. Nothing in `orrery node` calls it yet;
-the wiring is below.
+A library plus `orrery-runner`, a dev binary for manual runs. `orrery node` uses it when
+`[node] sessions = "container"` (harness decision 0046); the wiring is below.
 
 ## API
 
@@ -104,7 +104,7 @@ gitoxide's blob diff; `.gitignore`d files and `.git/` are silent. Proposed (not 
   `start` with the same repo, lockfiles, toolchains, installs and base image starts from it and
   `setup` runs nothing.
 
-## Wiring into `orrery node` (a later, small change)
+## Wiring into `orrery node` (done: harness decision 0046, `orrery-cli` `cmd::node_sessions`)
 
 1. `orrery-cli` node: on `session.start` with `where = "cloud"` (or a node config key
    `[node] sessions = "container"`), `manifest::resolve(workspace)` → `Limits::default().with(...)`

@@ -134,6 +134,24 @@ pub struct SessionReport {
     pub needs_you: bool,
 }
 
+/// One extension the node has, in a heartbeat.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionReport {
+    /// Its id (`git`, `provider-anthropic`, …).
+    pub id: String,
+    /// Its version.
+    pub version: String,
+    /// Where it comes from: `builtin`, or the layer that installed it
+    /// (`user`, `project`, `managed`).
+    pub source: String,
+}
+
+/// The body of `POST /node/heartbeat`.
+#[must_use]
+pub fn heartbeat_body(sessions: &[SessionReport], extensions: &[ExtensionReport]) -> Value {
+    json!({ "sessions": sessions, "extensions": extensions })
+}
+
 /// `https://cloud.example` → `https://cloud.example/api/v1`.
 #[must_use]
 pub fn api_base(url: &str) -> String {
@@ -327,7 +345,8 @@ impl Cloud {
         .await
     }
 
-    /// Presence and the session summary.
+    /// Presence, the session summary and the extension inventory:
+    /// `{ "sessions": [...], "extensions": [{ "id", "version", "source" }] }`.
     ///
     /// # Errors
     ///
@@ -336,13 +355,10 @@ impl Cloud {
         &self,
         node_token: &str,
         sessions: &[SessionReport],
+        extensions: &[ExtensionReport],
     ) -> Result<Value, CloudError> {
-        self.post(
-            "/node/heartbeat",
-            Some(node_token),
-            &json!({ "sessions": sessions }),
-        )
-        .await
+        self.post("/node/heartbeat", Some(node_token), &heartbeat_body(sessions, extensions))
+            .await
     }
 
     /// Describe the machine.
@@ -366,6 +382,39 @@ impl Cloud {
             .text()
             .await
             .map_err(|e| CloudError::Decode(e.to_string()))
+    }
+
+    /// `GET /node/commands`: what the control plane queued for this node
+    /// (`start_session` with its `prompt`, `stop_session`, `restart`).
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn node_commands(&self, node_token: &str) -> Result<Value, CloudError> {
+        self.get("/node/commands", node_token)
+            .await?
+            .json()
+            .await
+            .map_err(|e| CloudError::Decode(e.to_string()))
+    }
+
+    /// `POST /node/commands/<id>/ack`: done, or why not.
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn node_ack(
+        &self,
+        node_token: &str,
+        command: &str,
+        error: Option<&str>,
+    ) -> Result<Value, CloudError> {
+        self.post(
+            &format!("/node/commands/{command}/ack"),
+            Some(node_token),
+            &json!({ "ok": error.is_none(), "error": error }),
+        )
+        .await
     }
 
     // ------------------------------------------------------------ people

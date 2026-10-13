@@ -249,13 +249,77 @@ fn floor_for(files: &[LayerFile]) -> Result<Option<String>, ConfigError> {
             kept.push(format!("\"{}\"", rule.text));
         }
     }
-    if kept.is_empty() {
+    // The git write tools are asked unless a layer names them (platform
+    // decision 0008 §4): the floor `tool(*)` must never allow a push. Written
+    // as text for the same reason as the rest of the floor, so `permissions
+    // explain` attributes the ask to the built-in default.
+    let asks: Vec<String> = unnamed_git_actions(files)
+        .into_iter()
+        .map(|a| format!("\"tool({})\"", a.tool()))
+        .collect();
+    if kept.is_empty() && asks.is_empty() {
         return Ok(None);
     }
-    Ok(Some(format!(
-        "[permissions]\nallow = [{}]\n",
-        kept.join(", ")
-    )))
+    let mut text = String::from("[permissions]\n");
+    if !kept.is_empty() {
+        text.push_str(&format!("allow = [{}]\n", kept.join(", ")));
+    }
+    if !asks.is_empty() {
+        text.push_str(&format!("ask = [{}]\n", asks.join(", ")));
+    }
+    Ok(Some(text))
+}
+
+/// The git actions that need the floor's ask: some rule offers the tool, and
+/// no layer's `[permissions]` list names it.
+///
+/// "Offers" is the floor `tool(*)` when no layer lists a `tool(...)` allow or
+/// ask, otherwise a listed pattern that matches (`tool(*)`, `tool(git.*)` is
+/// naming, so it is excluded above). A layer that lists only `tool(builtin.read)`
+/// offers one tool, and an ask rule for `git.push` must not add it back.
+fn unnamed_git_actions(files: &[LayerFile]) -> Vec<orrery_policy::git::GitAction> {
+    let mut named: Vec<String> = Vec::new();
+    let mut offered: Vec<String> = Vec::new();
+    for file in files {
+        let Ok(value) = file.text.parse::<toml::Value>() else {
+            continue;
+        };
+        for key in ["allow", "ask", "deny"] {
+            let Some(list) = value
+                .get("permissions")
+                .and_then(|p| p.get(key))
+                .and_then(toml::Value::as_array)
+            else {
+                continue;
+            };
+            for text in list.iter().filter_map(toml::Value::as_str) {
+                named.push(text.to_owned());
+                if key != "deny" && tool_pattern(text).is_some() {
+                    offered.push(text.to_owned());
+                }
+            }
+        }
+    }
+    orrery_policy::git::GitAction::ALL
+        .into_iter()
+        .filter(|a| !named.iter().any(|t| orrery_policy::git::names(t, a.tool())))
+        .filter(|a| {
+            offered.is_empty()
+                || offered
+                    .iter()
+                    .filter_map(|t| tool_pattern(t))
+                    .any(|p| match p.strip_suffix('*') {
+                        Some(prefix) => a.tool().starts_with(prefix),
+                        None => p == a.tool(),
+                    })
+        })
+        .collect()
+}
+
+/// The pattern of a `tool(<pattern>[: specifier])` rule text.
+fn tool_pattern(rule: &str) -> Option<String> {
+    let inner = rule.trim().strip_prefix("tool(")?.strip_suffix(')')?;
+    Some(inner.split(':').next().unwrap_or(inner).trim().to_owned())
 }
 
 /// Every aspect some layer has said is **permitted** — written in an `allow` or

@@ -1,0 +1,9 @@
+# ui-changes - platform plan 07: live file changes ride one CUSTOM event, `orrery.session.changes`,
+# for drawing clients (never the kernel's json output). The store keeps the latest body in `changes`:
+# `files` is the whole set and replaces the last one wholesale; a `clean` entry in it is dropped.
+{"ev":{"seq":1,"type":"RUN_STARTED","threadId":"sess-1","runId":"turn-1"}}
+{"ev":{"seq":2,"type":"RUN_FINISHED","threadId":"sess-1","runId":"turn-1"}}
+{"ev":{"seq":3,"type":"CUSTOM","name":"orrery.session.changes","value":{"changed":[{"path":"src/a.rs","kind":"modified","add":2,"del":1},{"path":"new.rs","kind":"added","add":12,"del":0}],"files":[{"path":"src/a.rs","kind":"modified","add":2,"del":1},{"path":"new.rs","kind":"added","add":12,"del":0}],"totals":{"files":2,"add":14,"del":1}}}}
+{"expect":{"last_seq":3,"live":null,"gaps":[],"turns":[{"id":"turn-1","settled":true,"cancelled":false,"error":null,"surfaces":[],"prompts":[]}],"changes":{"changed":[{"path":"src/a.rs","kind":"modified","add":2,"del":1},{"path":"new.rs","kind":"added","add":12,"del":0}],"files":[{"path":"src/a.rs","kind":"modified","add":2,"del":1},{"path":"new.rs","kind":"added","add":12,"del":0}],"totals":{"files":2,"add":14,"del":1}}}}
+{"ev":{"seq":4,"type":"CUSTOM","name":"orrery.session.changes","value":{"changed":[{"path":"src/a.rs","kind":"clean","add":0,"del":0}],"files":[{"path":"new.rs","kind":"added","add":12,"del":0},{"path":"src/a.rs","kind":"clean","add":0,"del":0}],"totals":{"files":1,"add":12,"del":0}}}}
+{"expect":{"last_seq":4,"live":null,"gaps":[],"turns":[{"id":"turn-1","settled":true,"cancelled":false,"error":null,"surfaces":[],"prompts":[]}],"changes":{"changed":[{"path":"src/a.rs","kind":"clean","add":0,"del":0}],"files":[{"path":"new.rs","kind":"added","add":12,"del":0}],"totals":{"files":1,"add":12,"del":0}}}}

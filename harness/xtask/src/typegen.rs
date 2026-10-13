@@ -14,7 +14,7 @@ use std::process::Command;
 
 use orrery_proto::{
     Budget, Event, Grant, LoadOutcome, Message, Request, Surface, SurfacePatch, ToolDescriptor,
-    AnimDef, UiDoc, Usage,
+    AnimDef, SessionChanges, UiDoc, Usage,
 };
 
 /// The version of the TypeScript emitter, pinned.
@@ -49,6 +49,7 @@ struct Protocol {
     tool_descriptor: ToolDescriptor,
     ui: UiDoc,
     anim: AnimDef,
+    session_changes: SessionChanges,
 }
 
 /// The file names written into `harness/protocol`.

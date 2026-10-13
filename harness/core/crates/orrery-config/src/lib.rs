@@ -31,6 +31,7 @@ pub mod explain;
 pub mod import;
 pub mod layer;
 pub mod merge;
+pub mod node;
 pub mod profile;
 pub mod provenance;
 pub mod trust;

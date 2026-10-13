@@ -33,6 +33,6 @@ pub use encode::Encoder;
 pub use event::{AguiEvent, Frame, PatchOp};
 pub use patch::apply_patch;
 pub use map::{
-    ANIM, OUT_OF_ORDER, anim_frame, CONSENT_REQUEST, CONSENT_RESOLVED, SURFACES_ROOT, TURN_CANCELLED, UI_KEY, UI_ROOT, field_pointer,
+    ANIM, OUT_OF_ORDER, SESSION_CHANGES, anim_frame, changes_event, CONSENT_REQUEST, CONSENT_RESOLVED, SURFACES_ROOT, TURN_CANCELLED, UI_KEY, UI_ROOT, field_pointer,
     surface_pointer,
 };

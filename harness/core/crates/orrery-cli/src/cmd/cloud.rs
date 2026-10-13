@@ -33,7 +33,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine as _;
-use orrery_relay::cloud::{Cloud, CloudError, Issued, PairStart, SessionReport};
+use orrery_relay::cloud::{Cloud, CloudError, ExtensionReport, Issued, PairStart, SessionReport};
 use orrery_transport::auth::NodeKey;
 use orrery_transport::node::Sessions;
 use serde::{Deserialize, Serialize};
@@ -121,7 +121,7 @@ fn runtime() -> tokio::runtime::Runtime {
         .unwrap_or_else(|e| fail(Exit::Kernel, format!("could not start a runtime: {e}")))
 }
 
-fn host_name() -> String {
+pub(crate) fn host_name() -> String {
     ["COMPUTERNAME", "HOSTNAME"]
         .iter()
         .find_map(|v| std::env::var(v).ok().filter(|h| !h.trim().is_empty()))
@@ -348,6 +348,24 @@ pub fn join(
                 "the configuration was not fetched yet ({e}); the node fetches it when it runs"
             ));
         }
+    }
+    // A cloud instance's join file: the instance has nobody to type the next
+    // command, so joining also starts the node and installs it to start at
+    // every boot (cloud-init runs this one line).
+    if env_file.is_some() && crate::cmd::node::running(&dir).is_none() {
+        report.eprint();
+        let workspaces = dir.join("workspaces");
+        let _ = std::fs::create_dir_all(&workspaces);
+        crate::cmd::node::up_with(
+            cli,
+            true,
+            vec![
+                "--workspace".to_owned(),
+                workspaces.display().to_string(),
+                "node".to_owned(),
+                "up".to_owned(),
+            ],
+        );
     }
     report = if crate::cmd::node::running(&dir).is_some() {
         report.step(
@@ -580,7 +598,12 @@ async fn reauth(cloud: &Cloud, key: &NodeKey, dir: &Path, machine_id: &str) -> O
 /// Start the relay link, the heartbeat and the config refresh, when this
 /// node has joined. Call it on the node's runtime.
 #[must_use]
-pub fn start(dir: &Path, sessions: Arc<Sessions>, tick: Duration) -> Option<Joined> {
+pub fn start(
+    dir: &Path,
+    sessions: Arc<Sessions>,
+    tick: Duration,
+    extensions: Vec<ExtensionReport>,
+) -> Option<Joined> {
     let enrolment = node_cloud(dir)?;
     let key = match NodeKey::load_or_create(dir) {
         Ok(key) => Arc::new(key),
@@ -592,6 +615,7 @@ pub fn start(dir: &Path, sessions: Arc<Sessions>, tick: Duration) -> Option<Join
     let cloud = Cloud::new(&enrolment.cloud_url);
     let token = Arc::new(Mutex::new(enrolment.token.clone()));
     let fetch_now = Arc::new(tokio::sync::Notify::new());
+    let commands_now = Arc::new(tokio::sync::Notify::new());
     let dir = dir.to_path_buf();
 
     let renew = {
@@ -617,34 +641,49 @@ pub fn start(dir: &Path, sessions: Arc<Sessions>, tick: Duration) -> Option<Join
         tick,
         reauth: Some(renew.clone()),
         on_hint: Some({
-            let fetch_now = Arc::clone(&fetch_now);
-            Arc::new(move |what: &str| {
-                if what == "config" {
-                    fetch_now.notify_one();
-                }
+            let (fetch_now, commands_now) = (Arc::clone(&fetch_now), Arc::clone(&commands_now));
+            Arc::new(move |what: &str| match what {
+                "config" => fetch_now.notify_one(),
+                "commands" => commands_now.notify_one(),
+                _ => {}
             })
         }),
         backoff: Duration::from_secs(1),
     });
 
-    let heartbeat = {
-        let (cloud, token, renew) = (cloud.clone(), Arc::clone(&token), renew.clone());
+    let commands = {
+        let (cloud, token, sessions, commands_now) = (
+            cloud.clone(),
+            Arc::clone(&token),
+            Arc::clone(&sessions),
+            Arc::clone(&commands_now),
+        );
         tokio::spawn(async move {
             loop {
-                let reports: Vec<SessionReport> = sessions
-                    .list()
-                    .into_iter()
-                    .map(|s| SessionReport {
-                        id: s.id,
-                        title: s.label,
-                        // What a session is doing is not on the table yet:
-                        // "idle" until the hub reports runs (decision 0045).
-                        state: "idle".to_owned(),
-                        needs_you: false,
-                    })
-                    .collect();
                 let held = token.lock().expect("token").clone();
-                if let Err(e) = cloud.heartbeat(&held, &reports).await {
+                run_commands(&cloud, &held, &sessions).await;
+                tokio::select! {
+                    () = tokio::time::sleep(CONFIG_REFRESH) => {}
+                    () = commands_now.notified() => {}
+                }
+            }
+        })
+    };
+    let heartbeat = {
+        let (cloud, token, renew) = (cloud.clone(), Arc::clone(&token), renew.clone());
+        let commands_now = Arc::clone(&commands_now);
+        tokio::spawn(async move {
+            loop {
+                let reports = session_reports(&sessions.list());
+                let held = token.lock().expect("token").clone();
+                let answered = cloud.heartbeat(&held, &reports, &extensions).await;
+                // A node that missed a hint learns from the heartbeat's answer.
+                if let Ok(answer) = &answered
+                    && pending(&answer["pending_commands"])
+                {
+                    commands_now.notify_one();
+                }
+                if let Err(e) = answered {
                     if e.is_unauthorized() {
                         if let Some(fresh) = renew().await {
                             *token.lock().expect("token") = fresh;
@@ -682,13 +721,114 @@ pub fn start(dir: &Path, sessions: Arc<Sessions>, tick: Duration) -> Option<Join
     };
     Some(Joined {
         _link: link,
-        tasks: vec![heartbeat, config],
+        tasks: vec![heartbeat, config, commands],
     })
+}
+
+/// Whether a heartbeat's `pending_commands` says there is work: a count, or
+/// a list.
+fn pending(v: &serde_json::Value) -> bool {
+    v.as_u64().is_some_and(|n| n > 0) || v.as_array().is_some_and(|a| !a.is_empty())
+}
+
+/// Do what the control plane queued (platform plan 07, harness decision
+/// 0046 §2): `start_session` is `sessions.new` under the id the cloud gave
+/// it, `stop_session` is `sessions.end`. Each is acknowledged, with the
+/// reason when it failed.
+pub async fn run_commands(cloud: &Cloud, token: &str, sessions: &Arc<Sessions>) {
+    let list = match cloud.node_commands(token).await {
+        Ok(list) => list,
+        Err(e) => {
+            tracing::debug!(error = %e, "could not fetch the node's commands");
+            return;
+        }
+    };
+    for c in list["commands"].as_array().cloned().unwrap_or_default() {
+        let Some(id) = c["id"].as_str() else { continue };
+        let session = c["session_id"].as_str().map(str::to_owned);
+        let text = |k: &str| c["args"][k].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+        let failed: Option<String> = match c["kind"].as_str() {
+            Some("start_session") => {
+                let spec = orrery_transport::node::NewSession {
+                    session,
+                    repo: text("repo"),
+                    branch: text("branch"),
+                    agent: text("agent"),
+                    prompt: c["prompt"].as_str().map(str::to_owned),
+                };
+                sessions.start(spec).await.err()
+            }
+            Some("stop_session") => match session {
+                Some(s) => sessions.end(&s).err(),
+                None => Some("stop_session names no session".to_owned()),
+            },
+            Some(other) => Some(format!(
+                "`{other}` is not something this node does yet; restart the node on the machine (`orrery node down && orrery node up`)"
+            )),
+            None => Some("a command with no kind".to_owned()),
+        };
+        if let Err(e) = cloud.node_ack(token, id, failed.as_deref()).await {
+            tracing::warn!(command = id, error = %e, "could not acknowledge a command");
+        }
+    }
+}
+
+/// The sessions of a heartbeat: what each is doing, read off its frames
+/// (`running`, `waiting`, `done`, `failed`, `idle`), and whether it waits
+/// for the person.
+#[must_use]
+pub fn session_reports(list: &[orrery_transport::node::SessionInfo]) -> Vec<SessionReport> {
+    list.iter()
+        .map(|s| SessionReport {
+            id: s.id.clone(),
+            title: s
+                .repo
+                .as_ref()
+                .map(|r| format!("{} · {}", r.repo, r.branch))
+                .or_else(|| s.label.clone()),
+            state: if s.state.is_empty() {
+                "idle".to_owned()
+            } else {
+                s.state.clone()
+            },
+            needs_you: s.needs_you,
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_heartbeat_carries_state_and_the_inventory() {
+        let info = orrery_transport::node::SessionInfo {
+            id: "s1".into(),
+            label: Some("/w".into()),
+            clients: 0,
+            last_seq: Some(4),
+            started_ms: 1,
+            state: "waiting".into(),
+            needs_you: true,
+            repo: None,
+        };
+        let reports = session_reports(&[info]);
+        let body = orrery_relay::cloud::heartbeat_body(
+            &reports,
+            &[ExtensionReport {
+                id: "git".into(),
+                version: "0.1.0".into(),
+                source: "builtin".into(),
+            }],
+        );
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "sessions": [{ "id": "s1", "title": "/w", "state": "waiting", "needs_you": true }],
+                "extensions": [{ "id": "git", "version": "0.1.0", "source": "builtin" }],
+            })
+        );
+    }
 
     #[test]
     fn a_machine_is_picked_by_id_or_name() {

@@ -84,26 +84,28 @@ pub enum Inbound {
     Frame(Frame),
 }
 
-/// Answer one control request a frame-carrying transport received as text
-/// (`raw` is the request's JSON): the node's own questions by the table, the
-/// rest by the connection's session.
+/// Answer one control request a frame-carrying transport received
+/// (`raw` is the request's JSON): the node's own questions by the table
+/// (`sessions.list`, `sessions.new`, `sessions.end`, `node.stop`), the rest by
+/// the connection's session.
 ///
 /// `local` is whether the client is on this machine, which `node.stop`
 /// requires.
-#[must_use]
-pub fn answer(
+pub async fn answer(
     sessions: &crate::node::Sessions,
     session: &crate::node::NodeSession,
     raw: serde_json::Value,
     local: bool,
 ) -> Reply {
-    use crate::listener::http::{NODE_STOP, SESSIONS_LIST};
+    use crate::listener::http::NODE_STOP;
     let req_id = raw
         .get("id")
         .and_then(serde_json::Value::as_str)
         .map(str::to_owned);
+    if let Some(reply) = sessions.node_request(&raw).await {
+        return reply;
+    }
     match raw.get("t").and_then(serde_json::Value::as_str) {
-        Some(SESSIONS_LIST) => return Reply::ok(req_id, sessions.list_value()),
         Some(NODE_STOP) if local => {
             return if sessions.stop() {
                 Reply::ok(req_id, serde_json::json!({ "stopping": true }))
