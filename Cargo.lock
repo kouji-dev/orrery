@@ -6799,6 +6799,7 @@ dependencies = [
  "clap",
  "futures-util",
  "gix",
+ "libc",
  "notify",
  "orrery-agui",
  "orrery-config",

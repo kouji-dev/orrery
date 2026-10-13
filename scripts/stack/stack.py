@@ -78,6 +78,9 @@ RELAY_TOKEN = "dev-relay-token"
 EMAIL = "dev@orrery.local"
 MAGIC = re.compile(r"(https?://[^\s\"']+/api/v1/auth/magic/verify\?token=[A-Za-z0-9_\-]+)")
 LABEL = "orrery.stack"
+# `up --fake-cloud`: where the stand-ins listen (walkthrough.py instance starts them).
+FAKE = {"hetzner": 8933, "stripe": 12111, "registry": 5055, "release": 8871,
+        "boot_image": "orrery-ubu-cloudinit:24.04", "webhook_secret": "whsec_rehearsal"}
 
 
 # ------------------------------------------------------------------ helpers
@@ -123,13 +126,15 @@ def free_port(preferred):
     return p
 
 
-def http(method, url, body=None, token=None, follow=True):
+def http(method, url, body=None, token=None, follow=True, cookie=None):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     if data is not None:
         req.add_header("Content-Type", "application/json")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
+    if cookie:
+        req.add_header("Cookie", cookie)
     opener = urllib.request.build_opener() if follow else urllib.request.build_opener(NoRedirect)
     try:
         with opener.open(req, timeout=15) as r:
@@ -271,23 +276,27 @@ class Stack:
             return f.read()
 
     def magic_link(self, seen=0):
-        """Ask for a sign-in mail; the dev mailer logs the link."""
+        """Ask for a sign-in mail; the dev mailer logs the link. Returns the link and
+        the `orrery_signin` cookie it is bound to (it works only with that cookie)."""
         before = len(MAGIC.findall(self.log_text("cloud.log")))
-        st, _, _ = self.api("POST", "/auth/magic/start", {"email": EMAIL}, token="-")
+        st, _, headers = self.api("POST", "/auth/magic/start", {"email": EMAIL}, token="-")
         if st != 202:
             die(f"magic link: HTTP {st}")
+        m = re.search(r"orrery_signin=([^;]+)", " ".join(headers.get_all("Set-Cookie") or []))
+        if not m:
+            die("magic link: the cloud set no orrery_signin cookie")
         end = time.time() + 15
         while time.time() < end:
             links = MAGIC.findall(self.log_text("cloud.log"))
             if len(links) > before:
-                return links[-1]
+                return links[-1], f"orrery_signin={m.group(1)}"
             time.sleep(0.2)
         die("the cloud did not log a sign-in link (is CLOUD_DEV=1?)")
 
     def sign_in(self):
         """A web session for this script: a magic link, verified, its cookie kept as a bearer."""
-        link = self.magic_link()
-        st, _, headers = http("GET", link, follow=False)
+        link, cookie = self.magic_link()
+        st, _, headers = http("GET", link, follow=False, cookie=cookie)
         cookie = " ".join(headers.get_all("Set-Cookie") or [])
         m = re.search(r"orrery_session=([^;]+)", cookie)
         if not m:
@@ -382,6 +391,11 @@ class Stack:
         if ca:
             # The cloud calls the relay's `/hint` over TLS too: it trusts the dev CA the same way.
             cloud_env["CLOUD_TLS_CA"] = ca
+        if a.fake_cloud:
+            cloud_env.update(self.fake_cloud_env())
+        # `--cloud-env`: e.g. CLOUD_PROVIDER=fake-hetzner, STRIPE_API_BASE (walkthrough.py instance).
+        cloud_env.update(dict(kv.split("=", 1) for kv in (a.cloud_env or [])))
+        self.state["cloud_env"] = a.cloud_env or []
         cloud = spawn([os.path.join(self.bin, "orrery-cloud-stack" + EXE)], cloud_env,
                       os.path.join(self.logs, "cloud.log"))
         self.state["pids"]["cloud"] = cloud.pid
@@ -425,9 +439,11 @@ class Stack:
                 break
             time.sleep(0.5)
         say(f"machine presence: {presence}")
-        link = self.magic_link()
+        # A magic link works only in the browser that asked for it (security
+        # review M3), so the person asks from the sign-in page; the dev mailer
+        # logs the link to cloud.log.
         say("")
-        say(f"  SIGN IN -> {link}")
+        say(f"  SIGN IN -> {a.web_url or self.state['cloud_url']}/sign-in  (email {EMAIL}; the link is logged to {os.path.join(self.logs, 'cloud.log')})")
         say("")
         say(f"  orrery    {self.orrery}   (HOME={self.home})")
         say(f"  logs      {self.logs}")
@@ -479,6 +495,31 @@ class Stack:
                     f'orrery_binary = "{toml(self.linux_bin(a))}"\nidle_minutes = {a.idle_minutes}\n'
                     f'workspaces = "{toml(os.path.join(self.dir, "workspaces"))}"\n')
         say(f"container node: image {STANDIN}, idle_minutes {a.idle_minutes}")
+
+    def fake_cloud_env(self):
+        """`--fake-cloud`: instances on the fake Hetzner booting each server's
+        user data in a systemd + cloud-init container, billing on stripe-mock,
+        the universal image and the release from local stand-ins. The ports are
+        fixed; `walkthrough.py instance` starts what listens on them."""
+        fake = os.path.join(self.dir, "fake-hetzner")
+        os.makedirs(fake, exist_ok=True)
+        daemon = os.path.join(fake, "daemon.json")
+        with open(daemon, "w", newline=chr(10)) as f:
+            # The stand-in registry is plain HTTP; ghcr.io (the real image) is TLS.
+            json.dump({"insecure-registries": [f"host.docker.internal:{FAKE['registry']}"]}, f)
+        say(f"fake cloud    Hetzner 127.0.0.1:{FAKE['hetzner']} (boots {FAKE['boot_image']}), "
+            f"stripe-mock :{FAKE['stripe']}, registry :{FAKE['registry']}, release :{FAKE['release']}")
+        return {
+            "CLOUD_PROVIDER": "fake-hetzner", "FAKE_HETZNER_BIND": f"127.0.0.1:{FAKE['hetzner']}",
+            "FAKE_HETZNER_BOOT_IMAGE": FAKE["boot_image"], "FAKE_HETZNER_DIR": fake,
+            "FAKE_HETZNER_HOST_ALIAS": "host.docker.internal", "FAKE_HETZNER_DOCKER_CONFIG": daemon,
+            "FAKE_HETZNER_LABEL": f"{LABEL}={os.path.basename(self.dir)}",
+            "FAKE_HETZNER_CREATE_DELAY_MS": "8000",
+            "CLOUD_INSTALL_URL": f"http://host.docker.internal:{FAKE['release']}/install.sh",
+            "CLOUD_IMAGE": f"host.docker.internal:{FAKE['registry']}/orrery-standin:1",
+            "STRIPE_SECRET_KEY": "sk_test_123", "STRIPE_API_BASE": f"http://127.0.0.1:{FAKE['stripe']}",
+            "STRIPE_WEBHOOK_SECRET": FAKE["webhook_secret"], "STRIPE_PRICES": "cx23=price_1,cx33=price_2,cx43=price_3",
+        }
 
     SET_MARK = "# --- stack.py --set (rewritten on each call) ---"
 
@@ -551,8 +592,13 @@ class Stack:
             say(f"{name:<6} pid {pid}: {stop_pid(pid, self.bin)}")
         tag = f"label={LABEL}={os.path.basename(self.dir)}"
         ids = subprocess.run(["docker", "ps", "-aq", "--filter", tag], capture_output=True, text=True, check=False).stdout.split()
+        # A fake Hetzner server's disk is two named volumes (`<name>-docker`, `<name>-containerd`).
+        disks = subprocess.run(["docker", "ps", "-a", "--filter", tag, "--filter", "label=orrery.fake-hetzner.server",
+                                "--format", "{{.Names}}"], capture_output=True, text=True, check=False).stdout.split()
         for i in ids:
             subprocess.run(["docker", "rm", "-f", "-v", i], capture_output=True, check=False)
+        for n in disks:
+            subprocess.run(["docker", "volume", "rm", f"{n}-docker", f"{n}-containerd"], capture_output=True, check=False)
         nets = subprocess.run(["docker", "network", "ls", "-q", "--filter", tag], capture_output=True, text=True,
                               check=False).stdout.split()
         for n in nets:
@@ -650,6 +696,10 @@ def main():
                     help="fixture streams for the node, one per pass (default: text-turn)")
     ap.add_argument("--set", action="append", default=None, metavar="SECTION.KEY=VALUE",
                     help="a config.toml key for the node, e.g. session.memory=256m (repeatable)")
+    ap.add_argument("--fake-cloud", action="store_true",
+                    help="up: instances on a fake Hetzner that boots the user data in a container, billing on stripe-mock")
+    ap.add_argument("--cloud-env", action="append", default=None, metavar="NAME=VALUE",
+                    help="up: an environment variable for orrery-cloud, e.g. CLOUD_PROVIDER=fake-hetzner (repeatable)")
     ap.add_argument("--node-env", action="append", default=None, metavar="NAME=VALUE",
                     help="an environment variable for the node, e.g. ORRERY_NODE_STATS_SECS=3 (tests' knobs)")
     ap.add_argument("--instance-name", default="stack-instance", help="instance: its name")

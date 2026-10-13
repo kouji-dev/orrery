@@ -113,11 +113,23 @@ async fn sign_in_resp(app: &TestApp, email: &str) -> (Resp, String) {
     )
     .await;
     assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    // The link works in the browser that asked for it (its `orrery_signin` cookie).
+    let browser = format!(
+        "orrery_signin={}",
+        r.cookie("orrery_signin").expect("orrery_signin")
+    );
     let t = {
         let sent = app.mailer.sent.lock().unwrap();
         magic_token_from(&sent.last().expect("a mail").2)
     };
-    let r = get(app, &format!("/api/v1/auth/magic/verify?token={t}"), None).await;
+    let r = send(
+        app,
+        Method::GET,
+        &format!("/api/v1/auth/magic/verify?token={t}"),
+        &[("cookie", browser.as_str())],
+        None,
+    )
+    .await;
     assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.text);
     let s = r.cookie("orrery_session").unwrap();
     (r, s)
@@ -507,7 +519,7 @@ async fn notify_keys_are_validated_kept_off_nodes_and_honoured_by_push() {
         &app,
         "/api/v1/push/subscriptions",
         Some(&web),
-        json!({ "endpoint": "https://push.test/sub/1", "keys": { "p256dh": "k", "auth": "a" } }),
+        json!({ "endpoint": "https://fcm.googleapis.com/fcm/send/sub-1", "keys": { "p256dh": "k", "auth": "a" } }),
     )
     .await;
     assert_eq!(r.status, StatusCode::CREATED);
@@ -554,7 +566,7 @@ async fn notify_keys_are_validated_kept_off_nodes_and_honoured_by_push() {
         &app,
         "/api/v1/push/subscriptions",
         Some(&web),
-        json!({ "endpoint": "https://push.test/gone/2", "keys": { "p256dh": "k", "auth": "a" } }),
+        json!({ "endpoint": "https://fcm.googleapis.com/fcm/send/gone/2", "keys": { "p256dh": "k", "auth": "a" } }),
     )
     .await;
     put(
@@ -1236,7 +1248,7 @@ async fn web_push_encrypts_the_payload_and_signs_vapid() {
     use hkdf::Hkdf;
     use orrery_cloud::crypto::{b64_decode, b64url, random_bytes};
     use orrery_cloud::integrations::{PushError, PushSender, PushTarget};
-    use orrery_cloud::webpush::{Vapid, WebPushSender};
+    use orrery_cloud::webpush::{PushEndpoints, Vapid, WebPushSender};
     use p256::ecdsa::signature::Verifier;
     use sha2::Sha256;
     use wiremock::matchers::{method, path};
@@ -1259,9 +1271,11 @@ async fn web_push_encrypts_the_payload_and_signs_vapid() {
     let ua_pub = ua.public_key().to_sec1_bytes();
     let auth = random_bytes::<16>();
     let (private, public) = Vapid::generate();
-    let sender = WebPushSender::new(
+    // The mock push service is plain HTTP on loopback: the endpoint check is off.
+    let sender = WebPushSender::with(
         Vapid::from_base64(&private, "mailto:ops@example.com").unwrap(),
         http(),
+        PushEndpoints::unchecked(),
     );
     assert_eq!(sender.public_key().unwrap(), public);
     let target = PushTarget {
@@ -2113,4 +2127,395 @@ async fn a_start_the_node_refuses_shows_why() {
     assert_eq!(r.body["state"], "cancelled");
     let r = get(&app, "/api/v1/sessions", Some(&web)).await;
     assert!(r.body["sessions"].as_array().unwrap().is_empty());
+}
+
+/// The whole Stripe flow against `stripe/stripe-mock` (Stripe's own OpenAPI
+/// spec: it validates every parameter and answers real object shapes):
+/// customer → Checkout (setup) → a signed `payment_method.attached` → a
+/// subscription per instance (price id, and inline `price_data`) → cancel on
+/// destroy → `invoice.payment_failed` / `invoice.paid` →
+/// `customer.subscription.deleted`. Webhook bodies are stripe-mock's own
+/// fixtures (event, payment method, invoice, subscription) pointed at our
+/// customer and signed with the test secret, as Stripe signs them.
+///
+/// ```text
+/// docker run --rm -p 12111:12111 stripe/stripe-mock
+/// STRIPE_MOCK_URL=http://127.0.0.1:12111 cargo test -p orrery-cloud --test production stripe_mock_ -- --ignored
+/// ```
+#[tokio::test]
+#[ignore = "needs stripe-mock: STRIPE_MOCK_URL=http://127.0.0.1:12111"]
+async fn stripe_mock_full_flow_customer_checkout_webhook_subscription_cancel() {
+    use orrery_cloud::integrations::{BillingLine, BillingProvider};
+    use orrery_cloud::stripe::Stripe;
+
+    let base = std::env::var("STRIPE_MOCK_URL")
+        .expect("STRIPE_MOCK_URL (docker run --rm -p 12111:12111 stripe/stripe-mock)");
+    let stripe = |product: Option<&str>| {
+        Stripe::new(
+            "sk_test_123".into(),
+            base.clone(),
+            http(),
+            BTreeMap::from([("cx23".to_string(), "price_1".to_string())]),
+            product.map(str::to_string),
+        )
+    };
+
+    // 1. Every call the client makes, straight against the spec.
+    let s = stripe(Some("prod_orrery"));
+    let customer = s
+        .ensure_customer("acct-1", Some("pay@example.com"))
+        .await
+        .expect("customer");
+    assert!(customer.starts_with("cus_"), "{customer}");
+    let url = s
+        .card_setup_url(&customer, "http://localhost/settings")
+        .await
+        .expect("checkout session (setup mode)");
+    assert!(url.starts_with("https://checkout.stripe.com/"), "{url}");
+    s.set_default_card(&customer, "pm_card_visa")
+        .await
+        .expect("default payment method");
+    let mut line = BillingLine {
+        instance_id: "i-1".into(),
+        size: "cx23".into(),
+        description: "Orrery Cloud instance box".into(),
+        amount_cents: 999,
+        currency: "EUR".into(),
+        anchor: orrery_cloud::routes::billing::next_invoice_ts(1_791_763_200),
+    };
+    let sub = s
+        .add_item(&customer, &line)
+        .await
+        .expect("subscription (price id)");
+    assert!(sub.starts_with("sub_"), "{sub}");
+    line.size = "cx33".into(); // no price id: inline price_data on STRIPE_PRODUCT
+    let sub2 = s
+        .add_item(&customer, &line)
+        .await
+        .expect("subscription (price_data)");
+    assert!(sub2.starts_with("sub_"), "{sub2}");
+    s.end_item(&sub).await.expect("cancel, prorated, invoiced now");
+    assert!(
+        stripe(None).add_item(&customer, &line).await.is_err(),
+        "no price and no product: refused before any call"
+    );
+
+    // 2. Through the API: card required → Checkout → webhook → instance → destroy.
+    let b2 = base.clone();
+    let app = TestApp::with(
+        |_| {},
+        move |svc| {
+            svc.billing = Arc::new(Stripe::new(
+                "sk_test_123".into(),
+                b2,
+                http(),
+                BTreeMap::from([("cx23".to_string(), "price_1".to_string())]),
+                None,
+            ))
+        },
+    );
+    let web = sign_in(&app, "pay@example.com").await;
+    let r = post(
+        &app,
+        "/api/v1/instances",
+        Some(&web),
+        json!({ "name": "box", "size": "cx23" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::PAYMENT_REQUIRED, "{}", r.text);
+    let r = post(&app, "/api/v1/billing/card", Some(&web), json!({})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(
+        r.body["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://checkout.stripe.com/"),
+        "{}",
+        r.text
+    );
+    let cust = one_string(&app, "SELECT customer_id FROM billing_customers").await;
+    assert!(cust.starts_with("cus_"), "the customer is stripe-mock's: {cust}");
+
+    let pm = stripe_fixture(&base, "/v1/payment_methods/pm_card_visa").await;
+    assert_eq!(pm["object"], "payment_method", "{pm}");
+    let (st, b) = stripe_hook(&app, &base, "payment_method.attached", pm, "evt_pm").await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    assert_eq!(b["handled"], true, "{b}");
+    let r = get(&app, "/api/v1/billing", Some(&web)).await;
+    assert_eq!(r.body["card"]["last4"], "4242", "{}", r.text);
+
+    let r = post(
+        &app,
+        "/api/v1/instances",
+        Some(&web),
+        json!({ "name": "box", "size": "cx23" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    let iid = r.body["id"].as_str().unwrap().to_string();
+    let r = get(&app, "/api/v1/billing", Some(&web)).await;
+    assert_eq!(r.body["items"].as_array().unwrap().len(), 1, "{}", r.text);
+    let ext = one_string(&app, "SELECT external_id FROM billing_items").await;
+    assert!(ext.starts_with("sub_"), "the subscription is stripe-mock's: {ext}");
+    let r = call(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/instances/{iid}"),
+        Some(&web),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let r = get(&app, "/api/v1/billing", Some(&web)).await;
+    assert!(r.body["items"].as_array().unwrap().is_empty(), "{}", r.text);
+
+    // 3. Failed invoice → past due; paid → ok; a subscription deleted in Stripe ends its line.
+    let inv = stripe_fixture(&base, "/v1/invoices/in_1").await;
+    assert_eq!(inv["object"], "invoice", "{inv}");
+    let (_, b) = stripe_hook(&app, &base, "invoice.payment_failed", inv.clone(), "evt_failed").await;
+    assert_eq!(b["handled"], true, "{b}");
+    let r = get(&app, "/api/v1/billing", Some(&web)).await;
+    assert_eq!(r.body["status"], "past_due", "{}", r.text);
+    let (_, b) = stripe_hook(&app, &base, "invoice.paid", inv, "evt_paid").await;
+    assert_eq!(b["handled"], true, "{b}");
+    let r = get(&app, "/api/v1/billing", Some(&web)).await;
+    assert_eq!(r.body["status"], "ok", "{}", r.text);
+    let r = post(
+        &app,
+        "/api/v1/instances",
+        Some(&web),
+        json!({ "name": "box2", "size": "cx23" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    let ext = one_string(
+        &app,
+        "SELECT external_id FROM billing_items WHERE ended_at IS NULL",
+    )
+    .await;
+    let mut subobj = stripe_fixture(&base, &format!("/v1/subscriptions/{ext}")).await;
+    assert_eq!(subobj["object"], "subscription", "{subobj}");
+    subobj["id"] = json!(ext);
+    let (_, b) = stripe_hook(
+        &app,
+        &base,
+        "customer.subscription.deleted",
+        subobj,
+        "evt_sub_deleted",
+    )
+    .await;
+    assert_eq!(b["handled"], true, "{b}");
+    let r = get(&app, "/api/v1/billing", Some(&web)).await;
+    assert!(r.body["items"].as_array().unwrap().is_empty(), "{}", r.text);
+}
+
+async fn one_string(app: &TestApp, sql: &'static str) -> String {
+    app.state
+        .db
+        .call(move |c| Ok(c.query_row(sql, [], |r| r.get::<_, String>(0))?))
+        .await
+        .unwrap()
+}
+
+/// A stripe-mock fixture object (its answer to a GET).
+async fn stripe_fixture(base: &str, path: &str) -> Value {
+    http()
+        .get(format!("{}{path}", base.trim_end_matches('/')))
+        .bearer_auth("sk_test_123")
+        .send()
+        .await
+        .expect("stripe-mock answers")
+        .json::<Value>()
+        .await
+        .expect("a JSON fixture")
+}
+
+/// stripe-mock's event fixture carrying `object` (pointed at the account's
+/// customer), signed with the test secret and posted to the webhook.
+async fn stripe_hook(
+    app: &TestApp,
+    base: &str,
+    kind: &str,
+    mut object: Value,
+    id: &str,
+) -> (StatusCode, Value) {
+    let mut ev = stripe_fixture(base, "/v1/events/evt_1").await;
+    assert_eq!(ev["object"], "event", "stripe-mock's event fixture: {ev}");
+    object["customer"] = json!(one_string(app, "SELECT customer_id FROM billing_customers").await);
+    ev["id"] = json!(id);
+    ev["type"] = json!(kind);
+    ev["data"] = json!({ "object": object });
+    let body = ev.to_string();
+    let sig = orrery_cloud::stripe::sign("whsec_test", app.state.now(), body.as_bytes());
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/billing/stripe/webhook")
+        .header("stripe-signature", sig)
+        .header("content-type", "application/json")
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.router().oneshot(req).await.unwrap();
+    let st = resp.status();
+    let b = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    (st, serde_json::from_slice::<Value>(&b).unwrap_or(Value::Null))
+}
+
+/// The real Hetzner client and the real provisioner against the fake
+/// Hetzner (`orrery_cloud::fake_hetzner`, no boot): request shapes the fake
+/// checks as Hetzner does (auth, required fields, user data ≤ 32 KiB, rule
+/// shape, firewall ids), and its answers parsed by the client. The walkthrough
+/// (`walkthrough.py instance`) is the same fake booting the user data.
+#[tokio::test]
+async fn fake_hetzner_answers_the_real_client_and_the_provisioner() {
+    use orrery_cloud::fake_hetzner::{FakeConfig, FakeHetzner};
+    use orrery_cloud::provider::{
+        CloudProvider, CreateFirewall, CreateServer, Hetzner, ServerStatus,
+    };
+
+    let fake = FakeHetzner::new(FakeConfig {
+        token: "htok".into(),
+        detach_after: std::time::Duration::from_millis(20),
+        ..FakeConfig::default()
+    });
+    let base = fake.serve("127.0.0.1:0").await.unwrap();
+    let wrong = Hetzner::with_base("nope".into(), base.clone(), http());
+    let e = wrong
+        .server_status("1")
+        .await
+        .expect_err("a wrong token is refused");
+    assert!(e.contains("401") && e.contains("unable to authenticate"), "{e}");
+
+    let h = Hetzner::with_base("htok".into(), base.clone(), http());
+    let fw = h
+        .create_firewall(CreateFirewall {
+            name: "orrery-1".into(),
+            allow_ssh: true,
+            labels: BTreeMap::new(),
+        })
+        .await
+        .unwrap();
+    h.set_firewall_ssh(&fw, false).await.unwrap();
+    let req = |name: &str, user_data: String, fws: Vec<String>| CreateServer {
+        name: name.into(),
+        server_type: "cx23".into(),
+        location: "fsn1".into(),
+        image: "ubuntu-24.04".into(),
+        user_data,
+        labels: BTreeMap::from([("orrery-instance".into(), "i1".into())]),
+        firewall_ids: fws,
+    };
+    let e = h
+        .create_server(req("big", "x".repeat(40_000), vec![]))
+        .await
+        .expect_err("user data over 32 KiB");
+    assert!(e.contains("422"), "{e}");
+    let e = h
+        .create_server(req("nofw", String::new(), vec!["999".into()]))
+        .await
+        .expect_err("an unknown firewall");
+    assert!(e.contains("404"), "{e}");
+    let info = h
+        .create_server(req("orrery-1", "#cloud-config\n".into(), vec![fw.clone()]))
+        .await
+        .unwrap();
+    assert!(info.ipv4.is_some());
+    assert_eq!(h.server_status(&info.id).await.unwrap(), ServerStatus::Running);
+    h.power_off(&info.id).await.unwrap();
+    assert_eq!(h.server_status(&info.id).await.unwrap(), ServerStatus::Off);
+    h.power_on(&info.id).await.unwrap();
+    h.reboot(&info.id).await.unwrap();
+    let e = h.delete_firewall(&fw).await.expect_err("still attached");
+    assert!(e.contains("409") && e.contains("in use"), "{e}");
+    h.destroy(&info.id).await.unwrap();
+    h.destroy(&info.id).await.expect("already gone counts as deleted");
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    h.delete_firewall(&fw).await.expect("detached after the delete");
+    h.delete_firewall(&fw).await.expect("already gone counts as deleted");
+
+    // The provisioner: POST /instances → firewall + server on the fake → installing;
+    // DELETE → the server and then its firewall deleted on the fake.
+    let b2 = base.clone();
+    let app = TestApp::with(
+        |_| {},
+        move |s| s.provider = Some(Arc::new(Hetzner::with_base("htok".into(), b2, http()))),
+    );
+    let web = sign_in(&app, "fake@example.com").await;
+    let r = post(
+        &app,
+        "/api/v1/instances",
+        Some(&web),
+        json!({ "name": "box", "size": "cx23" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    let iid = r.body["id"].as_str().unwrap().to_string();
+    let mut st = String::new();
+    for _ in 0..100 {
+        st = get(&app, &format!("/api/v1/instances/{iid}"), Some(&web)).await.body["state"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        if st == "installing" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(st, "installing");
+    let world: Value = http()
+        .get(format!("{base}/_fake/servers"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let server = &world["servers"][0];
+    assert_eq!(server["server_type"]["name"], "cx23", "{world}");
+    assert_eq!(server["labels"]["orrery-instance"], iid.as_str(), "{world}");
+    assert_eq!(world["firewalls"][0]["rules"], json!([]), "no inbound rule: {world}");
+    let r = call(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/instances/{iid}"),
+        Some(&web),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let mut calls = Value::Null;
+    for _ in 0..100 {
+        calls = http()
+            .get(format!("{base}/_fake/calls"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let ok = calls["calls"].as_array().unwrap().iter().any(|c| {
+            c["method"] == "DELETE"
+                && c["path"].as_str().unwrap().starts_with("/firewalls/")
+                && c["status"] == 204
+        });
+        if ok {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let seen: Vec<String> = calls["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| format!("{} {} {}", c["method"].as_str().unwrap(), c["path"].as_str().unwrap(), c["status"]))
+        .collect();
+    assert!(
+        seen.iter().any(|c| c.starts_with("DELETE /servers/") && c.ends_with(" 200")),
+        "{seen:?}"
+    );
+    assert!(
+        seen.iter().any(|c| c.starts_with("DELETE /firewalls/") && c.ends_with(" 204")),
+        "the firewall goes once Hetzner lets go of it: {seen:?}"
+    );
 }

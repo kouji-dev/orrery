@@ -116,9 +116,11 @@ async fn run() -> Result<(), String> {
 
     let github: Option<Arc<dyn GitHubOAuth>> =
         match (&cfg.github_client_id, &cfg.github_client_secret) {
-            (Some(id), Some(secret)) => Some(Arc::new(GitHubWeb::new(
+            (Some(id), Some(secret)) => Some(Arc::new(GitHubWeb::with_bases(
                 id.clone(),
                 secret.clone(),
+                cfg.github_oauth_base.clone(),
+                cfg.github_api_base.clone(),
                 http.clone(),
             ))),
             _ => {
@@ -129,7 +131,26 @@ async fn run() -> Result<(), String> {
             }
         };
     let provider: Option<Arc<dyn CloudProvider>> = match &cfg.hetzner_token {
-        Some(t) => Some(Arc::new(Hetzner::new(t.clone(), http.clone()))),
+        // A rehearsal: the real Hetzner client against the in-process fake,
+        // which can boot each server's user data in a container.
+        _ if cfg.fake_hetzner => {
+            let token = cfg
+                .hetzner_token
+                .clone()
+                .unwrap_or_else(|| "fake-hetzner".into());
+            let fake = orrery_cloud::fake_hetzner::FakeHetzner::new(
+                orrery_cloud::fake_hetzner::FakeConfig::from_env(token.clone()),
+            );
+            let bind = std::env::var("FAKE_HETZNER_BIND").unwrap_or_else(|_| "127.0.0.1:0".into());
+            let base = fake.serve(&bind).await?;
+            tracing::warn!(%base, "instances on the FAKE Hetzner (CLOUD_PROVIDER=fake-hetzner): no real server");
+            Some(Arc::new(Hetzner::with_base(token, base, http.clone())))
+        }
+        Some(t) => Some(Arc::new(Hetzner::with_base(
+            t.clone(),
+            cfg.hetzner_api_base.clone(),
+            http.clone(),
+        ))),
         None => {
             tracing::warn!("cloud instances are off: set HETZNER_TOKEN");
             None
@@ -151,10 +172,18 @@ async fn run() -> Result<(), String> {
         }
     };
     let push: Arc<dyn PushSender> = match &cfg.vapid_private_key {
-        Some(k) => Arc::new(WebPushSender::new(
-            Vapid::from_base64(k, &cfg.vapid_subject)?,
-            http.clone(),
-        )),
+        Some(k) => {
+            // Push endpoints: the known services plus CLOUD_PUSH_ENDPOINT_ALLOW;
+            // a bad entry stops the start, by name.
+            let endpoints = orrery_cloud::webpush::PushEndpoints::from_env()?;
+            if !endpoints.extra().is_empty() {
+                tracing::info!(extra = ?endpoints.extra(), "push endpoints: the known services plus CLOUD_PUSH_ENDPOINT_ALLOW");
+            }
+            Arc::new(WebPushSender::new(Vapid::from_base64(
+                k,
+                &cfg.vapid_subject,
+            )?)?)
+        }
         None => {
             tracing::warn!("Web Push is off (pushes go to the log): set VAPID_PRIVATE_KEY");
             Arc::new(LogPush)
@@ -182,7 +211,7 @@ async fn run() -> Result<(), String> {
             tracing::warn!("billing uses the recording mock (CLOUD_DEV=1): no charges");
             Arc::new(MockBilling::default())
         }
-        None if cfg.hetzner_token.is_some() => {
+        None if cfg.hetzner_token.is_some() && !cfg.fake_hetzner => {
             return Err("HETZNER_TOKEN is set without STRIPE_SECRET_KEY: instances would run unbilled. Set Stripe, or CLOUD_DEV=1".into());
         }
         None => Arc::new(MockBilling::default()),

@@ -29,14 +29,38 @@ pub trait GitHubOAuth: Send + Sync {
 pub struct GitHubWeb {
     client_id: String,
     client_secret: String,
+    /// `https://github.com` (authorize, access_token), no trailing slash.
+    oauth_base: String,
+    /// `https://api.github.com` (`/user`, `/user/emails`), no trailing slash.
+    api_base: String,
     http: reqwest::Client,
 }
 
 impl GitHubWeb {
     pub fn new(client_id: String, client_secret: String, http: reqwest::Client) -> Self {
+        Self::with_bases(
+            client_id,
+            client_secret,
+            "https://github.com".into(),
+            "https://api.github.com".into(),
+            http,
+        )
+    }
+
+    /// Another GitHub: Enterprise, or the stand-in of the real-stack e2e
+    /// (`GITHUB_OAUTH_BASE`, `GITHUB_API_BASE`).
+    pub fn with_bases(
+        client_id: String,
+        client_secret: String,
+        oauth_base: String,
+        api_base: String,
+        http: reqwest::Client,
+    ) -> Self {
         Self {
             client_id,
             client_secret,
+            oauth_base: oauth_base.trim_end_matches('/').to_string(),
+            api_base: api_base.trim_end_matches('/').to_string(),
             http,
         }
     }
@@ -59,7 +83,8 @@ pub fn url_encode(s: &str) -> String {
 impl GitHubOAuth for GitHubWeb {
     fn authorize_url(&self, state: &str, redirect_uri: &str) -> String {
         format!(
-            "https://github.com/login/oauth/authorize?client_id={}&redirect_uri={}&scope={}&state={}",
+            "{}/login/oauth/authorize?client_id={}&redirect_uri={}&scope={}&state={}",
+            self.oauth_base,
             url_encode(&self.client_id),
             url_encode(redirect_uri),
             url_encode("read:user user:email"),
@@ -87,7 +112,7 @@ impl GitHubOAuth for GitHubWeb {
         }
         let token: TokenResp = self
             .http
-            .post("https://github.com/login/oauth/access_token")
+            .post(format!("{}/login/oauth/access_token", self.oauth_base))
             .header("accept", "application/json")
             .header("content-type", "application/x-www-form-urlencoded")
             .body(format!(
@@ -108,22 +133,22 @@ impl GitHubOAuth for GitHubWeb {
                 .error_description
                 .unwrap_or_else(|| "github returned no access token".into())
         })?;
-        let get = |url: &'static str| {
+        let get = |path: &'static str| {
             self.http
-                .get(url)
+                .get(format!("{}{path}", self.api_base))
                 .bearer_auth(&access)
                 .header("user-agent", "orrery-cloud")
                 .header("accept", "application/vnd.github+json")
                 .send()
         };
-        let user: User = get("https://api.github.com/user")
+        let user: User = get("/user")
             .await
             .and_then(|r| r.error_for_status())
             .map_err(|e| format!("github user: {e}"))?
             .json()
             .await
             .map_err(|e| format!("github user: {e}"))?;
-        let emails: Vec<Email> = match get("https://api.github.com/user/emails").await {
+        let emails: Vec<Email> = match get("/user/emails").await {
             Ok(r) if r.status().is_success() => r.json().await.unwrap_or_default(),
             _ => Vec::new(),
         };

@@ -17,7 +17,18 @@ pub struct Config {
     pub master_key: [u8; 32],
     pub github_client_id: Option<String>,
     pub github_client_secret: Option<String>,
+    /// Where the browser authorizes and the server exchanges the code
+    /// (`GITHUB_OAUTH_BASE`, default `https://github.com`), no trailing slash.
+    pub github_oauth_base: String,
+    /// GitHub's REST API (`GITHUB_API_BASE`, default `https://api.github.com`).
+    /// Both point at a stand-in GitHub in the real-stack e2e.
+    pub github_api_base: String,
     pub hetzner_token: Option<String>,
+    /// Hetzner's API root (`HETZNER_API_BASE`, default `https://api.hetzner.cloud/v1`).
+    pub hetzner_api_base: String,
+    /// `CLOUD_PROVIDER=fake-hetzner` (with `CLOUD_DEV=1`): instances on the
+    /// in-process fake Hetzner ([`crate::fake_hetzner`]), for rehearsals.
+    pub fake_hetzner: bool,
     /// Optional Hetzner firewall id attached to every instance (decision 0008: no inbound).
     pub hetzner_firewall_id: Option<String>,
     /// Bearer the relay presents to the presence hook. Unset disables the hook.
@@ -128,7 +139,31 @@ impl Config {
             master_key,
             github_client_id: var("GITHUB_CLIENT_ID"),
             github_client_secret: var("GITHUB_CLIENT_SECRET"),
+            github_oauth_base: var("GITHUB_OAUTH_BASE")
+                .map(|v| v.trim_end_matches('/').to_string())
+                .unwrap_or_else(|| "https://github.com".into()),
+            github_api_base: var("GITHUB_API_BASE")
+                .map(|v| v.trim_end_matches('/').to_string())
+                .unwrap_or_else(|| "https://api.github.com".into()),
             hetzner_token: var("HETZNER_TOKEN"),
+            hetzner_api_base: var("HETZNER_API_BASE")
+                .map(|v| v.trim_end_matches('/').to_string())
+                .unwrap_or_else(|| "https://api.hetzner.cloud/v1".into()),
+            fake_hetzner: match var("CLOUD_PROVIDER").as_deref() {
+                None | Some("hetzner") => false,
+                Some("fake-hetzner") if dev => true,
+                Some("fake-hetzner") => {
+                    return Err(
+                        "CLOUD_PROVIDER=fake-hetzner is for rehearsals only: set CLOUD_DEV=1 too"
+                            .into(),
+                    );
+                }
+                Some(other) => {
+                    return Err(format!(
+                        "CLOUD_PROVIDER=`{other}` is unknown: use hetzner (the default) or fake-hetzner"
+                    ));
+                }
+            },
             hetzner_firewall_id: var("HETZNER_FIREWALL_ID"),
             relay_token: var("RELAY_TOKEN"),
             image: var("CLOUD_IMAGE")
@@ -172,7 +207,11 @@ impl Config {
             master_key: [7u8; 32],
             github_client_id: Some("test-client".into()),
             github_client_secret: Some("test-secret".into()),
+            github_oauth_base: "https://github.test".into(),
+            github_api_base: "https://api.github.test".into(),
             hetzner_token: None,
+            hetzner_api_base: "https://api.hetzner.test/v1".into(),
+            fake_hetzner: false,
             hetzner_firewall_id: None,
             relay_token: Some("relay-secret".into()),
             relay_url: "wss://relay.test".into(),

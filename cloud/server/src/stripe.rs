@@ -189,8 +189,11 @@ impl BillingProvider for Stripe {
                 &[
                     ("mode", "setup".into()),
                     ("customer", customer.into()),
+                    // No `payment_method_types`: the account's dynamic payment
+                    // methods (cards on by default) decide, and setup mode then
+                    // needs the currency. Stripe's current API rejects the
+                    // list here (found against stripe-mock, 2026-10-13).
                     ("currency", "eur".into()),
-                    ("payment_method_types[0]", "card".into()),
                     ("success_url", format!("{return_url}{sep}card=added")),
                     ("cancel_url", format!("{return_url}{sep}card=cancelled")),
                 ],

@@ -533,17 +533,403 @@ def diagnosis(s, only):
             check(f"{name}: ran to the end", False, repr(e))
 
 
+# ------------------------------------------------------------------ instance
+#
+# A cloud instance rehearsed end to end on protocol-faithful fakes (stack.py
+# up --fake-cloud): the fake Hetzner boots the user data the cloud renders in
+# a systemd + cloud-init container, billing runs on stripe-mock, the image
+# comes from a local registry and `orrery` from a local release. Then a
+# provider key set in the web app (a secret) reaches the instance through the
+# vault, a container session on the instance runs a fixture turn through the
+# relay with it, power off/on, destroy, and the account is closed with an
+# instance present. docs/stack-walkthrough.md "Instance rehearsal".
+
+INSTANCE_SECRET = "sk-rehearsal-" + "7c41d9e2b5a8f063"
+F = stack.FAKE
+
+
+def docker(*args, check=False, input=None):
+    r = subprocess.run(["docker", *args], capture_output=True, text=True, check=False, input=input,
+                       encoding="utf-8", errors="replace", env=dict(os.environ, MSYS_NO_PATHCONV="1"))
+    if check and r.returncode != 0:
+        stack.die(f"docker {' '.join(args[:3])} failed: {r.stderr[-400:]}")
+    return r
+
+
+def get_json(url, timeout=5):
+    import urllib.request  # noqa: PLC0415
+    with urllib.request.urlopen(url, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def answers(url):
+    try:
+        get_json(url, 2)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+class Aux:
+    """What --fake-cloud's URLs point at: stripe-mock, a registry with the
+    stand-in image, a release of the Linux `orrery`. Started here, stopped here."""
+
+    def __init__(self, s, linux_bin):
+        self.s, self.procs, self.containers = s, [], []
+        if stack.port_free(F["stripe"]):
+            docker("run", "-d", "--rm", "--name", "orrery-stripe-mock", "--label", "orrery-stack-test=1",
+                   "-p", f"{F['stripe']}:12111", "stripe/stripe-mock:latest", check=True)
+            self.containers.append("orrery-stripe-mock")
+        if stack.port_free(F["registry"]):
+            docker("run", "-d", "--rm", "--name", "orrery-prov-registry", "--label", "orrery-stack-test=1",
+                   "-p", f"{F['registry']}:5000", "registry:2", check=True)
+            self.containers.append("orrery-prov-registry")
+        wait(lambda: answers(f"http://127.0.0.1:{F['registry']}/v2/"), 30)
+        r = subprocess.run(["docker", "build", "-q", "-t", stack.STANDIN, stack.STANDIN_DIR], capture_output=True,
+                           text=True, check=False)
+        if r.returncode != 0:
+            stack.die(f"the stand-in image: {r.stderr[-300:]}")
+        tag = f"localhost:{F['registry']}/orrery-standin:1"
+        docker("tag", stack.STANDIN, tag, check=True)
+        docker("push", "-q", tag, check=True)
+        self.release(linux_bin)
+
+    def release(self, linux_bin):
+        """A release as the landing site serves one: manifest, archive, install.sh
+        whose LATEST_URL is this one (the only difference from landing/install.sh)."""
+        import hashlib  # noqa: PLC0415
+        import tarfile  # noqa: PLC0415
+        rel = os.path.join(self.s.dir, "release")
+        stack.rmtree(rel)
+        os.makedirs(rel)
+        name = "orrery-0.0.0-rehearsal-x86_64-unknown-linux-musl.tar.gz"
+        info = tarfile.TarInfo("orrery")
+        info.size, info.mode, info.mtime = os.path.getsize(linux_bin), 0o755, int(time.time())
+        with tarfile.open(os.path.join(rel, name), "w:gz") as t, open(linux_bin, "rb") as f:
+            t.addfile(info, f)
+        data = open(os.path.join(rel, name), "rb").read()
+        base = f"http://host.docker.internal:{F['release']}"
+        with open(os.path.join(rel, "harness-latest.json"), "w") as f:
+            json.dump({"version": "0.0.0-rehearsal", "tag": "harness-v0.0.0-rehearsal",
+                       "pub_date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                       "targets": {"x86_64-unknown-linux-musl": {"url": f"{base}/{name}",
+                                                                 "sha256": hashlib.sha256(data).hexdigest(),
+                                                                 "size": len(data)}}}, f, indent=2)
+        src = open(os.path.join(REPO, "landing", "install.sh"), encoding="utf-8").read()
+        import re  # noqa: PLC0415
+        src = re.sub(r'(?m)^LATEST_URL=.*$', f'LATEST_URL="{base}/harness-latest.json"', src)
+        with open(os.path.join(rel, "install.sh"), "w", newline="\n") as f:
+            f.write(src)
+        if not stack.port_free(F["release"]):
+            stack.die(f"port {F['release']} is busy: the release server needs it")
+        self.procs.append(subprocess.Popen([sys.executable, "-m", "http.server", str(F["release"]), "--bind",
+                                            "127.0.0.1"], cwd=rel, stdout=subprocess.DEVNULL,
+                                           stderr=open(os.path.join(self.s.logs, "release.log"), "w")))
+        wait(lambda: answers(f"http://127.0.0.1:{F['release']}/harness-latest.json"), 15)
+
+    def stop(self):
+        for p in self.procs:
+            p.terminate()
+        for c in self.containers:
+            docker("rm", "-f", c)
+
+
+def fake(path):
+    return get_json(f"http://127.0.0.1:{F['hetzner']}/_fake/{path}")
+
+
+def fake_calls(prefix):
+    return [f"{c['method']} {c['path']} {c['status']}" for c in fake("calls")["calls"]
+            if f"{c['method']} {c['path']}".startswith(prefix)]
+
+
+def stripe_event(s, kind, obj, eid):
+    """stripe-mock's event fixture carrying `obj`, signed as Stripe signs one."""
+    import hashlib  # noqa: PLC0415
+    import hmac  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+    req = urllib.request.Request(f"http://127.0.0.1:{F['stripe']}/v1/events/evt_1",
+                                 headers={"Authorization": "Bearer sk_test_123"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        ev = json.loads(r.read())
+    ev.update({"id": eid, "type": kind, "data": {"object": obj}})
+    body = json.dumps(ev).encode()
+    t = str(int(time.time()))
+    sig = hmac.new(F["webhook_secret"].encode(), t.encode() + b"." + body, hashlib.sha256).hexdigest()
+    req = urllib.request.Request(f"{s.state['cloud_url']}/api/v1/billing/stripe/webhook", data=body, method="POST",
+                                 headers={"Content-Type": "application/json", "Stripe-Signature": f"t={t},v1={sig}"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode(errors="replace")
+
+
+def stripe_fixture(path):
+    import urllib.request  # noqa: PLC0415
+    req = urllib.request.Request(f"http://127.0.0.1:{F['stripe']}{path}", headers={"Authorization": "Bearer sk_test_123"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return json.loads(r.read())
+
+
+def db_one(s, sql):
+    import sqlite3  # noqa: PLC0415
+    db = sqlite3.connect(os.path.join(s.dir, "data", "orrery-cloud.db"), timeout=10)
+    try:
+        row = db.execute(sql).fetchone()
+        return row[0] if row else None
+    finally:
+        db.close()
+
+
+def inst(s, iid):
+    st, body, _ = s.api("GET", f"/instances/{iid}")
+    return body if st == 200 else {}
+
+
+def follow(s, iid, until, seconds):
+    """Poll the instance; every state it passes through, in order."""
+    seen, end = [], time.time() + seconds
+    while time.time() < end:
+        v = inst(s, iid)
+        state = v.get("state")
+        if state and (not seen or seen[-1] != state):
+            seen.append(state)
+            print(f"      {time.strftime('%H:%M:%S')} {state}", flush=True)
+        if state in until or state == "failed":
+            break
+        time.sleep(2)
+    return seen, inst(s, iid)
+
+
+def server_of(iid):
+    return next((x for x in fake("servers")["servers"] if (x.get("labels") or {}).get("orrery-instance") == iid), None)
+
+
+def in_server(container, *cmd, input=None):
+    return docker("exec", *(["-i"] if input is not None else []), "-e", "HOME=/root", container, *cmd, input=input)
+
+
+def machine_presence(s, mid):
+    st, body, _ = s.api("GET", f"/machines/{mid}")
+    return body.get("presence") if st == 200 and isinstance(body, dict) else None
+
+
+def browser_call(s, method, path, body=None):
+    """As the web app calls: the session cookie and the CSRF header."""
+    import urllib.request  # noqa: PLC0415
+    tok = s.state["web_token"]
+    base = f"{s.state['cloud_url']}/api/v1"
+    req = urllib.request.Request(f"{base}/csrf", headers={"Cookie": f"orrery_session={tok}"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        raw = json.loads(r.read())
+    csrf = raw["token"]
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(f"{base}{path}", data=data, method=method, headers={
+        "Cookie": f"orrery_session={tok}; orrery_csrf={csrf}", "X-CSRF-Token": csrf,
+        "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return r.status, json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw)
+        except ValueError:
+            return e.code, raw.decode(errors="replace")
+
+
+def instance(s, linux_bin, boot_minutes):
+    st, sizes, _ = s.api("GET", "/instances/sizes")
+    if not answers(f"http://127.0.0.1:{F['hetzner']}/_fake/servers"):
+        stack.die("no fake Hetzner: python scripts/stack/stack.py up --fake-cloud --dir <dir> ...")
+    aux = Aux(s, linux_bin)
+    try:
+        _instance(s, sizes, boot_minutes)
+    finally:
+        aux.stop()
+
+
+def _instance(s, sizes, boot_minutes):
+    boot = boot_minutes * 60
+    check("GET /instances/sizes: a card is required (Stripe on stripe-mock)", sizes.get("card_required") is True, sizes)
+
+    # -- billing: no card → Checkout → the card by a signed webhook
+    st, body, _ = s.api("POST", "/instances", {"name": "prov-1", "size": "cx23"})
+    check("POST /instances without a card: 402 card_required", st == 402 and body.get("error") == "card_required", body)
+    st, body, _ = s.api("POST", "/billing/card", {})
+    check("POST /billing/card: a Checkout page from stripe-mock", st == 200 and
+          str(body.get("url", "")).startswith("https://checkout.stripe.com/"), body)
+    cust = db_one(s, "SELECT customer_id FROM billing_customers")
+    pm = stripe_fixture("/v1/payment_methods/pm_card_visa")
+    pm["customer"] = cust
+    st, body = stripe_event(s, "payment_method.attached", pm, f"evt_pm_{int(time.time())}")
+    check(f"payment_method.attached (stripe-mock's fixture, signed): handled for {cust}",
+          st == 200 and body.get("handled") is True, body)
+    st, body, _ = s.api("GET", "/billing")
+    check("GET /billing: the card on file (visa 4242)", (body.get("card") or {}).get("last4") == "4242", body)
+
+    # -- create → ready on the fake Hetzner, user data booted for real
+    t0 = time.time()
+    st, body, _ = s.api("POST", "/instances", {"name": "prov-1", "size": "cx23"})
+    check("POST /instances {prov-1, cx23}: 202 creating", st == 202 and body.get("state") == "creating", body)
+    iid = body.get("id")
+    sub = db_one(s, f"SELECT external_id FROM billing_items WHERE instance_id = '{iid}'")
+    check(f"…its stripe-mock subscription before any server ({sub})", str(sub or "").startswith("sub_"), sub)
+    seen, v = follow(s, iid, ("ready",), boot)
+    check(f"creating → installing → joining → ready ({time.time() - t0:.0f} s)",
+          seen[:1] == ["creating"] and seen[-1] == "ready" and "installing" in seen and "joining" in seen,
+          (seen, v.get("failure"), v.get("steps", [])[-3:]))
+    srv = server_of(iid) or {}
+    container = (srv.get("fake") or {}).get("container")
+    check(f"the fake Hetzner: server {srv.get('id')} cx23, booted as {container}",
+          srv.get("server_type", {}).get("name") == "cx23" and container, srv)
+    fws = fake("servers")["firewalls"]
+    fw = next((f for f in fws if srv.get("id") in f["applied_to"]), None)
+    check("…its firewall: no inbound rule, applied to the server (decision 0008)", fw is not None and fw["rules"] == [],
+          fws)
+    r = in_server(container, "cloud-init", "status", "--long")
+    check("cloud-init on the server: status done", "status: done" in r.stdout, r.stdout[-400:] + r.stderr[-200:])
+    r = in_server(container, "systemctl", "is-active", "orrery-node", "orrery-docker-user")
+    check("orrery-node and orrery-docker-user active (systemd)", r.stdout.split() == ["active", "active"], r.stdout)
+    mid = v.get("machine_id")
+    r = s.cli("machines", check=False)
+    check("orrery machines: prov-1 online linux", "prov-1" in r.stdout and
+          any("prov-1" in l and "online" in l for l in r.stdout.splitlines()), r.stdout)
+
+    # -- vault: a provider key marked secret, set in the web app, lands on the instance
+    keys = [{"key": "providers.default", "value": "rehearsal"},
+            {"key": "providers.rehearsal.kind", "value": "fixture"},
+            {"key": "providers.rehearsal.path", "value": "/work/.fixture/text-turn.jsonl"},
+            {"key": "providers.rehearsal.apiKey", "value": INSTANCE_SECRET, "secret": True}]
+    t1 = time.time()
+    st, body, _ = s.api("PUT", "/config", {"keys": keys})
+    check("PUT /config: a provider (fixture kind) with apiKey marked secret", st == 200, body)
+    st, body, _ = s.api("GET", "/config")
+    shown = json.dumps(body)
+    check("GET /config: the secret is masked, never shown back", INSTANCE_SECRET not in shown and "apiKey" in shown,
+          shown[-300:])
+    cat = lambda: in_server(container, "cat", "/root/.orrery/config.toml").stdout  # noqa: E731
+    got = wait(lambda: f'apiKey = "{INSTANCE_SECRET}"' in cat(), 60, 1)
+    check(f"…the relay's hint: in the instance's ~/.orrery/config.toml as the resolved value ({time.time() - t1:.1f} s)",
+          got, cat()[-500:])
+    r = in_server(container, "stat", "-c", "%a %U", "/root/.orrery/config.toml")
+    check("…the file is 0600 root", r.stdout.strip() == "600 root", r.stdout)
+    st, body, _ = s.api("GET", "/config/deliveries")
+    d = next((x for x in body.get("deliveries", []) if x.get("machine_id") == mid), {}) if st == 200 else {}
+    check("GET /config/deliveries: the instance's delivery lists the secret key (audited, no value)",
+          "providers.rehearsal.apiKey" in d.get("secret_keys", []) and INSTANCE_SECRET not in json.dumps(body), d)
+
+    # -- a container session on the instance, a fixture turn through the relay
+    fx = os.path.join(REPO, "harness", "clients", "conformance", "streams", "text-turn.jsonl")
+    script = ("set -e; rm -rf /root/ws; git init -q -b main /root/ws; cd /root/ws; "
+              "git config user.email r@orrery.local; git config user.name R; mkdir .fixture; "
+              "cat > .fixture/text-turn.jsonl; echo '# rehearsal' > README.md; git add -A; git commit -q -m first; "
+              "git log --oneline")
+    r = in_server(container, "sh", "-c", script, input=open(fx, encoding="utf-8").read())
+    check("a repository on the instance (/root/ws, the fixture stream committed)", r.returncode == 0, r.stderr[-300:])
+    st, body, _ = s.api("POST", "/sessions", {"machine_id": mid, "repo": "/root/ws", "agent": "main",
+                                              "prompt": "what is in here?"})
+    check("POST /sessions on prov-1: 202, woken through the relay", st == 202 and body.get("woken") is True, body)
+    sid = body.get("id")
+    sess = f"orrery-{sid}"
+    running = lambda: in_server(container, "docker", "inspect", "-f", "{{.State.Running}}", sess).stdout.strip()  # noqa: E731
+    check("…its container runs on the instance (image from the registry)", wait(lambda: running() == "true", 300, 3),
+          running() + in_server(container, "journalctl", "-u", "orrery-node", "-n", "30", "--no-pager").stdout[-1500:])
+
+    def attach_json():
+        p = subprocess.run([s.orrery, "--workspace", s.ws, "attach", f"prov-1/{sid}", "--json"], env=s.env(),
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90,
+                           check=False)
+        return p.stdout
+    out = wait(lambda: (lambda o: o if "RUN_FINISHED" in o and TAIL in o else None)(attach_json()), 180, 5) or ""
+    check("orrery attach prov-1/<id> --json (through the relay): the fixture turn, RUN_FINISHED", bool(out),
+          attach_json()[-600:])
+    r = in_server(container, "docker", "exec", sess, "sh", "-c", 'cat "$HOME/.orrery/config.toml"')
+    check("the session reads the provider from its config copy: apiKey resolved inside its container",
+          INSTANCE_SECRET in r.stdout and 'default = "rehearsal"' in r.stdout, r.stdout[-400:] + r.stderr[-200:])
+    leaks = [n for n in ("relay.log", "cloud.log") if INSTANCE_SECRET in s.log_text(n)]
+    check("the secret is in neither relay.log nor cloud.log (invariant 2)", not leaks, leaks)
+    st, body, _ = s.api("POST", f"/sessions/{mid}/{sid}/stop")
+    check("POST …/stop: the session ends", st == 202, body)
+    check("…its container is removed", wait(lambda: running() == "", 60, 2), running())
+
+    # -- power off / on
+    st, body, _ = s.api("POST", f"/instances/{iid}/power-off")
+    check("POST /instances/:id/power-off: off", st == 200 and body.get("state") == "off", body)
+    check("…the fake: status off, the server's container stopped",
+          (server_of(iid) or {}).get("status") == "off" and
+          docker("inspect", "-f", "{{.State.Running}}", container).stdout.strip() == "false", server_of(iid))
+    check("…the machine goes offline", wait(lambda: machine_presence(s, mid) == "offline", 120, 2),
+          machine_presence(s, mid))
+    st, body, _ = s.api("POST", f"/instances/{iid}/power-on")
+    check("POST /instances/:id/power-on: ready", st == 200 and body.get("state") == "ready", body)
+    check("…the node comes back online by itself (systemd at boot)",
+          wait(lambda: machine_presence(s, mid) == "online", 180, 2), machine_presence(s, mid))
+
+    # -- destroy
+    sid_srv, fw_id = srv.get("id"), (fw or {}).get("id")
+    st, body, _ = s.api("DELETE", f"/instances/{iid}")
+    check("DELETE /instances/:id: destroyed", st == 200 and body.get("state") == "destroyed", body)
+    check(f"…the fake saw DELETE /servers/{sid_srv} (200) and DELETE /firewalls/{fw_id} (204 once detached)",
+          wait(lambda: fake_calls(f"DELETE /servers/{sid_srv}") and
+               any(c.endswith(" 204") for c in fake_calls(f"DELETE /firewalls/{fw_id}")), 60, 2),
+          fake_calls("DELETE"))
+    check("…the server's container and disk are gone",
+          docker("ps", "-aq", "--filter", f"name=^{container}$").stdout.strip() == "" and
+          docker("volume", "ls", "-q", "--filter", f"name={container}").stdout.strip() == "")
+    st, body, _ = s.api("GET", "/billing")
+    check("…its line ends; stripe-mock took the cancel (no billing error in cloud.log)",
+          body.get("items") == [] and "could not end the item" not in s.log_text("cloud.log"), body)
+    r = s.cli("machines", check=False)
+    check("…prov-1 is no longer in orrery machines", "prov-1" not in r.stdout, r.stdout)
+
+    # -- account closure with an instance present
+    st, body, _ = s.api("POST", "/instances", {"name": "prov-2", "size": "cx23"})
+    iid2 = body.get("id")
+    check("POST /instances {prov-2}: 202 creating", st == 202, body)
+    st, me, _ = s.api("GET", "/me")
+    email = (me.get("account") or {}).get("email") or stack.EMAIL
+    st, body = browser_call(s, "DELETE", "/account", {"confirm": email})
+    check("DELETE /account while prov-2 is being created: 409 instance_creating, nothing changed",
+          st == 409 and isinstance(body, dict) and body.get("error") == "instance_creating", (st, body))
+    seen, v = follow(s, iid2, ("ready",), boot)
+    check("prov-2: … → ready", seen[-1:] == ["ready"], (seen, v.get("failure")))
+    srv2 = server_of(iid2) or {}
+    c2 = (srv2.get("fake") or {}).get("container")
+    fw2 = next((f["id"] for f in fake("servers")["firewalls"] if srv2.get("id") in f["applied_to"]), None)
+    sub2 = db_one(s, f"SELECT external_id FROM billing_items WHERE instance_id = '{iid2}' AND ended_at IS NULL")
+    st, body = browser_call(s, "DELETE", "/account", {"confirm": email})
+    dest = (body or {}).get("destroyed", {}) if isinstance(body, dict) else {}
+    check("DELETE /account with prov-2 ready: closed, 1 instance destroyed, 1 subscription cancelled, no failure",
+          st == 200 and body.get("closed") is True and dest.get("instances_destroyed") == 1 and
+          dest.get("subscriptions_cancelled") == 1 and body.get("failures") == [], (st, body, sub2))
+    check(f"…the fake saw DELETE /servers/{srv2.get('id')} and DELETE /firewalls/{fw2} (204)",
+          wait(lambda: fake_calls(f"DELETE /servers/{srv2.get('id')}") and
+               any(c.endswith(" 204") for c in fake_calls(f"DELETE /firewalls/{fw2}")), 90, 2),
+          fake_calls("DELETE"))
+    check("…its container is gone", docker("ps", "-aq", "--filter", f"name=^{c2}$").stdout.strip() == "")
+    st, body, _ = s.api("GET", "/me")
+    check("…the session token is revoked (GET /me 401)", st == 401, (st, body))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["host", "container", "diagnosis"])
+    ap.add_argument("mode", choices=["host", "container", "diagnosis", "instance"])
     ap.add_argument("--dir", default=os.path.join(REPO, ".stack"))
     ap.add_argument("--cols", type=int, default=110)
     ap.add_argument("--rule", action="append", choices=list(RULES), help="diagnosis: only these rules")
+    ap.add_argument("--linux-bin", default=None, help="instance: a static Linux (musl) orrery for the release")
+    ap.add_argument("--boot-minutes", type=int, default=15, help="instance: how long a server may take to be ready")
     a = ap.parse_args()
     s = stack.Stack(a.dir)
     if not s.state.get("pids"):
         stack.die("the stack is not up: python scripts/stack/stack.py up")
-    if a.mode == "diagnosis":
+    if a.mode == "instance":
+        if not a.linux_bin or not os.path.isfile(a.linux_bin):
+            stack.die("instance: --linux-bin <a static Linux orrery> (the release the server installs)")
+        instance(s, os.path.abspath(a.linux_bin), a.boot_minutes)
+    elif a.mode == "diagnosis":
         if not s.state.get("container"):
             stack.die("the diagnosis rules are a container node's: stack.py up --container")
         diagnosis(s, a.rule)
