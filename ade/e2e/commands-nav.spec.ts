@@ -102,9 +102,8 @@ test("topbar Search Everywhere button opens the overlay", async ({ page }) => {
   await ready(page);
   const btn = page.locator("app-top-bar .tb-search");
   await expect(btn).toBeVisible();
-  // kbd chip advertises the PRIMARY binding — Ctrl+K (double-Shift stays as alt)
-  // the chip is kouji's <kj-kbd> since the shared-primitive migration
-  await expect(btn.locator("kj-kbd").first()).toContainText("Ctrl+K");
+  // kbd chips advertise the binding — ADE-10: Shift Shift, one <kj-kbd> per key
+  await expect(btn.locator("kj-kbd")).toHaveText(["Shift", "Shift"]);
   await btn.click();
   const se = page.locator("app-search-everywhere");
   // host is a 0×0 inline box — assert the inner input, which has a real box
@@ -113,13 +112,18 @@ test("topbar Search Everywhere button opens the overlay", async ({ page }) => {
   await expect(se).toHaveCount(0);
 });
 
-test("Ctrl+K opens Search Everywhere (the primary binding)", async ({ page }) => {
+// ADE-10: Search Everywhere is Shift Shift; Ctrl+K shows all commands.
+test("Shift Shift opens Search Everywhere; Ctrl+K shows all commands", async ({ page }) => {
   await ready(page);
-  await page.keyboard.press("Control+K");
+  await page.keyboard.press("Shift");
+  await page.keyboard.press("Shift");
   const se = page.locator("app-search-everywhere");
   await expect(se.locator("input")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(se).toHaveCount(0);
+  await page.keyboard.press("Control+K");
+  await expect(page.locator(".kj-command-palette__input")).toBeFocused();
+  await page.keyboard.press("Escape");
 });
 
 /** Computed background/border a probe element gets from Orrery's tokens. */

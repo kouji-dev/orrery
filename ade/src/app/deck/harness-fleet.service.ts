@@ -1,0 +1,221 @@
+import { DestroyRef, Injectable, Injector, computed, inject, signal } from "@angular/core";
+
+import { CloudService } from "../cloud/cloud.service";
+import { HARNESS_BACKEND, type NodeSessionRow } from "../harness-chat/harness-backend";
+import type { ChatTabTarget, Project } from "../models";
+import { ProjectsStore } from "../stores/projects.store";
+import type { FleetWatchers } from "./fleet-watchers";
+
+/** A consent prompt waiting on a harness session. */
+export interface HarnessPrompt {
+  id: string;
+  reason: string;
+  /** When this client first saw it (ms). */
+  at: number;
+}
+
+/** What the watchers learn from a session's frames. */
+export interface WatchState {
+  running: boolean;
+  finished: boolean;
+  prompts: HarnessPrompt[];
+  lastTool?: string;
+  error?: string;
+}
+
+/** One harness session, as the deck and Needs you see it. */
+export interface FleetSession extends WatchState {
+  /** `local:<id>` or `relay:<machine>/<id>`. */
+  key: string;
+  target: ChatTabTarget;
+  name: string;
+  group: string;
+  groupKey: string;
+  /** `local`, or the machine's name. */
+  machine: string;
+  startedMs?: number;
+  /** The control plane's summary (relayed sessions). */
+  cloudState?: string;
+  needsYou?: boolean;
+  repo?: string;
+}
+
+const LOCAL_EVERY_MS = 4_000;
+const CLOUD_EVERY_MS = 15_000;
+/** At most this many relayed sessions are watched at once (each is one relay socket). */
+const RELAY_WATCH_CAP = 8;
+
+const EMPTY: WatchState = { running: false, finished: false, prompts: [] };
+
+function baseName(p: string): string {
+  return p.split(/[\\/]/).filter(Boolean).pop() ?? p;
+}
+
+/** The project a session works in: its repository path or name. */
+export function projectFor(projects: readonly Project[], repo: string | null | undefined): Project | undefined {
+  if (!repo) return undefined;
+  const norm = (s: string) => s.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const r = norm(repo);
+  return projects.find((p) => norm(p.path) === r) ?? projects.find((p) => p.name.toLowerCase() === baseName(r) || (p.repo && norm(p.repo) === r));
+}
+
+/**
+ * Every harness session the ADE can reach (platform plan 05): this machine's
+ * node — only when one already runs; the deck never starts one — and, when
+ * signed in to Orrery Cloud, the sessions on the account's other machines.
+ *
+ * Discovery is here (`sessions.list` over IPC, the cloud's `/sessions`); the
+ * frames are watched by `FleetWatchers`, loaded on first use so
+ * `@orrery/client` stays out of the initial bundle. A watcher is one more
+ * client on the session: it sees prompts raised and settled anywhere, which is
+ * how Needs you learns that another screen answered first.
+ */
+@Injectable({ providedIn: "root" })
+export class HarnessFleetService {
+  private readonly backend = inject(HARNESS_BACKEND);
+  private readonly cloud = inject(CloudService);
+  private readonly projects = inject(ProjectsStore);
+  private readonly injector = inject(Injector);
+
+  private readonly localRows = signal<NodeSessionRow[]>([]);
+  private readonly watch = signal<Record<string, WatchState>>({});
+  private watchers: FleetWatchers | null = null;
+  private loading: Promise<FleetWatchers> | null = null;
+  private started = false;
+  private timers: ReturnType<typeof setInterval>[] = [];
+
+  /** Every harness session, with what its watcher saw. */
+  readonly sessions = computed<FleetSession[]>(() => {
+    const projects = this.projects.all();
+    const watch = this.watch();
+    const out: FleetSession[] = [];
+    for (const r of this.localRows()) {
+      const key = `local:${r.id}`;
+      const proj = projectFor(projects, r.label);
+      out.push({
+        ...EMPTY,
+        ...watch[key],
+        key,
+        target: { via: "local", address: r.id, ...(proj ? { repo: proj.path } : r.label ? { repo: r.label } : {}) },
+        name: r.id,
+        group: proj?.name ?? (r.label ? baseName(r.label) : "this machine"),
+        groupKey: proj ? `project:${proj.id}` : r.label ? `repo:${baseName(r.label).toLowerCase()}` : "machine:local",
+        machine: "local",
+        startedMs: r.started_ms,
+        repo: r.label,
+      });
+    }
+    if (this.cloud.signedIn()) {
+      for (const s of this.cloud.sessions()) {
+        const machine = this.cloud.machineName(s.machine_id);
+        const address = `${s.machine_id}/${s.id}`;
+        const key = `relay:${address}`;
+        const proj = projectFor(projects, s.repo);
+        out.push({
+          ...EMPTY,
+          ...watch[key],
+          key,
+          target: { via: "relay", address, machineName: machine, ...(s.repo ? { repo: s.repo } : {}) },
+          name: s.title || s.id,
+          group: proj?.name ?? (s.repo ? baseName(s.repo) : machine),
+          groupKey: proj ? `project:${proj.id}` : s.repo ? `repo:${baseName(s.repo).toLowerCase()}` : `machine:${s.machine_id}`,
+          machine,
+          cloudState: s.state,
+          needsYou: !!s.needs_you && !(key in watch),
+          ...(s.repo ? { repo: s.repo } : {}),
+        });
+      }
+    }
+    return out;
+  });
+
+  /** Every prompt waiting on a harness session. */
+  readonly prompts = computed(() => this.sessions().flatMap((s) => s.prompts.map((p) => ({ session: s, prompt: p }))));
+
+  /** Start discovering (idempotent; the shell calls it once). */
+  start(): void {
+    if (this.started) return;
+    this.started = true;
+    void this.syncLocal();
+    void this.syncCloud();
+    this.timers.push(setInterval(() => void this.syncLocal(), LOCAL_EVERY_MS));
+    this.timers.push(setInterval(() => void this.syncCloud(), CLOUD_EVERY_MS));
+    this.injector.get(DestroyRef).onDestroy(() => this.stop());
+  }
+
+  stop(): void {
+    for (const t of this.timers) clearInterval(t);
+    this.timers = [];
+    this.started = false;
+    this.watchers?.closeAll();
+  }
+
+  /** Look again now (after a new session, say). */
+  async refresh(): Promise<void> {
+    await Promise.all([this.syncLocal(), this.syncCloud()]);
+  }
+
+  /** Answer a prompt from Needs you. The first answer from any screen wins; a late one is refused by the host. */
+  async answer(key: string, prompt: string, answer: "allow-once" | "allow-always" | "deny"): Promise<void> {
+    const w = await this.ensureWatchers();
+    await w.answer(key, prompt, answer);
+  }
+
+  /** A watcher's news about one session. */
+  patch(key: string, patch: Partial<WatchState>): void {
+    this.watch.update((m) => ({ ...m, [key]: { ...EMPTY, ...m[key], ...patch } }));
+  }
+
+  /** A watcher stopped: forget what it saw (the next sync opens it again). */
+  forget(key: string): void {
+    this.watch.update((m) => {
+      if (!(key in m)) return m;
+      const { [key]: _gone, ...rest } = m;
+      return rest;
+    });
+  }
+
+  private async syncLocal(): Promise<void> {
+    try {
+      const node = await this.backend.nodeStatus();
+      if (!node) {
+        this.localRows.set([]);
+      } else {
+        const answer = (await this.backend.control(node.http, node.token, { t: "sessions.list" })) as { sessions?: NodeSessionRow[] } | null;
+        this.localRows.set(answer?.sessions ?? []);
+      }
+    } catch {
+      this.localRows.set([]);
+    }
+    await this.syncWatchers();
+  }
+
+  private async syncCloud(): Promise<void> {
+    await this.cloud.refresh();
+    await this.syncWatchers();
+  }
+
+  private async syncWatchers(): Promise<void> {
+    const offline = new Set(this.cloud.machines().filter((m) => m.presence === "offline").map((m) => m.id));
+    let relayed = 0;
+    const wanted = this.sessions().filter((s) => {
+      if (s.target.via === "local") return true;
+      const machine = s.target.address.split("/")[0]!;
+      if (offline.has(machine) || relayed >= RELAY_WATCH_CAP) return false;
+      relayed += 1;
+      return true;
+    });
+    if (!wanted.length && !this.watchers) return;
+    const w = await this.ensureWatchers();
+    w.sync(wanted.map((s) => ({ key: s.key, target: s.target })));
+  }
+
+  private ensureWatchers(): Promise<FleetWatchers> {
+    if (this.watchers) return Promise.resolve(this.watchers);
+    this.loading ??= import("./fleet-watchers").then((m) => {
+      this.watchers = new m.FleetWatchers(this.injector, this);
+      return this.watchers;
+    });
+    return this.loading;
+  }
+}

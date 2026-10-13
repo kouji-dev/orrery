@@ -100,15 +100,34 @@ test("Alt+N is inert while typing in an input", async ({ page }) => {
   await expect(page.locator("app-peek-overlay")).toHaveCount(0);
 });
 
-// Regression: a bare letter was the binding, so `n` opened the queue from any
-// surface that is not an input — an open file's preview pane included.
-test("a bare n never opens the queue — not even with nothing focused", async ({ page }) => {
+// ADE-10 makes the bare N "Work the queue" again — but only where nothing is
+// typed and nothing is open: the regression a bare `n` once caused (the queue
+// opening from an open file's preview pane) stays fixed, because a bare key
+// never fires from inside a pane (ade/docs/keys.md).
+test("a bare n opens the queue with nothing focused; Alt+N still does", async ({ page }) => {
   await boot(page);
   await page.keyboard.press("n");
+  await expect(page.locator("app-peek-overlay [role=\"dialog\"]")).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.locator("app-peek-overlay")).toHaveCount(0);
-  // and the chord it was replaced by still works from the same spot
   await page.keyboard.press("Alt+n");
   await expect(page.locator("app-peek-overlay [role=\"dialog\"]")).toBeVisible();
+});
+
+test("a bare n never opens the queue from inside an open pane", async ({ page }) => {
+  await boot(page);
+  await page.evaluate(`window.ng.getComponent(document.querySelector("app-top-bar")).ui.openAgent("e2e-pk1", "diff")`);
+  const pane = page.locator("app-pane-node").first();
+  await expect(pane).toBeVisible();
+  // the host is display:contents: focus a box inside it, as a click on a preview would
+  await pane.evaluate((el) => {
+    const box = el.querySelector("div") as HTMLElement;
+    box.tabIndex = -1;
+    box.focus();
+  });
+  expect(await page.evaluate(() => !!document.activeElement?.closest("app-pane-node"))).toBe(true);
+  await page.keyboard.press("n");
+  await expect(page.locator("app-peek-overlay")).toHaveCount(0);
 });
 
 test("the bell dropdown offers Work the queue; it opens the peek", async ({ page }) => {

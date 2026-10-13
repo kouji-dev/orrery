@@ -1,0 +1,534 @@
+//! Orrery Cloud from the ADE (platform plan 05, harness decision 0045).
+//!
+//! The ADE signs in the way `orrery login <relay>` does: the relay names its
+//! control plane at `GET /info`, a device code is started with
+//! `POST /pair/start {kind: "client"}`, the person approves it in the web
+//! app, and `POST /pair/poll` hands over a client token. The token is kept in
+//! **one owner-only file under the app data dir** (`<app data>/cloud/sign-in.json`,
+//! `0600` on unix; on Windows the file lives in the user's profile, whose ACL
+//! admits only that user and the system, as the harness's own
+//! `~/.orrery/cloud.json` does). It is never logged and never kept in memory
+//! only.
+//!
+//! Calls to the control plane run here, not in the webview: they carry the
+//! bearer token and the control plane sends no CORS headers for the ADE's
+//! origin. The relay's WebSocket is the exception (a WebSocket has no CORS):
+//! [`cloud_relay_ticket`] hands the webview the `wss://…/client/<machine>/<session>`
+//! address and the token for that one connection's `Hello`, which the relay
+//! strips before anything reaches the machine.
+//!
+//! Errors are `"<code>: <what to do>"`, the code one of `not_signed_in`,
+//! `unauthorized`, `unreachable`, `refused`, so the webview can say what to do.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tauri::Manager;
+
+/// What the store keeps (the same fields as the CLI's `~/.orrery/cloud.json`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignIn {
+    pub cloud_url: String,
+    pub relay_url: String,
+    pub token: String,
+    #[serde(default)]
+    pub account_id: Option<String>,
+}
+
+/// What the webview sees of the sign-in: never the token.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudStatus {
+    pub signed_in: bool,
+    pub relay_url: Option<String>,
+    pub cloud_url: Option<String>,
+    pub account_id: Option<String>,
+}
+
+impl From<Option<SignIn>> for CloudStatus {
+    fn from(s: Option<SignIn>) -> Self {
+        match s {
+            Some(s) => Self {
+                signed_in: true,
+                relay_url: Some(s.relay_url),
+                cloud_url: Some(s.cloud_url),
+                account_id: s.account_id,
+            },
+            None => Self::default(),
+        }
+    }
+}
+
+/// A started device-code pairing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoginStart {
+    pub user_code: String,
+    pub verification_uri: String,
+    pub verification_uri_complete: Option<String>,
+    pub expires_in: u64,
+    pub interval: u64,
+    pub device_code: String,
+    pub cloud_url: String,
+}
+
+/// One poll's outcome.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoginPoll {
+    /// `pending`, `slow_down`, `denied`, `expired` or `signed_in`.
+    pub state: String,
+    pub message: Option<String>,
+}
+
+/// Where the webview opens the relay's socket for one session.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayTicket {
+    pub url: String,
+    pub token: String,
+}
+
+// ------------------------------------------------------------------ store
+
+/// `<dir>/cloud/sign-in.json`.
+pub fn store_file(app_data: &Path) -> PathBuf {
+    app_data.join("cloud").join("sign-in.json")
+}
+
+/// The sign-in, if there is one and it parses.
+pub fn load(app_data: &Path) -> Option<SignIn> {
+    let text = std::fs::read_to_string(store_file(app_data)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Write the sign-in, owner-only, atomically (a temp file renamed over it).
+pub fn save(app_data: &Path, s: &SignIn) -> Result<(), String> {
+    let path = store_file(app_data);
+    let dir = path.parent().ok_or("no directory for the sign-in")?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let text = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("{}: {e}", tmp.display()))?;
+    }
+    std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Forget the sign-in. Nothing to forget is fine.
+pub fn clear(app_data: &Path) -> Result<(), String> {
+    match std::fs::remove_file(store_file(app_data)) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn app_data(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map_err(|e| format!("no app data directory: {e}"))
+}
+
+// ------------------------------------------------------------------ urls
+
+/// A relay address in `http(s)://` form, no trailing slash (for `/info`).
+pub fn relay_http(relay: &str) -> Result<String, String> {
+    let url = relay.trim().trim_end_matches('/');
+    let out = if let Some(rest) = url.strip_prefix("wss://") {
+        format!("https://{rest}")
+    } else if let Some(rest) = url.strip_prefix("ws://") {
+        format!("http://{rest}")
+    } else if url.starts_with("https://") || url.starts_with("http://") {
+        url.to_owned()
+    } else if url.is_empty() {
+        return Err("refused: enter the relay's address, e.g. https://relay.example".into());
+    } else {
+        format!("https://{url}")
+    };
+    Ok(out)
+}
+
+/// A relay address in `ws(s)://` form.
+pub fn relay_ws(relay: &str) -> Result<String, String> {
+    let http = relay_http(relay)?;
+    Ok(if let Some(rest) = http.strip_prefix("https://") {
+        format!("wss://{rest}")
+    } else if let Some(rest) = http.strip_prefix("http://") {
+        format!("ws://{rest}")
+    } else {
+        http
+    })
+}
+
+/// One path segment, percent-encoded.
+fn segment(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// `wss://relay/client/<machine>[/<session>]`.
+pub fn client_url(relay: &str, machine: &str, session: Option<&str>) -> Result<String, String> {
+    if machine.trim().is_empty() {
+        return Err("refused: name a machine (`orrery machines` lists them)".into());
+    }
+    let base = relay_ws(relay)?;
+    let mut url = format!("{base}/client/{}", segment(machine.trim()));
+    if let Some(s) = session.map(str::trim).filter(|s| !s.is_empty()) {
+        url.push('/');
+        url.push_str(&segment(s));
+    }
+    Ok(url)
+}
+
+/// `https://cloud` → `https://cloud/api/v1`.
+pub fn api_base(url: &str) -> String {
+    let url = url.trim().trim_end_matches('/');
+    if url.ends_with("/api/v1") {
+        url.to_owned()
+    } else {
+        format!("{url}/api/v1")
+    }
+}
+
+// ------------------------------------------------------------------ http
+
+fn client() -> Result<reqwest::Client, String> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::builder()
+        .user_agent(concat!("orrery-ade/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| format!("unreachable: http client: {e}"))
+}
+
+/// The control plane's `{error, message}`.
+#[derive(Debug, Default, Deserialize)]
+struct ApiError {
+    #[serde(default)]
+    error: String,
+    #[serde(default)]
+    message: String,
+}
+
+/// A failed call, as the webview gets it.
+pub fn failure(status: u16, body: &str) -> String {
+    let e: ApiError = serde_json::from_str(body).unwrap_or_default();
+    if status == 401 {
+        return "unauthorized: Orrery Cloud refused this ADE's sign-in (revoked or expired); sign in again from Settings → Cloud".into();
+    }
+    let what = if e.message.is_empty() { body.trim().to_owned() } else { e.message };
+    let code = if e.error.is_empty() { format!("HTTP {status}") } else { e.error };
+    format!("refused: {code}: {what}")
+}
+
+fn no_answer(url: &str, e: &reqwest::Error) -> String {
+    format!("unreachable: {url} did not answer ({e}); check the address and your connection")
+}
+
+async fn post(url: &str, body: &serde_json::Value) -> Result<(u16, String), String> {
+    let resp = client()?
+        .post(url)
+        .json(body)
+        .send()
+        .await
+        .map_err(|e| no_answer(url, &e))?;
+    let status = resp.status().as_u16();
+    Ok((status, resp.text().await.unwrap_or_default()))
+}
+
+async fn get_json(url: &str, token: &str) -> Result<serde_json::Value, String> {
+    let resp = client()?
+        .get(url)
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|e| no_answer(url, &e))?;
+    let status = resp.status().as_u16();
+    let text = resp.text().await.unwrap_or_default();
+    if !(200..300).contains(&status) {
+        return Err(failure(status, &text));
+    }
+    serde_json::from_str(&text).map_err(|e| format!("refused: {url} answered something that is not JSON ({e})"))
+}
+
+/// The cloud a relay names (`GET /info`).
+async fn cloud_of(relay: &str) -> Result<String, String> {
+    let url = format!("{}/info", relay_http(relay)?);
+    let resp = client()?
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| no_answer(&url, &e))?;
+    if !resp.status().is_success() {
+        return Err(format!(
+            "refused: the relay did not say where its cloud is (HTTP {}); name the cloud yourself",
+            resp.status().as_u16()
+        ));
+    }
+    let v: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("refused: {url}: {e}"))?;
+    v["cloud_url"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| "refused: the relay's /info names no cloud_url; name the cloud yourself".into())
+}
+
+fn host_name() -> String {
+    ["COMPUTERNAME", "HOSTNAME"]
+        .iter()
+        .find_map(|v| std::env::var(v).ok().filter(|h| !h.trim().is_empty()))
+        .unwrap_or_else(|| "this machine".to_owned())
+}
+
+/// A `/pair/poll` answer → what the webview shows (RFC 8628 codes).
+pub fn poll_state(status: u16, body: &str) -> Result<SignInToken, LoginPoll> {
+    if (200..300).contains(&status) {
+        let v: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+        return match v["access_token"].as_str() {
+            Some(t) if !t.is_empty() => Ok(SignInToken {
+                token: t.to_owned(),
+                account_id: v["account_id"].as_str().map(str::to_owned),
+            }),
+            _ => Err(LoginPoll {
+                state: "expired".into(),
+                message: Some("the cloud approved the code but sent no token; sign in again".into()),
+            }),
+        };
+    }
+    let e: ApiError = serde_json::from_str(body).unwrap_or_default();
+    let (state, message) = match e.error.as_str() {
+        "authorization_pending" => ("pending", None),
+        "slow_down" => ("slow_down", None),
+        "access_denied" => ("denied", Some("the sign-in was denied in the web app; start again")),
+        "expired_token" | "invalid_grant" => ("expired", Some("the code expired before it was approved; start again for a new one")),
+        // Anything else is a hiccup: keep polling.
+        _ => ("pending", None),
+    };
+    Err(LoginPoll {
+        state: state.into(),
+        message: message.map(str::to_owned),
+    })
+}
+
+/// A token `/pair/poll` handed over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignInToken {
+    pub token: String,
+    pub account_id: Option<String>,
+}
+
+// ------------------------------------------------------------------ commands
+
+/// Whether the ADE is signed in to Orrery Cloud (never the token).
+#[tauri::command]
+pub fn cloud_status(app: tauri::AppHandle) -> Result<CloudStatus, String> {
+    Ok(load(&app_data(&app)?).into())
+}
+
+/// Start a device-code sign-in against the cloud `relay` names (or `cloud`).
+#[tauri::command]
+pub async fn cloud_login_start(relay: String, cloud: Option<String>) -> Result<LoginStart, String> {
+    relay_http(&relay)?;
+    let cloud_url = match cloud.filter(|c| !c.trim().is_empty()) {
+        Some(c) => c.trim().trim_end_matches('/').to_owned(),
+        None => cloud_of(&relay).await?,
+    };
+    let url = format!("{}/pair/start", api_base(&cloud_url));
+    let (status, text) = post(
+        &url,
+        &serde_json::json!({
+            "kind": "client",
+            "name": format!("Orrery ADE on {}", host_name()),
+            "os": std::env::consts::OS,
+        }),
+    )
+    .await?;
+    if !(200..300).contains(&status) {
+        return Err(failure(status, &text));
+    }
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("refused: {url}: {e}"))?;
+    let s = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
+    Ok(LoginStart {
+        user_code: s("user_code"),
+        verification_uri: s("verification_uri"),
+        verification_uri_complete: v["verification_uri_complete"].as_str().map(str::to_owned),
+        expires_in: v["expires_in"].as_u64().unwrap_or(600),
+        interval: v["interval"].as_u64().unwrap_or(5).max(1),
+        device_code: s("device_code"),
+        cloud_url,
+    })
+}
+
+/// Poll a sign-in once; on approval the token is stored and `signed_in` comes back.
+#[tauri::command]
+pub async fn cloud_login_poll(
+    app: tauri::AppHandle,
+    relay: String,
+    cloud_url: String,
+    device_code: String,
+) -> Result<LoginPoll, String> {
+    let url = format!("{}/pair/poll", api_base(&cloud_url));
+    let (status, text) = post(&url, &serde_json::json!({ "device_code": device_code })).await?;
+    match poll_state(status, &text) {
+        Ok(t) => {
+            save(
+                &app_data(&app)?,
+                &SignIn {
+                    cloud_url: cloud_url.trim().trim_end_matches('/').to_owned(),
+                    relay_url: relay_http(&relay)?,
+                    token: t.token,
+                    account_id: t.account_id,
+                },
+            )?;
+            Ok(LoginPoll {
+                state: "signed_in".into(),
+                message: None,
+            })
+        }
+        Err(p) => Ok(p),
+    }
+}
+
+/// Forget the sign-in (the token can be revoked in the web app too).
+#[tauri::command]
+pub fn cloud_logout(app: tauri::AppHandle) -> Result<(), String> {
+    clear(&app_data(&app)?)
+}
+
+fn signed_in(app: &tauri::AppHandle) -> Result<SignIn, String> {
+    load(&app_data(app)?).ok_or_else(|| {
+        "not_signed_in: sign in to Orrery Cloud from Settings → Cloud (or `orrery login <relay>` for the CLI)".into()
+    })
+}
+
+/// `GET /machines`: the machines on the account, the control plane's body as is.
+#[tauri::command]
+pub async fn cloud_machines(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    let s = signed_in(&app)?;
+    get_json(&format!("{}/machines", api_base(&s.cloud_url)), &s.token).await
+}
+
+/// `GET /sessions`: session summaries across the machines.
+#[tauri::command]
+pub async fn cloud_sessions(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    let s = signed_in(&app)?;
+    get_json(&format!("{}/sessions", api_base(&s.cloud_url)), &s.token).await
+}
+
+/// Where to open the relay's socket for `machine[/session]`, and the token for its `Hello`.
+#[tauri::command]
+pub fn cloud_relay_ticket(
+    app: tauri::AppHandle,
+    machine: String,
+    session: Option<String>,
+) -> Result<RelayTicket, String> {
+    let s = signed_in(&app)?;
+    Ok(RelayTicket {
+        url: client_url(&s.relay_url, &machine, session.as_deref())?,
+        token: s.token,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> SignIn {
+        SignIn {
+            cloud_url: "https://cloud.example".into(),
+            relay_url: "https://relay.example".into(),
+            token: "occ_secret".into(),
+            account_id: Some("acc-1".into()),
+        }
+    }
+
+    #[test]
+    fn the_store_round_trips_and_forgets() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(load(dir.path()), None, "no file: not signed in");
+        save(dir.path(), &sample()).unwrap();
+        assert_eq!(load(dir.path()), Some(sample()));
+        let status: CloudStatus = load(dir.path()).into();
+        assert!(status.signed_in);
+        assert_eq!(status.relay_url.as_deref(), Some("https://relay.example"));
+        // the status never carries the token
+        assert!(!serde_json::to_string(&status).unwrap().contains("occ_secret"));
+        clear(dir.path()).unwrap();
+        assert_eq!(load(dir.path()), None);
+        clear(dir.path()).unwrap(); // twice is fine
+    }
+
+    #[test]
+    fn a_broken_store_is_not_signed_in() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("cloud")).unwrap();
+        std::fs::write(store_file(dir.path()), "{nope").unwrap();
+        assert_eq!(load(dir.path()), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_store_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        save(dir.path(), &sample()).unwrap();
+        let mode = std::fs::metadata(store_file(dir.path())).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[test]
+    fn relay_addresses_normalise() {
+        assert_eq!(relay_http("wss://relay.example/").unwrap(), "https://relay.example");
+        assert_eq!(relay_http("ws://127.0.0.1:9").unwrap(), "http://127.0.0.1:9");
+        assert_eq!(relay_http("relay.example").unwrap(), "https://relay.example");
+        assert!(relay_http("  ").unwrap_err().starts_with("refused:"));
+        assert_eq!(relay_ws("https://relay.example").unwrap(), "wss://relay.example");
+        assert_eq!(
+            client_url("http://127.0.0.1:9", "m 1", Some("s/2")).unwrap(),
+            "ws://127.0.0.1:9/client/m%201/s%2F2"
+        );
+        assert_eq!(client_url("https://r", "m", None).unwrap(), "wss://r/client/m");
+        assert!(client_url("https://r", " ", None).is_err());
+        assert_eq!(api_base("https://c/"), "https://c/api/v1");
+        assert_eq!(api_base("https://c/api/v1"), "https://c/api/v1");
+    }
+
+    #[test]
+    fn poll_codes_say_what_to_do() {
+        let p = |b: &str| poll_state(400, b).unwrap_err().state;
+        assert_eq!(p(r#"{"error":"authorization_pending","message":""}"#), "pending");
+        assert_eq!(p(r#"{"error":"slow_down"}"#), "slow_down");
+        assert_eq!(p(r#"{"error":"access_denied"}"#), "denied");
+        assert_eq!(p(r#"{"error":"expired_token"}"#), "expired");
+        assert_eq!(p(r#"{"error":"invalid_grant"}"#), "expired");
+        assert_eq!(p("<html>"), "pending");
+        let ok = poll_state(200, r#"{"access_token":"occ_x","scope":"client","account_id":"a"}"#).unwrap();
+        assert_eq!(ok, SignInToken { token: "occ_x".into(), account_id: Some("a".into()) });
+        assert_eq!(poll_state(200, "{}").unwrap_err().state, "expired");
+    }
+
+    #[test]
+    fn failures_carry_a_code_and_what_to_do() {
+        assert!(failure(401, "{}").starts_with("unauthorized:"));
+        let f = failure(503, r#"{"error":"relay_hook_disabled","message":"set RELAY_TOKEN"}"#);
+        assert_eq!(f, "refused: relay_hook_disabled: set RELAY_TOKEN");
+        assert_eq!(failure(500, "boom"), "refused: HTTP 500: boom");
+    }
+}

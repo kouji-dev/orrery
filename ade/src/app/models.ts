@@ -296,8 +296,12 @@ export interface ChatTabTarget {
   via: "local" | "relay";
   /** `session` on the local node, `machine/session` on the relay; `new` starts one. */
   address: string;
-  /** The repository a new session was asked for (shown; the node's `new` takes none yet). */
+  /** The repository the session works in (a new one is opened there with `sessions.new`). */
   repo?: string;
+  /** The branch the node answered for a new session. */
+  branch?: string;
+  /** A relayed session: the machine's name (the address carries its id). */
+  machineName?: string;
 }
 
 export interface Tweaks {
@@ -486,9 +490,11 @@ export interface Settings {
    *  Absent id = the command's built-in default binding. */
   keymap: Record<string, string>;
   /** Per-command "fires inside a focused terminal" override (the steal list).
-   *  Absent id = the default: Ctrl/Mod+Shift chords and Search Everywhere
-   *  steal; every other chord flows to the PTY untouched. */
+   *  Absent id = the default: Ctrl/Mod+Shift chords steal (and Shift Shift,
+   *  which sends the PTY nothing); every other chord flows to the PTY untouched. */
   keymapTerminal: Record<string, boolean>;
+  /** The preset the bindings start from (design ADE-10). */
+  keymapPreset: "vscode" | "intellij";
   /** Per-tool permission policy. Absent key = "off" (the tool's own flow). */
   autoApprove: Record<string, AutoApprovePolicy>;
   /** Permission prompts raise a native toast even when the app is unfocused. */

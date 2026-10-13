@@ -30,7 +30,7 @@ function angularJit(): Plugin {
     enforce: "pre",
     transform(code, id) {
       const file = id.split("?")[0]!.replaceAll("\\", "/");
-      if (!/\/(chat-angular\/src|ade\/src\/app\/harness-chat)\/.*\.ts$/.test(file) || !code.includes("@angular/core")) return null;
+      if (!/\/(chat-angular\/src|ade\/src\/app\/(harness-chat|deck|cloud|needs-you))\/.*\.ts$/.test(file) || !code.includes("@angular/core")) return null;
       const host = ts.createCompilerHost(options);
       const getSourceFile = host.getSourceFile.bind(host);
       host.getSourceFile = (name, lang, ...rest) =>

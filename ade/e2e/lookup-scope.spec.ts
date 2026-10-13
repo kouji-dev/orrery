@@ -7,7 +7,7 @@ import { expect, Page, test } from "@playwright/test";
  * ONE root store, so re-pointing the scope in one overlay is still in force
  * after it is closed and another is opened.
  *
- * Also covers the Symbols lookup (Ctrl+T), which is deliberately distinct from
+ * Also covers the Symbols lookup (Ctrl+Shift+S, ADE-10), which is deliberately distinct from
  * the Files lookup: its own tab, its own 2-character floor, its own empty copy.
  *
  * Backend-free: every invoke rejects, so the specs assert chrome, seeded-store
@@ -70,7 +70,8 @@ test("every lookup overlay shows the scope it is reading", async ({ page }) => {
   await expect(find).toHaveCount(0);
 
   // Search Everywhere — same bar, with the worktree/project/all kind select
-  await page.keyboard.press("Control+K");
+  // ADE-10: Search Everywhere is Shift Shift (Ctrl+K shows all commands); the top bar button opens it from any focus
+  await page.locator(".tb-search").click();
   const se = page.locator("app-search-everywhere");
   await expect(se.locator("app-scope-bar kj-select")).toHaveCount(3);
   await page.keyboard.press("Escape");
@@ -92,14 +93,15 @@ test("re-pointing the scope in one overlay survives into the next", async ({ pag
 
   // …and it is still beta after the overlay was destroyed and a DIFFERENT one opened
   await blur(page);
-  await page.keyboard.press("Control+K");
+  // ADE-10: Search Everywhere is Shift Shift (Ctrl+K shows all commands); the top bar button opens it from any focus
+  await page.locator(".tb-search").click();
   await expect(page.locator("app-search-everywhere app-scope-bar")).toContainText("beta");
 });
 
-test("Ctrl+T opens the Symbols lookup, distinct from the Files lookup", async ({ page }) => {
+test("Ctrl+Shift+S opens the Symbols lookup (ADE-10; Ctrl+T is Pull there), distinct from the Files lookup", async ({ page }) => {
   await boot(page);
   await blur(page);
-  await page.keyboard.press("Control+T");
+  await page.keyboard.press("Control+Shift+S");
 
   const se = page.locator("app-search-everywhere");
   const input = se.locator("input");

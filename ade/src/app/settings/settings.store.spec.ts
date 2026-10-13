@@ -247,6 +247,20 @@ describe("SettingsStore update check/install", () => {
 
   // The offer disappearing (installed elsewhere, release pulled) clears both the
   // card and the nav dot — a toast for a version nobody serves is a lie.
+  it("'Later' is remembered per version: the same release stays quiet after a restart, a newer one asks", async () => {
+    localStorage.clear();
+    const first = make({ update: "2.0.0" });
+    await first.store.checkNow();
+    first.store.dismissUpdateToast();
+    const again = make();
+    again.store.noteUpdate({ version: "2.0.0" });
+    expect(again.store.updateForToast()).toBeNull();
+    expect(again.store.updateForCard()?.version).toBe("2.0.0");
+    again.store.noteUpdate({ version: "2.1.0" });
+    expect(again.store.updateForToast()?.version).toBe("2.1.0");
+    localStorage.clear();
+  });
+
   it("a background re-check that finds nothing clears the known update", async () => {
     const { store } = make({ update: { version: "2.0.0" } });
     await store.ready();

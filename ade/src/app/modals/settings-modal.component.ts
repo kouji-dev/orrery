@@ -35,6 +35,10 @@ import { RuntimeRowComponent } from "./runtime-row.component";
 import { NotificationAlertService } from "../notifications/notification-alert.service";
 import { VersionService } from "../shared/version.service";
 import { RELEASES_URL } from "../shared/links";
+import { CloudSignInComponent } from "../cloud/cloud-sign-in.component";
+import { CloudMachinesComponent } from "../cloud/cloud-machines.component";
+import { CloudService } from "../cloud/cloud.service";
+import { PRESET_LABEL } from "../commands/keymap-presets";
 import {
   KjBadgeComponent,
   KjButtonComponent,
@@ -152,6 +156,7 @@ const SECTIONS: ReadonlyArray<{ id: SettingsSection; label: string; icon: string
   { id: "updates", label: "Updates", icon: "refresh" },
   { id: "agent", label: "Agent defaults", icon: "agent" },
   { id: "keymap", label: "Keymap", icon: "bolt" },
+  { id: "cloud", label: "Orrery Cloud", icon: "globe" },
   { id: "perms", label: "Permissions & safety", icon: "lock" },
   { id: "notif", label: "Notifications", icon: "bell" },
 ];
@@ -160,6 +165,7 @@ const SUBS: Record<SettingsSection, string> = {
   updates: "Channel, version & install behavior",
   agent: "Defaults for newly spawned agents",
   keymap: "Keyboard shortcuts per command",
+  cloud: "Sign-in, machines & the relay",
   perms: "Auto-approval & remote control",
   notif: "OS alerts, events & sound",
 };
@@ -196,6 +202,8 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
     KjTabsComponent,
     KjTabListComponent,
     KjTabComponent,
+    CloudSignInComponent,
+    CloudMachinesComponent,
     KjListComponent,
     KjListItemComponent,
     KjSpinnerComponent,
@@ -554,6 +562,19 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
 
             <!-- ── Keymap (B6.2) ───────────────────────────────────────── -->
             @case ("keymap") {
+              <div class="set-grp">
+                <app-set-row [dirty]="s.keymapPreset !== D.keymapPreset" (reset)="store.set({ keymapPreset: D.keymapPreset })">
+                  <ng-container row-label>Preset</ng-container>
+                  <ng-container row-help>{{ registry.commands().length }} commands, read live from the registry. Your own bindings stay on top of either preset.</ng-container>
+                  <kj-tabs variant="pills" class="set-seg" data-testid="keymap-preset" [value]="s.keymapPreset" (valueChange)="store.set({ keymapPreset: $any($event) })">
+                    <kj-tab-list aria-label="Keymap preset">
+                      @for (o of presetOptions; track o.value) {
+                        <kj-tab [value]="o.value">{{ o.label }}</kj-tab>
+                      }
+                    </kj-tab-list>
+                  </kj-tabs>
+                </app-set-row>
+              </div>
               @for (grp of keymapGroups(); track grp.name) {
                 <div class="set-grp">
                   <h3 class="up set-grp-h">{{ grp.name }}</h3>
@@ -587,6 +608,20 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                       ><kj-kbd>{{ capturing() === cmd.id ? 'recording…' : cmd.kbd ? kbdChip(cmd.kbd) : 'unassigned' }}</kj-kbd></kj-button>
                     </app-set-row>
                   }
+                </div>
+              }
+            }
+
+            <!-- ── Orrery Cloud (platform plan 05) ─────────────────────── -->
+            @case ("cloud") {
+              <div class="set-grp">
+                <h3 class="up set-grp-h">Sign-in</h3>
+                <app-cloud-sign-in />
+              </div>
+              @if (cloud.signedIn()) {
+                <div class="set-grp">
+                  <h3 class="up set-grp-h">Machines</h3>
+                  <app-cloud-machines [attachable]="false" />
                 </div>
               }
             }
@@ -860,7 +895,7 @@ export class SettingsModalComponent {
   private readonly bridge = inject(BRIDGE);
   private readonly alerts = inject(NotificationAlertService);
   private readonly diag = inject(DiagnosticsService);
-  private readonly registry = inject(CommandRegistryService);
+  readonly registry = inject(CommandRegistryService);
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
@@ -882,6 +917,8 @@ export class SettingsModalComponent {
   /** Command id currently recording a new chord (null = not recording). */
   readonly capturing = signal<string | null>(null);
   readonly kbdChip = kbdLabel;
+  readonly presetOptions = (Object.keys(PRESET_LABEL) as (keyof typeof PRESET_LABEL)[]).map((value) => ({ value, label: PRESET_LABEL[value] }));
+  readonly cloud = inject(CloudService);
 
   /** Registry commands by group, in registry order — the effective kbd on each
    *  row already includes any override (the registry applies the keymap). */
@@ -916,9 +953,10 @@ export class SettingsModalComponent {
   /** Another command sharing this one's effective binding, for the warn hint. */
   conflictOf(cmd: AppCommand): string | null {
     if (!cmd.kbd) return null;
+    const k = cmd.kbd.toLowerCase();
     const other = this.registry
       .commands()
-      .find((c) => c.id !== cmd.id && (c.kbd === cmd.kbd || c.kbdAlt === cmd.kbd));
+      .find((c) => c.id !== cmd.id && c.scope === cmd.scope && (c.kbd?.toLowerCase() === k || c.kbdAlt?.toLowerCase() === k));
     return other?.label ?? null;
   }
 

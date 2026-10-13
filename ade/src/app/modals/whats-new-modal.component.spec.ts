@@ -14,6 +14,7 @@ class IconStub {}
 function makeStore() {
   return {
     whatsNewOpen: signal(false),
+    digestFrom: signal<string | null>(null),
     updateKnown: signal(false),
     settings: signal({ channel: "stable" } as unknown as Record<string, unknown>),
     closeWhatsNew: vi.fn(),

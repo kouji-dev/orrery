@@ -420,15 +420,80 @@ pub fn harness_events_close(id: u32) {
     }
 }
 
+/// A session [`harness_session_new`] started.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewSession {
+    pub id: String,
+    #[serde(default)]
+    pub machine: Option<String>,
+    #[serde(default)]
+    pub repo: Option<String>,
+    #[serde(default)]
+    pub branch: Option<String>,
+    /// Whether the node took the first prompt itself (`sessions.new` with a
+    /// `prompt`); the list-diff fallback cannot, so the chat sends it.
+    #[serde(default)]
+    pub prompted: bool,
+}
+
+/// The `sessions.new` answer (`{id, machine, repo, branch}`), or `None` when
+/// the node does not know the request (an older node: fall back).
+pub fn parse_new_session(answer: &serde_json::Value) -> Option<NewSession> {
+    let id = answer["id"].as_str().filter(|s| !s.is_empty())?;
+    let s = |k: &str| answer[k].as_str().filter(|v| !v.is_empty()).map(str::to_owned);
+    Some(NewSession {
+        id: id.to_owned(),
+        machine: s("machine"),
+        repo: s("repo"),
+        branch: s("branch"),
+        prompted: false,
+    })
+}
+
+/// The `sessions.new` request: what the node needs to open the session in
+/// its repository (platform plan 05: "a new session takes its repository on
+/// the wire").
+pub fn new_session_request(
+    repo: Option<&str>,
+    branch: Option<&str>,
+    agent: Option<&str>,
+    prompt: Option<&str>,
+) -> serde_json::Value {
+    let mut req = serde_json::json!({ "t": "sessions.new", "id": uuid::Uuid::new_v4().to_string() });
+    for (k, v) in [("repo", repo), ("branch", branch), ("agent", agent), ("prompt", prompt)] {
+        if let Some(v) = v.map(str::trim).filter(|v| !v.is_empty()) {
+            req[k] = serde_json::Value::String(v.to_owned());
+        }
+    }
+    req
+}
+
 /// Start a session on the local node and say its id.
 ///
-/// The node starts one for `GET /events?session=new` but does not name it in
-/// the answer, so the id is the one `sessions.list` gained (the newest, if two
-/// people started one at once). The stream is closed again: a session outlives
-/// its clients.
+/// First `sessions.new {repo, branch, agent, prompt}` on `/control`, which
+/// answers `{id, machine, repo, branch}`. A node without it refuses (or
+/// answers no id); then the old way: the node starts one for
+/// `GET /events?session=new` without naming it, so the id is the one
+/// `sessions.list` gained (the newest, if two people started one at once),
+/// and the stream is closed again (a session outlives its clients).
 #[tauri::command]
-pub async fn harness_session_new(base: String, token: Option<String>) -> Result<String, String> {
+pub async fn harness_session_new(
+    base: String,
+    token: Option<String>,
+    repo: Option<String>,
+    branch: Option<String>,
+    agent: Option<String>,
+    prompt: Option<String>,
+) -> Result<NewSession, String> {
     let base = loopback_base(&base)?;
+    let req = new_session_request(repo.as_deref(), branch.as_deref(), agent.as_deref(), prompt.as_deref());
+    if let Ok(answer) = control(&base, token.as_deref(), &req).await {
+        if let Some(made) = parse_new_session(&answer) {
+            let prompted = prompt.as_deref().is_some_and(|p| !p.trim().is_empty());
+            return Ok(NewSession { prompted, ..made });
+        }
+    }
     let before: Vec<String> = session_ids(&base, token.as_deref())
         .await?
         .into_iter()
@@ -451,8 +516,10 @@ pub async fn harness_session_new(base: String, token: Option<String>) -> Result<
     }
     let after = session_ids(&base, token.as_deref()).await;
     drop(resp);
-    newest_added(&before, &after?)
-        .ok_or_else(|| "the node started a session but `sessions.list` does not name it".into())
+    let id = newest_added(&before, &after?)
+        .ok_or("the node started a session but `sessions.list` does not name it")?;
+    // The old way cannot take the repository: the node opens in its own.
+    Ok(NewSession { id, machine: None, repo: None, branch: None, prompted: false })
 }
 
 /// The id in `after` that `before` lacks; the newest when several.
@@ -505,6 +572,22 @@ mod tests {
         ];
         assert_eq!(newest_added(&before, &after).as_deref(), Some("c"));
         assert_eq!(newest_added(&before, &[("a".to_owned(), 1)]), None);
+    }
+
+    #[test]
+    fn sessions_new_is_asked_with_its_repository_and_read_back() {
+        let req = new_session_request(Some("/w/repo"), Some(" "), None, Some("fix it"));
+        assert_eq!(req["t"], "sessions.new");
+        assert_eq!(req["repo"], "/w/repo");
+        assert_eq!(req["prompt"], "fix it");
+        assert!(req.get("branch").is_none() && req.get("agent").is_none(), "{req}");
+        assert!(req["id"].as_str().is_some_and(|s| !s.is_empty()));
+
+        let made = parse_new_session(&serde_json::json!({"id":"s1","machine":"m","repo":"/w/repo","branch":"main"})).unwrap();
+        assert_eq!(made, NewSession { id: "s1".into(), machine: Some("m".into()), repo: Some("/w/repo".into()), branch: Some("main".into()), prompted: false });
+        // an older node answers nothing useful: fall back to the list diff
+        assert_eq!(parse_new_session(&serde_json::Value::Null), None);
+        assert_eq!(parse_new_session(&serde_json::json!({"ok":true})), None);
     }
 
     #[test]
@@ -562,7 +645,7 @@ mod tests {
             let again = harness_node_ensure(Some(ws_path)).await.unwrap();
             assert!(!again.started, "a running node is reused");
 
-            let id = harness_session_new(node.http.clone(), None).await.unwrap();
+            let id = harness_session_new(node.http.clone(), None, Some(ws.path().display().to_string()), None, None, None).await.unwrap().id;
             let submitted = control(
                 &node.http,
                 None,

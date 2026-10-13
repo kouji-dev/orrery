@@ -26,8 +26,14 @@ looks the same as a local one.
 - [x] ADE panel: pick a machine and session, or start one on the local node (`ade/src/app/harness-chat/`; README: [`harness/clients/ade`](../../harness/clients/ade/README.md))
 - [x] Start a local node from the ADE when none is running (`ade/src-tauri/src/harness/`: `orrery node up`, frames over IPC since the node sends no CORS headers)
 - [x] E2E spec for the panel (`playwright test e2e/harness-chat.spec.ts`, a scripted node from the conformance fixtures)
-- [ ] Verified against a real `orrery node` (fixture provider) in the running app, and a relayed machine (needs plan 02)
-- [ ] A new session takes its repository on the wire (`?session=new` has no workspace today; the node opens in its own) and names its id in the answer
+- [ ] Verified against a real `orrery node` (fixture provider) in the running app, and a relayed machine (needs plan 02) — the e2e plays the node, the cloud and the relay in the page; the real-app run is still to do
+- [x] A new session takes its repository on the wire: `sessions.new {repo, branch, agent, prompt}` (Rust `harness_session_new`, and on a machine through the relay), the node's `{id, machine, repo, branch}` back; older nodes fall back to the `sessions.list` diff
+- [x] Deck (design App-01): every agent on one rail — external agents and harness sessions (local node, relayed machines) — ordered blocked → running → waiting → done, j / k walk, ⌥N next blocked, Spawn; Deck ↔ Full IDE in the top bar (`ade/src/app/deck/`, `e2e/deck.spec.ts`)
+- [x] Needs you (App-04): the pill with the count across agents, the list, jump to the conversation, answer inline (harness consent through `@orrery/client`, external agents through the hook bridge), a prompt settled elsewhere leaves by itself (`ade/src/app/needs-you/`, `e2e/needs-you.spec.ts`)
+- [x] Keys (ADE-10) through the command registry, two presets, Settings → Keymap shows the registry; clashes in one table (`ade/docs/keys.md`)
+- [x] Relayed sessions: sign in from Settings → Orrery Cloud (device code; token in an owner-only file under the app data dir, `src-tauri/src/cloud/`), machines and sessions from the cloud, attach through the relay, New session on a machine; offline / refused / unreachable say what to do (`e2e/relay-session.spec.ts`)
+- [x] Updates (ADE-12): the toast swaps for the installer banner (preparing → installing → restarting), "Later" remembered per version, the digest of every skipped release after an update
+- [x] Initial bundle back under the 2.5 MB budget (2.14 MB: the WebGL terminal renderer and the ticket page's rich editor load on first use; the deck and the chat were already deferred)
 
 ## Depends on
 
@@ -35,6 +41,6 @@ looks the same as a local one.
 
 ## Done when
 
-- The chat panel runs a fixture turn on the local node and answers consent.
+- The chat panel runs a fixture turn on the local node and answers consent. (e2e, scripted node)
 - The same panel attaches to a relayed machine.
 - A turn typed in the ADE shows in an attached TUI, and the other way round.

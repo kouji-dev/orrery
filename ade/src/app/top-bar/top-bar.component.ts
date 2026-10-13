@@ -2,7 +2,6 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  effect,
   inject,
   signal,
 } from "@angular/core";
@@ -28,11 +27,14 @@ import { VersionBadgeComponent } from "../shared/version-badge.component";
 import { TicketsStore } from "../stores/tickets.store";
 import { KjButtonComponent, KjKbdComponent, KjTabComponent, KjTabListComponent, KjTabsComponent } from "@kouji-ui/components";
 import { mix } from "../utils";
+import { DeckService } from "../deck/deck.service";
+import { NeedsYouPillComponent } from "../needs-you/needs-you-pill.component";
+import { NeedsYouService } from "../needs-you/needs-you.service";
 
 @Component({
   selector: "app-top-bar",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LogoComponent, IconComponent, StatusDotComponent, ReviewChipComponent, NotificationCenterComponent, WindowControlsComponent, VersionBadgeComponent, KjButtonComponent, KjKbdComponent, KjTabsComponent, KjTabListComponent, KjTabComponent],
+  imports: [LogoComponent, IconComponent, StatusDotComponent, ReviewChipComponent, NotificationCenterComponent, WindowControlsComponent, VersionBadgeComponent, KjButtonComponent, KjKbdComponent, KjTabsComponent, KjTabListComponent, KjTabComponent, NeedsYouPillComponent],
   template: `
     <header
       data-tauri-drag-region
@@ -65,6 +67,16 @@ import { mix } from "../utils";
 
       <div class="vdiv"></div>
 
+      @if (deck.face() === 'deck') {
+        <!-- App-01: in the deck the strip is a crumb — the deck, its agents, who needs you -->
+        <div class="tab-strip deck-crumb" data-tauri-drag-region data-testid="deck-crumb" style="display:flex;align-items:center;gap:var(--sp-4);flex:1;min-width:0;overflow:hidden;padding:0 var(--sp-6);color:var(--ink-3);white-space:nowrap">
+          <app-icon name="layers" size="sm" color="var(--ui-ink)" />
+          <span style="color:var(--ink)">Deck</span>
+          <span class="tnum">{{ deck.cards().length }} agents</span>
+          @if (needsCount()) { <span aria-hidden="true">·</span> }
+          <app-needs-you-pill align="start" />
+        </div>
+      } @else {
       <!-- tabs (empty area drags the window). Overflowing tabs scroll sideways —
            the scrollbar is hidden (this is the titlebar) and the wheel pans. -->
       <div class="tab-strip scroll-hide" data-tauri-drag-region (wheel)="onTabWheel($event)" style="display:flex;align-items:stretch;flex:1;min-width:0;overflow-x:auto">
@@ -169,6 +181,7 @@ import { mix } from "../utils";
           </div>
         }
       </div>
+      }
 
       <!-- Search Everywhere entry point (design: topbar.jsx "nav stack + search
            everywhere"). Sits at the right end of the tab area, pinned outside the
@@ -195,10 +208,11 @@ import { mix } from "../utils";
                segmented control; .tabs-xs is the 22px step the spec draws. -->
           <kj-tabs variant="pills" class="tabs-xs tb-face" [value]="face()" (valueChange)="setFace($any($event))">
             <kj-tab-list aria-label="Face">
-              <kj-tab value="deck" title="Deck — the fleet at a glance">Deck</kj-tab>
-              <kj-tab value="ide" [disabled]="!hasIdeTab()" title="Full IDE — tabs, panes, tool windows">Full IDE</kj-tab>
+              <kj-tab value="deck" title="Deck — every agent at a glance">Deck</kj-tab>
+              <kj-tab value="ide" title="Full IDE — tabs, panes, tool windows">Full IDE</kj-tab>
             </kj-tab-list>
           </kj-tabs>
+          @if (deck.face() === 'ide') { <app-needs-you-pill /> }
           <!-- queued review comments across every agent; renders nothing at 0 -->
           <app-review-chip />
           <app-notification-center />
@@ -325,35 +339,21 @@ export class TopBarComponent {
   readonly closeGuard = inject(TabCloseGuardService);
   private readonly drag = inject(DragService);
 
-  /** Platform-aware chip label for the Search Everywhere button ("Ctrl+K" / ⌘K). */
-  readonly searchKbd = kbdLabel("Ctrl+k");
+  /** Platform-aware chip label for the Search Everywhere button (ADE-10: Shift Shift / ⇧⇧). */
+  readonly searchKbd = kbdLabel("Shift Shift");
   /** One <kj-kbd> per key — kouji renders each key as its own chip and puts
    *  any separator between them, rather than one chip holding "Shift Shift". */
   readonly searchKeys = this.searchKbd.split(/\s+/).filter(Boolean);
   readonly mixc = mix;
 
-  /** Last non-Orchestrator tab the user was on — where "Full IDE" returns to. */
-  private readonly lastIdeTab = signal<string | null>(null);
-  readonly face = computed<"deck" | "ide">(() => (this.ui.activeTabKind() === "orchestrator" ? "deck" : "ide"));
-  readonly hasIdeTab = computed(() => this.ui.tabs().some((t) => t.kind !== "orchestrator"));
+  readonly deck = inject(DeckService);
+  private readonly needs = inject(NeedsYouService);
+  readonly needsCount = this.needs.count;
+  /** App-01/02: Deck (every agent on one rail) or Full IDE (tabs, panes, tool windows). */
+  readonly face = computed<"deck" | "ide">(() => this.deck.face());
 
-  constructor() {
-    effect(() => {
-      if (this.ui.activeTabKind() !== "orchestrator") this.lastIdeTab.set(this.ui.activeTab());
-    });
-  }
-
-  /** Deck selects the Orchestrator tab; Full IDE the last workspace tab (or the newest). */
   setFace(f: "deck" | "ide") {
-    const tabs = this.ui.tabs();
-    if (f === "deck") {
-      const orch = tabs.find((t) => t.kind === "orchestrator");
-      if (orch) this.ui.selectTab(orch.id);
-      return;
-    }
-    const ide = tabs.filter((t) => t.kind !== "orchestrator");
-    const target = ide.find((t) => t.id === this.lastIdeTab()) ?? ide[ide.length - 1];
-    if (target) this.ui.selectTab(target.id);
+    this.deck.setFace(f);
   }
 
   // tab drag state: which tab is being dragged + the live drop zone on a target.

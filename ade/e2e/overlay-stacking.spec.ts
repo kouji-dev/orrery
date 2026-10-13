@@ -58,7 +58,9 @@ async function openSearchWithFiles(page: Page): Promise<void> {
   // the editor arrives as a lazy chunk; the terminal must not hold the chord
   await expect(page.locator("app-file-view")).toBeVisible();
   await page.mouse.click(600, 400);
-  await page.locator("body").press("Control+k");
+  // ADE-10: Search Everywhere is Shift Shift now (Ctrl+K shows all commands);
+  // from the editor the top bar button is the way that needs no key.
+  await page.locator(".tb-search").click();
   await expect(page.locator(OVERLAY_INPUT)).toBeVisible();
 }
 

@@ -7,7 +7,7 @@ import { AgentsStore } from "../stores/agents.store";
 import { WorkspaceStore } from "../stores/workspace.store";
 import { UiStore } from "../ui/ui.store";
 
-export type SettingsSection = "updates" | "agent" | "keymap" | "perms" | "notif";
+export type SettingsSection = "updates" | "agent" | "keymap" | "cloud" | "perms" | "notif";
 
 export const SOUND_OPTIONS = ["Ping", "Chime", "Pop", "Glass", "Submarine"] as const;
 
@@ -41,6 +41,7 @@ export function settingsDefaults(): Settings {
     autosave: false,
     keymap: {}, // absent id = the command's default binding
     keymapTerminal: {}, // absent id = default terminal steal-list rule
+    keymapPreset: "vscode", // ADE-10: the bindings start from a preset
     autoApprove: {}, // absent tool = "off" (the tool's own flow)
     remoteApproval: true,
     osNotifications: true,
@@ -140,10 +141,14 @@ export class SettingsStore {
   readonly installProgress = signal(0);
   /** 'downloading' while bytes stream, 'installing' once the installer takes
    *  over (the process exits moments later on Windows). */
-  readonly installPhase = signal<"downloading" | "installing" | null>(null);
+  readonly installPhase = signal<"downloading" | "installing" | "restarting" | null>(null);
   readonly lastCheckedAt = signal<number | null>(null);
   readonly updateInfo = signal<UpdateInfo | null>(null);
+  /** "Later" silenced the toast for this version (remembered per version, ADE-12). */
   private readonly toastDismissed = signal(false);
+  /** The digest after an update: the version the person ran before, so the
+   *  digest lists every release skipped since (null = the usual "since my build"). */
+  readonly digestFrom = signal<string | null>(null);
   /** An update is KNOWN (nav dot) — survives "Later". */
   readonly updateKnown = computed(() => this.updateInfo() !== null);
   /** The offer for the INTERRUPTING surface (the bottom-center toast), or null
@@ -299,7 +304,11 @@ export class SettingsStore {
       });
       const info: UpdateInfo | null = typeof r === "string" ? { version: r } : (r ?? null);
       this.updateInfo.set(info);
-      if (info) this.toastDismissed.set(false); // an explicit check re-arms the toast
+      if (info) {
+        // an explicit check re-arms the toast, and forgets the declined version
+        this.toastDismissed.set(false);
+        writeDeclined(null);
+      }
       this.lastCheckedAt.set(Date.now());
     } catch {
       this.ui.flash("update check failed");
@@ -369,6 +378,8 @@ export class SettingsStore {
         }),
       );
       await this.bridge.invoke(Commands.UpdateInstall, { channel: this.settings().channel });
+      // Windows exits during the install; elsewhere the relaunch follows (ADE-12).
+      this.installPhase.set("restarting");
     } catch {
       this.ui.flash("update install failed");
       this.installing.set(false);
@@ -385,6 +396,7 @@ export class SettingsStore {
   /** The startup flow found an update — make it discoverable in the modal. */
   noteUpdate(info: UpdateInfo): void {
     this.updateInfo.set(info);
+    this.toastDismissed.set(readDeclined() === info.version);
     this.lastCheckedAt.set(Date.now());
   }
 
@@ -403,7 +415,7 @@ export class SettingsStore {
       this.toastDismissed.set(false);
       return;
     }
-    if (this.updateInfo()?.version !== info.version) this.toastDismissed.set(false);
+    if (this.updateInfo()?.version !== info.version) this.toastDismissed.set(readDeclined() === info.version);
     this.updateInfo.set(info);
   }
 
@@ -412,13 +424,44 @@ export class SettingsStore {
    *  actionable at the place the dot sends the user. */
   dismissUpdateToast(): void {
     this.toastDismissed.set(true);
+    // ADE-12: declining is remembered per version — the same release does not
+    // ask again after a restart; a newer one does.
+    const v = this.updateInfo()?.version;
+    if (v) writeDeclined(v);
   }
 
   /** Open / close the in-app "What's new" release-notes modal. */
   openWhatsNew(): void {
+    this.digestFrom.set(null);
+    this.whatsNewOpen.set(true);
+  }
+
+  /** After an update: the digest of every release since `from` (ADE-12). */
+  openDigestSince(from: string): void {
+    this.digestFrom.set(from);
     this.whatsNewOpen.set(true);
   }
   closeWhatsNew(): void {
     this.whatsNewOpen.set(false);
+  }
+}
+
+const DECLINED_KEY = "orrery.update.declined";
+
+/** The version whose toast the person declined ("Later"). */
+function readDeclined(): string | null {
+  try {
+    return globalThis.localStorage?.getItem(DECLINED_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDeclined(version: string | null): void {
+  try {
+    if (version) globalThis.localStorage?.setItem(DECLINED_KEY, version);
+    else globalThis.localStorage?.removeItem(DECLINED_KEY);
+  } catch {
+    /* private window: asked again next run */
   }
 }

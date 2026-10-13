@@ -3,12 +3,14 @@ import {
   KjButtonComponent,
   KjFieldComponent,
   KjFieldLabelComponent,
-  KjInputComponent,
   KjKbdComponent,
-  KjPasswordInputComponent,
   KjSpinnerComponent,
   KjTextareaComponent,
 } from "@kouji-ui/components";
+
+import { CloudMachinesComponent, type PickedRemote } from "../cloud/cloud-machines.component";
+import { CloudService } from "../cloud/cloud.service";
+import type { CloudMachine } from "./harness-backend";
 
 import type { ChatTabTarget } from "../models";
 import { IconComponent } from "../shared/icon.component";
@@ -43,11 +45,10 @@ export interface PickedSession {
     KjButtonComponent,
     KjFieldComponent,
     KjFieldLabelComponent,
-    KjInputComponent,
     KjKbdComponent,
-    KjPasswordInputComponent,
     KjSpinnerComponent,
     KjTextareaComponent,
+    CloudMachinesComponent,
   ],
   host: { class: "hc-picker", role: "region", "aria-label": "Pick a session" },
   template: `
@@ -72,15 +73,22 @@ export interface PickedSession {
         </kj-field>
         <div class="hc-where" role="radiogroup" aria-label="Run on">
           <span class="hc-label">Run on</span>
-          <button type="button" role="radio" class="hc-where-opt" [attr.aria-checked]="where() === 'local'" (click)="where.set('local')">
+          <button type="button" role="radio" class="hc-where-opt" data-testid="hc-where-local" [attr.aria-checked]="where() === 'local'" (click)="where.set('local')">
             <app-icon name="cpu" />
             <span><b>This machine</b><small>{{ nodeLine() }}</small></span>
           </button>
-          <button type="button" role="radio" class="hc-where-opt" disabled
-            title="Starting a session through the relay needs its session API (platform plan 02)">
-            <app-icon name="globe" />
-            <span><b>Another machine</b><small>through the relay · attach to one that runs</small></span>
-          </button>
+          @for (m of onlineMachines(); track m.id) {
+            <button type="button" role="radio" class="hc-where-opt" data-testid="hc-where-machine" [attr.aria-checked]="where() === m.id" (click)="where.set(m.id)">
+              <app-icon name="globe" />
+              <span><b>{{ m.name }}</b><small>through the relay · {{ m.os || m.kind || 'machine' }}</small></span>
+            </button>
+          }
+          @if (!cloud.signedIn()) {
+            <button type="button" role="radio" class="hc-where-opt" disabled title="Sign in to Orrery Cloud to start sessions on your other machines">
+              <app-icon name="globe" />
+              <span><b>Another machine</b><small>sign in to Orrery Cloud to reach your other machines</small></span>
+            </button>
+          }
         </div>
         <kj-field>
           <kj-field-label>First message</kj-field-label>
@@ -143,28 +151,8 @@ export interface PickedSession {
             <b>Another machine</b>
             <span>through the relay</span>
           </div>
-          <kj-field>
-            <kj-field-label>Relay</kj-field-label>
-            <kj-input data-testid="hc-relay-url" [value]="harness.relay().url" (input)="harness.setRelay({ url: $any($event.target).value })" placeholder="wss://relay.example/attach" />
-          </kj-field>
-          <kj-field>
-            <kj-field-label>Token</kj-field-label>
-            <kj-password-input [kjValue]="harness.relay().token" (kjValueChange)="harness.setRelay({ token: $event })" kjPlaceholder="kept for this run only" kjAutocomplete="off" />
-          </kj-field>
-          <div class="hc-row">
-            <kj-field>
-              <kj-field-label>Machine</kj-field-label>
-              <kj-input data-testid="hc-machine" [value]="harness.relay().machine" (input)="harness.setRelay({ machine: $any($event.target).value })" placeholder="cloud-orrery-1" />
-            </kj-field>
-            <kj-field>
-              <kj-field-label>Session</kj-field-label>
-              <kj-input data-testid="hc-remote-session" [value]="remoteSession()" (input)="remoteSession.set($any($event.target).value)" placeholder="api-refactor" />
-            </kj-field>
-          </div>
+          <app-cloud-machines (attach)="attachRelay($event)" (newOn)="openNew($event)" />
           @if (relayError(); as e) { <p class="hc-error" role="alert">{{ e }}</p> }
-          <div class="hc-actions">
-            <kj-button kjVariant="outline" data-testid="hc-attach-relay" [kjDisabled]="!relayReady()" (click)="attachRelay()">Attach</kj-button>
-          </div>
         </section>
       </div>
     }
@@ -186,7 +174,6 @@ export interface PickedSession {
       .hc-session:focus-visible { outline: 2px solid var(--ui-focus); }
       .hc-sid { font-family: var(--mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
       .hc-sub { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .hc-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); }
       .hc-actions { display: flex; gap: var(--sp-4); align-items: center; justify-content: flex-end; margin-top: auto; }
       .hc-hint { margin-right: auto; color: var(--ink-3); display: flex; gap: var(--sp-1); align-items: center; }
       .hc-where { display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -206,20 +193,19 @@ export class HarnessSessionPickerComponent {
 
   readonly picked = output<PickedSession>();
 
+  protected readonly cloud = inject(CloudService);
+
   protected readonly newOpen = signal(false);
   protected readonly repo = signal<string>("");
-  protected readonly where = signal<"local" | "relay">("local");
+  /** `local`, or the id of the machine the new session runs on. */
+  protected readonly where = signal<string>("local");
   protected readonly first = signal("");
   protected readonly starting = signal(false);
   protected readonly newError = signal<string | null>(null);
-  protected readonly remoteSession = signal("");
   protected readonly relayError = signal<string | null>(null);
 
   protected readonly repoOptions = computed(() => this.projects.all().map((p) => ({ value: p.path, label: p.name })));
-  protected readonly relayReady = computed(() => {
-    const r = this.harness.relay();
-    return !!r.url.trim() && !!r.machine.trim() && !!this.remoteSession().trim();
-  });
+  protected readonly onlineMachines = computed(() => (this.cloud.signedIn() ? this.cloud.machines().filter((m) => m.presence !== "offline") : []));
   /** The node's state as the shared status dot draws it (ADE-08). */
   protected readonly dot = computed<AgentStatus>(() => {
     const map: Record<string, AgentStatus> = { idle: "idle", starting: "waiting", ready: "running", error: "blocked" };
@@ -256,9 +242,11 @@ export class HarnessSessionPickerComponent {
     this.picked.emit({ target: { via: "local", address: id } });
   }
 
-  protected openNew(): void {
+  /** The New session dialog, on this machine or on `machine`. */
+  protected openNew(machine?: CloudMachine): void {
     this.newError.set(null);
     if (!this.repo()) this.repo.set(this.defaultWorkspace() ?? "");
+    this.where.set(machine?.id ?? "local");
     this.newOpen.set(true);
   }
 
@@ -278,9 +266,31 @@ export class HarnessSessionPickerComponent {
     this.newError.set(null);
     try {
       const repo = this.repo() || null;
-      const id = await this.harness.startLocalSession(repo);
       const text = this.first().trim();
-      this.picked.emit({ target: { via: "local", address: id, ...(repo ? { repo } : {}) }, ...(text ? { firstMessage: text } : {}) });
+      const where = this.where();
+      const ask = { repo, prompt: text || null };
+      // A node that took `sessions.new` starts the turn with the prompt itself;
+      // the list-diff fallback (an older node) answers the id only, and the chat
+      // sends the first message once attached.
+      if (where === "local") {
+        const made = await this.harness.startLocalSession(ask);
+        const fallback = !made.prompted;
+        const r = made.repo ?? repo;
+        this.picked.emit({
+          target: { via: "local", address: made.id, ...(r ? { repo: r } : {}), ...(made.branch ? { branch: made.branch } : {}) },
+          ...(text && fallback ? { firstMessage: text } : {}),
+        });
+      } else {
+        const m = this.cloud.machineById().get(where);
+        const made = await this.harness.startRelaySession(where, ask);
+        const fallback = !made.prompted;
+        const r = made.repo ?? repo;
+        this.picked.emit({
+          target: { via: "relay", address: `${where}/${made.id}`, machineName: m?.name ?? where, ...(r ? { repo: r } : {}), ...(made.branch ? { branch: made.branch } : {}) },
+          ...(text && fallback ? { firstMessage: text } : {}),
+        });
+        void this.cloud.refresh();
+      }
       this.newOpen.set(false);
       this.first.set("");
     } catch (e) {
@@ -290,14 +300,8 @@ export class HarnessSessionPickerComponent {
     }
   }
 
-  protected attachRelay(): void {
-    const r = this.harness.relay();
-    const address = `${r.machine.trim()}/${this.remoteSession().trim()}`;
-    if (!/^wss?:\/\//.test(r.url.trim())) {
-      this.relayError.set("The relay's address starts with wss:// (or ws:// on a local network).");
-      return;
-    }
+  protected attachRelay(p: PickedRemote): void {
     this.relayError.set(null);
-    this.picked.emit({ target: { via: "relay", address } });
+    this.picked.emit({ target: { via: "relay", address: `${p.machine.id}/${p.session.id}`, machineName: p.machine.name, ...(p.session.repo ? { repo: p.session.repo } : {}) } });
   }
 }

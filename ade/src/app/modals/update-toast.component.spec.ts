@@ -91,4 +91,13 @@ describe("UpdateToastComponent", () => {
     f.detectChanges();
     expect(f.nativeElement.querySelector(".ut")).toBeNull();
   });
+
+  // ADE-12: accepting swaps the toast for the installer banner.
+  it("gives way to the installer banner once the install starts", () => {
+    const f = TestBed.createComponent(UpdateToastComponent);
+    store.updateForToast.set({ version: "0.9.4" });
+    store.installing.set(true);
+    f.detectChanges();
+    expect(f.nativeElement.querySelector(".ut")).toBeNull();
+  });
 });

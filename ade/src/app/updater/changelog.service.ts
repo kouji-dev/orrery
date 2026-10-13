@@ -62,6 +62,14 @@ export class ChangelogService {
   /** Releases strictly newer than `current` (newest-first). Falls back to the
    *  single newest release when none are newer, so the digest is never empty
    *  (e.g. opened from the footer version while up to date). */
+  /** Releases newer than `from` up to and including `to` (newest-first): the
+   *  digest after an update — every release the person skipped (ADE-12). */
+  between(from: string, to: string | null | undefined): ChangelogRelease[] {
+    const rels = this.releases() ?? [];
+    const out = rels.filter((r) => cmpVer(r.tag, from) > 0 && (!to || cmpVer(r.tag, to) <= 0));
+    return out.length ? out : rels.slice(0, 1);
+  }
+
   since(current: string | null | undefined): ChangelogRelease[] {
     const rels = this.releases() ?? [];
     if (!rels.length) return [];

@@ -28,12 +28,12 @@ import { KjDialog } from "@kouji-ui/core";
         <div class="wn-modal">
           <div class="wn-hero">
             <kj-button kjSize="icon" class="wn-x" kjAriaLabel="Close" (click)="store.closeWhatsNew()"><app-icon name="x" size="sm" /></kj-button>
-            <div class="up wn-eyebrow"><span class="d"></span>{{ store.updateKnown() ? 'Update available' : "What's new" }}</div>
+            <div class="up wn-eyebrow"><span class="d"></span>{{ store.digestFrom() ? 'Updated' : store.updateKnown() ? 'Update available' : "What's new" }}</div>
             <div class="wn-h1">What's new in Orrery</div>
             <div class="wn-verline">
               <span class="wn-ver tnum">{{ headTag() }}</span>
               <kj-badge class="wn-badge" variant="outline">{{ channel() }}</kj-badge>
-              <span class="wn-from tnum">from v{{ version.version() || '—' }}{{ fromSuffix() }}</span>
+              <span class="wn-from tnum">from v{{ store.digestFrom() || version.version() || '—' }}{{ fromSuffix() }}</span>
             </div>
           </div>
 
@@ -176,7 +176,10 @@ export class WhatsNewModalComponent {
   private static readonly KNOWN = new Set(["feat", "fix", "perf", "refactor", "chore"]);
 
   /** Releases the user hasn't seen — everything newer than their build. */
-  readonly releases = computed(() => this.changelog.since(this.version.version()));
+  readonly releases = computed(() => {
+    const from = this.store.digestFrom();
+    return from ? this.changelog.between(from, this.version.version()) : this.changelog.since(this.version.version());
+  });
   readonly headTag = computed(() => this.releases()[0]?.tag ?? `v${this.version.version() || "—"}`);
   readonly channel = computed(() => {
     const ch = this.releases()[0]?.channel ?? this.store.settings().channel;

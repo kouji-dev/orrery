@@ -24,6 +24,8 @@ import { HarnessChatService } from "./harness-chat.service";
 import { FixtureHarnessBackend, type HarnessFixture } from "./fixture-backend";
 import { NodeIpcTransport } from "./node-transport";
 import { HarnessSessionPickerComponent } from "./session-picker.component";
+import { CloudMachinesComponent } from "../cloud/cloud-machines.component";
+import { CloudSignInComponent } from "../cloud/cloud-sign-in.component";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = join(here, "../../../../harness/clients/conformance");
@@ -98,51 +100,75 @@ describe("HarnessChatService", () => {
     expect(svc.nodeError()).toMatch(/ORRERY_HARNESS_BIN/);
   });
 
-  it("starts a new session and names it", async () => {
+  it("starts a new session in its repository (`sessions.new`) and names it", async () => {
     const { svc } = service();
-    expect(await svc.startLocalSession("/repo")).toBe("fixture-1");
+    expect(await svc.startLocalSession({ repo: "/repo" })).toEqual({ id: "fixture-1", machine: null, repo: "/repo", branch: "main", prompted: false });
     expect(svc.sessions().map((s) => s.id)).toContain("fixture-1");
   });
 
-  it("opens a relayed session over WebSocket with machine and session in the hello", async () => {
+  it("falls back to the list diff on a node without `sessions.new`: the id only", async () => {
+    const { svc } = service({ sessions: SESSIONS, noSessionsNew: true });
+    expect(await svc.startLocalSession({ repo: "/repo" })).toEqual({ id: "fixture-1" });
+  });
+
+  it("starts a session on another machine through the relay, and falls back on an older node", async () => {
+    const { svc, backend } = service({
+      cloud: {
+        signedIn: true,
+        machines: [{ id: "m-1", name: "gpu-box", presence: "online" }],
+        nodes: { "m-1": { sessions: [{ id: "s-a", label: "/w/api", clients: 0, started_ms: 1 }] }, "m-2": { noSessionsNew: true } },
+      },
+    });
+    const made = await svc.startRelaySession("m-1", { repo: "/w/api", prompt: "go" });
+    expect(made).toEqual({ id: "m-1-1", machine: "m-1", repo: "/w/api", branch: "main", prompted: true });
+    expect(backend.relayOpened[0]).toBe("ws://relay.fixture/client/m-1");
+    expect(backend.remote.get("m-1")!.sent.find((r) => r["t"] === "sessions.new")).toMatchObject({ repo: "/w/api", prompt: "go" });
+
+    const old = await svc.startRelaySession("m-2", { repo: "/w/x" });
+    expect(old).toEqual({ id: "m-2-1", machine: "m-2", repo: null, branch: null, prompted: false });
+    expect(backend.relayOpened).toContain("ws://relay.fixture/client/m-2/new");
+  });
+
+  it("opens a relayed session through the relay's client route, the token in the hello", async () => {
     const sent: string[] = [];
+    const urls: string[] = [];
     class FakeWs {
-      static OPEN = 1;
       readyState = 0;
-      onopen: (() => void) | null = null;
-      onmessage: ((e: { data: string }) => void) | null = null;
-      onclose: ((e: { code: number; reason: string }) => void) | null = null;
-      onerror: ((e: unknown) => void) | null = null;
-      constructor(readonly url: string) {
+      binaryType = "";
+      private on: Record<string, (e: unknown) => void> = {};
+      constructor(url: string) {
+        urls.push(url);
         setTimeout(() => {
           this.readyState = 1;
-          this.onopen?.();
+          this.on["open"]?.(undefined);
         });
       }
       send(data: string) {
         sent.push(data);
-        if (sent.length === 1) setTimeout(() => this.onmessage?.({ data: JSON.stringify({ format: "json", protocol: "1.0", last_seq: 0 }) }));
+        if (sent.length === 1) setTimeout(() => this.on["message"]?.({ data: JSON.stringify({ format: "json", protocol: "1.0", last_seq: 0 }) }));
       }
       close() {}
-      addEventListener(type: string, fn: (e: never) => void) {
-        (this as unknown as Record<string, unknown>)[`on${type}`] = fn;
+      addEventListener(type: string, fn: (e: unknown) => void) {
+        this.on[type] = fn;
       }
-      removeEventListener() {}
     }
-    const backend = new FixtureHarnessBackend();
+    const backend = new FixtureHarnessBackend({ cloud: { signedIn: false } });
     (backend as { WebSocket?: unknown }).WebSocket = FakeWs;
     TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), { provide: HARNESS_BACKEND, useValue: backend }] });
     const svc = TestBed.inject(HarnessChatService);
-    expect(() => svc.open({ via: "relay", address: "cloud-orrery-1/api-refactor" })).toThrow(/no relay set/);
-    svc.setRelay({ url: "wss://relay.example/attach", token: "t0k" });
-    expect(() => svc.open({ via: "relay", address: "api-refactor" })).toThrow(/names no machine/);
-    const opened = svc.open({ via: "relay", address: "cloud-orrery-1/api-refactor" });
-    expect(opened.machine).toBe("cloud-orrery-1");
+    await expect(svc.open({ via: "relay", address: "m-1/api-refactor" })).rejects.toThrow(/not_signed_in/);
+    await backend.cloudLoginStart("https://relay.fixture");
+    await backend.cloudLoginPoll();
+    await backend.cloudLoginPoll();
+    await expect(svc.open({ via: "relay", address: "api-refactor" })).rejects.toThrow(/names no machine/);
+    const opened = await svc.open({ via: "relay", address: "m-1/api-refactor", machineName: "gpu-box" });
+    expect(opened.machine).toBe("gpu-box");
     const it = opened.connection.frames()[Symbol.asyncIterator]();
     void it.next();
     await settle(5);
+    expect(urls[0]).toBe("ws://relay.fixture/client/m-1/api-refactor");
     const hello = JSON.parse(sent[0]!) as Record<string, unknown>;
-    expect(hello).toMatchObject({ machine: "cloud-orrery-1", session: "api-refactor", client: "orrery-chat" });
+    expect(hello).toMatchObject({ machine: "m-1", session: "api-refactor", client: "orrery-chat", token: "occ_fixture" });
     expect(hello["draws"]).toContain("consent");
     await opened.close();
   });
@@ -179,6 +205,8 @@ describe("chat panel", () => {
       remove: { imports: [IconComponent, StatusDotComponent] },
       add: { imports: [IconStub, DotStub] },
     });
+    TestBed.overrideComponent(CloudMachinesComponent, { remove: { imports: [IconComponent, StatusDotComponent] }, add: { imports: [IconStub, DotStub] } });
+    TestBed.overrideComponent(CloudSignInComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
     ui = TestBed.inject(UiStore);
     const tabId = ui.openChat();
     const f = TestBed.createComponent(HarnessChatPanelComponent);
@@ -243,8 +271,25 @@ describe("chat panel", () => {
     expect(el.querySelector("orrery-consent")).toBeNull();
   });
 
-  it("starts a new session, repo first, and sends its first message", async () => {
+  it("starts a new session, repo first: the node runs its first message (`sessions.new`)", async () => {
     const { f, el, tabId } = mount({ sessions: SESSIONS, script: frames("text-only") });
+    await render(f);
+    (el.querySelector("[data-testid=hc-new] button") ?? el.querySelector("[data-testid=hc-new]") as HTMLElement as HTMLButtonElement).click();
+    await render(f);
+    const first = el.querySelector("[data-testid=hc-first] textarea") as HTMLTextAreaElement;
+    first.value = "summarise the crates";
+    first.dispatchEvent(new Event("input", { bubbles: true }));
+    el.querySelector("[aria-label='New session']")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+    await render(f);
+    await render(f);
+    expect(ui.tabs().find((t) => t.id === tabId)?.chat).toEqual({ via: "local", address: "fixture-1", repo: "/code/orrery", branch: "main" });
+    // the node started the turn itself: the chat sends nothing twice
+    expect(backend.sent.find((r) => r["t"] === "turn.submit")).toBeUndefined();
+    expect(el.textContent).toContain("three crates: proto, provider and kernel.");
+  });
+
+  it("an older node (no `sessions.new`): the chat sends the first message once attached", async () => {
+    const { f, el, tabId } = mount({ sessions: SESSIONS, script: frames("text-only"), noSessionsNew: true });
     await render(f);
     (el.querySelector("[data-testid=hc-new] button") ?? el.querySelector("[data-testid=hc-new]") as HTMLElement as HTMLButtonElement).click();
     await render(f);

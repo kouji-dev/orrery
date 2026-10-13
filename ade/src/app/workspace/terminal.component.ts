@@ -9,6 +9,7 @@ import {
   ElementRef,
   inject,
   input,
+  untracked,
   signal,
   viewChild,
 } from "@angular/core";
@@ -70,6 +71,8 @@ export class TerminalComponent {
   private ui = inject(UiStore);
   private cdr = inject(ChangeDetectorRef);
   readonly agent = input.required<Agent>();
+  /** Take the keyboard when the terminal shows (false in the deck: j / k keep walking). */
+  readonly autofocus = input(true);
 
   private host = viewChild.required<ElementRef<HTMLDivElement>>("host");
   private searchInput = viewChild<ElementRef<HTMLInputElement>>("searchInput");
@@ -118,7 +121,7 @@ export class TerminalComponent {
       if (this.shownId) this.close(); // dropping the old terminal's search state
       this.shownId = id;
       this.detach?.();
-      this.detach = this.terminals.attach(id, el);
+      this.detach = this.terminals.attach(id, el, untracked(() => this.autofocus()));
     });
     // focus the input when the box opens
     afterRenderEffect(() => {

@@ -40,6 +40,11 @@ pub struct Settings {
     /// User keybinding overrides: command id → binding ("Ctrl+Shift+p").
     /// Absent id = the command's built-in default binding.
     pub keymap: BTreeMap<String, String>,
+    /// Per-command "fires inside a focused terminal" overrides (command id → on/off).
+    /// Absent id = the default rule (Ctrl/Mod+Shift chords only).
+    pub keymap_terminal: BTreeMap<String, bool>,
+    /// The keymap preset the bindings start from (design ADE-10): "vscode" | "intellij".
+    pub keymap_preset: String,
     /// Per-tool permission policy: "off" | "allowlist" | "everything".
     pub auto_approve: BTreeMap<String, String>,
     /// Permission prompts raise a native toast even when the app is unfocused.
@@ -138,6 +143,8 @@ impl Default for Settings {
             // the opt-in alternative, not the default.
             autosave: false,
             keymap: BTreeMap::new(), // absent id = the command's default binding
+            keymap_terminal: BTreeMap::new(), // absent id = the default steal-list rule
+            keymap_preset: "vscode".into(), // ADE-10's first preset
             auto_approve: BTreeMap::new(), // absent tool = "off" (tool's own flow)
             remote_approval: true,
             os_notifications: true,

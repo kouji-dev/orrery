@@ -4,7 +4,6 @@ import { FitAddon } from "@xterm/addon-fit";
 import { ISearchOptions, SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
-import { WebglAddon } from "@xterm/addon-webgl";
 import { ITheme, Terminal } from "@xterm/xterm";
 import { AgentsStore } from "./stores/agents.store";
 import { codeMetrics } from "./ui/density";
@@ -444,8 +443,10 @@ export class TerminalService {
     this.handles.get(id)?.search.clearDecorations();
   }
 
-  /** Mount the agent's terminal into `el`, sizing it to fit; returns a detach fn. */
-  attach(id: string, el: HTMLElement): () => void {
+  /** Mount the agent's terminal into `el`, sizing it to fit; returns a detach fn.
+   *  `focus: false` leaves the keyboard where it is (the deck: j / k keep
+   *  walking the rail while each card's terminal shows). */
+  attach(id: string, el: HTMLElement, focus = true): () => void {
     // A fresh handle for an agent means the webview (re)loaded — the xterm
     // buffer is empty while the backend ring still holds the history. Either
     // that or an explicit stale mark (the live stream was interrupted while
@@ -481,7 +482,7 @@ export class TerminalService {
     // first layout pass may not have sized the host yet — fit + focus next tick
     queueMicrotask(() => {
       this.refit(h);
-      h.term.focus();
+      if (focus) h.term.focus();
     });
     return () => {
       ro.disconnect();
@@ -520,13 +521,18 @@ export class TerminalService {
   private loadWebgl(h: TermHandle) {
     if (h.webglLoaded || !h.term.element) return;
     h.webglLoaded = true;
-    try {
-      const webgl = new WebglAddon();
-      webgl.onContextLoss(() => webgl.dispose());
-      h.term.loadAddon(webgl);
-    } catch {
-      // no WebGL available — keep the default renderer
-    }
+    // Loaded on the first terminal, not at boot: the addon is ~150 KB the
+    // initial bundle does not need (the DOM renderer draws until it lands).
+    void import("@xterm/addon-webgl")
+      .then(({ WebglAddon }) => {
+        if (!h.term.element) return;
+        const webgl = new WebglAddon();
+        webgl.onContextLoss(() => webgl.dispose());
+        h.term.loadAddon(webgl);
+      })
+      .catch(() => {
+        // no WebGL available (or the chunk failed) — keep the default renderer
+      });
   }
 
   /* xterm parses colors itself (hex/rgb only — no var()/color-mix), so the

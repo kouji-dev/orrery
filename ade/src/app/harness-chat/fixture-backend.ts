@@ -1,15 +1,30 @@
-import type { Frame } from "@orrery/client";
+import type { Frame, WebSocketCtor, WebSocketLike } from "@orrery/client";
 
-import type { HarnessBackend, NodeEndpoint, NodeSessionRow, StreamMsg } from "./harness-backend";
+import type {
+  CloudMachine,
+  CloudSession,
+  CloudStatus,
+  HarnessBackend,
+  LoginPoll,
+  LoginStart,
+  NewSession,
+  NewSessionAsk,
+  NodeEndpoint,
+  NodeSessionRow,
+  RelayTicket,
+  StreamMsg,
+} from "./harness-backend";
 
 /**
- * A local node, played from a script: no `orrery`, no network, no model. The
- * ADE's specs drive it, and a dev build picks it up from
- * `window.__ORRERY_HARNESS_FIXTURE__` (what the e2e sets before boot).
+ * A local node, Orrery Cloud and a relay, played from a script: no `orrery`,
+ * no network, no model. The ADE's specs drive it, and a dev build picks it up
+ * from `window.__ORRERY_HARNESS_FIXTURE__` (what the e2e sets before boot).
  *
  * A `turn.submit` plays `script` (the frames of a conformance scenario, say)
  * up to its first consent request, then waits; `consent.answer` settles the
- * prompt with the answer given, as the node would, and plays the rest.
+ * prompt with the answer given, as the node would, and plays the rest. The
+ * first answer wins: a second answer to a settled prompt is refused, as the
+ * host's consent board does (harness decision 0041).
  */
 export interface HarnessFixture {
   /** The node's sessions at start. */
@@ -18,103 +33,130 @@ export interface HarnessFixture {
   script?: Frame[];
   /** Make `ensureNode` fail with this, as `orrery node up` would. */
   startFails?: string;
+  /** Whether a node is already running at boot (the deck lists its sessions without starting one). */
+  running?: boolean;
+  /** Frames a session holds at boot (a prompt already waiting, say), by session id. */
+  history?: Record<string, Frame[]>;
+  /** A node without `sessions.new` (the list-diff fallback). */
+  noSessionsNew?: boolean;
+  /** Orrery Cloud and the relay. */
+  cloud?: CloudFixture;
 }
 
-interface Listener {
-  session: string;
-  onMsg: (m: StreamMsg) => void;
+export interface CloudFixture {
+  /** Signed in at boot. */
+  signedIn?: boolean;
+  relayUrl?: string;
+  /** How many polls answer `pending` before the code is approved (default 1). */
+  approveAfter?: number;
+  /** Seconds between polls (default 1; 0 in the specs). */
+  interval?: number;
+  /** Every call answers `unauthorized` (a revoked token). */
+  unauthorized?: boolean;
+  /** Every call answers `unreachable`. */
+  offline?: boolean;
+  machines?: CloudMachine[];
+  /** Each machine's node: its sessions, and the turn a submit plays. */
+  nodes?: Record<string, { sessions?: NodeSessionRow[]; script?: Frame[]; history?: Record<string, Frame[]>; noSessionsNew?: boolean }>;
 }
 
 const CONSENT_REQUEST = "orrery.consent.request";
 const CONSENT_RESOLVED = "orrery.consent.resolved";
 
-export class FixtureHarnessBackend implements HarnessBackend {
+type Listener = (frame: Frame) => void;
+
+/** One scripted node: sessions, their frames, consent held until answered. */
+export class FixtureNode {
+  readonly rows: NodeSessionRow[];
   /** Every control request, in order. */
   readonly sent: Record<string, unknown>[] = [];
-  readonly endpoint: NodeEndpoint = {
-    http: "http://127.0.0.1:7420",
-    token: null,
-    fingerprint: "f1x7ure0",
-    pid: 4242,
-    version: "0.0.0-fixture",
-    workspace: "/fixture",
-    started: true,
-  };
-  ensured = 0;
-
-  private readonly rows: NodeSessionRow[];
   private readonly history = new Map<string, Frame[]>();
   private readonly seqs = new Map<string, number>();
-  private readonly listeners = new Map<number, Listener>();
+  private readonly listeners = new Map<number, { session: string; on: Listener }>();
   private readonly held = new Map<string, Frame[]>();
-  private nextStream = 1;
+  private nextListener = 1;
   private turns = 0;
   private made = 0;
 
-  constructor(private readonly fixture: HarnessFixture = {}) {
-    this.rows = [...(fixture.sessions ?? [])];
+  constructor(
+    sessions: NodeSessionRow[] = [],
+    private readonly script: Frame[] = [],
+    history: Record<string, Frame[]> = {},
+    private readonly machine: string | null = null,
+    private readonly noSessionsNew = false,
+  ) {
+    this.rows = [...sessions];
+    for (const [session, frames] of Object.entries(history)) {
+      for (const f of frames) this.emit(session, f);
+      // a prompt left open at boot keeps the rest of the script waiting for its answer
+      const open = this.openPrompts(session);
+      if (open.length) this.held.set(session, []);
+    }
   }
 
-  async ensureNode(): Promise<NodeEndpoint> {
-    this.ensured += 1;
-    if (this.fixture.startFails) throw new Error(this.fixture.startFails);
-    return this.endpoint;
-  }
-
-  async nodeStatus(): Promise<NodeEndpoint | null> {
-    return this.ensured > 0 && !this.fixture.startFails ? this.endpoint : null;
-  }
-
-  async control(_base: string, _token: string | null, body: unknown): Promise<unknown> {
-    const req = body as Record<string, unknown>;
+  control(req: Record<string, unknown>): unknown {
     this.sent.push(req);
     switch (req["t"]) {
       case "sessions.list":
         return { sessions: this.rows.map((r) => ({ ...r, clients: this.clients(r.id) })) };
+      case "sessions.new": {
+        if (this.noSessionsNew) throw new Error("unknown request `sessions.new`");
+        const made = this.newSession({
+          repo: (req["repo"] as string) ?? null,
+          branch: (req["branch"] as string) ?? null,
+          prompt: (req["prompt"] as string) ?? null,
+        });
+        return made;
+      }
       case "turn.submit": {
         const session = String(req["session"] ?? this.rows[0]?.id ?? "");
         this.turns += 1;
-        this.play(session, this.fixture.script ?? []);
+        this.play(session, this.script);
         return { turn: `turn-${this.turns}` };
       }
       case "consent.answer": {
         const prompt = String(req["prompt"]);
-        for (const [session, rest] of this.held) {
-          if (!this.hasPrompt(session, prompt)) continue;
+        for (const session of this.history.keys()) {
+          if (!this.openPrompts(session).includes(prompt)) continue;
+          const rest = this.held.get(session) ?? [];
           this.held.delete(session);
           this.emit(session, { type: "CUSTOM", name: CONSENT_RESOLVED, value: { prompt_id: prompt, answer: req["answer"], by: "user" } } as unknown as Frame);
           this.play(session, rest.filter((f) => !(f.type === "CUSTOM" && (f as { name?: string }).name === CONSENT_RESOLVED)));
+          return null;
         }
-        return null;
+        throw new Error(`prompt \`${prompt}\` is already answered (the first answer wins)`);
       }
       default:
         return null;
     }
   }
 
-  async events(_base: string, _token: string | null, query: string, onMsg: (m: StreamMsg) => void): Promise<number> {
-    const q = new URLSearchParams(query);
-    const wanted = q.get("session");
-    const session = wanted ?? this.rows[0]?.id;
-    if (!session || !this.rows.some((r) => r.id === session)) {
-      throw new Error(`GET /events: 404 this node has no session \`${wanted}\`; \`sessions.list\` names them, and \`new\` starts one`);
-    }
-    const id = this.nextStream++;
-    this.listeners.set(id, { session, onMsg });
-    const since = Number(q.get("since") ?? "0");
-    for (const f of this.history.get(session) ?? []) if (f.seq > since) onMsg({ t: "frame", data: JSON.stringify(f) });
+  /** Attach: replay from `since`, then live frames. */
+  attach(session: string, since: number, on: Listener): number {
+    const id = this.nextListener++;
+    this.listeners.set(id, { session, on });
+    for (const f of this.history.get(session) ?? []) if (f.seq > since) on(f);
     return id;
   }
 
-  async closeEvents(id: number): Promise<void> {
+  detach(id: number): void {
     this.listeners.delete(id);
   }
 
-  async newSession(): Promise<string> {
+  has(session: string): boolean {
+    return this.rows.some((r) => r.id === session);
+  }
+
+  newSession(ask: NewSessionAsk = {}): NewSession {
     this.made += 1;
-    const id = `fixture-${this.made}`;
-    this.rows.push({ id, label: "new", clients: 0, started_ms: Date.now() });
-    return id;
+    const id = `${this.machine ? `${this.machine}-` : "fixture-"}${this.made}`;
+    this.rows.push({ id, label: ask.repo ?? "new", clients: 0, started_ms: Date.now() });
+    // `sessions.new` with a prompt starts the first turn, as the node does.
+    if (ask.prompt) {
+      this.turns += 1;
+      this.play(id, this.script);
+    }
+    return { id, machine: this.machine, repo: ask.repo ?? null, branch: ask.branch ?? (ask.repo ? "main" : null), prompted: !!ask.prompt };
   }
 
   /** Hand the session frames, as if another client's turn ran on it. */
@@ -122,9 +164,25 @@ export class FixtureHarnessBackend implements HarnessBackend {
     for (const f of frames) this.emit(session, f);
   }
 
-  /** How many clients are attached to a session. */
+  /** Settle a prompt as another client would (first answer wins). */
+  answerElsewhere(prompt: string, answer = "allow-once"): void {
+    this.control({ t: "consent.answer", id: "elsewhere", prompt, answer });
+  }
+
   clients(session: string): number {
     return [...this.listeners.values()].filter((l) => l.session === session).length;
+  }
+
+  /** The prompts raised and not yet resolved on a session. */
+  openPrompts(session: string): string[] {
+    const open = new Set<string>();
+    for (const f of this.history.get(session) ?? []) {
+      if (f.type !== "CUSTOM") continue;
+      const c = f as { name?: string; value?: { prompt?: { id?: string }; prompt_id?: string } };
+      if (c.name === CONSENT_REQUEST && c.value?.prompt?.id) open.add(c.value.prompt.id);
+      if (c.name === CONSENT_RESOLVED && c.value?.prompt_id) open.delete(c.value.prompt_id);
+    }
+    return [...open];
   }
 
   private play(session: string, frames: readonly Frame[]): void {
@@ -138,12 +196,6 @@ export class FixtureHarnessBackend implements HarnessBackend {
     }
   }
 
-  private hasPrompt(session: string, prompt: string): boolean {
-    return (this.history.get(session) ?? []).some(
-      (f) => f.type === "CUSTOM" && (f as { name?: string }).name === CONSENT_REQUEST && JSON.stringify((f as { value?: unknown }).value).includes(`"id":${JSON.stringify(prompt)}`),
-    );
-  }
-
   private emit(session: string, frame: Omit<Frame, "seq"> | Frame): void {
     const seq = (this.seqs.get(session) ?? 0) + 1;
     this.seqs.set(session, seq);
@@ -151,6 +203,248 @@ export class FixtureHarnessBackend implements HarnessBackend {
     const list = this.history.get(session) ?? [];
     list.push(f);
     this.history.set(session, list);
-    for (const l of this.listeners.values()) if (l.session === session) l.onMsg({ t: "frame", data: JSON.stringify(f) });
+    for (const l of this.listeners.values()) if (l.session === session) l.on(f);
+  }
+}
+
+export class FixtureHarnessBackend implements HarnessBackend {
+  readonly endpoint: NodeEndpoint = {
+    http: "http://127.0.0.1:7420",
+    token: null,
+    fingerprint: "f1x7ure0",
+    pid: 4242,
+    version: "0.0.0-fixture",
+    workspace: "/fixture",
+    started: true,
+  };
+  ensured = 0;
+  readonly node: FixtureNode;
+  /** The machines' nodes behind the relay, by machine id. */
+  readonly remote = new Map<string, FixtureNode>();
+  /** Relay sockets opened, by URL (what the specs check). */
+  readonly relayOpened: string[] = [];
+  readonly WebSocket: WebSocketCtor;
+
+  private readonly streams = new Map<number, number>();
+  private nextStream = 1;
+  private signedIn: boolean;
+  private polls = 0;
+
+  constructor(private readonly fixture: HarnessFixture = {}) {
+    this.node = new FixtureNode(fixture.sessions ?? [], fixture.script ?? [], fixture.history ?? {}, null, !!fixture.noSessionsNew);
+    if (fixture.running) this.ensured = 1;
+    this.signedIn = !!fixture.cloud?.signedIn;
+    for (const [machine, n] of Object.entries(fixture.cloud?.nodes ?? {})) {
+      this.remote.set(machine, new FixtureNode(n.sessions ?? [], n.script ?? fixture.script ?? [], n.history ?? {}, machine, !!n.noSessionsNew));
+    }
+    const backend = this;
+    this.WebSocket = class extends FixtureRelaySocket {
+      constructor(url: string) {
+        super(url, backend);
+      }
+    } as unknown as WebSocketCtor;
+  }
+
+  /** Every control request the local node got (the specs read it). */
+  get sent(): Record<string, unknown>[] {
+    return this.node.sent;
+  }
+
+  async ensureNode(): Promise<NodeEndpoint> {
+    this.ensured += 1;
+    if (this.fixture.startFails) throw new Error(this.fixture.startFails);
+    return this.endpoint;
+  }
+
+  async nodeStatus(): Promise<NodeEndpoint | null> {
+    return this.ensured > 0 && !this.fixture.startFails ? { ...this.endpoint, started: false } : null;
+  }
+
+  async control(_base: string, _token: string | null, body: unknown): Promise<unknown> {
+    return this.node.control(body as Record<string, unknown>);
+  }
+
+  async events(_base: string, _token: string | null, query: string, onMsg: (m: StreamMsg) => void): Promise<number> {
+    const q = new URLSearchParams(query);
+    const wanted = q.get("session");
+    const session = wanted ?? this.node.rows[0]?.id;
+    if (!session || !this.node.has(session)) {
+      throw new Error(`GET /events: 404 this node has no session \`${wanted}\`; \`sessions.list\` names them, and \`new\` starts one`);
+    }
+    const id = this.nextStream++;
+    this.streams.set(id, this.node.attach(session, Number(q.get("since") ?? "0"), (f) => onMsg({ t: "frame", data: JSON.stringify(f) })));
+    return id;
+  }
+
+  async closeEvents(id: number): Promise<void> {
+    const l = this.streams.get(id);
+    if (l !== undefined) this.node.detach(l);
+    this.streams.delete(id);
+  }
+
+  async newSession(_base: string, _token: string | null, ask: NewSessionAsk = {}): Promise<NewSession> {
+    if (this.fixture.noSessionsNew) return { id: this.node.newSession({}).id };
+    return this.node.newSession(ask);
+  }
+
+  /** Hand a local session frames, as if another client's turn ran on it. */
+  push(session: string, frames: readonly Frame[]): void {
+    this.node.push(session, frames);
+  }
+
+  clients(session: string): number {
+    return this.node.clients(session);
+  }
+
+  // ---- Orrery Cloud ----
+
+  private cloudGate(): void {
+    const c = this.fixture.cloud;
+    if (c?.offline) throw new Error("unreachable: https://cloud.fixture did not answer; check the address and your connection");
+    if (!this.signedIn) throw new Error("not_signed_in: sign in to Orrery Cloud from Settings → Cloud");
+    if (c?.unauthorized) throw new Error("unauthorized: Orrery Cloud refused this ADE's sign-in (revoked or expired); sign in again from Settings → Cloud");
+  }
+
+  async cloudStatus(): Promise<CloudStatus> {
+    return this.signedIn
+      ? { signedIn: true, relayUrl: this.fixture.cloud?.relayUrl ?? "https://relay.fixture", cloudUrl: "https://cloud.fixture", accountId: "acc-fixture" }
+      : { signedIn: false };
+  }
+
+  async cloudLoginStart(relay: string): Promise<LoginStart> {
+    if (this.fixture.cloud?.offline) throw new Error(`unreachable: ${relay}/info did not answer; check the address and your connection`);
+    if (!relay.trim()) throw new Error("refused: enter the relay's address, e.g. https://relay.example");
+    this.polls = 0;
+    return {
+      userCode: "ABCD-EFGH",
+      verificationUri: "https://cloud.fixture/pair",
+      verificationUriComplete: "https://cloud.fixture/pair?code=ABCD-EFGH",
+      expiresIn: 600,
+      interval: this.fixture.cloud?.interval ?? 1,
+      deviceCode: "dev-code",
+      cloudUrl: "https://cloud.fixture",
+    };
+  }
+
+  async cloudLoginPoll(): Promise<LoginPoll> {
+    this.polls += 1;
+    if (this.polls <= (this.fixture.cloud?.approveAfter ?? 1)) return { state: "pending" };
+    this.signedIn = true;
+    return { state: "signed_in" };
+  }
+
+  async cloudLogout(): Promise<void> {
+    this.signedIn = false;
+  }
+
+  async cloudMachines(): Promise<{ machines: CloudMachine[] }> {
+    this.cloudGate();
+    return { machines: this.fixture.cloud?.machines ?? [] };
+  }
+
+  async cloudSessions(): Promise<{ sessions: CloudSession[] }> {
+    this.cloudGate();
+    const sessions: CloudSession[] = [];
+    for (const [machine, node] of this.remote) {
+      for (const r of node.rows) {
+        const open = node.openPrompts(r.id).length > 0;
+        sessions.push({ machine_id: machine, id: r.id, title: null, repo: r.label ?? null, agent: "orrery", state: open ? "waiting" : "idle", needs_you: open });
+      }
+    }
+    return { sessions };
+  }
+
+  async relayTicket(machine: string, session?: string | null): Promise<RelayTicket> {
+    this.cloudGate();
+    const enc = encodeURIComponent;
+    return { url: `ws://relay.fixture/client/${enc(machine)}${session ? `/${enc(session)}` : ""}`, token: "occ_fixture" };
+  }
+}
+
+/**
+ * The relay's client socket, played in the page: `ws://relay.fixture/client/<machine>[/<session>]`.
+ * A `Hello` (with the client token) gets a `HelloAck`, or a refusal saying the
+ * machine is offline, as `orrery-relay` answers (harness decision 0045 §5);
+ * then frames, and a reply to every request.
+ */
+class FixtureRelaySocket implements WebSocketLike {
+  readyState = 0;
+  binaryType = "arraybuffer";
+  private readonly handlers: Record<string, ((e: never) => void)[]> = {};
+  private node: FixtureNode | null = null;
+  private listener: number | null = null;
+
+  constructor(
+    private readonly url: string,
+    private readonly backend: FixtureHarnessBackend,
+  ) {
+    backend.relayOpened.push(url);
+    setTimeout(() => {
+      this.readyState = 1;
+      this.fire("open", undefined as never);
+    }, 0);
+  }
+
+  addEventListener(type: string, listener: (e: never) => void): void {
+    (this.handlers[type] ??= []).push(listener);
+  }
+
+  send(data: string): void {
+    const msg = JSON.parse(data) as Record<string, unknown>;
+    if (this.node === null && this.listener === null && "protocol" in msg) return this.hello(msg);
+    const node = this.node;
+    if (!node) return;
+    const reqId = String(msg["id"] ?? "");
+    try {
+      const value = node.control(msg);
+      this.reply({ t: "reply", reqId, ok: true, value: value ?? null });
+    } catch (e) {
+      this.reply({ t: "reply", reqId, ok: false, error: (e as Error).message });
+    }
+  }
+
+  close(code = 1000, reason = ""): void {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    if (this.node && this.listener !== null) this.node.detach(this.listener);
+    setTimeout(() => this.fire("close", { code, reason } as never), 0);
+  }
+
+  private hello(hello: Record<string, unknown>): void {
+    const m = /^wss?:\/\/[^/]+\/client\/([^/]+)(?:\/([^/]+))?$/.exec(this.url);
+    if (!m) return this.refuse(`not a relay client address: ${this.url}`);
+    if (hello["token"] !== "occ_fixture") return this.refuse("the relay needs your client token: sign in with `orrery login <relay>`");
+    const machine = decodeURIComponent(m[1]!);
+    const node = this.backend.remote.get(machine);
+    const presence = (this.backend as unknown as { fixture: HarnessFixture }).fixture.cloud?.machines?.find((x) => x.id === machine)?.presence;
+    if (!node || presence === "offline") {
+      return this.refuse(`machine \`${machine}\` is offline (no node of yours is connected to this relay as it): start it there with \`orrery node up\`; \`orrery machines\` lists yours`);
+    }
+    this.node = node;
+    let session = m[2] ? decodeURIComponent(m[2]) : ((hello["session"] as string | undefined) ?? undefined);
+    if (session === "new") session = node.newSession({}).id;
+    this.message({ format: "json", protocol: "1.0" });
+    if (session && node.has(session)) {
+      this.listener = node.attach(session, Number(hello["since"] ?? 0), (f) => this.message(f));
+    }
+  }
+
+  private refuse(error: string): void {
+    this.message({ error });
+    this.close(1000, "refused");
+  }
+
+  private reply(v: unknown): void {
+    this.message(v);
+  }
+
+  private message(v: unknown): void {
+    if (this.readyState !== 1) return;
+    const data = JSON.stringify(v);
+    setTimeout(() => this.fire("message", { data } as never), 0);
+  }
+
+  private fire(type: string, e: never): void {
+    for (const h of this.handlers[type] ?? []) h(e);
   }
 }

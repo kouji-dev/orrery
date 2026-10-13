@@ -46,8 +46,11 @@ async function openChat(page: Page): Promise<void> {
   await page.keyboard.press("Control+Shift+P");
   await expect(page.locator(".kj-command-palette__input")).toBeFocused();
   await page.keyboard.type("Harness Chat");
-  await expect(page.locator(".kj-command-palette__shell")).toContainText("New Harness Chat");
-  await page.keyboard.press("Enter");
+  // the unfiltered list already holds the row: wait for the filter to put it
+  // first, then take it (Enter on a stale list ran whatever was first)
+  const row = page.locator(".kj-command-palette__list [role=option]").first();
+  await expect(row).toContainText("New Harness Chat");
+  await row.click();
   await expect(page.locator("app-harness-session-picker")).toBeVisible();
 }
 
@@ -93,6 +96,7 @@ test("a new session, repository first, with its first message", async ({ page })
   await dialog.getByTestId("hc-first").locator("textarea").fill("remove the build directory");
   await dialog.getByTestId("hc-first").locator("textarea").press("Control+Enter");
   await expect(page.getByTestId("hc-address")).toHaveText("fixture-1");
+  // `sessions.new` took the repository and the first message: the node ran it
   await expect(page.locator("orrery-consent")).toBeVisible();
   await page.getByTestId("hc-switch").click();
   await expect(page.locator("app-harness-session-picker")).toBeVisible();
@@ -106,14 +110,12 @@ test("a node that will not start says why, and offers a retry", async ({ page })
   await expect(page.getByTestId("hc-local").getByRole("button", { name: "Retry" })).toBeVisible();
 });
 
-test("the relay form attaches only with an address, a machine and a session", async ({ page }) => {
+test("another machine asks for the Orrery Cloud sign-in first (relay-session.spec covers the rest)", async ({ page }) => {
   await boot(page);
   await openChat(page);
   const relay = page.getByTestId("hc-relay");
-  const attach = relay.getByTestId("hc-attach-relay");
-  await expect(attach.locator("button")).toBeDisabled();
-  await relay.getByTestId("hc-relay-url").locator("input").fill("wss://relay.example/attach");
-  await relay.getByTestId("hc-machine").locator("input").fill("cloud-orrery-1");
-  await relay.getByTestId("hc-remote-session").locator("input").fill("api-refactor");
-  await expect(attach.locator("button")).toBeEnabled();
+  await expect(relay).toContainText("Sign in to Orrery Cloud");
+  await expect(relay.getByTestId("cloud-sign-in-start").locator("button")).toBeDisabled();
+  await relay.getByTestId("cloud-relay").locator("input").fill("https://relay.example");
+  await expect(relay.getByTestId("cloud-sign-in-start").locator("button")).toBeEnabled();
 });

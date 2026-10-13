@@ -12,6 +12,8 @@ import { EditAgentModalComponent } from '../modals/edit-agent-modal.component';
 import { SettingsModalComponent } from '../modals/settings-modal.component';
 import { SpawnModalComponent } from '../modals/spawn-modal.component';
 import { UpdateToastComponent } from '../modals/update-toast.component';
+import { UpdateBannerComponent } from '../updater/update-banner.component';
+import { UpdateDigestService } from '../updater/update-digest.service';
 import { WhatsNewModalComponent } from '../modals/whats-new-modal.component';
 import { SettingsStore } from '../settings/settings.store';
 import { ExtensionsModalComponent } from '../extensions/extensions-modal.component';
@@ -33,6 +35,9 @@ import { ToolWindowComponent } from '../tool-window/tool-window.component';
 import { GraphStripComponent } from '../tool-window/graph-strip.component';
 import { ToolWindowStore } from '../tool-window/tool-window.store';
 import { HarnessChatPanelComponent } from '../harness-chat/harness-chat-panel.component';
+import { DeckComponent } from '../deck/deck.component';
+import { DeckService } from '../deck/deck.service';
+import { HarnessFleetService } from '../deck/harness-fleet.service';
 
 declare const ngDevMode: boolean | undefined;
 
@@ -49,6 +54,7 @@ declare const ngDevMode: boolean | undefined;
     TicketPageComponent,
     StatusBarComponent,
     UpdateToastComponent,
+    UpdateBannerComponent,
     ContextMenuComponent,
     TweaksPanelComponent,
     DevPanelComponent,
@@ -56,11 +62,20 @@ declare const ngDevMode: boolean | undefined;
     ToolWindowComponent,
     GraphStripComponent,
     HarnessChatPanelComponent,
+    DeckComponent,
   ],
   template: `
     <div class="shell">
       <app-top-bar />
 
+      @if (deck.face() === 'deck') {
+        <!-- App-01: the deck replaces the sidebar + tabs; loaded on first use -->
+        @defer (on immediate) {
+          <app-deck />
+        } @loading (minimum 0ms) {
+          <div class="chat-loading" aria-busy="true"></div>
+        }
+      } @else {
       <div
         class="workspace"
         [class.compact]="ui.sidebarCompact()"
@@ -86,7 +101,12 @@ declare const ngDevMode: boolean | undefined;
               }
             }
             @case ('ticket') {
-              <app-ticket-page [ticketId]="ui.activeTicketId()!" />
+              <!-- deferred: the ticket page brings the rich editor (lexical) -->
+              @defer (on immediate) {
+                <app-ticket-page [ticketId]="ui.activeTicketId()!" />
+              } @loading (minimum 0ms) {
+                <div class="chat-loading" aria-busy="true"></div>
+              }
             }
             @default { <app-pane-manager [tabId]="ui.activeTab()" /> }
           }
@@ -98,6 +118,7 @@ declare const ngDevMode: boolean | undefined;
           }
         </div>
       </div>
+      }
 
       <app-status-bar />
     </div>
@@ -105,6 +126,7 @@ declare const ngDevMode: boolean | undefined;
     <!-- The service-launched modals (see bindModal) mount into kj's body-level
          overlay root, not here. -->
     <app-update-toast />
+    <app-update-banner />
     <app-command-overlays />
     <app-context-menu />
     <!-- design orrery-v2: panel-only components — their launchers are the
@@ -135,6 +157,7 @@ export class ShellComponent {
   readonly settings = inject(SettingsStore);
   readonly extensions = inject(ExtensionsStore);
   readonly toolWindow = inject(ToolWindowStore);
+  readonly deck = inject(DeckService);
   private readonly dialog = inject(KjDialogService);
 
   constructor() {
@@ -165,6 +188,11 @@ export class ShellComponent {
     // check happens once on the splash screen, so without this an instance that
     // booted before a release shipped would only notice it after a restart.
     inject(UpdateWatcherService).start();
+    // ADE-12: back on a new build, the digest of every release skipped.
+    inject(UpdateDigestService).start();
+    // Platform plan 05: harness sessions on this machine's node and, when
+    // signed in, on the account's other machines — for the deck and Needs you.
+    inject(HarnessFleetService).start();
   }
 
   /**

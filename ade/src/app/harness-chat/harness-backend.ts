@@ -37,6 +37,78 @@ export interface NodeSessionRow {
   started_ms: number;
 }
 
+/** What `harness_session_new` answers: the node's `sessions.new` reply, or the list-diff fallback (id only). */
+export interface NewSession {
+  id: string;
+  machine?: string | null;
+  repo?: string | null;
+  branch?: string | null;
+  /** The node took the first prompt itself (`sessions.new` with a `prompt`); the fallback cannot. */
+  prompted?: boolean;
+}
+
+/** What a new session is asked for (`sessions.new`). */
+export interface NewSessionAsk {
+  repo?: string | null;
+  branch?: string | null;
+  agent?: string | null;
+  prompt?: string | null;
+}
+
+/** Whether the ADE is signed in to Orrery Cloud (`cloud_status`; never the token). */
+export interface CloudStatus {
+  signedIn: boolean;
+  relayUrl?: string | null;
+  cloudUrl?: string | null;
+  accountId?: string | null;
+}
+
+/** A started device-code sign-in (`cloud_login_start`). */
+export interface LoginStart {
+  userCode: string;
+  verificationUri: string;
+  verificationUriComplete?: string | null;
+  expiresIn: number;
+  interval: number;
+  deviceCode: string;
+  cloudUrl: string;
+}
+
+/** One poll (`cloud_login_poll`). */
+export interface LoginPoll {
+  state: "pending" | "slow_down" | "denied" | "expired" | "signed_in";
+  message?: string | null;
+}
+
+/** A machine on the account (`GET /machines`, cloud/server/README.md). */
+export interface CloudMachine {
+  id: string;
+  name: string;
+  kind?: string;
+  os?: string | null;
+  presence: "online" | "offline" | "needs";
+  repos?: string[];
+  active_sessions?: number;
+}
+
+/** A session summary (`GET /sessions`). */
+export interface CloudSession {
+  machine_id: string;
+  id: string;
+  title?: string | null;
+  repo?: string | null;
+  agent?: string | null;
+  state: "running" | "waiting" | "done" | "failed" | "idle" | string;
+  needs_you?: boolean;
+  updated_at?: number;
+}
+
+/** Where the relay's socket for one `machine[/session]` is, and the token for its `Hello` (`cloud_relay_ticket`). */
+export interface RelayTicket {
+  url: string;
+  token: string;
+}
+
 /** One message on an events stream. */
 export type StreamMsg = { t: "frame"; data: string } | { t: "end"; error: string | null };
 
@@ -50,8 +122,16 @@ export interface HarnessBackend {
   /** `GET /events?<query>`; resolves with a stream id once the node accepted. */
   events(base: string, token: string | null, query: string, onMsg: (m: StreamMsg) => void): Promise<number>;
   closeEvents(id: number): Promise<void>;
-  /** Start a session on the local node; resolves with its id. */
-  newSession(base: string, token: string | null): Promise<string>;
+  /** Start a session on the local node (`sessions.new`, or the list-diff fallback). */
+  newSession(base: string, token: string | null, ask?: NewSessionAsk): Promise<NewSession>;
+  /** Orrery Cloud: the sign-in (`ade/src-tauri/src/cloud`). */
+  cloudStatus(): Promise<CloudStatus>;
+  cloudLoginStart(relay: string, cloud?: string | null): Promise<LoginStart>;
+  cloudLoginPoll(relay: string, cloudUrl: string, deviceCode: string): Promise<LoginPoll>;
+  cloudLogout(): Promise<void>;
+  cloudMachines(): Promise<{ machines: CloudMachine[] }>;
+  cloudSessions(): Promise<{ sessions: CloudSession[] }>;
+  relayTicket(machine: string, session?: string | null): Promise<RelayTicket>;
   /** The `WebSocket` a relayed session uses (the global one when absent). */
   readonly WebSocket?: WebSocketCtor;
 }
@@ -75,9 +155,49 @@ export class TauriHarnessBackend implements HarnessBackend {
   async closeEvents(id: number): Promise<void> {
     await invoke("harness_events_close", { id });
   }
-  newSession(base: string, token: string | null): Promise<string> {
-    return invoke<string>("harness_session_new", { base, token });
+  newSession(base: string, token: string | null, ask: NewSessionAsk = {}): Promise<NewSession> {
+    return invoke<NewSession>("harness_session_new", {
+      base,
+      token,
+      repo: ask.repo ?? null,
+      branch: ask.branch ?? null,
+      agent: ask.agent ?? null,
+      prompt: ask.prompt ?? null,
+    });
   }
+  cloudStatus(): Promise<CloudStatus> {
+    return invoke<CloudStatus>("cloud_status");
+  }
+  cloudLoginStart(relay: string, cloud?: string | null): Promise<LoginStart> {
+    return invoke<LoginStart>("cloud_login_start", { relay, cloud: cloud ?? null });
+  }
+  cloudLoginPoll(relay: string, cloudUrl: string, deviceCode: string): Promise<LoginPoll> {
+    return invoke<LoginPoll>("cloud_login_poll", { relay, cloudUrl, deviceCode });
+  }
+  async cloudLogout(): Promise<void> {
+    await invoke("cloud_logout");
+  }
+  cloudMachines(): Promise<{ machines: CloudMachine[] }> {
+    return invoke("cloud_machines");
+  }
+  cloudSessions(): Promise<{ sessions: CloudSession[] }> {
+    return invoke("cloud_sessions");
+  }
+  relayTicket(machine: string, session?: string | null): Promise<RelayTicket> {
+    return invoke<RelayTicket>("cloud_relay_ticket", { machine, session: session ?? null });
+  }
+}
+
+/** A cloud error, split: `code` is what the Rust side put first (`not_signed_in`, `unauthorized`, `unreachable`, `refused`). */
+export interface CloudError {
+  code: "not_signed_in" | "unauthorized" | "unreachable" | "refused" | "other";
+  message: string;
+}
+
+export function cloudError(e: unknown): CloudError {
+  const text = e instanceof Error ? e.message : typeof e === "string" ? e : e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : String(e);
+  const m = /^(not_signed_in|unauthorized|unreachable|refused):\s*(.*)$/s.exec(text);
+  return m ? { code: m[1] as CloudError["code"], message: m[2]! } : { code: "other", message: text };
 }
 
 declare const ngDevMode: boolean | undefined;
@@ -85,6 +205,8 @@ declare const ngDevMode: boolean | undefined;
 /** A fixture a dev build picks up from `window.__ORRERY_HARNESS_FIXTURE__` (the e2e sets it before boot). */
 interface HarnessWindow {
   __ORRERY_HARNESS_FIXTURE__?: HarnessFixture;
+  /** The scripted node, for an e2e to play another client (answer a prompt elsewhere, say). */
+  __ORRERY_HARNESS__?: FixtureHarnessBackend;
 }
 
 export const HARNESS_BACKEND = new InjectionToken<HarnessBackend>("HARNESS_BACKEND", {
@@ -93,7 +215,11 @@ export const HARNESS_BACKEND = new InjectionToken<HarnessBackend>("HARNESS_BACKE
     // `ngDevMode` is false in a production build, so the fixture branch is dropped there.
     if (typeof ngDevMode === "undefined" || ngDevMode) {
       const fixture = typeof window === "undefined" ? undefined : (window as unknown as HarnessWindow).__ORRERY_HARNESS_FIXTURE__;
-      if (fixture) return new FixtureHarnessBackend(fixture);
+      if (fixture) {
+        const backend = new FixtureHarnessBackend(fixture);
+        (window as unknown as HarnessWindow).__ORRERY_HARNESS__ = backend;
+        return backend;
+      }
     }
     return new TauriHarnessBackend();
   },

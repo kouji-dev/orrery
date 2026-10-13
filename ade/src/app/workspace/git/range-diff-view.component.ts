@@ -230,7 +230,7 @@ function relTime(when: number): string {
       }
       .cmp-rule {
         height: var(--sp-3);
-        margin-left: calc(var(--sp-4) + 7px);
+        margin-left: calc(var(--sp-4) + var(--sp-3) + 1px);
         border-left: 1px solid var(--hair-2);
       }
       .cmp-list {

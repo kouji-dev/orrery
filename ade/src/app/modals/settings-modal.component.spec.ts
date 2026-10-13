@@ -127,7 +127,7 @@ describe("SettingsModal sections render", () => {
 
   it("opens on Updates: nav, header, channel/policy segs, version chip", async () => {
     const s = await setup();
-    expect(s.el.querySelectorAll(".set-nav-item")).toHaveLength(5); // + Keymap (B6.2)
+    expect(s.el.querySelectorAll(".set-nav-item")).toHaveLength(6); // + Keymap (B6.2), Orrery Cloud (plan 05)
     expect(s.el.querySelector(".set-head .ht")?.textContent).toContain("Updates");
     expect(s.el.textContent).toContain("Install policy");
     expect(s.el.querySelector(".set-vchip")?.textContent).toContain("v0.9.2");

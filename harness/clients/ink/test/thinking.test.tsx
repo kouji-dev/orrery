@@ -1,7 +1,7 @@
 /**
  * Decision 0005 in Ink: reasoning is one folded line that Ctrl+O opens and
- * closes; Esc stops whatever runs, a consent bar's Esc denies and stops, and
- * ^D stops then quits.
+ * closes; Esc stops whatever runs, a consent bar's Esc denies and stops.
+ * ^D leaves without cancelling (decision 0028 amends 0005 §4).
  */
 
 import { render } from "ink-testing-library";
@@ -109,7 +109,10 @@ describe("stopping (decision 0005)", () => {
     ui.cleanup();
   });
 
-  it("^D stops what runs, then quits once it settles", async () => {
+  // Decision 0028 (amends 0005 §4): quitting is not cancelling. ^D leaves
+  // while a run goes on; the host records the run `closed`, and `--continue`
+  // carries it on. Esc stays the way to stop it.
+  it("^D leaves what runs, without cancelling it", async () => {
     const connection = new FakeConnection(
       numbered([screen(), { type: "RUN_STARTED", threadId: "s", runId: "r" }]),
     );
@@ -117,10 +120,8 @@ describe("stopping (decision 0005)", () => {
     await settle(12);
     ui.stdin.write(CTRL_D);
     await settle(4);
-    expect(connection.of("cancel").map((c) => c.args)).toEqual([["r"]]);
+    expect(connection.of("cancel")).toEqual([]);
     expect(ui.lastFrame()).not.toMatch(/›\s*d/);
-    // Nothing settles it here: the wait is bounded, and the app leaves.
-    await new Promise((r) => setTimeout(r, 400));
     connection.close();
     await settle(4);
     ui.unmount();

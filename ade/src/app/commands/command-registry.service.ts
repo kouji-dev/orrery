@@ -15,6 +15,9 @@ import { PaneLeaf, PaneNode } from "../workspace/pane-model";
 import { ToolWindowStore } from "../tool-window/tool-window.store";
 import { EditorNavService } from "./editor-nav.service";
 import { matchBinding } from "./fuzzy";
+import { type KeymapPreset, resolveBinding } from "./keymap-presets";
+import { DeckService } from "../deck/deck.service";
+import { DevPanelStore } from "../dev-tools/dev-panel.store";
 
 /** One registered app action (roadmap B2.2). Everything the palette, Search
  *  Everywhere and the keybinding dispatcher know comes from this record. */
@@ -30,6 +33,16 @@ export interface AppCommand {
   danger?: boolean;
   /** Enablement — computed at registry-build time from live signals. */
   enabled: boolean;
+  /** False: the command does not exist right now for the KEYBOARD (another
+   *  surface owns the key — the deck's j/k only while the deck shows, the
+   *  queue's N while the queue is open). The key passes through untouched. */
+  active?: boolean;
+  /** Where the binding lives, for clash detection: "deck" bindings only clash
+   *  with other deck bindings (Alt+N is "next blocked" there, the queue elsewhere). */
+  scope?: "deck";
+  /** False: a modifier chord that must not fire from a text field (Ctrl+Enter
+   *  submits forms and chats; the commit waits for a non-input focus). */
+  inInputs?: boolean;
   /** Effective "fires inside a focused terminal" flag (the steal list). A
    *  user toggle in Settings → Keymap overrides the default; the default is
    *  true only for Ctrl/Mod+Shift chords (classic terminal encoding cannot
@@ -37,6 +50,8 @@ export interface AppCommand {
    *  Everything else flows to the PTY untouched — the program inside may
    *  have bindings of its own we cannot know about. */
   terminal?: boolean;
+  /** The Settings → Keymap toggle, when the user set one (wins over the binding rule). */
+  terminalUser?: boolean;
   run: () => void;
 }
 
@@ -55,12 +70,16 @@ const DOUBLE_SHIFT_MS = 380;
  *  the program inside (a shell's readline, Claude Code's own bindings) may
  *  need any chord, and the two sides must never BOTH execute one keypress. */
 export function terminalDefaultOf(cmd: Pick<AppCommand, "id" | "kbd" | "kbdAlt">): boolean {
-  if (cmd.id === "search.everywhere") return true; // blessed: Ctrl+K
-  const shifted = (b?: string) => {
-    const l = b?.toLowerCase() ?? "";
-    return l.includes("shift+") && (l.includes("ctrl+") || l.includes("mod+"));
-  };
-  return shifted(cmd.kbd) || shifted(cmd.kbdAlt);
+  if (cmd.id === "search.everywhere") return true; // blessed: Shift Shift sends the PTY nothing
+  return stealsInTerminal(cmd.kbd) || stealsInTerminal(cmd.kbdAlt);
+}
+
+/** Does this one binding fire from a focused terminal by default? Only a
+ *  Ctrl/Mod+Shift chord: classic terminal encoding cannot deliver most of
+ *  them distinctly, so no PTY program can be relying on one. */
+export function stealsInTerminal(binding?: string): boolean {
+  const l = binding?.toLowerCase() ?? "";
+  return l.includes("shift+") && (l.includes("ctrl+") || l.includes("mod+"));
 }
 
 /**
@@ -84,6 +103,8 @@ export class CommandRegistryService {
   private saver = inject(FileSaveService);
   private edits = inject(EditsStore);
   private closeGuard = inject(TabCloseGuardService);
+  private deck = inject(DeckService);
+  private devPanel = inject(DevPanelStore);
 
   /** The open overlay (null = none). */
   readonly overlay = signal<OverlayState | null>(null);
@@ -157,51 +178,58 @@ export class CommandRegistryService {
     const dirtyCount = this.edits.dirtyKeys().size;
     const keymap = this.settings.settings().keymap;
     const keymapTerminal = this.settings.settings().keymapTerminal;
+    const preset: KeymapPreset = this.settings.settings().keymapPreset === "intellij" ? "intellij" : "vscode";
+    const face = this.deck.face();
+    const overlayKind = this.overlay()?.kind ?? null;
 
     const c = (
       cmd: Omit<AppCommand, "enabled"> & { enabled?: boolean },
     ): AppCommand => ({ ...cmd, enabled: cmd.enabled ?? true });
 
     return [
-      // ---- navigate ----
-      c({ id: "search.everywhere", label: "Search Everywhere", group: "Navigate", icon: "search", kbd: "Ctrl+k", kbdAlt: "Shift Shift", run: () => this.open("search") }),
-      c({ id: "palette.open", label: "Show All Commands", group: "Navigate", icon: "bolt", kbd: "Ctrl+Shift+p", kbdAlt: "Ctrl+Shift+a", run: () => this.open("palette") }),
+      // ---- navigate (design ADE-10: the VS Code preset's table) ----
+      c({ id: "search.everywhere", label: "Search Everywhere", group: "Navigate", icon: "search", kbd: "Shift Shift", run: () => this.open("search") }),
+      // Ctrl+K is the spec's; Ctrl+Shift+P stays as the alt (muscle memory, and it fires inside a terminal).
+      c({ id: "palette.open", label: "Show All Commands", group: "Navigate", icon: "bolt", kbd: "Ctrl+k", kbdAlt: "Ctrl+Shift+p", run: () => this.open("palette") }),
+      // Work the queue: the spec's bare N, only where nothing is typed and not
+      // inside a terminal; Alt+N works from a writable surface too (Full IDE —
+      // in the deck Alt+N is "next blocked"). Inactive while the queue is open:
+      // there N belongs to the queue's own next/prev.
+      c({ id: "queue.peek", label: "Work the queue", group: "Navigate", icon: "bell", kbd: "n", kbdAlt: "Alt+n", active: overlayKind !== "peek", run: () => this.open("peek") }),
+      c({ id: "files.recent", label: "Recent Files", group: "Navigate", icon: "clock", kbd: "Ctrl+e", enabled: !!ag, run: () => this.open("search", "files") }),
       c({ id: "goto.line", label: "Go to Line…", group: "Navigate", icon: "enter", kbd: "Ctrl+l", enabled: !!fileLeaf, run: () => this.open("goto") }),
-      c({ id: "goto.file", label: "Go to File…", group: "Navigate", icon: "file", kbd: "Ctrl+Shift+o", enabled: !!ag, run: () => this.open("search", "files") }),
-      // Ctrl+T (IntelliJ/VS Code "Go to Symbol"), Ctrl+Alt+Shift+O as the alt.
-      // Both slots are free, and `matchBinding` requires EXACT modifier
-      // equality (fuzzy.ts:84-94), so Go to File's Ctrl+Shift+O is untouched.
-      c({ id: "goto.symbol", label: "Go to Symbol…", group: "Navigate", icon: "box", kbd: "Ctrl+t", kbdAlt: "Ctrl+Alt+Shift+o", enabled: !!ag, run: () => this.open("search", "symbols") }),
-      // v2 peek overlay: opens OVER the workspace (never replaces the tab).
-      // Alt+N, not a bare 'n': the file editor is writable, so a bare letter
-      // would open the queue every time focus sat on a non-input surface of an
-      // open file (markdown preview, blame, image/PDF, a freshly opened pane).
-      // Same rule fuzzy.ts already enforces for user-recorded chords.
-      // Guard: Alt+N while the queue is already open belongs to its own
-      // next/prev handling — re-opening would reset the index.
-      c({ id: "queue.peek", label: "Needs You — Unblock Queue", group: "Navigate", icon: "bell", kbd: "Alt+n", run: () => { if (this.overlay()?.kind !== "peek") this.open("peek"); } }),
-      c({ id: "view.orchestrator", label: "Open Orchestrator", group: "Navigate", icon: "grid", kbd: "Ctrl+1", run: () => this.ui.selectTab("orchestrator") }),
-      c({ id: "view.backlog", label: "Open Backlog", group: "Navigate", icon: "archive", kbd: "Ctrl+2", run: () => this.ui.openBacklog() }),
+      c({ id: "goto.file", label: "Go to File…", group: "Navigate", icon: "file", kbd: "Ctrl+p", kbdAlt: "Ctrl+Shift+o", enabled: !!ag, run: () => this.open("search", "files") }),
+      c({ id: "goto.symbol", label: "Go to Symbol…", group: "Navigate", icon: "box", kbd: "Ctrl+Shift+s", kbdAlt: "Ctrl+Alt+Shift+o", enabled: !!ag, run: () => this.open("search", "symbols") }),
+      c({ id: "view.orchestrator", label: "Open Orchestrator", group: "Navigate", icon: "grid", kbd: "Ctrl+1", run: () => { this.deck.setFace("ide"); this.ui.selectTab("orchestrator"); } }),
+      c({ id: "view.backlog", label: "Open Backlog", group: "Navigate", icon: "archive", kbd: "Ctrl+2", run: () => { this.deck.setFace("ide"); this.ui.openBacklog(); } }),
+      c({ id: "view.face", label: face === "deck" ? "Switch to Full IDE" : "Switch to Deck", group: "Navigate", icon: "layers", run: () => this.deck.setFace(face === "deck" ? "ide" : "deck") }),
       // platform plan 05: a chat on the harness — the picker opens first.
-      c({ id: "chat.open", label: "New Harness Chat…", group: "Navigate", icon: "chat", run: () => this.ui.openChat() }),
+      c({ id: "chat.open", label: "New Harness Chat…", group: "Navigate", icon: "chat", run: () => { this.deck.setFace("ide"); this.ui.openChat(); } }),
       c({
-        id: "tab.close", label: "Close Tab", group: "Navigate", icon: "x",
+        id: "tab.close", label: "Close Tab", group: "Navigate", icon: "x", kbd: "Ctrl+w",
+        active: face === "ide",
         enabled: tabKind !== "orchestrator" && activeTab !== "backlog",
         run: () => this.closeGuard.requestClose(activeTab),
       }),
+
+      // ---- deck (App-01): only while the deck shows ----
+      c({ id: "deck.next", label: "Deck: Next Agent", group: "Deck", icon: "chevronD", kbd: "j", scope: "deck", active: face === "deck", run: () => this.deck.walk(1) }),
+      c({ id: "deck.prev", label: "Deck: Previous Agent", group: "Deck", icon: "chevsUp", kbd: "k", scope: "deck", active: face === "deck", run: () => this.deck.walk(-1) }),
+      c({ id: "deck.nextBlocked", label: "Deck: Next Blocked Agent", group: "Deck", icon: "bell", kbd: "Alt+n", scope: "deck", active: face === "deck", run: () => this.deck.nextBlocked() }),
+      c({ id: "deck.openIde", label: "Deck: Open in Full IDE", group: "Deck", icon: "columns", scope: "deck", active: face === "deck", enabled: !!this.deck.current(), run: () => this.deck.openInIde() }),
 
       // ---- search ----
       c({ id: "find.inFiles", label: "Find in Files", group: "Search", icon: "search", kbd: "Ctrl+Shift+f", enabled: !!ag || this.projects.all().length > 0, run: () => this.open("find") }),
 
       // ---- git (scope agent) ----
-      c({ id: "git.commit", label: "Commit Changes", group: "Git", icon: "commit", enabled: hasChanges, run: () => ag && this.agentActions.act(ag.id, "commit") }),
-      c({ id: "git.push", label: "Push to origin", group: "Git", icon: "push", enabled: !!ag && ag.commits > 0, run: () => ag && this.agentActions.act(ag.id, "push") }),
-      c({ id: "git.rebase", label: `Rebase onto ${branchTarget} (AI)`, group: "Git", icon: "sparkles", enabled: !!ag, run: () => ag && this.agentActions.act(ag.id, "rebase") }),
-      c({ id: "git.merge", label: `Merge ${branchTarget} (AI)`, group: "Git", icon: "merge", enabled: !!ag, run: () => ag && this.agentActions.act(ag.id, "merge") }),
+      c({ id: "git.commit", label: "Commit Changes", group: "Git", icon: "commit", kbd: "Ctrl+Enter", inInputs: false, enabled: hasChanges, run: () => ag && this.agentActions.act(ag.id, "commit") }),
+      c({ id: "git.push", label: "Push to origin", group: "Git", icon: "push", kbd: "Ctrl+Shift+k", enabled: !!ag && ag.commits > 0, run: () => ag && this.agentActions.act(ag.id, "push") }),
+      c({ id: "git.rebase", label: `Rebase onto ${branchTarget} (AI)`, group: "Git", icon: "sparkles", kbd: "Ctrl+Shift+r", enabled: !!ag, run: () => ag && this.agentActions.act(ag.id, "rebase") }),
+      c({ id: "git.merge", label: `Merge ${branchTarget} (AI)`, group: "Git", icon: "merge", kbd: "Ctrl+Shift+m", enabled: !!ag, run: () => ag && this.agentActions.act(ag.id, "merge") }),
       c({ id: "git.discard", label: "Discard Changes", group: "Git", icon: "discard", danger: true, enabled: hasChanges, run: () => ag && this.agentActions.act(ag.id, "discard") }),
 
-      // ---- git tool window (bottom dock; bindings from the design's command map) ----
-      c({ id: "git.graph", label: "Show Commit Graph", group: "Git", icon: "graph", kbd: "Ctrl+Shift+g", kbdAlt: "Ctrl+9", run: () => this.toolWindow.toggle("graph") }),
+      // ---- git tool window (bottom dock) ----
+      c({ id: "git.graph", label: "Show Commit Graph", group: "Git", icon: "graph", kbd: "Ctrl+g", kbdAlt: "Ctrl+Shift+g", run: () => this.toolWindow.toggle("graph") }),
       c({ id: "git.branches", label: "Branches & Remotes", group: "Git", icon: "branch", kbd: "Ctrl+Shift+b", run: () => this.toolWindow.toggle("branches") }),
       c({ id: "git.localHistory", label: "Local History", group: "Git", icon: "clock", run: () => this.toolWindow.toggle("history") }),
 
@@ -214,8 +242,8 @@ export class CommandRegistryService {
         enabled: !!ag, run: () => ag && this.agentActions.toggleRun(ag),
       }),
       c({ id: "agent.runAll", label: anyRunning ? "Pause All Agents" : "Run All Agents", group: "Agents", icon: anyRunning ? "pause" : "play", run: () => this.agentActions.toggleRunAll() }),
-      c({ id: "agent.terminal", label: "Open Agent Terminal", group: "Agents", icon: "terminal", enabled: !!ag, run: () => ag && this.ui.openAgent(ag.id, "terminal") }),
-      c({ id: "agent.diff", label: "Review Agent Diff", group: "Agents", icon: "diff", enabled: !!ag, run: () => ag && this.ui.openAgent(ag.id, "diff") }),
+      c({ id: "agent.terminal", label: "Open Agent Terminal", group: "Agents", icon: "terminal", enabled: !!ag, run: () => ag && (this.deck.setFace("ide"), this.ui.openAgent(ag.id, "terminal")) }),
+      c({ id: "agent.diff", label: "Review Agent Diff", group: "Agents", icon: "diff", enabled: !!ag, run: () => ag && (this.deck.setFace("ide"), this.ui.openAgent(ag.id, "diff")) }),
       c({ id: "agent.delete", label: "Delete Worktree", group: "Agents", icon: "trash", danger: true, enabled: !!ag, run: () => ag && this.ui.openDeleteWorktree(ag.id) }),
       c({ id: "ticket.new", label: "New Ticket", group: "Agents", icon: "plus", run: () => this.ui.openTicketDraft() }),
       c({ id: "project.add", label: "Add Project…", group: "Agents", icon: "folderOpen", run: () => this.ui.openAddProject() }),
@@ -223,42 +251,59 @@ export class CommandRegistryService {
       c({
         id: "project.workspace", label: "Open Project Workspace", group: "Agents", icon: "columns",
         enabled: this.projects.all().length > 0,
-        run: () => this.ui.openProject(ag?.projectId ?? this.projects.all()[0].id),
+        run: () => { this.deck.setFace("ide"); this.ui.openProject(ag?.projectId ?? this.projects.all()[0].id); },
       }),
 
-      // ---- workspace ----
+      // ---- editor ----
       c({
-        id: "file.save", label: "Save All", group: "Workspace", icon: "file", kbd: "Ctrl+s",
+        id: "file.save", label: "Save All", group: "Editor", icon: "file", kbd: "Ctrl+s",
         // JetBrains semantics: Ctrl+S writes EVERY dirty buffer. Enabled with a
         // file tab active OR any dirty buffer anywhere — a clean workspace
         // saves as a silent no-op, so Ctrl+S never flashes "unavailable"
         enabled: !!fileLeaf?.activeFile || dirtyCount > 0,
         run: () => void this.saver.saveAll(),
       }),
-      c({ id: "ws.sidebar", label: "Toggle Compact Sidebar", group: "Workspace", icon: "columns", run: () => this.ui.toggleSidebarCompact() }),
+
+      // ---- workspace ----
+      c({ id: "ws.splitRight", label: "Split Terminal Right", group: "Workspace", icon: "splitCol", kbd: "Ctrl+\\", active: face === "ide", enabled: !!ag && tabKind !== "orchestrator", run: () => ag && this.ui.splitTerminal(ag.id, "v") }),
+      c({ id: "ws.splitDown", label: "Split Terminal Down", group: "Workspace", icon: "splitRow", active: face === "ide", enabled: !!ag && tabKind !== "orchestrator", run: () => ag && this.ui.splitTerminal(ag.id, "h") }),
+      c({ id: "ws.sidebar", label: "Toggle Compact Sidebar", group: "Workspace", icon: "columns", kbd: "Ctrl+b", run: () => this.ui.toggleSidebarCompact() }),
       c({ id: "ws.theme", label: `Switch to ${theme === "dark" ? "Light" : "Dark"} Theme`, group: "Workspace", icon: theme === "dark" ? "sun" : "moon", run: () => this.ui.toggleTheme() }),
 
       // ---- tools ----
+      c({ id: "tools.perf", label: "Performance & Process Tree", group: "Tools", icon: "cpu", kbd: "Ctrl+Shift+u", run: () => this.devPanel.openResources() }),
       c({ id: "settings.open", label: "Settings", group: "Tools", icon: "settings", kbd: "Ctrl+,", run: () => this.settings.openModal() }),
+      c({ id: "settings.keymapPreset", label: "Keymap Preset…", group: "Tools", icon: "bolt", run: () => this.settings.openModal("keymap") }),
+      c({ id: "settings.cloud", label: "Sign in to Orrery Cloud…", group: "Tools", icon: "globe", run: () => this.settings.openModal("cloud") }),
       c({ id: "extensions.open", label: "Extensions", group: "Tools", icon: "puzzle", kbd: "Ctrl+Shift+x", run: () => this.extensions.openModal() }),
       c({ id: "app.whatsNew", label: "What's New", group: "Tools", icon: "flag", run: () => this.settings.openWhatsNew() }),
     ].map((cmd) => {
-      // B6.2 keymap: a user override replaces the default binding (and its alt
-      // variant — a stale alt could shadow another command's new binding).
-      // Applied HERE so the dispatcher, palette chips, Search Everywhere and
-      // the Keymap settings rows all see the same effective binding.
-      const kbd = keymap[cmd.id];
-      const eff = kbd ? { ...cmd, kbd, kbdAlt: undefined } : cmd;
+      // B6.2 keymap: the preset (ADE-10), then a user override, replace the
+      // default binding. Applied HERE so the dispatcher, palette chips, Search
+      // Everywhere and the Keymap settings rows all see the same binding.
+      const b = resolveBinding(cmd.id, cmd, preset, keymap);
+      const eff: AppCommand = { ...cmd, kbd: b.kbd, kbdAlt: b.kbdAlt };
+      if (!eff.kbdAlt) delete eff.kbdAlt;
+      if (!eff.kbd) delete eff.kbd;
       // terminal steal list: user toggle wins, else derive from the binding
-      return { ...eff, terminal: keymapTerminal[cmd.id] ?? terminalDefaultOf(eff) };
+      const user = keymapTerminal[cmd.id];
+      return { ...eff, terminal: user ?? terminalDefaultOf(eff), ...(user === undefined ? {} : { terminalUser: user }) };
     });
   });
+
 
   /** Install the global key listener (idempotent; call from the shell). */
   start(): void {
     if (this.started) return;
     this.started = true;
     window.addEventListener("keydown", this.onKeydown, true);
+  }
+
+  /** Remove it again (specs; a shell torn down). */
+  stop(): void {
+    if (!this.started) return;
+    this.started = false;
+    window.removeEventListener("keydown", this.onKeydown, true);
   }
 
   /** B6.2: true while the Keymap settings row is recording a chord — the
@@ -308,20 +353,46 @@ export class CommandRegistryService {
       return;
     }
 
-    for (const cmd of this.commands()) {
+    // Several commands may share a key in different places (ADE-10: Alt+N is
+    // "next blocked" in the deck, the queue elsewhere). The first ACTIVE one
+    // whose binding matches, and which may fire from where the focus is, wins;
+    // an inactive one lets the key through untouched.
+    const bare = !(e.ctrlKey || e.metaKey || e.altKey);
+    const onEditorSurface = !!target?.closest?.("app-pane-node, app-file-view, .monaco-editor");
+    let disabled: AppCommand | null = null;
+    // A scoped binding (the deck's) outranks a global one on the same key.
+    const all = this.commands();
+    for (const cmd of [...all.filter((c) => c.scope), ...all.filter((c) => !c.scope)]) {
+      if (cmd.active === false) continue;
       const kbds = [cmd.kbd, cmd.kbdAlt].filter((k): k is string => !!k && k !== "Shift Shift");
-      if (!kbds.some((k) => matchBinding(e, k))) continue;
-      // while typing, only modifier chords may fire; inside a terminal only
-      // steal-listed commands do (cmd.terminal — Settings → Keymap toggle).
-      // The plain return leaves the event untouched, so a non-stolen chord
-      // reaches the PTY exactly as typed: EXCLUSIVE delivery, never both.
+      const hit = kbds.find((k) => matchBinding(e, k));
+      if (!hit) continue;
+      // while typing, only modifier chords may fire (and not the ones that
+      // belong to forms, like Ctrl+Enter); inside a terminal only the
+      // steal-listed binding does (Settings → Keymap toggle, else a
+      // Ctrl/Mod+Shift chord). The plain return leaves the event untouched, so
+      // a non-stolen chord reaches the PTY exactly as typed: EXCLUSIVE
+      // delivery, never both.
       if (typing && !(e.ctrlKey || e.metaKey)) return;
-      if (inTerminal && !cmd.terminal) return;
+      if (typing && !inTerminal && cmd.inInputs === false) return;
+      // A bare key (ADE-10's N, the deck's j / k) never fires from inside an
+      // open file or pane: a preview, a blame view, an image look idle but sit
+      // where the person types (the regression a bare `n` once caused).
+      if (bare && onEditorSurface) return;
+      if (inTerminal && !(cmd.terminalUser ?? (cmd.id === "search.everywhere" || stealsInTerminal(hit)))) return;
+      if (!cmd.enabled) {
+        disabled ??= cmd;
+        continue;
+      }
       e.preventDefault();
       e.stopPropagation();
-      if (cmd.enabled) cmd.run();
-      else this.ui.flash(cmd.label + " — not available here");
+      cmd.run();
       return;
+    }
+    if (disabled) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.ui.flash(disabled.label + " — not available here");
     }
   };
 }

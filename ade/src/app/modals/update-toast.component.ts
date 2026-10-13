@@ -23,7 +23,8 @@ import { KjButtonComponent, KjMuted, KjToastComponent } from "@kouji-ui/componen
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IconComponent, KjButtonComponent, KjMuted, KjToastComponent],
   template: `
-    @if (!store.open() && store.updateForToast(); as upd) {
+    <!-- ADE-12: accepting swaps the toast for the installer banner -->
+    @if (!store.open() && !store.installing() && store.updateForToast(); as upd) {
       <div class="ut">
         <kj-toast>
           <span class="ut-ic glyph-plate"><app-icon name="rocket" /></span>
@@ -36,9 +37,9 @@ import { KjButtonComponent, KjMuted, KjToastComponent } from "@kouji-ui/componen
           <div class="ut-act">
             <kj-button kjVariant="quiet" (click)="store.openWhatsNew()" title="See what's new">What's new</kj-button>
             <kj-button kjVariant="quiet" (click)="store.dismissUpdateToast()">Later</kj-button>
-            <kj-button kjVariant="default" [kjDisabled]="store.installing()" (click)="store.install()">
+            <kj-button kjVariant="default" (click)="store.install()">
               <app-icon name="stage" size="sm" />
-              {{ store.installing() ? (store.installPhase() === 'installing' ? 'Installing…' : 'Downloading ' + pct() + '%') : 'Install' }}
+              Install
             </kj-button>
           </div>
         </kj-toast>

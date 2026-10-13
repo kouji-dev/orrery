@@ -12,6 +12,7 @@ mod defender;
 mod extensions;
 mod fs;
 mod git;
+mod cloud;
 mod harness;
 mod history;
 mod hooks;
@@ -369,6 +370,13 @@ pub fn run() {
             harness::harness_events,
             harness::harness_events_close,
             harness::harness_session_new,
+            cloud::cloud_status,
+            cloud::cloud_login_start,
+            cloud::cloud_login_poll,
+            cloud::cloud_logout,
+            cloud::cloud_machines,
+            cloud::cloud_sessions,
+            cloud::cloud_relay_ticket,
             projects::commands::project_list,
             projects::commands::project_create,
             projects::commands::project_update,

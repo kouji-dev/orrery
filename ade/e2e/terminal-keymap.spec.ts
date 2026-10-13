@@ -3,7 +3,7 @@ import { expect, Page, test } from "@playwright/test";
 /**
  * E2E for the terminal/keymap contract (steal-list model, EXCLUSIVE delivery):
  * with the terminal focused, only steal-listed chords fire app-side — by
- * default Ctrl/Mod+Shift chords and the blessed Ctrl+K (Search Everywhere),
+ * default Ctrl/Mod+Shift chords and Search Everywhere (Shift Shift, ADE-10),
  * plus double-Shift (emits no bytes, so no PTY program can want it). Every
  * other chord is forwarded to the PTY untouched, because the program inside
  * (readline, Claude Code, any TUI) may bind it — one keypress must never
@@ -52,12 +52,16 @@ const sentInputs = (page: Page) =>
     `window.__calls.filter(c => c.command === "agent_input").map(c => c.args.data)`,
   ) as Promise<string[]>;
 
-test("Ctrl+K opens Search Everywhere from inside the terminal", async ({ page }) => {
+// ADE-10 gives Ctrl+K to Show All Commands. Inside a terminal it stays the
+// shell's (readline kill-line): only Ctrl+Shift chords and Shift Shift steal
+// (ade/docs/keys.md). Ctrl+Shift+P still opens the commands from there.
+test("Ctrl+K stays with the shell inside the terminal; Ctrl+Shift+P opens the commands", async ({ page }) => {
   await openTerminal(page);
   await page.keyboard.press("Control+K");
-  await expect(page.locator("app-search-everywhere input")).toBeVisible();
-  // the chord was intercepted — nothing was forwarded to the PTY
-  expect(await sentInputs(page)).toEqual([]);
+  expect(await sentInputs(page)).toEqual([""]);
+  await expect(page.locator(".kj-command-palette__input")).toHaveCount(0);
+  await page.keyboard.press("Control+Shift+P");
+  await expect(page.locator(".kj-command-palette__input")).toBeFocused();
 });
 
 test("Ctrl+Shift chords keep working from inside the terminal", async ({ page }) => {

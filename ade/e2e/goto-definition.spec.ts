@@ -228,7 +228,8 @@ test("no definition → the quiet nav-hint chip, not a tab", async ({ page }) =>
 
 test("Search Everywhere · Symbols lists index hits as symbol rows", async ({ page }) => {
   await openUse(page);
-  await page.keyboard.press("Control+K");
+  // ADE-10: Search Everywhere is Shift Shift (Ctrl+K shows all commands); the top bar button opens it from any focus
+  await page.locator(".tb-search").click();
   const se = page.locator("app-search-everywhere");
   await expect(se.locator("input")).toBeVisible();
   await se.getByRole("button", { name: /^Symbols/ }).click();
@@ -258,7 +259,9 @@ test("Search Everywhere · Symbols lists index hits as symbol rows", async ({ pa
 
 test("Search Everywhere · Symbols warms the index, shows its progress and re-queries when it is done", async ({ page }) => {
   await openUse(page);
-  await page.keyboard.press("Control+K");
+  // ADE-10: Search Everywhere is Shift Shift (Ctrl+K shows all commands); the
+  // editor holds the focus here, so open it through the registry
+  await page.evaluate(`window.ng.getComponent(document.querySelector("app-top-bar")).commands.open("search")`);
   const se = page.locator("app-search-everywhere");
   await expect(se.locator("input")).toBeVisible();
   const indexStarts = () => page.evaluate(`window.__nav.calls.filter(([c]) => c === "symbols_index_start").map(([, a]) => a.id)`);

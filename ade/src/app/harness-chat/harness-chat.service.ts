@@ -1,19 +1,10 @@
 import { Injectable, inject, signal } from "@angular/core";
 import { type ChatConnection, sessionConnection } from "@orrery/chat";
-import { AguiSession, parseAddress } from "@orrery/client";
+import { AGUI_PROTOCOL_VERSION, AguiSession, WebSocketTransport, parseAddress } from "@orrery/client";
 
 import type { ChatTabTarget } from "../models";
-import { HARNESS_BACKEND, type NodeEndpoint, type NodeSessionRow } from "./harness-backend";
+import { HARNESS_BACKEND, type NewSession, type NewSessionAsk, type NodeEndpoint, type NodeSessionRow } from "./harness-backend";
 import { NodeIpcTransport } from "./node-transport";
-
-/** Where the relay is. The token is held in memory only, until device pairing (platform decision 0008) lands. */
-export interface RelaySettings {
-  /** `wss://relay.example/attach`. */
-  url: string;
-  token: string;
-  /** The machine last attached to, to prefill the picker. */
-  machine: string;
-}
 
 export type NodeState = "idle" | "starting" | "ready" | "error";
 
@@ -24,25 +15,24 @@ export interface OpenedChat {
   address: string;
   /** Where it runs, for the chat's header and the rail's "open in". */
   machine: string;
+  /** The session underneath (the deck watches it for prompts). */
+  session: AguiSession;
   close(): Promise<void>;
 }
 
-const RELAY_KEY = "orrery.harness.relay";
-
-function loadRelay(): RelaySettings {
-  try {
-    const raw = globalThis.localStorage?.getItem(RELAY_KEY);
-    const v = raw ? (JSON.parse(raw) as Partial<RelaySettings>) : {};
-    return { url: v.url ?? "", token: "", machine: v.machine ?? "" };
-  } catch {
-    return { url: "", token: "", machine: "" };
-  }
+function reqId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `req-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
 /**
  * The harness side of the ADE's chat (platform plan 05): the local node
- * (started when none runs), its sessions, the relay, and opening a session for
- * `orrery-chat`. A remote session is opened the same way and looks the same.
+ * (started when none runs), its sessions, and opening a session for
+ * `orrery-chat` — on this machine over IPC, or on another one through the
+ * relay with the sign-in `CloudService` holds. A remote session is opened the
+ * same way and looks the same.
+ *
+ * Imported only from lazily loaded code (the chat panel, the deck's
+ * watchers): `@orrery/client` stays out of the initial bundle.
  */
 @Injectable({ providedIn: "root" })
 export class HarnessChatService {
@@ -52,7 +42,6 @@ export class HarnessChatService {
   readonly nodeState = signal<NodeState>("idle");
   readonly nodeError = signal<string | null>(null);
   readonly sessions = signal<NodeSessionRow[]>([]);
-  readonly relay = signal<RelaySettings>(loadRelay());
 
   private ensuring: Promise<NodeEndpoint | null> | null = null;
 
@@ -79,6 +68,21 @@ export class HarnessChatService {
     return this.ensuring;
   }
 
+  /** The local node if one already runs; never starts one (the deck asks this). */
+  async localIfRunning(): Promise<NodeEndpoint | null> {
+    if (this.node()) return this.node();
+    try {
+      const node = await this.backend.nodeStatus();
+      if (node && !this.node()) {
+        this.node.set(node);
+        this.nodeState.set("ready");
+      }
+      return node;
+    } catch {
+      return null;
+    }
+  }
+
   /** Forget the node (it stopped, or the person asked to retry). */
   resetLocal(): void {
     this.node.set(null);
@@ -99,49 +103,73 @@ export class HarnessChatService {
     }
   }
 
-  /** Start a session on the local node; resolves with its id. */
-  async startLocalSession(workspace?: string | null): Promise<string> {
-    const node = (await this.ensureLocal(workspace)) ?? this.fail();
-    const id = await this.backend.newSession(node.http, node.token);
+  /** Start a session on the local node, in `ask.repo` when the node takes it (`sessions.new`). */
+  async startLocalSession(ask: NewSessionAsk = {}): Promise<NewSession> {
+    const node = (await this.ensureLocal(ask.repo)) ?? this.fail();
+    const made = await this.backend.newSession(node.http, node.token, ask);
     await this.refreshSessions();
-    return id;
+    return made;
   }
 
-  setRelay(patch: Partial<RelaySettings>): void {
-    const next = { ...this.relay(), ...patch };
-    this.relay.set(next);
+  /**
+   * Start a session on another machine, through the relay: `sessions.new`
+   * on `/client/<machine>`. A node without it refuses; then the old way, a
+   * `Hello` naming the session `new`, and the id is the one `sessions.list`
+   * gained.
+   */
+  async startRelaySession(machine: string, ask: NewSessionAsk = {}): Promise<NewSession> {
+    const ticket = await this.backend.relayTicket(machine, null);
+    const ws = this.backend.WebSocket ? { WebSocket: this.backend.WebSocket } : {};
+    const t = new WebSocketTransport({ url: ticket.url, token: ticket.token, ...ws });
     try {
-      globalThis.localStorage?.setItem(RELAY_KEY, JSON.stringify({ url: next.url, machine: next.machine }));
-    } catch {
-      /* private window: the relay is asked again next time */
+      await t.connect({ format: "json", protocol: AGUI_PROTOCOL_VERSION, machine });
+      try {
+        const v = (await t.send({ t: "sessions.new", id: reqId(), repo: ask.repo ?? null, branch: ask.branch ?? null, agent: ask.agent ?? null, prompt: ask.prompt ?? null })) as Partial<NewSession> | null;
+        if (v?.id) return { id: v.id, machine: v.machine ?? machine, repo: v.repo ?? null, branch: v.branch ?? null, prompted: !!ask.prompt?.trim() };
+      } catch {
+        /* an older node: fall back to the list diff */
+      }
+      const ids = async (): Promise<string[]> => (((await t.send({ t: "sessions.list", id: reqId() })) as { sessions?: { id: string }[] } | null)?.sessions ?? []).map((s) => s.id);
+      const before = await ids();
+      const fresh = await this.backend.relayTicket(machine, "new");
+      const opener = new WebSocketTransport({ url: fresh.url, token: fresh.token, ...ws });
+      await opener.connect({ format: "json", protocol: AGUI_PROTOCOL_VERSION, machine, session: "new" });
+      const after = await ids();
+      await opener.close();
+      const id = after.find((x) => !before.includes(x));
+      if (!id) throw new Error(`\`${machine}\` started a session but \`sessions.list\` does not name it`);
+      return { id, machine, repo: null, branch: null, prompted: false };
+    } finally {
+      await t.close();
     }
   }
 
   /** Open a session for the chat. Throws, saying what is missing, when it cannot. */
-  open(target: ChatTabTarget): OpenedChat {
+  async open(target: ChatTabTarget, since?: number): Promise<OpenedChat> {
     if (target.via === "local") {
       const node = this.node();
       if (!node) throw new Error("the local node is not running: start it from the picker");
       const session = AguiSession.over(new NodeIpcTransport(this.backend, node.http, node.token));
       return {
-        connection: sessionConnection(session, target.address),
+        connection: sessionConnection(session, target.address, since),
         address: target.address,
         machine: "this machine",
+        session,
         close: () => session.close(),
       };
     }
-    const relay = this.relay();
-    if (!relay.url) throw new Error("no relay set: enter the relay's address in the picker");
     const address = parseAddress(target.address);
     if (!address.machine) throw new Error(`\`${target.address}\` names no machine: a relayed session is \`machine/session\``);
+    const ticket = await this.backend.relayTicket(address.machine, address.session);
     const session = AguiSession.connect(
-      { kind: "ws", url: relay.url, ...(relay.token ? { token: relay.token } : {}) },
+      { kind: "ws", url: ticket.url, token: ticket.token },
       this.backend.WebSocket ? { WebSocket: this.backend.WebSocket } : {},
     );
     return {
-      connection: sessionConnection(session, target.address),
+      connection: sessionConnection(session, target.address, since),
       address: target.address,
-      machine: address.machine,
+      machine: target.machineName ?? address.machine,
+      session,
       close: () => session.close(),
     };
   }

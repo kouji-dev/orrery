@@ -25,20 +25,26 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
   host: { class: "hc-panel", "[attr.data-via]": "target()?.via ?? null" },
   template: `
     @if (target(); as t) {
+      <!-- the deck draws its own header for a fixed session -->
+      @if (!session()) {
       <header class="hc-bar" aria-label="Chat session">
         <app-icon [name]="t.via === 'local' ? 'cpu' : 'globe'" size="sm" />
         <span class="hc-addr" data-testid="hc-address">{{ t.address }}</span>
-        <span class="chip">{{ t.via === "local" ? "local node" : "relay" }}</span>
+        <span class="chip">{{ t.via === "local" ? "local node" : (t.machineName ?? "relay") }}</span>
         @if (t.repo) { <span class="hc-repo" [title]="t.repo">{{ repoName(t.repo) }}</span> }
-        <kj-button kjVariant="ghost" kjSize="sm" class="hc-switch" data-testid="hc-switch" (click)="switchSession()">
-          <app-icon name="swap" size="sm" /> Switch session
-        </kj-button>
+        @if (t.branch) { <span class="chip tnum">{{ t.branch }}</span> }
+        @if (!session()) {
+          <kj-button kjVariant="ghost" kjSize="sm" class="hc-switch" data-testid="hc-switch" (click)="switchSession()">
+            <app-icon name="swap" size="sm" /> Switch session
+          </kj-button>
+        }
       </header>
+      }
       @if (openError(); as e) {
         <div class="hc-fail" role="alert">
           <p>{{ e }}</p>
           <kj-button kjVariant="outline" (click)="reopen()">Retry</kj-button>
-          <kj-button kjVariant="ghost" (click)="switchSession()">Pick another session</kj-button>
+          @if (!session()) { <kj-button kjVariant="ghost" (click)="switchSession()">Pick another session</kj-button> }
         </div>
       } @else if (opened(); as o) {
         <orrery-chat class="hc-chat" [connection]="o.connection" [address]="o.address" [machine]="o.machine" (ready)="onReady($event)">
@@ -47,7 +53,7 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
       } @else {
         <p class="hc-wait" aria-live="polite"><kj-spinner kjSize="sm" /> Connecting to {{ t.address }}…</p>
       }
-    } @else {
+    } @else if (tabId()) {
       <app-harness-session-picker (picked)="pick($event)" />
     }
   `,
@@ -65,18 +71,23 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
   ],
 })
 export class HarnessChatPanelComponent {
-  readonly tabId = input.required<string>();
+  /** The chat tab this panel draws (its target, or the picker). */
+  readonly tabId = input<string | null>(null);
+  /** A fixed session instead of a tab's (the deck's detail pane): no picker, no switching. */
+  readonly session = input<ChatTabTarget | null>(null);
 
   private readonly ui = inject(UiStore);
   private readonly harness = inject(HarnessChatService);
 
-  protected readonly target = computed<ChatTabTarget | null>(() => this.ui.tabs().find((t) => t.id === this.tabId())?.chat ?? null);
+  protected readonly target = computed<ChatTabTarget | null>(() => this.session() ?? this.ui.tabs().find((t) => t.id === this.tabId())?.chat ?? null, {
+    equal: (a, b) => a === b || (!!a && !!b && a.via === b.via && a.address === b.address),
+  });
   protected readonly opened = signal<OpenedChat | null>(null);
   protected readonly openError = signal<string | null>(null);
   protected readonly chat = signal<ChatState | null>(null);
   protected readonly openIn = computed(() => {
     const t = this.target();
-    return t?.via === "relay" ? [t.address.split("/")[0]!, "this ADE"] : ["this machine", "this ADE"];
+    return t?.via === "relay" ? [t.machineName ?? t.address.split("/")[0]!, "this ADE"] : ["this machine", "this ADE"];
   });
 
   /** A first message waiting for its new session's chat. */
@@ -95,12 +106,14 @@ export class HarnessChatPanelComponent {
   }
 
   protected pick(p: PickedSession): void {
+    const tab = this.tabId();
     this.pendingFirst = p.firstMessage ? { address: p.target.address, text: p.firstMessage } : null;
-    this.ui.setChatTarget(this.tabId(), p.target);
+    if (tab) this.ui.setChatTarget(tab, p.target);
   }
 
   protected switchSession(): void {
-    this.ui.setChatTarget(this.tabId(), null);
+    const tab = this.tabId();
+    if (tab) this.ui.setChatTarget(tab, null);
   }
 
   protected reopen(): void {
@@ -133,7 +146,12 @@ export class HarnessChatPanelComponent {
         throw new Error(this.harness.nodeError() ?? "the local node did not start");
       }
       if (generation !== this.generation) return;
-      this.opened.set(this.harness.open(t));
+      const opened = await this.harness.open(t);
+      if (generation !== this.generation) {
+        void opened.close();
+        return;
+      }
+      this.opened.set(opened);
     } catch (e) {
       if (generation === this.generation) this.openError.set(message(e));
     }

@@ -562,6 +562,20 @@ export class UiStore {
     });
   }
 
+  /** ADE-10 "Split Terminal Right / Down": a second terminal leaf for the
+   *  agent beside (`v`) or under (`h`) its first leaf, in its tab. */
+  splitTerminal(agentId: string, dir: "v" | "h") {
+    this.openAgent(agentId);
+    const tabId = this.activeTab();
+    this.paneRoots.update((m) => {
+      const root = m[tabId];
+      if (!root) return m;
+      const leafId = firstLeafOf(root, agentId);
+      if (!leafId) return m;
+      return { ...m, [tabId]: splitLeaf(root, leafId, dir, leaf(agentId, "terminal")) };
+    });
+  }
+
   /** v2 ⌥-click: open the file PINNED in a fresh split beside the agent's
    *  first leaf — the diff (or whatever the leaf showed) stays visible. */
   openFileInSplitWorkspace(agentId: string, path: string) {
