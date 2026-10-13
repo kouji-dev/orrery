@@ -9,7 +9,7 @@ import { UiStore } from "../ui/ui.store";
 import { session } from "@orrery/cells";
 
 import { type DeckCard, harnessStatus, nextBlocked, orderDeck, setupLabel, walk } from "./deck-model";
-import { HarnessFleetService, projectFor } from "./harness-fleet.service";
+import { HarnessFleetService } from "./harness-fleet.service";
 
 /** A card's setup word, off the folded setup. */
 function setupOf(v: session.SetupView | undefined): DeckCard["setup"] | undefined {
@@ -179,29 +179,20 @@ export class DeckService {
   }
 
   /**
-   * Where a local harness session's changes live in the ADE: the ADE agent on
-   * its branch, or — a session in the project's own checkout (no branch of its
-   * own) — the project's workspace. `null` for a relayed session, or a
-   * worktree the ADE does not hold: its diffs are in the chat.
+   * "Changes" asked of a session from outside its panel (the deck's header):
+   * the panel showing that session switches to its changes review, on `path`
+   * when given. `n` makes the same ask twice a new ask.
    */
-  changesHome(t: ChatTabTarget | undefined): { kind: "agent" | "project"; id: string } | null {
-    if (!t || t.via !== "local") return null;
-    const branches = [t.branch, `agent/${t.address}`].filter((b): b is string => !!b);
-    const ag = this.runtime.agents().find((a) => branches.includes(a.branch));
-    if (ag) return { kind: "agent", id: ag.id };
-    if (t.branch) return null;
-    const p = projectFor(this.projects.all(), t.repo);
-    return p ? { kind: "project", id: p.id } : null;
-  }
+  readonly changesRequest = signal<{ address: string; path: string | null; n: number } | null>(null);
 
-  /** "Open changes": the ADE's diff view of a local session's worktree, on `path` when given. False when there is none. */
+  /**
+   * "Changes": the session's changes review, in agent mode, in place — for
+   * every harness session, local or relayed (readiness entry 123). Never the
+   * Full IDE. False when there is no session.
+   */
   openChanges(t: ChatTabTarget | undefined, path?: string): boolean {
-    const home = this.changesHome(t);
-    if (!home) return false;
-    this.face.set("ide");
-    if (home.kind === "agent") this.ui.openAgent(home.id, "diff");
-    else this.ui.openProject(home.id, "diff");
-    if (path) this.ui.setDiffSelection(home.id, path);
+    if (!t) return false;
+    this.changesRequest.set({ address: t.address, path: path ?? null, n: (this.changesRequest()?.n ?? 0) + 1 });
     return true;
   }
 }

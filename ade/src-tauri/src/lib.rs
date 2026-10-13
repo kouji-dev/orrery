@@ -370,6 +370,7 @@ pub fn run() {
             harness::harness_events,
             harness::harness_events_close,
             harness::harness_session_new,
+            harness::harness_file_diff,
             cloud::cloud_status,
             cloud::cloud_login_start,
             cloud::cloud_login_poll,

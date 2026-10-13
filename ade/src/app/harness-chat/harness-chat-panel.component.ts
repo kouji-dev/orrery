@@ -9,6 +9,7 @@ import type { ChatTabTarget } from "../models";
 import { IconComponent } from "../shared/icon.component";
 import { UiStore } from "../ui/ui.store";
 import { HarnessChatService, type OpenedChat, message } from "./harness-chat.service";
+import { SessionChangesComponent } from "./session-changes.component";
 import { HarnessSessionPickerComponent, type PickedSession } from "./session-picker.component";
 
 /**
@@ -24,7 +25,7 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
 @Component({
   selector: "app-harness-chat-panel",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjButtonComponent, KjSpinnerComponent, OrreryChatComponent, OrrerySessionRailComponent, HarnessSessionPickerComponent],
+  imports: [IconComponent, KjButtonComponent, KjSpinnerComponent, OrreryChatComponent, OrrerySessionRailComponent, HarnessSessionPickerComponent, SessionChangesComponent],
   host: { class: "hc-panel", "[attr.data-via]": "target()?.via ?? null" },
   template: `
     @if (target(); as t) {
@@ -37,9 +38,9 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
         @if (t.repo) { <span class="hc-repo" [title]="t.repo">{{ repoName(t.repo) }}</span> }
         @if (t.branch) { <span class="chip tnum">{{ t.branch }}</span> }
         @if (setupWord(); as w) { <span class="chip hc-setup" data-testid="hc-setup" [attr.data-failed]="w === 'setup failed' ? '' : null">{{ w }}</span> }
-        @if (changesHome()) {
-          <kj-button kjVariant="ghost" kjSize="sm" data-testid="hc-open-changes" (click)="openChanges()" title="Open this session's worktree diff in the Full IDE">
-            Open changes @if (changeCount() > 0) { <span class="chip tnum">{{ changeCount() }}</span> }
+        @if (chat()) {
+          <kj-button kjVariant="ghost" kjSize="sm" data-testid="hc-open-changes" [attr.aria-pressed]="view() === 'changes'" (click)="toggleChanges()" title="Review this session's changes here">
+            <app-icon name="diff" size="sm" /> Changes @if (changeCount() > 0) { <span class="chip tnum">{{ changeCount() }}</span> }
           </kj-button>
         }
         @if (!session()) {
@@ -56,7 +57,10 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
           @if (!session()) { <kj-button kjVariant="ghost" (click)="switchSession()">Pick another session</kj-button> }
         </div>
       } @else if (opened(); as o) {
-        <orrery-chat class="hc-chat" [connection]="o.connection" [address]="o.address" [machine]="o.machine" (ready)="onReady($event)">
+        @if (view() === "changes" && chat(); as st) {
+          <app-session-changes class="hc-changes" [state]="st" [readDiff]="readDiff()" [(path)]="changesPath" (back)="view.set('chat')" />
+        }
+        <orrery-chat class="hc-chat" [class.hc-away]="view() === 'changes'" [connection]="o.connection" [address]="o.address" [machine]="o.machine" (ready)="onReady($event)">
           <orrery-session-rail [state]="chat()" [openIn]="openIn()" [machine]="machine()" (openChange)="openChanges($event)" />
         </orrery-chat>
       } @else {
@@ -76,6 +80,8 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
       .hc-setup { color: var(--st-running); }
       .hc-setup[data-failed] { color: var(--err, #e5484d); }
       .hc-chat { flex: 1; min-height: 0; }
+      .hc-chat.hc-away { display: none; }
+      .hc-changes { flex: 1; min-height: 0; container-type: inline-size; }
       .hc-wait, .hc-fail { display: flex; gap: var(--sp-4); align-items: center; padding: var(--sp-10); color: var(--ink-3); margin: 0; flex-wrap: wrap; }
       .hc-fail p { flex-basis: 100%; margin: 0; color: var(--err, #e5484d); overflow-wrap: anywhere; }
     `,
@@ -113,8 +119,16 @@ export class HarnessChatPanelComponent {
     return setupLabel(v, !!v && session.setupBusy(v)) ?? null;
   });
   protected readonly changeCount = computed(() => this.chat()?.rail().changesTotal.files ?? 0);
-  /** Where the ADE holds this session's worktree diff, when it is local and the ADE knows it. */
-  protected readonly changesHome = computed(() => this.deck.changesHome(this.target() ?? undefined));
+  /** The conversation, or its changes review in its place (agent mode; readiness entry 123). */
+  protected readonly view = signal<"chat" | "changes">("chat");
+  protected readonly changesPath = signal<string | null>(null);
+  /** A session on this machine: its workspace (the node's `sessions.list` label) is readable, so the review diffs the worktree itself. */
+  protected readonly readDiff = computed(() => {
+    const t = this.target();
+    if (t?.via !== "local") return null;
+    const ws = this.harness.sessions().find((r) => r.id === t.address)?.label;
+    return ws ? (path: string) => this.harness.fileDiff(ws, path) : null;
+  });
 
   /** A first message waiting for its new session's chat. */
   private pendingFirst: { address: string; text: string } | null = null;
@@ -124,6 +138,17 @@ export class HarnessChatPanelComponent {
     effect(() => {
       const t = this.target();
       untracked(() => void this.connect(t));
+    });
+    // "Changes" asked from the deck's header for the session this panel shows.
+    effect(() => {
+      const r = this.deck.changesRequest();
+      const t = this.target();
+      if (!r || !t || r.address !== t.address || !this.session()) return;
+      untracked(() => {
+        this.changesPath.set(r.path);
+        this.view.set("changes");
+        this.deck.changesRequest.set(null);
+      });
     });
     inject(DestroyRef).onDestroy(() => {
       this.generation += 1;
@@ -156,12 +181,18 @@ export class HarnessChatPanelComponent {
   }
 
   /**
-   * "Open changes", or a file clicked in the rail: a local session jumps to
-   * the ADE's diff view of its worktree; anywhere else the rail has already
-   * opened the file's diff in the chat.
+   * A file clicked in the rail: the changes review, in place, on that file —
+   * local or relayed alike; never the Full IDE (readiness entry 123).
    */
   protected openChanges(path?: string): void {
-    this.deck.openChanges(this.target() ?? undefined, path);
+    this.changesPath.set(path ?? null);
+    this.view.set("changes");
+  }
+
+  /** The bar's "Changes": the review, or back to the conversation. */
+  protected toggleChanges(): void {
+    if (this.view() === "changes") this.view.set("chat");
+    else this.openChanges();
   }
 
   protected repoName(path: string): string {
@@ -174,6 +205,8 @@ export class HarnessChatPanelComponent {
     this.opened.set(null);
     this.chat.set(null);
     this.openError.set(null);
+    this.view.set("chat");
+    this.changesPath.set(null);
     void previous?.close();
     if (!t) return;
     try {

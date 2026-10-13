@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Component, input, provideZonelessChangeDetection, signal } from "@angular/core";
+import { Component, type WritableSignal, input, provideZonelessChangeDetection, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { AguiSession, type Frame, conformance } from "@orrery/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -23,6 +23,7 @@ import { HarnessChatPanelComponent } from "./harness-chat-panel.component";
 import { HarnessChatService } from "./harness-chat.service";
 import { FixtureHarnessBackend, type HarnessFixture } from "./fixture-backend";
 import { NodeIpcTransport } from "./node-transport";
+import { SessionChangesComponent, fileEdits, lineDiffRows } from "./session-changes.component";
 import { HarnessSessionPickerComponent } from "./session-picker.component";
 import { CloudMachinesComponent } from "../cloud/cloud-machines.component";
 import { CloudSignInComponent } from "../cloud/cloud-sign-in.component";
@@ -233,9 +234,8 @@ class DotStub {
 describe("chat panel", () => {
   let backend: FixtureHarnessBackend;
   let ui: UiStore;
-  /** Where "Open changes" went: the deck's diff jump, stubbed (the real one needs the agents' bridge). */
-  let opened: unknown[][];
-  let home: { kind: "agent" | "project"; id: string } | null;
+  /** The deck's "Changes" ask (its header), as the real `DeckService` holds it. */
+  let changesRequest: WritableSignal<{ address: string; path: string | null; n: number } | null>;
 
   function mount(fixture: HarnessFixture) {
     backend = new FixtureHarnessBackend(fixture);
@@ -247,14 +247,12 @@ describe("chat panel", () => {
         { provide: ProjectsStore, useValue: { all: signal([{ id: "p1", name: "orrery", path: "/code/orrery" }]) } },
         {
           provide: DeckService,
-          useValue: {
-            changesHome: (t: { via: string } | undefined) => (t?.via === "local" ? home : null),
-            openChanges: (...a: unknown[]) => (opened.push(a), home !== null),
-          },
+          useValue: { changesRequest },
         },
       ],
     });
     TestBed.overrideComponent(HarnessChatPanelComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
     TestBed.overrideComponent(HarnessSessionPickerComponent, {
       remove: { imports: [IconComponent, StatusDotComponent] },
       add: { imports: [IconStub, DotStub] },
@@ -278,8 +276,7 @@ describe("chat panel", () => {
   }
 
   beforeEach(() => {
-    opened = [];
-    home = null;
+    changesRequest = signal(null);
     try {
       localStorage.clear();
     } catch {
@@ -411,13 +408,14 @@ describe("chat panel", () => {
     expect(backend.clients("docs-pass")).toBe(0);
   });
 
-  it("shows a session's setup and live changes; a local one opens its changes in the ADE's diff", async () => {
+  it("shows a session's setup and live changes; Changes opens the review in place, never the Full IDE", async () => {
     const setup = (seq: number, value: Record<string, unknown>): Frame => ({ seq, type: "CUSTOM", name: "orrery.session.setup", value }) as unknown as Frame;
     const changes = frames("ui-changes").filter((x) => (x as { name?: string }).name === "orrery.session.changes")[0]!;
-    home = { kind: "project", id: "p1" };
     const { f, el, tabId } = mount({
       sessions: SESSIONS,
       history: { "api-refactor": [setup(1, { phase: "resolving" }), setup(2, { phase: "install", line: "npm ci" }), { ...changes, seq: 3 }] },
+      // the session's workspace (its `sessions.list` label), read by `harness_file_diff`
+      files: { "kouji-dev/orrery|new.rs": { old: "", new: "fn main() {}\nfn new() {}\n" } },
     });
     ui.setChatTarget(tabId, { via: "local", address: "api-refactor" });
     await render(f);
@@ -428,11 +426,107 @@ describe("chat panel", () => {
     // local: no machine to stream from
     expect(rail.querySelector('[aria-label="Live changes"] .live')?.textContent ?? "").not.toContain("streaming from");
     expect(el.querySelector("[data-testid=hc-open-changes]")?.textContent).toContain("2");
+    const tabs = ui.tabs().length;
 
-    (rail.querySelector(".change") as HTMLButtonElement).click();
-    expect(opened.at(-1)).toEqual([{ via: "local", address: "api-refactor" }, "src/a.rs"]);
-    const btn = el.querySelector("[data-testid=hc-open-changes] button") ?? el.querySelector("[data-testid=hc-open-changes]");
-    (btn as HTMLButtonElement).click();
-    expect(opened.at(-1)).toEqual([{ via: "local", address: "api-refactor" }, undefined]);
+    // a file in the rail: the review on that file, the conversation kept attached underneath
+    (rail.querySelectorAll(".change")[1] as HTMLButtonElement).click();
+    await render(f);
+    const review = el.querySelector("app-session-changes")!;
+    expect(review).not.toBeNull();
+    expect(el.querySelector("orrery-chat")!.classList).toContain("hc-away");
+    expect([...review.querySelectorAll("[data-testid=sc-file] .p")].map((x) => x.textContent)).toEqual(["src/a.rs", "new.rs"]);
+    expect(review.querySelector("[aria-selected=true] .p")?.textContent).toBe("new.rs");
+    // a local session: the worktree's own diff, drawn by the chat's edit card
+    expect([...review.querySelectorAll("[data-testid=sc-diff] .dl[data-kind=add] .t")].map((x) => x.textContent)).toEqual(["fn main() {}", "fn new() {}"]);
+    expect(ui.tabs().length).toBe(tabs);
+    expect(backend.clients("api-refactor")).toBe(1);
+
+    // ↑ walks the list; Esc is back to the conversation
+    review.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    await render(f);
+    expect(review.querySelector("[aria-selected=true] .p")?.textContent).toBe("src/a.rs");
+    // unreadable there and no edit of it in the conversation: said, not a blank pane
+    expect(review.querySelector("[data-testid=sc-nodiff]")?.textContent).toContain("src/a.rs");
+    review.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await render(f);
+    expect(el.querySelector("app-session-changes")).toBeNull();
+    expect(el.querySelector("orrery-chat")!.classList).not.toContain("hc-away");
+
+    // the bar's Changes toggles it, on the first file
+    const btn = (el.querySelector("[data-testid=hc-open-changes] button") ?? el.querySelector("[data-testid=hc-open-changes]")) as HTMLButtonElement;
+    btn.click();
+    await render(f);
+    expect(el.querySelector("app-session-changes [aria-selected=true] .p")?.textContent).toBe("src/a.rs");
+    btn.click();
+    await render(f);
+    expect(el.querySelector("app-session-changes")).toBeNull();
+  });
+
+  it("the deck's Changes opens the review in the panel showing that session, and only that one", async () => {
+    const changes = frames("ui-changes").filter((x) => (x as { name?: string }).name === "orrery.session.changes")[0]!;
+    backend = new FixtureHarnessBackend({ sessions: SESSIONS, history: { "api-refactor": [{ ...changes, seq: 1 }] } });
+    TestBed.configureTestingModule({
+      imports: [HarnessChatPanelComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: HARNESS_BACKEND, useValue: backend },
+        { provide: ProjectsStore, useValue: { all: signal([]) } },
+        { provide: DeckService, useValue: { changesRequest } },
+      ],
+    });
+    TestBed.overrideComponent(HarnessChatPanelComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
+    const f = TestBed.createComponent(HarnessChatPanelComponent);
+    f.componentRef.setInput("session", { via: "local", address: "api-refactor" });
+    await render(f);
+    const el = f.nativeElement as HTMLElement;
+    changesRequest.set({ address: "docs-pass", path: null, n: 1 });
+    await render(f);
+    expect(el.querySelector("app-session-changes")).toBeNull();
+    changesRequest.set({ address: "api-refactor", path: "new.rs", n: 2 });
+    await render(f);
+    expect(el.querySelector("app-session-changes [aria-selected=true] .p")?.textContent).toBe("new.rs");
+    expect(changesRequest()).toBeNull();
+  });
+});
+
+describe("fileEdits", () => {
+  const hunk = (text: string) => ({ n: "", sign: "@" as const, kind: "hunk" as const, text });
+  const add = (n: string, text: string) => ({ n, sign: "+" as const, kind: "add" as const, text });
+  it("takes one file's rows out of edit cards that hold several, across turns", () => {
+    const items = [
+      { kind: "edits" as const, key: "t1", title: "edited 2 files", add: 2, del: 0, open: false,
+        files: [{ name: "a.rs", add: 1, del: 0 }, { name: "b.rs", add: 1, del: 0 }],
+        diff: [hunk("a.rs"), hunk("@@ -0,0 +1,1 @@"), add("1", "fn a()"), hunk("b.rs"), hunk("@@ -0,0 +1,1 @@"), add("1", "fn b()")] },
+      { kind: "user" as const, key: "u", text: "more", via: null, steer: false },
+      { kind: "edits" as const, key: "t2", title: "edited 1 file", add: 1, del: 0, open: false,
+        files: [{ name: "a.rs", add: 1, del: 0 }],
+        diff: [hunk("a.rs"), hunk("@@ -1,0 +2,1 @@"), add("2", "fn a2()")] },
+    ];
+    const a = fileEdits(items, "a.rs")!;
+    expect(a.add).toBe(2);
+    expect(a.rows.map((r) => r.text)).toEqual(["@@ -0,0 +1,1 @@", "fn a()", "@@ -1,0 +2,1 @@", "fn a2()"]);
+    expect(fileEdits(items, "b.rs")!.rows.map((r) => r.text)).toEqual(["@@ -0,0 +1,1 @@", "fn b()"]);
+    expect(fileEdits(items, "c.rs")).toBeNull();
+  });
+});
+
+describe("lineDiffRows", () => {
+  it("draws hunks with context, numbered as a unified diff", () => {
+    const before = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].join("\n") + "\n";
+    const after = ["a", "b", "c", "D", "e", "f", "g", "h", "i", "j", "k"].join("\n") + "\n";
+    const rows = lineDiffRows(before, after, 1);
+    expect(rows.map((r) => `${r.sign}${r.n} ${r.text}`)).toEqual([
+      "@ @@ -3,3 +3,3 @@",
+      " 3 c",
+      "-4 d",
+      "+4 D",
+      " 5 e",
+      "@ @@ -10,1 +10,2 @@",
+      " 10 j",
+      "+11 k",
+    ]);
+    expect(lineDiffRows("x\n", "x\r\n")).toEqual([]);
+    expect(lineDiffRows("", "new\n").map((r) => r.text)).toEqual(["@@ -0,0 +1,1 @@", "new"]);
   });
 });

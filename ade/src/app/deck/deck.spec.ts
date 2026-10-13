@@ -266,15 +266,16 @@ describe("live changes and setup on the deck", () => {
     expect(svc.totals(c!)).toEqual({ files: 0, add: 0, del: 0 });
   });
 
-  it("Open changes: a local session on an ADE agent's branch, else the project's checkout; never a relayed one", () => {
+  it("Changes: the session's review in agent mode, local or relayed alike — never the Full IDE", () => {
     const { svc, calls } = deck([], [{ id: "ag1", branch: "agent/s7", tool: "claude" }]);
+    svc.setFace("deck");
     expect(svc.openChanges({ via: "local", address: "s7", branch: "agent/s7" }, "src/a.rs")).toBe(true);
-    expect(calls).toEqual([["openAgent", "ag1", "diff"], ["setDiffSelection", "ag1", "src/a.rs"]]);
-    expect(svc.face()).toBe("ide");
-    calls.length = 0;
-    expect(svc.openChanges({ via: "local", address: "s8", repo: "/code/orrery" })).toBe(true);
-    expect(calls).toEqual([["openProject", "p1", "diff"]]);
-    expect(svc.changesHome({ via: "local", address: "s9", branch: "agent/s9" })).toBeNull();
-    expect(svc.changesHome({ via: "relay", address: "m/s7", branch: "agent/s7" })).toBeNull();
+    expect(svc.changesRequest()).toEqual({ address: "s7", path: "src/a.rs", n: 1 });
+    expect(svc.openChanges({ via: "relay", address: "m/s8" })).toBe(true);
+    expect(svc.changesRequest()).toEqual({ address: "m/s8", path: null, n: 2 });
+    expect(svc.openChanges(undefined)).toBe(false);
+    // no jump to the IDE's diff, no face switch
+    expect(calls).toEqual([]);
+    expect(svc.face()).toBe("deck");
   });
 });

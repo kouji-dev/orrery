@@ -108,3 +108,36 @@ test("Spawn from the deck opens the spawn dialog", async ({ page }) => {
   await page.getByTestId("deck-spawn").click();
   await expect(page.getByRole("dialog")).toContainText(/spawn/i);
 });
+
+test("Changes opens the session's review in agent mode: the files, the worktree diff, Esc back — never the Full IDE", async ({ page }) => {
+  const changes = (frames("ui-changes") as { name?: string; seq?: number }[]).find((f) => f.name === "orrery.session.changes")!;
+  await boot(
+    page,
+    {
+      running: true,
+      sessions: [{ id: "notes-pass", label: "/w/notes", clients: 0, started_ms: 1 }],
+      history: { "notes-pass": [{ ...changes, seq: 1 }] },
+      files: { "/w/notes|new.rs": { old: "", new: "fn main() {}\n" } },
+    },
+    "deck",
+  );
+  await expect(page.getByTestId("deck")).toBeVisible();
+  await page.getByTestId("deck-card").filter({ hasText: "notes-pass" }).click();
+  await expect(page.locator("app-harness-chat-panel orrery-chat")).toBeVisible();
+  await page.getByTestId("deck-open-changes").click();
+  const review = page.locator("app-session-changes");
+  await expect(review).toBeVisible();
+  await expect(review.getByTestId("sc-file")).toHaveText([/src\/a\.rs/, /new\.rs/]);
+  await expect(page.locator("app-harness-chat-panel orrery-chat")).toBeHidden();
+  // a file the conversation never edited: the review says so
+  await expect(review.getByTestId("sc-nodiff")).toContainText("src/a.rs");
+  // ↓ to the next file: its worktree diff, drawn by the chat's edit card
+  await review.getByTestId("sc-list").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(review.getByTestId("sc-diff")).toContainText("fn main() {}");
+  // still agent mode: no IDE tab, no face switch
+  await expect(page.locator(".tb-face").getByRole("tab", { name: "Deck" })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Escape");
+  await expect(review).toBeHidden();
+  await expect(page.locator("app-harness-chat-panel orrery-chat")).toBeVisible();
+});

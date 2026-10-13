@@ -37,6 +37,8 @@ export interface HarnessFixture {
   running?: boolean;
   /** Frames a session holds at boot (a prompt already waiting, say), by session id. */
   history?: Record<string, Frame[]>;
+  /** Local workspaces' files as `harness_file_diff` reads them: `"<workspace>|<path>"` → old and new text. */
+  files?: Record<string, { old: string; new: string }>;
   /** A node without `sessions.new` (the list-diff fallback). */
   noSessionsNew?: boolean;
   /** Orrery Cloud and the relay. */
@@ -352,6 +354,12 @@ export class FixtureHarnessBackend implements HarnessBackend {
       }
     }
     return { sessions };
+  }
+
+  async fileDiff(workspace: string, path: string): Promise<{ old: string; new: string }> {
+    const f = this.fixture.files?.[`${workspace}|${path}`];
+    if (!f) throw new Error(`\`${path}\` is not in ${workspace}`);
+    return f;
   }
 
   async relayTicket(machine: string, session?: string | null): Promise<RelayTicket> {

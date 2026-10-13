@@ -107,10 +107,10 @@ import { DeckService } from "./deck.service";
             <kj-button kjVariant="ghost" kjSize="sm" (click)="deck.openInIde(c, 'diff')" title="Review the changes in the Full IDE">
               Changes @if (t) { <span class="chip tnum">{{ t.files }}</span> }
             </kj-button>
-          } @else if (c.chat && deck.changesHome(c.chat)) {
+          } @else if (c.chat) {
             @let t = deck.totals(c);
-            <kj-button kjVariant="ghost" kjSize="sm" data-testid="deck-open-changes" (click)="deck.openChanges(c.chat)" title="Open this session's worktree diff in the Full IDE">
-              Open changes @if (t) { <span class="chip tnum">{{ t.files }}</span> }
+            <kj-button kjVariant="ghost" kjSize="sm" data-testid="deck-open-changes" (click)="deck.openChanges(c.chat)" title="Review this session's changes here">
+              <app-icon name="diff" size="sm" /> Changes @if (t) { <span class="chip tnum">{{ t.files }}</span> }
             </kj-button>
           }
           <kj-button kjVariant="outline" kjSize="sm" class="deck-ide" data-testid="deck-open-ide" (click)="deck.openInIde(c)">

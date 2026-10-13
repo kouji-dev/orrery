@@ -488,11 +488,20 @@ pub async fn harness_session_new(
 ) -> Result<NewSession, String> {
     let base = loopback_base(&base)?;
     let req = new_session_request(repo.as_deref(), branch.as_deref(), agent.as_deref(), prompt.as_deref());
-    if let Ok(answer) = control(&base, token.as_deref(), &req).await {
-        if let Some(made) = parse_new_session(&answer) {
-            let prompted = prompt.as_deref().is_some_and(|p| !p.trim().is_empty());
-            return Ok(NewSession { prompted, ..made });
+    match control(&base, token.as_deref(), &req).await {
+        Ok(answer) => {
+            if let Some(made) = parse_new_session(&answer) {
+                let prompted = prompt.as_deref().is_some_and(|p| !p.trim().is_empty());
+                return Ok(NewSession { prompted, ..made });
+            }
         }
+        // A node that knows `sessions.new` and refused it (a repository git
+        // cannot make a worktree of, say) says why; the fallback would start
+        // a bare session in the node's own workspace instead, silently.
+        Err(why) if !node_lacks_sessions_new(&why) => {
+            return Err(format!("the node did not start the session: {}", why.trim_start_matches("POST /control: ")));
+        }
+        Err(_) => {}
     }
     let before: Vec<String> = session_ids(&base, token.as_deref())
         .await?
@@ -520,6 +529,49 @@ pub async fn harness_session_new(
         .ok_or("the node started a session but `sessions.list` does not name it")?;
     // The old way cannot take the repository: the node opens in its own.
     Ok(NewSession { id, machine: None, repo: None, branch: None, prompted: false })
+}
+
+/// Whether a `POST /control` failure means the node is too old to know
+/// `sessions.new` (it names the request an unknown variant, or has no
+/// `/control` at all): only then is the list-diff fallback the right answer.
+pub fn node_lacks_sessions_new(why: &str) -> bool {
+    why.contains("unknown variant `sessions.new`")
+        || why.starts_with("POST /control: 404")
+        || why.starts_with("POST /control: 405")
+}
+
+/// A path inside a workspace, as the session's live changes name it: relative,
+/// never climbing out (`..`), never absolute.
+pub fn workspace_rel(path: &str) -> Result<String, String> {
+    let p = path.trim().replace('\\', "/");
+    let bad = p.is_empty()
+        || p.starts_with('/')
+        || p.contains(':')
+        || p.split('/').any(|c| c == "..");
+    if bad {
+        return Err(format!("`{path}` is not a path inside the session's workspace"));
+    }
+    Ok(p)
+}
+
+/// The working-tree diff of one file of a local session's workspace against
+/// its HEAD (old and new text, as `agent_diff` answers): what the changes
+/// review draws for a file the conversation holds no edit of.
+#[tauri::command]
+pub async fn harness_file_diff(
+    workspace: String,
+    path: String,
+) -> Result<crate::git::service::FileDiff, String> {
+    let rel = workspace_rel(&path)?;
+    let ws = PathBuf::from(&workspace);
+    if !ws.is_dir() {
+        return Err(format!("`{workspace}` is not a directory on this machine"));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::git::service::GitService::new().file_diff(&ws, &rel, None)
+    })
+    .await
+    .map_err(|e| format!("join: {e}"))
 }
 
 /// The id in `after` that `before` lacks; the newest when several.
@@ -588,6 +640,25 @@ mod tests {
         // an older node answers nothing useful: fall back to the list diff
         assert_eq!(parse_new_session(&serde_json::Value::Null), None);
         assert_eq!(parse_new_session(&serde_json::json!({"ok":true})), None);
+    }
+
+    #[test]
+    fn a_file_diff_stays_inside_the_workspace() {
+        assert_eq!(workspace_rel("docs/notes.md").unwrap(), "docs/notes.md");
+        assert_eq!(workspace_rel("src\\a.rs").unwrap(), "src/a.rs");
+        for bad in ["", "../x", "a/../../x", "/etc/passwd", "C:/Windows/x"] {
+            assert!(workspace_rel(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_a_node_that_does_not_know_sessions_new_falls_back() {
+        assert!(node_lacks_sessions_new("POST /control: 422 unknown variant `sessions.new`, expected one of `session.create`"));
+        assert!(node_lacks_sessions_new("POST /control: 404 "));
+        // a refusal from a node that knows the request is the person's to read
+        assert!(!node_lacks_sessions_new("POST /control: 422 `git worktree add -q -b agent/x /w HEAD` failed: fatal: '$GIT_DIR' too big"));
+        assert!(!node_lacks_sessions_new("POST /control: 422 `/nope` is neither a git URL nor a directory on this machine"));
+        assert!(!node_lacks_sessions_new("POST /control: error sending request"));
     }
 
     #[test]

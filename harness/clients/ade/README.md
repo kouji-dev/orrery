@@ -18,6 +18,7 @@ the chat tab is the harness's own.
 | `orrery-session-rail` | `@orrery/chat` | Plan, live changes, agents, context, "open in", projected into the chat |
 | `app-harness-chat-panel` | `ade/src/app/harness-chat/` | A tab (`Tab.kind = "chat"`): the picker, or the chat on the picked session |
 | `app-harness-session-picker` | same | This machine's node and its sessions, the account's machines and their sessions (through the relay), or a new session on either (repository first) |
+| `app-session-changes` | `ade/src/app/harness-chat/` | The changes review, in place of the conversation (bar's or deck's **Changes**, a file in the rail): the live files and the diff, drawn by `@orrery/chat`'s edit card; the worktree's own diff for a session on this machine (`harness_file_diff`) |
 | `app-deck` | `ade/src/app/deck/` | The deck (design App-01): every agent on one rail — external agents and harness sessions, local or relayed — and the selected one's conversation |
 | `app-needs-you-pill` | `ade/src/app/needs-you/` | Needs you (App-04): every prompt waiting, across agents, answered inline |
 | `app-cloud-sign-in`, `app-cloud-machines` | `ade/src/app/cloud/` | Orrery Cloud: the device-code sign-in, the machines and sessions (Settings → Orrery Cloud, and the picker) |

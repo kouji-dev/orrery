@@ -103,6 +103,11 @@ export class HarnessChatService {
     return true;
   }
 
+  /** One file of a local session's workspace against its HEAD (the changes review). */
+  fileDiff(workspace: string, path: string): Promise<{ old: string; new: string }> {
+    return this.backend.fileDiff(workspace, path);
+  }
+
   /** Forget the node (it stopped, or the person asked to retry). */
   resetLocal(): void {
     this.node.set(null);

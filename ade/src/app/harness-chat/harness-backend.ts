@@ -132,6 +132,11 @@ export interface HarnessBackend {
   cloudMachines(): Promise<{ machines: CloudMachine[] }>;
   cloudSessions(): Promise<{ sessions: CloudSession[] }>;
   relayTicket(machine: string, session?: string | null): Promise<RelayTicket>;
+  /**
+   * One file of a local session's workspace against its HEAD (`harness_file_diff`):
+   * the old and new text the changes review diffs. This machine only.
+   */
+  fileDiff(workspace: string, path: string): Promise<{ old: string; new: string }>;
   /** The `WebSocket` a relayed session uses (the global one when absent). */
   readonly WebSocket?: WebSocketCtor;
 }
@@ -185,6 +190,10 @@ export class TauriHarnessBackend implements HarnessBackend {
   }
   relayTicket(machine: string, session?: string | null): Promise<RelayTicket> {
     return invoke<RelayTicket>("cloud_relay_ticket", { machine, session: session ?? null });
+  }
+
+  fileDiff(workspace: string, path: string): Promise<{ old: string; new: string }> {
+    return invoke<{ old: string; new: string }>("harness_file_diff", { workspace, path });
   }
 }
 
