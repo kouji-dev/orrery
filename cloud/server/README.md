@@ -47,6 +47,7 @@ evenly and hold a minute's worth; `0` turns a rate off. In memory, per process
 | `CLOUD_POLL_RATE_LIMIT` | `60`/min per address | `POST /pair/poll` (polled every 5 s) and `POST /relay/ticket` |
 | `CLOUD_WRITE_RATE_LIMIT_IP` | `600`/min per address | Every `POST`/`PUT`/`PATCH`/`DELETE` under `/api` |
 | `CLOUD_WRITE_RATE_LIMIT_TOKEN` | `300`/min per token | The same writes, per bearer or session cookie (keyed by a digest). Calls with `RELAY_TOKEN` skip both write buckets |
+| `CLOUD_MAGIC_LINK_PER_EMAIL` | `5` per 15 min per address | Magic-link mails per normalised email (lowercased, `+tag` dropped), on top of `CLOUD_RATE_LIMIT`. An extra request still gets the usual `202` but no mail (no address enumeration); counted as `orrery_cloud_limited_total{reason="dropped",limit="magic-link-email"}`. `0` off |
 | `CLOUD_TRUST_FORWARDED` (or `CLOUD_TRUST_PROXY`) | off (image: `CLOUD_TRUST_PROXY=1`) | The address is the last `X-Forwarded-For` hop; set only behind one proxy that writes it (Caddy), as `RELAY_TRUST_FORWARDED` on the relay |
 
 ## Auth

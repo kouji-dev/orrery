@@ -19,6 +19,11 @@
 //! | `POST /pair/poll`, `POST /relay/ticket`, per address | `CLOUD_POLL_RATE_LIMIT` | 60 a minute |
 //! | writes (`POST`/`PUT`/`PATCH`/`DELETE` under `/api`), per address | `CLOUD_WRITE_RATE_LIMIT_IP` | 600 a minute |
 //! | writes, per token (bearer or session cookie) | `CLOUD_WRITE_RATE_LIMIT_TOKEN` | 300 a minute |
+//! | magic-link mails, per normalised email address | `CLOUD_MAGIC_LINK_PER_EMAIL` | 5 per 15 minutes |
+//!
+//! The per-email bucket never answers `429`: an extra request gets the same
+//! `202` as any other (no address enumeration), no mail is sent, and it is
+//! counted as `orrery_cloud_limited_total{reason="dropped",limit="magic-link-email"}`.
 //!
 //! Buckets refill evenly and hold a minute's worth (bursts of the same); `0`
 //! turns a rate off. The relay's own calls (bearer `RELAY_TOKEN`) skip the
@@ -745,7 +750,13 @@ pub struct WebLimits {
     pub writes_per_token: u32,
     /// The address is the last `X-Forwarded-For` hop (`CLOUD_TRUST_FORWARDED`).
     pub trust_forwarded: bool,
+    /// Magic-link mails per normalised address per [`MAGIC_LINK_EMAIL_WINDOW`]
+    /// (`CLOUD_MAGIC_LINK_PER_EMAIL`; `0` off). Extra requests are dropped silently.
+    pub magic_links_per_email: u32,
 }
+
+/// The window of [`WebLimits::magic_links_per_email`].
+pub const MAGIC_LINK_EMAIL_WINDOW: Duration = Duration::from_secs(15 * 60);
 
 impl Default for WebLimits {
     fn default() -> Self {
@@ -757,6 +768,7 @@ impl Default for WebLimits {
             writes_per_ip: 600,
             writes_per_token: 300,
             trust_forwarded: false,
+            magic_links_per_email: 5,
         }
     }
 }
@@ -798,9 +810,13 @@ impl WebLimits {
             writes_per_token: env_num("CLOUD_WRITE_RATE_LIMIT_TOKEN", d.writes_per_token)?,
             trust_forwarded: std::env::var("CLOUD_TRUST_FORWARDED")
                 .is_ok_and(|v| matches!(v.trim(), "1" | "true")),
+            magic_links_per_email: env_num("CLOUD_MAGIC_LINK_PER_EMAIL", d.magic_links_per_email)?,
         })
     }
 }
+
+/// Tokens left, when last touched, and the window it refills over.
+type Bucket = (f64, Instant, Duration);
 
 /// A token bucket per `(group, key)`: `per_minute` attempts, refilled evenly,
 /// a minute's worth at most. In memory, per process: one server instance is
@@ -808,7 +824,7 @@ impl WebLimits {
 pub struct RateLimiter {
     per_minute: u32,
     limits: Mutex<WebLimits>,
-    buckets: Mutex<HashMap<(String, String), (f64, Instant)>>,
+    buckets: Mutex<HashMap<(String, String), Bucket>>,
 }
 
 impl RateLimiter {
@@ -842,27 +858,38 @@ impl RateLimiter {
 
     /// `Err(wait)` when the bucket is empty; `per_minute == 0` is off.
     pub fn check_at(&self, group: &str, who: &str, per_minute: u32) -> Result<(), Duration> {
-        if per_minute == 0 {
+        self.check_window(group, who, per_minute, Duration::from_secs(60))
+    }
+
+    /// `Err(wait)` when the bucket is empty: `n` attempts per `window`, refilled
+    /// evenly, `n` at most; `n == 0` is off.
+    pub fn check_window(
+        &self,
+        group: &str,
+        who: &str,
+        n: u32,
+        window: Duration,
+    ) -> Result<(), Duration> {
+        if n == 0 {
             return Ok(());
         }
-        let cap = f64::from(per_minute);
-        let per_sec = cap / 60.0;
+        let cap = f64::from(n);
+        let per_sec = cap / window.as_secs_f64().max(1.0);
         let now = Instant::now();
         let mut b = self.buckets.lock().unwrap_or_else(|p| p.into_inner());
         if b.len() > 50_000 {
-            // A bucket untouched for a minute has refilled at any rate: it
-            // carries no state.
-            b.retain(|_, (_, at)| at.elapsed() < Duration::from_secs(60));
+            // A bucket untouched for its window has refilled: it carries no state.
+            b.retain(|_, (_, at, w)| at.elapsed() < *w);
         }
         let entry = b
             .entry((group.to_string(), who.to_string()))
-            .or_insert((cap, now));
+            .or_insert((cap, now, window));
         let refilled = (entry.0 + now.duration_since(entry.1).as_secs_f64() * per_sec).min(cap);
         if refilled >= 1.0 {
-            *entry = (refilled - 1.0, now);
+            *entry = (refilled - 1.0, now, window);
             Ok(())
         } else {
-            *entry = (refilled, now);
+            *entry = (refilled, now, window);
             Err(Duration::from_secs_f64((1.0 - refilled) / per_sec))
         }
     }

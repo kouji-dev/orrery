@@ -68,7 +68,8 @@ impl Metrics {
             .or_insert(0) += 1;
     }
 
-    /// One request refused by a limit (`rate_limited` by group, `too_large` by setting).
+    /// One request refused by a limit (`rate_limited` by group, `too_large` by setting),
+    /// or `dropped` (answered as usual, nothing done: magic links over the per-email bucket).
     pub fn refused(&self, reason: &str, what: &str) {
         let mut m = self.refused.lock().unwrap_or_else(|p| p.into_inner());
         *m.entry((reason.to_string(), what.to_string())).or_insert(0) += 1;

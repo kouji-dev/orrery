@@ -66,19 +66,25 @@ relay; a stolen cookie is the whole account.
 - Device-code pairing: 10-minute codes, hashed, consumed once, 5 s poll with `slow_down` —
   `server/routes/pair.rs:22-23,75-88,248-266`; the paired public key is validated (`:34-38`).
 - Magic links: 15 minutes, hashed, one use, same answer whether the address exists —
-  `server/routes/account.rs:21,190-199,240-249,218`. GitHub OAuth `state` used once (`:94-97`).
-- Rate limits, per process, token buckets holding a minute's worth — `server/web.rs:560-642`
-  (`rate_limit`), `:808-869` (`RateLimiter`): sign-in, pairing codes, node auth and joins 20/min per
-  address (`CLOUD_RATE_LIMIT`; magic-link start **and** verify, `:429-446` `limited`); `/pair/poll`
+  `server/routes/account.rs:22,233-242,274-283,199-205`. GitHub OAuth `state` used once (`:95-98`).
+- Rate limits, per process, token buckets holding a minute's worth — `server/web.rs:565-647`
+  (`rate_limit`), `:818-895` (`RateLimiter`): sign-in, pairing codes, node auth and joins 20/min per
+  address (`CLOUD_RATE_LIMIT`; magic-link start **and** verify, `:434-451` `limited`); `/pair/poll`
   and `/relay/ticket` 60/min per address (`CLOUD_POLL_RATE_LIMIT`); every write under `/api`
   600/min per address and 300/min per token (`CLOUD_WRITE_RATE_LIMIT_IP` / `_TOKEN`; the token keyed
   by a digest; `RELAY_TOKEN` calls exempt, so `/relay/verify` from anyone else is per address).
   Over one: `429 rate_limited` with `Retry-After` naming the setting; counted in `/metrics`
   (`orrery_cloud_limited_total`, `server/metrics.rs:72,124-142`). The address is the peer, or the
   last `X-Forwarded-For` hop only with `CLOUD_TRUST_FORWARDED=1` / `CLOUD_TRUST_PROXY=1`
-  (`server/web.rs:408-426`). Tests: `api` `rate_limit_writes_per_token_per_address_and_forwarded`,
+  (`server/web.rs:413-431`). Tests: `api` `rate_limit_writes_per_token_per_address_and_forwarded`,
   `rate_limit_pair_poll_and_relay_ticket`; `production` `rate_limiter_trips_on_magic_links_and_pairing_codes`.
-- Logout and revoke set `revoked_at`, scoped to the caller's account — `server/routes/account.rs:260-276,402-422`.
+- Magic links also per email address: 5 mails per 15 minutes per normalised address (lowercased,
+  `+tag` dropped, keyed by its SHA-256) on top of the per-address bucket (`CLOUD_MAGIC_LINK_PER_EMAIL`,
+  `0` off) — `server/routes/account.rs:186-197,211-227`, `server/web.rs:753-759,866`. An extra request
+  gets the same `202` and no mail, so the answer says nothing about the address; counted as
+  `orrery_cloud_limited_total{reason="dropped",limit="magic-link-email"}`. Test: `production`
+  `magic_links_limited_per_email_without_enumeration`.
+- Logout and revoke set `revoked_at`, scoped to the caller's account — `server/routes/account.rs:294-310,436-456`.
 - Client tokens expire **30 days after their last use** (sliding: every accepted call and every relay
   verification moves `expires_at`; relay tickets keep their 60 s and never slide) —
   `server/auth.rs:36,94,116-160`. Web sessions are a fixed 30 days (`server/auth.rs:22`). An expired
@@ -90,7 +96,7 @@ relay; a stolen cookie is the whole account.
   refuses it (`cloud/web/src/app/state/session-streams.ts`, `explainRelayError`). No migration: the
   `expires_at` column existed; untimed client tokens get a deadline on their next use.
 - A client token cannot revoke a web session (`403`, "do it from the web app") —
-  `server/routes/account.rs:414-436`: a stolen device token cannot lock the person out of the page
+  `server/routes/account.rs:448-470`: a stolen device token cannot lock the person out of the page
   where they would revoke it.
 - The relay caches a verification 60 s (`VERIFY_TTL`), refusals too — `relay/server.rs:448-478`:
   revocation and expiry take effect within a minute on a relay.
@@ -105,10 +111,10 @@ elsewhere may keep it); `write_private` writes then chmods (a short window with 
 **Threat.** A page on another origin makes the browser write to the API with the user's cookie.
 
 **Mitigations.** Signed double submit: `orrery_csrf` = HMAC(session) under a key derived from the
-master key — `server/web.rs:6-14,256-265`; the cookie is `SameSite=Strict` and readable by the page
+master key — `server/web.rs:6-14,261-270`; the cookie is `SameSite=Strict` and readable by the page
 (`:267-274`); checked in constant time on every unsafe method without a bearer header (`:395-419`).
-CORS is an exact-match allow-list with credentials — `server/web.rs:338-372,452-465`. Security
-headers (nosniff, frame DENY, HSTS, `no-store` on `/api`) — `server/web.rs:133-158`.
+CORS is an exact-match allow-list with credentials — `server/web.rs:343-377,457-470`. Security
+headers (nosniff, frame DENY, HSTS, `no-store` on `/api`) — `server/web.rs:138-163`.
 
 The web app sends `X-CSRF-Token` from the `orrery_csrf` cookie on every write and retries once
 through `GET /csrf` on `403 csrf` — `cloud/web/src/app/api/cloud-api.ts:273` (release-readiness §3).
@@ -116,7 +122,7 @@ through `GET /csrf` on `403 csrf` — `cloud/web/src/app/api/cloud-api.ts:273` (
 Request bodies are capped before any handler reads them: 1 MiB on any `/api` route
 (`CLOUD_MAX_BODY`), 4 MiB on config uploads (`CLOUD_MAX_CONFIG_BODY`), 8 MiB on logs ingest
 (`CLOUD_MAX_LOGS_BODY`); by `Content-Length` when declared, else by reading at most the limit
-(chunked); over it, `413 too_large` naming the setting — `server/web.rs:645-707` (`body_limit`,
+(chunked); over it, `413 too_large` naming the setting — `server/web.rs:650-712` (`body_limit`,
 `limit_body`), axum's own 2 MiB cut off at `:84`, `WebLimits` at `:733-803`. Test: `api`
 `body_limit_413_names_the_setting_and_routes_have_their_own`.
 
@@ -234,7 +240,7 @@ updater does, or Sigstore) and verify in the scripts. macOS binaries are unsigne
 Loopback clients need no token — `transport/auth.rs:72-87` (`listener/ws.rs:139`, `listener/http.rs:286`):
 any local user, or a local proxy, reaches the node. Acceptable on a single-user PC; on a shared
 host, run the node under its own user. Logs: the cloud logs route templates only, never headers,
-bodies or queries (`server/web.rs:16-20,122`); SMTP credentials are never logged (`server/mail.rs:43-51`).
+bodies or queries (`server/web.rs:16-20,127`); SMTP credentials are never logged (`server/mail.rs:43-51`).
 
 ## 3 · Open items, by priority
 
@@ -243,13 +249,12 @@ bodies or queries (`server/web.rs:16-20,122`); SMTP credentials are never logged
 | 1 | Sign release checksums; verify in install.sh/ps1 | release, landing |
 | 2 | Nonce on node sign-in; `/node/auth` tokens timed (or one per machine) | `cloud/server` |
 | 3 | Container hardening: `cap_drop`, `no-new-privileges`, non-root user, sidecar limits, metadata IP blocked | `orrery-runner` |
-| 4 | Magic links limited per email address too (today per client address only) | `cloud/server` |
-| 5 | KMS for the master key | operations |
-| 6 | Egress policy per session (decision 0008 open question) | platform |
-| 7 | End-to-end encryption node ↔ client (decision 0008: "not for now") | platform |
+| 4 | KMS for the master key | operations |
+| 5 | Egress policy per session (decision 0008 open question) | platform |
+| 6 | End-to-end encryption node ↔ client (decision 0008: "not for now") | platform |
 
 Closed 2026-10-13: relay limits (§2.4), client token TTL + clean "sign in again" in every client
 (§2.2), client tokens may not revoke web sessions (§2.2), the web app's `X-CSRF-Token` (§2.3),
 the server's request body limit (§2.3), server rate limits beyond sign-in and pairing (§2.2), the
-relay's new-connection rate per address (§2.4).
+relay's new-connection rate per address (§2.4), magic links per email address (§2.2).
 Node tokens stay untimed by decision (§2.1, release-readiness "Decisions taken without asking").

@@ -16,6 +16,7 @@ use crate::auth::{
 use crate::crypto::{new_token, sha256_hex};
 use crate::error::{ApiError, ApiResult};
 use crate::new_id;
+use crate::web::MAGIC_LINK_EMAIL_WINDOW;
 
 const OAUTH_STATE_TTL: i64 = 600;
 const MAGIC_TTL: i64 = 900;
@@ -182,11 +183,48 @@ fn normalize_email(e: &str) -> ApiResult<String> {
     }
 }
 
+/// The per-email bucket's key: the normalised address without a `+tag`, so
+/// `ada+1@x.com` and `ada+2@x.com` share one; hashed, so the limiter holds no address.
+fn magic_bucket_key(email: &str) -> String {
+    let key = match email.split_once('@') {
+        Some((local, domain)) => {
+            let local = local.split_once('+').map_or(local, |(l, _)| l);
+            format!("{local}@{domain}")
+        }
+        None => email.to_string(),
+    };
+    sha256_hex(&key)
+}
+
+/// Same answer whether the address has an account, and whether the mail went out.
+fn magic_sent() -> (StatusCode, Json<Value>) {
+    (
+        StatusCode::ACCEPTED,
+        Json(json!({ "sent": true, "expires_in": MAGIC_TTL })),
+    )
+}
+
 pub async fn magic_start(
     State(state): State<AppState>,
     Json(body): Json<MagicStart>,
 ) -> ApiResult<impl IntoResponse> {
     let email = normalize_email(&body.email)?;
+    // Per address on top of the per-IP bucket (`web.rs`): an extra request is
+    // dropped, not refused, so the answer says nothing about the address.
+    let per_email = state.limiter.limits().magic_links_per_email;
+    if state
+        .limiter
+        .check_window(
+            "magic-link-email",
+            &magic_bucket_key(&email),
+            per_email,
+            MAGIC_LINK_EMAIL_WINDOW,
+        )
+        .is_err()
+    {
+        state.metrics.refused("dropped", "magic-link-email");
+        return Ok(magic_sent());
+    }
     let token = new_token("ocm");
     let now = state.now();
     let (hash, em) = (sha256_hex(&token), email.clone());
@@ -215,11 +253,7 @@ pub async fn magic_start(
         .send(&email, "Your Orrery sign-in link", &body)
         .await
         .map_err(|e| ApiError::upstream(format!("could not send the sign-in mail: {e}")))?;
-    // Same answer whether or not the address has an account.
-    Ok((
-        StatusCode::ACCEPTED,
-        Json(json!({ "sent": true, "expires_in": MAGIC_TTL })),
-    ))
+    Ok(magic_sent())
 }
 
 #[derive(Deserialize)]

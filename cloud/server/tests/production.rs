@@ -954,6 +954,58 @@ async fn rate_limiter_trips_on_magic_links_and_pairing_codes() {
     assert_eq!(r.status, StatusCode::CREATED);
 }
 
+/// Magic links per email address (on top of per IP): the 6th within 15 minutes
+/// gets the same 202 but no mail, and is counted; `+tags` and case share a bucket.
+#[tokio::test]
+async fn magic_links_limited_per_email_without_enumeration() {
+    let app = TestApp::new();
+    let start = |email: &'static str| {
+        let app = &app;
+        async move {
+            post(
+                app,
+                "/api/v1/auth/magic/start",
+                None,
+                json!({ "email": email }),
+            )
+            .await
+        }
+    };
+    let sent = || app.mailer.sent.lock().unwrap().len();
+    let first = start("ada@example.com").await;
+    assert_eq!(first.status, StatusCode::ACCEPTED, "{}", first.text);
+    for e in [
+        "ADA@example.com",
+        "ada+1@example.com",
+        " ada@Example.com",
+        "ada@example.com",
+    ] {
+        assert_eq!(start(e).await.status, StatusCode::ACCEPTED);
+    }
+    assert_eq!(sent(), 5);
+    let r = start("ada+x@example.com").await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "no 429: {}", r.text);
+    assert_eq!(r.body, first.body, "the same answer");
+    assert_eq!(sent(), 5, "dropped: no mail");
+    // Another address has its own bucket.
+    assert_eq!(start("bob@example.com").await.status, StatusCode::ACCEPTED);
+    assert_eq!(sent(), 6);
+    let text = app.state.metrics.render(&Default::default());
+    assert!(
+        text.contains(
+            "orrery_cloud_limited_total{reason=\"dropped\",limit=\"magic-link-email\"} 1"
+        ),
+        "{text}"
+    );
+    // `0` turns it off.
+    app.state.limiter.set_limits(orrery_cloud::web::WebLimits {
+        magic_links_per_email: 0,
+        ..Default::default()
+    });
+    start("ada@example.com").await;
+    assert_eq!(sent(), 7);
+}
+
 #[tokio::test]
 async fn cors_allow_list_and_preflight() {
     let app = TestApp::new();
