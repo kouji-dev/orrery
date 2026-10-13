@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, viewChild } from "@angular/core";
-import { KjButtonComponent, KjSpinnerComponent } from "@kouji-ui/components";
+import { KjButtonComponent, KjSkeletonComponent } from "@kouji-ui/components";
 
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { HarnessChatPanelComponent } from "../harness-chat/harness-chat-panel.component";
@@ -26,7 +26,7 @@ import { DeckService } from "./deck.service";
 @Component({
   selector: "app-deck",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, StatusDotComponent, ToolBadgeComponent, KjButtonComponent, KjSpinnerComponent, TerminalComponent, HarnessChatPanelComponent, AgentChangesComponent],
+  imports: [IconComponent, StatusDotComponent, ToolBadgeComponent, KjButtonComponent, KjSkeletonComponent, TerminalComponent, HarnessChatPanelComponent, AgentChangesComponent],
   host: { class: "deck", "data-testid": "deck" },
   template: `
     <aside class="deck-rail" aria-label="Agents">
@@ -65,12 +65,12 @@ import { DeckService } from "./deck.service";
                   <span class="trunc">{{ c.model }}</span>
                   <span class="deck-fill"></span>
                   @if (c.setup) {
-                    <span class="chip deck-setup" data-testid="deck-setup" [attr.data-failed]="c.setup === 'setup failed' ? '' : null">{{ c.setup }}</span>
+                    <span class="chip chip-sm deck-setup" data-testid="deck-setup" [attr.data-failed]="c.setup === 'setup failed' ? '' : null">{{ c.setup }}</span>
                   }
                   @if (deck.totals(c); as t) {
                     @if (t.files > 0) {
                       @if (c.source === 'harness') {
-                        <span class="chip tnum deck-files" data-testid="deck-files" [title]="t.files + (t.files === 1 ? ' file changed' : ' files changed')">{{ t.files }}</span>
+                        <span class="chip chip-sm deck-files" data-testid="deck-files" [title]="t.files + (t.files === 1 ? ' file changed' : ' files changed')">{{ t.files }}</span>
                       }
                       <span class="add tnum">+{{ t.add }}</span><span class="del tnum">−{{ t.del }}</span>
                     }
@@ -82,15 +82,14 @@ import { DeckService } from "./deck.service";
           }
         } @empty {
           <div class="deck-empty">
-            <b>No agents yet</b>
-            <span>Spawn one, or start a harness session.</span>
+            <span>No agents yet. Spawn one, or start a harness session.</span>
             <kj-button kjVariant="outline" kjSize="sm" (click)="ui.openChat()"><app-icon name="chat" size="sm" /> New harness session</kj-button>
           </div>
         }
       </div>
       <div class="deck-foot">
-        <kj-button kjVariant="default" kjSize="sm" data-testid="deck-spawn" (click)="deck.spawn()"><app-icon name="plus" size="sm" /> Spawn</kj-button>
-        <span class="deck-hint"><span class="kbd">j</span>/<span class="kbd">k</span> walk · <span class="kbd">{{ altN }}</span> next blocked</span>
+        <kj-button kjVariant="default" kjSize="sm" class="deck-spawn" data-testid="deck-spawn" (click)="deck.spawn()"><app-icon name="plus" size="sm" /> Spawn</kj-button>
+        <span class="deck-hint">j / k walk · {{ altN }} next blocked</span>
       </div>
     </aside>
 
@@ -98,26 +97,30 @@ import { DeckService } from "./deck.service";
       @if (deck.current(); as c) {
         <header class="deck-head" data-testid="deck-head">
           <app-status-dot [status]="c.status" />
-          <span class="deck-state">{{ label[c.status] }}</span>
+          <b class="deck-state">{{ label[c.status] }}</b>
           <span class="trunc deck-where">{{ c.group }}@if (c.branch) { · {{ c.branch }} }</span>
           <span class="tnum deck-el">{{ elapsed(c) }}</span>
-          <span class="chip">{{ c.machine === 'local' ? 'local' : c.machine }}</span>
-          @if (c.setup) { <span class="chip deck-setup" [attr.data-failed]="c.setup === 'setup failed' ? '' : null">{{ c.setup }}</span> }
+          @if (c.setup) { <span class="chip chip-sm deck-setup" [attr.data-failed]="c.setup === 'setup failed' ? '' : null">{{ c.setup }}</span> }
+          <span class="chip chip-sm deck-at" [title]="c.machine === 'local' ? 'local · this machine' : c.machine + ' · through the relay'">
+            <app-icon [name]="c.machine === 'local' ? 'cpu' : 'globe'" size="sm" />{{ c.machine === 'local' ? 'local' : c.machine }}
+          </span>
+        </header>
+        <div class="deck-tools" role="toolbar" aria-label="Agent actions">
           @if (c.agentId) {
             @let t = deck.totals(c);
-            <kj-button kjVariant="ghost" kjSize="sm" data-testid="deck-open-changes" [attr.aria-pressed]="deck.showsAgentChanges(c)" (click)="deck.showsAgentChanges(c) ? deck.closeAgentChanges() : deck.openAgentChanges(c)" title="Review this agent's changes here">
-              <app-icon name="diff" size="sm" /> Changes @if (t) { <span class="chip tnum">{{ t.files }}</span> }
+            <kj-button kjVariant="outline" kjSize="sm" data-testid="deck-open-changes" [attr.aria-pressed]="deck.showsAgentChanges(c)" (click)="deck.showsAgentChanges(c) ? deck.closeAgentChanges() : deck.openAgentChanges(c)" title="Review this agent's changes here">
+              <app-icon name="diff" size="sm" /> Changes @if (t) { <span class="chip chip-sm">{{ t.files }}</span> }
             </kj-button>
           } @else if (c.chat) {
             @let t = deck.totals(c);
-            <kj-button kjVariant="ghost" kjSize="sm" data-testid="deck-open-changes" (click)="deck.openChanges(c.chat)" title="Review this session's changes here">
-              <app-icon name="diff" size="sm" /> Changes @if (t) { <span class="chip tnum">{{ t.files }}</span> }
+            <kj-button kjVariant="outline" kjSize="sm" data-testid="deck-open-changes" (click)="deck.openChanges(c.chat)" title="Review this session's changes here">
+              <app-icon name="diff" size="sm" /> Changes @if (t) { <span class="chip chip-sm">{{ t.files }}</span> }
             </kj-button>
           }
-          <kj-button kjVariant="outline" kjSize="sm" class="deck-ide" data-testid="deck-open-ide" (click)="deck.openInIde(c)">
+          <kj-button kjVariant="outline" kjSize="sm" data-testid="deck-open-ide" (click)="deck.openInIde(c)" title="Open this agent in the Full IDE">
             <app-icon name="columns" size="sm" /> Full IDE
           </kj-button>
-        </header>
+        </div>
         <div class="deck-conv">
           @if (agentOf(c); as ag) {
             @if (deck.showsAgentChanges(c)) {
@@ -132,60 +135,60 @@ import { DeckService } from "./deck.service";
             @defer (on immediate) {
               <app-harness-chat-panel [session]="c.chat" />
             } @loading (minimum 0ms) {
-              <p class="deck-wait" aria-busy="true"><kj-spinner kjSize="sm" /> Opening {{ c.name }}…</p>
+              <div class="deck-wait" aria-busy="true" [attr.aria-label]="'Opening ' + c.name"><kj-skeleton kjSkeletonShape="text-block" [kjLines]="4" /></div>
             }
           }
         </div>
       } @else {
         <div class="deck-empty deck-none">
-          <b>The fleet at a glance</b>
-          <span>Every agent shows here — Claude Code, Codex and the rest in their terminals, harness sessions on this machine or any other.</span>
+          <span>Pick an agent on the rail: its terminal, or its harness conversation, opens here.</span>
         </div>
       }
     </section>
   `,
   styles: [
     `
-      :host { display: grid; grid-template-columns: round(calc(252px * var(--density)), 1px) minmax(0, 1fr); min-height: 0; min-width: 0; overflow: hidden; background: var(--bg); }
+      :host { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 0; min-width: 0; overflow: hidden; background: var(--bg); }
       .deck-rail { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--panel); border-right: 1px solid var(--hair); }
       .deck-scroll { flex: 1; min-height: 0; }
-      .deck-group { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-6) var(--sp-1); background: var(--bg); color: var(--ink-2); font-size: var(--fs-meta); white-space: nowrap; }
+      .deck-group { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-6) var(--sp-1); background: var(--bg); color: var(--ink-2); font-size: var(--fs-badge); white-space: nowrap; }
       .deck-group b { font-weight: var(--fw-medium); min-width: 0; }
-      .deck-group i { flex: 1 1 8px; min-width: var(--sp-2); height: 1px; background: var(--hair); }
-      .deck-card { all: unset; box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-3); align-items: center; width: 100%; min-height: round(calc(42px * var(--density)), 1px); padding: var(--sp-2) var(--sp-5) var(--sp-2) var(--sp-4); border-left: 2px solid transparent; border-bottom: 1px solid var(--hair); cursor: pointer; color: var(--ink-2); }
+      .deck-group i { flex: 1 1 var(--sp-4); min-width: var(--sp-2); height: 1px; background: var(--hair); }
+      .deck-card { all: unset; box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-3); align-items: center; width: 100%; min-height: round(calc(42px * var(--density)), 1px); padding: var(--sp-2) var(--sp-5) var(--sp-2) var(--sp-4); border-left: 2px solid transparent; border-bottom: 1px solid var(--hair); cursor: pointer; color: var(--ink-2); transition: background-color 120ms ease; }
       .deck-card:hover { background: var(--panel-2); }
-      .deck-files { padding: 0 5px; font-size: 10.5px; }
-      .deck-setup { font-size: 10.5px; color: var(--st-running); }
-      .deck-setup[data-failed] { color: var(--err, #e5484d); }
       .deck-card.sel { background: var(--panel-3); }
       .deck-card:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
       .deck-card[data-status="blocked"] { border-left-color: var(--st-blocked); }
       .deck-card[data-status="running"] { border-left-color: var(--st-running); }
       .deck-card[data-status="waiting"] { border-left-color: var(--st-waiting); }
       .deck-card[data-status="done"] { border-left-color: var(--st-done); }
-      .deck-body { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+      .deck-setup { color: var(--st-running); }
+      .deck-setup[data-failed] { color: var(--sem-del); }
+      .deck-body { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
       .deck-top { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
-      .deck-name { flex: 1; min-width: 0; color: var(--ink); font-size: var(--fs-sm); }
-      .deck-machine { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; max-width: 40%; color: var(--ink-4); font-family: var(--font-mono); font-size: var(--fs-3xs); }
-      .deck-meta { display: flex; gap: var(--sp-3); min-width: 0; color: var(--ink-4); font-family: var(--font-mono); font-size: var(--fs-meta); white-space: nowrap; }
+      .deck-name { flex: 1; min-width: 0; color: var(--ink); font-size: var(--fs-body); }
+      .deck-machine { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; max-width: 40%; color: var(--ink-4); font-family: var(--font-mono); font-size: var(--fs-micro); }
+      .deck-meta { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; color: var(--ink-4); font-family: var(--font-mono); font-size: var(--fs-badge); white-space: nowrap; }
       .deck-fill { flex: 1; }
       .add { color: var(--code-add-ink); }
       .del { color: var(--code-del-ink); }
       .deck-el { color: var(--ink-4); }
-      .deck-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-4); padding: var(--sp-4) var(--sp-5); border-top: 1px solid var(--hair); flex: none; }
-      .deck-hint { margin-left: auto; color: var(--ink-4); font-size: var(--fs-3xs); display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
+      .deck-foot { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--hair); flex: none; }
+      .deck-spawn { display: flex; width: 100%; }
+      .deck-hint { color: var(--ink-4); font-family: var(--font-mono); font-size: var(--fs-micro); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .deck-detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-      .deck-head { display: flex; align-items: center; gap: var(--sp-4); height: var(--row-h); padding: 0 var(--sp-6); border-bottom: 1px solid var(--hair); color: var(--ink-3); flex: none; min-width: 0; }
-      .deck-state { color: var(--ink); }
-      .deck-where { min-width: 0; }
-      .deck-ide { display: flex; margin-left: auto; }
+      .deck-head { display: flex; align-items: center; gap: var(--sp-1) var(--sp-5); min-height: round(calc(26px * var(--density)), 1px); padding: var(--sp-2) var(--sp-6); background: var(--bg); border-bottom: 1px solid var(--hair); color: var(--ink-3); font-size: var(--fs-badge); flex: none; min-width: 0; }
+      .deck-state { color: var(--ink-2); font-weight: var(--fw-medium); }
+      .deck-where { min-width: 0; font-family: var(--font-mono); }
+      .deck-head .deck-el { font-family: var(--font-mono); color: var(--ink-3); }
+      .deck-at { margin-left: auto; }
+      .deck-tools { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-4); min-height: round(calc(34px * var(--density)), 1px); padding: 0 var(--sp-6); background: var(--panel); border-bottom: 1px solid var(--hair); flex: none; }
       .deck-conv { flex: 1; min-height: 0; display: flex; flex-direction: column; }
       .deck-conv > * { flex: 1; min-height: 0; }
       .deck-conv > [hidden] { display: none; }
-      .deck-empty { display: flex; flex-direction: column; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-8) var(--sp-6); color: var(--ink-3); }
-      .deck-empty b { color: var(--ink); }
+      .deck-empty { display: flex; flex-direction: column; gap: var(--sp-4); align-items: flex-start; padding: var(--sp-8) var(--sp-6); color: var(--ink-3); }
       .deck-none { margin: auto; max-width: round(calc(420px * var(--density)), 1px); align-items: center; text-align: center; }
-      .deck-wait { display: flex; gap: var(--sp-3); align-items: center; padding: var(--sp-8); color: var(--ink-3); margin: 0; }
+      .deck-wait { padding: var(--sp-8) var(--sp-10); }
       @media (max-width: 720px) { :host { grid-template-columns: minmax(0, 1fr); } .deck-detail { display: none; } }
     `,
   ],

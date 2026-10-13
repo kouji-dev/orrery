@@ -581,7 +581,7 @@ export class TerminalService {
   private theme(): ITheme {
     const root = document.documentElement;
     const cs = getComputedStyle(root);
-    const light = root.getAttribute("data-theme") === "light";
+    const light = root.getAttribute("data-theme") === "orrery-light";
     const v = (name: string, fallback: string) =>
       cs.getPropertyValue(name).trim() || fallback;
     const accentRgb = v("--accent-rgb", light ? "141, 77, 204" : "168, 85, 247");

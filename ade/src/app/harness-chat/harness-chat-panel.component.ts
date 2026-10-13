@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from "@angular/core";
-import { KjButtonComponent, KjSpinnerComponent } from "@kouji-ui/components";
+import { KjButtonComponent, KjSkeletonComponent } from "@kouji-ui/components";
 import { session } from "@orrery/cells";
-import { type ChatState, OrreryChatComponent, OrrerySessionRailComponent } from "@orrery/chat";
+import { type ChatState, type ChatTheme, OrreryChatComponent, OrrerySessionRailComponent } from "@orrery/chat";
 
 import { DeckService } from "../deck/deck.service";
 import { setupLabel } from "../deck/deck-model";
@@ -25,7 +25,7 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
 @Component({
   selector: "app-harness-chat-panel",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjButtonComponent, KjSpinnerComponent, OrreryChatComponent, OrrerySessionRailComponent, HarnessSessionPickerComponent, SessionChangesComponent],
+  imports: [IconComponent, KjButtonComponent, KjSkeletonComponent, OrreryChatComponent, OrrerySessionRailComponent, HarnessSessionPickerComponent, SessionChangesComponent],
   host: { class: "hc-panel", "[attr.data-via]": "target()?.via ?? null" },
   template: `
     @if (target(); as t) {
@@ -34,18 +34,18 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
       <header class="hc-bar" aria-label="Chat session">
         <app-icon [name]="t.via === 'local' ? 'cpu' : 'globe'" size="sm" />
         <span class="hc-addr" data-testid="hc-address">{{ t.address }}</span>
-        <span class="chip">{{ t.via === "local" ? "local node" : (t.machineName ?? "relay") }}</span>
+        <span class="chip chip-sm">{{ t.via === "local" ? "local node" : (t.machineName ?? "relay") }}</span>
         @if (t.repo) { <span class="hc-repo" [title]="t.repo">{{ repoName(t.repo) }}</span> }
-        @if (t.branch) { <span class="chip tnum">{{ t.branch }}</span> }
-        @if (setupWord(); as w) { <span class="chip hc-setup" data-testid="hc-setup" [attr.data-failed]="w === 'setup failed' ? '' : null">{{ w }}</span> }
+        @if (t.branch) { <span class="chip chip-sm">{{ t.branch }}</span> }
+        @if (setupWord(); as w) { <span class="chip chip-sm hc-setup" data-testid="hc-setup" [attr.data-failed]="w === 'setup failed' ? '' : null">{{ w }}</span> }
         @if (chat()) {
-          <kj-button kjVariant="ghost" kjSize="sm" data-testid="hc-open-changes" [attr.aria-pressed]="view() === 'changes'" (click)="toggleChanges()" title="Review this session's changes here">
-            <app-icon name="diff" size="sm" /> Changes @if (changeCount() > 0) { <span class="chip tnum">{{ changeCount() }}</span> }
+          <kj-button kjVariant="outline" kjSize="sm" data-testid="hc-open-changes" [attr.aria-pressed]="view() === 'changes'" (click)="toggleChanges()" title="Review this session's changes here">
+            <app-icon name="diff" size="sm" /> Changes @if (changeCount() > 0) { <span class="chip chip-sm">{{ changeCount() }}</span> }
           </kj-button>
         }
         @if (!session()) {
           <kj-button kjVariant="ghost" kjSize="sm" class="hc-switch" data-testid="hc-switch" (click)="switchSession()">
-            <app-icon name="swap" size="sm" /> Switch session
+            <app-icon name="chevronD" size="sm" /> Switch session
           </kj-button>
         }
       </header>
@@ -60,11 +60,11 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
         @if (view() === "changes" && chat(); as st) {
           <app-session-changes class="hc-changes" [state]="st" [readDiff]="readDiff()" [(path)]="changesPath" (back)="view.set('chat')" />
         }
-        <orrery-chat class="hc-chat" [class.hc-away]="view() === 'changes'" [connection]="o.connection" [address]="o.address" [machine]="o.machine" (ready)="onReady($event)">
-          <orrery-session-rail [state]="chat()" [openIn]="openIn()" [machine]="machine()" (openChange)="openChanges($event)" />
+        <orrery-chat class="hc-chat" [class.hc-away]="view() === 'changes'" [theme]="chatTheme()" [connection]="o.connection" [address]="o.address" [machine]="o.machine" (ready)="onReady($event)">
+          <orrery-session-rail [theme]="chatTheme()" [state]="chat()" [openIn]="openIn()" [machine]="machine()" (openChange)="openChanges($event)" />
         </orrery-chat>
       } @else {
-        <p class="hc-wait" aria-live="polite"><kj-spinner kjSize="sm" /> Connecting to {{ t.address }}…</p>
+        <div class="hc-wait" aria-live="polite" aria-busy="true"><span class="hc-wait-line">Connecting to {{ t.address }}…</span><kj-skeleton kjSkeletonShape="text-block" [kjLines]="4" /></div>
       }
     } @else if (tabId()) {
       <app-harness-session-picker (picked)="pick($event)" />
@@ -73,17 +73,19 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
   styles: [
     `
       :host { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg); }
-      .hc-bar { display: flex; align-items: center; gap: var(--sp-4); height: var(--row-h); flex: none; padding: 0 var(--sp-6); border-bottom: 1px solid var(--hair); color: var(--ink-3); }
-      .hc-addr { font-family: var(--mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .hc-bar { display: flex; align-items: center; gap: var(--sp-4); min-height: round(calc(34px * var(--density)), 1px); flex: none; padding: 0 var(--sp-6); background: var(--panel); border-bottom: 1px solid var(--hair); color: var(--ink-3); font-size: var(--fs-badge); }
+      .hc-addr { font-family: var(--font-mono); font-size: var(--fs-badge); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .hc-repo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .hc-switch { margin-left: auto; }
       .hc-setup { color: var(--st-running); }
-      .hc-setup[data-failed] { color: var(--err, #e5484d); }
+      .hc-setup[data-failed] { color: var(--sem-del); }
       .hc-chat { flex: 1; min-height: 0; }
       .hc-chat.hc-away { display: none; }
       .hc-changes { flex: 1; min-height: 0; container-type: inline-size; }
-      .hc-wait, .hc-fail { display: flex; gap: var(--sp-4); align-items: center; padding: var(--sp-10); color: var(--ink-3); margin: 0; flex-wrap: wrap; }
-      .hc-fail p { flex-basis: 100%; margin: 0; color: var(--err, #e5484d); overflow-wrap: anywhere; }
+      .hc-wait, .hc-fail { display: flex; gap: var(--sp-4); align-items: center; padding: var(--sp-8) var(--sp-10); color: var(--ink-3); margin: 0; flex-wrap: wrap; }
+      .hc-wait { flex-direction: column; align-items: stretch; }
+      .hc-wait-line { font-size: var(--fs-meta); }
+      .hc-fail p { flex-basis: 100%; margin: 0; color: var(--sem-del); overflow-wrap: anywhere; }
     `,
   ],
 })
@@ -118,6 +120,12 @@ export class HarnessChatPanelComponent {
     const v = this.chat()?.setup();
     return setupLabel(v, !!v && session.setupBusy(v)) ?? null;
   });
+  /**
+   * The chat's palette pinned to the ADE's theme (Graphite or Paper). "inherit"
+   * reads the host tokens but takes the mark's theme from the OS and derives the
+   * code ground from black, which reads dark on Paper.
+   */
+  protected readonly chatTheme = computed<ChatTheme>(() => (this.ui.tweaks().theme === "light" ? "paper" : "graphite"));
   protected readonly changeCount = computed(() => this.chat()?.rail().changesTotal.files ?? 0);
   /** The conversation, or its changes review in its place (agent mode; readiness entry 123). */
   protected readonly view = signal<"chat" | "changes">("chat");

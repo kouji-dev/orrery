@@ -64,7 +64,7 @@ import { CloudService } from "./cloud.service";
       .cs-label { color: var(--ink-3); }
       .cs-code { font-family: var(--font-mono); font-size: var(--fs-lg); letter-spacing: 0.12em; color: var(--ink); padding: var(--sp-2) var(--sp-5); border: 1px solid var(--hair-2); border-radius: var(--r-md); background: var(--panel-2); }
       .cs-sub { color: var(--ink-3); display: inline-flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
-      .cs-error { margin: 0; color: var(--st-blocked); overflow-wrap: anywhere; }
+      .cs-error { margin: 0; color: var(--sem-del); overflow-wrap: anywhere; }
     `,
   ],
 })

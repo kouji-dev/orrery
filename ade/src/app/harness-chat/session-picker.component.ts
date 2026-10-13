@@ -159,31 +159,32 @@ export interface PickedSession {
   `,
   styles: [
     `
-      :host { display: flex; flex-direction: column; gap: var(--sp-8); padding: var(--sp-10); overflow: auto; min-height: 0; animation: rise 320ms var(--ease-out, cubic-bezier(.2,.7,.2,1)) both; }
+      :host { display: flex; flex-direction: column; gap: var(--sp-8); padding: var(--sp-10); overflow: auto; min-height: 0; animation: rise 320ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
       .hc-head { display: flex; gap: var(--sp-5); align-items: flex-start; color: var(--ink-2); }
       .hc-head b { display: block; color: var(--ink); font-size: var(--fs-sm); }
       .hc-head span { color: var(--ink-3); }
       .hc-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--sp-8); }
-      .hc-card { display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--sp-8); border: 1px solid var(--hair); border-radius: var(--r-lg, 8px); background: var(--panel); min-width: 0; }
+      .hc-card { display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--sp-8); border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--panel); min-width: 0; }
       .hc-new { max-width: round(calc(600px * var(--density)), 1px); }
       .hc-card-head { display: flex; gap: var(--sp-4); align-items: center; }
       .hc-card-head span { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .hc-sessions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
-      .hc-session { all: unset; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--sp-4); width: 100%; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md, 6px); cursor: pointer; }
-      .hc-session:hover, .hc-session:focus-visible { background: var(--ui-sel); }
-      .hc-session:focus-visible { outline: 2px solid var(--ui-focus); }
-      .hc-sid { font-family: var(--mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+      .hc-session { all: unset; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--sp-4); width: 100%; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); cursor: pointer; }
+      .hc-session { transition: background-color 120ms ease; }
+      .hc-session:hover, .hc-session:focus-visible { background: var(--panel-3); }
+      .hc-session:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+      .hc-sid { font-family: var(--font-mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
       .hc-sub { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .hc-actions { display: flex; gap: var(--sp-4); align-items: center; justify-content: flex-end; margin-top: auto; }
       .hc-hint { margin-right: auto; color: var(--ink-3); display: flex; gap: var(--sp-1); align-items: center; }
       .hc-where { display: flex; flex-direction: column; gap: var(--sp-2); }
       .hc-label { color: var(--ink-3); }
-      .hc-where-opt { all: unset; box-sizing: border-box; display: flex; gap: var(--sp-4); align-items: center; padding: var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-md, 6px); cursor: pointer; }
+      .hc-where-opt { all: unset; box-sizing: border-box; display: flex; gap: var(--sp-4); align-items: center; padding: var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-md); cursor: pointer; }
       .hc-where-opt[aria-checked="true"] { border-color: var(--ui-focus); background: var(--ui-sel); }
       .hc-where-opt[disabled] { opacity: .55; cursor: not-allowed; }
       .hc-where-opt small { display: block; color: var(--ink-3); }
       .hc-wait, .hc-empty { color: var(--ink-3); display: flex; gap: var(--sp-3); align-items: center; margin: 0; }
-      .hc-error { color: var(--err, #e5484d); margin: 0; overflow-wrap: anywhere; }
+      .hc-error { color: var(--sem-del); margin: 0; overflow-wrap: anywhere; }
     `,
   ],
 })

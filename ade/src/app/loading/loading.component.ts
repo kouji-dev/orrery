@@ -40,7 +40,7 @@ import { WorkspaceStore } from '../stores/workspace.store';
     /* Light re-tunes the brand triad for the paper ramp: the dark-theme
        values (esp. cyan #22d3ee and the white glow core) vanish on #dedede.
        Scoped to the splash — product chrome never uses the triad anyway. */
-    :host-context([data-theme='light']) {
+    :host-context([data-theme='orrery-light']) {
       --brand-1: #d6437e;
       --brand-2: #7c3aed;
       --brand-3: #0e7490;
@@ -62,7 +62,7 @@ import { WorkspaceStore } from '../stores/workspace.store';
       filter: blur(26px);
     }
     /* on paper the glow reads as a smudge — keep it, but far softer */
-    :host-context([data-theme='light']) .ob-halo {
+    :host-context([data-theme='orrery-light']) .ob-halo {
       background: color-mix(in oklch, var(--brand-2), transparent 90%);
     }
     .ob-word {

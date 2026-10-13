@@ -58,11 +58,11 @@ import { KjButtonComponent, KjMuted, KjToastComponent } from "@kouji-ui/componen
         /* shrink-to-fit: the toast is one line of copy plus three
            actions, so a fixed width just pads it out */
         width: max-content; max-width: calc(100vw - 32px);
-        padding: 13px 14px 13px 16px; border-radius: 13px;
+        padding: 13px 14px 13px 16px; border-radius: var(--r-lg);
         font-family: var(--font-ui); color: var(--ink);
         background: var(--panel); border: 1px solid var(--hair-2);
         box-shadow: var(--shadow);
-        animation: ut-rise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+        animation: ut-rise 320ms cubic-bezier(0.2, 0.7, 0.2, 1);
       }
       @keyframes ut-rise {
         from { transform: translate(-50%, 14px); }

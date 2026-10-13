@@ -1069,6 +1069,17 @@ body.col-resizing * {
   background: var(--panel-2);
   white-space: nowrap;
 }
+/* The read-only fact chip of agent mode (ADE-08 "Chips, keys, tags"; App-01
+   deck cards and header, App-04's count): mono figures at the micro step, the
+   same pill. `.chip` alone is the 14px chrome chip of the Full IDE. */
+.chip.chip-sm {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+  padding: var(--sp-1) var(--sp-3);
+  line-height: 1.2;
+  color: var(--ink-3);
+}
 
 /* top-bar Search Everywhere entry (App-02): a 26px outline control with
    quiet ink — it sits beside the 30px action pill, a notch below it */

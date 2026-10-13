@@ -49,7 +49,7 @@ export function age(ts: number, now = Date.now()): string {
           <div class="ny-head">
             <app-icon name="bell" size="sm" color="var(--ui-ink)" />
             <span class="up">Needs you</span>
-            <span class="chip tnum">{{ needs.count() }}</span>
+            <span class="chip chip-sm">{{ needs.count() }}</span>
             <span class="ny-hint">answer in the conversation</span>
             <kj-button kjSize="icon" kjVariant="ghost" kjAriaLabel="Close" title="Close · Esc" (click)="ny.controller.close()">
               <app-icon name="x" size="sm" />
@@ -61,7 +61,7 @@ export function age(ts: number, now = Date.now()): string {
                 <button type="button" class="ny-open" (click)="ny.controller.close(); needs.open(it)" [title]="'Open ' + it.agentName + ' in the deck'">
                   <app-status-dot [status]="statusOf(it)" />
                   <span class="ny-text">
-                    <span class="ny-who">{{ it.agentName }} <span class="ny-verb">{{ verb[it.kind] }}</span></span>
+                    <span class="ny-who"><b>{{ it.agentName }}</b><span class="ny-verb"> {{ verb[it.kind] }}</span></span>
                     <span class="ny-what">{{ it.title }}</span>
                   </span>
                   <span class="ny-age tnum">{{ age(it.at) }}</span>
@@ -86,19 +86,21 @@ export function age(ts: number, now = Date.now()): string {
       :host { display: contents; }
       .ny-pill { display: flex; flex: none; white-space: nowrap; --kj-button-radius: 999px; --kj-button-gap: var(--sp-3); }
       .ny-dot { width: var(--sp-3); height: var(--sp-3); border-radius: 50%; background: var(--st-blocked); animation: pulse 1.1s ease-in-out infinite; }
-      .ny-panel { width: min(round(calc(560px * var(--density)), 1px), 92vw); max-height: 64vh; display: flex; flex-direction: column; background: var(--elev, var(--panel)); border-radius: var(--r-lg, 12px); overflow: hidden; }
+      .ny-panel { width: min(round(calc(560px * var(--density)), 1px), 92vw); max-height: 64vh; display: flex; flex-direction: column; background: var(--elev); border-radius: var(--r-lg); overflow: hidden; }
       .ny-head { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-4) var(--sp-6); border-bottom: 1px solid var(--hair); flex: none; color: var(--ink-3); }
-      .ny-hint { margin-left: auto; color: var(--ink-4); }
+      .ny-hint { margin-left: auto; color: var(--ink-4); font-size: var(--fs-badge); }
       .ny-list { flex: 1; min-height: 0; }
       .ny-row { display: flex; align-items: center; gap: var(--sp-3); border-bottom: 1px solid var(--hair); padding-right: var(--sp-6); }
       .ny-open { all: unset; box-sizing: border-box; flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-5); padding: var(--sp-4) var(--sp-6); cursor: pointer; }
-      .ny-open:hover, .ny-open:focus-visible { background: var(--ui-sel); }
+      .ny-open { transition: background-color 120ms ease; }
+      .ny-open:hover, .ny-open:focus-visible { background: var(--elev-hover); }
       .ny-open:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
       .ny-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-      .ny-who { color: var(--ink); }
+      .ny-who { color: var(--ink); font-size: var(--fs-meta); }
+      .ny-who b { font-weight: var(--fw-medium); }
       .ny-verb { color: var(--ink-3); }
-      .ny-what { color: var(--ink-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .ny-age { color: var(--ink-4); font-family: var(--font-mono); flex: none; }
+      .ny-what { color: var(--ink-4); font-size: var(--fs-badge); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .ny-age { color: var(--ink-4); font-family: var(--font-mono); font-size: var(--fs-badge); flex: none; }
       .ny-acts { display: flex; gap: var(--sp-2); flex: none; }
     `,
   ],

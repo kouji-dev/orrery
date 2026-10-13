@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from "@angular/core";
-import { KjButtonComponent, KjSpinnerComponent } from "@kouji-ui/components";
+import { KjButtonComponent, KjSkeletonComponent } from "@kouji-ui/components";
 
 import type { CloudMachine, CloudSession } from "../harness-chat/harness-backend";
 import type { AgentStatus } from "../models";
@@ -24,12 +24,12 @@ export interface PickedRemote {
 @Component({
   selector: "app-cloud-machines",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, StatusDotComponent, KjButtonComponent, KjSpinnerComponent, CloudSignInComponent],
+  imports: [IconComponent, StatusDotComponent, KjButtonComponent, KjSkeletonComponent, CloudSignInComponent],
   host: { class: "cm", "data-testid": "cloud-machines" },
   template: `
     @let err = cloud.error();
     @if (!cloud.status()) {
-      <p class="cm-note" aria-live="polite"><kj-spinner kjSize="sm" /> Looking for your sign-in…</p>
+      <div class="cm-wait" aria-live="polite" aria-busy="true" aria-label="Looking for your sign-in"><kj-skeleton kjSkeletonShape="text-block" [kjLines]="2" /></div>
     } @else if (!cloud.signedIn() || err?.code === 'not_signed_in') {
       <p class="cm-note">Sign in to Orrery Cloud to reach the sessions on your other machines.</p>
       <app-cloud-sign-in [showSignOut]="false" />
@@ -86,7 +86,8 @@ export interface PickedRemote {
     `
       :host { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
       .cm-note { margin: 0; color: var(--ink-3); display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; }
-      .cm-error { margin: 0; color: var(--st-blocked); overflow-wrap: anywhere; }
+      .cm-wait { min-width: 0; }
+      .cm-error { margin: 0; color: var(--sem-del); overflow-wrap: anywhere; }
       .cm-list, .cm-sessions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
       .cm-head { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
       .cm-new { margin-left: auto; }
@@ -94,8 +95,9 @@ export interface PickedRemote {
       .cm-indent { padding-left: var(--sp-8); }
       .cm-sessions { padding-left: var(--sp-6); }
       .cm-session { all: unset; box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--sp-4); align-items: center; width: 100%; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); cursor: pointer; }
-      .cm-session:hover:not([disabled]), .cm-session:focus-visible { background: var(--ui-sel); }
-      .cm-session:focus-visible { outline: 2px solid var(--ui-focus); }
+      .cm-session { transition: background-color 120ms ease; }
+      .cm-session:hover:not([disabled]), .cm-session:focus-visible { background: var(--panel-3); }
+      .cm-session:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
       .cm-session[disabled] { cursor: default; opacity: 0.6; }
       .cm-sid { font-family: var(--font-mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     `,

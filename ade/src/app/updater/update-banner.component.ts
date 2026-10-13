@@ -42,7 +42,7 @@ const STEPS = [
   styles: [
     `
       :host { display: contents; }
-      .ub { position: fixed; left: 0; right: 0; top: var(--topbar-h); z-index: 83; display: flex; align-items: center; gap: var(--sp-6); padding: var(--sp-3) var(--sp-7); background: var(--panel); border-bottom: 1px solid var(--ui-line); box-shadow: var(--shadow); color: var(--ink-2); flex-wrap: wrap; animation: rise 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+      .ub { position: fixed; left: 0; right: 0; top: var(--topbar-h); z-index: 83; display: flex; align-items: center; gap: var(--sp-6); padding: var(--sp-3) var(--sp-7); background: var(--panel); border-bottom: 1px solid var(--ui-line); box-shadow: var(--shadow); color: var(--ink-2); flex-wrap: wrap; animation: rise 320ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
       .ub b { color: var(--ink); font-weight: var(--fw-medium); }
       .ub-steps { display: flex; gap: var(--sp-6); margin: 0; padding: 0; list-style: none; }
       .ub-steps li { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--ink-4); }

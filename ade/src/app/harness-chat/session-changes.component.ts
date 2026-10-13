@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, effect, input, model, output, signal, untracked } from "@angular/core";
-import { KjButtonComponent } from "@kouji-ui/components";
-import { type ChangeRow, type ChangesNote, type ChatState, type DiffRow, OrreryTranscriptItemComponent, TOKENS_CSS, type TranscriptItem } from "@orrery/chat";
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, model, output, signal, untracked } from "@angular/core";
+import { KjButtonComponent, KjSkeletonComponent } from "@kouji-ui/components";
+import { type ChangeRow, type ChangesNote, type ChatState, type ChatTheme, type DiffRow, OrreryTranscriptItemComponent, TOKENS_CSS, type TranscriptItem } from "@orrery/chat";
 
 import { IconComponent } from "../shared/icon.component";
+import { UiStore } from "../ui/ui.store";
 
 /** Every edit of one file the conversation holds, oldest first: its diff rows, as the chat draws them. */
 export interface FileEdits {
@@ -124,16 +125,16 @@ export function lineDiffRows(before: string, after: string, context = 3, limit =
 @Component({
   selector: "app-session-changes",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjButtonComponent, OrreryTranscriptItemComponent],
-  host: { class: "sc", role: "region", "aria-label": "Changes", "(keydown)": "onKey($event)" },
+  imports: [IconComponent, KjButtonComponent, KjSkeletonComponent, OrreryTranscriptItemComponent],
+  host: { class: "sc", role: "region", "aria-label": "Changes", "[attr.data-orrery-theme]": "theme()", "(keydown)": "onKey($event)" },
   template: `
     <header class="sc-bar">
-      <kj-button kjVariant="ghost" kjSize="sm" data-testid="sc-back" (click)="back.emit()" title="Back to the conversation (Esc)">
+      <kj-button kjVariant="outline" kjSize="sm" data-testid="sc-back" (click)="back.emit()" title="Back to the conversation (Esc)">
         <app-icon name="chat" size="sm" /> Back to chat
       </kj-button>
       <app-icon name="diff" size="sm" />
       <b>Changes</b>
-      <span class="chip tnum" data-testid="sc-count">{{ total().files }}</span>
+      <span class="chip chip-sm" data-testid="sc-count">{{ total().files }}</span>
       @if (total().files > 0) {
         <span class="add tnum">+{{ total().add }}</span><span class="del tnum">−{{ total().del }}</span>
       }
@@ -147,7 +148,7 @@ export function lineDiffRows(before: string, after: string, context = 3, limit =
         <div class="sc-list" role="listbox" aria-label="Changed files" tabindex="0" data-testid="sc-list">
           @for (c of changes(); track c.path) {
             <button type="button" role="option" class="sc-file" data-testid="sc-file" [attr.aria-selected]="c.path === selected()" [attr.data-kind]="c.kind" (click)="path.set(c.path)">
-              <span class="dot" aria-hidden="true"></span>
+              <span class="sc-dot" aria-hidden="true"></span>
               <span class="p" [title]="c.path">{{ c.path }}</span>
               @if (c.binary) { <span class="m">binary</span> } @else { <span class="add tnum">+{{ c.add }}</span>@if (c.del > 0) { <span class="del tnum">−{{ c.del }}</span> } }
             </button>
@@ -157,7 +158,7 @@ export function lineDiffRows(before: string, after: string, context = 3, limit =
           @if (item(); as it) {
             <orrery-transcript-item [item]="it" (toggle)="folded.set(!folded())" />
           } @else if (reading()) {
-            <p class="sc-empty" aria-live="polite">Reading {{ selected() }}…</p>
+            <div class="sc-empty" aria-live="polite" aria-busy="true" [attr.aria-label]="'Reading ' + selected()"><kj-skeleton kjSkeletonShape="text-block" [kjLines]="6" /></div>
           } @else if (selected(); as p) {
             <p class="sc-empty" data-testid="sc-nodiff">
               @if (rows()) {
@@ -174,36 +175,41 @@ export function lineDiffRows(before: string, after: string, context = 3, limit =
   styles: [
     TOKENS_CSS,
     `
-      :host { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg, var(--oc-bg)); outline: none; }
-      .sc-bar { display: flex; align-items: center; gap: var(--sp-4, 8px); height: var(--row-h, 36px); flex: none; padding: 0 var(--sp-6, 12px); border-bottom: 1px solid var(--hair, var(--oc-hair)); color: var(--ink-3, var(--oc-ink-3)); }
-      .sc-bar b { color: var(--ink, var(--oc-ink)); font-weight: 500; }
-      .sc-actions { margin-left: auto; display: flex; align-items: center; gap: var(--sp-3, 6px); }
+      :host { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); outline: none; }
+      .sc-bar { display: flex; align-items: center; gap: var(--sp-4); min-height: round(calc(34px * var(--density)), 1px); flex: none; padding: 0 var(--sp-6); background: var(--panel); border-bottom: 1px solid var(--hair); color: var(--ink-3); font-size: var(--fs-badge); }
+      .sc-bar b { color: var(--ink); font-weight: var(--fw-medium); font-size: var(--fs-body); }
+      .sc-actions { margin-left: auto; display: flex; align-items: center; gap: var(--sp-4); }
       .sc-actions:empty { display: none; }
       .sc-note ~ .sc-actions { margin-left: 0; }
-      .sc-note { margin-left: auto; font: 12px var(--oc-font-mono); color: var(--oc-ink-3); }
-      .sc-note[data-tone="ok"] { color: var(--oc-add); }
-      .sc-note[data-tone="live"] { color: var(--oc-live); }
-      .add { font: 12px var(--oc-font-mono); color: var(--oc-code-add-ink); }
-      .del { font: 12px var(--oc-font-mono); color: var(--oc-code-del-ink); }
-      .sc-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(180px, 30%) minmax(0, 1fr); }
-      .sc-list { overflow-y: auto; border-right: 1px solid var(--hair, var(--oc-hair)); padding: 4px 0; outline: none; }
-      .sc-list:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--oc-accent), transparent 70%); }
-      .sc-file { width: 100%; display: flex; align-items: center; gap: 8px; padding: 4px 12px; border: 0; background: transparent; color: var(--oc-ink-2); font: 12px var(--oc-font-mono); text-align: left; cursor: pointer; }
-      .sc-file:hover { background: var(--oc-panel-2); }
-      .sc-file[aria-selected="true"] { background: var(--oc-panel-3); color: var(--oc-ink); }
-      .sc-file .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--oc-change); flex-shrink: 0; }
-      .sc-file[data-kind="added"] .dot { background: var(--oc-add); }
-      .sc-file[data-kind="deleted"] .dot { background: var(--oc-del); }
+      .sc-note { margin-left: auto; font-family: var(--font-mono); font-size: var(--fs-badge); color: var(--ink-3); }
+      .sc-note[data-tone="ok"] { color: var(--sem-add); }
+      .sc-note[data-tone="live"] { color: var(--sem-live); }
+      .add, .del { font-family: var(--font-mono); font-size: var(--fs-badge); font-variant-numeric: tabular-nums; }
+      .add { color: var(--code-add-ink); }
+      .del { color: var(--code-del-ink); }
+      .sc-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(round(calc(180px * var(--density)), 1px), 30%) minmax(0, 1fr); }
+      .sc-list { overflow-y: auto; background: var(--panel); border-right: 1px solid var(--hair); padding: var(--sp-2) 0; outline: none; }
+      .sc-list:focus-visible { box-shadow: inset 0 0 0 1px var(--ui-focus); }
+      .sc-file { width: 100%; display: flex; align-items: center; gap: var(--sp-4); min-height: var(--tree-row-h); padding: var(--sp-1) var(--sp-6); border: 0; background: transparent; color: var(--ink-2); font-family: var(--font-mono); font-size: var(--fs-badge); text-align: left; cursor: pointer; transition: background-color 120ms ease; }
+      .sc-file:hover { background: var(--panel-2); }
+      .sc-file[aria-selected="true"] { background: var(--panel-3); color: var(--ink); }
+      .sc-dot { width: var(--sp-3); height: var(--sp-3); border-radius: 50%; background: var(--vcs-modified); flex: none; }
+      .sc-file[data-kind="added"] .sc-dot { background: var(--vcs-added); }
+      .sc-file[data-kind="deleted"] .sc-dot { background: var(--vcs-deleted); }
+      .sc-file[data-kind="deleted"] .p { color: var(--vcs-deleted); text-decoration: line-through; }
       .sc-file .p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
-      .sc-file .m { color: var(--oc-ink-4); }
-      .sc-diff { overflow: auto; padding: 12px; min-width: 0; }
-      .sc-empty { margin: 0; padding: 16px 12px; color: var(--oc-ink-3); font-size: 13px; line-height: 20px; }
-      .sc-empty code { font-family: var(--oc-font-mono); color: var(--oc-ink-2); }
-      @container (max-width: 560px) { .sc-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } .sc-list { max-height: 35%; border-right: 0; border-bottom: 1px solid var(--hair, var(--oc-hair)); } }
+      .sc-file .m { color: var(--ink-4); }
+      .sc-diff { overflow: auto; padding: var(--sp-6); min-width: 0; }
+      .sc-empty { margin: 0; padding: var(--sp-7) var(--sp-6); color: var(--ink-3); font-size: var(--fs-meta); line-height: 1.5; }
+      .sc-empty code { font-family: var(--font-mono); color: var(--ink-2); }
+      @container (max-width: 560px) { .sc-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } .sc-list { max-height: 35%; border-right: 0; border-bottom: 1px solid var(--hair); } }
     `,
   ],
 })
 export class SessionChangesComponent {
+  private readonly ui = inject(UiStore);
+  /** The edit card's palette pinned to the ADE's theme, as the chat panel pins the chat's. */
+  protected readonly theme = computed<ChatTheme>(() => (this.ui.tweaks().theme === "light" ? "paper" : "graphite"));
   /** A harness session's chat: its live changes and its conversation's edits. */
   readonly state = input<ChatState | null>(null);
   /** An external agent's changed files (its worktree's git status), in place of `state`. */
