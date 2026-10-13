@@ -38,8 +38,8 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const failures = [];
 const fail = (where, msg) => failures.push(`${where}: ${msg}`);
 
-for (const f of fs.readdirSync(path.join(here, 'img'))) {
-  const size = fs.statSync(path.join(here, 'img', f)).size;
+for (const f of fs.readdirSync(path.join(here, 'next', 'img'))) {
+  const size = fs.statSync(path.join(here, 'next', 'img', f)).size;
   if (size > MAX_IMG) fail('img', `${f} is ${(size / 1024).toFixed(0)} KB (max 300)`);
 }
 
