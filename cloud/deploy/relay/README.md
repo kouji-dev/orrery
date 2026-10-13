@@ -54,6 +54,49 @@ close frame whose reason names the limit and the variable that moves it.
 Token checks are cached for 60 s, refusals included: a junk token costs the cloud one call a minute.
 `/hint` compares `RELAY_TOKEN` in constant time.
 
+### Capacity
+
+Measured 2026-10-13 with the load tool against the real `orrery-relay` (release build, default
+limits, plain `ws://` on loopback; i7-12700H, Windows 11). Fake nodes speak the node protocol (key
+challenge, multiplexed channels) and stream AG-UI frames (`TEXT_MESSAGE_START`, 50 × `CONTENT` of
+64 bytes, `END` per turn); clients attach through `/client/<machine>/<session>` from many loopback
+addresses so the per-address limits hold as they would for real people.
+
+```bash
+cargo build --release -p orrery-relay --bin orrery-relay --example load
+target/release/examples/load --nodes 20 --clients 500 --turns 10 --and-limits   # spawns the relay next to it
+target/release/examples/load --limits                                           # only the limit checks (~2.5 min)
+target/release/examples/load --relay ws://<host:port> --relay-pid <pid> --cloud-listen 0.0.0.0:8799
+#   a relay you started: CLOUD_URL=http://<this host>:8799 RELAY_TOKEN=load-relay-token
+```
+
+| Run | Attach p50 / p95 / p99 | First frame p50 / p95 | Frames/s | Relay memory |
+|---|---|---|---|---|
+| 20 nodes × 500 clients × 10 turns (5 sessions a node) | 10 / 18 / 20 ms | 688 / 701 ms | 41 400 (nodes paced at 1 800/s each) | 8.6 MiB idle → 25.7 MiB attached, 28 MiB peak |
+| At the limits: 4 nodes × 64 sessions × 32 clients = 8 192 clients | 26 / 54 / 1 029 ms | 10.6 / 20.9 s | 8 100 (4 nodes × 1 950/s) | 151.5 MiB (≈ 17.5 KiB a client) |
+| Ceiling: 20 × 500 × 10, `--max-node-rate=0`, nodes unpaced | 35 / 44 / 54 ms | 91 / 153 ms | 233 000 | 22 MiB |
+| One node socket, 25 clients, unpaced | 29 / 35 / 40 ms | 140 / 156 ms | 84 000 | 12.5 MiB |
+
+What this says:
+
+- **The relay is not the bottleneck; a node's message rate is.** A node socket may send 2 000
+  messages a second (`RELAY_MAX_NODE_RATE`), and the node sends one message per frame *per attached
+  client*. 25 clients each streaming a 52-frame turn at once is 1 300 messages, so the last of them
+  sees its first frame ~0.7 s later; at 64 sessions × 32 clients a node needs ~11 s to deliver one
+  22-frame turn to everyone. With the limit off the same relay moves 233 000 frames/s (84 000
+  through one node socket) with no client dropped for backlog. Raise `RELAY_MAX_NODE_RATE` for a
+  machine many people watch; the default is sized for one person's devices.
+- **Memory is ~17.5 KiB per attached client** plus ~0.2 MiB per node over an 8.6 MiB base: 8 192
+  clients fit in 152 MiB.
+- **Attach is ~10–35 ms** including the token check (cached 60 s). A burst of 8 192 attaches
+  (200 at a time) gives a 1 s p99: TCP connection retries on the loopback listener, not the relay's
+  work (p95 54 ms).
+- **Every limit trips as documented** (`--limits`, defaults): message size `1009`, client rate and
+  node rate `4429`, the 33rd client on a session and the 65th session on a node refused naming the
+  setting, the 65th socket from one address `429`, the 121st new socket in a minute `429` +
+  `Retry-After: 1`, no Hello in 10 s `4408`, a client that stops answering pings closed `4408` at
+  90–115 s (the idle check runs at each 25 s ping).
+
 ## Deploy (Docker)
 
 You need a Linux host with Docker Compose v2 and **only port 443/tcp open** inbound. The relay
