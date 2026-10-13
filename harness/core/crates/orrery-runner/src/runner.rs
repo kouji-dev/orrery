@@ -29,13 +29,14 @@ use bollard::query_parameters::{
     CommitContainerOptionsBuilder, CreateContainerOptionsBuilder, CreateImageOptionsBuilder,
     InspectContainerOptions, ListContainersOptionsBuilder, ListImagesOptionsBuilder,
     ListNetworksOptionsBuilder, RemoveContainerOptionsBuilder, RemoveImageOptionsBuilder,
-    StartContainerOptions, StopContainerOptionsBuilder,
+    StartContainerOptions, StatsOptions, StopContainerOptionsBuilder,
 };
 use futures_util::StreamExt;
 use serde::Serialize;
 
 use crate::cache;
 use crate::manifest::{EnvironmentManifest, Resources};
+use orrery_config::session::NetworkPolicy;
 
 /// The universal image's repository.
 pub const UNIVERSAL: &str = "ghcr.io/kouji-dev/orrery-universal";
@@ -54,9 +55,14 @@ pub const LABEL_CACHE: &str = "orrery.cache";
 pub const LABEL_FROM_CACHE: &str = "orrery.from-cache";
 /// Label: `true` when the writable-layer size was applied.
 pub const LABEL_DISK_QUOTA: &str = "orrery.disk-quota";
+/// Label: the session's `session.network` policy, as written.
+pub const LABEL_NETWORK: &str = "orrery.network";
 
 /// The package caches mounted under `/caches`.
 pub const CACHES: &[&str] = &["pnpm", "cargo-registry", "m2", "pip"];
+
+/// How long a cache commit may take before the runner gives up on it.
+pub const COMMIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 /// How the runner is set up on this machine.
 #[derive(Clone, Debug)]
@@ -122,19 +128,26 @@ pub struct Limits {
     pub nano_cpus: i64,
     /// Maximum processes.
     pub pids: i64,
-    /// Writable-layer size, bytes, where the storage driver supports it.
+    /// The session's share of disk (layer + workspace), bytes. Applied as the
+    /// writable-layer size where the storage driver supports it; otherwise
+    /// measured, not enforced (README, "Disk").
     pub disk_bytes: Option<i64>,
+    /// `session.network`: what the session may reach (see
+    /// [`Limits::from_config`]).
+    pub network: NetworkPolicy,
 }
 
 impl Default for Limits {
-    /// 4 GiB, 2 CPUs, 1024 processes, 20 GiB of disk: placeholders until the
-    /// limits research (plan 07) sets real defaults.
+    /// Decision 0009 §2 on a machine of unknown memory (the Medium row):
+    /// 2 GiB, 2 CPUs, 4096 processes, 10 GiB of disk, network open. A node
+    /// uses [`Limits::from_config`] instead.
     fn default() -> Self {
         Self {
-            memory_bytes: 4 << 30,
+            memory_bytes: 2 << 30,
             nano_cpus: 2_000_000_000,
-            pids: 1024,
-            disk_bytes: Some(20 << 30),
+            pids: 4096,
+            disk_bytes: Some(10 << 30),
+            network: NetworkPolicy::Open,
         }
     }
 }
@@ -285,11 +298,15 @@ pub enum RunnerError {
     /// The workspace does not exist.
     #[error("workspace {0} does not exist\n  fix: clone the repository there first")]
     Workspace(PathBuf),
+    /// The session's limits cannot be applied as written; the message names
+    /// the key and the fix.
+    #[error("{0}")]
+    Limits(String),
 }
 
-type Result<T, E = RunnerError> = std::result::Result<T, E>;
+pub(crate) type Result<T, E = RunnerError> = std::result::Result<T, E>;
 
-fn ctx(context: impl Into<String>) -> impl FnOnce(bollard::errors::Error) -> RunnerError {
+pub(crate) fn ctx(context: impl Into<String>) -> impl FnOnce(bollard::errors::Error) -> RunnerError {
     let context = context.into();
     move |source| RunnerError::Docker { context, source }
 }
@@ -477,15 +494,28 @@ impl Runner {
         } else {
             base.clone()
         };
+        // `session.network = "none"`: an internal bridge, no route out. Docker
+        // does not publish ports from an internal network, so a node that
+        // reaches `serve` through a published port cannot use it yet.
+        let internal = limits.network == NetworkPolicy::None;
+        if internal && !self.cfg.publish.is_empty() {
+            return Err(RunnerError::Limits(
+                "`session.network = \"none\"` cannot be reached through a published port (how the node talks to `orrery serve`)\n  fix: set `session.network = \"open\"` for now; README \"Network\" has the plan".to_owned(),
+            ));
+        }
         self.ensure_image(&image).await?;
 
-        // The session's own network: outbound yes, no other session on it.
-        let net_labels = self.labels(session_id, "network");
+        // The session's own network: outbound yes (unless `none`), no other
+        // session on it. `trusted` and a host list are recorded on the label
+        // only: there is no egress filter yet (README "Network").
+        let mut net_labels = self.labels(session_id, "network");
+        net_labels.insert(LABEL_NETWORK.to_owned(), limits.network.as_key());
         let _ = self.docker.remove_network(&name).await;
         self.docker
             .create_network(NetworkCreateRequest {
                 name: name.clone(),
                 driver: Some("bridge".to_owned()),
+                internal: Some(internal),
                 labels: Some(net_labels),
                 ..Default::default()
             })
@@ -881,8 +911,22 @@ impl Runner {
                 break;
             }
         }
-        let committed = if ok {
-            Some(self.commit_cache(c).await?)
+        // Nothing ran: the layer holds nothing worth caching, and a commit is
+        // not free (on the containerd image store it walks the whole image:
+        // ~2 min for orrery-universal). A commit that fails costs the cache,
+        // never the session: said on the setup stream, and the next session
+        // runs setup again.
+        let committed = if ok && !steps.is_empty() {
+            match self.commit_cache(c).await {
+                Ok(image) => Some(image),
+                Err(e) => {
+                    on_line(OutputLine {
+                        stream: Stream::Stderr,
+                        text: format!("orrery: the cache layer was not saved ({e}); the next session runs setup again"),
+                    });
+                    None
+                }
+            }
         } else {
             None
         };
@@ -905,7 +949,13 @@ impl Runner {
         let mut labels: HashMap<String, String> = self.cfg.labels.clone().into_iter().collect();
         labels.insert(LABEL_CACHE.to_owned(), c.cache_image.clone());
         labels.insert(LABEL_BASE.to_owned(), c.base_image.clone());
+        // bollard's 120 s default is shorter than a commit of the universal
+        // image on the containerd store (~2 min measured): the client gave up
+        // while the daemon still held the container paused, and the next exec
+        // was refused. The commit gets its own, longer deadline.
         self.docker
+            .clone()
+            .with_timeout(COMMIT_TIMEOUT)
             .commit_container(
                 CommitContainerOptionsBuilder::new()
                     .container(&c.id)
@@ -998,6 +1048,27 @@ impl Runner {
             Ok(()) => Ok(()),
             Err(e) if is_not_found(&e) => Ok(()),
             Err(e) => Err(ctx(format!("remove network {}", c.network))(e)),
+        }
+    }
+
+    /// The container's CPU and memory now (`docker stats --no-stream`): a
+    /// sample about a second long, so CPU is a rate. Memory leaves out the
+    /// page cache, as `docker stats` does.
+    ///
+    /// # Errors
+    ///
+    /// When Docker fails.
+    pub async fn stats(&self, c: &Container) -> Result<ContainerUsage> {
+        let mut stream = self.docker.stats(
+            &c.id,
+            Some(StatsOptions {
+                stream: false,
+                one_shot: false,
+            }),
+        );
+        match stream.next().await {
+            Some(r) => Ok(usage_of(&r.map_err(ctx("stats"))?)),
+            None => Ok(ContainerUsage::default()),
         }
     }
 
@@ -1194,6 +1265,60 @@ impl LineBuf {
     }
 }
 
+/// A container's CPU and memory, as [`Runner::stats`] reads them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ContainerUsage {
+    /// Percent of one core (200 is two cores busy).
+    pub cpu_pct: Option<f64>,
+    /// Memory in use, page cache left out.
+    pub mem_bytes: Option<u64>,
+    /// The hard memory limit.
+    pub mem_limit_bytes: Option<u64>,
+}
+
+/// CPU as `docker stats` computes it; memory less `inactive_file` (cgroup
+/// v2) or `cache` (v1).
+#[must_use]
+pub fn usage_of(r: &bollard::models::ContainerStatsResponse) -> ContainerUsage {
+    let total = |s: &Option<bollard::models::ContainerCpuStats>| {
+        s.as_ref()
+            .and_then(|c| c.cpu_usage.as_ref())
+            .and_then(|u| u.total_usage)
+    };
+    let system = |s: &Option<bollard::models::ContainerCpuStats>| {
+        s.as_ref().and_then(|c| c.system_cpu_usage)
+    };
+    let cpus = r
+        .cpu_stats
+        .as_ref()
+        .and_then(|c| c.online_cpus)
+        .filter(|n| *n > 0)
+        .unwrap_or(1);
+    let cpu_pct = match (
+        total(&r.cpu_stats),
+        total(&r.precpu_stats),
+        system(&r.cpu_stats),
+        system(&r.precpu_stats),
+    ) {
+        (Some(t), Some(pt), Some(s), Some(ps)) if s > ps => {
+            #[allow(clippy::cast_precision_loss)]
+            let pct = t.saturating_sub(pt) as f64 / (s - ps) as f64 * f64::from(cpus) * 100.0;
+            Some((pct * 10.0).round() / 10.0)
+        }
+        _ => None,
+    };
+    let mem = r.memory_stats.as_ref();
+    let cache = mem
+        .and_then(|m| m.stats.as_ref())
+        .and_then(|s| s.get("inactive_file").or_else(|| s.get("cache")).copied())
+        .unwrap_or(0);
+    ContainerUsage {
+        cpu_pct,
+        mem_bytes: mem.and_then(|m| m.usage).map(|u| u.saturating_sub(cache)),
+        mem_limit_bytes: mem.and_then(|m| m.limit),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1214,6 +1339,7 @@ mod tests {
             nano_cpus: 4_000_000_000,
             pids: 4096,
             disk_bytes: Some(50 << 30),
+            network: NetworkPolicy::Open,
         };
         let r = Resources {
             memory: Some("16g".into()),
@@ -1224,7 +1350,7 @@ mod tests {
         let l = Limits::default().with(&r, &max);
         assert_eq!(l.memory_bytes, 8 << 30, "capped");
         assert_eq!(l.nano_cpus, 1_500_000_000);
-        assert_eq!(l.pids, 1024, "default kept");
+        assert_eq!(l.pids, 4096, "default kept");
         assert_eq!(l.disk_bytes, Some(10 << 30));
     }
 
@@ -1246,3 +1372,4 @@ mod tests {
         assert_eq!(got, vec!["hello", "wor"]);
     }
 }
+

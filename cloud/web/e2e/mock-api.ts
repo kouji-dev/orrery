@@ -121,9 +121,9 @@ const SIZES = {
   card_required: false,
   regions: ["fsn1", "nbg1", "hel1"],
   sizes: [
-    { id: "cx22", label: "Small", vcpu: 2, memory_gb: 4, disk_gb: 40, fits: "up to 2 agents at once", provider_cents: 435, fee_cents: 400, total_cents: 835, currency: "EUR", display: eur(835) },
-    { id: "cx32", label: "Medium", vcpu: 4, memory_gb: 8, disk_gb: 80, fits: "up to 5 agents at once", provider_cents: 809, fee_cents: 600, total_cents: 1409, currency: "EUR", display: eur(1409) },
-    { id: "cx42", label: "Large", vcpu: 8, memory_gb: 16, disk_gb: 160, fits: "up to 10 agents at once", provider_cents: 1619, fee_cents: 900, total_cents: 2519, currency: "EUR", display: eur(2519) },
+    { id: "cx22", label: "Small", vcpu: 2, memory_gb: 4, disk_gb: 40, fits: "up to 2 agents at once · 1.25 GiB memory each", max_sessions: 2, reserve_memory: "1g", session_memory: "1.25 GiB", provider_cents: 435, fee_cents: 400, total_cents: 835, currency: "EUR", display: eur(835) },
+    { id: "cx32", label: "Medium", vcpu: 4, memory_gb: 8, disk_gb: 80, fits: "up to 3 agents at once · 2 GiB memory each", max_sessions: 3, reserve_memory: "1.5g", session_memory: "2 GiB", provider_cents: 809, fee_cents: 600, total_cents: 1409, currency: "EUR", display: eur(1409) },
+    { id: "cx42", label: "Large", vcpu: 8, memory_gb: 16, disk_gb: 160, fits: "up to 5 agents at once · 2.5 GiB memory each", max_sessions: 5, reserve_memory: "2g", session_memory: "2.5 GiB", provider_cents: 1619, fee_cents: 900, total_cents: 2519, currency: "EUR", display: eur(2519) },
   ],
 };
 

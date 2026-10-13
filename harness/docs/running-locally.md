@@ -975,7 +975,34 @@ sessions = "container"
 idle_minutes = 15                       # then the container hibernates
 keep_workspace = false                  # sessions.end removes the clone
 orrery_binary = "/usr/local/bin/orrery" # Linux only; on Windows/macOS name a Linux build
+max_sessions = 3                        # running at once; memory per session follows
+reserve_memory = "1.5g"                 # kept for the host
+retain_days = 14                        # a hibernated session is removed after this long
+
+[session]                               # every container session; a repo's [resources] overrides
+memory = "2g"                           # unset: (RAM - reserve_memory) / max_sessions
+cpus = 2
+pids = 4096
+disk = "10g"                            # layer + workspace; measured where the driver refuses a quota
+stall_minutes = 10                      # a run with no frame this long is cancelled
+network = "open"                        # "open" | "trusted" | "none" | ["host", ...]
 ```
+
+The limits keys are platform decision 0009 (`docs/limits.md` §3). Unset
+`max_sessions`, `reserve_memory` and `[session]` values come from the
+machine's memory: under 6 GiB 2 sessions and 1 GiB reserved, under 12 GiB 3
+and 1.5 GiB, else 5 and 2 GiB. Cloud-init writes `max_sessions`,
+`reserve_memory`, `idle_minutes`, `retain_days` and `[budget] wallClockMs =
+3600000`, `toolTimeoutMs = 600000`, `maxUsd = 10` on an instance; writing
+them by hand does the same. A wrong value fails naming the key and an
+example (`node.reserve_memory = "lots"`: write a size like "1.5g"). Today
+`network = "none"` is refused by a node (it reaches `serve` through a
+published port) and `trusted` / a host list are recorded but not enforced
+(`orrery-runner` README, "Network"). **Status:** the keys parse and validate
+and `orrery-runner` derives the limits from them; the node's admission,
+`retain_days` sweep and stall timer still have to read them (decision 0009,
+phase 2) — until then a container session runs `Limits::default()` (the
+Medium row).
 
 A client attached to such a session sees `orrery.session.setup` events while
 the container starts and installs (`resolving` → `started` → `install` lines →

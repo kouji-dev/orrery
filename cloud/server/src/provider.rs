@@ -18,6 +18,12 @@ pub struct Size {
     pub memory_gb: u32,
     pub disk_gb: u32,
     pub fits: &'static str,
+    /// Sessions running at once: `[node] max_sessions` (decision 0009 §2).
+    pub max_sessions: u32,
+    /// Memory kept for the host: `[node] reserve_memory`.
+    pub reserve_memory: &'static str,
+    /// Each session's memory, derived on the node from the two above.
+    pub session_memory: &'static str,
     /// Hetzner's monthly price for the server type.
     pub provider_cents: i64,
     /// Our monthly service fee.
@@ -34,6 +40,7 @@ const fn size(
     memory_gb: u32,
     disk_gb: u32,
     fits: &'static str,
+    (max_sessions, reserve_memory, session_memory): (u32, &'static str, &'static str),
     provider_cents: i64,
     fee_cents: i64,
 ) -> Size {
@@ -44,6 +51,9 @@ const fn size(
         memory_gb,
         disk_gb,
         fits,
+        max_sessions,
+        reserve_memory,
+        session_memory,
         provider_cents,
         fee_cents,
         total_cents: provider_cents + fee_cents,
@@ -54,6 +64,8 @@ const fn size(
 /// Figures from the Cloud design (CloudApp-00 `sizes()`): Hetzner's price in EUR
 /// plus our fee in EUR. The design's "$9/mo" is a rounded display figure; the
 /// server bills the exact EUR sum. Prices are an open question of decision 0005.
+/// Sessions, reserve and per-session memory are platform decision 0009 §2;
+/// cloud-init writes the first two into the node's `config.toml`.
 pub const SIZES: &[Size] = &[
     size(
         "cx22",
@@ -61,7 +73,8 @@ pub const SIZES: &[Size] = &[
         2,
         4,
         40,
-        "up to 2 agents at once",
+        "up to 2 agents at once · 1.25 GiB memory each",
+        (2, "1g", "1.25 GiB"),
         435,
         400,
     ),
@@ -71,7 +84,8 @@ pub const SIZES: &[Size] = &[
         4,
         8,
         80,
-        "up to 5 agents at once",
+        "up to 3 agents at once · 2 GiB memory each",
+        (3, "1.5g", "2 GiB"),
         809,
         600,
     ),
@@ -81,7 +95,8 @@ pub const SIZES: &[Size] = &[
         8,
         16,
         160,
-        "up to 10 agents at once",
+        "up to 5 agents at once · 2.5 GiB memory each",
+        (5, "2g", "2.5 GiB"),
         1619,
         900,
     ),
@@ -474,12 +489,45 @@ pub struct CloudInitParams {
     /// The owner's SSH public keys (validated lines). Empty: no SSH at all.
     #[serde(default)]
     pub ssh_keys: Vec<String>,
+    /// The size id (`cx22`): picks the `[node]` limits written into the
+    /// node's `config.toml`. Unknown or empty: the node derives them from
+    /// the machine's memory, which gives the same row.
+    #[serde(default)]
+    pub size: String,
+}
+
+/// What a run may spend on an instance (decision 0009 §3–§4), written as
+/// harness `[budget]` keys: one run's wall clock, one tool call, dollars.
+pub const BUDGET_WALL_CLOCK_MS: u64 = 3_600_000;
+pub const BUDGET_TOOL_TIMEOUT_MS: u64 = 600_000;
+pub const BUDGET_MAX_USD: u64 = 10;
+/// `[node] idle_minutes` / `retain_days` on an instance (decision 0009 §3).
+pub const NODE_IDLE_MINUTES: u64 = 15;
+pub const NODE_RETAIN_DAYS: u64 = 14;
+
+/// The `config.toml` lines cloud-init writes after `sessions`/`image`,
+/// indented for the `content: |` block. Every one is a key: writing it by
+/// hand does the same (harness decision 0003).
+fn limits_toml(size: Option<&Size>) -> String {
+    let mut lines = Vec::new();
+    if let Some(z) = size {
+        lines.push(format!("max_sessions = {}", z.max_sessions));
+        lines.push(format!("reserve_memory = \"{}\"", z.reserve_memory));
+    }
+    lines.push(format!("idle_minutes = {NODE_IDLE_MINUTES}"));
+    lines.push(format!("retain_days = {NODE_RETAIN_DAYS}"));
+    lines.push("[budget]".to_string());
+    lines.push(format!("wallClockMs = {BUDGET_WALL_CLOCK_MS}"));
+    lines.push(format!("toolTimeoutMs = {BUDGET_TOOL_TIMEOUT_MS}"));
+    lines.push(format!("maxUsd = {BUDGET_MAX_USD}"));
+    lines.iter().map(|l| format!("      {l}\n")).collect()
 }
 
 /// cloud-init user data: lock inbound traffic (decision 0008), install Docker
 /// and `orrery`, pre-pull the universal image (decision 0006), then join with
 /// the one-time token. The node's `config.toml` says sessions run in
-/// containers from that image (harness decision 0046 §1). The install
+/// containers from that image (harness decision 0046 §1), with the size's
+/// `[node]` limits and the `[budget]` guard (platform decision 0009). The install
 /// script does the rest (`ORRERY_JOIN_ENV`): installs `orrery`, runs
 /// `orrery node join --env-file`, shreds the file and makes sure the node
 /// runs as a system unit. `runcmd` is one script and has no `HOME` of its
@@ -525,7 +573,7 @@ write_files:
       [node]
       sessions = "container"
       image = "{image}"
-{ssh_files}runcmd:
+{limits}{ssh_files}runcmd:
   - export HOME=/root
   - ufw default deny incoming
   - ufw default allow outgoing
@@ -540,5 +588,6 @@ write_files:
         token = p.join_token,
         install = p.install_url,
         image = p.image,
+        limits = limits_toml(find_size(&p.size)),
     )
 }

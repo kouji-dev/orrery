@@ -16,6 +16,7 @@ A library plus `orrery-runner`, a dev binary for manual runs. `orrery node` uses
 | `manifest` | `EnvironmentManifest {image, test, registries, toolchains, installs, services, resources}`; `load(root)`, `resolve(root) -> Resolved {manifest, source}`, `propose(&manifest) -> String`, `to_toml` / `from_toml`, `over` (merge) |
 | `runner` | `Runner::connect(RunnerConfig)`; `start(session, workspace, &manifest, &Limits) -> Container`; `setup(&c, &manifest, on_line) -> SetupReport`; `exec(&c, cmd, dir, on_line) -> exit code`; `hibernate`, `resume`, `destroy`, `state`, `find(session)`; `cache_for`, `commit_cache`; `remove_labelled` |
 | `watch` | `watch(root, DEBOUNCE, sink) -> Watch`; `Watch::changeset()`; `Batch::to_custom_event()`; `diff_file(root, rel)` |
+| `limits` | `Limits::from_config(&NodeSettings, &SessionSettings, machine_ram: Option<u64>) -> Result<Limits, String>`; `Limits::ceiling(&node, machine_ram)`; `limits.for_repo(&resources, &node, machine_ram)`; `Runner::machine_memory()` (`docker info` `MemTotal`) |
 | `git_policy` | `GitPolicy::from_config(&toml) / from_lists(allow, ask, deny)`; `check(GitAction, target) -> Decision {Allow, Ask, Deny}{message}` |
 | `cache` | `repo_key`, `repo_hash`, `lock_hash`, `image_ref` — the cache tag `orrery-cache:<repo>-<lock>` |
 
@@ -92,7 +93,7 @@ gitoxide's blob diff; `.gitignore`d files and `.git/` are silent. Proposed (not 
   container `orrery-<session>`, sidecars `orrery-<session>-<service>` with
   `--network container:<id>`. Labels: `orrery.session`, `orrery.role` (`session` / `sidecar` /
   `network`), `orrery.service`, `orrery.base`, `orrery.cache`, `orrery.from-cache`,
-  `orrery.disk-quota`.
+  `orrery.disk-quota`, `orrery.network` (on the network: `session.network` as written).
 - Mounts: workspace → `/work` (rw); `<cache_root>/{pnpm,cargo-registry,m2,pip}` →
   `/caches/*` (ro unless `RunnerConfig::writable_caches`). No Docker socket, ever.
 - Limits: `Memory` = `MemorySwap` (hard, no swap), `NanoCpus`, `PidsLimit`, and `StorageOpt
@@ -100,6 +101,24 @@ gitoxide's blob diff; `.gitignore`d files and `.git/` are silent. Proposed (not 
   VPSes), the container is created without it and `Container::disk_quota` is `false`; on this
   machine (Docker Desktop 29) the daemon accepted it. The fix on an instance is an xfs `/var/lib/docker` mounted with
   `pquota`, which the provisioner's cloud-init can set up.
+- Limits come from `[node]` and `[session]` (platform decision 0009, `docs/limits.md` §2–§3):
+  `Limits::from_config` takes the size row the machine's memory falls in (under 6 GiB Small, under
+  12 GiB Medium, else Large; unknown = Medium), and unset `session.memory` is
+  `(RAM − node.reserve_memory) / node.max_sessions` rounded down to 0.25 GiB. A repo's
+  `[resources]` may then ask up to `RAM − reserve` memory, the machine's CPUs and 32768 PIDs;
+  disk is not capped (see Disk). `Limits::default()` is the Medium row (2 GiB, 2 CPUs, 4096 PIDs,
+  10 GiB). Keys that leave a session under 256 MiB, or a `session.memory` above `RAM − reserve`,
+  are refused with the key to change.
+- **Disk** (`session.disk`, layer + workspace): applied as `StorageOpt size` where the driver
+  accepts it, otherwise measured, not enforced (above). The measuring loop is the node's
+  (decision 0009 §5).
+- **Network** (`session.network`): `open` (default) is the plain bridge. `none` makes the bridge
+  `internal` (no route out), but Docker does not publish ports from an internal network, so a
+  runner with `RunnerConfig::publish` (the node, which reaches `orrery serve` that way) refuses
+  `none` with the fix. TODO: reach `serve` without a published port (a pipe in `/work/.orrery/`),
+  then `none` works in the node. `trusted` and a host list are recorded on the `orrery.network`
+  label only — TODO: there is no egress filter yet (decision 0009 §6 step 3, a per-session proxy);
+  until then they behave as `open`.
 - Cache layer: after a successful `setup`, `docker commit` to `orrery-cache:<repo>-<lock>`; the next
   `start` with the same repo, lockfiles, toolchains, installs and base image starts from it and
   `setup` runs nothing.
@@ -107,7 +126,7 @@ gitoxide's blob diff; `.gitignore`d files and `.git/` are silent. Proposed (not 
 ## Wiring into `orrery node` (done: harness decision 0046, `orrery-cli` `cmd::node_sessions`)
 
 1. `orrery-cli` node: on `session.start` with `where = "cloud"` (or a node config key
-   `[node] sessions = "container"`), `manifest::resolve(workspace)` → `Limits::default().with(...)`
+   `[node] sessions = "container"`), `manifest::resolve(workspace)` → `Limits::from_config(...)?.for_repo(...)` (phase 2 of decision 0009; `node_sessions` still calls `Limits::default().with(...)`)
    → `Runner::start` → `Runner::setup`, streaming `OutputLine`s as the session's event log lines
    (`container started · <image>`, then the install output) and the `SetupReport` as one
    `orrery.session.setup` CUSTOM event.

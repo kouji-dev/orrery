@@ -1559,6 +1559,7 @@ async fn hetzner_request_shapes() {
         install_url: "https://cloud.test/install.sh".into(),
         image: "img".into(),
         ssh_keys: vec![],
+        size: "cx22".into(),
     });
     let info = h
         .create_server(CreateServer {
@@ -1680,11 +1681,47 @@ fn cloud_init_runs_the_node_agents_contract() {
         install_url: "https://cloud.test/install.sh".into(),
         image: "ghcr.io/kouji-dev/orrery-universal:2026.10".into(),
         ssh_keys: vec![],
+        size: "cx32".into(),
     });
+    // Decision 0009: the size's `[node]` limits and the `[budget]` guard, as
+    // keys a person could write by hand.
     assert!(
-        ud.contains("  - path: /root/.orrery/config.toml\n    owner: root:root\n    permissions: '0600'\n    content: |\n      [node]\n      sessions = \"container\"\n      image = \"ghcr.io/kouji-dev/orrery-universal:2026.10\"\n"),
+        ud.contains("  - path: /root/.orrery/config.toml\n    owner: root:root\n    permissions: '0600'\n    content: |\n      [node]\n      sessions = \"container\"\n      image = \"ghcr.io/kouji-dev/orrery-universal:2026.10\"\n      max_sessions = 3\n      reserve_memory = \"1.5g\"\n      idle_minutes = 15\n      retain_days = 14\n      [budget]\n      wallClockMs = 3600000\n      toolTimeoutMs = 600000\n      maxUsd = 10\n"),
         "{ud}"
     );
+    // The file the node reads is valid TOML with those values.
+    let block: String = ud
+        .split("/root/.orrery/config.toml\n")
+        .nth(1)
+        .unwrap()
+        .lines()
+        .skip(3)
+        .take_while(|l| l.starts_with("      "))
+        .map(|l| format!("{}\n", &l[6..]))
+        .collect();
+    let toml: toml::Table = toml::from_str(&block).expect("config.toml parses");
+    assert_eq!(toml["node"]["max_sessions"].as_integer(), Some(3), "{block}");
+    assert_eq!(toml["node"]["reserve_memory"].as_str(), Some("1.5g"), "{block}");
+    assert_eq!(toml["budget"]["maxUsd"].as_integer(), Some(10), "{block}");
+    // Another size, another row; an unknown size leaves the node to derive them.
+    let params = |size: &str| orrery_cloud::provider::CloudInitParams {
+        instance_id: "i2".into(),
+        cloud_url: "c".into(),
+        relay_url: "r".into(),
+        join_token: "t".into(),
+        install_url: "u".into(),
+        image: "img".into(),
+        ssh_keys: vec![],
+        size: size.into(),
+    };
+    let small = orrery_cloud::provider::cloud_init(&params("cx22"));
+    assert!(small.contains("      max_sessions = 2\n      reserve_memory = \"1g\"\n"), "{small}");
+    let unknown = orrery_cloud::provider::cloud_init(&params("cx99"));
+    assert!(!unknown.contains("max_sessions") && unknown.contains("      maxUsd = 10\n"), "{unknown}");
+    let rows: Vec<(u32, &str)> =
+        orrery_cloud::provider::SIZES.iter().map(|s| (s.max_sessions, s.fits)).collect();
+    assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), [2, 3, 5]);
+    assert!(rows[0].1.starts_with("up to 2 agents at once") && rows[0].1.contains("1.25 GiB"), "{rows:?}");
     let runcmd = ud.split("runcmd:\n").nth(1).unwrap();
     let pull = runcmd.find("  - docker pull ghcr.io/kouji-dev/orrery-universal:2026.10\n").expect("pull");
     // The install script joins, shreds the file and starts the node.

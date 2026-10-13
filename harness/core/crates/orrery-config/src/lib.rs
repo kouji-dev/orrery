@@ -34,6 +34,8 @@ pub mod merge;
 pub mod node;
 pub mod profile;
 pub mod provenance;
+pub mod session;
+pub mod tls;
 pub mod trust;
 pub mod validate;
 

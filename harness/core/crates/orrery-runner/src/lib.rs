@@ -8,6 +8,7 @@
 //! - [`watch`]: live file changes in the workspace, as the AG-UI `CUSTOM`
 //!   event `orrery.session.changes`.
 //! - [`git_policy`]: whether the agent may commit and push.
+//! - [`limits`]: a session's limits from `[node]` and `[session]` (decision 0009).
 //!
 //! The wiring into `orrery node` is described in the README.
 
@@ -17,6 +18,7 @@
 pub mod cache;
 pub mod detect;
 pub mod git_policy;
+pub mod limits;
 pub mod manifest;
 pub mod runner;
 pub mod watch;

@@ -122,6 +122,7 @@ async fn lifecycle(runner: Runner) {
         nano_cpus: 500_000_000,
         pids: 128,
         disk_bytes: Some(1 << 30),
+        ..Limits::default()
     };
 
     // ── start ──────────────────────────────────────────────────────────
@@ -260,4 +261,52 @@ async fn lifecycle(runner: Runner) {
     let report = runner.setup(&c2, &manifest, &mut |_| {}).await.unwrap();
     assert!(report.from_cache && report.steps.is_empty());
     runner.destroy(&c2).await.unwrap();
+}
+
+/// A setup with nothing to run commits nothing: no cache image, so a session
+/// on a repo with no installs never waits on a commit (minutes on the
+/// containerd store with orrery-universal).
+#[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(
+    not(runner_docker),
+    ignore = "needs Docker: build with ORRERY_RUNNER_DOCKER=1"
+)]
+async fn docker_setup_with_nothing_to_run_commits_nothing() {
+    let run_id = format!("empty-{}", std::process::id());
+    let image = base_image();
+    let caches = tempfile::tempdir().unwrap();
+    let mut labels = BTreeMap::new();
+    labels.insert(TEST_LABEL.to_owned(), run_id.clone());
+    let runner = Runner::connect(RunnerConfig {
+        image: image.clone(),
+        cache_root: caches.path().to_path_buf(),
+        pull: true,
+        labels,
+        ..RunnerConfig::default()
+    })
+    .unwrap();
+    let body = {
+        let runner = runner.clone();
+        tokio::spawn(async move {
+            let workspace = tempfile::tempdir().unwrap();
+            std::fs::write(workspace.path().join("README.md"), "hello\n").unwrap();
+            let manifest = EnvironmentManifest::default();
+            let c = runner
+                .start("t-empty-setup", workspace.path(), &manifest, &Limits::default())
+                .await
+                .unwrap();
+            let report = runner.setup(&c, &manifest, &mut |_| {}).await.unwrap();
+            assert!(report.ok && report.steps.is_empty());
+            assert_eq!(report.committed, None, "nothing ran, nothing committed");
+            assert!(!runner.has_image(&c.cache_image).await.unwrap(), "no cache image");
+            let (code, _) = collect(&runner, &c, "true").await;
+            assert_eq!(code, 0, "the container still takes an exec (not left paused)");
+            runner.destroy(&c).await.unwrap();
+        })
+    };
+    let outcome = body.await;
+    runner.remove_labelled(TEST_LABEL, &run_id).await.unwrap();
+    if let Err(e) = outcome {
+        std::panic::resume_unwind(e.into_panic());
+    }
 }
