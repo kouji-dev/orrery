@@ -43,8 +43,9 @@ Both routes end in `sessionConnection(AguiSession, "[machine/]session")`
 1. `harness_node_ensure` reads `~/.orrery/node/node.json`; if no node answers
    `sessions.list`, it runs `orrery [--workspace <repo>] node up` and reads it
    again. The binary is `ORRERY_HARNESS_BIN`, else the first `orrery` on PATH
-   that answers `node status --json` (the installed ADE, also `orrery.exe`, is
-   never run). `ORRERY_HARNESS_ARGS` adds flags (a fixture provider in a test).
+   that answers `node status --json` (the installed ADE under
+   `%LOCALAPPDATA%\Programs\Orrery` — `orrery-ade.exe` from 0.25.0, `Orrery.exe`
+   before, the same image name as the harness CLI — is never run). `ORRERY_HARNESS_ARGS` adds flags (a fixture provider in a test).
 2. The webview gets the node's loopback HTTP endpoint (no token on loopback,
    platform plan 01).
 3. Frames: the node's HTTP listener sends no CORS headers, so the webview

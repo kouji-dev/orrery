@@ -316,7 +316,7 @@ mod tests {
         let args = stub_args(
             "msi",
             Path::new(r"C:\Temp\Orrery_0.3.0_update.msi"),
-            Path::new(r"C:\Users\u\AppData\Local\Programs\Orrery\Orrery.exe"),
+            Path::new(r"C:\Users\u\AppData\Local\Programs\Orrery\orrery-ade.exe"),
             "0.3.0",
             "0.2.2",
             4242,
@@ -329,7 +329,7 @@ mod tests {
         for (flag, val) in [
             ("--kind", "msi"),
             ("--package", r"C:\Temp\Orrery_0.3.0_update.msi"),
-            ("--app", r"C:\Users\u\AppData\Local\Programs\Orrery\Orrery.exe"),
+            ("--app", r"C:\Users\u\AppData\Local\Programs\Orrery\orrery-ade.exe"),
             ("--version", "0.3.0"),
             ("--prev", "0.2.2"),
             ("--wait-pid", "4242"),
@@ -346,5 +346,54 @@ mod tests {
         let args = stub_args("nsis", Path::new("p.exe"), Path::new("o.exe"), "1.0.0", "0.9.9", 7);
         let i = args.iter().position(|a| a == "--kind").unwrap();
         assert_eq!(args[i + 1], "nsis");
+    }
+}
+
+/// The 0.25.0 binary rename (`Orrery.exe` → `orrery-ade.exe`) has three halves
+/// that must agree: the bundle's `mainBinaryName`, the updater stub's relaunch
+/// target, and the NSIS hook that deletes the stale binary. Only the binary
+/// moves: the product name, the identifier and the install folder never do.
+#[cfg(test)]
+mod rename_tests {
+    const CONF: &str = include_str!("../tauri.conf.json");
+    const STUB: &str = include_str!("../updater-stub/src/main.rs");
+    const HOOKS: &str = include_str!("../nsis/hooks.nsh");
+    const STALE_DELETE: &str = r#"Delete "$INSTDIR\Orrery.exe""#;
+
+    fn conf() -> serde_json::Value {
+        serde_json::from_str(CONF).expect("tauri.conf.json parses")
+    }
+
+    #[test]
+    fn the_app_binary_is_orrery_ade_and_nothing_else_moved() {
+        let c = conf();
+        assert_eq!(c["mainBinaryName"], "orrery-ade");
+        assert_eq!(c["productName"], "Orrery", "the product name never changes");
+        assert_eq!(c["identifier"], "com.kouji.orrery", "the identifier never changes");
+        assert_eq!(c["app"]["windows"][0]["title"], "Orrery", "the window title never changes");
+    }
+
+    #[test]
+    fn the_stub_relaunches_the_binary_the_bundle_ships() {
+        let name = conf()["mainBinaryName"].as_str().unwrap().to_string();
+        let want = format!("const APP_EXE: &str = \"{name}.exe\";");
+        assert!(STUB.contains(&want), "updater-stub APP_EXE must be {name}.exe");
+    }
+
+    #[test]
+    fn the_nsis_hook_removes_only_the_stale_binary() {
+        let c = conf();
+        assert_eq!(c["bundle"]["windows"]["nsis"]["installerHooks"], "nsis/hooks.nsh");
+        assert!(HOOKS.contains("!macro NSIS_HOOK_POSTINSTALL"));
+        assert!(HOOKS.contains(STALE_DELETE));
+        // Nothing else is deleted: no wildcard, no folder removal, never the
+        // harness CLI (which is never installed in this folder anyway).
+        let deletes: Vec<&str> = HOOKS
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.starts_with("Delete") || l.starts_with("RMDir"))
+            .collect();
+        assert!(!deletes.is_empty());
+        assert!(deletes.iter().all(|l| *l == STALE_DELETE), "{deletes:?}");
     }
 }

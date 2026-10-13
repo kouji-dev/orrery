@@ -14,7 +14,8 @@
 #   ORRERY_MANIFEST_URL=URL    the release manifest to read (mirrors, tests)
 #
 # The binary is `orrery.exe` in its own folder, never next to the desktop app
-# (`Orrery.exe` under %LOCALAPPDATA%\Programs\Orrery).
+# (under %LOCALAPPDATA%\Programs\Orrery: `orrery-ade.exe` from 0.25.0,
+# `Orrery.exe` before).
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'

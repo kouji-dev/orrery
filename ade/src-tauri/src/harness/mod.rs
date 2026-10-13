@@ -177,7 +177,8 @@ async fn answers(file: &NodeFile) -> bool {
 }
 
 /// A path the installed ADE lives under: never run as the harness CLI (its
-/// `orrery.exe` is the desktop app; running it would open a second window).
+/// binary is the desktop app — `orrery-ade.exe` from 0.25.0, `Orrery.exe`
+/// before; running it would open a second window).
 fn is_installed_app(p: &Path) -> bool {
     let s = p.to_string_lossy().to_ascii_lowercase().replace('/', "\\");
     s.contains("\\programs\\orrery\\") || std::env::current_exe().is_ok_and(|me| me == p)
@@ -719,6 +720,9 @@ mod tests {
     fn the_installed_app_is_never_the_harness() {
         assert!(is_installed_app(Path::new(
             r"C:\Users\x\AppData\Local\Programs\Orrery\orrery.exe"
+        )));
+        assert!(is_installed_app(Path::new(
+            r"C:\Users\x\AppData\Local\Programs\Orrery\orrery-ade.exe"
         )));
         assert!(!is_installed_app(Path::new(r"C:\Users\x\.cargo\bin\orrery.exe")));
     }

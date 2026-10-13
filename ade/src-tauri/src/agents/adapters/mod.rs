@@ -735,10 +735,11 @@ pub fn parse_semver(s: &str) -> Option<String> {
 /// * Write pretty JSON back.
 ///
 /// A group is "ours" if, scanned recursively, any string value contains both the
-/// hook binary's file STEM (e.g. `orrery`) AND `"hook --event"`. Keying on the
-/// stem — not the full `hook_bin` path — is deliberate: a prior install from a
-/// DIFFERENT location (the dev `target\debug\orrery.exe` vs the bundled
-/// `…\orrery.exe`, or a moved app) would otherwise go undetected and pile up a
+/// hook binary's file STEM (e.g. `orrery-ade`, or a legacy stem such as `orrery`)
+/// AND `"hook --event"`. Keying on the stem — not the full `hook_bin` path — is
+/// deliberate: a prior install from a DIFFERENT location (the dev
+/// `target\debug\orrery-ade.exe` vs the bundled `…\orrery-ade.exe`, a pre-0.25.0
+/// `…\Orrery.exe`, or a moved app) would otherwise go undetected and pile up a
 /// duplicate group on every re-install. The stem catches every past orrery group
 /// regardless of where its binary lived, so a re-install REPLACES rather than
 /// appends. The test is shape-agnostic (recursive), so it works whether the command
