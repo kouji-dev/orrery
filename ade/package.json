@@ -44,6 +44,8 @@
     "@orrery/cells": "workspace:*",
     "@orrery/chat": "workspace:*",
     "@orrery/client": "workspace:*",
+    "@orrery/styles": "workspace:*",
+    "@orrery/ui": "workspace:*",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2.7.1",
     "@tauri-apps/plugin-notification": "^2.3.3",
