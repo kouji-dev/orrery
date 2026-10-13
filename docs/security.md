@@ -67,6 +67,17 @@ relay; a stolen cookie is the whole account.
   `server/routes/pair.rs:22-23,75-88,248-266`; the paired public key is validated (`:34-38`).
 - Magic links: 15 minutes, hashed, one use, same answer whether the address exists —
   `server/routes/account.rs:21,190-199,240-249,218`. GitHub OAuth `state` used once (`:94-97`).
+- Rate limits, per process, token buckets holding a minute's worth — `server/web.rs:560-642`
+  (`rate_limit`), `:808-869` (`RateLimiter`): sign-in, pairing codes, node auth and joins 20/min per
+  address (`CLOUD_RATE_LIMIT`; magic-link start **and** verify, `:429-446` `limited`); `/pair/poll`
+  and `/relay/ticket` 60/min per address (`CLOUD_POLL_RATE_LIMIT`); every write under `/api`
+  600/min per address and 300/min per token (`CLOUD_WRITE_RATE_LIMIT_IP` / `_TOKEN`; the token keyed
+  by a digest; `RELAY_TOKEN` calls exempt, so `/relay/verify` from anyone else is per address).
+  Over one: `429 rate_limited` with `Retry-After` naming the setting; counted in `/metrics`
+  (`orrery_cloud_limited_total`, `server/metrics.rs:72,124-142`). The address is the peer, or the
+  last `X-Forwarded-For` hop only with `CLOUD_TRUST_FORWARDED=1` / `CLOUD_TRUST_PROXY=1`
+  (`server/web.rs:408-426`). Tests: `api` `rate_limit_writes_per_token_per_address_and_forwarded`,
+  `rate_limit_pair_poll_and_relay_ticket`; `production` `rate_limiter_trips_on_magic_links_and_pairing_codes`.
 - Logout and revoke set `revoked_at`, scoped to the caller's account — `server/routes/account.rs:260-276,402-422`.
 - Client tokens expire **30 days after their last use** (sliding: every accepted call and every relay
   verification moves `expires_at`; relay tickets keep their 60 s and never slide) —
@@ -102,7 +113,14 @@ headers (nosniff, frame DENY, HSTS, `no-store` on `/api`) — `server/web.rs:133
 The web app sends `X-CSRF-Token` from the `orrery_csrf` cookie on every write and retries once
 through `GET /csrf` on `403 csrf` — `cloud/web/src/app/api/cloud-api.ts:273` (release-readiness §3).
 
-**Open.** No explicit request body limit (axum default).
+Request bodies are capped before any handler reads them: 1 MiB on any `/api` route
+(`CLOUD_MAX_BODY`), 4 MiB on config uploads (`CLOUD_MAX_CONFIG_BODY`), 8 MiB on logs ingest
+(`CLOUD_MAX_LOGS_BODY`); by `Content-Length` when declared, else by reading at most the limit
+(chunked); over it, `413 too_large` naming the setting — `server/web.rs:645-707` (`body_limit`,
+`limit_body`), axum's own 2 MiB cut off at `:84`, `WebLimits` at `:733-803`. Test: `api`
+`body_limit_413_names_the_setting_and_routes_have_their_own`.
+
+**Open.** Limits are per process (one server is the deployment, decision 36).
 
 ### 2.4 Relay abuse
 
@@ -129,6 +147,11 @@ sockets, drives cloud lookups with junk tokens, or reaches another account's mac
   `:807,895,1122,1282`. Tests: `orrery-relay` `tests/relay.rs` `relay_limits_*`.
 - Refused verifications are cached 60 s like accepted ones (a junk token is one cloud call a minute),
   keyed by the token's SHA-256, at most 10 000 entries — `relay/server.rs:83,448-478`.
+- New sockets per address: 120 a minute (`connects_per_minute`, `RELAY_MAX_CONNECTS_PER_MINUTE`),
+  bursts of the same, counted before the upgrade and before any token check, so refused and failed
+  attempts count too; over it, `429` with `Retry-After` naming the setting —
+  `relay/server.rs:505-568` (`connect_rate`, `admit`), `:766-785` (`Refusal`); listed by `/info`
+  (`:155`). Test: `relay_limits_connects_per_minute`.
 - `/hint` requires `RELAY_TOKEN`, compared in constant time (SHA-256 of both, XOR-folded) —
   `relay/server.rs:256,1326`; Orrery Cloud's Caddy refuses `/relay/hint` from outside (`cloud/Caddyfile`).
 - Deployment: only 443 open, distroless nonroot image, read-only root, no capabilities
@@ -136,8 +159,7 @@ sockets, drives cloud lookups with junk tokens, or reaches another account's mac
   (`cloud/deploy/relay/orrery-relay.service`).
 - The relay stores nothing: no configuration, keys or files (decision 0007 §3).
 
-**Open.** No cap on the rate of new connections (only on open ones) or of failed upgrades per
-address — an edge rate limit on `/client/*` and `/node` still helps; limits are per relay process
+**Open.** Limits are per relay process
 (two relays, twice the sockets); the relay is trusted with plaintext (no end-to-end encryption,
 decision 0008 §3).
 
@@ -221,12 +243,13 @@ bodies or queries (`server/web.rs:16-20,122`); SMTP credentials are never logged
 | 1 | Sign release checksums; verify in install.sh/ps1 | release, landing |
 | 2 | Nonce on node sign-in; `/node/auth` tokens timed (or one per machine) | `cloud/server` |
 | 3 | Container hardening: `cap_drop`, `no-new-privileges`, non-root user, sidecar limits, metadata IP blocked | `orrery-runner` |
-| 4 | Rate limits on `/pair/poll`, `/relay/verify`, `/magic/verify`; per-address limits for magic links by email; a request body limit | `cloud/server` |
-| 5 | Connection-rate limit at the relay (new sockets per address per minute) | `orrery-relay` or the edge |
-| 6 | KMS for the master key | operations |
-| 7 | Egress policy per session (decision 0008 open question) | platform |
-| 8 | End-to-end encryption node ↔ client (decision 0008: "not for now") | platform |
+| 4 | Magic links limited per email address too (today per client address only) | `cloud/server` |
+| 5 | KMS for the master key | operations |
+| 6 | Egress policy per session (decision 0008 open question) | platform |
+| 7 | End-to-end encryption node ↔ client (decision 0008: "not for now") | platform |
 
 Closed 2026-10-13: relay limits (§2.4), client token TTL + clean "sign in again" in every client
-(§2.2), client tokens may not revoke web sessions (§2.2), the web app's `X-CSRF-Token` (§2.3).
+(§2.2), client tokens may not revoke web sessions (§2.2), the web app's `X-CSRF-Token` (§2.3),
+the server's request body limit (§2.3), server rate limits beyond sign-in and pairing (§2.2), the
+relay's new-connection rate per address (§2.4).
 Node tokens stay untimed by decision (§2.1, release-readiness "Decisions taken without asking").

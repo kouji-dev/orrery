@@ -1,7 +1,30 @@
 //! What wraps every route: request ids and one log line per request, JSON
 //! errors everywhere under `/api`, security headers, CORS from an allow-list,
-//! CSRF for cookie-authenticated writes, rate limits on the sign-in, pairing
-//! and join routes, `/healthz` + `/readyz`, and the built web app.
+//! CSRF for cookie-authenticated writes, rate limits ([`WebLimits`]: sign-in,
+//! pairing, joins, relay tickets, and every write), a request body limit,
+//! `/healthz` + `/readyz`, and the built web app.
+//!
+//! # Limits
+//!
+//! [`WebLimits`], from the environment at start (`orrery-cloud` refuses to
+//! start on a value that is not a number). Breaking one is a JSON error that
+//! names the setting: `413 too_large`, or `429 rate_limited` with `Retry-After`.
+//!
+//! | Limit | Variable | Default |
+//! |---|---|---|
+//! | request body, any `/api` route | `CLOUD_MAX_BODY` | 1 MiB |
+//! | body of `PUT /config`, `PUT /machines/:id/config` | `CLOUD_MAX_CONFIG_BODY` | 4 MiB |
+//! | body of `POST /node/commands/:id/ack` (logs ingest) | `CLOUD_MAX_LOGS_BODY` | 8 MiB |
+//! | sign-in, pairing codes, node auth, joins, per address | `CLOUD_RATE_LIMIT` | 20 a minute |
+//! | `POST /pair/poll`, `POST /relay/ticket`, per address | `CLOUD_POLL_RATE_LIMIT` | 60 a minute |
+//! | writes (`POST`/`PUT`/`PATCH`/`DELETE` under `/api`), per address | `CLOUD_WRITE_RATE_LIMIT_IP` | 600 a minute |
+//! | writes, per token (bearer or session cookie) | `CLOUD_WRITE_RATE_LIMIT_TOKEN` | 300 a minute |
+//!
+//! Buckets refill evenly and hold a minute's worth (bursts of the same); `0`
+//! turns a rate off. The relay's own calls (bearer `RELAY_TOKEN`) skip the
+//! write buckets: it speaks for every client. The address is the peer, or the
+//! last `X-Forwarded-For` hop with `CLOUD_TRUST_FORWARDED=1` (or the older
+//! `CLOUD_TRUST_PROXY=1`): only behind one proxy that sets it, as Caddy does.
 //!
 //! # CSRF (signed double submit)
 //!
@@ -26,8 +49,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use axum::Router;
-use axum::body::Body;
-use axum::extract::{ConnectInfo, MatchedPath, Request, State};
+use axum::body::{Body, HttpBody};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, MatchedPath, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -57,7 +80,9 @@ pub fn wrap(api: Router, state: AppState) -> Router {
     if let Some(dist) = state.cfg.web_dist.clone() {
         app = app.fallback_service(spa(dist));
     }
-    app.layer(middleware::from_fn_with_state(state.clone(), guard))
+    // The body limit is the guard's (per route, named in the 413), not axum's 2 MiB.
+    app.layer(DefaultBodyLimit::disable())
+        .layer(middleware::from_fn_with_state(state.clone(), guard))
         .layer(middleware::from_fn_with_state(state, context))
 }
 
@@ -380,8 +405,8 @@ fn session_set(resp: &Response) -> Option<String> {
         })
 }
 
-fn client_addr(state: &AppState, req: &Request) -> String {
-    if state.cfg.trust_proxy {
+fn client_addr(state: &AppState, limits: &WebLimits, req: &Request) -> String {
+    if state.cfg.trust_proxy || limits.trust_forwarded {
         if let Some(last) = req
             .headers()
             .get_all("x-forwarded-for")
@@ -403,6 +428,8 @@ fn client_addr(state: &AppState, req: &Request) -> String {
 /// Which limit a path falls under, if any.
 fn limited(path: &str) -> Option<&'static str> {
     const GROUPS: &[(&str, &str)] = &[
+        ("/api/v1/pair/poll", "pair-poll"),
+        ("/api/v1/relay/ticket", "relay-ticket"),
         ("/api/v1/auth/magic/", "magic-link"),
         ("/api/v1/auth/github/", "github"),
         ("/api/v1/pair/start", "pair-start"),
@@ -463,25 +490,20 @@ async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Respo
         return resp;
     }
 
+    let mut req = req;
     if api {
-        if let Some(group) = limited(&path) {
-            let who = client_addr(&state, &req);
-            if let Err(wait) = state.limiter.check(group, &who) {
-                let mut resp = ApiError::new(
-                    StatusCode::TOO_MANY_REQUESTS,
-                    "rate_limited",
-                    format!(
-                        "too many attempts from this address; wait {} seconds and try again",
-                        wait.as_secs().max(1)
-                    ),
-                )
-                .into_response();
-                if let Ok(v) = HeaderValue::from_str(&wait.as_secs().max(1).to_string()) {
-                    resp.headers_mut().insert(header::RETRY_AFTER, v);
-                }
+        let limits = state.limiter.limits();
+        if let Some(resp) = rate_limit(&state, &limits, &req, &path) {
+            return resp;
+        }
+        let (max, knob) = body_limit(&limits, req.method(), &path);
+        req = match limit_body(req, max, knob).await {
+            Ok(req) => req,
+            Err(resp) => {
+                state.metrics.refused("too_large", knob);
                 return resp;
             }
-        }
+        };
     }
 
     let session = cookie_value(req.headers(), SESSION_COOKIE).filter(|s| !s.is_empty());
@@ -535,6 +557,154 @@ async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Respo
     resp
 }
 
+fn too_many(message: String, wait: Duration) -> Response {
+    let secs = wait.as_secs().max(1);
+    let mut resp = ApiError::new(
+        StatusCode::TOO_MANY_REQUESTS,
+        "rate_limited",
+        format!("{message}; wait {secs} seconds and try again"),
+    )
+    .into_response();
+    if let Ok(v) = HeaderValue::from_str(&secs.to_string()) {
+        resp.headers_mut().insert(header::RETRY_AFTER, v);
+    }
+    resp
+}
+
+/// The token a request is authenticated with (bearer, else session cookie).
+fn credential(req: &Request) -> Option<String> {
+    req.headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(|t| t.trim().to_string())
+        .or_else(|| cookie_value(req.headers(), SESSION_COOKIE))
+        .filter(|t| !t.is_empty())
+}
+
+/// The sign-in/pairing bucket, then the write buckets (address, token): the
+/// first that is empty answers `429`.
+fn rate_limit(state: &AppState, limits: &WebLimits, req: &Request, path: &str) -> Option<Response> {
+    let who = client_addr(state, limits, req);
+    if let Some(group) = limited(path) {
+        let (per_minute, knob) = match group {
+            "pair-poll" | "relay-ticket" => (limits.polls_per_minute, "CLOUD_POLL_RATE_LIMIT"),
+            _ => (state.cfg.rate_limit_per_minute, "CLOUD_RATE_LIMIT"),
+        };
+        if let Err(wait) = state.limiter.check_at(group, &who, per_minute) {
+            state.metrics.refused("rate_limited", group);
+            return Some(too_many(
+                format!("too many attempts from this address: {per_minute} a minute ({knob})"),
+                wait,
+            ));
+        }
+    }
+    let write = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    if !write {
+        return None;
+    }
+    let token = credential(req);
+    let relay = match (&state.cfg.relay_token, &token) {
+        (Some(want), Some(got)) => ct_eq(want.as_bytes(), got.as_bytes()),
+        _ => false,
+    };
+    if relay {
+        return None;
+    }
+    if let Err(wait) = state.limiter.check_at("writes", &who, limits.writes_per_ip) {
+        state.metrics.refused("rate_limited", "writes");
+        return Some(too_many(
+            format!(
+                "too many writes from this address: {} a minute (CLOUD_WRITE_RATE_LIMIT_IP)",
+                limits.writes_per_ip
+            ),
+            wait,
+        ));
+    }
+    if let Some(t) = token {
+        // Keyed by a digest: no token is held in the limiter's memory.
+        let key = b64url(&<Sha256 as sha2::Digest>::digest(t.as_bytes())[..16]);
+        if let Err(wait) = state
+            .limiter
+            .check_at("writes-token", &key, limits.writes_per_token)
+        {
+            state.metrics.refused("rate_limited", "writes-token");
+            return Some(too_many(
+                format!(
+                    "too many writes with this token: {} a minute (CLOUD_WRITE_RATE_LIMIT_TOKEN)",
+                    limits.writes_per_token
+                ),
+                wait,
+            ));
+        }
+    }
+    None
+}
+
+/// The largest body a route takes, and the setting that moves it.
+fn body_limit(limits: &WebLimits, method: &Method, path: &str) -> (usize, &'static str) {
+    let config_put = *method == Method::PUT
+        && (path == "/api/v1/config"
+            || (path.starts_with("/api/v1/machines/") && path.ends_with("/config")));
+    let logs = *method == Method::POST
+        && path.starts_with("/api/v1/node/commands/")
+        && path.ends_with("/ack");
+    if config_put {
+        (limits.max_config_body, "CLOUD_MAX_CONFIG_BODY")
+    } else if logs {
+        (limits.max_logs_body, "CLOUD_MAX_LOGS_BODY")
+    } else {
+        (limits.max_body, "CLOUD_MAX_BODY")
+    }
+}
+
+fn too_large(max: usize, knob: &str) -> Response {
+    ApiError::new(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "too_large",
+        format!("the request body is over {max} bytes, the most this route takes ({knob})"),
+    )
+    .into_response()
+}
+
+/// Refuse a body over `max` before any handler reads it: by `Content-Length`
+/// when it is sent, else by reading at most `max` bytes (a chunked body).
+async fn limit_body(req: Request, max: usize, knob: &str) -> Result<Request, Response> {
+    let declared = req
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    if declared.is_some_and(|n| n > max as u64) {
+        return Err(too_large(max, knob));
+    }
+    if declared.is_some() || req.body().is_end_stream() {
+        // Hyper holds a body to its Content-Length: no more can arrive.
+        return Ok(req);
+    }
+    let (parts, mut body) = req.into_parts();
+    let mut buf = Vec::new();
+    while let Some(frame) =
+        std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_frame(cx)).await
+    {
+        let Ok(frame) = frame else {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+                "the request body could not be read",
+            )
+            .into_response());
+        };
+        if let Ok(data) = frame.into_data() {
+            if buf.len() + data.len() > max {
+                return Err(too_large(max, knob));
+            }
+            buf.extend_from_slice(&data);
+        }
+    }
+    Ok(Request::from_parts(parts, Body::from(buf)))
+}
+
 fn append_cookie(resp: &mut Response, cookie: &str) {
     if let Ok(v) = HeaderValue::from_str(cookie) {
         resp.headers_mut().append(header::SET_COOKIE, v);
@@ -558,29 +728,131 @@ fn cors_headers(h: &mut HeaderMap, origin: &str) {
 
 // ---------------------------------------------------------------- limiter
 
-/// A token bucket per `(group, client address)`: `per_minute` attempts, refilled
-/// evenly. In memory, per process: one server instance is the deployment.
+/// The body and rate limits (module docs, "Limits").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WebLimits {
+    /// Largest request body on any `/api` route, bytes (`CLOUD_MAX_BODY`).
+    pub max_body: usize,
+    /// On `PUT /config` and `PUT /machines/:id/config` (`CLOUD_MAX_CONFIG_BODY`).
+    pub max_config_body: usize,
+    /// On `POST /node/commands/:id/ack`, which carries logs (`CLOUD_MAX_LOGS_BODY`).
+    pub max_logs_body: usize,
+    /// `POST /pair/poll` and `POST /relay/ticket` a minute per address (`CLOUD_POLL_RATE_LIMIT`).
+    pub polls_per_minute: u32,
+    /// Writes a minute per address (`CLOUD_WRITE_RATE_LIMIT_IP`).
+    pub writes_per_ip: u32,
+    /// Writes a minute per token (`CLOUD_WRITE_RATE_LIMIT_TOKEN`).
+    pub writes_per_token: u32,
+    /// The address is the last `X-Forwarded-For` hop (`CLOUD_TRUST_FORWARDED`).
+    pub trust_forwarded: bool,
+}
+
+impl Default for WebLimits {
+    fn default() -> Self {
+        Self {
+            max_body: 1 << 20,
+            max_config_body: 4 << 20,
+            max_logs_body: 8 << 20,
+            polls_per_minute: 60,
+            writes_per_ip: 600,
+            writes_per_token: 300,
+            trust_forwarded: false,
+        }
+    }
+}
+
+fn env_num<T: std::str::FromStr>(name: &str, d: T) -> Result<T, String>
+where
+    T::Err: std::fmt::Display,
+{
+    match std::env::var(name)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+    {
+        Some(v) => v
+            .parse()
+            .map_err(|e| format!("{name} `{v}` is not a number: {e}")),
+        None => Ok(d),
+    }
+}
+
+fn env_size(name: &str, d: usize) -> Result<usize, String> {
+    match env_num(name, d)? {
+        0 => Err(format!("{name} must be at least 1 byte")),
+        n => Ok(n),
+    }
+}
+
+impl WebLimits {
+    /// From the environment (read here until `config.rs` carries them), or
+    /// which variable is wrong.
+    pub fn from_env() -> Result<Self, String> {
+        let d = Self::default();
+        Ok(Self {
+            max_body: env_size("CLOUD_MAX_BODY", d.max_body)?,
+            max_config_body: env_size("CLOUD_MAX_CONFIG_BODY", d.max_config_body)?,
+            max_logs_body: env_size("CLOUD_MAX_LOGS_BODY", d.max_logs_body)?,
+            polls_per_minute: env_num("CLOUD_POLL_RATE_LIMIT", d.polls_per_minute)?,
+            writes_per_ip: env_num("CLOUD_WRITE_RATE_LIMIT_IP", d.writes_per_ip)?,
+            writes_per_token: env_num("CLOUD_WRITE_RATE_LIMIT_TOKEN", d.writes_per_token)?,
+            trust_forwarded: std::env::var("CLOUD_TRUST_FORWARDED")
+                .is_ok_and(|v| matches!(v.trim(), "1" | "true")),
+        })
+    }
+}
+
+/// A token bucket per `(group, key)`: `per_minute` attempts, refilled evenly,
+/// a minute's worth at most. In memory, per process: one server instance is
+/// the deployment.
 pub struct RateLimiter {
     per_minute: u32,
+    limits: Mutex<WebLimits>,
     buckets: Mutex<HashMap<(String, String), (f64, Instant)>>,
 }
 
 impl RateLimiter {
+    /// `per_minute` for the sign-in groups ([`check`](Self::check)); the rest
+    /// from [`WebLimits::from_env`] (`main` has already refused a bad value).
     pub fn new(per_minute: u32) -> Self {
         Self {
             per_minute: per_minute.max(1),
+            limits: Mutex::new(WebLimits::from_env().unwrap_or_default()),
             buckets: Mutex::new(HashMap::new()),
         }
     }
 
-    /// `Err(wait)` when the bucket is empty.
+    /// The limits in force.
+    pub fn limits(&self) -> WebLimits {
+        self.limits
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
+    /// Replace the limits (tests; a reload).
+    pub fn set_limits(&self, limits: WebLimits) {
+        *self.limits.lock().unwrap_or_else(|p| p.into_inner()) = limits;
+    }
+
+    /// `Err(wait)` when the bucket is empty, at the sign-in rate.
     pub fn check(&self, group: &str, who: &str) -> Result<(), Duration> {
-        let cap = f64::from(self.per_minute);
+        self.check_at(group, who, self.per_minute)
+    }
+
+    /// `Err(wait)` when the bucket is empty; `per_minute == 0` is off.
+    pub fn check_at(&self, group: &str, who: &str, per_minute: u32) -> Result<(), Duration> {
+        if per_minute == 0 {
+            return Ok(());
+        }
+        let cap = f64::from(per_minute);
         let per_sec = cap / 60.0;
         let now = Instant::now();
         let mut b = self.buckets.lock().unwrap_or_else(|p| p.into_inner());
         if b.len() > 50_000 {
-            b.retain(|_, (tokens, at)| *tokens + at.elapsed().as_secs_f64() * per_sec < cap);
+            // A bucket untouched for a minute has refilled at any rate: it
+            // carries no state.
+            b.retain(|_, (_, at)| at.elapsed() < Duration::from_secs(60));
         }
         let entry = b
             .entry((group.to_string(), who.to_string()))

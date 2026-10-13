@@ -46,6 +46,7 @@ close frame whose reason names the limit and the variable that moves it.
 | `RELAY_MAX_CLIENTS_PER_SESSION` | `32` per (machine, session) | the attach is refused, saying so |
 | `RELAY_MAX_SESSIONS_PER_NODE` | `64` sessions open on one node | the attach is refused, saying so |
 | `RELAY_MAX_CONNECTIONS_PER_IP` | `64` open sockets per address | `429` before the upgrade |
+| `RELAY_MAX_CONNECTS_PER_MINUTE` | `120` new sockets a minute per address (bursts of the same), refused ones included | `429` with `Retry-After`, before the upgrade |
 | `RELAY_HELLO_TIMEOUT_SECS` | `10`: a client's `Hello`, a node's answer to the challenge | close `4408` |
 | `RELAY_IDLE_TIMEOUT_SECS` | `90`: nothing heard, not even a pong (the relay pings every 25 s) | close `4408` |
 | `RELAY_TRUST_FORWARDED` | off | — set to `1` behind a proxy that writes `X-Forwarded-For` (both compose files do): addresses are then the last hop, not the proxy |

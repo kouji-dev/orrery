@@ -25,6 +25,7 @@
 //! | `--max-clients-per-session` | `RELAY_MAX_CLIENTS_PER_SESSION` | `clients_per_session` | `32` |
 //! | `--max-sessions-per-node` | `RELAY_MAX_SESSIONS_PER_NODE` | `sessions_per_node` | `64` |
 //! | `--max-connections-per-ip` | `RELAY_MAX_CONNECTIONS_PER_IP` | `connections_per_ip` | `64` |
+//! | `--max-connects-per-minute` | `RELAY_MAX_CONNECTS_PER_MINUTE` | `connects_per_minute` | `120` new sockets a minute per address (`429` + `Retry-After`) |
 //! | `--hello-timeout-secs` | `RELAY_HELLO_TIMEOUT_SECS` | `hello_timeout_secs` | `10` |
 //! | `--idle-timeout-secs` | `RELAY_IDLE_TIMEOUT_SECS` | `idle_timeout_secs` | `90` (pings every 25 s, or a third of it) |
 //! | `--trust-forwarded` | `RELAY_TRUST_FORWARDED` | `trust_forwarded` | off: count the peer; on: the last `X-Forwarded-For` hop (behind Caddy) |
@@ -98,6 +99,12 @@ struct LimitArgs {
     /// Open sockets from one address [64].
     #[arg(long = "max-connections-per-ip", env = "RELAY_MAX_CONNECTIONS_PER_IP")]
     connections_per_ip: Option<usize>,
+    /// New sockets one address may open a minute, bursts of the same [120].
+    #[arg(
+        long = "max-connects-per-minute",
+        env = "RELAY_MAX_CONNECTS_PER_MINUTE"
+    )]
+    connects_per_minute: Option<u32>,
     /// Seconds a client has to send its Hello, a node to answer the challenge [10].
     #[arg(long = "hello-timeout-secs", env = "RELAY_HELLO_TIMEOUT_SECS")]
     hello_timeout_secs: Option<u64>,
@@ -154,6 +161,10 @@ impl LimitArgs {
                 .connections_per_ip
                 .or(file.connections_per_ip)
                 .unwrap_or(d.connections_per_ip),
+            connects_per_minute: self
+                .connects_per_minute
+                .or(file.connects_per_minute)
+                .unwrap_or(d.connects_per_minute),
             hello_timeout: secs(
                 self.hello_timeout_secs,
                 file.hello_timeout_secs,

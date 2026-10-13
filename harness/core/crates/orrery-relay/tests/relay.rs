@@ -846,6 +846,7 @@ async fn relay_limits_show_in_info() {
     assert_eq!(l["clients_per_session"], 2);
     assert_eq!(l["sessions_per_node"], 1);
     assert_eq!(l["connections_per_ip"], 64);
+    assert_eq!(l["connects_per_minute"], 120);
     assert_eq!(l["idle_timeout_secs"], 1);
     assert_eq!(l["trust_forwarded"], false);
 }
@@ -989,16 +990,75 @@ async fn relay_limits_connections_per_address_and_cached_refusals() {
     );
 }
 
+/// New sockets per address per minute: over the rate, `429` before the
+/// upgrade with `Retry-After` and the setting's name; `/info` lists it.
+#[tokio::test]
+async fn relay_limits_connects_per_minute() {
+    use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest as _};
+    let limits = server::Limits {
+        // The node's own socket is the first of the three (loopback too).
+        connects_per_minute: 3,
+        ..server::Limits::default()
+    };
+    let w = world_full(None, limits).await;
+    let info: serde_json::Value = reqwest::get(format!("{}/info", w.relay.url()))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(info["limits"]["connects_per_minute"], 3, "{info}");
+    let url = client_url(&w).replacen("http", "ws", 1);
+    // Closed sockets still count: it is the rate of new ones, not the open ones.
+    for _ in 0..2 {
+        let mut ws = raw(&url).await.expect("within the rate");
+        send_hello(&mut ws).await;
+        drop(ws);
+    }
+    let mut req = url.as_str().into_client_request().unwrap();
+    req.headers_mut()
+        .insert("authorization", format!("Bearer {ALICE}").parse().unwrap());
+    let Err(tungstenite::Error::Http(r)) = tokio_tungstenite::connect_async(req).await else {
+        panic!("the fourth new socket in a minute is refused over HTTP");
+    };
+    assert_eq!(r.status().as_u16(), 429);
+    let retry: u64 = r.headers()["retry-after"]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((1..=20).contains(&retry), "{retry}");
+    let body = String::from_utf8_lossy(r.body().as_deref().unwrap_or_default()).into_owned();
+    assert!(
+        body.contains("RELAY_MAX_CONNECTS_PER_MINUTE") && body.contains("3 a minute"),
+        "{body}"
+    );
+}
+
 /// A start the node gave up on is refused at once, with its reason.
 #[tokio::test]
 async fn a_failed_start_is_refused_at_once_with_its_reason() {
     let sessions = Sessions::new();
-    let failed: link::Pending =
-        Arc::new(|_id: &str| Some("failed: `node.max_sessions = 2`: 2 sessions are running".to_owned()));
+    let failed: link::Pending = Arc::new(|_id: &str| {
+        Some("failed: `node.max_sessions = 2`: 2 sessions are running".to_owned())
+    });
     let started = std::time::Instant::now();
-    let why = link::hold_for_within(&sessions, "s-1", Some(&failed), None, Duration::from_secs(30), Duration::from_secs(30))
-        .await
-        .unwrap_err();
-    assert!(why.contains("did not start") && why.contains("node.max_sessions"), "{why}");
-    assert!(started.elapsed() < Duration::from_secs(5), "not after the whole wait");
+    let why = link::hold_for_within(
+        &sessions,
+        "s-1",
+        Some(&failed),
+        None,
+        Duration::from_secs(30),
+        Duration::from_secs(30),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        why.contains("did not start") && why.contains("node.max_sessions"),
+        "{why}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "not after the whole wait"
+    );
 }

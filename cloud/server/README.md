@@ -20,6 +20,7 @@ cargo test -p orrery-cloud --test api pairing    # one area; never the whole wor
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | unset | GitHub sign-in; unset → `503 github_not_configured` |
 | `HETZNER_TOKEN` | unset | Cloud instances; unset → `503 instances_not_configured` |
 | `HETZNER_FIREWALL_ID` | unset | Firewall attached to every instance (no inbound rules) |
+| `CLOUD_SIZES` | unset → built-in table | A TOML size catalogue (`[[size]]` rows: `name`, `label`, `server_type`, `vcpu`, `ram`, `disk`, `provider_cents`, `fee_cents`, `max_sessions`, `reserve_memory`; optional `session_memory`, `fits`, `aliases`). [`../sizes.toml`](../sizes.toml) is the built-in table in that format, documented field by field. Loaded at start; a bad file stops the server naming the size and the field. The provisioner creates the VPS as the size's `server_type`; `aliases` keep older names (`cx22`) working for existing instances and scripts |
 | `RELAY_TOKEN` | unset | Bearer for `/relay/*`; unset → `503 relay_hook_disabled` |
 | `CLOUD_RELAY_URL` | base URL | Written into the instance's join file |
 | `CLOUD_IMAGE` | `ghcr.io/kouji-dev/orrery-universal:latest` | Universal image pre-pulled by cloud-init |
@@ -28,6 +29,25 @@ cargo test -p orrery-cloud --test api pairing    # one area; never the whole wor
 | `SMTP_URL` | unset | Recognised, not wired yet: mail goes to the log |
 | `CLOUD_METRICS_TOKEN` | unset | Bearer for `GET /metrics`; unset → loopback (not forwarded) only |
 | `CLOUD_TLS_CA` | unset | PEM CA trusted for calls to the relay (`/hint`), on top of the platform's roots (`../README.md`) |
+
+### Limits
+
+Breaking one is a JSON error naming the variable: `413 too_large`, or `429 rate_limited` with
+`Retry-After` (seconds). A value that is not a number stops the server at start. Buckets refill
+evenly and hold a minute's worth; `0` turns a rate off. In memory, per process
+(`cloud/server/src/web.rs`, `WebLimits`); refusals are counted in `/metrics` as
+`orrery_cloud_limited_total{reason,limit}`.
+
+| Variable | Default | What |
+|---|---|---|
+| `CLOUD_MAX_BODY` | `1048576` (1 MiB) | Largest request body on any `/api` route |
+| `CLOUD_MAX_CONFIG_BODY` | `4194304` (4 MiB) | On `PUT /config` and `PUT /machines/:id/config` |
+| `CLOUD_MAX_LOGS_BODY` | `8388608` (8 MiB) | On `POST /node/commands/:id/ack` (a `logs` answer: 500 lines of up to 2000 characters) |
+| `CLOUD_RATE_LIMIT` | `20`/min per address | Sign-in (magic link start + verify, GitHub), pairing codes (start, approve, deny, show), `/node/auth`, `/instances/join` |
+| `CLOUD_POLL_RATE_LIMIT` | `60`/min per address | `POST /pair/poll` (polled every 5 s) and `POST /relay/ticket` |
+| `CLOUD_WRITE_RATE_LIMIT_IP` | `600`/min per address | Every `POST`/`PUT`/`PATCH`/`DELETE` under `/api` |
+| `CLOUD_WRITE_RATE_LIMIT_TOKEN` | `300`/min per token | The same writes, per bearer or session cookie (keyed by a digest). Calls with `RELAY_TOKEN` skip both write buckets |
+| `CLOUD_TRUST_FORWARDED` (or `CLOUD_TRUST_PROXY`) | off (image: `CLOUD_TRUST_PROXY=1`) | The address is the last `X-Forwarded-For` hop; set only behind one proxy that writes it (Caddy), as `RELAY_TRUST_FORWARDED` on the relay |
 
 ## Auth
 
@@ -76,7 +96,7 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | GET / PUT | `/machines/:id/config` | person | machine layer + `merged_toml` (masked) |
 | DELETE | `/machines/:id/config/keys/:key` | person | |
 | GET | `/config/deliveries` | person | audit: which machine got which secret key names, when |
-| GET | `/instances/sizes` | — | Small/Medium/Large (cx22/cx32/cx42): provider + fee + total, EUR cents; regions |
+| GET | `/instances/sizes` | — | The size catalogue (`CLOUD_SIZES`, built in: Small/Medium/Large = Hetzner `cx23`/`cx33`/`cx43`): `id`, `server_type`, specs, `[node]` limits, provider + fee + total, EUR cents; regions |
 | POST | `/instances` `{name, size, region?}` | person | 202; billing item first, then provisioning in the background |
 | GET | `/instances[?all=true]`, `/instances/:id` | person | state, price, steps |
 | POST | `/instances/:id/power-off`, `/power-on` | person | `ready` ⇄ `off` (billing continues: the provider bills stopped servers) |

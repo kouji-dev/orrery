@@ -49,6 +49,7 @@
 //! | clients per (machine, session) | 32 | refused at attach |
 //! | sessions per node socket | 64 | refused at attach |
 //! | sockets per address | 64 | `429` before the upgrade |
+//! | new sockets per address per minute | 120 | `429` with `Retry-After`, before the upgrade |
 //! | `Hello` / challenge answer | 10 s | close [`CLOSE_TIMEOUT`] (`4408`) |
 //! | idle (nothing heard; pinged every `ping`) | 90 s | close [`CLOSE_TIMEOUT`] (`4408`) |
 //!
@@ -111,6 +112,9 @@ pub struct Limits {
     pub sessions_per_node: usize,
     /// Open sockets (nodes and clients) from one address.
     pub connections_per_ip: usize,
+    /// New sockets (nodes and clients) one address may open a minute, bursts
+    /// of the same: a reconnect loop or a scan is refused before the upgrade.
+    pub connects_per_minute: u32,
     /// How long a client has to say `Hello`, and a node to answer the challenge.
     pub hello_timeout: Duration,
     /// A socket that sends nothing (not even a pong) this long is closed.
@@ -129,6 +133,7 @@ impl Default for Limits {
             clients_per_session: 32,
             sessions_per_node: 64,
             connections_per_ip: 64,
+            connects_per_minute: 120,
             hello_timeout: Duration::from_secs(10),
             idle_timeout: Duration::from_secs(90),
             trust_forwarded: false,
@@ -147,6 +152,7 @@ impl Limits {
             "clients_per_session": self.clients_per_session,
             "sessions_per_node": self.sessions_per_node,
             "connections_per_ip": self.connections_per_ip,
+            "connects_per_minute": self.connects_per_minute,
             "hello_timeout_secs": self.hello_timeout.as_secs(),
             "idle_timeout_secs": self.idle_timeout.as_secs(),
             "trust_forwarded": self.trust_forwarded,
@@ -344,6 +350,8 @@ struct Inner {
     verified: Mutex<HashMap<[u8; 32], (Checked, Instant)>>,
     /// Open sockets per address.
     per_ip: Mutex<HashMap<IpAddr, usize>>,
+    /// New sockets per address: a token bucket (tokens, last refill).
+    connects: Mutex<HashMap<IpAddr, (f64, Instant)>>,
     next: AtomicU64,
 }
 
@@ -388,6 +396,7 @@ impl Relay {
             nodes: Mutex::default(),
             verified: Mutex::default(),
             per_ip: Mutex::default(),
+            connects: Mutex::default(),
             next: AtomicU64::new(1),
         }))
     }
@@ -493,18 +502,63 @@ impl Relay {
         peer.map(|p| p.ip())
     }
 
-    /// A slot for one more socket from `ip`, or why not (a `429`).
-    fn admit(&self, ip: Option<IpAddr>) -> Result<Option<IpSlot>, String> {
-        let max = self.0.cfg.limits.connections_per_ip;
-        let Some(ip) = ip.filter(|_| max > 0) else {
+    /// One more new socket from `ip` this minute, or how long to wait
+    /// (`limits.connects_per_minute`; `0` is off).
+    fn connect_rate(&self, ip: IpAddr) -> Result<(), Duration> {
+        let per_minute = self.0.cfg.limits.connects_per_minute;
+        if per_minute == 0 {
+            return Ok(());
+        }
+        let cap = f64::from(per_minute);
+        let per_sec = cap / 60.0;
+        let now = Instant::now();
+        let mut connects = self.0.connects.lock().expect("connects");
+        if connects.len() > 50_000 {
+            // Full buckets carry no state: forget them.
+            connects
+                .retain(|_, (t, at)| *t + now.duration_since(*at).as_secs_f64() * per_sec < cap);
+        }
+        let (tokens, at) = connects.entry(ip).or_insert((cap, now));
+        let refilled = (*tokens + now.duration_since(*at).as_secs_f64() * per_sec).min(cap);
+        *at = now;
+        if refilled >= 1.0 {
+            *tokens = refilled - 1.0;
+            Ok(())
+        } else {
+            *tokens = refilled;
+            Err(Duration::from_secs_f64((1.0 - refilled) / per_sec))
+        }
+    }
+
+    /// A slot for one more socket from `ip`, or why not (a `429`, with the
+    /// seconds to wait when it was the connection rate).
+    fn admit(&self, ip: Option<IpAddr>) -> Result<Option<IpSlot>, Refusal> {
+        let Some(ip) = ip else {
             return Ok(None);
         };
+        if let Err(wait) = self.connect_rate(ip) {
+            let secs = wait.as_secs().max(1);
+            return Err(Refusal {
+                why: format!(
+                    "too many new connections from your address: {} a minute (RELAY_MAX_CONNECTS_PER_MINUTE); wait {secs} s and try again",
+                    self.0.cfg.limits.connects_per_minute
+                ),
+                retry_after: Some(secs),
+            });
+        }
+        let max = self.0.cfg.limits.connections_per_ip;
+        if max == 0 {
+            return Ok(None);
+        }
         let mut per_ip = self.0.per_ip.lock().expect("per_ip");
         let n = per_ip.entry(ip).or_insert(0);
         if *n >= max {
-            return Err(format!(
-                "too many connections from your address: {max} open (RELAY_MAX_CONNECTIONS_PER_IP); close some and try again"
-            ));
+            return Err(Refusal {
+                why: format!(
+                    "too many connections from your address: {max} open (RELAY_MAX_CONNECTIONS_PER_IP); close some and try again"
+                ),
+                retry_after: None,
+            });
         }
         *n += 1;
         Ok(Some(IpSlot {
@@ -710,6 +764,26 @@ fn refuse(status: StatusCode, why: impl Into<String>) -> Response {
     (status, why.into()).into_response()
 }
 
+/// Why an address may not open one more socket: a `429` before the upgrade.
+struct Refusal {
+    why: String,
+    /// Seconds until the connection rate lets it in (`Retry-After`).
+    retry_after: Option<u64>,
+}
+
+impl IntoResponse for Refusal {
+    fn into_response(self) -> Response {
+        let mut resp = refuse(StatusCode::TOO_MANY_REQUESTS, self.why);
+        if let Some(secs) = self.retry_after
+            && let Ok(v) = axum::http::HeaderValue::from_str(&secs.to_string())
+        {
+            resp.headers_mut()
+                .insert(axum::http::header::RETRY_AFTER, v);
+        }
+        resp
+    }
+}
+
 async fn node_upgrade(
     State(relay): State<Relay>,
     peer: Option<ConnectInfo<SocketAddr>>,
@@ -718,7 +792,7 @@ async fn node_upgrade(
 ) -> Response {
     let slot = match relay.admit(relay.address(peer.map(|p| p.0), &headers)) {
         Ok(slot) => slot,
-        Err(why) => return refuse(StatusCode::TOO_MANY_REQUESTS, why),
+        Err(refusal) => return refusal.into_response(),
     };
     let Some(token) = bearer(&headers) else {
         return refuse(
@@ -1089,7 +1163,7 @@ async fn client_upgrade_to(
 ) -> Response {
     let slot = match relay.admit(relay.address(at.peer, headers)) {
         Ok(slot) => slot,
-        Err(why) => return refuse(StatusCode::TOO_MANY_REQUESTS, why),
+        Err(refusal) => return refusal.into_response(),
     };
     let Attach {
         machine,

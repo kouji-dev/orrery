@@ -100,6 +100,14 @@ async fn rotate() -> Result<(), String> {
 async fn run() -> Result<(), String> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let cfg = Config::from_env()?;
+    // Body and rate limits (`web::WebLimits`): a typo stops the start, by name.
+    let limits = orrery_cloud::web::WebLimits::from_env()?;
+    tracing::info!(?limits, "body and rate limits");
+    // The size catalogue: built in, or the file `CLOUD_SIZES` names.
+    match orrery_cloud::sizes::init_from_env()? {
+        Some(p) => tracing::info!(file = %p.display(), "sizes from CLOUD_SIZES"),
+        None => tracing::info!("sizes: the built-in catalogue"),
+    }
     let http = reqwest::Client::builder()
         .user_agent("orrery-cloud")
         .timeout(std::time::Duration::from_secs(30))
@@ -181,7 +189,13 @@ async fn run() -> Result<(), String> {
     };
     let relay: Arc<dyn RelayHint> = match (&cfg.relay_http_url, &cfg.relay_token) {
         (Some(url), Some(token)) => {
-            Arc::new(HttpRelayHint::new(url.clone(), token.clone(), http.clone()))
+            // Its own client: the relay may serve a dev or private CA's
+            // certificate (`CLOUD_TLS_CA`), which nothing else here trusts.
+            let client = orrery_cloud::integrations::relay_http_client(cfg.tls_ca.as_deref())?;
+            if let Some(ca) = &cfg.tls_ca {
+                tracing::info!(ca = %ca.display(), "the relay client trusts CLOUD_TLS_CA");
+            }
+            Arc::new(HttpRelayHint::new(url.clone(), token.clone(), client))
         }
         _ => Arc::new(NoHint),
     };

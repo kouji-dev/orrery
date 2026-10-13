@@ -29,6 +29,8 @@ type RequestKey = (String, String, u16);
 pub struct Metrics {
     started: Instant,
     requests: Mutex<BTreeMap<RequestKey, u64>>,
+    /// Requests refused by a limit: (reason, group or setting).
+    refused: Mutex<BTreeMap<(String, String), u64>>,
     pub push_sent: AtomicU64,
     pub push_failed: AtomicU64,
     pub hints_sent: AtomicU64,
@@ -40,6 +42,7 @@ impl Default for Metrics {
         Self {
             started: Instant::now(),
             requests: Mutex::new(BTreeMap::new()),
+            refused: Mutex::new(BTreeMap::new()),
             push_sent: AtomicU64::new(0),
             push_failed: AtomicU64::new(0),
             hints_sent: AtomicU64::new(0),
@@ -65,19 +68,35 @@ impl Metrics {
             .or_insert(0) += 1;
     }
 
+    /// One request refused by a limit (`rate_limited` by group, `too_large` by setting).
+    pub fn refused(&self, reason: &str, what: &str) {
+        let mut m = self.refused.lock().unwrap_or_else(|p| p.into_inner());
+        *m.entry((reason.to_string(), what.to_string())).or_insert(0) += 1;
+    }
+
     /// The Prometheus text exposition.
     pub fn render(&self, g: &Gauges) -> String {
         let mut out = String::new();
         let line = |out: &mut String, help: &str, kind: &str, name: &str| {
             let _ = writeln!(out, "# HELP {name} {help}\n# TYPE {name} {kind}");
         };
-        line(&mut out, "Build of this server.", "gauge", "orrery_cloud_build_info");
+        line(
+            &mut out,
+            "Build of this server.",
+            "gauge",
+            "orrery_cloud_build_info",
+        );
         let _ = writeln!(
             out,
             "orrery_cloud_build_info{{version=\"{}\"}} 1",
             env!("CARGO_PKG_VERSION")
         );
-        line(&mut out, "Seconds since the server started.", "gauge", "orrery_cloud_uptime_seconds");
+        line(
+            &mut out,
+            "Seconds since the server started.",
+            "gauge",
+            "orrery_cloud_uptime_seconds",
+        );
         let _ = writeln!(
             out,
             "orrery_cloud_uptime_seconds {}",
@@ -89,8 +108,11 @@ impl Metrics {
             "counter",
             "orrery_cloud_http_requests_total",
         );
-        for ((method, route, status), n) in
-            self.requests.lock().unwrap_or_else(|p| p.into_inner()).iter()
+        for ((method, route, status), n) in self
+            .requests
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
         {
             let _ = writeln!(
                 out,
@@ -99,17 +121,51 @@ impl Metrics {
                 esc(route)
             );
         }
-        line(&mut out, "Machines by presence.", "gauge", "orrery_cloud_machines");
+        line(
+            &mut out,
+            "Requests refused by a rate or body limit, by reason and limit.",
+            "counter",
+            "orrery_cloud_limited_total",
+        );
+        for ((reason, what), n) in self
+            .refused
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+        {
+            let _ = writeln!(
+                out,
+                "orrery_cloud_limited_total{{reason=\"{}\",limit=\"{}\"}} {n}",
+                esc(reason),
+                esc(what)
+            );
+        }
+        line(
+            &mut out,
+            "Machines by presence.",
+            "gauge",
+            "orrery_cloud_machines",
+        );
         for p in ["online", "needs", "offline"] {
             let n = g.machines.get(p).copied().unwrap_or(0);
             let _ = writeln!(out, "orrery_cloud_machines{{presence=\"{p}\"}} {n}");
         }
-        line(&mut out, "Sessions by state, as nodes report them.", "gauge", "orrery_cloud_sessions");
+        line(
+            &mut out,
+            "Sessions by state, as nodes report them.",
+            "gauge",
+            "orrery_cloud_sessions",
+        );
         for s in ["running", "waiting", "idle", "done", "failed"] {
             let n = g.sessions.get(s).copied().unwrap_or(0);
             let _ = writeln!(out, "orrery_cloud_sessions{{state=\"{s}\"}} {n}");
         }
-        line(&mut out, "Cloud instances by state.", "gauge", "orrery_cloud_instances");
+        line(
+            &mut out,
+            "Cloud instances by state.",
+            "gauge",
+            "orrery_cloud_instances",
+        );
         for (s, n) in &g.instances {
             let _ = writeln!(out, "orrery_cloud_instances{{state=\"{}\"}} {n}", esc(s));
         }
@@ -119,15 +175,29 @@ impl Metrics {
             "gauge",
             "orrery_cloud_node_commands_pending",
         );
-        let _ = writeln!(out, "orrery_cloud_node_commands_pending {}", g.commands_pending);
-        line(&mut out, "Web Push deliveries by result.", "counter", "orrery_cloud_push_total");
+        let _ = writeln!(
+            out,
+            "orrery_cloud_node_commands_pending {}",
+            g.commands_pending
+        );
+        line(
+            &mut out,
+            "Web Push deliveries by result.",
+            "counter",
+            "orrery_cloud_push_total",
+        );
         let _ = writeln!(
             out,
             "orrery_cloud_push_total{{result=\"sent\"}} {}\norrery_cloud_push_total{{result=\"failed\"}} {}",
             self.push_sent.load(Ordering::Relaxed),
             self.push_failed.load(Ordering::Relaxed)
         );
-        line(&mut out, "Relay hints (wake a node) by result.", "counter", "orrery_cloud_relay_hints_total");
+        line(
+            &mut out,
+            "Relay hints (wake a node) by result.",
+            "counter",
+            "orrery_cloud_relay_hints_total",
+        );
         let _ = writeln!(
             out,
             "orrery_cloud_relay_hints_total{{result=\"sent\"}} {}\norrery_cloud_relay_hints_total{{result=\"failed\"}} {}",
