@@ -852,7 +852,7 @@ pub async fn destroy(
     }
     let now = state.now();
     let (acct, iid) = (p.account_id.clone(), id.clone());
-    state
+    let machine = state
         .db
         .call(move |c| {
             let tx = c.transaction()?;
@@ -864,13 +864,22 @@ pub async fn destroy(
                 params![now, iid],
             )?;
             add_step(&tx, &iid, "destroyed", "server deleted; billing stopped", now)?;
-            if let Some(m) = machine {
-                super::machines::forget_machine(&tx, now, &m)?;
+            if let Some(m) = &machine {
+                super::machines::forget_machine(&tx, now, m)?;
             }
             tx.commit()?;
-            Ok(())
+            Ok(machine)
         })
         .await?;
+    if let Some(m) = machine {
+        // The instance's node socket and its clients close now (security
+        // review M1).
+        crate::integrations::revoke_on_relay(
+            state.svc.relay.as_ref(),
+            &[crate::integrations::RevokeTarget::MachineId(m)],
+        )
+        .await;
+    }
     drop_firewall(&state, &id).await;
     end_billing(&state, &id).await;
     let v = state.db.call(move |c| load(c, &acct, &id)).await?;

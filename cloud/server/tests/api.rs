@@ -764,7 +764,7 @@ async fn github_web_client_takes_only_a_verified_primary_email() {
         "csecret".into(),
         format!("{}/", gh.uri()),
         gh.uri(),
-        reqwest::Client::new(),
+        orrery_cloud::integrations::relay_http_client(None).unwrap(),
     );
     let url = client.authorize_url("st1", "http://cloud.test/api/v1/auth/github/callback");
     assert!(
@@ -3157,4 +3157,307 @@ async fn node_auth_migration_revokes_duplicate_node_tokens() {
         .await
         .unwrap();
     assert_eq!(live, 1);
+}
+
+// ---------------------------------------------------------------- relay revoke (M1)
+
+use orrery_cloud::crypto::sha256_hex;
+use orrery_cloud::integrations::RevokeTarget;
+
+fn relay_revokes(app: &TestApp) -> Vec<RevokeTarget> {
+    std::mem::take(&mut *app.hint.revoked.lock().unwrap())
+}
+
+/// The token's id in `GET /tokens`, found by scope and label.
+async fn token_id(app: &TestApp, web: &str, scope: &str, label: &str) -> String {
+    let tokens = get(app, "/api/v1/tokens", Some(web)).await;
+    tokens.body["tokens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["scope"] == scope && t["label"] == label)
+        .unwrap_or_else(|| panic!("no {scope} token `{label}` in {}", tokens.text))["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// M1: revoking a token and signing out tell the relay the token hashes, so it
+/// closes their sockets now instead of at its next re-check.
+#[tokio::test]
+async fn relay_revoke_on_token_revoke_and_logout() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+    let (_, machine_id, _) = pair_node(&app, &web, "studio-pc").await;
+    let phone = pair_client(&app, &web).await;
+    relay_revokes(&app);
+
+    let id = token_id(&app, &web, "client", "phone").await;
+    let r = call(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/tokens/{id}"),
+        Some(&web),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.text);
+    assert_eq!(
+        relay_revokes(&app),
+        vec![RevokeTarget::TokenHash(sha256_hex(&phone))]
+    );
+    // An unknown token changes nothing and tells the relay nothing.
+    let r = call(
+        &app,
+        Method::DELETE,
+        "/api/v1/tokens/nope",
+        Some(&web),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert!(relay_revokes(&app).is_empty());
+
+    // Signing out of the browser: its own token and its live relay ticket.
+    let t = post(
+        &app,
+        "/api/v1/relay/ticket",
+        Some(&web),
+        json!({ "machine_id": machine_id, "session_id": "s1" }),
+    )
+    .await;
+    assert_eq!(t.status, StatusCode::OK, "{}", t.text);
+    let ticket = t.body["ticket"].as_str().unwrap().to_string();
+    let out = post(&app, "/api/v1/auth/logout", Some(&web), json!({})).await;
+    assert_eq!(out.status, StatusCode::NO_CONTENT, "{}", out.text);
+    let sent = relay_revokes(&app);
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert!(
+        sent.contains(&RevokeTarget::TokenHash(sha256_hex(&web))),
+        "{sent:?}"
+    );
+    assert!(
+        sent.contains(&RevokeTarget::TokenHash(sha256_hex(&ticket))),
+        "{sent:?}"
+    );
+}
+
+/// M1: removing a machine and destroying an instance close the machine's
+/// sockets on the relay (its node and the clients attached to it).
+#[tokio::test]
+async fn relay_revoke_on_machine_remove_and_instance_destroy() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+    let (_, machine_id, _) = pair_node(&app, &web, "laptop").await;
+    relay_revokes(&app);
+    let r = call(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/machines/{machine_id}"),
+        Some(&web),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.text);
+    assert_eq!(
+        relay_revokes(&app),
+        vec![RevokeTarget::MachineId(machine_id)]
+    );
+
+    let (iid, _) = ready_instance(&app, &app.provider, &web, "cloud-ada").await;
+    let iid2 = iid.clone();
+    let imachine: String = app
+        .state
+        .db
+        .call(move |c| {
+            Ok(c.query_row(
+                "SELECT machine_id FROM instances WHERE id = ?1",
+                [&iid2],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    relay_revokes(&app);
+    let r = call(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/instances/{iid}"),
+        Some(&web),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(relay_revokes(&app), vec![RevokeTarget::MachineId(imachine)]);
+}
+
+/// M1: closing the account closes every socket it holds on the relay.
+#[tokio::test]
+async fn relay_revoke_on_account_close() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+    pair_node(&app, &web, "laptop").await;
+    let account = get(&app, "/api/v1/me", Some(&web)).await.body["account"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    relay_revokes(&app);
+    let r = close_by_cookie(&app, &web, "ada@example.com", true).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(relay_revokes(&app), vec![RevokeTarget::AccountId(account)]);
+}
+
+/// The wire: `POST <relay>/revoke` with the relay token and one field; a relay
+/// that refuses or is down never fails the request that revoked.
+#[tokio::test]
+async fn relay_revoke_wire_and_failure_is_swallowed() {
+    use axum::routing::post as axum_post;
+    use orrery_cloud::integrations::{HttpRelayHint, RelayHint, revoke_on_relay};
+    type Seen = std::sync::Arc<std::sync::Mutex<Vec<(Option<String>, Value)>>>;
+    let seen: Seen = Seen::default();
+    let s2 = seen.clone();
+    let relay = axum::Router::new().route(
+        "/revoke",
+        axum_post(
+            move |headers: axum::http::HeaderMap, body: axum::Json<Value>| {
+                let s2 = s2.clone();
+                async move {
+                    let auth = headers
+                        .get(header::AUTHORIZATION)
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_string);
+                    s2.lock().unwrap().push((auth, body.0));
+                    axum::Json(json!({ "closed": 1 }))
+                }
+            },
+        ),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, relay).await.unwrap() });
+
+    let hint = HttpRelayHint::new(
+        format!("http://{addr}/"),
+        "relay-secret".into(),
+        orrery_cloud::integrations::relay_http_client(None).unwrap(),
+    );
+    for t in [
+        RevokeTarget::TokenHash("ab12".into()),
+        RevokeTarget::MachineId("m-1".into()),
+        RevokeTarget::AccountId("a-1".into()),
+    ] {
+        hint.revoke(&t).await.unwrap();
+    }
+    let got = seen.lock().unwrap().clone();
+    let bearer = Some("Bearer relay-secret".to_string());
+    assert_eq!(
+        got,
+        vec![
+            (bearer.clone(), json!({ "token_hash": "ab12" })),
+            (bearer.clone(), json!({ "machine_id": "m-1" })),
+            (bearer, json!({ "account_id": "a-1" })),
+        ]
+    );
+
+    // Nothing listens there: the call fails, the helper only logs.
+    let dead = || {
+        HttpRelayHint::new(
+            "http://127.0.0.1:9".into(),
+            "relay-secret".into(),
+            orrery_cloud::integrations::relay_http_client(None).unwrap(),
+        )
+    };
+    assert!(
+        dead()
+            .revoke(&RevokeTarget::MachineId("m-1".into()))
+            .await
+            .is_err()
+    );
+    revoke_on_relay(&dead(), &[RevokeTarget::MachineId("m-1".into())]).await;
+
+    // A server whose relay is down still revokes the token and answers 204.
+    let app = TestApp::with(|_| {}, |s| s.relay = std::sync::Arc::new(dead()));
+    let web = sign_in(&app, "ada@example.com").await;
+    let phone = pair_client(&app, &web).await;
+    let id = token_id(&app, &web, "client", "phone").await;
+    let r = call(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/tokens/{id}"),
+        Some(&web),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.text);
+    assert_eq!(
+        get(&app, "/api/v1/me", Some(&phone)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+// ---------------------------------------------------------------- pairing source (I1)
+
+async fn pair_start_from(app: &TestApp, peer: Option<&str>, forwarded: Option<&str>) -> String {
+    let mut req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/pair/start")
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(f) = forwarded {
+        req = req.header("x-forwarded-for", f);
+    }
+    let mut req = req
+        .body(Body::from(
+            json!({ "kind": "client", "name": "phone" }).to_string(),
+        ))
+        .unwrap();
+    if let Some(p) = peer {
+        req.extensions_mut().insert(axum::extract::ConnectInfo(
+            p.parse::<std::net::SocketAddr>().unwrap(),
+        ));
+    }
+    let r = send(app, req).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text);
+    r.body["user_code"].as_str().unwrap().to_string()
+}
+
+async fn pair_shown(app: &TestApp, web: &str, code: &str) -> Value {
+    let r = get(app, &format!("/api/v1/pair/code/{code}"), Some(web)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.body
+}
+
+/// I1: the approval page sees where the pairing request came from and when.
+#[tokio::test]
+async fn pair_source_ip_shown_on_approval() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+    // The socket's peer; a forwarded header is not believed without a trusted proxy.
+    let code = pair_start_from(&app, Some("198.51.100.7:50123"), Some("203.0.113.9")).await;
+    let b = pair_shown(&app, &web, &code).await;
+    assert_eq!(b["source_ip"], "198.51.100.7");
+    assert!(b["started_at"].as_i64().unwrap() > 0, "{b}");
+    // An IPv4-mapped peer reads as IPv4.
+    let code = pair_start_from(&app, Some("[::ffff:198.51.100.8]:1"), None).await;
+    assert_eq!(
+        pair_shown(&app, &web, &code).await["source_ip"],
+        "198.51.100.8"
+    );
+    // Unknown: null, never a guess.
+    let code = pair_start_from(&app, None, None).await;
+    assert_eq!(
+        pair_shown(&app, &web, &code).await["source_ip"],
+        Value::Null
+    );
+
+    // Behind a trusted proxy: the last `X-Forwarded-For` hop.
+    let app = TestApp::with(|c| c.trust_proxy = true, |_| {});
+    let web = sign_in(&app, "ada@example.com").await;
+    let code = pair_start_from(&app, Some("10.0.0.2:1"), Some("192.0.2.1, 203.0.113.9")).await;
+    assert_eq!(
+        pair_shown(&app, &web, &code).await["source_ip"],
+        "203.0.113.9"
+    );
+    // A junk header falls back to the peer.
+    let code = pair_start_from(&app, Some("10.0.0.2:1"), Some("not-an-ip")).await;
+    assert_eq!(pair_shown(&app, &web, &code).await["source_ip"], "10.0.0.2");
 }

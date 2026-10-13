@@ -31,7 +31,7 @@ cargo test -p orrery-cloud --test api pairing    # one area; never the whole wor
 | `CLOUD_RELAY_ATTACH_URL` | `<CLOUD_RELAY_URL>/client`, else `<base, ws>/relay/attach` | Absolute WebSocket base clients attach to (`attach_ws_url`, `/me` `relay.attach_base_url`) |
 | `SMTP_URL` | unset | Recognised, not wired yet: mail goes to the log |
 | `CLOUD_METRICS_TOKEN` | unset | Bearer for `GET /metrics`; unset → loopback (not forwarded) only |
-| `CLOUD_TLS_CA` | unset | PEM CA trusted for calls to the relay (`/hint`), on top of the platform's roots (`../README.md`) |
+| `CLOUD_TLS_CA` | unset | PEM CA trusted for calls to the relay (`/hint`, `/revoke`), on top of the platform's roots (`../README.md`) |
 
 ### Limits
 
@@ -76,12 +76,12 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | GET | `/auth/github/callback?code&state` | `orrery_oauth_state` cookie | state = cookie, single use, unexpired → server-side code exchange → sign in, or link by GitHub id, else by a **verified primary** email → session cookie, 303 to `CLOUD_BASE_URL/` (nothing in the request picks where it lands). Refused → 303 to `CLOUD_BASE_URL/sign-in?error=<code>` (`bad_state`, `github_denied`, `github_failed`, `bad_callback`, `github_not_configured`), the reason in the server log, the page says what to do |
 | POST | `/auth/magic/start` `{email}` | — | 202 always; mails a one-time link (15 min) |
 | GET | `/auth/magic/verify?token` | — | consumes once → cookie, 303; reused/expired → 400 `link_used_or_expired` |
-| POST | `/auth/logout` | person | revokes the current token, clears the cookie |
+| POST | `/auth/logout` | person | revokes the current token (from a browser also its web-chat and relay-ticket tokens), clears the cookie; the relay closes their sockets (`/revoke {token_hash}`) |
 | GET | `/me` | person | account + scope |
-| GET / DELETE | `/tokens`, `/tokens/:id` | person | list / revoke web, client and node tokens |
-| DELETE | `/account` `{confirm}` | web (cookie + `X-CSRF-Token`; a client token → 403) | close the account: `confirm` is its email (any case; the GitHub login when it has none) or 400 `confirm_mismatch`; 409 `instance_creating` while a server is being created. Cancels the subscriptions, deletes every server through the provider (best effort: each failure logged and listed in `failures` with the provider's words), revokes every token, deletes the account row and with it machines, sessions, logs, config, the vault key, SSH keys, push subscriptions and billing lines; one `audit` log line (ids and counts). 200 `{closed, destroyed: {instances, instances_destroyed, subscriptions_cancelled, machines, sessions, session_logs, tokens, config_keys, vault_keys, ssh_keys, push_subscriptions}, failures, kept}` and the cookie cleared |
+| GET / DELETE | `/tokens`, `/tokens/:id` | person | list / revoke web, client and node tokens; a revoke also closes the token's relay sockets (`/revoke {token_hash}`) |
+| DELETE | `/account` `{confirm}` | web (cookie + `X-CSRF-Token`; a client token → 403) | close the account: `confirm` is its email (any case; the GitHub login when it has none) or 400 `confirm_mismatch`; 409 `instance_creating` while a server is being created. Cancels the subscriptions, deletes every server through the provider (best effort: each failure logged and listed in `failures` with the provider's words), revokes every token and closes the account's relay sockets (`/revoke {account_id}`), deletes the account row and with it machines, sessions, logs, config, the vault key, SSH keys, push subscriptions and billing lines; one `audit` log line (ids and counts). 200 `{closed, destroyed: {instances, instances_destroyed, subscriptions_cancelled, machines, sessions, session_logs, tokens, config_keys, vault_keys, ssh_keys, push_subscriptions}, failures, kept}` and the cookie cleared |
 | POST | `/pair/start` `{kind, name, os?, public_key?}` | — | `device_code`, `user_code` (`ABCD-EFGH`), `verification_uri`, `interval` 5, `expires_in` 600. Nodes send their ed25519 public key |
-| GET | `/pair/code/:user_code` | web | what is being paired (kind, name, os) |
+| GET | `/pair/code/:user_code` | web | what is being paired: `{kind, name, os, status, expires_at, started_at, source_ip}` — `source_ip` is the address that called `/pair/start` (the last `X-Forwarded-For` hop behind a trusted proxy), `null` when unknown |
 | POST | `/pair/approve`, `/pair/deny` `{user_code}` | web | |
 | POST | `/pair/poll` `{device_code}` | — | RFC 8628 errors (`authorization_pending`, `slow_down`, `access_denied`, `expired_token`, `invalid_grant`); once approved: client token, or node token + new `machine_id` |
 | GET | `/node/auth/challenge` | — | `{nonce, expires_in: 60}`: a single-use sign-in challenge (rate-limited with `/node/auth`) |
@@ -91,7 +91,7 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | GET | `/node/config` | node | merged `config.toml` (user layer, then machine layer), secrets decrypted, `no-store`; audited |
 | POST | `/node/notify` `{session_id, kind?}` | node | push `needs`/`done`/`failed` to the account's subscriptions (ids only) |
 | GET | `/machines`, `/machines/:id` | person | presence `online`/`offline`/`needs`, OS, size, repos, sessions, instance price |
-| DELETE | `/machines/:id` | person | remove + revoke its tokens; an instance → 409 `is_instance` (destroy it instead) |
+| DELETE | `/machines/:id` | person | remove + revoke its tokens + close its relay sockets (`/revoke {machine_id}`); an instance → 409 `is_instance` (destroy it instead) |
 | GET | `/sessions` | person | session summaries across machines, each with `metrics` |
 | GET | `/sessions/:machine/:session/metrics` | person | turns, tokens, cost, `duration_s`, `idle_s`, the container's CPU and memory, `last_error` (from the heartbeat) |
 | GET | `/sessions/:machine/:session/logs?since=<seq>` | person | the stored log tail (500 lines) after `since`; asks the node for newer lines with a `logs` command (see below) |
@@ -106,7 +106,7 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | POST | `/instances` `{name, size, region?}` | person | 202; billing item first, then provisioning in the background |
 | GET | `/instances[?all=true]`, `/instances/:id` | person | state, price, steps |
 | POST | `/instances/:id/power-off`, `/power-on` | person | `ready` ⇄ `off` (billing continues: the provider bills stopped servers) |
-| DELETE | `/instances/:id` | person | delete server, remove machine, revoke node tokens, end billing |
+| DELETE | `/instances/:id` | person | delete server, remove machine, revoke node tokens and close its relay sockets (`/revoke {machine_id}`), end billing |
 | POST | `/instances/join` `{join_token, public_key, os?, node_version?}` | one-time token | node token for the instance's node |
 | GET | `/billing` | person | live line items, `total_cents`, `next_invoice_date` (1st of next month, UTC) |
 | POST | `/relay/presence` `{machine_id, online}` | relay | presence change |

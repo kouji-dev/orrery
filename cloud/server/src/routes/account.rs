@@ -16,6 +16,7 @@ use crate::auth::{
 };
 use crate::crypto::{new_token, sha256_hex};
 use crate::error::{ApiError, ApiResult};
+use crate::integrations::{RevokeTarget, revoke_on_relay};
 use crate::new_id;
 use crate::web::MAGIC_LINK_EMAIL_WINDOW;
 
@@ -560,26 +561,47 @@ pub async fn magic_verify(
 pub async fn logout(State(state): State<AppState>, User(p): User) -> ApiResult<Response> {
     let now = state.now();
     let web = p.scope == Scope::Web;
-    state
+    let hashes = state
         .db
         .call(move |c| {
             let tx = c.transaction()?;
+            let mut hashes: Vec<String> = tx
+                .query_row(
+                    "SELECT hash FROM tokens WHERE id = ?1",
+                    [&p.token_id],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .into_iter()
+                .collect();
             tx.execute(
                 "UPDATE tokens SET revoked_at = ?1 WHERE id = ?2",
                 params![now, p.token_id],
             )?;
             if web {
+                const WEB_RELAY: &str =
+                    "account_id = ?1 AND scope = 'client' AND revoked_at IS NULL
+                       AND (label LIKE 'ticket:%' OR label LIKE 'Web chat · %')";
+                {
+                    let mut st =
+                        tx.prepare(&format!("SELECT hash FROM tokens WHERE {WEB_RELAY}"))?;
+                    let rows = st.query_map([&p.account_id], |r| r.get::<_, String>(0))?;
+                    for h in rows {
+                        hashes.push(h?);
+                    }
+                }
                 tx.execute(
-                    "UPDATE tokens SET revoked_at = ?1
-                     WHERE account_id = ?2 AND scope = 'client' AND revoked_at IS NULL
-                       AND (label LIKE 'ticket:%' OR label LIKE 'Web chat · %')",
-                    params![now, p.account_id],
+                    &format!("UPDATE tokens SET revoked_at = ?2 WHERE {WEB_RELAY}"),
+                    params![p.account_id, now],
                 )?;
             }
             tx.commit()?;
-            Ok(())
+            Ok(hashes)
         })
         .await?;
+    // Close what those tokens hold open on the relay now (security review M1).
+    let targets: Vec<RevokeTarget> = hashes.into_iter().map(RevokeTarget::TokenHash).collect();
+    revoke_on_relay(state.svc.relay.as_ref(), &targets).await;
     let mut resp = StatusCode::NO_CONTENT.into_response();
     if let Ok(v) = clear_cookie(&state).parse() {
         resp.headers_mut().insert(header::SET_COOKIE, v);
@@ -724,35 +746,40 @@ pub async fn revoke_token(
 ) -> ApiResult<StatusCode> {
     let now = state.now();
     let caller = p.scope;
-    state
+    let hash = state
         .db
         .call(move |c| {
-            let scope: Option<String> = c
+            let row: Option<(String, String)> = c
                 .query_row(
-                    "SELECT scope FROM tokens WHERE id = ?1 AND account_id = ?2 AND revoked_at IS NULL",
+                    "SELECT scope, hash FROM tokens WHERE id = ?1 AND account_id = ?2 AND revoked_at IS NULL",
                     params![id, p.account_id],
-                    |r| r.get(0),
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?;
-            match scope.as_deref() {
-                None => return Err(ApiError::not_found("token")),
+            let Some((scope, hash)) = row else {
+                return Err(ApiError::not_found("token"));
+            };
+            match scope.as_str() {
                 // A paired device may sign itself or another device out, never
                 // the browser: a stolen client token cannot lock the person
                 // out of the web app where they would revoke it.
-                Some("web") if caller != Scope::Web => {
+                "web" if caller != Scope::Web => {
                     return Err(ApiError::forbidden(
                         "a paired device cannot sign out a browser session; do it from the web app",
                     ));
                 }
-                Some(_) => {}
+                _ => {}
             }
             c.execute(
                 "UPDATE tokens SET revoked_at = ?1 WHERE id = ?2 AND account_id = ?3 AND revoked_at IS NULL",
                 params![now, id, p.account_id],
             )?;
-            Ok(())
+            Ok(hash)
         })
         .await?;
+    // The relay closes the sockets this token holds open now, not at its next
+    // re-check (security review M1).
+    revoke_on_relay(state.svc.relay.as_ref(), &[RevokeTarget::TokenHash(hash)]).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -953,6 +980,13 @@ pub async fn close(
             Ok(())
         })
         .await?;
+    // Every socket the account still holds on the relay closes now (security
+    // review M1): its nodes, its clients, its web chats.
+    revoke_on_relay(
+        state.svc.relay.as_ref(),
+        &[RevokeTarget::AccountId(p.account_id.clone())],
+    )
+    .await;
 
     let mut counts = h.counts;
     counts["instances_destroyed"] = json!(destroyed);

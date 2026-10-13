@@ -257,6 +257,10 @@ impl RelayHint for CountedHint {
         c.fetch_add(1, Ordering::Relaxed);
         r
     }
+
+    async fn revoke(&self, target: &crate::integrations::RevokeTarget) -> Result<(), String> {
+        self.inner.revoke(target).await
+    }
 }
 
 #[cfg(test)]

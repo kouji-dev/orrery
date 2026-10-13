@@ -265,6 +265,7 @@ pub async fn remove(
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
     let now = state.now();
+    let mid = id.clone();
     state
         .db
         .call(move |c| {
@@ -292,9 +293,17 @@ pub async fn remove(
             }
             forget_machine(&tx, now, &id)?;
             tx.commit()?;
-            Ok(StatusCode::NO_CONTENT)
+            Ok(())
         })
-        .await
+        .await?;
+    // Its node socket and the clients attached to it close now (security
+    // review M1).
+    crate::integrations::revoke_on_relay(
+        state.svc.relay.as_ref(),
+        &[crate::integrations::RevokeTarget::MachineId(mid)],
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Delete a machine row, its sessions and machine-layer config; revoke its tokens.

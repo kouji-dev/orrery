@@ -410,6 +410,53 @@ impl BillingProvider for MockBilling {
 #[async_trait]
 pub trait RelayHint: Send + Sync {
     async fn hint(&self, machine_id: &str, what: &str) -> Result<(), String>;
+
+    /// Tell the relay to close every open socket that matches now
+    /// (`POST <relay>/revoke`, `RELAY_TOKEN`; security review M1). Call it
+    /// through [`revoke_on_relay`], which never fails the request.
+    async fn revoke(&self, target: &RevokeTarget) -> Result<(), String>;
+}
+
+/// What `POST <relay>/revoke` closes: the sockets opened with one token, every
+/// socket of one machine (its node and the clients attached to it), or every
+/// socket of one account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RevokeTarget {
+    /// SHA-256 hex of the token, as `tokens.hash` stores it.
+    TokenHash(String),
+    MachineId(String),
+    AccountId(String),
+}
+
+impl RevokeTarget {
+    /// The `/revoke` body.
+    pub fn body(&self) -> serde_json::Value {
+        match self {
+            Self::TokenHash(h) => serde_json::json!({ "token_hash": h }),
+            Self::MachineId(m) => serde_json::json!({ "machine_id": m }),
+            Self::AccountId(a) => serde_json::json!({ "account_id": a }),
+        }
+    }
+}
+
+/// How long a revoke may hold the request it follows; the relay's own
+/// re-check (`RELAY_REVERIFY_SECS`) catches what a slow or missed call leaves.
+const REVOKE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Best effort: ask the relay to close the sockets each target names. A
+/// failure (no relay, unreachable, refused, slow) is logged and swallowed:
+/// the database change already happened, and the relay re-checks every open
+/// socket's token on its own within `RELAY_REVERIFY_SECS`.
+pub async fn revoke_on_relay(relay: &dyn RelayHint, targets: &[RevokeTarget]) {
+    for t in targets {
+        match tokio::time::timeout(REVOKE_WAIT, relay.revoke(t)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => tracing::warn!(target = ?t, error = %e,
+                "relay revoke failed; the relay's periodic re-check closes the socket instead"),
+            Err(_) => tracing::warn!(target = ?t,
+                "relay revoke timed out; the relay's periodic re-check closes the socket instead"),
+        }
+    }
 }
 
 /// The HTTP client this server calls the relay with: the platform's roots,
@@ -483,6 +530,22 @@ impl RelayHint for HttpRelayHint {
             Err(format!("relay hint: HTTP {}", resp.status()))
         }
     }
+
+    async fn revoke(&self, target: &RevokeTarget) -> Result<(), String> {
+        let resp = self
+            .http
+            .post(format!("{}/revoke", self.base))
+            .bearer_auth(&self.token)
+            .json(&target.body())
+            .send()
+            .await
+            .map_err(|e| format!("relay revoke: {e}"))?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            Err(format!("relay revoke: HTTP {}", resp.status()))
+        }
+    }
 }
 
 /// No relay configured: nodes find their work at the next heartbeat.
@@ -493,11 +556,18 @@ impl RelayHint for NoHint {
     async fn hint(&self, _machine_id: &str, _what: &str) -> Result<(), String> {
         Err("no relay configured".into())
     }
+
+    /// No relay, no open sockets to close.
+    async fn revoke(&self, _target: &RevokeTarget) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 #[derive(Default)]
 pub struct MemoryHint {
     pub sent: Mutex<Vec<(String, String)>>,
+    /// Every `/revoke` asked for, in order.
+    pub revoked: Mutex<Vec<RevokeTarget>>,
 }
 
 #[async_trait]
@@ -507,6 +577,14 @@ impl RelayHint for MemoryHint {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .push((machine_id.into(), what.into()));
+        Ok(())
+    }
+
+    async fn revoke(&self, target: &RevokeTarget) -> Result<(), String> {
+        self.revoked
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(target.clone());
         Ok(())
     }
 }

@@ -282,6 +282,10 @@ export interface PairInfo {
   os: string | null;
   status: string;
   expires_at: number;
+  /** When the device asked (epoch seconds). */
+  started_at: number;
+  /** The address the device asked from; `null` when the server could not tell. */
+  source_ip: string | null;
 }
 
 /** `POST /sessions`: the node is told through the relay's hint and starts it. */

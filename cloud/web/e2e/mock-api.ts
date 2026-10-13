@@ -305,7 +305,7 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
       return route.fulfill({ status: 204, body: "" });
     }
     const pc = /^\/pair\/code\/(.+)$/.exec(path);
-    if (pc) return json(200, { kind: "node", name: "studio-pc", os: "Windows 11", status: "pending", expires_at: NOW() + 600 });
+    if (pc) return json(200, { kind: "node", name: "studio-pc", os: "Windows 11", status: "pending", expires_at: NOW() + 600, started_at: NOW() - 120, source_ip: "198.51.100.7" });
     if (path === "/pair/approve") {
       st.machines.push({ id: "m-studio", name: "studio-pc", kind: "computer", os: "Windows 11", size: "8 cores · 32 GB", node_version: "0.25.0", repos: [], presence: "online", last_seen_at: NOW(), active_sessions: 0, created_at: NOW(), instance: null });
       return json(200, { status: "approved" });

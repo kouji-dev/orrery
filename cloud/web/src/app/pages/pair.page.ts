@@ -4,6 +4,7 @@ import { KjButtonComponent } from "@kouji-ui/components";
 import { KjIconDirective, KjInput } from "@kouji-ui/core";
 
 import { CloudApi, errorText } from "../api/cloud-api";
+import { ago } from "../lib/format";
 import type { PairInfo } from "../api/types";
 import { MarkComponent } from "../ui/mark.component";
 import { normalizeCode } from "./add-machine.page";
@@ -32,7 +33,8 @@ type Phase = "enter" | "checking" | "confirm" | "approved" | "denied" | "failed"
               <i [kjIcon]="i.kind === 'node' ? 'monitor' : 'phone'" class="ico-15 accent"></i>
               <div class="col"><b class="w500">{{ i.name }}</b><span class="small muted">{{ i.kind === 'node' ? 'machine' : 'client' }}@if (i.os) { · {{ i.os }}} · code <span class="mono">{{ code() }}</span></span></div>
             </div>
-            <p class="small faint">Only approve a code you just saw on your own device.</p>
+            <p class="small muted pair-origin">From {{ i.source_ip ?? 'an unknown address' }}, {{ ago(i.started_at) === 'now' ? 'just now' : ago(i.started_at) + ' ago' }}</p>
+            <p class="small faint">Only approve a code you just saw on your own device, from where you are.</p>
             <div class="row-gap">
               <kj-button kjVariant="default" [kjLoading]="busy()" (click)="decide(true)"><i kjIcon="check" class="ico-13"></i>Approve</kj-button>
               <kj-button kjVariant="danger-soft" [kjDisabled]="busy()" (click)="decide(false)">Deny</kj-button>
@@ -71,6 +73,7 @@ export class PairPage {
   protected readonly error = signal("");
   protected readonly busy = signal(false);
   protected readonly normalize = normalizeCode;
+  protected readonly ago = ago;
 
   constructor() {
     effect(() => {

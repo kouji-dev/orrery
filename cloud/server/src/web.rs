@@ -431,6 +431,38 @@ pub fn bucket_addr(addr: &str) -> String {
     }
 }
 
+/// The address a request came from, as itself (not bucketed like
+/// [`bucket_addr`]): the last `X-Forwarded-For` hop when a proxy is trusted
+/// (`CLOUD_TRUST_PROXY`, `CLOUD_TRUST_FORWARDED`), else the socket's peer.
+/// `None` when neither names a valid address.
+pub fn source_ip(
+    state: &AppState,
+    headers: &HeaderMap,
+    peer: Option<SocketAddr>,
+) -> Option<String> {
+    if state.cfg.trust_proxy || state.cfg.web_limits.trust_forwarded {
+        let last = headers
+            .get_all("x-forwarded-for")
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(','))
+            .map(str::trim)
+            .rfind(|v| !v.is_empty());
+        if let Some(ip) = last.and_then(|v| v.parse::<IpAddr>().ok()) {
+            return Some(canonical_ip(ip).to_string());
+        }
+    }
+    peer.map(|p| canonical_ip(p.ip()).to_string())
+}
+
+/// An IPv4-mapped IPv6 address as the IPv4 address it is.
+fn canonical_ip(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
+        v4 => v4,
+    }
+}
+
 fn client_addr(state: &AppState, limits: &WebLimits, req: &Request) -> String {
     if state.cfg.trust_proxy || limits.trust_forwarded {
         if let Some(last) = req

@@ -78,10 +78,14 @@ relay; a stolen cookie is the whole account.
   only when the base URL is https (`server/config.rs:179`, warned at `server/main.rs:188`).
 - Device-code pairing: 10-minute codes, hashed, consumed once, 5 s poll with `slow_down` —
   `server/routes/pair.rs:22-23,75-88,248-266`; the paired public key is validated (`:34-38`).
-  The approval lookup also answers `started_at`, when the request began (review I1, server half,
-  `server/routes/pair.rs:153`; the web page does not draw it yet, and the starting address is not
-  stored); `os` is capped at 64 printable characters like the heartbeat's fields (review I8,
-  `:66`). Test: `api` `pairing_flow_node_and_client`.
+  The approval page shows where and when the request started (review I1, fixed 2026-10-13):
+  `POST /pair/start` stores the caller's address (`source_ip`, migration `0007_pair_source.sql`;
+  `server/routes/pair.rs:86`, `server/web.rs:438` `source_ip`: the socket's peer, or the last
+  `X-Forwarded-For` hop only behind a trusted proxy, IPv4-mapped read as IPv4, `null` when unknown),
+  the lookup answers it with `started_at` (`server/routes/pair.rs:150-160`), and `/pair` draws "From
+  <ip>, <n> ago" above Approve (`web/src/app/pages/pair.page.ts`). `os` is capped at 64 printable
+  characters like the heartbeat's fields (review I8, `:66`). Tests: `api`
+  `pairing_flow_node_and_client`, `pair_source_ip_shown_on_approval`; web e2e `pair.spec.ts`.
 - Magic links: 15 minutes, hashed, one use, same answer whether the address exists —
   `server/routes/account.rs:22,233-242,274-283,199-205`. GitHub OAuth `state` used once (`:95-98`).
 - Sign-in is bound to the browser that started it (login CSRF; review M3, fixed 2026-10-13). A
@@ -163,8 +167,16 @@ relay; a stolen cookie is the whole account.
   machine or account covers it. Tests: `relay` `relay_reverify_closes_a_revoked_socket`,
   `relay_revoke_closes_matching_sockets_at_once`, `relay_cache_ends_with_the_token`;
   `server::tests` `a_cached_answer_ends_with_its_token`, `lru_evicts_the_least_recently_used_not_everything`.
-  **Cloud half open:** `revoke_token`, machine `remove` and account `close` do not call `/revoke`
-  yet, so until they do a revocation reaches an open socket at its next re-check (≤ 5 min).
+  Cloud half fixed 2026-10-13: every revocation calls `/revoke` right after its database change
+  (`server/integrations.rs:450` `revoke_on_relay`, `:534` `HttpRelayHint::revoke`) —
+  `revoke_token` with the token's `tokens.hash` (`server/routes/account.rs:782`), sign-out with the
+  caller's hash and, from a browser, its web-chat and ticket hashes (`:604`), machine removal and
+  instance destroy with `machine_id` (`server/routes/machines.rs:301`,
+  `server/routes/instances.rs:877`), account closure with `account_id` (`account.rs:985`). Best
+  effort: no relay configured is a no-op, a failure or a call over 5 s is logged and the request
+  still succeeds; the re-check above closes what a missed call leaves (≤ 5 min). Tests: `api`
+  `relay_revoke_on_token_revoke_and_logout`, `relay_revoke_on_machine_remove_and_instance_destroy`,
+  `relay_revoke_on_account_close`, `relay_revoke_wire_and_failure_is_swallowed`.
 - Relay tickets are single use (review L4, server half, fixed 2026-10-13): `/relay/verify` spends a
   ticket as it admits it (label `ticket:` → `ticket-used:`, `server/routes/relay.rs:90`), a spent
   one is refused, and the answer carries the token's `expires_at`. Relay half fixed 2026-10-13: the

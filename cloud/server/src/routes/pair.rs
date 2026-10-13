@@ -7,8 +7,10 @@
 //!    a node token (plus its machine id) or a client token.
 
 use axum::Json;
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use std::net::SocketAddr;
+
+use axum::extract::{ConnectInfo, Path, State};
+use axum::http::{HeaderMap, StatusCode};
 use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -50,6 +52,8 @@ pub fn clean_name(name: &str) -> ApiResult<String> {
 
 pub async fn start(
     State(state): State<AppState>,
+    peer: Option<ConnectInfo<SocketAddr>>,
+    headers: HeaderMap,
     Json(b): Json<Start>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let kind = match b.kind.as_str() {
@@ -78,6 +82,8 @@ pub async fn start(
     let now = state.now();
     let hash = sha256_hex(&device_code);
     let os = b.os;
+    // Shown on the approval page (security review I1).
+    let source = crate::web::source_ip(&state, &headers, peer.map(|c| c.0));
     let code = state
         .db
         .call(move |c| {
@@ -85,9 +91,9 @@ pub async fn start(
             for _ in 0..8 {
                 let code = user_code();
                 let r = c.execute(
-                    "INSERT INTO pairings (id, device_hash, user_code, kind, name, os, public_key, status, created_at, expires_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9)",
-                    params![new_id(), hash, code, kind, name, os, public_key, now, now + PAIR_TTL],
+                    "INSERT INTO pairings (id, device_hash, user_code, kind, name, os, public_key, status, created_at, expires_at, source_ip)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9, ?10)",
+                    params![new_id(), hash, code, kind, name, os, public_key, now, now + PAIR_TTL, source],
                 );
                 match r {
                     Ok(_) => return Ok(code),
@@ -127,9 +133,9 @@ fn normalize_code(code: &str) -> String {
     }
 }
 
-/// What the person is about to approve: the device's name, kind and OS, and
-/// when the request started (security review I1), so a stale or unexpected
-/// request stands out.
+/// What the person is about to approve: the device's name, kind and OS, when
+/// the request started and the address it came from (`source_ip`, `null` when
+/// unknown; security review I1), so a stale or unexpected request stands out.
 pub async fn show(
     State(state): State<AppState>,
     WebUser(_): WebUser,
@@ -141,7 +147,7 @@ pub async fn show(
         .db
         .call(move |c| {
             Ok(c.query_row(
-                "SELECT kind, name, os, status, expires_at, created_at FROM pairings WHERE user_code = ?1 AND expires_at > ?2",
+                "SELECT kind, name, os, status, expires_at, created_at, source_ip FROM pairings WHERE user_code = ?1 AND expires_at > ?2",
                 params![code, now],
                 |r| {
                     Ok(json!({
@@ -151,6 +157,7 @@ pub async fn show(
                         "status": r.get::<_, String>(3)?,
                         "expires_at": r.get::<_, i64>(4)?,
                         "started_at": r.get::<_, i64>(5)?,
+                        "source_ip": r.get::<_, Option<String>>(6)?,
                     }))
                 },
             )
