@@ -9,6 +9,7 @@ import { provideRouter, withComponentInputBinding, withInMemoryScrolling } from 
 import { KJ_BUTTON_DEFAULTS, provideKjButton } from "@kouji-ui/core";
 
 import { routes } from "./app.routes";
+import { Pwa } from "./state/pwa";
 import { ThemeService } from "./state/theme";
 import { provideCloudIcons } from "./ui/icons";
 
@@ -30,6 +31,8 @@ export const appConfig: ApplicationConfig = {
     provideCloudIcons(),
     provideAppInitializer(() => {
       inject(ThemeService);
+      // Early, so the browser's install prompt is caught when it fires.
+      inject(Pwa);
     }),
   ],
 };

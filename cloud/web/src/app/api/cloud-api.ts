@@ -4,11 +4,16 @@ import type {
   Billing,
   ConfigLayer,
   Instance,
+  KeyWrite,
   Machine,
   Me,
   PairInfo,
+  PairStart,
+  PairToken,
   SessionSummary,
   Sizes,
+  SshKey,
+  SshKeyRef,
   StartSession,
   StartedSession,
   Token,
@@ -19,6 +24,27 @@ export const FETCH = new InjectionToken<typeof fetch>("FETCH", {
   providedIn: "root",
   factory: () => (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init),
 });
+
+/**
+ * The `orrery_csrf` cookie's value (readable by the page, unlike the session
+ * cookie). Every cookie-authenticated write sends it back as `X-CSRF-Token`
+ * (cloud/README.md, Security notes). Swappable in specs.
+ */
+export const CSRF_COOKIE = new InjectionToken<() => string | null>("CSRF_COOKIE", {
+  providedIn: "root",
+  factory: () => () => readCookie("orrery_csrf"),
+});
+
+export function readCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  for (const part of document.cookie.split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return decodeURIComponent(v.join("=")) || null;
+  }
+  return null;
+}
+
+const WRITE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /** Where the API lives. Same origin by default (the server serves the app, or the dev proxy forwards). */
 export const API_BASE = new InjectionToken<string>("API_BASE", { providedIn: "root", factory: () => "/api/v1" });
@@ -56,6 +82,9 @@ export function errorText(e: unknown): string {
 export class CloudApi {
   private readonly fetchFn = inject(FETCH);
   private readonly base = inject(API_BASE);
+  private readonly csrfCookie = inject(CSRF_COOKIE);
+  /** From `GET /csrf` when the cookie is not readable. */
+  private csrf: string | null = null;
 
   // ── accounts ─────────────────────────────────────────────────────────
   me(): Promise<Me> {
@@ -65,8 +94,27 @@ export class CloudApi {
   githubStartUrl(): string {
     return `${this.base}/auth/github/start`;
   }
+  /**
+   * Whether GitHub sign-in is on: the start route answers a redirect, or
+   * `503 github_not_configured` with what to do. Asked before leaving the
+   * page, so a server without GitHub never shows raw JSON.
+   */
+  async githubReady(): Promise<string | null> {
+    try {
+      const res = await this.fetchFn(this.githubStartUrl(), { method: "GET", credentials: "include", redirect: "manual" });
+      if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) return null;
+      const body = safeJson(await res.text()) as { message?: string } | null;
+      return body?.message ?? `GitHub sign-in answered ${res.status}.`;
+    } catch {
+      return "Orrery Cloud is unreachable. Check your connection and try again.";
+    }
+  }
   async magicStart(email: string): Promise<void> {
     await this.call("POST", "/auth/magic/start", { email });
+  }
+  /** The display currency and the name. Answers the new `/me`. */
+  updateMe(patch: { display_currency?: string; name?: string }): Promise<Me> {
+    return this.call("PATCH", "/me", patch);
   }
   async logout(): Promise<void> {
     await this.call("POST", "/auth/logout");
@@ -88,6 +136,13 @@ export class CloudApi {
   async pairDeny(userCode: string): Promise<void> {
     await this.call("POST", "/pair/deny", { user_code: userCode });
   }
+  /** A device code for this browser itself (its relay client token). */
+  pairStart(kind: "client", name: string): Promise<PairStart> {
+    return this.call("POST", "/pair/start", { kind, name });
+  }
+  pairPoll(deviceCode: string): Promise<PairToken> {
+    return this.call("POST", "/pair/poll", { device_code: deviceCode });
+  }
 
   // ── machines and sessions ────────────────────────────────────────────
   async machines(): Promise<Machine[]> {
@@ -99,9 +154,16 @@ export class CloudApi {
   async sessions(): Promise<SessionSummary[]> {
     return (await this.call<{ sessions: SessionSummary[] }>("GET", "/sessions")).sessions;
   }
-  /** Not in cloud/server yet (plan 02): see [`StartSession`]. */
+  /** 202: the node is told through the relay; 409 `machine_offline`. */
   startSession(body: StartSession): Promise<StartedSession> {
     return this.call("POST", "/sessions", body);
+  }
+  stopSession(machine: string, session: string): Promise<{ state: "stopping" | "cancelled" }> {
+    return this.call("POST", `/sessions/${enc(machine)}/${enc(session)}/stop`);
+  }
+  /** The node restarts itself; `hard` reboots an instance's server. */
+  restartMachine(id: string, hard = false): Promise<{ restart: "node" | "reboot"; woken: boolean }> {
+    return this.call("POST", `/machines/${enc(id)}/restart`, hard ? { hard: true } : {});
   }
 
   // ── config (harness decision 0003: every edit is a key) ─────────────
@@ -111,6 +173,10 @@ export class CloudApi {
   putUserKey(key: string, value: unknown, secret?: boolean): Promise<ConfigLayer> {
     return this.call("PUT", "/config", secret === undefined ? { key, value } : { key, value, secret });
   }
+  /** Several keys at once: if one is refused, none is written. */
+  putUserKeys(keys: readonly KeyWrite[], remove: readonly string[] = []): Promise<ConfigLayer> {
+    return this.call("PUT", "/config", batch(keys, remove));
+  }
   async deleteUserKey(key: string): Promise<void> {
     await this.call("DELETE", `/config/keys/${enc(key)}`);
   }
@@ -119,6 +185,9 @@ export class CloudApi {
   }
   putMachineKey(id: string, key: string, value: unknown, secret?: boolean): Promise<ConfigLayer> {
     return this.call("PUT", `/machines/${enc(id)}/config`, secret === undefined ? { key, value } : { key, value, secret });
+  }
+  putMachineKeys(id: string, keys: readonly KeyWrite[], remove: readonly string[] = []): Promise<ConfigLayer> {
+    return this.call("PUT", `/machines/${enc(id)}/config`, batch(keys, remove));
   }
   async deleteMachineKey(id: string, key: string): Promise<void> {
     await this.call("DELETE", `/machines/${enc(id)}/config/keys/${enc(key)}`);
@@ -134,8 +203,8 @@ export class CloudApi {
   instance(id: string): Promise<Instance> {
     return this.call("GET", `/instances/${enc(id)}`);
   }
-  createInstance(name: string, size: string, region: string): Promise<Instance> {
-    return this.call("POST", "/instances", { name, size, region });
+  createInstance(name: string, size: string, region: string, sshKeys: readonly string[] = []): Promise<Instance> {
+    return this.call("POST", "/instances", sshKeys.length ? { name, size, region, ssh_keys: sshKeys } : { name, size, region });
   }
   async powerOff(id: string): Promise<void> {
     await this.call("POST", `/instances/${enc(id)}/power-off`);
@@ -149,12 +218,50 @@ export class CloudApi {
   billing(): Promise<Billing> {
     return this.call("GET", "/billing");
   }
+  /** Stripe's hosted page to put a card on file; it comes back to `/settings?card=added`. */
+  async cardSetupUrl(): Promise<string> {
+    return (await this.call<{ url: string }>("POST", "/billing/card")).url;
+  }
+
+  // ── SSH keys (decision 0008: optional, keys only) ────────────────────
+  async sshKeys(): Promise<SshKey[]> {
+    return (await this.call<{ ssh_keys: SshKey[] }>("GET", "/ssh-keys")).ssh_keys;
+  }
+  addSshKey(publicKey: string, name?: string): Promise<SshKeyRef> {
+    return this.call("POST", "/ssh-keys", name ? { public_key: publicKey, name } : { public_key: publicKey });
+  }
+  async removeSshKey(id: string): Promise<void> {
+    await this.call("DELETE", `/ssh-keys/${enc(id)}`);
+  }
+  /** Opens port 22 to these keys, or shuts it with none. */
+  setInstanceSshKeys(instance: string, keyIds: readonly string[]): Promise<{ ssh_keys: SshKeyRef[]; port_22: "open" | "closed" }> {
+    return this.call("PUT", `/instances/${enc(instance)}/ssh-keys`, { key_ids: keyIds });
+  }
+
+  // ── push ─────────────────────────────────────────────────────────────
+  /** The VAPID public key for `PushManager.subscribe`; 503 `push_not_configured` when off. */
+  async vapidKey(): Promise<string> {
+    return (await this.call<{ public_key: string }>("GET", "/push/vapid")).public_key;
+  }
+  pushSubscribe(sub: { endpoint: string; keys: { p256dh: string; auth: string } }): Promise<{ id: string }> {
+    return this.call("POST", "/push/subscriptions", sub);
+  }
+  async pushSubscriptions(): Promise<{ id: string; endpoint: string; created_at: number }[]> {
+    return (await this.call<{ subscriptions: { id: string; endpoint: string; created_at: number }[] }>("GET", "/push/subscriptions")).subscriptions;
+  }
+  async pushUnsubscribe(id: string): Promise<void> {
+    await this.call("DELETE", `/push/subscriptions/${enc(id)}`);
+  }
 
   // ── transport ────────────────────────────────────────────────────────
-  private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async call<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
     let res: Response;
     const headers: Record<string, string> = { Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (WRITE.has(method)) {
+      const token = this.csrfCookie() ?? this.csrf;
+      if (token) headers["X-CSRF-Token"] = token;
+    }
     try {
       res = await this.fetchFn(`${this.base}${path}`, {
         method,
@@ -169,10 +276,27 @@ export class CloudApi {
     const json: unknown = text ? safeJson(text) : null;
     if (!res.ok) {
       const e = (json ?? {}) as { error?: string; message?: string };
+      // A stale or missing CSRF token: ask the server for it once, and try again.
+      if (res.status === 403 && e.error === "csrf" && !retried) {
+        this.csrf = await this.fetchCsrf();
+        if (this.csrf) return this.call<T>(method, path, body, true);
+      }
       throw new ApiError(res.status, e.error ?? `http_${res.status}`, e.message ?? `${method} ${path} failed (${res.status}).`);
     }
     return json as T;
   }
+
+  private async fetchCsrf(): Promise<string | null> {
+    try {
+      return (await this.call<{ token: string | null }>("GET", "/csrf")).token;
+    } catch {
+      return null;
+    }
+  }
+}
+
+function batch(keys: readonly KeyWrite[], remove: readonly string[]): { keys: KeyWrite[]; delete?: string[] } {
+  return remove.length ? { keys: [...keys], delete: [...remove] } : { keys: [...keys] };
 }
 
 function enc(s: string): string {

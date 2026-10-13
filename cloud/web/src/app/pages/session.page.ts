@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, injec
 import { KjSheetRef, KjSheetService } from "@kouji-ui/components";
 import { type ChatConnection, type ChatState, OrreryChatComponent, OrrerySessionRailComponent } from "@orrery/chat";
 
+import { DEFAULT_AGENT } from "../lib/catalog";
 import { ConsentSheetComponent, type ConsentItem, InfoSheetComponent } from "../shell/sheets";
 import { CloudStore } from "../state/cloud.store";
 import { LayoutService } from "../state/layout";
@@ -22,6 +23,9 @@ import { UiStore } from "../state/ui.store";
   imports: [OrreryChatComponent, OrrerySessionRailComponent],
   host: { class: "page session-page" },
   template: `
+    @if (status(); as st) {
+      <div class="session-status" role="status"><span class="live-dot"></span>{{ st }}</div>
+    }
     @if (connection(); as c) {
       <orrery-chat class="cw-chat" [connection]="c" [address]="address()" [machine]="machineName()" (ready)="chat.set($event)">
         @if (!layout.phone()) {
@@ -45,6 +49,8 @@ export class SessionPage {
 
   protected readonly chat = signal<ChatState | null>(null);
   protected readonly connection = signal<ChatConnection | null>(null);
+  /** Starting on the node, reconnecting to the relay: what the chat is waiting for. */
+  protected readonly status = signal<string | null>(null);
 
   protected readonly address = computed(() => `${this.machine()}/${this.session()}`);
   protected readonly machineName = computed(() => {
@@ -74,7 +80,8 @@ export class SessionPage {
         this.closeSheet();
         this.shownFor = new Set();
         this.chat.set(null);
-        this.connection.set(m && s ? this.streams.open(m, s) : null);
+        this.status.set(null);
+        this.connection.set(m && s ? this.streams.open(m, s, (st) => this.status.set(st)) : null);
       });
     });
     effect(() => {
@@ -82,13 +89,13 @@ export class SessionPage {
       const repo = this.summary()?.repo;
       this.ui.crumbs.set(s ? [repo && repo !== "—" ? repo.split("/").pop()! : "Sessions", s] : ["Sessions"]);
       this.ui.phoneSession.set(
-        s ? { id: s, sub: `${this.machineName() ?? ""} · ${this.summary()?.agent ?? "main"}`, state: this.summary()?.state ?? "running", label: this.summary()?.label ?? "" } : null,
+        s ? { id: s, sub: `${this.machineName() ?? ""} · ${this.summary()?.agent ?? DEFAULT_AGENT}`, state: this.summary()?.state ?? "running", label: this.summary()?.label ?? "" } : null,
       );
     });
-    // Phone: a consent goes to the bottom sheet, once per prompt.
+    // Phone, or opened from a push (`?review=1`): a consent goes to the bottom sheet, once per prompt.
     effect(() => {
       const item = this.pendingConsent();
-      const phone = this.layout.phone();
+      const phone = this.layout.phone() || !!this.review();
       untracked(() => {
         if (!phone || !item || this.shownFor.has(item.prompt.id)) return;
         this.shownFor.add(item.prompt.id);
@@ -115,7 +122,7 @@ export class SessionPage {
       ariaLabel: "Permission request",
       data: {
         item,
-        where: `${this.machineName() ?? ""} · agent ${this.summary()?.agent ?? "main"}`,
+        where: `${this.machineName() ?? ""} · agent ${this.summary()?.agent ?? DEFAULT_AGENT}`,
         answer: (prompt: string, answer: Parameters<ChatState["answer"]>[1]) => void chat?.answer(prompt, answer),
       },
     });

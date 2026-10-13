@@ -1,9 +1,12 @@
 /**
  * cloud/server, mocked by route interception: an in-memory account with the
  * prototype's machines and sessions (design/CloudApp-00), answering
- * `/api/v1/*` with the server's shapes (cloud/server/README.md). The relay's
- * WebSocket is mocked too: a HelloAck, then a conformance scenario's frames.
- * No server, no relay, no network.
+ * `/api/v1/*` with the server's shapes (cloud/server/README.md, API
+ * additions). Like the server, a cookie-authenticated write without the
+ * `orrery_csrf` cookie's value in `X-CSRF-Token` is refused (403 `csrf`).
+ * The relay's WebSocket is mocked too: it checks the client token the app
+ * minted (pair start → approve → poll), then a HelloAck and a conformance
+ * scenario's frames. No server, no relay, no network.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -35,8 +38,14 @@ export interface MockState {
   provisionPolls: number;
   /** Frames the relay mock plays to an attached chat. */
   scenario: string;
-  /** Whether `POST /sessions` exists (it does not on cloud/server yet). */
-  canStartSessions: boolean;
+  /** Machines `POST /sessions` answers 409 `machine_offline` for (gone offline since the list loaded). */
+  offlineOnStart: string[];
+  /** Hellos the relay mock received (the token rides in them). */
+  hellos: Record<string, unknown>[];
+  /** Writes refused for a missing or wrong CSRF token. */
+  csrfRefused: number;
+  /** The account's display currency (`PATCH /me`). */
+  currency: string;
   /** Stop the scenario after the first frame with this CUSTOM name (a consent left waiting). */
   stopAfter: string | null;
 }
@@ -48,9 +57,9 @@ export function defaultState(): MockState {
   return {
     signedIn: true,
     machines: [
-      { id: "m-desk", name: "narut-desktop", kind: "computer", os: "Windows 11", size: "16 cores · 64 GB", node_version: "0.25.0", repos: ["kouji-dev/orrery", "kouji-dev/kouji-ui"], presence: "online", last_seen_at: now - 5, active_sessions: 2, created_at: now - 864000, instance: null },
-      { id: "m-cloud1", name: "cloud-orrery-1", kind: "instance", os: "Ubuntu 24.04", size: "cx22", node_version: "0.25.0", repos: ["kouji-dev/orrery"], presence: "needs", last_seen_at: now - 3, active_sessions: 1, created_at: now - 11520, instance: { id: "i-1", state: "ready", monthly_cents: 835, currency: "EUR", region: "fsn1" } },
-      { id: "m-build", name: "build-box", kind: "computer", os: "macOS 15", size: "M2 · 16 GB", node_version: "0.24.9", repos: ["kouji-dev/orrery"], presence: "offline", last_seen_at: now - 7200, active_sessions: 0, created_at: now - 864000, instance: null },
+      { id: "m-desk", name: "narut-desktop", kind: "computer", os: "Windows 11", size: "16 cores · 64 GB", node_version: "0.25.0", repos: ["kouji-dev/orrery", "kouji-dev/kouji-ui"], presence: "online", last_seen_at: now - 5, active_sessions: 2, created_at: now - 864000, instance: null, extensions: EXT, uptime_s: 93_600, latency_ms: 18, location: "Paris, FR", restart_requested_at: null },
+      { id: "m-cloud1", name: "cloud-orrery-1", kind: "instance", os: "Ubuntu 24.04", size: "cx22", node_version: "0.25.0", repos: ["kouji-dev/orrery"], presence: "needs", last_seen_at: now - 3, active_sessions: 1, created_at: now - 11520, instance: { id: "i-1", state: "ready", monthly_cents: 835, currency: "EUR", region: "fsn1" }, extensions: EXT, uptime_s: 11_000, latency_ms: 31, location: "fsn1", restart_requested_at: null },
+      { id: "m-build", name: "build-box", kind: "computer", os: "macOS 15", size: "M2 · 16 GB", node_version: "0.24.9", repos: ["kouji-dev/orrery"], presence: "offline", last_seen_at: now - 7200, active_sessions: 0, created_at: now - 864000, instance: null, extensions: [], uptime_s: null, latency_ms: null, location: null, restart_requested_at: null },
     ],
     sessions: [
       { machine_id: "m-cloud1", id: "api-refactor", title: "Wants to run pnpm add -D supertest", repo: "kouji-dev/orrery", agent: "main", state: "waiting", needs_you: true, updated_at: now - 40 },
@@ -58,7 +67,7 @@ export function defaultState(): MockState {
       { machine_id: "m-desk", id: "kouji-ui-tabs", title: "Left 2 review comments on keyboard support", repo: "kouji-dev/kouji-ui", agent: "reviewer", state: "done", needs_you: false, updated_at: now - 1080 },
     ],
     instances: [
-      { id: "i-1", name: "cloud-orrery-1", size: "cx22", size_label: "Small", region: "fsn1", provider: "hetzner", provider_server_id: "1", ipv4: null, state: "ready", failure: null, machine_id: "m-cloud1", price: { provider_cents: 435, fee_cents: 400, monthly_cents: 835, currency: "EUR" }, created_at: now - 11520, destroyed_at: null },
+      { id: "i-1", name: "cloud-orrery-1", size: "cx22", size_label: "Small", region: "fsn1", provider: "hetzner", provider_server_id: "1", ipv4: null, state: "ready", failure: null, machine_id: "m-cloud1", price: { provider_cents: 435, fee_cents: 400, monthly_cents: 835, currency: "EUR", display: eur(835) }, ssh_keys: [], created_at: now - 11520, destroyed_at: null },
     ],
     user: [
       { key: "providers.anthropic.apiKey", value: null, secret: true, masked: "••••x9Qa", updated_at: now - 86400 },
@@ -71,18 +80,50 @@ export function defaultState(): MockState {
     writes: [],
     provisionPolls: 1,
     scenario: "ui-consent",
-    canStartSessions: true,
+    offlineOnStart: [],
+    hellos: [],
+    csrfRefused: 0,
+    currency: "EUR",
     stopAfter: null,
   };
 }
 
+/** What the nodes report they have installed (`/node/heartbeat` `extensions`). */
+const EXT = [
+  { id: "git", version: "1.4.0", enabled: true, kind: "tools" },
+  { id: "web-search", version: "0.3.1", enabled: false, kind: "tools" },
+  { id: "agents", version: "0.25.0", enabled: true, kind: "tools" },
+];
+
+/** The server's `display` for an EUR amount shown in EUR. */
+function eur(cents: number) {
+  return { currency: "EUR", cents, rate: 1, approximate: false };
+}
+
+/** The server's fixed rates (cloud/server/src/currency.rs). */
+const RATES: Record<string, number> = { EUR: 1, USD: 1.08, GBP: 0.85, CHF: 0.95, CAD: 1.48, JPY: 162 };
+
+/** `display` for an EUR amount in `currency`, as the server converts it. */
+function shownIn(currency: string, cents: number) {
+  const rate = RATES[currency] ?? 1;
+  return { currency, cents: Math.round(cents * rate * (currency === "JPY" ? 0.01 : 1)), rate, approximate: currency !== "EUR" };
+}
+
+/** The CSRF cookie the mock "server" set at sign-in. */
+export const CSRF = "csrf-mock-token";
+/** The relay client token the mock mints for the web chat. */
+export const CLIENT_TOKEN = "occ_web_chat";
+
 const SIZES = {
   currency: "EUR",
+  display_currency: "EUR",
+  display_currencies: ["EUR", "USD", "GBP", "CHF", "CAD", "JPY"],
+  card_required: false,
   regions: ["fsn1", "nbg1", "hel1"],
   sizes: [
-    { id: "cx22", label: "Small", vcpu: 2, memory_gb: 4, disk_gb: 40, fits: "up to 2 agents at once", provider_cents: 435, fee_cents: 400, total_cents: 835, currency: "EUR" },
-    { id: "cx32", label: "Medium", vcpu: 4, memory_gb: 8, disk_gb: 80, fits: "up to 5 agents at once", provider_cents: 809, fee_cents: 600, total_cents: 1409, currency: "EUR" },
-    { id: "cx42", label: "Large", vcpu: 8, memory_gb: 16, disk_gb: 160, fits: "up to 10 agents at once", provider_cents: 1619, fee_cents: 900, total_cents: 2519, currency: "EUR" },
+    { id: "cx22", label: "Small", vcpu: 2, memory_gb: 4, disk_gb: 40, fits: "up to 2 agents at once", provider_cents: 435, fee_cents: 400, total_cents: 835, currency: "EUR", display: eur(835) },
+    { id: "cx32", label: "Medium", vcpu: 4, memory_gb: 8, disk_gb: 80, fits: "up to 5 agents at once", provider_cents: 809, fee_cents: 600, total_cents: 1409, currency: "EUR", display: eur(1409) },
+    { id: "cx42", label: "Large", vcpu: 8, memory_gb: 16, disk_gb: 160, fits: "up to 10 agents at once", provider_cents: 1619, fee_cents: 900, total_cents: 2519, currency: "EUR", display: eur(2519) },
   ],
 };
 
@@ -114,10 +155,26 @@ function put(keys: Key[], body: { key: string; value: unknown; secret?: boolean 
   else keys.push(k);
 }
 
+/** A `PUT` body, one key or a batch (`{keys, delete}`): all or nothing, like the server. */
+function apply(keys: Key[], body: Record<string, unknown>): string | null {
+  const batch = Array.isArray(body["keys"]) || Array.isArray(body["delete"]);
+  const writes = (batch ? (body["keys"] as { key: string; value: unknown; secret?: boolean }[]) ?? [] : [body as { key: string; value: unknown; secret?: boolean }]);
+  const bad = writes.find((w) => !/^(providers|extensions|agents|permissions|notify)\./.test(w.key));
+  if (bad) return `\`${bad.key}\`: \`${bad.key.split(".")[0]}\` cannot be synced: the sections are providers, extensions, agents, permissions, notify`;
+  for (const k of (body["delete"] as string[] | undefined) ?? []) {
+    const i = keys.findIndex((x) => x.key === k);
+    if (i >= 0) keys.splice(i, 1);
+  }
+  for (const w of writes) put(keys, w);
+  return null;
+}
+
 /** Install the API and relay mocks on `page`; returns the live state to assert on. */
 export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Promise<MockState> {
   const st: MockState = { ...defaultState(), ...patch };
   const polls: Record<string, number> = {};
+  // The server sets `orrery_csrf` with the session; the app echoes it on every write.
+  await page.context().addCookies([{ name: "orrery_csrf", value: CSRF, domain: "127.0.0.1", path: "/" }]);
 
   await page.route("**/api/v1/**", async (route: Route) => {
     const req = route.request();
@@ -127,29 +184,62 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
     const body = req.postData() ? (JSON.parse(req.postData()!) as Record<string, unknown>) : null;
     const json = (status: number, data: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(data) });
     const err = (status: number, error: string, message: string) => json(status, { error, message });
-    if (method !== "GET") st.writes.push({ method, path, body });
+    if (method !== "GET") {
+      if (st.signedIn && req.headers()["x-csrf-token"] !== CSRF && !path.startsWith("/auth/") && !path.startsWith("/pair/start") && !path.startsWith("/pair/poll")) {
+        st.csrfRefused += 1;
+        return err(403, "csrf", "missing or wrong X-CSRF-Token: send the value of the orrery_csrf cookie in the X-CSRF-Token header");
+      }
+      st.writes.push({ method, path, body });
+    }
 
     if (path === "/auth/magic/start" && method === "POST") return route.fulfill({ status: 202, body: "" });
     if (path === "/auth/logout") {
       st.signedIn = false;
       return route.fulfill({ status: 204, body: "" });
     }
-    if (path === "/instances/sizes") return json(200, SIZES);
+    if (path === "/instances/sizes") return json(200, { ...SIZES, display_currency: st.currency, sizes: SIZES.sizes.map((z) => ({ ...z, display: shownIn(st.currency, z.total_cents) })) });
     if (!st.signedIn) return err(401, "unauthorized", "Sign in to continue.");
 
-    if (path === "/me") return json(200, { account: { id: "a1", email: "kouji.dev1@example.com", github_login: "kouji-dev", name: "Narut Dev", created_at: 0 }, scope: "web" });
-    if (path === "/machines" && method === "GET") return json(200, { machines: st.machines });
-    if (path === "/sessions" && method === "GET") return json(200, { sessions: st.sessions });
-    if (path === "/sessions" && method === "POST") {
-      if (!st.canStartSessions) return err(404, "not_found", "no route");
-      const id = `session-${st.sessions.length + 1}`;
-      st.sessions.unshift({ machine_id: body!["machine_id"], id, title: body!["prompt"] || "New session", repo: body!["repo"], agent: body!["agent"], state: "running", needs_you: false, updated_at: NOW() });
-      return json(201, { machine_id: body!["machine_id"], id });
+    if (path === "/me" && method === "PATCH") {
+      const c = String(body?.["display_currency"] ?? st.currency).toUpperCase();
+      if (!(c in RATES)) return err(400, "bad_currency", `currency \`${c}\` is not offered`);
+      st.currency = c;
     }
-    if (path === "/instances" && method === "GET") return json(200, { instances: st.instances.filter((i) => i["state"] !== "destroyed") });
+    if (path === "/me")
+      return json(200, {
+        account: { id: "a1", email: "kouji.dev1@example.com", github_login: "kouji-dev", name: "Narut Dev", created_at: 0, display_currency: st.currency },
+        scope: "web",
+        relay: { url: "wss://relay.orrery.test", attach_base: "/relay/attach" },
+        push: { vapid_public_key: null },
+        billing: { provider: "mock", card_required: false },
+        currencies: SIZES.display_currencies,
+      });
+    if (path === "/ssh-keys" && method === "GET") return json(200, { ssh_keys: [] });
+    if (path === "/push/vapid") return err(503, "push_not_configured", "Web Push is off on this server: set VAPID_PRIVATE_KEY");
+    if (path === "/pair/start" && body?.["kind"] === "client") return json(201, { device_code: "dev-web", user_code: "WEBC-HATT", verification_uri: "/pair", expires_in: 600, interval: 5 });
+    if (path === "/pair/poll" && body?.["device_code"] === "dev-web") return json(200, { token_type: "bearer", access_token: CLIENT_TOKEN, scope: "client", account_id: "a1" });
+    if (path === "/pair/approve" && body?.["user_code"] === "WEBC-HATT") return json(200, { status: "approved" });
+    if (path === "/machines" && method === "GET") return json(200, { machines: st.machines });
+    if (path === "/sessions" && method === "GET") return json(200, { sessions: st.sessions.map((x) => ({ attach_url: `/relay/attach/${String(x["machine_id"])}/${String(x["id"])}`, ...x })) });
+    if (path === "/sessions" && method === "POST") {
+      const mid = String(body!["machine_id"]);
+      if (st.offlineOnStart.includes(mid)) return err(409, "machine_offline", "that machine is offline: start `orrery node` on it (or power the instance on), then try again");
+      if (!String(body!["prompt"] ?? "").trim()) return err(400, "bad_prompt", "write the first message (at most 64 KB)");
+      const id = `session-${st.sessions.length + 1}`;
+      st.sessions.unshift({ machine_id: mid, id, title: null, repo: body!["repo"], agent: body!["agent"], state: "running", needs_you: false, updated_at: NOW() });
+      return json(202, { machine_id: mid, id, state: "starting", attach_url: `/relay/attach/${mid}/${id}`, woken: true });
+    }
+    const stop = /^\/sessions\/([^/]+)\/([^/]+)\/stop$/.exec(path);
+    if (stop && method === "POST") return json(202, { machine_id: stop[1], id: stop[2], state: "stopping", woken: true });
+    const restart = /^\/machines\/([^/]+)\/restart$/.exec(path);
+    if (restart && method === "POST") return json(202, { machine_id: restart[1], restart: body?.["hard"] ? "reboot" : "node", woken: true });
+    if (path === "/instances" && method === "GET") {
+      const live = st.instances.filter((i) => i["state"] !== "destroyed");
+      return json(200, { instances: live.map((i) => ({ ...i, price: { ...(i["price"] as object), display: shownIn(st.currency, (i["price"] as { monthly_cents: number }).monthly_cents) } })) });
+    }
     if (path === "/instances" && method === "POST") {
       const size = SIZES.sizes.find((z) => z.id === body!["size"])!;
-      const inst = { id: `i-${st.instances.length + 1}`, name: body!["name"], size: size.id, size_label: size.label, region: body!["region"], provider: "hetzner", provider_server_id: null, ipv4: null, state: "creating", failure: null, machine_id: null, price: { provider_cents: size.provider_cents, fee_cents: size.fee_cents, monthly_cents: size.total_cents, currency: "EUR" }, created_at: NOW(), destroyed_at: null, steps: [] };
+      const inst = { id: `i-${st.instances.length + 1}`, name: body!["name"], size: size.id, size_label: size.label, region: body!["region"], provider: "hetzner", provider_server_id: null, ipv4: null, state: "creating", failure: null, machine_id: null, price: { provider_cents: size.provider_cents, fee_cents: size.fee_cents, monthly_cents: size.total_cents, currency: "EUR", display: eur(size.total_cents) }, ssh_keys: [], created_at: NOW(), destroyed_at: null, steps: [] };
       st.instances.push(inst);
       return json(202, inst);
     }
@@ -164,22 +254,23 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
       if (i["state"] === "ready" && !i["machine_id"]) {
         const mid = `m-${String(i["name"])}`;
         i["machine_id"] = mid;
-        st.machines.push({ id: mid, name: i["name"], kind: "instance", os: "Ubuntu 24.04", size: i["size"], node_version: "0.25.0", repos: [], presence: "online", last_seen_at: NOW(), active_sessions: 0, created_at: NOW(), instance: { id: i["id"], state: "ready", monthly_cents: (i["price"] as { monthly_cents: number }).monthly_cents, currency: "EUR", region: i["region"] } });
+        st.machines.push({ id: mid, name: i["name"], kind: "instance", os: "Ubuntu 24.04", size: i["size"], node_version: "0.25.0", repos: [], presence: "online", last_seen_at: NOW(), active_sessions: 0, created_at: NOW(), instance: { id: i["id"], state: "ready", monthly_cents: (i["price"] as { monthly_cents: number }).monthly_cents, currency: "EUR", region: i["region"] }, extensions: EXT });
         st.machineLayers[mid] = [];
       }
       return json(200, { ...i, steps: [] });
     }
     if (/^\/instances\/[^/]+\/power-(off|on)$/.test(path)) return json(200, {});
     if (path === "/billing") {
-      const items = st.instances.filter((i) => i["state"] !== "destroyed").map((i) => ({ instance_id: i["id"], instance_name: i["name"], size: i["size"], description: "instance", amount_cents: (i["price"] as { monthly_cents: number }).monthly_cents, currency: "EUR", started_at: 0 }));
-      return json(200, { currency: "EUR", items, total_cents: items.reduce((n, x) => n + x.amount_cents, 0), next_invoice_date: "2026-11-01", provider: "mock" });
+      const items = st.instances.filter((i) => i["state"] !== "destroyed").map((i) => ({ instance_id: i["id"], instance_name: i["name"], size: i["size"], description: "instance", amount_cents: (i["price"] as { monthly_cents: number }).monthly_cents, currency: "EUR", started_at: 0, display: eur((i["price"] as { monthly_cents: number }).monthly_cents) }));
+      const total = items.reduce((n, x) => n + x.amount_cents, 0);
+      return json(200, { currency: "EUR", items, total_cents: total, display: shownIn(st.currency, total), next_invoice_date: "2026-11-01", provider: "mock", card: null, card_required: false, status: "ok" });
     }
     if (path === "/tokens") return json(200, { tokens: [{ id: "t1", scope: "web", label: "web", machine_id: null, created_at: 0, last_used_at: NOW(), expires_at: null, current: true }, { id: "t2", scope: "client", label: "iPhone · PWA", machine_id: null, created_at: 0, last_used_at: NOW() - 40, expires_at: null }] });
 
     if (path === "/config" && method === "GET") return json(200, layerJson(st.user));
     if (path === "/config" && method === "PUT") {
-      if (!/^(providers|extensions|agents|permissions)\./.test(String(body!["key"]))) return err(400, "bad_section", `\`${String(body!["key"]).split(".")[0]}\` cannot be synced: the sections are providers, extensions, agents, permissions`);
-      put(st.user, body as { key: string; value: unknown });
+      const refused = apply(st.user, body!);
+      if (refused) return err(400, "bad_section", refused);
       return json(200, layerJson(st.user));
     }
     const uk = /^\/config\/keys\/(.+)$/.exec(path);
@@ -191,7 +282,10 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
     if (mc) {
       const id = decodeURIComponent(mc[1]!);
       st.machineLayers[id] ??= [];
-      if (method === "PUT") put(st.machineLayers[id]!, body as { key: string; value: unknown });
+      if (method === "PUT") {
+        const refused = apply(st.machineLayers[id]!, body!);
+        if (refused) return err(400, "bad_section", refused);
+      }
       return json(200, layerJson(st.machineLayers[id]!, id, st.user));
     }
     const mk = /^\/machines\/([^/]+)\/config\/keys\/(.+)$/.exec(path);
@@ -211,9 +305,16 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
 
   await page.routeWebSocket(/\/relay\/attach/, (ws) => {
     let acked = false;
-    ws.onMessage(() => {
+    ws.onMessage((msg) => {
       if (acked) return;
       acked = true;
+      const hello = JSON.parse(String(msg)) as Record<string, unknown>;
+      st.hellos.push(hello);
+      if (hello["token"] !== CLIENT_TOKEN) {
+        ws.send(JSON.stringify({ error: "unknown, revoked or expired token" }));
+        ws.close();
+        return;
+      }
       ws.send(JSON.stringify({ format: "json", protocol: "1.0" }));
       for (const f of frames(st.scenario)) {
         ws.send(JSON.stringify(f));

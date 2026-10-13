@@ -18,10 +18,10 @@ Nothing. The chat component comes from [`plans/05`](05-ade.md), and the push ser
 
 ## Work
 
-- [ ] Chat component in the web app (reused from the ADE)
-- [ ] PWA: manifest, icons, offline shell
-- [ ] Web Push subscription per device; push on consent, failure and finished, for sessions the user is active in
-- [ ] Phone layout: session list, chat, consent sheet
+- [x] Chat component in the web app (reused from the ADE) — `@orrery/chat` over the relay WebSocket with a browser client token; late-join, send and consent verified against the real stack (`cloud/web/e2e/real-stack.spec.ts`)
+- [ ] PWA: manifest, icons, offline shell — built and served (`e2e/phone.spec.ts`), install prompt wired; offline not checked
+- [ ] Web Push subscription per device; push on consent, failure and finished, for sessions the user is active in — subscription wired (`GET /push/vapid` → `PushManager.subscribe` → `POST /push/subscriptions`); push → notification → consent sheet verified in Chrome emulation over CDP; not received on a phone
+- [x] Phone layout: session list, chat, consent sheet — Chrome device emulation (`e2e/phone.spec.ts`, `e2e/push.spec.ts`)
 - [ ] A native app only if the PWA falls short (new decision first)
 
 ## Depends on

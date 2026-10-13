@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-import { mockCloud } from "./mock-api";
+import { CLIENT_TOKEN, mockCloud } from "./mock-api";
 
-test("new session → repo first → run on → session view with the chat", async ({ page }) => {
+test("new session → repo first → run on → agent → first message → session view with the chat over the relay", async ({ page }) => {
   const st = await mockCloud(page, { scenario: "text-only" });
   await page.goto("/machines");
   await expect(page.locator("article.machine-card")).toHaveCount(3);
@@ -14,27 +14,37 @@ test("new session → repo first → run on → session view with the chat", asy
   // Run on: online machines only, the repo-present dot, the instance glyph.
   const choices = dialog.getByRole("radio");
   await expect(choices).toHaveCount(2);
+  await dialog.locator("#ns-repo").fill("kouji-dev/orrery");
   await dialog.getByRole("radio", { name: /cloud-orrery-1/ }).click();
   await expect(dialog).toContainText("Container from orrery-universal");
+  // The first message is required by the server: Start waits for it.
+  await expect(dialog.getByRole("button", { name: "Start session" })).toBeDisabled();
   await dialog.locator("textarea").fill("Add rate limiting to the public API routes.");
   await dialog.getByRole("button", { name: "Start session" }).click();
 
   await expect(page).toHaveURL(/\/sessions\/m-cloud1\/session-4$/);
   const start = st.writes.find((w) => w.path === "/sessions");
-  expect(start?.body).toMatchObject({ machine_id: "m-cloud1", agent: "main", prompt: "Add rate limiting to the public API routes." });
+  expect(start?.body).toEqual({ machine_id: "m-cloud1", repo: "kouji-dev/orrery", agent: "default", prompt: "Add rate limiting to the public API routes." });
   await expect(page.locator(".cw-toast", { hasText: "Started session-4 on cloud-orrery-1" })).toBeVisible();
 
   // The chat (@orrery/chat) draws the stream the relay mock plays.
   await expect(page.locator("orrery-chat")).toBeVisible();
   await expect(page.getByRole("log", { name: "Transcript" })).not.toBeEmpty();
   await expect(page.locator("orrery-session-rail")).toBeVisible();
+  // The chat presented the browser's client token (minted by pairing itself) in its Hello.
+  expect(st.hellos[0]).toMatchObject({ token: CLIENT_TOKEN, session: "session-4" });
+  expect(st.writes).toContainEqual({ method: "POST", path: "/pair/approve", body: { user_code: "WEBC-HATT" } });
+  expect(st.csrfRefused).toBe(0);
 });
 
-test("new session on a server that cannot start one says why", async ({ page }) => {
-  await mockCloud(page, { canStartSessions: false });
+test("new session on a machine that went offline says what to do", async ({ page }) => {
+  await mockCloud(page, { offlineOnStart: ["m-desk"] });
   await page.goto("/machines");
   await page.locator(".top-actions").getByRole("button", { name: "New session" }).click();
   const dialog = page.getByRole("dialog", { name: "New session" });
+  await dialog.getByRole("radio", { name: /narut-desktop/ }).click();
+  await dialog.locator("textarea").fill("Fix the flaky test.");
   await dialog.getByRole("button", { name: "Start session" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("sessions start through the relay");
+  await expect(dialog.getByRole("alert")).toContainText("narut-desktop went offline");
+  await expect(dialog.getByRole("alert")).toContainText("orrery node");
 });

@@ -13,6 +13,7 @@ import {
 import { KjIconDirective } from "@kouji-ui/core";
 
 import { CloudApi, errorText } from "../api/cloud-api";
+import type { Instance } from "../api/types";
 import type { MachineView } from "../lib/views";
 import { CloudStore } from "../state/cloud.store";
 import { LayoutService } from "../state/layout";
@@ -178,7 +179,7 @@ import { DotComponent } from "../ui/dot.component";
                   <span class="tc-on trunc">{{ x.machineName }}@if (x.onInstance) {<span class="inst">instance</span>}</span>
                   <span class="mono">{{ x.agent }}</span>
                   <span class="st" [attr.data-state]="x.state">{{ x.label }}</span>
-                  <span class="dim">—</span>
+                  <span class="dim trunc">{{ x.openIn.length ? x.openIn.join(' · ') : '—' }}</span>
                   <span class="r mono faint">{{ x.last }}</span>
                 </a>
               } @empty {
@@ -208,10 +209,14 @@ import { DotComponent } from "../ui/dot.component";
             <span class="k">System</span><span class="v trunc">{{ m.os }}</span>
             <span class="k">Where</span><span class="v trunc">{{ m.where }}</span>
             <span class="k">Size</span><span class="v trunc">{{ m.size }}</span>
+            <span class="k">Location</span><span class="v trunc">{{ m.location }}</span>
             <span class="k">Seen</span><span class="v trunc">{{ m.seen }}</span>
+            <span class="k">Uptime</span><span class="v mono trunc">{{ m.uptime }}</span>
+            <span class="k">Latency</span><span class="v mono trunc">{{ m.latency }}</span>
             <span class="k">Node</span><span class="v mono trunc">orrery {{ m.node }}</span>
             <span class="k">Providers</span><span class="v trunc">{{ m.providers }}</span>
             <span class="k">Repos</span><span class="v mono trunc">{{ m.repoList }}</span>
+            <span class="k">Extensions</span><span class="v mono trunc" [title]="extLine(m)">{{ extLine(m) }}</span>
           </div>
           <div class="d-section">
             <span class="eyebrow small">Sessions on this machine</span>
@@ -223,6 +228,9 @@ import { DotComponent } from "../ui/dot.component";
                 <span class="st push" [attr.data-state]="x.state">{{ x.label }}</span>
                 <i kjIcon="chevron-right" class="ico-13 faint"></i>
               </a>
+              @if (x.state === 'running' || x.state === 'waiting') {
+                <kj-button kjVariant="quiet" class="start d-stop" [kjAriaLabel]="'Stop ' + x.id" [kjLoading]="busy()" (click)="stop(m, x.id)"><i kjIcon="stop" class="ico-13"></i>Stop {{ x.id }}</kj-button>
+              }
             } @empty {
               <span class="muted">No sessions yet.</span>
             }
@@ -233,9 +241,21 @@ import { DotComponent } from "../ui/dot.component";
           <div class="d-section">
             <span class="eyebrow small">Machine</span>
             <kj-button kjVariant="quiet" class="start" [routerLink]="['/extensions']" [queryParams]="{ machine: m.id }"><i kjIcon="layers" class="ico-13"></i>Extensions, agents &amp; providers</kj-button>
-            <kj-button kjVariant="quiet" class="start" [kjDisabled]="true" title="Needs the relay's control channel (platform plan 02)"><i kjIcon="commit" class="ico-13"></i>Restart orrery node</kj-button>
+            @if (m.presence !== 'offline') {
+              <kj-button kjVariant="quiet" class="start" [kjLoading]="busy()" (click)="restart(m, false)"><i kjIcon="commit" class="ico-13"></i>{{ m.restarting ? 'Restart asked · waiting for the node' : 'Restart orrery node' }}</kj-button>
+            }
             @if (m.isInstance) {
-              <kj-button kjVariant="quiet" class="start" [kjDisabled]="true" title="Not offered by this server yet"><i kjIcon="key" class="ico-13"></i>SSH access · add your key</kj-button>
+              @if (m.presence === 'offline' && m.instanceState === 'ready') {
+                <kj-button kjVariant="quiet" class="start" [kjLoading]="busy()" (click)="restart(m, true)"><i kjIcon="commit" class="ico-13"></i>Reboot the server</kj-button>
+              }
+              <div class="d-ssh" aria-label="SSH access">
+                <span class="small muted">SSH · port 22 {{ sshOpen(m) ? 'open to the keys below' : 'shut' }}</span>
+                @for (k of store.sshKeys(); track k.id) {
+                  <label><input type="checkbox" [checked]="sshOn(m, k.id)" (change)="toggleSsh(m, k.id, $any($event.target).checked)" /><span class="trunc">{{ k.name }}</span><span class="mono faint small trunc">{{ k.fingerprint }}</span></label>
+                } @empty {
+                  <kj-button kjVariant="quiet" class="start" routerLink="/settings" fragment="ssh"><i kjIcon="key" class="ico-13"></i>SSH access · add your key</kj-button>
+                }
+              </div>
               @if (m.instanceState === 'off') {
                 <kj-button kjVariant="quiet" class="start" [kjLoading]="busy()" (click)="powerOn(m)"><i kjIcon="play" class="ico-13"></i>Power on</kj-button>
               } @else {
@@ -281,6 +301,51 @@ export class MachinesPage {
     effect(() => {
       const m = this.sel();
       this.ui.crumbs.set(m ? ["Machines", m.name] : ["Machines"]);
+    });
+    void this.store.refreshSshKeys().catch(() => undefined);
+  }
+
+  /** `git 1.4.0 · web-search 0.3.1 (off)`, from the node's report. */
+  protected extLine(m: MachineView): string {
+    if (m.extensions.length === 0) return "not reported yet";
+    return m.extensions.map((e) => `${e.id}${e.version ? " " + e.version : ""}${e.enabled ? "" : " (off)"}`).join(" · ");
+  }
+
+  private inst(m: MachineView): Instance | null {
+    return this.store.instances().find((i) => i.id === m.instanceId) ?? null;
+  }
+
+  protected sshOn(m: MachineView, key: string): boolean {
+    return (this.inst(m)?.ssh_keys ?? []).some((k) => k.id === key);
+  }
+
+  protected sshOpen(m: MachineView): boolean {
+    return (this.inst(m)?.ssh_keys ?? []).length > 0;
+  }
+
+  protected async toggleSsh(m: MachineView, key: string, on: boolean): Promise<void> {
+    const cur = (this.inst(m)?.ssh_keys ?? []).map((k) => k.id).filter((k) => k !== key);
+    const next = on ? [...cur, key] : cur;
+    await this.act(async () => {
+      const r = await this.api.setInstanceSshKeys(m.instanceId!, next);
+      this.toasts.ok(r.port_22 === "open" ? `${m.name}: port 22 open to ${r.ssh_keys.length} ${r.ssh_keys.length === 1 ? "key" : "keys"}` : `${m.name}: SSH shut`);
+    });
+  }
+
+  protected async stop(m: MachineView, session: string): Promise<void> {
+    await this.act(async () => {
+      const r = await this.api.stopSession(m.id, session);
+      this.toasts.ok(r.state === "cancelled" ? `${session} cancelled before it started` : `${session} stopping on ${m.name}`);
+      await this.store.refreshSessions();
+    });
+  }
+
+  protected async restart(m: MachineView, hard: boolean): Promise<void> {
+    await this.act(async () => {
+      const r = await this.api.restartMachine(m.id, hard);
+      this.toasts.ok(
+        hard ? `${m.name}: the server is rebooting` : r.woken ? `${m.name}: orrery node is restarting` : `${m.name}: restart queued · the node picks it up at its next heartbeat`,
+      );
     });
   }
 

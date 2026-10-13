@@ -4,3 +4,5 @@ dist/
 out-tsc/
 test-results/
 playwright-report/
+.dev/
+.e2e-stack/

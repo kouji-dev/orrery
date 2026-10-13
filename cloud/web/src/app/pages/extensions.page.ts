@@ -14,8 +14,8 @@ import { KjIconDirective } from "@kouji-ui/core";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { ConfigKey, ConfigLayer } from "../api/types";
-import { EXTENSIONS, PERMISSIONS, PROVIDERS, type PermissionValue, type ProviderDef } from "../lib/catalog";
-import { type AgentDef, agents, extensionStates, keyMap, merged, permission, providerStatus } from "../lib/config";
+import { EXTENSION_NOTES, PERMISSIONS, PROVIDERS, type PermissionValue, type ProviderDef } from "../lib/catalog";
+import { type AgentDef, agents, extensionStates, keyMap, merged, mergedInventory, permission, providerStatus } from "../lib/config";
 import { extensionKeyLine, pendingChanges, pendingDiff, pendingLabel, pendingWrites } from "../lib/pending";
 import { CloudStore } from "../state/cloud.store";
 import { Toasts } from "../state/toasts";
@@ -107,7 +107,11 @@ const TABS: { id: Tab; label: string }[] = [
                     <kj-toggle appearance="switch" size="sm" [ariaLabel]="'Toggle ' + e.id" [pressed]="e.on" (pressedChange)="toggle(e.id, $event)" />
                   </div>
                 } @empty {
-                  <div class="tc-empty">Nothing matches “{{ extQuery() }}”.</div>
+                  @if (extQuery()) {
+                    <div class="tc-empty">Nothing matches “{{ extQuery() }}”.</div>
+                  } @else {
+                    <div class="tc-empty">{{ target() === USER ? 'No machine has reported its extensions yet.' : targetName() + ' has not reported its extensions yet: its node sends them when it registers and with every heartbeat.' }} Install one on the machine with <code class="cw-code">orrery install &lt;source&gt;</code>.</div>
+                  }
                 }
               </section>
             }
@@ -263,7 +267,14 @@ export class ExtensionsPage {
   private readonly effective = computed(() => (this.target() === USER_LAYER ? keyMap(this.userLayer()) : merged(this.userLayer(), this.machineLayer())));
 
   // ── extensions ───────────────────────────────────────────────────────
-  private readonly saved = computed(() => extensionStates(this.effective()));
+  /** What the node reported (id, version, enabled); every machine's for the user layer. */
+  private readonly inventory = computed(() => {
+    const t = this.target();
+    const raw = this.store.machinesRaw();
+    if (t === USER_LAYER) return mergedInventory(raw.map((m) => m.extensions ?? []));
+    return raw.find((m) => m.id === t)?.extensions ?? [];
+  });
+  private readonly saved = computed(() => extensionStates(this.effective(), this.inventory()));
   private readonly draft = signal<Record<string, boolean>>({});
   protected readonly extQuery = signal("");
   protected readonly changes = computed(() => pendingChanges(this.saved(), { ...this.saved(), ...this.draft() }));
@@ -273,11 +284,14 @@ export class ExtensionsPage {
     const saved = this.saved();
     const draft = { ...saved, ...this.draft() };
     const q = this.extQuery().trim().toLowerCase();
+    const inv = this.inventory();
     return Object.keys(saved)
       .map((id) => {
-        const def = EXTENSIONS.find((e) => e.id === id);
+        const rep = inv.find((e) => e.id === id);
         const on = !!draft[id];
-        return { id, ver: def?.ver ?? "", desc: def?.desc ?? "Installed on this machine.", on, changed: on !== !!saved[id], keyLine: extensionKeyLine(id, on) };
+        const ver = rep ? (rep.version ?? "") : "not reported";
+        const desc = EXTENSION_NOTES[id] ?? (rep ? "Installed on this machine." : "Set by a key; the node has not reported it.");
+        return { id, ver, desc, on, changed: on !== !!saved[id], keyLine: extensionKeyLine(id, on) };
       })
       .filter((e) => !q || `${e.id} ${e.desc}`.toLowerCase().includes(q));
   });
@@ -350,7 +364,10 @@ export class ExtensionsPage {
     if (writes.length === 0) return;
     this.saving.set(true);
     try {
-      for (const w of writes) await this.put(w.key, w.value);
+      // One batch: every key is written, or none (a refusal names the key).
+      const t = this.target();
+      if (t === USER_LAYER) this.store.setUserConfig(await this.api.putUserKeys(writes));
+      else this.store.setMachineConfig(t, await this.api.putMachineKeys(t, writes));
       this.draft.set({});
       this.toasts.ok(this.target() === USER_LAYER ? "Saved · the user layer is synced to every machine" : `Saved · ~/.orrery/config.toml updated on ${this.targetName()}`);
     } catch (e) {
@@ -381,9 +398,12 @@ export class ExtensionsPage {
     let name = `${a.name}-copy`;
     for (let i = 2; taken.has(name); i += 1) name = `${a.name}-copy-${i}`;
     try {
-      await this.put(`agents.${name}.prompt`, a.prompt ?? "");
-      if (a.model) await this.put(`agents.${name}.model`, a.model);
-      if (a.tools.length) await this.put(`agents.${name}.tools`, a.tools);
+      const keys: { key: string; value: unknown }[] = [{ key: `agents.${name}.prompt`, value: a.prompt ?? "" }];
+      if (a.model) keys.push({ key: `agents.${name}.model`, value: a.model });
+      if (a.tools.length) keys.push({ key: `agents.${name}.tools`, value: a.tools });
+      const t = this.target();
+      if (t === USER_LAYER) this.store.setUserConfig(await this.api.putUserKeys(keys));
+      else this.store.setMachineConfig(t, await this.api.putMachineKeys(t, keys));
       this.toasts.ok(`[agents.${name}] saved to ${this.targetName()}`);
     } catch (e) {
       this.toasts.error(errorText(e));
@@ -405,13 +425,13 @@ export class ExtensionsPage {
     try {
       const key = `providers.${def.id}.${def.field}`;
       const secret = def.field === "apiKey" ? true : undefined;
+      const keys = [secret === undefined ? { key, value } : { key, value, secret }];
+      if (this.provModel().trim()) keys.push({ key: `providers.${def.id}.model`, value: this.provModel().trim() });
       if (where === "cloud") {
-        this.store.setUserConfig(await this.api.putUserKey(key, value, secret));
-        if (this.provModel().trim()) this.store.setUserConfig(await this.api.putUserKey(`providers.${def.id}.model`, this.provModel().trim()));
+        this.store.setUserConfig(await this.api.putUserKeys(keys));
         this.toasts.ok(`Saved · synced to ${this.syncedList() || "your machines as they come online"}`);
       } else {
-        this.store.setMachineConfig(machine, await this.api.putMachineKey(machine, key, value, secret));
-        if (this.provModel().trim()) this.store.setMachineConfig(machine, await this.api.putMachineKey(machine, `providers.${def.id}.model`, this.provModel().trim()));
+        this.store.setMachineConfig(machine, await this.api.putMachineKeys(machine, keys));
         this.toasts.ok(`Saved on ${this.targetName()} only`);
       }
       this.provEdit.set("");
@@ -428,12 +448,8 @@ export class ExtensionsPage {
     const layer = where === "machine" ? this.machineLayer() : this.userLayer();
     const keys = (layer?.keys ?? []).filter((k) => k.key.startsWith(`providers.${def.id}.`)).map((k) => k.key);
     try {
-      for (const k of keys) {
-        if (where === "machine") await this.api.deleteMachineKey(machine, k);
-        else await this.api.deleteUserKey(k);
-      }
-      if (where === "machine") await this.store.refreshMachineConfig(machine);
-      else await this.store.refreshUserConfig();
+      if (where === "machine") this.store.setMachineConfig(machine, await this.api.putMachineKeys(machine, [], keys));
+      else this.store.setUserConfig(await this.api.putUserKeys([], keys));
       this.provEdit.set("");
       this.toasts.ok(where === "machine" ? `${def.name} removed from ${this.targetName()}` : `${def.name} removed from every machine`);
     } catch (e) {

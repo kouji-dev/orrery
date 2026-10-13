@@ -1,28 +1,22 @@
 /**
- * What the web app knows without asking a machine: the first-party
- * extensions, the provider catalogue, the permission keys and the
- * notification keys — the rows of design/CloudApp-00 (`extDefs`, `provDefs`,
- * `permDefs`, `notif`).
+ * What the web app knows without asking a machine: one line about each
+ * first-party extension, the provider catalogue, the permission keys and the
+ * notification keys — the rows of design/CloudApp-00 (`provDefs`, `permDefs`,
+ * `notif`).
  *
- * The server has no inventory of what a node has installed yet (API gap: the
- * node should report it in `/node/register`); until it does, an extension's
- * row comes from this catalogue plus any `extensions.<id>.*` key a layer has.
+ * Which extensions a machine has, at which version and whether they are on,
+ * comes from the node (`extensions` on `/machines`); this file only names
+ * what a known one does.
  */
 
-export interface ExtensionDef {
-  id: string;
-  ver: string;
-  desc: string;
-  /** Enabled when no layer says otherwise. */
-  enabledByDefault: boolean;
-}
-
-export const EXTENSIONS: readonly ExtensionDef[] = [
-  { id: "git", ver: "1.4.0", desc: "Status, diff and commit tools for the agent.", enabledByDefault: true },
-  { id: "web-search", ver: "0.3.1", desc: "Lets agents search the web. Needs network.", enabledByDefault: false },
-  { id: "agents", ver: "built in", desc: "Sub-agents, briefs and the agent tree.", enabledByDefault: true },
-  { id: "client-ink", ver: "0.9.0", desc: "Ink terminal client. Only used when this machine runs a TUI.", enabledByDefault: false },
-];
+/** A sentence for an extension the node reported, by id. Unknown ids say "Installed on this machine." */
+export const EXTENSION_NOTES: Readonly<Record<string, string>> = {
+  git: "Status, diff and commit tools for the agent.",
+  "web-search": "Lets agents search the web. Needs network.",
+  agents: "Sub-agents, briefs and the agent tree.",
+  "client-ink": "Ink terminal client. Only used when this machine runs a TUI.",
+  "client-ratatui": "The terminal client bare `orrery` draws.",
+};
 
 export type ProviderAuth = "API key" | "OAuth" | "URL";
 
@@ -67,6 +61,9 @@ export interface NotifyDef {
   fallback: boolean;
 }
 
+/** `notify.quiet`, and the window it covers (`"HH:MM"`, the person's local time via `notify.utcOffset`). */
+export const QUIET = { key: "notify.quiet", start: "notify.quietStart", end: "notify.quietEnd", offset: "notify.utcOffset", defaultStart: "22:00", defaultEnd: "08:00" } as const;
+
 export const NOTIFY: readonly NotifyDef[] = [
   { id: "needs", label: "A session needs you", key: "notify.needs", fallback: true },
   { id: "done", label: "A session finished", key: "notify.done", fallback: true },
@@ -74,8 +71,8 @@ export const NOTIFY: readonly NotifyDef[] = [
   { id: "digest", label: "Daily digest", key: "notify.digest", fallback: false },
 ];
 
-/** The agent every machine has when its config declares none. */
-export const DEFAULT_AGENT = "main";
+/** The agent (harness profile) every machine has when its config declares none: the harness calls it `default`. */
+export const DEFAULT_AGENT = "default";
 
 /** The five provisioning steps of the Add a machine screen. */
 export function provisioningSteps(region: string): string[] {

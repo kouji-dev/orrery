@@ -5,8 +5,8 @@
  * them (`GET /node/config`). Pure.
  */
 
-import type { ConfigKey, ConfigLayer } from "../api/types";
-import { DEFAULT_AGENT, EXTENSIONS, PERMISSIONS, type PermissionValue, PROVIDERS } from "./catalog";
+import type { ConfigKey, ConfigLayer, ExtensionReport } from "../api/types";
+import { DEFAULT_AGENT, PERMISSIONS, type PermissionValue, PROVIDERS } from "./catalog";
 
 export type KeyMap = ReadonlyMap<string, ConfigKey>;
 
@@ -25,9 +25,12 @@ export function extensionKey(id: string): string {
   return `extensions.${id}.enabled`;
 }
 
-/** Every extension id the catalogue or a key names, catalogue order first. */
-export function extensionIds(keys: KeyMap): string[] {
-  const ids = EXTENSIONS.map((e) => e.id);
+/**
+ * Every extension the node reported (`/node/register`, `/node/heartbeat`:
+ * id, version, enabled) plus any a key names, the node's order first.
+ */
+export function extensionIds(keys: KeyMap, inventory: readonly ExtensionReport[] = []): string[] {
+  const ids = inventory.map((e) => e.id);
   for (const k of keys.keys()) {
     const m = /^extensions\.([^.]+)\./.exec(k);
     if (m && !ids.includes(m[1]!)) ids.push(m[1]!);
@@ -35,17 +38,29 @@ export function extensionIds(keys: KeyMap): string[] {
   return ids;
 }
 
-/** `extensions.<id>.enabled`, or the catalogue's default. */
-export function extensionEnabled(keys: KeyMap, id: string): boolean {
+/** `extensions.<id>.enabled`, or what the node reported. */
+export function extensionEnabled(keys: KeyMap, id: string, inventory: readonly ExtensionReport[] = []): boolean {
   const v = keys.get(extensionKey(id))?.value;
   if (typeof v === "boolean") return v;
-  return EXTENSIONS.find((e) => e.id === id)?.enabledByDefault ?? false;
+  return inventory.find((e) => e.id === id)?.enabled ?? false;
 }
 
-export function extensionStates(keys: KeyMap): Record<string, boolean> {
+export function extensionStates(keys: KeyMap, inventory: readonly ExtensionReport[] = []): Record<string, boolean> {
   const out: Record<string, boolean> = {};
-  for (const id of extensionIds(keys)) out[id] = extensionEnabled(keys, id);
+  for (const id of extensionIds(keys, inventory)) out[id] = extensionEnabled(keys, id, inventory);
   return out;
+}
+
+/** Every machine's inventory in one list (the user layer's view): one row per id, the newest version. */
+export function mergedInventory(lists: readonly (readonly ExtensionReport[])[]): ExtensionReport[] {
+  const by = new Map<string, ExtensionReport>();
+  for (const list of lists) {
+    for (const e of list) {
+      const had = by.get(e.id);
+      if (!had || (e.version ?? "").localeCompare(had.version ?? "", undefined, { numeric: true }) > 0) by.set(e.id, e);
+    }
+  }
+  return [...by.values()];
 }
 
 export function permission(keys: KeyMap, key: string): PermissionValue {

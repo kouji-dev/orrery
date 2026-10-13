@@ -8,6 +8,8 @@ test("toggle an extension → the config.toml diff → save to the machine", asy
 
   const pending = page.getByRole("complementary", { name: "Pending change" });
   await expect(pending).toContainText("No unsaved changes");
+  // The rows are what the node reported, with its versions.
+  await expect(page.locator(".ext-row", { hasText: "web-search" })).toContainText("0.3.1");
 
   await page.getByRole("button", { name: "Toggle web-search" }).click();
   await expect(page.locator(".ext-row.changed")).toContainText("[extensions.web-search] enabled = true");
@@ -16,7 +18,9 @@ test("toggle an extension → the config.toml diff → save to the machine", asy
 
   await pending.getByRole("button", { name: "Save to cloud-orrery-1" }).click();
   await expect(pending).toContainText("No unsaved changes");
-  expect(st.writes).toContainEqual({ method: "PUT", path: "/machines/m-cloud1/config", body: { key: "extensions.web-search.enabled", value: true } });
+  // One batch (all or nothing), with the CSRF token the server asks for.
+  expect(st.writes).toContainEqual({ method: "PUT", path: "/machines/m-cloud1/config", body: { keys: [{ key: "extensions.web-search.enabled", value: true }] } });
+  expect(st.csrfRefused).toBe(0);
   expect(st.machineLayers["m-cloud1"]!.find((k) => k.key === "extensions.web-search.enabled")?.value).toBe(true);
   await expect(page.locator(".cw-toast", { hasText: "config.toml updated on cloud-orrery-1" })).toBeVisible();
 

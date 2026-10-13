@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ConfigLayer, Machine, SessionSummary } from "../src/app/api/types";
-import { agents, extensionStates, keyMap, merged, permission, providerStatus, providersLine, configuredProviders } from "../src/app/lib/config";
+import { agents, extensionStates, keyMap, merged, mergedInventory, permission, providerStatus, providersLine, configuredProviders } from "../src/app/lib/config";
 import { ago, money, monthly, shortDate } from "../src/app/lib/format";
 import { filterPalette, moveActive, paletteItems } from "../src/app/lib/palette";
 import { extensionKeyLine, pendingChanges, pendingDiff, pendingLabel, pendingWrites } from "../src/app/lib/pending";
@@ -115,7 +115,18 @@ describe("config keys", () => {
     const m = merged(user, mach);
     expect(extensionStates(m)["web-search"]).toBe(false);
     expect(extensionStates(keyMap(user))["web-search"]).toBe(true);
-    expect(extensionStates(m)["git"]).toBe(true); // catalogue default
+    // Not in any key: what the node reported (version and enabled), no fixed catalogue.
+    const inv = [{ id: "git", version: "1.4.0", enabled: true, kind: null }];
+    expect(extensionStates(m, inv)["git"]).toBe(true);
+    expect(extensionStates(m)["git"]).toBeUndefined();
+  });
+
+  it("merges machines' inventories, keeping the newest version", () => {
+    const list = mergedInventory([
+      [{ id: "git", version: "1.4.0", enabled: true, kind: null }],
+      [{ id: "git", version: "1.10.0", enabled: true, kind: null }, { id: "web-search", version: "0.3.1", enabled: false, kind: null }],
+    ]);
+    expect(list.map((e) => `${e.id}@${e.version}`)).toEqual(["git@1.10.0", "web-search@0.3.1"]);
   });
 
   it("reads permissions with the harness fallback", () => {
@@ -135,9 +146,9 @@ describe("config keys", () => {
     expect(providersLine([])).toBe("none yet");
   });
 
-  it("lists agents, main first even when undeclared", () => {
+  it("lists agents, the harness default first even when undeclared", () => {
     const list = agents(keyMap(user));
-    expect(list.map((a) => a.name)).toEqual(["main", "reviewer"]);
+    expect(list.map((a) => a.name)).toEqual(["default", "reviewer"]);
     expect(list[1]).toMatchObject({ model: "gemini/2.5-pro", tools: ["git.*"], declared: true });
   });
 });
@@ -165,7 +176,7 @@ describe("view models", () => {
       { machine_id: "m1", id: "c", title: null, repo: "kouji-dev/orrery", agent: "main", state: "running", needs_you: false, updated_at: 0 },
     ];
     const sv = s.map((x) => sessionView(x, raw, 40));
-    expect(sv[0]).toMatchObject({ state: "waiting", label: "waiting for you", onInstance: true, agent: "main", last: "40s" });
+    expect(sv[0]).toMatchObject({ state: "waiting", label: "waiting for you", onInstance: true, agent: "default", last: "40s" });
     expect(byRepo(sv).map((g) => [g.repo, g.sessions.map((x) => x.id)])).toEqual([
       ["kouji-dev/orrery", ["a", "c"]],
       ["kouji-dev/kouji-ui", ["b"]],

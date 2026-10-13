@@ -17,9 +17,12 @@ test("configure a provider in Orrery Cloud → masked and synced", async ({ page
   await openai.getByRole("button", { name: /Save in Orrery Cloud · sync to every machine/ }).click();
   await expect(page.locator(".cw-toast", { hasText: "Saved · synced to narut-desktop · cloud-orrery-1" })).toBeVisible();
 
-  // One secret write to the user layer, then the default model.
-  expect(st.writes).toContainEqual({ method: "PUT", path: "/config", body: { key: "providers.openai.apiKey", value: "sk-test-abcd1234", secret: true } });
-  expect(st.writes).toContainEqual({ method: "PUT", path: "/config", body: { key: "providers.openai.model", value: "gpt-5.1" } });
+  // The secret and the default model in one batch to the user layer.
+  expect(st.writes).toContainEqual({
+    method: "PUT",
+    path: "/config",
+    body: { keys: [{ key: "providers.openai.apiKey", value: "sk-test-abcd1234", secret: true }, { key: "providers.openai.model", value: "gpt-5.1" }] },
+  });
 
   await expect(openai).toContainText("set in Orrery Cloud · synced to 2 machines");
   await expect(openai).toContainText("[providers.openai] apiKey = ••••1234");
@@ -29,4 +32,5 @@ test("configure a provider in Orrery Cloud → masked and synced", async ({ page
   await openai.getByRole("button", { name: "Remove" }).click();
   await expect(openai).toContainText("not configured");
   expect(st.user.some((k) => k.key.startsWith("providers.openai."))).toBe(false);
+  expect(st.writes.at(-1)).toEqual({ method: "PUT", path: "/config", body: { keys: [], delete: ["providers.openai.apiKey", "providers.openai.model"] } });
 });

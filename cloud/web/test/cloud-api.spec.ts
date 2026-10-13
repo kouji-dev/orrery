@@ -2,18 +2,19 @@
 import { TestBed } from "@angular/core/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { API_BASE, ApiError, CloudApi, FETCH, errorText } from "../src/app/api/cloud-api";
+import { API_BASE, ApiError, CSRF_COOKIE, CloudApi, FETCH, errorText } from "../src/app/api/cloud-api";
 
 interface Call {
   url: string;
   init: RequestInit;
 }
 
-function api(reply: (c: Call) => Response | Promise<Response>): { api: CloudApi; calls: Call[] } {
+function api(reply: (c: Call) => Response | Promise<Response>, csrf: string | null = "csrf-1"): { api: CloudApi; calls: Call[] } {
   const calls: Call[] = [];
   TestBed.configureTestingModule({
     providers: [
       { provide: API_BASE, useValue: "/api/v1" },
+      { provide: CSRF_COOKIE, useValue: () => csrf },
       {
         provide: FETCH,
         useValue: async (url: string, init: RequestInit) => {
@@ -94,5 +95,49 @@ describe("CloudApi", () => {
   it("points GitHub sign-in at the server's start route", () => {
     const { api: a } = api(() => json(200, {}));
     expect(a.githubStartUrl()).toBe("/api/v1/auth/github/start");
+  });
+
+  it("sends X-CSRF-Token from the orrery_csrf cookie on writes, never on reads", async () => {
+    const { api: a, calls } = api(() => json(200, { machines: [], layer: "user", keys: [], toml: "" }));
+    await a.machines();
+    await a.putUserKeys([{ key: "notify.quiet", value: true }]);
+    const h = (i: number) => calls[i]!.init.headers as Record<string, string>;
+    expect(h(0)["X-CSRF-Token"]).toBeUndefined();
+    expect(h(1)["X-CSRF-Token"]).toBe("csrf-1");
+    expect(JSON.parse(String(calls[1]!.init.body))).toEqual({ keys: [{ key: "notify.quiet", value: true }] });
+  });
+
+  it("on 403 csrf asks GET /csrf for the token and retries once", async () => {
+    let n = 0;
+    const { api: a, calls } = api((c) => {
+      n += 1;
+      if (c.url.endsWith("/csrf")) return json(200, { header: "X-CSRF-Token", token: "fresh" });
+      if (n === 1) return json(403, { error: "csrf", message: "missing or wrong X-CSRF-Token" });
+      return json(202, { machine_id: "m1", id: "s1", state: "starting", attach_url: "/relay/attach/m1/s1", woken: true });
+    }, null);
+    const started = await a.startSession({ machine_id: "m1", repo: "o/r", agent: "main", prompt: "go" });
+    expect(started.attach_url).toBe("/relay/attach/m1/s1");
+    expect(calls.map((c) => c.url)).toEqual(["/api/v1/sessions", "/api/v1/csrf", "/api/v1/sessions"]);
+    expect((calls[2]!.init.headers as Record<string, string>)["X-CSRF-Token"]).toBe("fresh");
+  });
+
+  it("batches config with deletes, and restarts a machine", async () => {
+    const { api: a, calls } = api(() => json(200, { layer: "machine", keys: [], toml: "", restart: "node", woken: true }));
+    await a.putMachineKeys("m1", [], ["providers.openai.apiKey"]);
+    await a.restartMachine("m1");
+    await a.restartMachine("m1", true);
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ keys: [], delete: ["providers.openai.apiKey"] });
+    expect(calls[1]!.url).toBe("/api/v1/machines/m1/restart");
+    expect(JSON.parse(String(calls[1]!.init.body))).toEqual({});
+    expect(JSON.parse(String(calls[2]!.init.body))).toEqual({ hard: true });
+  });
+
+  it("asks whether GitHub sign-in is on before leaving the page", async () => {
+    const off = api(() => json(503, { error: "github_not_configured", message: "GitHub sign-in is off on this server: set GITHUB_CLIENT_ID" }));
+    expect(await off.api.githubReady()).toMatch(/GitHub sign-in is off/);
+    expect(off.calls[0]!.init.redirect).toBe("manual");
+    TestBed.resetTestingModule();
+    const on = api(() => new Response(null, { status: 303, headers: { Location: "https://github.com/login/oauth/authorize" } }));
+    expect(await on.api.githubReady()).toBeNull();
   });
 });

@@ -9,11 +9,35 @@ export interface Account {
   github_login: string | null;
   name: string | null;
   created_at: number;
+  /** `EUR`, `USD`, … (`PATCH /me`); prices are billed in EUR and shown in this. */
+  display_currency?: string;
+}
+
+/** A stored EUR amount in the person's display currency (`approximate` when converted). */
+export interface DisplayMoney {
+  currency: string;
+  /** Minor units; for JPY, whole yen. */
+  cents: number;
+  rate: number;
+  approximate: boolean;
 }
 
 export interface Me {
   account: Account;
   scope: "web" | "client" | "node";
+  /** Where clients reach sessions: the relay, and the attach path this origin forwards to it. */
+  relay?: { url: string; attach_base: string };
+  push?: { vapid_public_key: string | null };
+  billing?: { provider: string; card_required: boolean };
+  currencies?: string[];
+}
+
+/** One extension a node reported (`/node/register`, `/node/heartbeat`). */
+export interface ExtensionReport {
+  id: string;
+  version: string | null;
+  enabled: boolean;
+  kind: string | null;
 }
 
 export type Presence = "online" | "offline" | "needs";
@@ -40,6 +64,14 @@ export interface Machine {
   active_sessions: number;
   created_at: number;
   instance: MachineInstanceRef | null;
+  /** What the node reported it has installed. */
+  extensions?: ExtensionReport[];
+  /** Live: what the node reported plus the time since. `null` offline. */
+  uptime_s?: number | null;
+  latency_ms?: number | null;
+  /** Where it runs (the node's report, or an instance's region). */
+  location?: string | null;
+  restart_requested_at?: number | null;
   /** Only on `GET /machines/:id`. */
   sessions?: SessionSummary[];
 }
@@ -53,6 +85,14 @@ export interface SessionSummary {
   state: SessionState;
   needs_you: boolean;
   updated_at: number;
+  /** `/relay/attach/<machine>/<session>`, on this origin. */
+  attach_url?: string;
+  branch?: string | null;
+  model?: string | null;
+  tokens?: { input: number | null; output: number | null };
+  cost_usd?: number | null;
+  /** Every screen attached right now. */
+  open_in?: string[];
 }
 
 export interface ConfigKey {
@@ -86,12 +126,28 @@ export interface InstanceSize {
   fee_cents: number;
   total_cents: number;
   currency: string;
+  display?: DisplayMoney;
 }
 
 export interface Sizes {
   sizes: InstanceSize[];
   regions: string[];
   currency: string;
+  display_currency?: string;
+  display_currencies?: string[];
+  /** Stripe is on and no card is on file yet: creating an instance answers 402. */
+  card_required?: boolean;
+}
+
+export interface SshKeyRef {
+  id: string;
+  name: string;
+  fingerprint: string;
+}
+
+export interface SshKey extends SshKeyRef {
+  public_key: string;
+  created_at: number;
 }
 
 export interface InstanceStep {
@@ -113,7 +169,8 @@ export interface Instance {
   state: InstanceState;
   failure: string | null;
   machine_id: string | null;
-  price: { provider_cents: number; fee_cents: number; monthly_cents: number; currency: string };
+  price: { provider_cents: number; fee_cents: number; monthly_cents: number; currency: string; display?: DisplayMoney };
+  ssh_keys?: SshKeyRef[];
   created_at: number;
   destroyed_at: number | null;
   /** Only on `GET /instances/:id`. */
@@ -128,14 +185,28 @@ export interface BillingItem {
   amount_cents: number;
   currency: string;
   started_at: number;
+  display?: DisplayMoney;
+}
+
+export interface Card {
+  brand: string;
+  last4: string;
+  exp_month: number;
+  exp_year: number;
+  updated_at: number;
 }
 
 export interface Billing {
   currency: string;
   items: BillingItem[];
   total_cents: number;
+  display?: DisplayMoney;
   next_invoice_date: string;
   provider: string;
+  card?: Card | null;
+  card_required?: boolean;
+  /** `ok`, `past_due`, or null before any billing. */
+  status?: string | null;
 }
 
 export interface Token {
@@ -157,21 +228,48 @@ export interface PairInfo {
   expires_at: number;
 }
 
-/**
- * `POST /api/v1/sessions` is NOT in cloud/server yet: starting a session goes
- * through the relay (platform plan 02). The web app sends this shape; the
- * server answers 404 today, which the dialog reports in words.
- */
+/** `POST /sessions`: the node is told through the relay's hint and starts it. */
 export interface StartSession {
   machine_id: string;
   repo: string;
   agent: string;
+  /** The first message (required). */
   prompt: string;
+  branch?: string;
+  model?: string;
 }
 
 export interface StartedSession {
   machine_id: string;
   id: string;
+  state: "starting";
+  attach_url: string;
+  /** false: the relay could not reach the node now; it starts at the next heartbeat. */
+  woken: boolean;
+}
+
+/** One config key in a batch save (`PUT /config` `{keys, delete}`): all or nothing. */
+export interface KeyWrite {
+  key: string;
+  value: unknown;
+  secret?: boolean;
+}
+
+/** `POST /pair/start` (RFC 8628). */
+export interface PairStart {
+  device_code: string;
+  user_code: string;
+  verification_uri: string;
+  expires_in: number;
+  interval: number;
+}
+
+/** `POST /pair/poll` once approved, for a client. */
+export interface PairToken {
+  token_type: "bearer";
+  access_token: string;
+  scope: "client" | "node";
+  account_id: string;
 }
 
 /** Every server error: `{ error, message }`; the message says what to do. */

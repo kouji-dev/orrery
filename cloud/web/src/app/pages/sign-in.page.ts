@@ -52,7 +52,13 @@ export class SignInPage {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.email().trim());
   }
 
-  protected github(): void {
+  protected async github(): Promise<void> {
+    this.error.set(null);
+    const off = await this.api.githubReady();
+    if (off) {
+      this.error.set(off);
+      return;
+    }
     rememberNext(this.next());
     location.assign(this.api.githubStartUrl());
   }

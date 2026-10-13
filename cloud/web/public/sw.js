@@ -7,13 +7,22 @@
  * - Never cached: /api/ (accounts, config, keys) and /relay/ (the session
  *   stream). The control plane and the relay are always live.
  *
- * Web Push (plan 06) lands here too once the server sends real pushes; today
- * cloud/server logs them (`LogPush`).
+ * Web Push (plan 06): cloud/server sends `{kind, machine_id, session_id}`
+ * (ids only, never the prompt); a tap opens the session with `?review=1`,
+ * which puts a waiting consent in the bottom sheet.
+ *
+ * Registered as `/sw.js?dev=1` by the dev server: push only, no cache (the
+ * dev bundles are not hashed, so a cache would serve stale code).
  */
-const CACHE = "orrery-cloud-v1";
+const CACHE = "orrery-cloud-v2";
+const DEV = new URL(self.location.href).searchParams.has("dev");
 const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icons/orrery.svg", "/icons/orrery-192.png"];
 
 self.addEventListener("install", (event) => {
+  if (DEV) {
+    event.waitUntil(self.skipWaiting());
+    return;
+  }
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 
@@ -28,7 +37,7 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
-  if (req.method !== "GET") return;
+  if (DEV || req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin === self.location.origin && (url.pathname.startsWith("/api/") || url.pathname.startsWith("/relay/"))) return;
 
@@ -69,9 +78,22 @@ self.addEventListener("push", (event) => {
     data = {};
   }
   const title = "Orrery";
-  const body = data.kind === "done" ? `${data.session_id ?? "A session"} finished` : data.kind === "failed" ? `${data.session_id ?? "A session"} failed` : `${data.session_id ?? "A session"} needs you`;
-  const url = data.machine_id && data.session_id ? `/sessions/${data.machine_id}/${data.session_id}?review=1` : "/sessions";
-  event.waitUntil(self.registration.showNotification(title, { body, icon: "/icons/orrery-192.png", data: { url } }));
+  // `session` may also come as "machine/session".
+  let machine = data.machine_id;
+  let session = data.session_id;
+  if (!session && typeof data.session === "string") {
+    const at = data.session.indexOf("/");
+    if (at > 0) {
+      machine = machine || data.session.slice(0, at);
+      session = data.session.slice(at + 1);
+    } else session = data.session;
+  }
+  const name = session || "A session";
+  const body = data.kind === "done" ? `${name} finished` : data.kind === "failed" ? `${name} failed` : `${name} needs you`;
+  const url = machine && session ? `/sessions/${encodeURIComponent(machine)}/${encodeURIComponent(session)}${data.kind === "done" || data.kind === "failed" ? "" : "?review=1"}` : "/sessions";
+  event.waitUntil(
+    self.registration.showNotification(title, { body, icon: "/icons/orrery-192.png", badge: "/icons/orrery-192.png", tag: session || "orrery", data: { url } }),
+  );
 });
 
 self.addEventListener("notificationclick", (event) => {

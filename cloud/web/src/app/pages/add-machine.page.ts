@@ -3,10 +3,10 @@ import { Router, RouterLink } from "@angular/router";
 import { KjButtonComponent, KjOptionComponent, KjSelectComponent } from "@kouji-ui/components";
 import { KjIconDirective } from "@kouji-ui/core";
 
-import { CloudApi, errorText } from "../api/cloud-api";
+import { ApiError, CloudApi, errorText } from "../api/cloud-api";
 import type { Instance, PairInfo } from "../api/types";
 import { provisioningSteps } from "../lib/catalog";
-import { money, monthly } from "../lib/format";
+import { money, monthly, shownMonthly } from "../lib/format";
 import { sizeSpec } from "../lib/views";
 import { CloudStore } from "../state/cloud.store";
 import { Toasts } from "../state/toasts";
@@ -124,7 +124,7 @@ export function normalizeCode(raw: string): string {
             <div class="size-grid" role="radiogroup" aria-label="Size">
               @for (z of store.sizeList(); track z.id) {
                 <button type="button" role="radio" class="size" [class.selected]="size() === z.id" [attr.aria-checked]="size() === z.id" (click)="size.set(z.id)">
-                  <span class="size-top"><b class="w500">{{ z.label }}</b><span class="size-price mono">{{ monthly(z.total_cents, z.currency) }}</span></span>
+                  <span class="size-top"><b class="w500">{{ z.label }}</b><span class="size-price mono">{{ shownMonthly(z.display, z.total_cents, z.currency) }}</span></span>
                   <span class="mono small ink2">{{ spec(z) }}</span>
                   <span class="small muted">{{ z.fits }}</span>
                 </button>
@@ -149,14 +149,26 @@ export function normalizeCode(raw: string): string {
             <div class="breakdown">
               <span class="k">Hetzner {{ z.id }}</span><span class="v">{{ money(z.provider_cents, z.currency) }}/mo</span>
               <span class="k">Orrery service</span><span class="v">{{ money(z.fee_cents, z.currency) }}/mo</span>
-              <span class="k">You pay</span><span class="v"><b class="price mono">{{ monthly(z.total_cents, z.currency) }}</b> · first invoice today, then monthly</span>
+              <span class="k">You pay</span><span class="v"><b class="price mono">{{ shownMonthly(z.display, z.total_cents, z.currency) }}</b>@if (z.display?.approximate) { <span class="faint"> · billed {{ monthly(z.total_cents, z.currency) }}</span>} · first invoice today, then monthly</span>
               <span class="k">Providers</span><span class="v trunc">your keys set in Orrery Cloud are synced to it on first boot</span>
             </div>
+          }
+          @if (store.sshKeys().length > 0) {
+            <div class="d-ssh" aria-label="SSH keys">
+              <span class="field-label">SSH · optional, keys only</span>
+              @for (k of store.sshKeys(); track k.id) {
+                <label><input type="checkbox" [checked]="sshPick().includes(k.id)" (change)="pickSsh(k.id, $any($event.target).checked)" /><span>{{ k.name }}</span><span class="mono faint small trunc">{{ k.fingerprint }}</span></label>
+              }
+            </div>
+          }
+          @if (cardNeeded()) {
+            <div class="err-line" role="alert">Add a card before your first instance: it is billed monthly.
+              <kj-button kjVariant="outline" [kjLoading]="cardBusy()" (click)="addCard()">Add a card</kj-button></div>
           }
           @if (createError(); as e) { <div class="err-line" role="alert">{{ e }}</div> }
           <div class="row-end">
             <kj-button kjVariant="default" [kjDisabled]="!chosen() || !validName()" [kjLoading]="submitting()" (click)="create()">
-              <i kjIcon="cloud" class="ico-13"></i>Create {{ name() }} · {{ chosen() ? monthly(chosen()!.total_cents, chosen()!.currency) : '' }}
+              <i kjIcon="cloud" class="ico-13"></i>Create {{ name() }} · {{ chosen() ? shownMonthly(chosen()!.display, chosen()!.total_cents, chosen()!.currency) : '' }}
             </kj-button>
           </div>
           @if (!validName() && name()) { <div class="err-line">Use a–z, 0–9 and “-”, up to 48 characters, like <code class="cw-code">cloud-orrery-2</code>.</div> }
@@ -189,6 +201,7 @@ export class AddMachinePage {
   private readonly router = inject(Router);
   protected readonly money = money;
   protected readonly monthly = monthly;
+  protected readonly shownMonthly = shownMonthly;
   protected readonly spec = sizeSpec;
 
   // ── connect ──────────────────────────────────────────────────────────
@@ -198,7 +211,12 @@ export class AddMachinePage {
   protected readonly pairError = signal("");
   protected readonly pairedId = signal<string | null>(null);
   protected readonly copied = signal(false);
-  protected readonly joinCommand = computed(() => `orrery node join ${typeof location === "undefined" ? "relay.example.dev" : location.host}`);
+  /** The relay `/me` names (nodes dial it), else this origin. */
+  protected readonly joinCommand = computed(() => {
+    const relay = this.store.relayUrl();
+    const where = relay ?? (typeof location === "undefined" ? "relay.example.dev" : location.origin);
+    return `orrery node join ${where}`;
+  });
   protected readonly pairedName = computed(() => this.store.machines().find((m) => m.id === this.pairedId())?.name ?? this.pairInfo()?.name ?? "machine");
 
   // ── instance ─────────────────────────────────────────────────────────
@@ -208,6 +226,11 @@ export class AddMachinePage {
   protected readonly nameEdited = signal(false);
   protected readonly submitting = signal(false);
   protected readonly createError = signal<string | null>(null);
+  protected readonly sshPick = signal<string[]>([]);
+  protected readonly cardBusy = signal(false);
+  /** Stripe is on and no card is on file (`card_required`), or the server just answered 402. */
+  protected readonly cardRefused = signal(false);
+  protected readonly cardNeeded = computed(() => this.cardRefused() || (!!this.store.sizes()?.card_required && !this.store.billing()?.card));
   protected readonly instance = signal<Instance | null>(null);
   protected readonly creating = computed(() => this.instance() !== null);
   protected readonly ready = computed(() => this.instance()?.state === "ready");
@@ -229,6 +252,8 @@ export class AddMachinePage {
 
   constructor() {
     this.ui.crumbs.set(["Machines", "Add a machine"]);
+    void this.store.refreshSshKeys().catch(() => undefined);
+    void this.store.refreshBilling().catch(() => undefined);
     effect(() => {
       // Suggest the next free name once the machines are known, until the person types one.
       if (this.store.load() !== "ready" || this.nameEdited()) return;
@@ -285,22 +310,37 @@ export class AddMachinePage {
     this.submitting.set(true);
     this.createError.set(null);
     try {
-      const inst = await this.api.createInstance(this.name(), z.id, this.region());
+      const inst = await this.api.createInstance(this.name(), z.id, this.region(), this.sshPick());
       this.instance.set(inst);
       this.poll(async () => {
         const cur = await this.api.instance(inst.id);
         this.instance.set(cur);
         if (cur.state === "ready") {
-          this.toasts.ok(`${cur.name} is ready · ${monthly(cur.price.monthly_cents, cur.price.currency)}`);
+          this.toasts.ok(`${cur.name} is ready · ${shownMonthly(cur.price.display, cur.price.monthly_cents, cur.price.currency)}`);
           await this.store.refreshMachines();
           return true;
         }
         return cur.state === "failed" || cur.state === "destroyed";
       });
     } catch (e) {
-      this.createError.set(errorText(e));
+      if (e instanceof ApiError && (e.status === 402 || e.code === "card_required")) this.cardRefused.set(true);
+      else this.createError.set(errorText(e));
     } finally {
       this.submitting.set(false);
+    }
+  }
+
+  protected pickSsh(id: string, on: boolean): void {
+    this.sshPick.update((l) => (on ? [...l.filter((x) => x !== id), id] : l.filter((x) => x !== id)));
+  }
+
+  protected async addCard(): Promise<void> {
+    this.cardBusy.set(true);
+    try {
+      location.assign(await this.api.cardSetupUrl());
+    } catch (e) {
+      this.createError.set(errorText(e));
+      this.cardBusy.set(false);
     }
   }
 

@@ -55,32 +55,29 @@ export interface RunOnChoice {
           <span class="ns-ico"><i kjIcon="plus" class="ico-15"></i></span>
           <div class="ns-title">
             <b>New session</b>
-            <span>Pick a repo, then where it runs. Visible on every screen you open.</span>
+            <span>A repo, then where it runs, the agent and the first message. Visible on every screen you open.</span>
           </div>
           <kj-button class="ns-close" kjVariant="quiet" kjSize="icon" kjAriaLabel="Close" (click)="close()"><i kjIcon="x" class="ico-14"></i></kj-button>
         </div>
 
-        <div class="ns-grid">
-          <div>
-            <label class="field-label" id="ns-repo-l">Repository</label>
-            @if (repoChoices().length > 0) {
-              <kj-select class="mono-select" aria-labelledby="ns-repo-l" [value]="repo()" (valueChange)="repo.set($any($event))">
-                @for (r of repoChoices(); track r) {
-                  <kj-option [value]="r" [kjLabel]="r">{{ r }}</kj-option>
-                }
-              </kj-select>
-            } @else {
-              <span class="ns-none">No repo on any machine yet: a machine reports its repos when its node registers.</span>
-            }
-          </div>
-          <div>
-            <label class="field-label" id="ns-agent-l">Agent</label>
-            <kj-select aria-labelledby="ns-agent-l" [value]="agent()" (valueChange)="agent.set($any($event))">
-              @for (a of agentChoices(); track a) {
-                <kj-option [value]="a" [kjLabel]="a">{{ a }}</kj-option>
-              }
-            </kj-select>
-          </div>
+        <div>
+          <label class="field-label" for="ns-repo">Repository</label>
+          <input
+            id="ns-repo"
+            class="cw-field mono"
+            list="ns-repos"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="https://github.com/you/repo.git, or a path on the machine"
+            [value]="repo()"
+            (input)="repo.set($any($event.target).value)"
+          />
+          <datalist id="ns-repos">
+            @for (r of repoChoices(); track r) { <option [value]="r"></option> }
+          </datalist>
+          @if (repoChoices().length === 0) {
+            <span class="ns-none">A git URL is cloned on the machine; a path is used where it is.</span>
+          }
         </div>
 
         <div class="ns-where">
@@ -100,6 +97,21 @@ export interface RunOnChoice {
             }
           </div>
           <span class="ns-env">{{ envNote() }}</span>
+        </div>
+
+        <div class="ns-grid">
+          <div>
+            <label class="field-label" id="ns-agent-l">Agent</label>
+            <kj-select aria-labelledby="ns-agent-l" [value]="agent()" (valueChange)="agent.set($any($event))">
+              @for (a of agentChoices(); track a) {
+                <kj-option [value]="a" [kjLabel]="a">{{ a }}</kj-option>
+              }
+            </kj-select>
+          </div>
+          <div>
+            <label class="field-label" for="ns-branch">Branch <span class="faint">· optional</span></label>
+            <input id="ns-branch" class="cw-field mono" autocomplete="off" spellcheck="false" placeholder="the repo's default" [value]="branch()" (input)="branch.set($any($event.target).value)" />
+          </div>
         </div>
 
         <div>
@@ -148,6 +160,7 @@ export class NewSessionDialogComponent {
   protected readonly where = signal<string>(this.seed.machine ?? "");
   protected readonly agent = signal<string>(DEFAULT_AGENT);
   protected readonly prompt = signal<string>("");
+  protected readonly branch = signal<string>("");
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
 
@@ -168,7 +181,7 @@ export class NewSessionDialogComponent {
       : `Runs in a worktree on ${w.label}, as from the TUI`;
   });
 
-  protected readonly canStart = computed(() => !!this.repo() && !!this.where() && !this.busy());
+  protected readonly canStart = computed(() => !!this.repo().trim() && !!this.where() && !!this.prompt().trim() && !this.busy());
 
   constructor() {
     // Defaults once the lists exist: the first repo, then a machine that has it.
@@ -203,16 +216,23 @@ export class NewSessionDialogComponent {
     this.error.set(null);
     const machine = this.where();
     try {
-      const started = await this.api.startSession({ machine_id: machine, repo: this.repo(), agent: this.agent(), prompt: this.prompt().trim() });
+      const branch = this.branch().trim();
+      const started = await this.api.startSession({
+        machine_id: machine,
+        repo: this.repo().trim(),
+        agent: this.agent(),
+        prompt: this.prompt().trim(),
+        ...(branch ? { branch } : {}),
+      });
       const name = this.store.machines().find((m) => m.id === machine)?.name ?? machine;
       this.close();
-      this.toasts.ok(`Started ${started.id} on ${name}`);
-      void this.store.refreshSessions().catch(() => undefined);
+      this.toasts.ok(started.woken ? `Started ${started.id} on ${name}` : `${started.id} queued on ${name} · it starts at the node's next heartbeat`);
+      await this.store.refreshSessions().catch(() => undefined);
       await this.router.navigate(["/sessions", started.machine_id ?? machine, started.id]);
     } catch (e) {
       this.error.set(
-        e instanceof ApiError && (e.status === 404 || e.status === 405)
-          ? "This server cannot start a session yet: sessions start through the relay (platform plan 02). Start one with `orrery` on the machine; it shows up here."
+        e instanceof ApiError && e.code === "machine_offline"
+          ? `${this.store.machines().find((m) => m.id === machine)?.name ?? "That machine"} went offline. ${e.message}`
           : errorText(e),
       );
     } finally {

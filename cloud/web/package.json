@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "ng serve",
+    "dev:stack": "node scripts/dev-stack.mjs",
     "build": "ng build",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.spec.json && ngc -p tsconfig.app.json --noEmit",
     "test": "vitest run",

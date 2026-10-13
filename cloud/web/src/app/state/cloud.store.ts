@@ -1,7 +1,7 @@
 import { DestroyRef, Injectable, computed, inject, signal } from "@angular/core";
 
 import { ApiError, CloudApi, errorText } from "../api/cloud-api";
-import type { Billing, ConfigLayer, Instance, InstanceSize, Machine, Me, SessionSummary, Sizes, Token } from "../api/types";
+import type { Billing, ConfigLayer, Instance, InstanceSize, Machine, Me, SessionSummary, Sizes, SshKey, Token } from "../api/types";
 import { byRepo, instancesLabel, machineView, newestNode, onlineLabel, sessionView } from "../lib/views";
 
 /** How a resource stands: never loaded, loading, loaded, or failed with the server's words. */
@@ -27,6 +27,7 @@ export class CloudStore {
   readonly tokens = signal<Token[]>([]);
   readonly userConfig = signal<ConfigLayer | null>(null);
   readonly machineConfigs = signal<Record<string, ConfigLayer>>({});
+  readonly sshKeys = signal<SshKey[]>([]);
 
   readonly load = signal<Load>("idle");
   readonly error = signal<string | null>(null);
@@ -56,6 +57,10 @@ export class CloudStore {
   readonly instancesLabel = computed(() => instancesLabel(this.machines()));
   readonly version = computed(() => newestNode(this.machinesRaw()));
   readonly sizeList = computed<InstanceSize[]>(() => this.sizes()?.sizes ?? []);
+  /** The person's display currency (`PATCH /me`); prices are billed in EUR. */
+  readonly displayCurrency = computed(() => this.me()?.account.display_currency ?? "EUR");
+  /** The relay nodes and clients reach (`/me` → `relay.url`). */
+  readonly relayUrl = computed(() => this.me()?.relay?.url ?? null);
 
   /** Who is signed in; `null` when nobody is (401). Other failures throw. */
   async loadMe(): Promise<Me | null> {
@@ -153,6 +158,18 @@ export class CloudStore {
 
   setMachineConfig(id: string, layer: ConfigLayer): void {
     this.machineConfigs.update((m) => ({ ...m, [id]: layer }));
+  }
+
+  /** After the display currency moved: every price the server converts. */
+  async refreshPrices(): Promise<void> {
+    const [sizes, instances, billing] = await Promise.all([this.api.sizes(), this.api.instances(), this.api.billing().catch(() => null)]);
+    this.sizes.set(sizes);
+    this.instances.set(instances);
+    if (billing) this.billing.set(billing);
+  }
+
+  async refreshSshKeys(): Promise<void> {
+    this.sshKeys.set(await this.api.sshKeys());
   }
 
   async refreshBilling(): Promise<void> {

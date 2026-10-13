@@ -651,10 +651,16 @@ cw-shell.app {
 .set-row .small { font-size: var(--fs-badge); }
 .set-line { display: flex; align-items: center; font-size: var(--fs-meta); }
 .set-relay { display: flex; align-items: center; gap: 8px; }
+.quiet-times { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; }
+.time-field { width: 110px; }
+.currency-select { width: 110px; }
+.d-ssh { display: flex; flex-direction: column; gap: 6px; }
+.d-ssh label { display: flex; align-items: center; gap: 8px; font-size: var(--fs-meta); }
 
 /* The session: @orrery/chat fills the page; its rail is the right column. */
-.session-page { display: flex; }
+.session-page { display: flex; flex-direction: column; }
 .cw-chat { flex: 1; min-width: 0; min-height: 0; align-self: stretch; }
+.session-status { display: flex; align-items: center; gap: 8px; padding: 6px 20px; font-size: var(--fs-meta); color: var(--ink-2); border-bottom: 1px solid var(--hair); background: var(--bg-2, transparent); }
 
 /* Sessions list (desktop: under the page head; phone: Home). */
 .phone-list { display: flex; flex-direction: column; }
