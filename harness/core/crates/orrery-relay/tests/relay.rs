@@ -32,6 +32,9 @@ const MALLORY: &str = "occ_mallory";
 /// A relay ticket for machine m-1, session `ticketed`.
 const TICKET: &str = "occ_ticket";
 const MACHINE: &str = "m-1";
+/// A token only the limits test presents: the mock counts how often it is asked.
+const JUNK: &str = "occ_junk";
+static JUNK_ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 type Presence = Arc<Mutex<Vec<(String, bool)>>>;
 
@@ -40,7 +43,8 @@ async fn mock_cloud(public_key: String) -> (String, Presence) {
     let presence: Presence = Arc::default();
     let seen = Arc::clone(&presence);
     let authed = |h: &HeaderMap| {
-        h.get("authorization").and_then(|v| v.to_str().ok()) == Some(&format!("Bearer {RELAY_TOKEN}"))
+        h.get("authorization").and_then(|v| v.to_str().ok())
+            == Some(&format!("Bearer {RELAY_TOKEN}"))
     };
     let app = axum::Router::new()
         .route(
@@ -50,6 +54,9 @@ async fn mock_cloud(public_key: String) -> (String, Presence) {
                 async move {
                     if !authed(&h) {
                         return StatusCode::UNAUTHORIZED.into_response();
+                    }
+                    if b["token"] == JUNK {
+                        JUNK_ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     }
                     let body = match b["token"].as_str() {
                         Some(NODE_TOKEN) => serde_json::json!({
@@ -178,11 +185,20 @@ async fn world() -> World {
 
 /// The same world, the relay serving TLS itself from `(cert.pem, key.pem)`.
 async fn world_on(tls: Option<(std::path::PathBuf, std::path::PathBuf)>) -> World {
+    world_full(tls, server::Limits::default()).await
+}
+
+/// The same world, the relay holding to `limits`.
+async fn world_full(
+    tls: Option<(std::path::PathBuf, std::path::PathBuf)>,
+    limits: server::Limits,
+) -> World {
     let key = Arc::new(NodeKey::generate().unwrap());
     let public = base64::engine::general_purpose::STANDARD.encode(key.public());
     let (cloud, presence) = mock_cloud(public).await;
     let mut cfg = RelayConfig::new(cloud, RELAY_TOKEN);
     cfg.ping = Duration::from_millis(200);
+    cfg.limits = limits;
     let addr = "127.0.0.1:0".parse().unwrap();
     let relay = match &tls {
         Some((cert, key)) => server::serve_tls(addr, cfg, cert, key).await.unwrap(),
@@ -201,11 +217,15 @@ async fn world_on(tls: Option<(std::path::PathBuf, std::path::PathBuf)>) -> Worl
         tick: Duration::ZERO,
         reauth: None,
         on_hint: None,
+        pending: None,
         backoff: Duration::from_millis(50),
     };
     let link = link::spawn(cfg.clone());
     let r = relay.relay().clone();
-    eventually("the node is online at the relay", || r.online() == vec![MACHINE.to_owned()]).await;
+    eventually("the node is online at the relay", || {
+        r.online() == vec![MACHINE.to_owned()]
+    })
+    .await;
     World {
         relay,
         presence,
@@ -230,7 +250,10 @@ async fn relay_two_clients_one_turn_consent_from_the_other() {
     assert!(w.link.is_online());
     let presence = Arc::clone(&w.presence);
     eventually("presence online reported", || {
-        presence.lock().unwrap().contains(&(MACHINE.to_owned(), true))
+        presence
+            .lock()
+            .unwrap()
+            .contains(&(MACHINE.to_owned(), true))
     })
     .await;
 
@@ -251,7 +274,10 @@ async fn relay_two_clients_one_turn_consent_from_the_other() {
     )
     .await
     .expect("B attaches");
-    eventually("both attached on the node", || w.session.hub.client_count() == 2).await;
+    eventually("both attached on the node", || {
+        w.session.hub.client_count() == 2
+    })
+    .await;
 
     let session: SessionId = w.session.id.parse().unwrap();
     let answer = a
@@ -264,10 +290,18 @@ async fn relay_two_clients_one_turn_consent_from_the_other() {
         .expect("A's turn is taken, and the reply comes back through the relay");
     assert_eq!(answer["submitted"], true);
 
-    until(&mut a, "A sees its run start", |f| matches!(f.event, AguiEvent::RunStarted { .. })).await;
-    until(&mut b, "B sees A's run start", |f| matches!(f.event, AguiEvent::RunStarted { .. })).await;
+    until(&mut a, "A sees its run start", |f| {
+        matches!(f.event, AguiEvent::RunStarted { .. })
+    })
+    .await;
+    until(&mut b, "B sees A's run start", |f| {
+        matches!(f.event, AguiEvent::RunStarted { .. })
+    })
+    .await;
     let asked = until(&mut b, "B is asked", custom(orrery_agui::CONSENT_REQUEST)).await;
-    let AguiEvent::Custom { value, .. } = &asked.event else { unreachable!() };
+    let AguiEvent::Custom { value, .. } = &asked.event else {
+        unreachable!()
+    };
     assert_eq!(value["prompt"]["reason"], "write for: ship it");
 
     b.request(&Request::ConsentAnswer {
@@ -277,8 +311,15 @@ async fn relay_two_clients_one_turn_consent_from_the_other() {
     })
     .await
     .expect("B answers");
-    let settled = until(&mut a, "A sees it settled", custom(orrery_agui::CONSENT_RESOLVED)).await;
-    let AguiEvent::Custom { value, .. } = &settled.event else { unreachable!() };
+    let settled = until(
+        &mut a,
+        "A sees it settled",
+        custom(orrery_agui::CONSENT_RESOLVED),
+    )
+    .await;
+    let AguiEvent::Custom { value, .. } = &settled.event else {
+        unreachable!()
+    };
     assert_eq!(value["answer"], "allow-once");
     assert_eq!(value["by"], "user");
 
@@ -308,10 +349,16 @@ async fn relay_refuses_strangers_by_name() {
     let why = refused(ws::connect(&url, Hello::default(), Some("occ_nobody")).await);
     assert!(why.contains("orrery login"), "{why}");
     let why = refused(ws::connect(&url, Hello::default(), Some(MALLORY)).await);
-    assert!(why.contains("offline") && why.contains("orrery machines"), "{why}");
+    assert!(
+        why.contains("offline") && why.contains("orrery machines"),
+        "{why}"
+    );
     let why = refused(
         ws::connect(
-            &format!("{}/client/nope/x", orrery_relay::cloud::ws_url(&w.relay.url())),
+            &format!(
+                "{}/client/nope/x",
+                orrery_relay::cloud::ws_url(&w.relay.url())
+            ),
             Hello::default(),
             Some(ALICE),
         )
@@ -341,7 +388,10 @@ async fn relay_node_drop_then_reconnect() {
     assert!(ended.is_ok(), "the client's stream ends with the node");
     let presence = Arc::clone(&w.presence);
     eventually("offline reported", || {
-        presence.lock().unwrap().contains(&(MACHINE.to_owned(), false))
+        presence
+            .lock()
+            .unwrap()
+            .contains(&(MACHINE.to_owned(), false))
     })
     .await;
     eventually("online reported again", || {
@@ -364,7 +414,10 @@ async fn relay_node_drop_then_reconnect() {
         seq: Seq(1),
         turn: TurnId::new(),
     });
-    until(&mut again, "frames flow again", |f| matches!(f.event, AguiEvent::RunStarted { .. })).await;
+    until(&mut again, "frames flow again", |f| {
+        matches!(f.event, AguiEvent::RunStarted { .. })
+    })
+    .await;
     drop(w.cfg);
 }
 
@@ -398,7 +451,8 @@ async fn relay_checks_a_header_token_before_the_upgrade() {
             .insert("authorization", format!("Bearer {token}").parse().unwrap());
         match tokio_tungstenite::connect_async(req).await {
             Err(tungstenite::Error::Http(r)) => {
-                let body = String::from_utf8_lossy(r.body().as_deref().unwrap_or_default()).into_owned();
+                let body =
+                    String::from_utf8_lossy(r.body().as_deref().unwrap_or_default()).into_owned();
                 (r.status().as_u16(), body)
             }
             Err(e) => panic!("an HTTP refusal, not {e}"),
@@ -410,7 +464,10 @@ async fn relay_checks_a_header_token_before_the_upgrade() {
     assert!(body.contains("orrery login"), "{body}");
     let (status, body) = status_of(client_url(&w), NODE_TOKEN).await;
     assert_eq!(status, 403, "{body}");
-    let offline = format!("{}/client/nope/x", orrery_relay::cloud::ws_url(&w.relay.url()));
+    let offline = format!(
+        "{}/client/nope/x",
+        orrery_relay::cloud::ws_url(&w.relay.url())
+    );
     let (status, body) = status_of(offline, ALICE).await;
     assert_eq!(status, 503, "{body}");
     assert!(body.contains("`nope` is offline"), "{body}");
@@ -447,9 +504,17 @@ async fn a_relay_ticket_opens_its_session_only() {
     );
     assert!(why.contains("opens session `ticketed`"), "{why}");
     // Its own session: past the relay, to the node.
-    match ws::connect(&format!("{base}/client/{MACHINE}/ticketed"), Hello::default(), Some(TICKET)).await {
+    match ws::connect(
+        &format!("{base}/client/{MACHINE}/ticketed"),
+        Hello::default(),
+        Some(TICKET),
+    )
+    .await
+    {
         Ok(_) => {}
-        Err(TransportError::Refused(why)) => assert!(!why.contains("ticket"), "the relay let it through: {why}"),
+        Err(TransportError::Refused(why)) => {
+            assert!(!why.contains("ticket"), "the relay let it through: {why}")
+        }
         Err(other) => panic!("{other:?}"),
     }
 }
@@ -461,7 +526,8 @@ async fn a_relay_ticket_opens_its_session_only() {
 #[tokio::test]
 async fn relay_serves_tls_itself_node_and_client_over_wss() {
     let dir = std::env::temp_dir().join(format!("orrery-relay-tls-{}", uuid::Uuid::new_v4()));
-    orrery_relay::devcert::write(&dir, &["localhost".to_owned(), "127.0.0.1".to_owned()]).expect("dev cert");
+    orrery_relay::devcert::write(&dir, &["localhost".to_owned(), "127.0.0.1".to_owned()])
+        .expect("dev cert");
     // SAFETY: std's environment lock serialises this with every other read in
     // the process; no foreign code reads the environment here. Only this test
     // dials `wss://`, and the plain-`ws` tests do not care what it names.
@@ -474,9 +540,16 @@ async fn relay_serves_tls_itself_node_and_client_over_wss() {
     let url = client_url(&w);
     assert!(url.starts_with("wss://"), "{url}");
 
-    let mut a = ws::connect(&url, Hello::default(), Some(ALICE)).await.expect("A attaches over wss://");
-    let mut b = ws::connect(&url, Hello::default(), Some(ALICE)).await.expect("B attaches over wss://");
-    eventually("both attached on the node", || w.session.hub.client_count() == 2).await;
+    let mut a = ws::connect(&url, Hello::default(), Some(ALICE))
+        .await
+        .expect("A attaches over wss://");
+    let mut b = ws::connect(&url, Hello::default(), Some(ALICE))
+        .await
+        .expect("B attaches over wss://");
+    eventually("both attached on the node", || {
+        w.session.hub.client_count() == 2
+    })
+    .await;
     let session: SessionId = w.session.id.parse().unwrap();
     let answer = a
         .request(&Request::TurnSubmit {
@@ -488,7 +561,9 @@ async fn relay_serves_tls_itself_node_and_client_over_wss() {
         .expect("the turn is taken");
     assert_eq!(answer["submitted"], true);
     let asked = until(&mut b, "B is asked", custom(orrery_agui::CONSENT_REQUEST)).await;
-    let AguiEvent::Custom { value, .. } = &asked.event else { unreachable!() };
+    let AguiEvent::Custom { value, .. } = &asked.event else {
+        unreachable!()
+    };
     assert_eq!(value["prompt"]["reason"], "write for: over tls");
     b.request(&Request::ConsentAnswer {
         id: ReqId::new(),
@@ -497,11 +572,433 @@ async fn relay_serves_tls_itself_node_and_client_over_wss() {
     })
     .await
     .expect("B answers");
-    until(&mut a, "A sees it settled", custom(orrery_agui::CONSENT_RESOLVED)).await;
+    until(
+        &mut a,
+        "A sees it settled",
+        custom(orrery_agui::CONSENT_RESOLVED),
+    )
+    .await;
 
     // Plain `ws://` to a TLS port is not a WebSocket: it fails, it does not hang.
     let plain = url.replacen("wss://", "ws://", 1);
-    let r = tokio::time::timeout(Duration::from_secs(5), ws::connect(&plain, Hello::default(), Some(ALICE))).await;
-    assert!(matches!(r, Ok(Err(_))), "plain ws to a TLS relay fails fast");
+    let r = tokio::time::timeout(
+        Duration::from_secs(5),
+        ws::connect(&plain, Hello::default(), Some(ALICE)),
+    )
+    .await;
+    assert!(
+        matches!(r, Ok(Err(_))),
+        "plain ws to a TLS relay fails fast"
+    );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Behind the one-image compose the relay reaches the cloud on a private
+/// address; `/info` must tell clients the public one (`orrery login <relay>`).
+#[tokio::test]
+async fn info_names_the_public_cloud_when_one_is_set() {
+    let info = |cfg: RelayConfig| async move {
+        let running = server::serve("127.0.0.1:0".parse().unwrap(), cfg)
+            .await
+            .unwrap();
+        let url = format!("http://{}", running.addr());
+        let got = orrery_relay::cloud::relay_info(&url).await.unwrap();
+        running.shutdown();
+        got.cloud_url
+    };
+    let plain = RelayConfig::new("http://cloud:8787", RELAY_TOKEN);
+    assert_eq!(info(plain.clone()).await, "http://cloud:8787");
+    let mut public = plain;
+    public.public_cloud_url = Some("https://orrery.example".into());
+    assert_eq!(info(public).await, "https://orrery.example");
+}
+
+/// Makes [`asking_session`]s for `sessions.new`.
+struct Factory;
+
+impl orrery_transport::node::SessionFactory for Factory {
+    fn create(&self) -> Result<NodeSession, String> {
+        Ok(asking_session())
+    }
+}
+
+/// A relay and a node linked to it, holding `sessions`.
+async fn linked(
+    sessions: Arc<Sessions>,
+    pending: Option<link::Pending>,
+) -> (server::RelayServer, link::Link) {
+    let key = Arc::new(NodeKey::generate().unwrap());
+    let public = base64::engine::general_purpose::STANDARD.encode(key.public());
+    let (cloud, _) = mock_cloud(public).await;
+    let relay = server::serve(
+        "127.0.0.1:0".parse().unwrap(),
+        RelayConfig::new(cloud, RELAY_TOKEN),
+    )
+    .await
+    .unwrap();
+    let link = link::spawn(LinkConfig {
+        relay_url: relay.url(),
+        machine_id: MACHINE.to_owned(),
+        token: Arc::new(Mutex::new(NODE_TOKEN.to_owned())),
+        key,
+        sessions,
+        tick: Duration::ZERO,
+        reauth: None,
+        on_hint: None,
+        pending,
+        backoff: Duration::from_millis(50),
+    });
+    let r = relay.relay().clone();
+    eventually("the node is online at the relay", || {
+        r.online() == vec![MACHINE.to_owned()]
+    })
+    .await;
+    (relay, link)
+}
+
+/// Found on the stack: a container node holds no session until the first
+/// `sessions.new`, and a client that named none was refused ("holds no
+/// session yet") before it could ask for one; the socket closed (1005).
+#[tokio::test]
+async fn sessions_new_through_the_relay_on_a_node_with_no_session() {
+    let sessions = Arc::new(Sessions::new().with_factory(Arc::new(Factory)));
+    let (relay, _link) = linked(Arc::clone(&sessions), None).await;
+    let url = format!(
+        "{}/client/{MACHINE}",
+        orrery_relay::cloud::ws_url(&relay.url())
+    );
+    let client = ws::connect(&url, Hello::default(), Some(ALICE))
+        .await
+        .expect("let in on no session");
+    assert_eq!(client.ack().session, None);
+    let (_frames, requests) = client.into_split();
+    let made = requests
+        .raw(serde_json::json!({ "t": "sessions.new", "id": "r1" }))
+        .await
+        .expect("sessions.new is answered through the relay");
+    let id = made["id"]
+        .as_str()
+        .expect("the new session's id")
+        .to_owned();
+    assert!(sessions.find(Some(&id)).is_ok());
+    // A session request on that connection says what to do.
+    let why = requests
+        .request(&Request::TurnSubmit {
+            id: ReqId::new(),
+            session: SessionId::new(),
+            input: UserInput::text("hi"),
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&why, TransportError::Refused(w) if w.contains("attach to its id")),
+        "{why:?}"
+    );
+}
+
+/// An attach that arrives before the node holds its session (the control
+/// plane queued the start a moment ago) is held, then served.
+#[tokio::test]
+async fn an_early_attach_is_held_until_the_session_is_up() {
+    let sessions = Arc::new(Sessions::new().with_factory(Arc::new(Factory)));
+    let creating = Arc::new(Mutex::new(true));
+    let said = Arc::clone(&creating);
+    let pending: link::Pending = Arc::new(move |_id: &str| {
+        (*said.lock().unwrap()).then(|| "cloning the repository".to_owned())
+    });
+    let (relay, _link) = linked(Arc::clone(&sessions), Some(pending)).await;
+    let session = asking_session();
+    let url = format!(
+        "{}/client/{MACHINE}/{}",
+        orrery_relay::cloud::ws_url(&relay.url()),
+        session.id
+    );
+    let (table, later) = (Arc::clone(&sessions), session.clone());
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        table.insert(later);
+    });
+    let client = ws::connect(&url, Hello::default(), Some(ALICE))
+        .await
+        .expect("held, then let in");
+    assert_eq!(client.ack().session.as_deref(), Some(session.id.as_str()));
+}
+
+/// Past the wait, the refusal names what the node knows of the session.
+#[tokio::test]
+async fn a_session_never_made_is_refused_with_its_state() {
+    let sessions = Sessions::new();
+    let creating: link::Pending = Arc::new(|_id: &str| Some("cloning the repository".to_owned()));
+    let why = link::hold_for_within(
+        &sessions,
+        "s-1",
+        Some(&creating),
+        None,
+        Duration::from_millis(200),
+        Duration::from_millis(100),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        why.contains("still being created") && why.contains("cloning the repository"),
+        "{why}"
+    );
+    let hinted = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = Arc::clone(&hinted);
+    let hint: link::OnHint = Arc::new(move |what: &str| seen.lock().unwrap().push(what.to_owned()));
+    let why = link::hold_for_within(
+        &sessions,
+        "s-1",
+        None,
+        Some(&hint),
+        Duration::ZERO,
+        Duration::from_millis(100),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        why.contains("not creating one") && why.contains("sessions.list"),
+        "{why}"
+    );
+    assert_eq!(
+        *hinted.lock().unwrap(),
+        ["commands"],
+        "the node is asked to fetch its commands now"
+    );
+}
+
+// ---------------------------------------------------------------- limits
+
+type Raw =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// A bare WebSocket to `url` with Alice's token as a header: what a
+/// misbehaving client can do that `ws::connect` never would.
+async fn raw(url: &str) -> Result<Raw, (u16, String)> {
+    use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest as _};
+    let mut req = url.into_client_request().unwrap();
+    req.headers_mut()
+        .insert("authorization", format!("Bearer {ALICE}").parse().unwrap());
+    match tokio_tungstenite::connect_async(req).await {
+        Ok((ws, _)) => Ok(ws),
+        Err(tungstenite::Error::Http(r)) => Err((
+            r.status().as_u16(),
+            String::from_utf8_lossy(r.body().as_deref().unwrap_or_default()).into_owned(),
+        )),
+        Err(e) => panic!("an HTTP answer, not {e}"),
+    }
+}
+
+async fn send_hello(ws: &mut Raw) {
+    use futures_util::SinkExt as _;
+    let hello = serde_json::to_string(&Hello::default()).unwrap();
+    ws.send(tokio_tungstenite::tungstenite::Message::Text(hello))
+        .await
+        .unwrap();
+}
+
+/// Read until the relay closes; its close code and reason.
+async fn close_of(ws: &mut Raw) -> (u16, String) {
+    use futures_util::StreamExt as _;
+    use tokio_tungstenite::tungstenite::Message;
+    let read = async {
+        while let Some(message) = ws.next().await {
+            match message {
+                Ok(Message::Close(Some(f))) => return (u16::from(f.code), f.reason.into_owned()),
+                Ok(Message::Close(None)) => return (1005, String::new()),
+                Ok(_) => {}
+                Err(e) => panic!("closed without a frame: {e}"),
+            }
+        }
+        panic!("ended without a close frame")
+    };
+    tokio::time::timeout(Duration::from_secs(5), read)
+        .await
+        .expect("the relay closes the socket")
+}
+
+fn tight() -> server::Limits {
+    server::Limits {
+        max_message_bytes: 4096,
+        client_rate: 5,
+        clients_per_session: 2,
+        sessions_per_node: 1,
+        hello_timeout: Duration::from_millis(300),
+        idle_timeout: Duration::from_secs(1),
+        ..server::Limits::default()
+    }
+}
+
+/// `/info` says what is in force.
+#[tokio::test]
+async fn relay_limits_show_in_info() {
+    let w = world_full(None, tight()).await;
+    let info: serde_json::Value = reqwest::get(format!("{}/info", w.relay.url()))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let l = &info["limits"];
+    assert_eq!(l["max_message_bytes"], 4096, "{info}");
+    assert_eq!(l["client_msgs_per_sec"], 5);
+    assert_eq!(l["node_msgs_per_sec"], 2000);
+    assert_eq!(l["clients_per_session"], 2);
+    assert_eq!(l["sessions_per_node"], 1);
+    assert_eq!(l["connections_per_ip"], 64);
+    assert_eq!(l["idle_timeout_secs"], 1);
+    assert_eq!(l["trust_forwarded"], false);
+}
+
+/// Each socket-level limit closes with its own code and a reason naming the
+/// setting: too big (1009), too fast (4429), no Hello (4408), idle (4408).
+#[tokio::test]
+async fn relay_limits_close_politely_with_a_code_and_a_reason() {
+    use futures_util::SinkExt as _;
+    use tokio_tungstenite::tungstenite::Message;
+    let w = world_full(None, tight()).await;
+    let url = client_url(&w).replacen("http", "ws", 1);
+
+    let mut big = raw(&url).await.expect("attach");
+    send_hello(&mut big).await;
+    let _ = big.send(Message::Text("x".repeat(8192))).await;
+    let (code, why) = close_of(&mut big).await;
+    assert_eq!(code, 1009, "{why}");
+    assert!(
+        why.contains("4096") && why.contains("RELAY_MAX_MESSAGE_BYTES"),
+        "{why}"
+    );
+
+    let mut fast = raw(&url).await.expect("attach");
+    send_hello(&mut fast).await;
+    for _ in 0..40 {
+        if fast.send(Message::Text("{}".into())).await.is_err() {
+            break;
+        }
+    }
+    let (code, why) = close_of(&mut fast).await;
+    assert_eq!(code, server::CLOSE_RATE, "{why}");
+    assert!(why.contains("RELAY_MAX_CLIENT_RATE"), "{why}");
+
+    let mut mute = raw(&url).await.expect("attach");
+    let (code, why) = close_of(&mut mute).await;
+    assert_eq!(code, server::CLOSE_TIMEOUT, "{why}");
+    assert!(
+        why.contains("no Hello") && why.contains("RELAY_HELLO_TIMEOUT_SECS"),
+        "{why}"
+    );
+
+    // Attached, then silent: not even a pong (nothing is read for 2 s).
+    let mut idle = raw(&url).await.expect("attach");
+    send_hello(&mut idle).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let (code, why) = close_of(&mut idle).await;
+    assert_eq!(code, server::CLOSE_TIMEOUT, "{why}");
+    assert!(
+        why.contains("idle") && why.contains("RELAY_IDLE_TIMEOUT_SECS"),
+        "{why}"
+    );
+
+    // A client that answers pings stays past the idle timeout.
+    let mut a = ws::connect(&client_url(&w), Hello::default(), Some(ALICE))
+        .await
+        .expect("attach");
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    w.session.hub.publish(&Event::TurnStarted {
+        seq: Seq(1),
+        turn: TurnId::new(),
+    });
+    until(&mut a, "frames still flow after the idle timeout", |f| {
+        matches!(f.event, AguiEvent::RunStarted { .. })
+    })
+    .await;
+    // The node answered the relay's pings too: still online.
+    assert_eq!(w.relay.relay().online(), vec![MACHINE.to_owned()]);
+}
+
+/// Clients per session and sessions per node are refused at attach, by name.
+#[tokio::test]
+async fn relay_limits_clients_per_session_and_sessions_per_node() {
+    let w = world_full(None, tight()).await;
+    let refused = |r: Result<WsClient, TransportError>| match r {
+        Err(TransportError::Refused(why)) => why,
+        Err(other) => panic!("a refusal, not {other:?}"),
+        Ok(_) => panic!("let in"),
+    };
+    let _a = ws::connect(&client_url(&w), Hello::default(), Some(ALICE))
+        .await
+        .expect("A");
+    let _b = ws::connect(&client_url(&w), Hello::default(), Some(ALICE))
+        .await
+        .expect("B");
+    let why = refused(ws::connect(&client_url(&w), Hello::default(), Some(ALICE)).await);
+    assert!(
+        why.contains("already has 2 clients") && why.contains("RELAY_MAX_CLIENTS_PER_SESSION"),
+        "{why}"
+    );
+    let other = format!(
+        "{}/client/{MACHINE}/another",
+        orrery_relay::cloud::ws_url(&w.relay.url())
+    );
+    let why = refused(ws::connect(&other, Hello::default(), Some(ALICE)).await);
+    assert!(
+        why.contains("1 sessions open") && why.contains("RELAY_MAX_SESSIONS_PER_NODE"),
+        "{why}"
+    );
+}
+
+/// Sockets per address: refused before the upgrade with `429`; one closing
+/// frees its slot. A junk token is asked about once, then refused from the
+/// cache.
+#[tokio::test]
+async fn relay_limits_connections_per_address_and_cached_refusals() {
+    let limits = server::Limits {
+        // The node's own socket is one of the two (it dials from loopback too).
+        connections_per_ip: 2,
+        ..server::Limits::default()
+    };
+    let w = world_full(None, limits).await;
+    let url = client_url(&w).replacen("http", "ws", 1);
+    let mut first = raw(&url).await.expect("the second socket from 127.0.0.1");
+    send_hello(&mut first).await;
+    let (status, body) = raw(&url).await.expect_err("a third is refused");
+    assert_eq!(status, 429, "{body}");
+    assert!(body.contains("RELAY_MAX_CONNECTIONS_PER_IP"), "{body}");
+    drop(first);
+    let w2 = &w;
+    let mut freed = false;
+    for _ in 0..100 {
+        if raw(&client_url(w2).replacen("http", "ws", 1)).await.is_ok() {
+            freed = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(freed, "a closed socket frees its slot");
+
+    let w = world().await;
+    let before = JUNK_ASKED.load(std::sync::atomic::Ordering::SeqCst);
+    for _ in 0..3 {
+        let r = ws::connect(&client_url(&w), Hello::default(), Some(JUNK)).await;
+        assert!(matches!(r, Err(TransportError::Refused(_))));
+    }
+    assert_eq!(
+        JUNK_ASKED.load(std::sync::atomic::Ordering::SeqCst) - before,
+        1,
+        "refusals are cached"
+    );
+}
+
+/// A start the node gave up on is refused at once, with its reason.
+#[tokio::test]
+async fn a_failed_start_is_refused_at_once_with_its_reason() {
+    let sessions = Sessions::new();
+    let failed: link::Pending =
+        Arc::new(|_id: &str| Some("failed: `node.max_sessions = 2`: 2 sessions are running".to_owned()));
+    let started = std::time::Instant::now();
+    let why = link::hold_for_within(&sessions, "s-1", Some(&failed), None, Duration::from_secs(30), Duration::from_secs(30))
+        .await
+        .unwrap_err();
+    assert!(why.contains("did not start") && why.contains("node.max_sessions"), "{why}");
+    assert!(started.elapsed() < Duration::from_secs(5), "not after the whole wait");
 }

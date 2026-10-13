@@ -411,18 +411,35 @@ pub async fn revoke_token(
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
     let now = state.now();
-    let n = state
+    let caller = p.scope;
+    state
         .db
         .call(move |c| {
-            Ok(c.execute(
+            let scope: Option<String> = c
+                .query_row(
+                    "SELECT scope FROM tokens WHERE id = ?1 AND account_id = ?2 AND revoked_at IS NULL",
+                    params![id, p.account_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            match scope.as_deref() {
+                None => return Err(ApiError::not_found("token")),
+                // A paired device may sign itself or another device out, never
+                // the browser: a stolen client token cannot lock the person
+                // out of the web app where they would revoke it.
+                Some("web") if caller != Scope::Web => {
+                    return Err(ApiError::forbidden(
+                        "a paired device cannot sign out a browser session; do it from the web app",
+                    ));
+                }
+                Some(_) => {}
+            }
+            c.execute(
                 "UPDATE tokens SET revoked_at = ?1 WHERE id = ?2 AND account_id = ?3 AND revoked_at IS NULL",
                 params![now, id, p.account_id],
-            )?)
+            )?;
+            Ok(())
         })
         .await?;
-    if n == 0 {
-        Err(ApiError::not_found("token"))
-    } else {
-        Ok(StatusCode::NO_CONTENT)
-    }
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -26,6 +26,13 @@ describe("relay attach", () => {
 
     const token = explainRelayError("ws ws://h/x: refused: unknown, revoked or expired token", url);
     expect(token).toMatchObject({ badToken: true, retry: "now" });
+    // The relay's own words for a refused (or expired, 30 days unused) browser token.
+    for (const words of [
+      "refused: your client token was not accepted (revoked or expired): sign in again with `orrery login <relay>`",
+      "refused: token expired (unused for 30 days): sign in again",
+    ]) {
+      expect(explainRelayError(`ws ws://h/x: ${words}`, url)).toMatchObject({ badToken: true, retry: "now" });
+    }
 
     const down = explainRelayError("ws ws://h/x: closed before the HelloAck (1006)", url);
     expect(down.retry).toBe("soon");

@@ -1,4 +1,5 @@
-import { DestroyRef, Injectable, computed, inject, signal } from "@angular/core";
+import { DestroyRef, Injectable, Injector, computed, inject, signal } from "@angular/core";
+import { Router } from "@angular/router";
 
 import { ApiError, CloudApi, errorText } from "../api/cloud-api";
 import type { Billing, ConfigLayer, Instance, InstanceSize, Machine, Me, SessionSummary, Sizes, SshKey, Token } from "../api/types";
@@ -26,6 +27,7 @@ interface Snapshot {
 @Injectable({ providedIn: "root" })
 export class CloudStore {
   private readonly api = inject(CloudApi);
+  private readonly injector = inject(Injector);
 
   readonly me = signal<Me | null>(null);
   readonly machinesRaw = signal<Machine[]>([]);
@@ -133,11 +135,30 @@ export class CloudStore {
       this.keep();
       void this.loadMachineConfigs(machines);
     } catch (e) {
+      if (this.signedOutBy(e)) return;
       this.error.set(errorText(e));
       const unreachable = e instanceof ApiError && e.status === 0;
       this.reachable.set(!unreachable);
       if (this.load() !== "ready" && !(unreachable && this.restore())) this.load.set("failed");
     }
+  }
+
+  /**
+   * A 401 while signed in: the session expired (30 days, `token_expired`) or
+   * was revoked. Stop polling, forget the account and the snapshot, and go to
+   * sign in saying why, coming back here afterwards. True when that happened.
+   */
+  private signedOutBy(e: unknown): boolean {
+    if (!(e instanceof ApiError && e.unauthorized)) return false;
+    this.stop();
+    this.me.set(null);
+    this.forget();
+    const router = this.injector.get(Router, null);
+    if (router) {
+      const here = router.url && router.url !== "/" && !router.url.startsWith("/sign-in") ? router.url : undefined;
+      void router.navigate(["/sign-in"], { queryParams: { expired: e.code === "token_expired" ? "1" : "0", ...(here ? { next: here } : {}) } });
+    }
+    return true;
   }
 
   /** Drop the kept snapshot (sign-out, or the server says nobody is signed in). */
@@ -191,6 +212,7 @@ export class CloudStore {
       this.reachable.set(true);
       this.keep();
     } catch (e) {
+      if (this.signedOutBy(e)) return;
       this.reachable.set(!(e instanceof ApiError && e.status === 0));
     }
   }

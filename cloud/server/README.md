@@ -27,17 +27,20 @@ cargo test -p orrery-cloud --test api pairing    # one area; never the whole wor
 | `CLOUD_RELAY_ATTACH_URL` | `<CLOUD_RELAY_URL>/client`, else `<base, ws>/relay/attach` | Absolute WebSocket base clients attach to (`attach_ws_url`, `/me` `relay.attach_base_url`) |
 | `SMTP_URL` | unset | Recognised, not wired yet: mail goes to the log |
 | `CLOUD_METRICS_TOKEN` | unset | Bearer for `GET /metrics`; unset → loopback (not forwarded) only |
+| `CLOUD_TLS_CA` | unset | PEM CA trusted for calls to the relay (`/hint`), on top of the platform's roots (`../README.md`) |
 
 ## Auth
 
 | Credential | How you get it | Sent as | Reaches |
 |---|---|---|---|
 | **web** session | GitHub or magic link | `orrery_session` cookie (HttpOnly, SameSite=Lax, 30 days) or bearer | everything a person does; the only one that approves pairings |
-| **client** token | pairing, `kind: "client"` | `Authorization: Bearer occ_…` | person endpoints (masked config only) |
-| **node** token | pairing, `kind: "node"`, or instance join | `Authorization: Bearer ocn_…` | `/node/*` only, bound to one machine; the only route to decrypted secrets |
+| **client** token | pairing, `kind: "client"` | `Authorization: Bearer occ_…`; expires 30 days after its last use (sliding) | person endpoints (masked config only); may not revoke a web session |
+| **node** token | pairing, `kind: "node"`, or instance join | `Authorization: Bearer ocn_…`; no expiry, revoked with its machine | `/node/*` only, bound to one machine; the only route to decrypted secrets |
 | relay | `RELAY_TOKEN` | bearer | `/relay/*` |
 
-Tokens are 256-bit random; only their SHA-256 is stored. Every error is
+Tokens are 256-bit random; only their SHA-256 is stored. An expired one is
+`401 token_expired` (sign in again: `orrery login`, Settings → Orrery Cloud in the ADE,
+the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 `{ "error": "<code>", "message": "<what to do>" }`.
 
 ## Routes (`/api/v1`)

@@ -24,6 +24,9 @@ import { MarkComponent } from "../ui/mark.component";
         <kj-button kjVariant="quiet" (click)="sent.set(false)">Use another address</kj-button>
       } @else {
         <h1 id="si-title">Sign in</h1>
+        @if (expired() !== undefined) {
+          <p class="err-line" role="status" data-testid="signed-out">{{ expired() === "1" ? "Your session expired after 30 days. Sign in again to carry on." : "You were signed out (the session was revoked). Sign in again to carry on." }}</p>
+        }
         <p class="muted lh">Your machines, sessions and instances, on every screen.</p>
         <kj-button kjVariant="default" class="full big" (click)="github()"><i kjIcon="github" class="ico-15"></i>Continue with GitHub</kj-button>
         <div class="auth-or"><span>or</span></div>
@@ -41,6 +44,8 @@ import { MarkComponent } from "../ui/mark.component";
 export class SignInPage {
   /** `?next=` — where to land after signing in. */
   readonly next = input<string | undefined>(undefined);
+  /** `?expired=1`: the session ran out; `0`: it was revoked. Set by the store on a 401. */
+  readonly expired = input<string | undefined>(undefined);
 
   private readonly api = inject(CloudApi);
   protected readonly email = signal("");

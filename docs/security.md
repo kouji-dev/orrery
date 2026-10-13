@@ -45,10 +45,13 @@ and secrets (`/node/config`), reports fake presence, and could be offered to the
 - Removing a machine revokes all its tokens — `server/routes/machines.rs:273-279`.
 - Every secret delivery is audited (`config_deliveries`) — `server/routes/config.rs:604-607`, listed at `:539-546`.
 
-**Open.** Node and client tokens have no TTL (`server/routes/pair.rs:274,278`,
-`server/routes/instances.rs:682`, `server/routes/machines.rs:523`); node sign-in has no nonce, so a
-captured signature replays within the 300 s window; node-issued (local) tokens never expire
-(`transport/auth.rs:23-26`).
+- Node tokens are long-lived by decision (a machine must not sign itself out), and revoked with
+  their machine (above); an expired or revoked one is refused at `/node/*` and at the relay.
+
+**Open.** Node tokens have no TTL and are not rotated (by choice, see above); `/node/auth` mints
+a new untimed node token per signed sign-in (`server/routes/machines.rs:565`), so old ones pile up
+until the machine is removed; node sign-in has no nonce, so a captured signature replays within the
+300 s window; node-issued (local) tokens never expire (`transport/auth.rs:23-26`).
 
 ### 2.2 Client tokens and web sessions
 
@@ -65,12 +68,24 @@ relay; a stolen cookie is the whole account.
 - Magic links: 15 minutes, hashed, one use, same answer whether the address exists —
   `server/routes/account.rs:21,190-199,240-249,218`. GitHub OAuth `state` used once (`:94-97`).
 - Logout and revoke set `revoked_at`, scoped to the caller's account — `server/routes/account.rs:260-276,402-422`.
-- The relay caches a verification 60 s (`VERIFY_TTL`) — `relay/server.rs:60,179-189`: revocation
-  takes effect within a minute on a relay.
+- Client tokens expire **30 days after their last use** (sliding: every accepted call and every relay
+  verification moves `expires_at`; relay tickets keep their 60 s and never slide) —
+  `server/auth.rs:36,94,116-160`. Web sessions are a fixed 30 days (`server/auth.rs:22`). An expired
+  token is `401 token_expired` with how to sign in again (`server/auth.rs:174,223`), not a generic
+  refusal: `orrery` says "token expired … `orrery login`" (`orrery-cli/src/cmd/cloud.rs`, `person_call`),
+  the ADE "sign in again from Settings → Cloud" (`ade/src-tauri/src/cloud/mod.rs`, `failure`), and the
+  web app signs out, stops polling and lands on `/sign-in?expired=1` with a line saying why
+  (`cloud/web/src/app/state/cloud.store.ts`, `signedOutBy`); its relay token is re-minted when the relay
+  refuses it (`cloud/web/src/app/state/session-streams.ts`, `explainRelayError`). No migration: the
+  `expires_at` column existed; untimed client tokens get a deadline on their next use.
+- A client token cannot revoke a web session (`403`, "do it from the web app") —
+  `server/routes/account.rs:414-436`: a stolen device token cannot lock the person out of the page
+  where they would revoke it.
+- The relay caches a verification 60 s (`VERIFY_TTL`), refusals too — `relay/server.rs:448-478`:
+  revocation and expiry take effect within a minute on a relay.
 - Token files on devices are owner-only — `harness/core/crates/orrery-config/src/cloud.rs:219-232`.
 
-**Open.** No TTL on client tokens; a client-scope token can revoke web sessions
-(`revoke_token` takes `User`, `server/routes/account.rs:404`); the relay also accepts `web`-scope tokens
+**Open.** The relay also accepts `web`-scope tokens
 (`relay/server.rs:604`); browsers may send `?token=` (dropped from Caddy's log, but a proxy
 elsewhere may keep it); `write_private` writes then chmods (a short window with default mode).
 
@@ -84,8 +99,10 @@ master key — `server/web.rs:6-14,256-265`; the cookie is `SameSite=Strict` and
 CORS is an exact-match allow-list with credentials — `server/web.rs:338-372,452-465`. Security
 headers (nosniff, frame DENY, HSTS, `no-store` on `/api`) — `server/web.rs:133-158`.
 
-**Open.** The web app does not send `X-CSRF-Token` yet (release-readiness §3): its cookie writes are
-refused until it does. No explicit request body limit (axum default).
+The web app sends `X-CSRF-Token` from the `orrery_csrf` cookie on every write and retries once
+through `GET /csrf` on `403 csrf` — `cloud/web/src/app/api/cloud-api.ts:273` (release-readiness §3).
+
+**Open.** No explicit request body limit (axum default).
 
 ### 2.4 Relay abuse
 
@@ -97,20 +114,32 @@ sockets, drives cloud lookups with junk tokens, or reaches another account's mac
   (scope), `:616-623` (account match).
 - The `Hello`'s token is stripped before forwarding; the node admits relayed clients on the relay's
   word and never sees a cloud credential — `relay/server.rs:632-635`, `transport/listener/channel.rs:35-44,122-129`.
-- A slow client is dropped after 4096 queued messages rather than slowing the node —
-  `relay/server.rs:63,494-500,638`.
-- 10 s handshake timeout — `relay/server.rs:66`. `/hint` requires `RELAY_TOKEN` — `relay/server.rs:686`;
-  Orrery Cloud's Caddy refuses `/relay/hint` from outside (`cloud/Caddyfile`).
+- A slow client is dropped after 4096 queued messages rather than slowing the node; the node-bound
+  channel is bounded too (8192, `NODE_BACKLOG`): a client whose message finds it full is closed
+  (`1013`) — `relay/server.rs:89,851`.
+- Limits, each configurable (`orrery-relay --help`, `[limits]` in `relay.toml`, `cloud/deploy/relay/README.md`)
+  and shown by `GET /info` (`relay/server.rs:101-150,695`); breaking one closes the socket with a code
+  and a reason naming the setting:
+  message size 16 MiB (`1009`; the WebSocket layer cuts at twice that) — `:222,757,912,1105,1262`;
+  100 messages/s per client, 2000 per node, bursts ×2 (`4429`) — `:158,916,1266`;
+  32 clients per (machine, session) and 64 sessions per node socket (refused at attach) — `:517,1218`;
+  64 sockets per address (`429` before the upgrade; the last `X-Forwarded-For` hop behind Caddy,
+  `RELAY_TRUST_FORWARDED=1` in both compose files) — `:481-515`;
+  `Hello`/challenge answer within 10 s and 90 s idle with pings every 25 s (`4408`) —
+  `:807,895,1122,1282`. Tests: `orrery-relay` `tests/relay.rs` `relay_limits_*`.
+- Refused verifications are cached 60 s like accepted ones (a junk token is one cloud call a minute),
+  keyed by the token's SHA-256, at most 10 000 entries — `relay/server.rs:83,448-478`.
+- `/hint` requires `RELAY_TOKEN`, compared in constant time (SHA-256 of both, XOR-folded) —
+  `relay/server.rs:256,1326`; Orrery Cloud's Caddy refuses `/relay/hint` from outside (`cloud/Caddyfile`).
 - Deployment: only 443 open, distroless nonroot image, read-only root, no capabilities
   (`cloud/deploy/relay/compose.yml`); the systemd unit runs as a dynamic user with a syscall filter
   (`cloud/deploy/relay/orrery-relay.service`).
 - The relay stores nothing: no configuration, keys or files (decision 0007 §3).
 
-**Open.** No WebSocket message/frame size cap beyond axum defaults, no connection cap, an unbounded
-node-bound channel (`relay/server.rs:446`); failed verifications are not cached (each bad token is a
-cloud call); `/hint` compares with `!=`, not constant time (`relay/server.rs:686`); the relay is
-trusted with plaintext (no end-to-end encryption, decision 0008 §3). Mitigate at the edge until
-fixed: rate-limit `/client/*` and `/node` per address in the proxy.
+**Open.** No cap on the rate of new connections (only on open ones) or of failed upgrades per
+address — an edge rate limit on `/client/*` and `/node` still helps; limits are per relay process
+(two relays, twice the sockets); the relay is trusted with plaintext (no end-to-end encryption,
+decision 0008 §3).
 
 ### 2.5 Instance egress and inbound
 
@@ -190,12 +219,14 @@ bodies or queries (`server/web.rs:16-20,122`); SMTP credentials are never logged
 | # | Item | Where |
 |---|---|---|
 | 1 | Sign release checksums; verify in install.sh/ps1 | release, landing |
-| 2 | Relay limits: frame/message size, connections per address, cached negative verifications, bounded node channel, constant-time `/hint` | `orrery-relay` |
-| 3 | TTL + rotation for node and client tokens; nonce on node sign-in | `cloud/server` |
-| 4 | Web app sends `X-CSRF-Token` | `cloud/web` |
-| 5 | Container hardening: `cap_drop`, `no-new-privileges`, non-root user, sidecar limits, metadata IP blocked | `orrery-runner` |
-| 6 | Rate limits on `/pair/poll`, `/relay/verify`, `/magic/verify`; per-address limits for magic links by email | `cloud/server` |
-| 7 | Client-scope tokens may not revoke web sessions | `cloud/server` |
-| 8 | KMS for the master key | operations |
-| 9 | Egress policy per session (decision 0008 open question) | platform |
-| 10 | End-to-end encryption node ↔ client (decision 0008: "not for now") | platform |
+| 2 | Nonce on node sign-in; `/node/auth` tokens timed (or one per machine) | `cloud/server` |
+| 3 | Container hardening: `cap_drop`, `no-new-privileges`, non-root user, sidecar limits, metadata IP blocked | `orrery-runner` |
+| 4 | Rate limits on `/pair/poll`, `/relay/verify`, `/magic/verify`; per-address limits for magic links by email; a request body limit | `cloud/server` |
+| 5 | Connection-rate limit at the relay (new sockets per address per minute) | `orrery-relay` or the edge |
+| 6 | KMS for the master key | operations |
+| 7 | Egress policy per session (decision 0008 open question) | platform |
+| 8 | End-to-end encryption node ↔ client (decision 0008: "not for now") | platform |
+
+Closed 2026-10-13: relay limits (§2.4), client token TTL + clean "sign in again" in every client
+(§2.2), client tokens may not revoke web sessions (§2.2), the web app's `X-CSRF-Token` (§2.3).
+Node tokens stay untimed by decision (§2.1, release-readiness "Decisions taken without asking").

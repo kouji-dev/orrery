@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ApiError, CloudApi } from "../src/app/api/cloud-api";
 import type { Machine, SessionSummary } from "../src/app/api/types";
 import { CloudStore } from "../src/app/state/cloud.store";
+import { Router } from "@angular/router";
 
 const machines: Machine[] = [
   { id: "m1", name: "narut-desktop", kind: "computer", os: "Windows 11", size: null, node_version: "0.25.0", repos: ["kouji-dev/orrery"], presence: "online", last_seen_at: 1, active_sessions: 1, created_at: 0, instance: null },
@@ -68,6 +69,26 @@ describe("CloudStore", () => {
     TestBed.resetTestingModule();
     const t = store(fakeApi({ me: async () => Promise.reject(new ApiError(503, "down", "down")) }));
     await expect(t.loadMe()).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it("signs out on a 401 mid-session and goes to sign in saying why", async () => {
+    let fail: ApiError | null = null;
+    const nav: unknown[][] = [];
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: CloudApi, useValue: fakeApi({ machines: async () => (fail ? Promise.reject(fail) : machines) }) },
+        { provide: Router, useValue: { url: "/machines", navigate: async (...a: unknown[]) => nav.push(a) } },
+      ],
+    });
+    const s = TestBed.inject(CloudStore);
+    await s.loadMe();
+    await s.refresh();
+    expect(s.me()).not.toBeNull();
+    fail = new ApiError(401, "token_expired", "token expired (unused for 30 days): sign in again");
+    await s.refresh();
+    expect(s.me()).toBeNull();
+    expect(s.error()).toBeNull();
+    expect(nav).toEqual([[["/sign-in"], { queryParams: { expired: "1", next: "/machines" } }]]);
   });
 
   it("keeps machine layers it was handed after a write", async () => {

@@ -45,6 +45,21 @@ pub type Reauth =
 /// Something the relay asked the node to do (`hint`).
 pub type OnHint = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// What the node is doing about a session it does not hold yet: `Some(state
+/// in words)` while it creates it (a start fetched from the control plane,
+/// its repository being cloned), `Some("failed: <why>")` once it gave up,
+/// `None` when it knows nothing of it.
+pub type Pending = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
+/// How long a client naming a session the node is still creating is held
+/// before it is told so: the session normally appears in a second or two.
+pub const HOLD_CREATING: Duration = Duration::from_secs(45);
+
+/// How long a client naming a session the node knows nothing of is held,
+/// after the node was told to fetch its commands now: a start the control
+/// plane queued a moment ago arrives in this time.
+pub const HOLD_UNKNOWN: Duration = Duration::from_secs(10);
+
 /// What a link is made of.
 #[derive(Clone)]
 pub struct LinkConfig {
@@ -64,6 +79,8 @@ pub struct LinkConfig {
     pub reauth: Option<Reauth>,
     /// What to do on a `hint`.
     pub on_hint: Option<OnHint>,
+    /// What the node knows of a session it does not hold yet ([`Pending`]).
+    pub pending: Option<Pending>,
     /// The first wait after a drop. 1 s; a test makes it shorter.
     pub backoff: Duration,
 }
@@ -248,6 +265,21 @@ async fn session(cfg: &LinkConfig, online: &AtomicBool) -> Result<(), Ended> {
 }
 
 /// Serve one relayed client until either side is done with it.
+///
+/// Before the client reaches the session table, two cases the table alone
+/// would refuse are handled here (found running the stack against a
+/// container node):
+///
+/// - **No session named, and the node holds none** (a container node before
+///   its first session): the client is let in on no session, so it can ask
+///   `sessions.list` / `sessions.new` — the way the ADE starts a session on
+///   another machine. A request about a session is refused naming the fix.
+/// - **A session the node does not hold yet** (a client attaching right after
+///   the control plane queued its start): the client is held until the node
+///   has it — [`HOLD_CREATING`] while the node says it is creating it,
+///   [`HOLD_UNKNOWN`] otherwise, after asking the node to fetch its commands
+///   now — and then served as usual; past that, refused with what the node
+///   knows of it.
 fn open_channel(
     cfg: &LinkConfig,
     ch: u64,
@@ -257,6 +289,7 @@ fn open_channel(
     closed: mpsc::UnboundedSender<u64>,
 ) {
     let sessions = Arc::clone(&cfg.sessions);
+    let (pending, on_hint) = (cfg.pending.clone(), cfg.on_hint.clone());
     let opts = ChannelOpts {
         tick: cfg.tick,
         admission: Admission::Relayed,
@@ -273,16 +306,168 @@ fn open_channel(
         }
     });
     tokio::spawn(async move {
-        let inbound = futures_util::stream::unfold(inbound, |mut rx| async move {
-            rx.recv().await.map(|m| (m, rx))
-        })
-        .boxed();
-        if let Err(err) = serve_channel(sessions, opts, inbound, to_client).await {
-            tracing::debug!(ch, ?err, "relayed client ended");
-        }
+        serve_relayed(sessions, opts, inbound, to_client, pending, on_hint, ch).await;
         // Let what was queued (a refusal, the last frames) go first.
         let _ = forward.await;
         let _ = out.send(ToRelay::Close { ch });
         let _ = closed.send(ch);
     });
+}
+
+/// The body of [`open_channel`]: look at the `Hello`, then serve.
+async fn serve_relayed(
+    sessions: Arc<Sessions>,
+    opts: ChannelOpts,
+    mut inbound: mpsc::UnboundedReceiver<String>,
+    to_client: mpsc::Sender<String>,
+    pending: Option<Pending>,
+    on_hint: Option<OnHint>,
+    ch: u64,
+) {
+    let Some(first) = inbound.recv().await else {
+        return;
+    };
+    let rest = futures_util::stream::unfold(inbound, |mut rx| async move {
+        rx.recv().await.map(|m| (m, rx))
+    });
+    let named = serde_json::from_str::<orrery_transport::frame::Hello>(&first)
+        .ok()
+        .map(|h| h.session.or_else(|| opts.session.clone()))
+        .map(|s| s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()));
+    match named {
+        Some(None) if sessions.find(None).is_err() => {
+            node_only(&sessions, rest.boxed(), &to_client).await;
+            return;
+        }
+        Some(Some(id)) if id != orrery_transport::node::NEW => {
+            if let Err(why) = hold_for(&sessions, &id, pending.as_ref(), on_hint.as_ref()).await {
+                let _ = to_client
+                    .send(orrery_transport::listener::channel::refusal(why))
+                    .await;
+                return;
+            }
+        }
+        _ => {}
+    }
+    let inbound = futures_util::stream::once(async move { first })
+        .chain(rest)
+        .boxed();
+    if let Err(err) = serve_channel(sessions, opts, inbound, to_client).await {
+        tracing::debug!(ch, ?err, "relayed client ended");
+    }
+}
+
+/// Wait for the node to hold session `id` (see [`open_channel`]).
+///
+/// # Errors
+///
+/// It did not appear in time: what the node knows of it, and what to do.
+pub async fn hold_for(
+    sessions: &Sessions,
+    id: &str,
+    pending: Option<&Pending>,
+    on_hint: Option<&OnHint>,
+) -> Result<(), String> {
+    hold_for_within(sessions, id, pending, on_hint, HOLD_CREATING, HOLD_UNKNOWN).await
+}
+
+/// [`hold_for`] with the two waits given (a test's are short).
+///
+/// # Errors
+///
+/// As [`hold_for`].
+pub async fn hold_for_within(
+    sessions: &Sessions,
+    id: &str,
+    pending: Option<&Pending>,
+    on_hint: Option<&OnHint>,
+    creating: Duration,
+    unknown: Duration,
+) -> Result<(), String> {
+    if sessions.find(Some(id)).is_ok() {
+        return Ok(());
+    }
+    // A start queued a moment ago may not have been fetched yet: now.
+    if pending.and_then(|p| p(id)).is_none()
+        && let Some(hint) = on_hint
+    {
+        hint("commands");
+    }
+    let started = tokio::time::Instant::now();
+    let mut last: Option<String> = None;
+    loop {
+        if sessions.find(Some(id)).is_ok() {
+            return Ok(());
+        }
+        let now = pending.and_then(|p| p(id));
+        if let Some(why) = now.as_deref().and_then(|s| s.strip_prefix("failed: ")) {
+            return Err(format!(
+                "the session `{id}` did not start on this machine: {why}"
+            ));
+        }
+        if now.is_some() {
+            last.clone_from(&now);
+        }
+        let limit = if last.is_some() { creating } else { unknown };
+        if started.elapsed() >= limit {
+            return Err(match (now, last) {
+                (Some(state), _) => format!(
+                    "the session `{id}` is still being created on this machine ({state}); attach again in a moment"
+                ),
+                (None, Some(state)) => format!(
+                    "the session `{id}` did not start on this machine ({state}); `orrery sessions` (or the web app) says why — start it again"
+                ),
+                (None, None) => format!(
+                    "this machine has no session `{id}` and is not creating one (waited {}s): if it was just started, the machine has not picked the start up — is its node online and up to date? `sessions.list` names what it holds",
+                    limit.as_secs()
+                ),
+            });
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// A client let in on no session (the node holds none): node requests only,
+/// until it hangs up.
+async fn node_only(
+    sessions: &Sessions,
+    mut inbound: futures_util::stream::BoxStream<'static, String>,
+    out: &mpsc::Sender<String>,
+) {
+    use orrery_transport::reply::Reply;
+    let ack = orrery_transport::listener::pipe::HelloAck {
+        format: orrery_transport::WireFormat::Json,
+        protocol: orrery_agui::AGUI_PROTOCOL_VERSION.to_owned(),
+        last_seq: None,
+        replay_too_old: None,
+        session: None,
+        machine: sessions.machine(),
+        refused: None,
+    };
+    let Ok(text) = serde_json::to_string(&ack) else {
+        return;
+    };
+    if out.send(text).await.is_err() {
+        return;
+    }
+    while let Some(text) = inbound.next().await {
+        let reply = match serde_json::from_str::<serde_json::Value>(&text) {
+            Ok(raw) => match sessions.node_request(&raw).await {
+                Some(reply) => reply,
+                None => Reply::err(
+                    raw.get("id")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned),
+                    "this machine holds no session yet, so this connection is on none: start one with `sessions.new`, then attach to its id",
+                ),
+            },
+            Err(e) => Reply::err(None, format!("not JSON: {e}")),
+        };
+        let Ok(text) = serde_json::to_string(&reply) else {
+            continue;
+        };
+        if out.send(text).await.is_err() {
+            return;
+        }
+    }
 }

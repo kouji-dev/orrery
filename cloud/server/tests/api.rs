@@ -861,8 +861,10 @@ async fn instance_create_to_ready_with_mock_provider_and_billing() {
     let web = sign_in(&app, "ada@example.com").await;
 
     let sizes = get(&app, "/api/v1/instances/sizes", None).await;
-    assert_eq!(sizes.body["sizes"][0]["id"], "cx22");
-    assert_eq!(sizes.body["sizes"][0]["total_cents"], 835);
+    assert_eq!(sizes.body["sizes"][0]["id"], "cx23");
+    assert_eq!(sizes.body["sizes"][0]["server_type"], "cx23");
+    assert_eq!(sizes.body["sizes"][0]["total_cents"], 999);
+    assert!(sizes.body["sizes"][0].get("aliases").is_none());
 
     let r = post(
         &app,
@@ -873,7 +875,10 @@ async fn instance_create_to_ready_with_mock_provider_and_billing() {
     .await;
     assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
     assert_eq!(r.body["state"], "creating");
-    assert_eq!(r.body["price"]["monthly_cents"], 835);
+    assert_eq!(r.body["price"]["monthly_cents"], 999);
+    // An older name (`cx22`, before Hetzner's CX Gen3) resolves to its successor.
+    assert_eq!(r.body["size"], "cx23");
+    assert_eq!(r.body["server_type"], "cx23");
     let id = r.body["id"].as_str().unwrap().to_string();
 
     let inst = wait_state(&app, &web, &id, "installing").await;
@@ -884,7 +889,10 @@ async fn instance_create_to_ready_with_mock_provider_and_billing() {
     assert!(user_data.starts_with("#cloud-config"));
     assert!(user_data.contains("ufw default deny incoming"));
     assert!(user_data.contains("docker pull ghcr.io/kouji-dev/orrery-universal:latest"));
-    assert!(user_data.contains("| ORRERY_JOIN_ENV=/etc/orrery/join.env sh"), "the install script joins");
+    assert!(
+        user_data.contains("| ORRERY_JOIN_ENV=/etc/orrery/join.env sh"),
+        "the install script joins"
+    );
     let join_token = user_data
         .split("ORRERY_JOIN_TOKEN=")
         .nth(1)
@@ -895,7 +903,7 @@ async fn instance_create_to_ready_with_mock_provider_and_billing() {
         .trim()
         .to_string();
     assert!(join_token.starts_with("ocj_"));
-    assert_eq!(app.provider.created.lock().unwrap()[0].server_type, "cx22");
+    assert_eq!(app.provider.created.lock().unwrap()[0].server_type, "cx23");
 
     // The node joins with the token, once.
     let (_, pk) = keypair();
@@ -969,7 +977,7 @@ async fn instance_create_to_ready_with_mock_provider_and_billing() {
     .await;
     let id2 = r.body["id"].as_str().unwrap().to_string();
     let bill = get(&app, "/api/v1/billing", Some(&web)).await.body;
-    assert_eq!(bill["total_cents"], 835 + 2519);
+    assert_eq!(bill["total_cents"], 999 + 2549);
     assert_eq!(bill["items"].as_array().unwrap().len(), 2);
     assert_eq!(bill["currency"], "EUR");
     assert!(bill["next_invoice_date"].as_str().unwrap().ends_with("-01"));
@@ -1033,7 +1041,7 @@ async fn instance_create_to_ready_with_mock_provider_and_billing() {
         StatusCode::UNAUTHORIZED
     );
     let bill = get(&app, "/api/v1/billing", Some(&web)).await.body;
-    assert_eq!(bill["total_cents"], 2519);
+    assert_eq!(bill["total_cents"], 2549);
     assert_eq!(
         app.billing
             .items
@@ -1176,7 +1184,12 @@ async fn logs_commands(app: &TestApp, node: &str, session: &str) -> Vec<(String,
         .unwrap()
         .iter()
         .filter(|c| c["kind"] == "logs" && c["session_id"] == session)
-        .map(|c| (c["id"].as_str().unwrap().to_owned(), c["args"]["since"].clone()))
+        .map(|c| {
+            (
+                c["id"].as_str().unwrap().to_owned(),
+                c["args"]["since"].clone(),
+            )
+        })
         .collect()
 }
 
@@ -1201,7 +1214,14 @@ async fn session_logs_come_from_the_node_through_a_logs_command() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(r.body["lines"], json!([]));
     assert_eq!(r.body["refreshing"], true);
-    assert!(app.hint.sent.lock().unwrap().iter().any(|(m, w)| m == &mid && w == "commands"));
+    assert!(
+        app.hint
+            .sent
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(m, w)| m == &mid && w == "commands")
+    );
     let asked = logs_commands(&app, &node, "s1").await;
     assert_eq!(asked.len(), 1);
     assert!(asked[0].1.is_null(), "first ask has no `since`");
@@ -1220,7 +1240,12 @@ async fn session_logs_come_from_the_node_through_a_logs_command() {
     .await;
     assert_eq!(ack.status, StatusCode::OK, "{}", ack.text);
     let r = get(&app, &url, Some(&web)).await;
-    let texts: Vec<&str> = r.body["lines"].as_array().unwrap().iter().map(|l| l["text"].as_str().unwrap()).collect();
+    let texts: Vec<&str> = r.body["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["text"].as_str().unwrap())
+        .collect();
     assert_eq!(texts, ["line 100", "line 101", "line 102"]);
     assert_eq!(r.body["next"], 102);
     assert_eq!(r.body["refreshing"], false, "asked less than {}s ago", 2);
@@ -1260,7 +1285,11 @@ async fn session_logs_come_from_the_node_through_a_logs_command() {
     .await;
     app.state.clock.advance(3);
     let r = get(&app, &url, Some(&web)).await;
-    assert!(r.body["note"].as_str().unwrap().contains("update it"), "{}", r.text);
+    assert!(
+        r.body["note"].as_str().unwrap().contains("update it"),
+        "{}",
+        r.text
+    );
     assert_eq!(r.body["refreshing"], false);
     assert!(logs_commands(&app, &node, "s1").await.is_empty());
     // A refused `logs` never fails the session.
@@ -1269,11 +1298,17 @@ async fn session_logs_come_from_the_node_through_a_logs_command() {
 
     // Another account sees nothing.
     let other = sign_in(&app, "other@example.com").await;
-    assert_eq!(get(&app, &url, Some(&other)).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        get(&app, &url, Some(&other)).await.status,
+        StatusCode::NOT_FOUND
+    );
 
     // The log goes with the session.
     heartbeat(&app, &node, json!([])).await;
-    assert_eq!(get(&app, &url, Some(&web)).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        get(&app, &url, Some(&web)).await.status,
+        StatusCode::NOT_FOUND
+    );
     let left: i64 = app
         .state
         .db
@@ -1300,7 +1335,12 @@ async fn session_metrics_ride_the_heartbeat() {
         }]),
     )
     .await;
-    let r = get(&app, &format!("/api/v1/sessions/{mid}/s1/metrics"), Some(&web)).await;
+    let r = get(
+        &app,
+        &format!("/api/v1/sessions/{mid}/s1/metrics"),
+        Some(&web),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let m = &r.body;
     assert_eq!(m["turns"], 3);
@@ -1318,11 +1358,22 @@ async fn session_metrics_ride_the_heartbeat() {
     // A report without `metrics` keeps the last; a finished one shows how long it has idled.
     app.state.clock.advance(30);
     heartbeat(&app, &node, json!([{ "id": "s1", "state": "done" }])).await;
-    let r = get(&app, &format!("/api/v1/sessions/{mid}/s1/metrics"), Some(&web)).await;
+    let r = get(
+        &app,
+        &format!("/api/v1/sessions/{mid}/s1/metrics"),
+        Some(&web),
+    )
+    .await;
     assert_eq!(r.body["turns"], 3);
     assert_eq!(r.body["idle_s"], 35);
     assert_eq!(
-        get(&app, &format!("/api/v1/sessions/{mid}/nope/metrics"), Some(&web)).await.status,
+        get(
+            &app,
+            &format!("/api/v1/sessions/{mid}/nope/metrics"),
+            Some(&web)
+        )
+        .await
+        .status,
         StatusCode::NOT_FOUND
     );
 }
@@ -1337,15 +1388,23 @@ async fn scrape(app: &TestApp, token: Option<&str>, peer: Option<&str>, forwarde
     }
     let mut req = req.body(Body::empty()).unwrap();
     if let Some(p) = peer {
-        req.extensions_mut()
-            .insert(axum::extract::ConnectInfo(p.parse::<std::net::SocketAddr>().unwrap()));
+        req.extensions_mut().insert(axum::extract::ConnectInfo(
+            p.parse::<std::net::SocketAddr>().unwrap(),
+        ));
     }
     let resp = app.router().oneshot(req).await.unwrap();
     let status = resp.status();
     let headers = resp.headers().clone();
-    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
     let text = String::from_utf8_lossy(&bytes).to_string();
-    Resp { status, body: Value::Null, text, headers }
+    Resp {
+        status,
+        body: Value::Null,
+        text,
+        headers,
+    }
 }
 
 #[tokio::test]
@@ -1359,27 +1418,206 @@ async fn server_metrics_need_the_token_or_loopback() {
     let r = scrape(&app, None, None, false).await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
     assert!(r.text.contains("CLOUD_METRICS_TOKEN"), "{}", r.text);
-    assert_eq!(scrape(&app, Some("wrong"), None, false).await.status, StatusCode::UNAUTHORIZED);
     assert_eq!(
-        scrape(&app, None, Some("127.0.0.1:5555"), true).await.status,
+        scrape(&app, Some("wrong"), None, false).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        scrape(&app, None, Some("127.0.0.1:5555"), true)
+            .await
+            .status,
         StatusCode::UNAUTHORIZED,
         "forwarded by a proxy: not loopback"
     );
-    assert_eq!(scrape(&app, None, Some("10.0.0.2:5555"), false).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        scrape(&app, None, Some("10.0.0.2:5555"), false)
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
 
     let r = scrape(&app, None, Some("127.0.0.1:5555"), false).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let r = scrape(&app, Some("scrape-me"), None, false).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert!(r.headers[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/plain; version=0.0.4"));
+    assert!(
+        r.headers[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("text/plain; version=0.0.4")
+    );
     let t = &r.text;
-    assert!(t.contains("# TYPE orrery_cloud_http_requests_total counter"), "{t}");
+    assert!(
+        t.contains("# TYPE orrery_cloud_http_requests_total counter"),
+        "{t}"
+    );
     assert!(t.contains("orrery_cloud_http_requests_total{method=\"GET\",route=\"/api/v1/machines\",status=\"200\"} 1"), "{t}");
     assert!(t.contains("route=\"/api/v1/auth/magic/verify\""), "{t}");
     assert!(!t.contains("token="), "never a raw path or query: {t}");
-    assert!(t.contains("orrery_cloud_machines{presence=\"needs\"} 1"), "{t}");
-    assert!(t.contains("orrery_cloud_sessions{state=\"running\"} 1"), "{t}");
-    assert!(t.contains("orrery_cloud_sessions{state=\"waiting\"} 1"), "{t}");
-    assert!(t.contains("orrery_cloud_push_total{result=\"sent\"}"), "{t}");
-    assert!(t.contains("orrery_cloud_relay_hints_total{result=\"failed\"} 0"), "{t}");
+    assert!(
+        t.contains("orrery_cloud_machines{presence=\"needs\"} 1"),
+        "{t}"
+    );
+    assert!(
+        t.contains("orrery_cloud_sessions{state=\"running\"} 1"),
+        "{t}"
+    );
+    assert!(
+        t.contains("orrery_cloud_sessions{state=\"waiting\"} 1"),
+        "{t}"
+    );
+    assert!(
+        t.contains("orrery_cloud_push_total{result=\"sent\"}"),
+        "{t}"
+    );
+    assert!(
+        t.contains("orrery_cloud_relay_hints_total{result=\"failed\"} 0"),
+        "{t}"
+    );
+}
+
+// ---------------------------------------------------------------- token lifetimes
+
+const DAY: i64 = 24 * 3600;
+
+/// A client token lives 30 days since its last use: in use it never runs out,
+/// forgotten it does, with `401 token_expired` saying how to sign in again
+/// (the relay's verification slides it too). A web session is a fixed 30
+/// days; a node token never expires.
+#[tokio::test]
+async fn token_ttl_client_slides_web_fixed_node_forever() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ttl@example.com").await;
+    let client = pair_client(&app, &web).await;
+    let (node, _machine, _sk) = pair_node(&app, &web, "box").await;
+
+    let listed = get(&app, "/api/v1/tokens", Some(&web)).await;
+    let row = listed.body["tokens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["scope"] == "client")
+        .unwrap()
+        .clone();
+    let issued = row["expires_at"].as_i64().expect("a client token expires");
+    assert_eq!(issued - row["created_at"].as_i64().unwrap(), 30 * DAY);
+
+    // Used every 20 days: still in after 60.
+    for _ in 0..3 {
+        app.state.clock.advance(20 * DAY);
+        let me = get(&app, "/api/v1/me", Some(&client)).await;
+        assert_eq!(me.status, StatusCode::OK, "{}", me.text);
+    }
+    // The relay's check is a use too.
+    app.state.clock.advance(20 * DAY);
+    let v = call(
+        &app,
+        Method::POST,
+        "/api/v1/relay/verify",
+        Some(app.state.cfg.relay_token.as_deref().unwrap()),
+        Some(json!({ "token": client })),
+    )
+    .await;
+    assert_eq!(v.status, StatusCode::OK, "{}", v.text);
+
+    // The web session ran out at 30 days, fixed.
+    let me = get(&app, "/api/v1/me", Some(&web)).await;
+    assert_eq!(me.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(me.body["error"], "token_expired", "{}", me.text);
+    // The node token did not.
+    assert_eq!(
+        heartbeat(&app, &node, json!([])).await.status,
+        StatusCode::OK
+    );
+
+    // Forgotten for 31 days: refused, saying how to sign in again.
+    app.state.clock.advance(31 * DAY);
+    let me = get(&app, "/api/v1/me", Some(&client)).await;
+    assert_eq!(me.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(me.body["error"], "token_expired", "{}", me.text);
+    assert!(
+        me.body["message"]
+            .as_str()
+            .unwrap()
+            .contains("orrery login"),
+        "{}",
+        me.text
+    );
+    let v = call(
+        &app,
+        Method::POST,
+        "/api/v1/relay/verify",
+        Some(app.state.cfg.relay_token.as_deref().unwrap()),
+        Some(json!({ "token": client })),
+    )
+    .await;
+    assert_eq!(v.status, StatusCode::UNAUTHORIZED);
+    // An unknown token is not "expired".
+    let me = get(&app, "/api/v1/me", Some("occ_nobody")).await;
+    assert_eq!(me.body["error"], "unauthorized");
+    assert_eq!(
+        heartbeat(&app, &node, json!([])).await.status,
+        StatusCode::OK
+    );
+}
+
+/// A paired device may revoke devices, never the browser's session.
+#[tokio::test]
+async fn token_revoke_client_cannot_sign_out_the_browser() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "revoke@example.com").await;
+    let client = pair_client(&app, &web).await;
+    let other = pair_client(&app, &web).await;
+    let tokens = get(&app, "/api/v1/tokens", Some(&web)).await;
+    let id_of = |pick: &dyn Fn(&Value) -> bool| {
+        tokens.body["tokens"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| pick(t))
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let web_id = id_of(&|t| t["scope"] == "web");
+    let r = call(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/tokens/{web_id}"),
+        Some(&client),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.text);
+    assert!(r.text.contains("web app"), "{}", r.text);
+    assert_eq!(
+        get(&app, "/api/v1/me", Some(&web)).await.status,
+        StatusCode::OK
+    );
+
+    // Another device: allowed.
+    let mine = get(&app, "/api/v1/me", Some(&other)).await;
+    assert_eq!(mine.status, StatusCode::OK);
+    let other_id =
+        id_of(&|t| t["scope"] == "client" && t["current"] == false && t["label"].is_string());
+    let r = call(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/tokens/{other_id}"),
+        Some(&web),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.text);
+    // The browser itself may.
+    let r = call(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/tokens/{web_id}"),
+        Some(&web),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.text);
 }

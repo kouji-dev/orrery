@@ -227,6 +227,9 @@ struct ApiError {
 /// A failed call, as the webview gets it.
 pub fn failure(status: u16, body: &str) -> String {
     let e: ApiError = serde_json::from_str(body).unwrap_or_default();
+    if status == 401 && e.error == "token_expired" {
+        return "unauthorized: token expired: this ADE's Orrery Cloud sign-in went unused for 30 days; sign in again from Settings → Cloud".into();
+    }
     if status == 401 {
         return "unauthorized: Orrery Cloud refused this ADE's sign-in (revoked or expired); sign in again from Settings → Cloud".into();
     }
@@ -527,6 +530,9 @@ mod tests {
     #[test]
     fn failures_carry_a_code_and_what_to_do() {
         assert!(failure(401, "{}").starts_with("unauthorized:"));
+        let expired = failure(401, r#"{"error":"token_expired","message":"token expired (unused for 30 days)"}"#);
+        assert!(expired.starts_with("unauthorized: token expired"), "{expired}");
+        assert!(expired.contains("sign in again from Settings"), "{expired}");
         let f = failure(503, r#"{"error":"relay_hook_disabled","message":"set RELAY_TOKEN"}"#);
         assert_eq!(f, "refused: relay_hook_disabled: set RELAY_TOKEN");
         assert_eq!(failure(500, "boom"), "refused: HTTP 500: boom");

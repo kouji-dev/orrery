@@ -136,7 +136,7 @@ export function explainRelayError(raw: string, relay: string): { message: string
     const why = m.replace(/^refused: /, "");
     return { message: `The machine is offline. ${why}`, retry: "soon", badToken: false };
   }
-  if (/unknown, revoked or expired token|unauthori[sz]ed|401/i.test(m)) {
+  if (/revoked or expired|token expired|unauthori[sz]ed|401/i.test(m)) {
     return { message: "The relay refused this browser's token (revoked or expired). Getting a new one…", retry: "now", badToken: true };
   }
   if (/closed before the HelloAck \((1006|1015)/.test(m) || /closed before the HelloAck \(\d+\)$/.test(m)) {

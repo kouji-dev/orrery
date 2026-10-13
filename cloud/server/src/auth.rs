@@ -7,6 +7,18 @@
 //!   `/api/v1/node/*`, and only node tokens ever receive decrypted secrets.
 //!
 //! Tokens are 256-bit random strings; only their SHA-256 is stored.
+//!
+//! Lifetimes (docs/release-readiness.md, decisions taken without asking, 106):
+//! - `web`: [`WEB_SESSION_TTL`] from sign-in, fixed (the cookie's `Max-Age`);
+//! - `client`: [`CLIENT_TOKEN_TTL`] **since last use**: every accepted call
+//!   (and every relay verification) moves `expires_at` forward, so a device in
+//!   use never signs out and a forgotten one stops working a month later.
+//!   Relay tickets (client tokens bound to a machine) keep their own short TTL
+//!   and never slide;
+//! - `node`: no expiry; revoked when the machine is removed.
+//!
+//! An expired token is refused with `401 token_expired` and a message that
+//! says how to sign in again; an unknown or revoked one with `401 unauthorized`.
 
 use axum::async_trait;
 use axum::extract::FromRequestParts;
@@ -20,6 +32,10 @@ use crate::{AppState, new_id};
 
 pub const SESSION_COOKIE: &str = "orrery_session";
 pub const WEB_SESSION_TTL: i64 = 30 * 24 * 3600;
+/// A client token lives this long after its last use (sliding).
+pub const CLIENT_TOKEN_TTL: i64 = 30 * 24 * 3600;
+/// What an expired token is told, whatever presented it.
+pub const TOKEN_EXPIRED: &str = "token expired (unused for 30 days): sign in again: `orrery login <relay>` in a terminal, Settings → Orrery Cloud in the ADE, the sign-in page in a browser";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
@@ -62,6 +78,8 @@ pub struct Principal {
 }
 
 /// Issue a token; returns `(token id, plaintext)`. The plaintext is shown once.
+/// A client token with no `ttl` gets [`CLIENT_TOKEN_TTL`] (sliding, see
+/// [`find_token`]); a node token with none never expires.
 pub fn issue_token(
     conn: &Connection,
     now: i64,
@@ -73,6 +91,7 @@ pub fn issue_token(
 ) -> rusqlite::Result<(String, String)> {
     let id = new_id();
     let plain = new_token(scope.prefix());
+    let ttl = ttl.or((scope == Scope::Client).then_some(CLIENT_TOKEN_TTL));
     conn.execute(
         "INSERT INTO tokens (id, hash, account_id, scope, machine_id, label, created_at, expires_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -81,43 +100,83 @@ pub fn issue_token(
     Ok((id, plain))
 }
 
-/// Look a plaintext token up; `None` when unknown, revoked or expired.
-pub fn lookup_token(
-    conn: &Connection,
-    now: i64,
-    plain: &str,
-) -> rusqlite::Result<Option<Principal>> {
+/// What a presented token turned out to be.
+#[derive(Debug)]
+pub enum Lookup {
+    /// Valid; its last use (and a sliding client token's expiry) moved to now.
+    Found(Principal),
+    /// It was valid once and ran out.
+    Expired,
+    /// Unknown or revoked.
+    Unknown,
+}
+
+/// Look a plaintext token up. A found client token that is not a relay
+/// ticket slides: it now expires [`CLIENT_TOKEN_TTL`] from `now`.
+pub fn find_token(conn: &Connection, now: i64, plain: &str) -> rusqlite::Result<Lookup> {
     let row = conn
         .query_row(
-            "SELECT id, account_id, scope, machine_id FROM tokens
-             WHERE hash = ?1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?2)",
-            params![sha256_hex(plain), now],
+            "SELECT id, account_id, scope, machine_id, expires_at FROM tokens
+             WHERE hash = ?1 AND revoked_at IS NULL",
+            params![sha256_hex(plain)],
             |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, String>(2)?,
-                    r.get(3)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<i64>>(4)?,
                 ))
             },
         )
         .optional()?;
-    let Some((token_id, account_id, scope, machine_id)) = row else {
-        return Ok(None);
+    let Some((token_id, account_id, scope, machine_id, expires_at)) = row else {
+        return Ok(Lookup::Unknown);
     };
+    if expires_at.is_some_and(|at| at <= now) {
+        return Ok(Lookup::Expired);
+    }
     let Some(scope) = Scope::parse(&scope) else {
-        return Ok(None);
+        return Ok(Lookup::Unknown);
     };
-    conn.execute(
-        "UPDATE tokens SET last_used_at = ?1 WHERE id = ?2",
-        params![now, token_id],
-    )?;
-    Ok(Some(Principal {
+    if scope == Scope::Client && machine_id.is_none() {
+        conn.execute(
+            "UPDATE tokens SET last_used_at = ?1, expires_at = ?2 WHERE id = ?3",
+            params![now, now + CLIENT_TOKEN_TTL, token_id],
+        )?;
+    } else {
+        conn.execute(
+            "UPDATE tokens SET last_used_at = ?1 WHERE id = ?2",
+            params![now, token_id],
+        )?;
+    }
+    Ok(Lookup::Found(Principal {
         account_id,
         scope,
         token_id,
         machine_id,
     }))
+}
+
+/// [`find_token`], for callers that do not tell expired from unknown.
+pub fn lookup_token(
+    conn: &Connection,
+    now: i64,
+    plain: &str,
+) -> rusqlite::Result<Option<Principal>> {
+    Ok(match find_token(conn, now, plain)? {
+        Lookup::Found(p) => Some(p),
+        Lookup::Expired | Lookup::Unknown => None,
+    })
+}
+
+/// `401 token_expired`, saying how to sign in again.
+pub fn token_expired() -> ApiError {
+    ApiError::new(
+        axum::http::StatusCode::UNAUTHORIZED,
+        "token_expired",
+        TOKEN_EXPIRED,
+    )
 }
 
 fn bearer(parts: &Parts) -> Option<String> {
@@ -155,15 +214,19 @@ async fn resolve(parts: &Parts, state: &AppState) -> ApiResult<Principal> {
         },
     };
     let now = state.now();
-    let p = state
+    let p = match state
         .db
-        .call(move |c| Ok(lookup_token(c, now, &token)?))
+        .call(move |c| Ok(find_token(c, now, &token)?))
         .await?
-        .ok_or_else(|| {
-            ApiError::unauthorized(
-                "this token is unknown, revoked or expired; sign in or pair again",
-            )
-        })?;
+    {
+        Lookup::Found(p) => p,
+        Lookup::Expired => return Err(token_expired()),
+        Lookup::Unknown => {
+            return Err(ApiError::unauthorized(
+                "this token is unknown or revoked; sign in or pair again",
+            ));
+        }
+    };
     if from_cookie && p.scope != Scope::Web {
         return Err(ApiError::unauthorized(
             "the session cookie must hold a web session",
