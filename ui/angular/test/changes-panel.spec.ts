@@ -1,0 +1,233 @@
+/**
+ * The changes panel (App-00): its widths (collapsed / column / expanded), picking a file, the keys
+ * scoped to it (E, ] [, N P), the Expand dialog opened through kouji, and the review walk across files.
+ */
+
+import { Component, signal } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
+import { KjDialogRef, KjDialogService } from "@kouji-ui/core";
+import { Subject } from "rxjs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  type ChangesExpandContext,
+  ChangesReview,
+  type ChangesState,
+  OrrChangesExpandComponent,
+  OrrChangesPanelComponent,
+  type ReviewFile,
+  fileLines,
+  nextChangesState,
+} from "../src/public-api";
+
+const lines = (n: number, change: number[]) => {
+  const before = Array.from({ length: n }, (_, i) => `line ${i + 1}`).join("\n");
+  const after = before
+    .split("\n")
+    .map((l, i) => (change.includes(i + 1) ? l + " changed" : l))
+    .join("\n");
+  return fileLines(before, after);
+};
+
+const FILES: ReviewFile[] = [
+  { path: "src/b.ts", status: "M", add: 2, del: 2, lines: lines(30, [5, 20]) },
+  { path: "src/a.ts", status: "M", add: 1, del: 1, lines: lines(10, [3]) },
+  { path: "assets/logo.png", status: "A", add: 0, del: 0, lines: [] },
+];
+
+describe("ChangesReview", () => {
+  it("walks changes across files in list order, skipping files with none, wrapping", () => {
+    const r = new ChangesReview(FILES, "tree", "src/a.ts");
+    // tree order: assets/logo.png, src/a.ts, src/b.ts
+    expect(r.ordered().map((f) => f.path)).toEqual(["assets/logo.png", "src/a.ts", "src/b.ts"]);
+    expect(r.position()).toBe("file 2 of 3 · change 1 of 1");
+    expect(r.currentLine()).toBe(2);
+    r.stepChange(1);
+    expect(r.current()!.path).toBe("src/b.ts");
+    expect(r.position()).toBe("file 3 of 3 · change 1 of 2");
+    r.stepChange(1);
+    expect(r.position()).toBe("file 3 of 3 · change 2 of 2");
+    r.stepChange(1);
+    expect(r.current()!.path).toBe("src/a.ts");
+    r.stepChange(-1);
+    expect(r.current()!.path).toBe("src/b.ts");
+    expect(r.changeIndex()).toBe(1);
+  });
+
+  it("next / previous file wraps and starts at the file's first change", () => {
+    const r = new ChangesReview(FILES, "tree", "src/b.ts");
+    r.stepFile(1);
+    expect(r.current()!.path).toBe("assets/logo.png");
+    expect(r.position()).toBe("file 1 of 3 · no line changes");
+    r.stepFile(-1);
+    expect(r.current()!.path).toBe("src/b.ts");
+  });
+
+  it("nextChangesState cycles collapsed → column → expanded → collapsed", () => {
+    expect(nextChangesState("collapsed")).toBe("column");
+    expect(nextChangesState("column")).toBe("expanded");
+    expect(nextChangesState("expanded")).toBe("collapsed");
+  });
+});
+
+class FakeDialog {
+  readonly closed = new Subject<unknown>();
+  instance: { bind: ReturnType<typeof vi.fn>; ctx?: ChangesExpandContext } = { bind: vi.fn() };
+  readonly open = vi.fn(() => ({ instance: this.instance, afterClosed$: this.closed.asObservable() }));
+}
+
+@Component({
+  standalone: true,
+  imports: [OrrChangesPanelComponent],
+  template: `<orr-changes-panel [files]="files()" [(state)]="state" [(selected)]="selected" reviewTitle="Review · stripe-retry" commentable />`,
+})
+class Host {
+  readonly files = signal<ReviewFile[]>(FILES);
+  readonly state = signal<ChangesState>("column");
+  readonly selected = signal<string | null>(null);
+}
+
+function mount() {
+  const dialog = new FakeDialog();
+  TestBed.configureTestingModule({ providers: [{ provide: KjDialogService, useValue: dialog }] });
+  const fixture = TestBed.createComponent(Host);
+  fixture.detectChanges();
+  const el = (fixture.nativeElement as HTMLElement).querySelector("orr-changes-panel") as HTMLElement;
+  const panel = fixture.debugElement.query((d) => d.componentInstance instanceof OrrChangesPanelComponent).componentInstance as OrrChangesPanelComponent;
+  return { fixture, el, host: fixture.componentInstance, panel, dialog };
+}
+
+const press = (el: Element, key: string) => el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+
+afterEach(() => TestBed.resetTestingModule());
+
+describe("orr-changes-panel", () => {
+  it("column: the file tree only; collapsed hides the panel; the wide toggle widens it", () => {
+    const { fixture, el, host, panel } = mount();
+    expect(el.getAttribute("data-state")).toBe("column");
+    expect(el.querySelector("orr-filetree")).not.toBeNull();
+    expect(el.querySelector("orr-diff")).toBeNull();
+    panel.toggleWide();
+    fixture.detectChanges();
+    expect(host.state()).toBe("expanded");
+    expect(el.querySelector("orr-diff")).not.toBeNull();
+    panel.collapse();
+    fixture.detectChanges();
+    expect(host.state()).toBe("collapsed");
+    expect(el.hidden).toBe(true);
+    panel.cycle();
+    fixture.detectChanges();
+    expect(host.state()).toBe("column");
+  });
+
+  it("picking a file in the column shows its diff beside the list", () => {
+    const { fixture, el, host } = mount();
+    (el.querySelector('[data-path="src/b.ts"]') as HTMLElement).click();
+    fixture.detectChanges();
+    expect(host.state()).toBe("expanded");
+    expect(host.selected()).toBe("src/b.ts");
+    expect(el.querySelector(".orr-cp__path")!.textContent).toBe("src/b.ts");
+    expect(el.querySelector('[data-path="src/b.ts"]')!.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("keys in expanded: ] / [ walk the files, N / P the changes of the file", () => {
+    const { fixture, el, host } = mount();
+    host.state.set("expanded");
+    host.selected.set("src/a.ts");
+    fixture.detectChanges();
+    const tree = el.querySelector(".o-changes__list")!;
+    press(tree, "]");
+    fixture.detectChanges();
+    expect(host.selected()).toBe("src/b.ts");
+    press(tree, "[");
+    press(tree, "[");
+    fixture.detectChanges();
+    expect(host.selected()).toBe("assets/logo.png");
+    press(tree, "]");
+    press(tree, "]");
+    fixture.detectChanges();
+    expect(host.selected()).toBe("src/b.ts");
+    press(tree, "n");
+    fixture.detectChanges();
+    expect(el.querySelector('orr-diff [data-current="1"]')!.textContent).toContain("line 5");
+    press(tree, "n");
+    fixture.detectChanges();
+    expect(el.querySelector('orr-diff [data-current="1"]')!.textContent).toContain("line 20");
+  });
+
+  it("keys from a text field do nothing; ] / [ do nothing in the column", () => {
+    const { fixture, el, host } = mount();
+    press(el.querySelector(".o-changes__list")!, "]");
+    fixture.detectChanges();
+    expect(host.selected()).toBeNull();
+    const input = document.createElement("textarea");
+    el.appendChild(input);
+    press(input, "e");
+    expect(host.state()).toBe("column");
+  });
+
+  it("E opens the Expand dialog through kouji with the review on the shown file; closing keeps where it ended", () => {
+    const { fixture, el, host, dialog } = mount();
+    host.selected.set("src/a.ts");
+    fixture.detectChanges();
+    press(el.querySelector(".o-changes__list")!, "e");
+    expect(dialog.open).toHaveBeenCalledWith(OrrChangesExpandComponent, { closeOnEsc: true });
+    const ctx = dialog.instance.bind.mock.calls[0]![0] as ChangesExpandContext;
+    expect(ctx.title).toBe("Review · stripe-retry");
+    expect(ctx.commentable).toBe(true);
+    expect(ctx.review.current()!.path).toBe("src/a.ts");
+    // a second E while open does not stack dialogs
+    press(el.querySelector(".o-changes__list")!, "e");
+    expect(dialog.open).toHaveBeenCalledTimes(1);
+    ctx.review.stepChange(1);
+    dialog.closed.next(undefined);
+    fixture.detectChanges();
+    expect(host.selected()).toBe("src/b.ts");
+  });
+});
+
+describe("orr-changes-expand", () => {
+  function mountExpand() {
+    const close = vi.fn();
+    TestBed.configureTestingModule({ providers: [{ provide: KjDialogRef, useValue: { close } }] });
+    const fixture = TestBed.createComponent(OrrChangesExpandComponent);
+    const review = new ChangesReview(FILES, "tree", "src/a.ts");
+    const comments: unknown[] = [];
+    fixture.componentInstance.bind({ review, title: "Review · x", commentable: true, notes: { "src/b.ts": [20] }, onComment: (c) => comments.push(c) });
+    fixture.detectChanges();
+    return { fixture, el: fixture.nativeElement as HTMLElement, review, close, comments };
+  }
+
+  it("tree left, whole file right, the current change marked, position in the head", () => {
+    const { el } = mountExpand();
+    expect(el.querySelector(".o-dialog")!.classList).toContain("o-dialog--xl");
+    expect(el.querySelector(".o-dialog__title")!.textContent).toBe("Review · x");
+    expect(el.querySelector(".o-dialog__sub")!.textContent).toBe("src/a.ts · file 2 of 3 · change 1 of 1");
+    expect(el.querySelector(".orr-expand orr-filetree")).not.toBeNull();
+    expect(el.querySelectorAll(".orr-expand orr-diff .o-diff__fold")).toHaveLength(0);
+    expect(el.querySelector('orr-diff [data-current="1"]')!.textContent).toContain("line 3");
+  });
+
+  it("N / P walk across files, ] / [ walk files; the diff's own n does not double-step", () => {
+    const { fixture, el, review } = mountExpand();
+    press(el.querySelector("orr-diff")!, "n");
+    fixture.detectChanges();
+    expect(review.current()!.path).toBe("src/b.ts");
+    expect(el.querySelector(".o-dialog__sub")!.textContent).toBe("src/b.ts · file 3 of 3 · change 1 of 2");
+    expect(el.querySelector('orr-diff [data-current="1"]')!.textContent).toContain("line 5");
+    press(el, "]");
+    fixture.detectChanges();
+    expect(review.current()!.path).toBe("assets/logo.png");
+    press(el, "[");
+    fixture.detectChanges();
+    expect(review.current()!.path).toBe("src/b.ts");
+    expect(el.textContent).toContain("in review");
+  });
+
+  it("× closes the kouji dialog", () => {
+    const { fixture, el, close } = mountExpand();
+    (el.querySelector(".o-dialog__close button") as HTMLElement | null)?.click();
+    fixture.detectChanges();
+    expect(close).toHaveBeenCalled();
+  });
+});

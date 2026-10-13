@@ -1,0 +1,96 @@
+/**
+ * `@orrery/ui` — the shared Angular components of every Orrery front end (decision 0010): the ADE,
+ * Cloud web / phone and `@orrery/chat`. Standalone, signal-based, OnPush; they draw the `.o-*`
+ * classes of `@orrery/styles` and wrap kouji-ui wherever kouji-ui has the primitive.
+ *
+ * ```ts
+ * import { OrrChangesPanelComponent, fileLines, provideOrreryIcons } from "@orrery/ui";
+ * ```
+ * ```html
+ * <orr-changes-panel [files]="files" [(state)]="changes" reviewTitle="Review · stripe-retry" commentable (comment)="send($event)" />
+ * ```
+ */
+
+// icon
+export { ICONS } from "./lib/icon/icons";
+export { ICON_ALIASES, type IconSize, OrrIconComponent, iconName, iconNames, iconSvg, provideOrreryIcons } from "./lib/icon/icon.component";
+
+// status and labels
+export {
+  type BadgeTone,
+  type DotState,
+  type MeterTone,
+  OrrAddDelComponent,
+  OrrAvatarComponent,
+  OrrBadgeComponent,
+  OrrChipComponent,
+  OrrDotComponent,
+  OrrMarkComponent,
+  OrrMeterComponent,
+  OrrPillComponent,
+  OrrRingComponent,
+  OrrStateComponent,
+  VCS_STATE_NAMES,
+  initials,
+  meterTone,
+  nameTone,
+} from "./lib/status/status.components";
+export { KBD_INLINE_CONTEXT, OrrKbdComponent, splitKeys } from "./lib/status/kbd.component";
+export { OrrToolBadgeComponent, TOOL_GLYPHS, TOOL_ICONS } from "./lib/status/tool-badge.component";
+export { MARK_PATH } from "./lib/status/mark-path";
+
+// containers
+export {
+  type DialogCloseReason,
+  OrrDialogActionsDirective,
+  OrrDialogFootDirective,
+  OrrDialogShellComponent,
+  OrrSheetShellComponent,
+} from "./lib/containers/dialog-shell.component";
+export {
+  OrrCardActionsDirective,
+  OrrCardComponent,
+  OrrCardFootDirective,
+  OrrEmptyActionDirective,
+  OrrEmptyComponent,
+  OrrSearchPillComponent,
+  OrrSettingGroupComponent,
+  OrrSettingRowComponent,
+  OrrSkeletonComponent,
+  OrrSpinnerComponent,
+} from "./lib/containers/containers.components";
+
+// controls (kouji-ui with Orrery's shapes)
+export {
+  OrrSegComponent,
+  OrrSelectComponent,
+  type SegOption,
+  type SelectGroup,
+  type SelectOption,
+  type SelectRun,
+  selectRuns,
+} from "./lib/controls/controls.components";
+
+// changes and code
+export { type ChangedFile, type FileListMode, type FileRow, type TreeMove, fileOrder, fileRows, treeKey } from "./lib/changes/file-tree";
+export { OrrFileTreeComponent } from "./lib/changes/file-tree.component";
+export {
+  type DiffBlock,
+  type DiffLine,
+  type DiffLineKind,
+  changeRange,
+  changeStarts,
+  diffLines,
+  diffStat,
+  fileLines,
+  foldBlocks,
+  hunks,
+  parseUnified,
+} from "./lib/diff/diff-model";
+export { type DiffComment, OrrDiffComponent, lineNo, stepChange } from "./lib/diff/diff.component";
+export { OrrCodeComponent, lineSet } from "./lib/code/code.component";
+
+// composites
+export { ChangesReview, type ReviewFile } from "./lib/changes/changes-review";
+export { type ChangesExpandContext, OrrChangesExpandComponent, isTyping } from "./lib/changes/changes-expand.component";
+export { type ChangesState, OrrChangesPanelComponent, nextChangesState } from "./lib/changes/changes-panel.component";
