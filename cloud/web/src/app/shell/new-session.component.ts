@@ -11,6 +11,8 @@ import {
 import { Router } from "@angular/router";
 import {
   KjButtonComponent,
+  KjRadioComponent,
+  KjRadioGroupComponent,
   KjDialogComponent,
   KjDialogRef,
   KjDialogService,
@@ -19,7 +21,7 @@ import {
   KjSelectComponent,
   KjTextareaComponent,
 } from "@kouji-ui/components";
-import { KjIconDirective } from "@kouji-ui/core";
+import { KjIconDirective, KjInput } from "@kouji-ui/core";
 
 import { ApiError, CloudApi, errorText } from "../api/cloud-api";
 import { DEFAULT_AGENT } from "../lib/catalog";
@@ -46,7 +48,7 @@ export interface RunOnChoice {
 @Component({
   selector: "cw-new-session-dialog",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KjDialogComponent, KjButtonComponent, KjKbdComponent, KjSelectComponent, KjOptionComponent, KjTextareaComponent, KjIconDirective],
+  imports: [KjDialogComponent, KjButtonComponent, KjKbdComponent, KjSelectComponent, KjOptionComponent, KjTextareaComponent, KjRadioGroupComponent, KjRadioComponent, KjIconDirective, KjInput],
   host: { role: "dialog", "aria-modal": "true", "aria-label": "New session", "(keydown)": "onKey($event)" },
   template: `
     <kj-dialog-shell>
@@ -55,51 +57,32 @@ export interface RunOnChoice {
           <span class="ns-ico"><i kjIcon="plus" class="ico-15"></i></span>
           <div class="ns-title">
             <b>New session</b>
-            <span>A repo, then where it runs, the agent and the first message. Visible on every screen you open.</span>
+            <span>Pick a repo, then where it runs. Visible on every screen you open.</span>
           </div>
-          <kj-button class="ns-close" kjVariant="quiet" kjSize="icon" kjAriaLabel="Close" (click)="close()"><i kjIcon="x" class="ico-14"></i></kj-button>
-        </div>
-
-        <div>
-          <label class="field-label" for="ns-repo">Repository</label>
-          <input
-            id="ns-repo"
-            class="cw-field mono"
-            list="ns-repos"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="https://github.com/you/repo.git, or a path on the machine"
-            [value]="repo()"
-            (input)="repo.set($any($event.target).value)"
-          />
-          <datalist id="ns-repos">
-            @for (r of repoChoices(); track r) { <option [value]="r"></option> }
-          </datalist>
-          @if (repoChoices().length === 0) {
-            <span class="ns-none">A git URL is cloned on the machine; a path is used where it is.</span>
-          }
-        </div>
-
-        <div class="ns-where">
-          <span class="field-label">Run on</span>
-          <div class="ns-choices" role="radiogroup" aria-label="Run on">
-            @for (w of whereChoices(); track w.id) {
-              <button type="button" role="radio" class="ns-choice" [attr.aria-checked]="where() === w.id" [class.selected]="where() === w.id" (click)="where.set(w.id)">
-                @if (w.isInstance) { <i kjIcon="cloud" class="ico-15 accent"></i> }
-                @if (w.hasRepo) { <span class="repo-dot" title="repo already there"></span> }
-                <span class="ns-choice-text">
-                  <b>{{ w.label }}</b>
-                  <span>{{ w.sub }} · {{ w.note }}</span>
-                </span>
-              </button>
-            } @empty {
-              <span class="ns-none">No machine is online. Start <code class="cw-code">orrery node up</code> on one, or create an instance.</span>
-            }
-          </div>
-          <span class="ns-env">{{ envNote() }}</span>
+          <kj-button class="ns-close" kjVariant="ghost" kjSize="icon" kjAriaLabel="Close" (click)="close()"><i kjIcon="x" class="ico-14"></i></kj-button>
         </div>
 
         <div class="ns-grid">
+          <div>
+            <label class="field-label" for="ns-repo">Repository</label>
+            <input
+              kjInput
+              id="ns-repo"
+              class="cw-field mono"
+              list="ns-repos"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="https://github.com/you/repo.git, or a path on the machine"
+              [value]="repo()"
+              (input)="repo.set($any($event.target).value)"
+            />
+            <datalist id="ns-repos">
+              @for (r of repoChoices(); track r) { <option [value]="r"></option> }
+            </datalist>
+            @if (repoChoices().length === 0) {
+              <span class="ns-none">A git URL is cloned on the machine; a path is used where it is.</span>
+            }
+          </div>
           <div>
             <label class="field-label" id="ns-agent-l">Agent</label>
             <kj-select aria-labelledby="ns-agent-l" [value]="agent()" (valueChange)="agent.set($any($event))">
@@ -108,12 +91,31 @@ export interface RunOnChoice {
               }
             </kj-select>
           </div>
-          <div>
-            <label class="field-label" for="ns-branch">Branch <span class="faint">· optional</span></label>
-            <input id="ns-branch" class="cw-field mono" autocomplete="off" spellcheck="false" placeholder="the repo's default" [value]="branch()" (input)="branch.set($any($event.target).value)" />
-          </div>
         </div>
 
+        <div class="ns-where">
+          <span class="field-label">Run on</span>
+          <kj-radio-group class="ns-choices card-radios" ariaLabel="Run on" orientation="horizontal" [value]="where()" (valueChange)="where.set($any($event))">
+            @for (w of whereChoices(); track w.id) {
+              <kj-radio class="ns-choice" [value]="w.id">
+                @if (w.isInstance) { <i kjIcon="cloud" class="ico-15 accent"></i> }
+                @if (w.hasRepo) { <span class="repo-dot" title="repo already there"></span> }
+                <span class="ns-choice-text">
+                  <b>{{ w.label }}</b>
+                  <span>{{ w.sub }} · {{ w.note }}</span>
+                </span>
+              </kj-radio>
+            } @empty {
+              <span class="ns-none">No machine is online. Start <code class="cw-code">orrery node up</code> on one, or create an instance.</span>
+            }
+          </kj-radio-group>
+          <span class="ns-env">{{ envNote() }}</span>
+        </div>
+
+        <div>
+          <label class="field-label" for="ns-branch">Branch <span class="faint">· optional</span></label>
+          <input kjInput id="ns-branch" class="cw-field mono" autocomplete="off" spellcheck="false" placeholder="the repo's default" [value]="branch()" (input)="branch.set($any($event.target).value)" />
+        </div>
         <div>
           <label class="field-label" id="ns-msg-l">First message</label>
           <kj-textarea
@@ -133,7 +135,7 @@ export interface RunOnChoice {
 
         <div class="ns-foot">
           <span class="ns-hint"><kj-kbd kjSize="xs">Ctrl Enter</kj-kbd> start</span>
-          <kj-button kjVariant="quiet" (click)="close()">Cancel</kj-button>
+          <kj-button kjVariant="ghost" (click)="close()">Cancel</kj-button>
           <kj-button kjVariant="default" [kjDisabled]="!canStart()" [kjLoading]="busy()" (click)="start()"><i kjIcon="play" class="ico-13"></i>Start session</kj-button>
         </div>
       </div>

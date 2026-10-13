@@ -18,7 +18,13 @@ import {
   KjAlertComponent,
   KjAlertDescriptionComponent,
   KjAlertTitleComponent,
+  KjAvatarComponent,
+  KjBreadcrumbComponent,
+  KjBreadcrumbCurrentComponent,
+  KjBreadcrumbItemComponent,
+  KjBreadcrumbListComponent,
   KjButtonComponent,
+  KjProgressBarComponent,
   KjKbdComponent,
   KjToastComponent,
   KjToastViewportComponent,
@@ -56,7 +62,13 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
     KjAlertComponent,
     KjAlertTitleComponent,
     KjAlertDescriptionComponent,
+    KjAvatarComponent,
+    KjBreadcrumbComponent,
+    KjBreadcrumbListComponent,
+    KjBreadcrumbItemComponent,
+    KjBreadcrumbCurrentComponent,
     KjButtonComponent,
+    KjProgressBarComponent,
     KjKbdComponent,
     KjIconDirective,
     KjToastViewportComponent,
@@ -68,7 +80,6 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
   ],
   host: {
     class: "app",
-    "[class.nav-open]": "ui.navOpen()",
     "[class.phone]": "layout.phone()",
     "(document:keydown)": "onKey($event)",
   },
@@ -89,7 +100,7 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
         <button type="button" class="boot" aria-label="Skip" (click)="skipBoot()">
           <cw-mark [size]="132" [draw]="true" />
           <div class="boot-word"><span class="o">O</span>rrery</div>
-          <div class="boot-bar"><div class="boot-fill" [style.width]="bootWidth()"></div></div>
+          <kj-progress-bar class="boot-bar" [kjValue]="bootPercent()" kjAriaLabel="Loading" />
           <div class="boot-stage">{{ bootStage() }}</div>
           <div class="boot-skip">Tap to skip</div>
         </button>
@@ -107,7 +118,7 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
         @if (phoneHead().info) {
           <button type="button" class="p-icon" aria-label="Session details" (click)="ui.sessionInfo.set(true)"><i kjIcon="layers" class="ico-20"></i></button>
         } @else if (!phoneHead().back) {
-          <a class="p-icon" routerLink="/settings" [attr.aria-label]="'Account: ' + accountName()"><span class="p-avatar">{{ initials() }}</span></a>
+          <a class="p-icon" routerLink="/settings" [attr.aria-label]="'Account: ' + accountName()"><kj-avatar class="p-avatar" [content]="initials()" /></a>
         }
       </header>
       <main class="app-main phone-main" id="main"><ng-container [ngTemplateOutlet]="offlineTpl" /><router-outlet /></main>
@@ -119,7 +130,7 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
         </nav>
       }
       @if (push(); as p) {
-        <div class="push-banner" role="alert">
+        <div class="push-banner" role="status">
           <a class="pb-main" [routerLink]="['/sessions', p.machine, p.id]" [queryParams]="{ review: 1 }" (click)="push.set(null)">
             <cw-mark [size]="34" />
             <span class="pb-text"><span class="pb-top"><b>Orrery</b><span class="push">now</span></span><span>{{ p.id }} needs you</span><span class="small muted">Tap to review</span></span>
@@ -130,16 +141,16 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
     } @else {
     <header class="topbar">
       <div class="brand">
-        <button type="button" class="nav-toggle" aria-label="Menu" (click)="ui.navOpen.set(!ui.navOpen())"><i kjIcon="menu"></i></button>
         <cw-mark [size]="24" />
         <span class="word"><span class="o">O</span>rrery</span>
         <span class="sub">Cloud</span>
       </div>
-      <nav class="crumbs" aria-label="Breadcrumb">
-        <span [class.dim]="crumbs().length > 1">{{ crumbs()[0] }}</span>
-        @for (c of crumbs().slice(1); track $index) {
-          <span class="sep">/</span><span class="cur">{{ c }}</span>
-        }
+      <nav kj-breadcrumb class="crumbs" kjAriaLabel="Breadcrumb">
+        <ol kj-breadcrumb-list>
+          @for (c of crumbs(); track $index; let last = $last) {
+            <li kj-breadcrumb-item>@if (last) { <span kj-breadcrumb-current>{{ c }}</span> } @else { <span class="dim">{{ c }}</span> }</li>
+          }
+        </ol>
       </nav>
       <div class="top-actions">
         <kj-button class="search-pill" kjVariant="field" (click)="ui.openPalette()" kjAriaLabel="Search repos, sessions, machines (Ctrl K)">
@@ -155,7 +166,7 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
           <kj-button kjVariant="pill" kjAriaLabel="Notifications" routerLink="/settings" fragment="notifications"><i kjIcon="bell" class="ico-15"></i></kj-button>
           <kj-button kjVariant="pill" kjAriaLabel="Settings" routerLink="/settings"><i kjIcon="gear" class="ico-15"></i></kj-button>
         </div>
-        <kj-button class="avatar" kjVariant="avatar" [kjAriaLabel]="'Account: ' + accountName()" routerLink="/settings" fragment="sign-in">{{ initials() }}</kj-button>
+        <a class="avatar-link" [attr.aria-label]="'Account: ' + accountName()" routerLink="/settings" fragment="sign-in"><kj-avatar class="avatar" [content]="initials()" /></a>
       </div>
     </header>
 
@@ -189,7 +200,7 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
 
         <div class="side-head">
           <span class="eyebrow">Sessions · by repo</span>
-          <kj-button class="side-add" kjVariant="quiet" kjSize="icon" kjAriaLabel="New session" (click)="ui.openNewSession()"><i kjIcon="plus" class="ico-13"></i></kj-button>
+          <kj-button class="side-add" kjVariant="ghost" kjSize="icon" kjAriaLabel="New session" (click)="ui.openNewSession()"><i kjIcon="plus" class="ico-13"></i></kj-button>
         </div>
         @for (r of store.repos(); track r.repo) {
           <div class="repo-head mono"><i kjIcon="repo" class="ico-12"></i>{{ r.repo }}</div>
@@ -295,7 +306,7 @@ export class ShellComponent implements AfterViewInit {
   protected readonly bootStage = computed(
     () => ["Connecting to the relay", "Verifying this device", "Opening the session stream", `Loading ${this.store.sessions().length} sessions`, "Ready"][this.bootIndex()]!,
   );
-  protected readonly bootWidth = computed(() => `${Math.round(((this.bootIndex() + 1) / 5) * 100)}%`);
+  protected readonly bootPercent = computed(() => Math.round(((this.bootIndex() + 1) / 5) * 100));
   /** The in-app push banner (design/PhoneApp-03): a session started needing you. */
   protected readonly push = signal<{ machine: string; id: string } | null>(null);
 
@@ -336,8 +347,6 @@ export class ShellComponent implements AfterViewInit {
       });
     });
     void this.store.start(inject(DestroyRef));
-    // Close the phone-width sidebar after a navigation.
-    this.router.events.pipe(filter((e) => e instanceof NavigationEnd)).subscribe(() => this.ui.navOpen.set(false));
   }
 
   ngAfterViewInit(): void {

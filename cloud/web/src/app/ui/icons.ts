@@ -21,6 +21,8 @@ export const CLOUD_ICON_PATHS: Record<string, string> = {
   "chevron-right": "M9 6l6 6-6 6",
   "chevron-left": "M15 5l-7 7 7 7",
   commit: "M5 12h4m6 0h4M9 12a3 3 0 106 0 3 3 0 00-6 0z",
+  relay: "M5 12h4m6 0h4M9 12a3 3 0 106 0 3 3 0 00-6 0z",
+  shield: "M12 3l7 4v5c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V7l7-4z",
   key: "M14 10a4 4 0 10-3.9 4H11v2h2v2h3v-3.2A4 4 0 0014 10zM8.5 10.5h.01",
   stop: "M7 7h10v10H7z",
   check: "M5 12l5 5L20 7",

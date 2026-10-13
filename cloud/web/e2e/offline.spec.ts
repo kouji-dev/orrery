@@ -172,7 +172,7 @@ test("offline with nothing kept yet: the shell says so instead of a blank page",
   const note = page.locator(".offline-note");
   await expect(note).toContainText("You're offline");
   await expect(note).toContainText("Your sessions show once Orrery Cloud answers");
-  await expect(page.locator(".state-card")).toContainText("Could not load your sessions");
+  await expect(page.locator(".load-error")).toContainText("Could not load your sessions");
   await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible();
   await online();
   await expect(note).toBeHidden({ timeout: 12_000 });

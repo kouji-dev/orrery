@@ -1,7 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from "@angular/core";
+import { NgTemplateOutlet } from "@angular/common";
 import { Router, RouterLink } from "@angular/router";
 import {
+  KjAlertActionsComponent,
+  KjAlertComponent,
+  KjAlertDescriptionComponent,
+  KjAlertTitleComponent,
   KjButtonComponent,
+  KjCheckboxComponent,
   KjConfirmPopupActionComponent,
   KjConfirmPopupActionsComponent,
   KjConfirmPopupCancelComponent,
@@ -9,6 +15,7 @@ import {
   KjConfirmPopupContentComponent,
   KjConfirmPopupMessageComponent,
   KjConfirmPopupTriggerComponent,
+  KjSkeletonComponent,
 } from "@kouji-ui/components";
 import { KjIconDirective } from "@kouji-ui/core";
 
@@ -30,10 +37,17 @@ import { DotComponent } from "../ui/dot.component";
   selector: "cw-machines-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    NgTemplateOutlet,
     RouterLink,
     KjButtonComponent,
     KjIconDirective,
     DotComponent,
+    KjAlertComponent,
+    KjAlertTitleComponent,
+    KjAlertDescriptionComponent,
+    KjAlertActionsComponent,
+    KjCheckboxComponent,
+    KjSkeletonComponent,
     KjConfirmPopupComponent,
     KjConfirmPopupTriggerComponent,
     KjConfirmPopupContentComponent,
@@ -50,7 +64,12 @@ import { DotComponent } from "../ui/dot.component";
           <div class="p-eyebrow">Machine</div>
           <div class="p-row"><span class="muted">Size</span><span class="push ink2">{{ m.size }}</span></div>
           @if (m.isInstance) { <div class="p-row"><span class="muted">Price</span><span class="push mono accent">{{ m.price }}</span></div> }
-          <div class="p-row"><span class="muted">Seen</span><span class="push ink2">{{ m.seen }}</span></div>
+          @if (m.uptime && m.uptime !== '—') {
+            <div class="p-row"><span class="muted">Up</span><span class="push mono small ink2">{{ m.uptime }}</span></div>
+            <div class="p-row"><span class="muted">Latency</span><span class="push mono small ink2">{{ m.latency }}</span></div>
+          } @else {
+            <div class="p-row"><span class="muted">Seen</span><span class="push ink2">{{ m.seen }}</span></div>
+          }
           <div class="p-row"><span class="muted">Node</span><span class="push mono small ink2">orrery {{ m.node }}</span></div>
           <div class="p-row"><span class="muted">Providers</span><span class="push ink2 trunc">{{ m.providers }}</span></div>
           <div class="p-row"><span class="muted">Repos</span><span class="push mono small ink2 trunc">{{ m.repoList }}</span></div>
@@ -63,13 +82,21 @@ import { DotComponent } from "../ui/dot.component";
               <span class="mono small faint">{{ x.last }}</span><i kjIcon="chevron-right" class="ico-15 faint"></i>
             </a>
           } @empty {
-            <p class="p-note">No sessions on this machine.</p>
+            <p class="p-empty">No sessions on this machine.</p>
           }
           @if (m.presence !== 'offline') {
             <div class="p-pad"><kj-button kjVariant="outline" class="full big" (click)="ui.openNewSession({ machine: m.id, repo: m.repos[0] })">+ New session here</kj-button></div>
           }
         } @else {
           <div class="p-eyebrow">Yours</div>
+          @if (store.load() === 'failed') {
+            <ng-container [ngTemplateOutlet]="failedTpl" />
+          }
+          @if (store.load() === 'loading' || store.load() === 'idle') {
+            <div aria-busy="true" aria-label="Loading machines">
+              @for (i of [1, 2, 3]; track i) { <div class="s-row m-row skel-row"><kj-skeleton kjSkeletonShape="text-block" [kjLines]="2" /></div> }
+            </div>
+          }
           @for (m of store.machines(); track m.id) {
             <a class="s-row m-row" [routerLink]="['/machines', m.id]">
               <cw-dot [state]="m.presence" />
@@ -81,7 +108,9 @@ import { DotComponent } from "../ui/dot.component";
               <i kjIcon="chevron-right" class="ico-15 faint"></i>
             </a>
           } @empty {
-            <p class="p-note">No machines yet. Add one in Orrery Cloud on the web, or run <code class="cw-code">orrery node join</code> on it.</p>
+            @if (store.load() === 'ready') {
+              <p class="p-note">No machines yet. Add one in Orrery Cloud on the web, or run <code class="cw-code">orrery node join</code> on it.</p>
+            }
           }
           <p class="p-note">Instances are billed monthly. Creating one, and editing extensions or providers, happens in Orrery Cloud on the web.</p>
         }
@@ -102,16 +131,18 @@ import { DotComponent } from "../ui/dot.component";
       <div class="cw-scroll content-col">
         @switch (store.load()) {
           @case ("loading") {
-            <div class="card-grid" aria-busy="true">
-              @for (i of [1, 2, 3]; track i) { <div class="cw-card skeleton" style="height: 236px"></div> }
+            <div class="card-grid" aria-busy="true" aria-label="Loading machines">
+              @for (i of [1, 2, 3]; track i) {
+                <div class="cw-card machine-card skel-card">
+                  <kj-skeleton kjSkeletonShape="text" kjWidth="60%" />
+                  <kj-skeleton kjSkeletonShape="text-block" [kjLines]="5" />
+                  <kj-skeleton kjSkeletonShape="text" kjWidth="45%" />
+                </div>
+              }
             </div>
           }
           @case ("failed") {
-            <div class="state-card" role="alert">
-              <b>Could not load your machines.</b>
-              <span>{{ store.error() }}</span>
-              <kj-button kjVariant="outline" (click)="store.refresh()">Try again</kj-button>
-            </div>
+            <ng-container [ngTemplateOutlet]="failedTpl" />
           }
           @default {
             @for (s of store.needs(); track s.key) {
@@ -125,9 +156,8 @@ import { DotComponent } from "../ui/dot.component";
             }
 
             @if (store.machines().length === 0) {
-              <div class="state-card">
-                <b>No machines yet.</b>
-                <span>Connect a computer you own, or create an instance we run for you. Both run the same <code class="cw-code">orrery node</code>.</span>
+              <div class="empty-line">
+                <span>No machines yet. Connect a computer you own, or create an instance we run for you.</span>
                 <kj-button kjVariant="default" routerLink="/add">Add a machine</kj-button>
               </div>
             } @else {
@@ -153,7 +183,7 @@ import { DotComponent } from "../ui/dot.component";
                     <div class="mc-actions">
                       @if (m.presence !== 'offline') {
                         <kj-button kjVariant="outline" (click)="ui.openNewSession({ machine: m.id, repo: m.repos[0] })"><i kjIcon="plus" class="ico-13"></i>New session</kj-button>
-                        <kj-button kjVariant="quiet" [routerLink]="['/extensions']" [queryParams]="{ machine: m.id }">Configure</kj-button>
+                        <kj-button kjVariant="ghost" [routerLink]="['/extensions']" [queryParams]="{ machine: m.id }">Configure</kj-button>
                       } @else {
                         <span class="mc-off">Run <code class="cw-code">orrery node up</code> on it to bring it back.</span>
                       }
@@ -170,12 +200,12 @@ import { DotComponent } from "../ui/dot.component";
                 <span class="tc-note">Open in lists every screen attached right now</span>
               </div>
               <div class="tc-row tc-cols">
-                <span>Session</span><span>Repo</span><span>Runs on</span><span>Agent</span><span>State</span><span>Open in</span><span class="r">Last</span>
+                <span>Session</span><span>Repo · branch</span><span>Runs on</span><span>Agent</span><span>State</span><span>Open in</span><span class="r">Last</span>
               </div>
               @for (x of store.sessions(); track x.key) {
                 <a class="tc-row tc-item" [routerLink]="['/sessions', x.machine, x.id]">
                   <span class="tc-id"><cw-dot [state]="x.state" />{{ x.id }}</span>
-                  <span class="mono trunc">{{ x.repo }}</span>
+                  <span class="mono trunc">{{ x.repo }}{{ x.branch ? ' · ' + x.branch : '' }}</span>
                   <span class="tc-on trunc">{{ x.machineName }}@if (x.onInstance) {<span class="inst">instance</span>}</span>
                   <span class="mono">{{ x.agent }}</span>
                   <span class="st" [attr.data-state]="x.state">{{ x.label }}</span>
@@ -197,7 +227,7 @@ import { DotComponent } from "../ui/dot.component";
             <b>{{ m.name }}</b>
             @if (m.isInstance) { <span class="cw-chip">instance</span> }
             <span class="mc-state" [attr.data-state]="m.presence">{{ m.stateLabel }}</span>
-            <kj-button class="d-close" kjVariant="quiet" kjSize="icon" kjAriaLabel="Close" routerLink="/machines"><i kjIcon="x" class="ico-14"></i></kj-button>
+            <kj-button class="d-close" kjVariant="ghost" kjSize="icon" kjAriaLabel="Close" routerLink="/machines"><i kjIcon="x" class="ico-14"></i></kj-button>
           </div>
           @if (m.isInstance) {
             <div class="d-price">
@@ -232,7 +262,7 @@ import { DotComponent } from "../ui/dot.component";
                 <span class="d-session-metrics mono faint" [attr.title]="x.usage || null">{{ x.metrics }}{{ x.metrics && x.usage ? ' · ' : '' }}{{ x.usage }}</span>
               }
               @if (x.state === 'running' || x.state === 'waiting') {
-                <kj-button kjVariant="quiet" class="start d-stop" [kjAriaLabel]="'Stop ' + x.id" [kjLoading]="busy()" (click)="stop(m, x.id)"><i kjIcon="stop" class="ico-13"></i>Stop {{ x.id }}</kj-button>
+                <kj-button kjVariant="ghost" class="start d-stop" [kjAriaLabel]="'Stop ' + x.id" [kjLoading]="busy()" (click)="stop(m, x.id)"><i kjIcon="stop" class="ico-13"></i>Stop {{ x.id }}</kj-button>
               }
             } @empty {
               <span class="muted">No sessions yet.</span>
@@ -243,26 +273,26 @@ import { DotComponent } from "../ui/dot.component";
           </div>
           <div class="d-section">
             <span class="eyebrow small">Machine</span>
-            <kj-button kjVariant="quiet" class="start" [routerLink]="['/extensions']" [queryParams]="{ machine: m.id }"><i kjIcon="layers" class="ico-13"></i>Extensions, agents &amp; providers</kj-button>
+            <kj-button kjVariant="ghost" class="start" [routerLink]="['/extensions']" [queryParams]="{ machine: m.id }"><i kjIcon="layers" class="ico-13"></i>Extensions, agents &amp; providers</kj-button>
             @if (m.presence !== 'offline') {
-              <kj-button kjVariant="quiet" class="start" [kjLoading]="busy()" (click)="restart(m, false)"><i kjIcon="commit" class="ico-13"></i>{{ m.restarting ? 'Restart asked · waiting for the node' : 'Restart orrery node' }}</kj-button>
+              <kj-button kjVariant="ghost" class="start" [kjLoading]="busy()" (click)="restart(m, false)"><i kjIcon="relay" class="ico-13"></i>{{ m.restarting ? 'Restart asked · waiting for the node' : 'Restart orrery node' }}</kj-button>
             }
             @if (m.isInstance) {
               @if (m.presence === 'offline' && m.instanceState === 'ready') {
-                <kj-button kjVariant="quiet" class="start" [kjLoading]="busy()" (click)="restart(m, true)"><i kjIcon="commit" class="ico-13"></i>Reboot the server</kj-button>
+                <kj-button kjVariant="ghost" class="start" [kjLoading]="busy()" (click)="restart(m, true)"><i kjIcon="commit" class="ico-13"></i>Reboot the server</kj-button>
               }
               <div class="d-ssh" aria-label="SSH access">
                 <span class="small muted">SSH · port 22 {{ sshOpen(m) ? 'open to the keys below' : 'shut' }}</span>
                 @for (k of store.sshKeys(); track k.id) {
-                  <label><input type="checkbox" [checked]="sshOn(m, k.id)" (change)="toggleSsh(m, k.id, $any($event.target).checked)" /><span class="trunc">{{ k.name }}</span><span class="mono faint small trunc">{{ k.fingerprint }}</span></label>
+                  <label><kj-checkbox size="sm" [checked]="sshOn(m, k.id)" (checkedChange)="toggleSsh(m, k.id, $event)" /><span class="trunc">{{ k.name }}</span><span class="mono faint small trunc">{{ k.fingerprint }}</span></label>
                 } @empty {
-                  <kj-button kjVariant="quiet" class="start" routerLink="/settings" fragment="ssh"><i kjIcon="key" class="ico-13"></i>SSH access · add your key</kj-button>
+                  <kj-button kjVariant="ghost" class="start" routerLink="/settings" fragment="ssh"><i kjIcon="key" class="ico-13"></i>SSH access · add your key</kj-button>
                 }
               </div>
               @if (m.instanceState === 'off') {
-                <kj-button kjVariant="quiet" class="start" [kjLoading]="busy()" (click)="powerOn(m)"><i kjIcon="play" class="ico-13"></i>Power on</kj-button>
+                <kj-button kjVariant="ghost" class="start" [kjLoading]="busy()" (click)="powerOn(m)"><i kjIcon="play" class="ico-13"></i>Power on</kj-button>
               } @else {
-                <kj-button kjVariant="quiet" class="start" [kjLoading]="busy()" (click)="powerOff(m)"><i kjIcon="stop" class="ico-13"></i>Power off · disk kept</kj-button>
+                <kj-button kjVariant="ghost" class="start" [kjLoading]="busy()" (click)="powerOff(m)"><i kjIcon="stop" class="ico-13"></i>Power off · disk kept</kj-button>
               }
               <kj-confirm-popup [kjDestructive]="true" (kjConfirmed)="destroy(m)">
                 <kj-confirm-popup-trigger #delTrig="kjConfirmPopupTrigger">
@@ -282,6 +312,14 @@ import { DotComponent } from "../ui/dot.component";
       }
     </div>
     }
+
+    <ng-template #failedTpl>
+      <kj-alert class="load-error" kjVariant="error" kjSize="sm" kjAlertRole="alert">
+        <kj-alert-title>Could not load your machines.</kj-alert-title>
+        <kj-alert-description>{{ store.error() }}</kj-alert-description>
+        <kj-alert-actions><kj-button kjVariant="outline" (click)="store.refresh()">Try again</kj-button></kj-alert-actions>
+      </kj-alert>
+    </ng-template>
   `,
 })
 export class MachinesPage {

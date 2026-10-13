@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
 import { Router } from "@angular/router";
 import { KjButtonComponent, KjDialogComponent, KjDialogRef } from "@kouji-ui/components";
-import { KjIconDirective } from "@kouji-ui/core";
+import { KjIconDirective, KjInput } from "@kouji-ui/core";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import { closeSummary, confirmMatches, confirmWord, failureLine } from "../lib/close-account";
@@ -17,7 +17,7 @@ import { Toasts } from "../state/toasts";
 @Component({
   selector: "cw-close-account-dialog",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KjDialogComponent, KjButtonComponent, KjIconDirective],
+  imports: [KjDialogComponent, KjButtonComponent, KjIconDirective, KjInput],
   host: { role: "alertdialog", "aria-modal": "true", "aria-labelledby": "ca-title", "aria-describedby": "ca-what" },
   template: `
     <kj-dialog-shell>
@@ -28,7 +28,7 @@ import { Toasts } from "../state/toasts";
             <b id="ca-title">Close your account</b>
             <span>This cannot be undone.</span>
           </div>
-          <kj-button class="ns-close" kjVariant="quiet" kjSize="icon" kjAriaLabel="Cancel" (click)="cancel()"><i kjIcon="x" class="ico-14"></i></kj-button>
+          <kj-button class="ns-close" kjVariant="ghost" kjSize="icon" kjAriaLabel="Cancel" (click)="cancel()"><i kjIcon="x" class="ico-14"></i></kj-button>
         </div>
 
         <div id="ca-what" class="ca-what">
@@ -42,6 +42,7 @@ import { Toasts } from "../state/toasts";
         <div>
           <label class="field-label" for="ca-confirm">Type <b class="ink mono">{{ word() }}</b> to confirm</label>
           <input
+            kjInput
             id="ca-confirm"
             class="cw-field mono"
             autocomplete="off"
@@ -59,7 +60,7 @@ import { Toasts } from "../state/toasts";
 
         <div class="ns-foot">
           <span class="ns-hint">Instances and billing stop at once.</span>
-          <kj-button kjVariant="quiet" (click)="cancel()">Cancel</kj-button>
+          <kj-button kjVariant="ghost" (click)="cancel()">Cancel</kj-button>
           <kj-button kjVariant="danger-soft" kjType="submit" [kjDisabled]="!ok()" [kjLoading]="busy()">Close account</kj-button>
         </div>
       </form>

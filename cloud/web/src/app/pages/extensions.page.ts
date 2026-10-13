@@ -2,15 +2,17 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { Router } from "@angular/router";
 import {
   KjButtonComponent,
+  KjButtonGroupComponent,
   KjOptionComponent,
   KjPasswordInputComponent,
   KjSelectComponent,
+  KjSkeletonComponent,
   KjTabComponent,
   KjTabListComponent,
   KjTabsComponent,
   KjToggleComponent,
 } from "@kouji-ui/components";
-import { KjIconDirective } from "@kouji-ui/core";
+import { KjIconDirective, KjInput, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { ConfigKey, ConfigLayer } from "../api/types";
@@ -45,6 +47,11 @@ const TABS: { id: Tab; label: string }[] = [
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     KjButtonComponent,
+    KjButtonGroupComponent,
+    KjSkeletonComponent,
+    KjInput,
+    KjTooltipContent,
+    KjTooltipTrigger,
     KjPasswordInputComponent,
     KjSelectComponent,
     KjOptionComponent,
@@ -85,14 +92,19 @@ const TABS: { id: Tab; label: string }[] = [
     <div class="cw-scroll ext-body">
       <div class="ext-main">
         @if (!layerReady()) {
-          <div class="cw-card skeleton" style="height: 320px" aria-busy="true"></div>
+          <div class="cw-card list-card skel-list" aria-busy="true" aria-label="Loading the machine's configuration">
+            @for (i of [1, 2, 3, 4]; track i) { <div class="ext-row"><kj-skeleton kjSkeletonShape="text-block" [kjLines]="3" /></div> }
+          </div>
         } @else {
           @switch (tab()) {
             @case ("extensions") {
               <section class="cw-card list-card" aria-label="Extensions">
                 <div class="lc-toolbar">
-                  <input class="cw-field search-field" aria-label="Search" placeholder="Search installed and available" [value]="extQuery()" (input)="extQuery.set($any($event.target).value)" />
-                  <kj-button kjVariant="outline" [kjDisabled]="true" title="Installing from a source runs on the machine: orrery install <source>"><i kjIcon="plus" class="ico-13"></i>Install from a source</kj-button>
+                  <input kjInput class="cw-field search-field" aria-label="Search" placeholder="Search installed and available" [value]="extQuery()" (input)="extQuery.set($any($event.target).value)" />
+                  <span class="install-tip" kjTooltipTrigger #installTip="kjTooltipTrigger">
+                    <kj-button kjVariant="outline" (click)="copyInstall()"><i kjIcon="plus" class="ico-13"></i>Install from a source</kj-button>
+                  </span>
+                  <kj-tooltip-content [kjFor]="installTip" kjSide="bottom" kjAlign="end">Installing runs on the machine: <code class="cw-code">orrery install &lt;source&gt;</code>. Click to copy it.</kj-tooltip-content>
                 </div>
                 @for (e of extRows(); track e.id) {
                   <div class="ext-row" [class.changed]="e.changed">
@@ -128,19 +140,21 @@ const TABS: { id: Tab; label: string }[] = [
                     @if (editingAgent() === a.name) {
                       <div class="ag-edit">
                         <label class="field-label" [attr.for]="'ag-model-' + a.name">Model · agents.{{ a.name }}.model</label>
-                        <input class="cw-field mono" [id]="'ag-model-' + a.name" [value]="agentModel()" (input)="agentModel.set($any($event.target).value)" placeholder="provider/model" />
+                        <input kjInput class="cw-field mono" [id]="'ag-model-' + a.name" [value]="agentModel()" (input)="agentModel.set($any($event.target).value)" placeholder="provider/model" />
                         <div class="row-gap">
                           <kj-button kjVariant="default" (click)="saveAgent(a)">Save to {{ targetName() }}</kj-button>
-                          <kj-button kjVariant="quiet" (click)="editingAgent.set(null)">Cancel</kj-button>
+                          <kj-button kjVariant="ghost" (click)="editingAgent.set(null)">Cancel</kj-button>
                         </div>
                       </div>
                     } @else {
                       <div class="row-gap">
                         <kj-button kjVariant="outline" (click)="editAgent(a)">Edit</kj-button>
-                        <kj-button kjVariant="quiet" (click)="duplicate(a)">Duplicate</kj-button>
+                        <kj-button kjVariant="ghost" (click)="duplicate(a)">Duplicate</kj-button>
                       </div>
                     }
                   </article>
+                } @empty {
+                  <div class="tc-empty">No agents on {{ targetName() }}. Add one by hand as <code class="cw-code">[agents.&lt;name&gt;]</code> in its <code class="cw-code">config.toml</code>.</div>
                 }
               </section>
             }
@@ -157,7 +171,7 @@ const TABS: { id: Tab; label: string }[] = [
                         <span class="mono faint prov-key">{{ p.keyLine }}</span>
                       </div>
                       @if (p.where) {
-                        <kj-button kjVariant="quiet" (click)="removeProvider(p.def, p.where)">Remove</kj-button>
+                        <kj-button kjVariant="ghost" (click)="removeProvider(p.def, p.where)">Remove</kj-button>
                       }
                       <kj-button kjVariant="outline" (click)="editProvider(p.def)">Configure</kj-button>
                     </div>
@@ -169,12 +183,12 @@ const TABS: { id: Tab; label: string }[] = [
                             @if (p.def.field === 'apiKey') {
                               <kj-password-input class="key-field" [id]="'pk-' + p.def.id" [kjPlaceholder]="p.def.placeholder" [(kjValue)]="provKey" [kjShowToggle]="false" kjAutocomplete="off" />
                             } @else {
-                              <input class="cw-field mono accent-border" [id]="'pk-' + p.def.id" [placeholder]="p.def.placeholder" [value]="provKey()" (input)="provKey.set($any($event.target).value)" />
+                              <input kjInput class="cw-field mono" [id]="'pk-' + p.def.id" [placeholder]="p.def.placeholder" [value]="provKey()" (input)="provKey.set($any($event.target).value)" />
                             }
                           </div>
                           <div>
                             <label class="field-label" [attr.for]="'pm-' + p.def.id">Default model</label>
-                            <input class="cw-field mono" [id]="'pm-' + p.def.id" [value]="provModel()" (input)="provModel.set($any($event.target).value)" />
+                            <input kjInput class="cw-field mono" [id]="'pm-' + p.def.id" [value]="provModel()" (input)="provModel.set($any($event.target).value)" />
                           </div>
                         </div>
                         <div class="row-gap wrap">
@@ -182,7 +196,7 @@ const TABS: { id: Tab; label: string }[] = [
                           @if (target() !== USER) {
                             <kj-button kjVariant="outline" [kjDisabled]="!provKey().trim()" (click)="saveProvider(p.def, 'machine')">Save on {{ targetName() }} only</kj-button>
                           }
-                          <kj-button kjVariant="quiet" (click)="provEdit.set('')">Cancel</kj-button>
+                          <kj-button kjVariant="ghost" (click)="provEdit.set('')">Cancel</kj-button>
                         </div>
                       </div>
                     }
@@ -198,13 +212,11 @@ const TABS: { id: Tab; label: string }[] = [
                       <b>{{ p.label }}</b>
                       <span class="mono faint">{{ p.key }} = "{{ p.value }}"</span>
                     </div>
-                    <kj-tabs variant="pills" class="seg" [value]="p.value" (valueChange)="setPermission(p.key, $any($event))">
-                      <kj-tab-list [attr.aria-label]="p.label">
-                        <kj-tab value="ask">ask</kj-tab>
-                        <kj-tab value="allow">allow</kj-tab>
-                        <kj-tab value="deny">deny</kj-tab>
-                      </kj-tab-list>
-                    </kj-tabs>
+                    <kj-button-group class="seg" [kjAriaLabel]="p.label">
+                      @for (v of permValues; track v) {
+                        <kj-button kjVariant="segmented" [kjPressed]="p.value === v" (click)="setPermission(p.key, v)">{{ v }}</kj-button>
+                      }
+                    </kj-button-group>
                   </div>
                 }
                 <div class="perm-note">Changes leave a session by git, exactly as on your own computer: commit and push follow these keys. Ask sends a consent prompt to every screen with the session open; the first answer wins.</div>
@@ -222,7 +234,7 @@ const TABS: { id: Tab; label: string }[] = [
             <pre class="diff-well">@for (d of diff(); track $index) {<div class="diff-line" [attr.data-kind]="d.kind">{{ d.text }}</div>}</pre>
             <div class="row-gap">
               <kj-button kjVariant="default" [kjLoading]="saving()" (click)="save()">Save to {{ targetName() }}</kj-button>
-              <kj-button kjVariant="quiet" (click)="discard()">Discard</kj-button>
+              <kj-button kjVariant="ghost" (click)="discard()">Discard</kj-button>
             </div>
           } @else {
             <span class="eyebrow small">No unsaved changes</span>
@@ -244,6 +256,16 @@ export class ExtensionsPage {
   private readonly ui = inject(UiStore);
   private readonly api = inject(CloudApi);
   private readonly toasts = inject(Toasts);
+  protected readonly permValues: PermissionValue[] = ["ask", "allow", "deny"];
+
+  /** Installing runs on the machine (`orrery install <source>`): copy the command. */
+  protected copyInstall(): void {
+    const cmd = "orrery install <source>";
+    void navigator.clipboard?.writeText(cmd).then(
+      () => this.toasts.ok(`Copied: ${cmd}. Run it on the machine.`),
+      () => this.toasts.ok(`Run on the machine: ${cmd}`),
+    );
+  }
   private readonly router = inject(Router);
 
   protected readonly target = computed(() => {

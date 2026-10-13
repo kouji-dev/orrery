@@ -1,10 +1,19 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from "@angular/core";
+import { NgTemplateOutlet } from "@angular/common";
 import { RouterLink } from "@angular/router";
-import { KjButtonComponent } from "@kouji-ui/components";
+import {
+  KjAlertActionsComponent,
+  KjAlertComponent,
+  KjAlertDescriptionComponent,
+  KjAlertTitleComponent,
+  KjButtonComponent,
+  KjSkeletonComponent,
+} from "@kouji-ui/components";
 import { KjIconDirective } from "@kouji-ui/core";
 
 import type { SessionView } from "../lib/views";
 import { CloudStore } from "../state/cloud.store";
+import { LayoutService } from "../state/layout";
 import { UiStore } from "../state/ui.store";
 import { DotComponent } from "../ui/dot.component";
 
@@ -16,28 +25,77 @@ export function splitSessions(list: readonly SessionView[]): { active: SessionVi
 
 /**
  * Sessions (`/sessions`): every session, the ones waiting for you first. The
- * phone's Home (design/PhoneApp-02); on a desktop the same list sits behind
- * the Sessions nav when no session is open.
+ * phone's Home (design/PhoneApp-02). On a desktop no artboard draws the list
+ * (the prototype's Sessions opens the first session), so it takes the
+ * Machines page's recipes: the needs-you banner and the sessions table
+ * (design/CloudApp-01), at desktop density.
  */
 @Component({
   selector: "cw-home-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, KjButtonComponent, KjIconDirective, DotComponent],
+  imports: [NgTemplateOutlet, RouterLink, KjAlertComponent, KjAlertTitleComponent, KjAlertDescriptionComponent, KjAlertActionsComponent, KjButtonComponent, KjSkeletonComponent, KjIconDirective, DotComponent],
   host: { class: "page home-page" },
   template: `
-    <div class="page-head desk-only">
-      <div class="head-text">
-        <h1>Sessions</h1>
-        <p>Every session on every machine. Open one to follow it and answer it from here.</p>
+    <ng-template #failedTpl>
+      <kj-alert class="load-error" kjVariant="error" kjSize="sm" kjAlertRole="alert">
+        <kj-alert-title>Could not load your sessions.</kj-alert-title>
+        <kj-alert-description>{{ store.error() }}</kj-alert-description>
+        <kj-alert-actions><kj-button kjVariant="outline" (click)="store.refresh()">Try again</kj-button></kj-alert-actions>
+      </kj-alert>
+    </ng-template>
+    @if (!layout.phone()) {
+      <div class="page-head">
+        <div class="head-text">
+          <h1>Sessions</h1>
+          <p>Every session on every machine. Open one to follow it and answer it from here.</p>
+        </div>
+        <div class="head-actions">
+          <kj-button kjVariant="default" (click)="ui.openNewSession()"><i kjIcon="plus" class="ico-13"></i>New session</kj-button>
+        </div>
       </div>
-      <div class="head-actions">
-        <kj-button kjVariant="default" (click)="ui.openNewSession()"><i kjIcon="plus" class="ico-13"></i>New session</kj-button>
+      <div class="cw-scroll content-col">
+        @if (store.load() === 'failed') { <ng-container [ngTemplateOutlet]="failedTpl" /> }
+        @for (s of store.needs(); track s.key) {
+          <a class="needs-banner" [routerLink]="['/sessions', s.machine, s.id]" [queryParams]="{ review: 1 }">
+            <span class="attn-dot big"></span>
+            <span class="eyebrow attn">Needs you</span>
+            <span class="nb-text"><b>{{ s.id }}</b> on {{ s.machineName }} is waiting for your answer</span>
+            <span class="nb-also">also on your phone and in the ADE</span>
+            <span class="btn-look primary">Review</span>
+          </a>
+        }
+        <section class="cw-card table-card" aria-label="Sessions">
+          <div class="tc-head">
+            <span class="eyebrow small">Sessions</span>
+            <span class="cw-count mono">{{ store.sessions().length }}</span>
+          </div>
+          <div class="tc-row tc-cols">
+            <span>Session</span><span>Repo · branch</span><span>Runs on</span><span>Agent</span><span>State</span><span>Open in</span><span class="r">Last</span>
+          </div>
+          @if (store.load() === 'loading' || store.load() === 'idle') {
+            <div class="tc-skel" aria-busy="true" aria-label="Loading sessions"><kj-skeleton kjSkeletonShape="text-block" [kjLines]="3" /></div>
+          }
+          @for (x of store.sessions(); track x.key) {
+            <a class="tc-row tc-item" [routerLink]="['/sessions', x.machine, x.id]">
+              <span class="tc-id"><cw-dot [state]="x.state" />{{ x.id }}</span>
+              <span class="mono trunc">{{ x.repo }}{{ x.branch ? ' · ' + x.branch : '' }}</span>
+              <span class="tc-on trunc">{{ x.machineName }}@if (x.onInstance) {<span class="inst">instance</span>}</span>
+              <span class="mono">{{ x.agent }}</span>
+              <span class="st" [attr.data-state]="x.state">{{ x.label }}</span>
+              <span class="dim trunc">{{ x.openIn.length ? x.openIn.join(' · ') : '—' }}</span>
+              <span class="r mono faint">{{ x.last }}</span>
+            </a>
+          } @empty {
+            @if (store.load() === 'ready') {
+              <div class="tc-empty">No sessions yet. Start one with <b>New session</b>, or run <code class="cw-code">orrery</code> on a machine.</div>
+            }
+          }
+        </section>
       </div>
-    </div>
+    } @else {
     <div class="cw-scroll phone-list">
       @if (store.load() === 'failed') {
-        <div class="state-card m16" role="alert"><b>Could not load your sessions.</b><span>{{ store.error() }}</span>
-          <kj-button kjVariant="outline" (click)="store.refresh()">Try again</kj-button></div>
+        <div class="m16"><ng-container [ngTemplateOutlet]="failedTpl" /></div>
       }
       @for (s of store.needs(); track s.key) {
         <a class="needs-card" [routerLink]="['/sessions', s.machine, s.id]" [queryParams]="{ review: 1 }">
@@ -47,9 +105,11 @@ export function splitSessions(list: readonly SessionView[]): { active: SessionVi
         </a>
       }
       @if (store.load() === 'loading') {
-        @for (i of [1, 2, 3]; track i) { <div class="s-row skeleton"></div> }
+        <div aria-busy="true" aria-label="Loading sessions">
+          @for (i of [1, 2, 3]; track i) { <div class="s-row skel-row"><kj-skeleton kjSkeletonShape="text-block" [kjLines]="3" /></div> }
+        </div>
       } @else if (store.sessions().length === 0 && store.load() === 'ready') {
-        <div class="state-card m16"><b>No sessions yet.</b><span>Start one here, or run <code class="cw-code">orrery</code> on any of your machines: it shows up in this list.</span></div>
+        <p class="p-empty">No sessions yet. Start one below, or run <code class="cw-code">orrery</code> on any of your machines.</p>
       } @else {
         @if (groups().active.length > 0) {
           <div class="p-eyebrow">Active</div>
@@ -82,13 +142,15 @@ export function splitSessions(list: readonly SessionView[]): { active: SessionVi
           }
         }
       }
-      <div class="p-pad phone-only"><kj-button kjVariant="outline" class="full big" (click)="ui.openNewSession()">+ New session</kj-button></div>
+      <div class="p-pad"><kj-button kjVariant="outline" class="full big" (click)="ui.openNewSession()">+ New session</kj-button></div>
     </div>
+    }
   `,
 })
 export class HomePage {
   protected readonly store = inject(CloudStore);
   protected readonly ui = inject(UiStore);
+  protected readonly layout = inject(LayoutService);
   protected readonly groups = computed(() => splitSessions(this.store.sessions()));
 
   constructor() {

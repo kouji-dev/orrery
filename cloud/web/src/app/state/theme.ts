@@ -18,6 +18,8 @@ export function themeAttr(pref: ThemePref, prefersLight: boolean): "orrery" | "o
 @Injectable({ providedIn: "root" })
 export class ThemeService {
   readonly pref = signal<ThemePref>(read());
+  /** The resolved theme, for components that take one (`@orrery/chat` pins its palette to it). */
+  readonly resolved = signal<"graphite" | "paper">("graphite");
   private readonly media = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: light)") : null;
 
   constructor() {
@@ -36,11 +38,17 @@ export class ThemeService {
   }
 
   private apply(): void {
-    if (typeof document === "undefined") return;
+    if (typeof document === "undefined") {
+      this.resolved.set(themeAttr(this.pref(), false) === "orrery" ? "graphite" : "paper");
+      return;
+    }
     const attr = themeAttr(this.pref(), !!this.media?.matches);
     document.documentElement.setAttribute("data-theme", attr);
-    document.body?.setAttribute("data-orrery-theme", attr === "orrery" ? "graphite" : "paper");
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", attr === "orrery" ? "#17181a" : "#e8e8e8");
+    this.resolved.set(attr === "orrery" ? "graphite" : "paper");
+    document.body?.setAttribute("data-orrery-theme", this.resolved());
+    // The browser chrome takes the panel colour of the theme just applied (tokens.css --panel).
+    const panel = getComputedStyle(document.documentElement).getPropertyValue("--panel").trim();
+    if (panel) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", panel);
   }
 }
 

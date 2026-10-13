@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal, untracked } from "@angular/core";
 import { RouterLink } from "@angular/router";
 import { KjButtonComponent } from "@kouji-ui/components";
-import { KjIconDirective } from "@kouji-ui/core";
+import { KjIconDirective, KjInput } from "@kouji-ui/core";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { PairInfo } from "../api/types";
@@ -18,7 +18,7 @@ type Phase = "enter" | "checking" | "confirm" | "approved" | "denied" | "failed"
 @Component({
   selector: "cw-pair-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, KjButtonComponent, KjIconDirective, MarkComponent],
+  imports: [RouterLink, KjButtonComponent, KjIconDirective, KjInput, MarkComponent],
   host: { class: "auth-page" },
   template: `
     <main class="auth-card cw-card" aria-labelledby="pair-title">
@@ -45,13 +45,13 @@ type Phase = "enter" | "checking" | "confirm" | "approved" | "denied" | "failed"
         }
         @case ("denied") {
           <p class="muted lh">Denied. {{ info()?.name }} was not paired; its code no longer works.</p>
-          <kj-button kjVariant="quiet" (click)="restart()">Pair another device</kj-button>
+          <kj-button kjVariant="ghost" (click)="restart()">Pair another device</kj-button>
         }
         @default {
           <p class="muted lh">Type the code your device printed.</p>
           <div class="row-gap">
             <label class="sr-only" for="pair-code">Device code</label>
-            <input id="pair-code" class="cw-field code-field" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH" [value]="code()" (input)="code.set(normalize($any($event.target).value))" (keydown.enter)="check()" />
+            <input kjInput id="pair-code" class="cw-field code-field" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH" [value]="code()" (input)="code.set(normalize($any($event.target).value))" (keydown.enter)="check()" />
             <kj-button kjVariant="default" [kjDisabled]="code().length !== 9" [kjLoading]="phase() === 'checking'" (click)="check()">Continue</kj-button>
           </div>
           @if (phase() === 'failed') { <div class="err-line" role="alert">{{ error() }}</div> }

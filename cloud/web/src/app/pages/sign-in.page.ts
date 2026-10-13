@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, input, signal } from "@angular/core";
 import { KjButtonComponent } from "@kouji-ui/components";
-import { KjIconDirective } from "@kouji-ui/core";
+import { KjIconDirective, KjInput } from "@kouji-ui/core";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import { rememberNext } from "../state/auth";
@@ -13,7 +13,7 @@ import { MarkComponent } from "../ui/mark.component";
 @Component({
   selector: "cw-sign-in-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KjButtonComponent, KjIconDirective, MarkComponent],
+  imports: [KjButtonComponent, KjIconDirective, KjInput, MarkComponent],
   host: { class: "auth-page" },
   template: `
     <main class="auth-card cw-card" aria-labelledby="si-title">
@@ -21,7 +21,7 @@ import { MarkComponent } from "../ui/mark.component";
       @if (sent()) {
         <h1 id="si-title">Check your inbox</h1>
         <p class="muted lh">We sent a sign-in link to <b class="ink">{{ email() }}</b>. It works once and expires in 15 minutes. You can close this tab.</p>
-        <kj-button kjVariant="quiet" (click)="sent.set(false)">Use another address</kj-button>
+        <kj-button kjVariant="ghost" (click)="sent.set(false)">Use another address</kj-button>
       } @else {
         <h1 id="si-title">Sign in</h1>
         @if (closed()) {
@@ -35,7 +35,7 @@ import { MarkComponent } from "../ui/mark.component";
         <div class="auth-or"><span>or</span></div>
         <form class="auth-form" (submit)="$event.preventDefault(); magic()">
           <label class="field-label" for="si-email">Email</label>
-          <input id="si-email" class="cw-field" type="email" autocomplete="email" placeholder="you@example.com" required [value]="email()" (input)="email.set($any($event.target).value)" />
+          <input kjInput id="si-email" class="cw-field" type="email" autocomplete="email" placeholder="you@example.com" required [value]="email()" (input)="email.set($any($event.target).value)" />
           <kj-button kjVariant="outline" kjType="submit" class="full big" [kjDisabled]="!validEmail()" [kjLoading]="busy()"><i kjIcon="mail" class="ico-15"></i>Email me a sign-in link</kj-button>
         </form>
         @if (error(); as e) { <div class="err-line" role="alert">{{ e }}</div> }

@@ -3,16 +3,14 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { Router } from "@angular/router";
 import {
   KjButtonComponent,
+  KjButtonGroupComponent,
   KjDialogService,
   KjOptionComponent,
   KjSelectComponent,
-  KjTabComponent,
-  KjTabListComponent,
-  KjTabsComponent,
   KjTextareaComponent,
   KjToggleComponent,
 } from "@kouji-ui/components";
-import { KjIconDirective } from "@kouji-ui/core";
+import { KjIconDirective, KjInput } from "@kouji-ui/core";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { Token } from "../api/types";
@@ -75,9 +73,8 @@ export function validTime(t: string): boolean {
     NgTemplateOutlet,
     KjButtonComponent,
     KjToggleComponent,
-    KjTabsComponent,
-    KjTabListComponent,
-    KjTabComponent,
+    KjButtonGroupComponent,
+    KjInput,
     KjSelectComponent,
     KjOptionComponent,
     KjTextareaComponent,
@@ -89,9 +86,9 @@ export function validTime(t: string): boolean {
     <ng-template #quietTimes>
       <div class="quiet-times">
         <label class="small muted" for="q-start">From</label>
-        <input id="q-start" class="cw-field mono time-field" type="time" [value]="quietStart()" (change)="quietStart.set($any($event.target).value)" />
+        <input kjInput id="q-start" class="cw-field mono time-field" type="time" [value]="quietStart()" (change)="quietStart.set($any($event.target).value)" />
         <label class="small muted" for="q-end">to</label>
-        <input id="q-end" class="cw-field mono time-field" type="time" [value]="quietEnd()" (change)="quietEnd.set($any($event.target).value)" />
+        <input kjInput id="q-end" class="cw-field mono time-field" type="time" [value]="quietEnd()" (change)="quietEnd.set($any($event.target).value)" />
         <kj-button kjVariant="outline" [kjDisabled]="!quietDirty() || !validTime(quietStart()) || !validTime(quietEnd())" [kjLoading]="savingQuiet()" (click)="saveQuiet()">Save hours</kj-button>
       </div>
     </ng-template>
@@ -101,7 +98,7 @@ export function validTime(t: string): boolean {
         <div class="p-eyebrow">This phone</div>
         <div class="p-row tall"><span class="grow col"><span>Notifications</span><span class="p-sub">{{ pushLine() }}</span></span>
           @if (pwa.push() === 'on') {
-            <kj-button kjVariant="quiet" (click)="pwa.disable()">Turn off</kj-button>
+            <kj-button kjVariant="ghost" (click)="pwa.disable()">Turn off</kj-button>
           } @else if (pwa.push() === 'off' || pwa.push() === 'busy') {
             <kj-button kjVariant="outline" [kjLoading]="pwa.push() === 'busy'" (click)="pwa.enable()">Turn on</kj-button>
           }
@@ -111,21 +108,21 @@ export function validTime(t: string): boolean {
         }
         <div class="p-eyebrow">Notify me when</div>
         @for (n of notif(); track n.id) {
-          <div class="p-row"><span class="grow">{{ n.label }}</span>
+          <div class="p-row toggle"><span class="grow">{{ n.label }}</span>
             <kj-toggle appearance="switch" size="sm" [ariaLabel]="n.label" [pressed]="n.on" (pressedChange)="setNotify(n.key, $event)" /></div>
         }
-        <div class="p-row tall"><span class="grow col"><span>Quiet hours</span><span class="p-sub">{{ quietLine() }} · Needs you still comes through</span></span>
+        <div class="p-row toggle"><span class="grow col"><span>Quiet hours</span><span class="p-sub">{{ quietLine() }} · Needs you still comes through</span></span>
           <kj-toggle appearance="switch" size="sm" ariaLabel="Quiet hours" [pressed]="quiet()" (pressedChange)="setNotify(QUIET_KEY, $event)" /></div>
         @if (quiet()) { <div class="p-pad"><ng-container [ngTemplateOutlet]="quietTimes" /></div> }
         <div class="p-eyebrow">Theme</div>
-        <kj-tabs variant="pills" class="seg p-seg" [value]="theme.pref()" (valueChange)="theme.set($any($event))">
-          <kj-tab-list aria-label="Theme">
-            @for (t of themes; track t.id) { <kj-tab [value]="t.id">{{ t.label }}</kj-tab> }
-          </kj-tab-list>
-        </kj-tabs>
+        <kj-button-group class="seg p-seg" kjAriaLabel="Theme">
+          @for (t of themes; track t.id) {
+            <kj-button kjVariant="segmented" [kjPressed]="theme.pref() === t.id" (click)="theme.set(t.id)">{{ t.label }}</kj-button>
+          }
+        </kj-button-group>
         <div class="p-eyebrow">Instances &amp; billing</div>
         @for (m of instances(); track m.id) {
-          <div class="p-row"><cw-dot [state]="m.presence" /><span class="w500">{{ m.name }}</span><span class="push mono accent small">{{ m.price }}</span></div>
+          <div class="p-row inst"><cw-dot [state]="m.presence" /><span class="w500">{{ m.name }}</span><span class="push price-tag">{{ m.price }}</span></div>
         }
         <div class="p-row small muted"><span>{{ nextInvoice() }}</span><span class="push mono ink">{{ monthlyLabel() }}</span></div>
         <div class="p-eyebrow">This device</div>
@@ -136,7 +133,7 @@ export function validTime(t: string): boolean {
         <div class="p-eyebrow">Account</div>
         <div class="p-row legal-links"><a href="/legal/terms">Terms</a><a href="/legal/privacy">Privacy</a><a href="/legal/refunds">Refunds</a></div>
         <div class="p-row tall"><span class="grow col"><span>Close account</span><span class="p-sub">Destroys your instances, stops billing, deletes your data</span></span>
-          <kj-button kjVariant="danger" (click)="openClose()">Close…</kj-button></div>
+          <kj-button kjVariant="destructive" (click)="openClose()">Close…</kj-button></div>
       </div>
     } @else {
       <div class="page-head">
@@ -160,7 +157,7 @@ export function validTime(t: string): boolean {
             <i kjIcon="key" class="ico-15 muted"></i>
             @if (store.billing()?.card; as c) {
               <span class="grow">{{ c.brand }} •••• {{ c.last4 }}</span><span class="muted small mono">exp {{ c.exp_month }}/{{ c.exp_year }}</span>
-              <kj-button kjVariant="quiet" [kjLoading]="cardBusy()" (click)="addCard()">Replace</kj-button>
+              <kj-button kjVariant="ghost" [kjLoading]="cardBusy()" (click)="addCard()">Replace</kj-button>
             } @else {
               <span class="grow muted">{{ cardRequired() ? 'No card on file: add one before creating an instance' : 'No card on file' }}</span>
               @if (store.billing()?.provider !== 'mock' || cardRequired()) {
@@ -183,9 +180,9 @@ export function validTime(t: string): boolean {
           <span class="small faint">Each instance is its provider's price plus the Orrery service, billed in EUR{{ store.displayCurrency() !== 'EUR' ? '; ' + store.displayCurrency() + ' figures are estimates at a fixed rate' : '' }}. Your own computers are free.</span>
         </section>
 
-        <section class="cw-card set-card" aria-label="Relay">
+        <section class="cw-card set-card relay-card" aria-label="Relay">
           <span class="eyebrow small">Relay</span>
-          <div class="set-relay"><span class="sdot" [class.down]="!store.reachable()"></span><b class="w500 mono trunc">{{ relayHost() }}</b><span class="push mono small muted">{{ secure() ? 'TLS' : 'no TLS' }}@if (store.version(); as v) { · {{ v }}}</span></div>
+          <div class="set-relay"><cw-dot [state]="store.reachable() ? 'online' : 'offline'" /><b class="w500 mono trunc">{{ relayHost() }}</b><span class="push mono small muted">{{ secure() ? 'TLS' : 'no TLS' }}@if (store.version(); as v) { · {{ v }}}</span></div>
           <p class="muted lh">The relay carries one thing: each session's live stream, so every screen you open sees the same session. Configuration and keys go straight to your machines, never through it. Machines join it with <code class="cw-code">orrery node join {{ relayHost() }}</code>.</p>
         </section>
 
@@ -194,7 +191,7 @@ export function validTime(t: string): boolean {
           <div class="set-row tall">
             <div class="col grow"><span>This browser</span><span class="small muted">{{ pushLine() }}</span></div>
             @if (pwa.push() === 'on') {
-              <kj-button kjVariant="quiet" (click)="pwa.disable()">Turn off</kj-button>
+              <kj-button kjVariant="ghost" (click)="pwa.disable()">Turn off</kj-button>
             } @else if (pwa.push() === 'off' || pwa.push() === 'busy') {
               <kj-button kjVariant="outline" [kjLoading]="pwa.push() === 'busy'" (click)="pwa.enable()"><i kjIcon="bell" class="ico-13"></i>Turn on</kj-button>
             }
@@ -216,13 +213,29 @@ export function validTime(t: string): boolean {
           @if (quiet()) { <ng-container [ngTemplateOutlet]="quietTimes" /> }
         </section>
 
+        <section class="cw-card set-card tight" id="sign-in" aria-label="Sign-in and paired screens">
+          <span class="eyebrow small">Sign-in &amp; paired screens</span>
+          <div class="set-row"><i kjIcon="user" class="ico-15 muted"></i><span>{{ signedInAs() }}</span><span class="push faint">magic link · passkeys soon</span></div>
+          @for (t of screens(); track t.id) {
+            <div class="set-row tall">
+              <i [kjIcon]="t.icon" class="ico-15 muted"></i>
+              <div class="col grow"><span>{{ t.title }}</span><span class="small muted">{{ t.sub }}</span></div>
+              @if (t.current) {
+                <kj-button kjVariant="ghost" (click)="signOut()">Sign out</kj-button>
+              } @else {
+                <kj-button kjVariant="ghost" (click)="revoke(t.id, t.title)">Revoke</kj-button>
+              }
+            </div>
+          }
+        </section>
+
         <section class="cw-card set-card tight" id="ssh" aria-label="SSH keys">
           <span class="eyebrow small">SSH keys · your instances</span>
           @for (k of store.sshKeys(); track k.id) {
-            <div class="set-row">
+            <div class="set-row tall">
               <i kjIcon="key" class="ico-15 muted"></i>
               <div class="col grow"><span>{{ k.name }}</span><span class="mono small faint trunc">{{ k.fingerprint }}</span></div>
-              <kj-button kjVariant="quiet" (click)="removeKey(k.id, k.name)">Remove</kj-button>
+              <kj-button kjVariant="ghost" (click)="removeKey(k.id, k.name)">Remove</kj-button>
             </div>
           } @empty {
             <div class="set-row muted">No keys. Instances accept no SSH at all until you add one and pick it on the instance.</div>
@@ -235,22 +248,6 @@ export function validTime(t: string): boolean {
           </div>
         </section>
 
-        <section class="cw-card set-card tight" id="sign-in" aria-label="Sign-in and paired screens">
-          <span class="eyebrow small">Sign-in &amp; paired screens</span>
-          <div class="set-row"><i kjIcon="user" class="ico-15 muted"></i><span>{{ signedInAs() }}</span><span class="push faint">magic link · passkeys soon</span></div>
-          @for (t of screens(); track t.id) {
-            <div class="set-row">
-              <i [kjIcon]="t.icon" class="ico-15 muted"></i>
-              <div class="col grow"><span>{{ t.title }}</span><span class="small muted">{{ t.sub }}</span></div>
-              @if (t.current) {
-                <kj-button kjVariant="quiet" (click)="signOut()">Sign out</kj-button>
-              } @else {
-                <kj-button kjVariant="quiet" (click)="revoke(t.id, t.title)">Revoke</kj-button>
-              }
-            </div>
-          }
-        </section>
-
         <section class="cw-card set-card tight set-wide" id="account" aria-label="Account">
           <span class="eyebrow small">Account</span>
           <div class="set-row legal-links">
@@ -259,7 +256,7 @@ export function validTime(t: string): boolean {
           </div>
           <div class="set-row tall">
             <div class="col grow"><span>Close account</span><span class="small muted">Destroys your instances, stops billing and deletes your account data. Code on your own computers is untouched.</span></div>
-            <kj-button kjVariant="danger" (click)="openClose()">Close account…</kj-button>
+            <kj-button kjVariant="destructive" (click)="openClose()">Close account…</kj-button>
           </div>
         </section>
       </div>

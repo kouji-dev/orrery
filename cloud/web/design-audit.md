@@ -224,3 +224,121 @@ Confirmed for phase 2: `ThemeService` already writes `data-orrery-theme`
 (`graphite` / `paper`) on `body`, so the chat pin reads one signal.
 `@orrery/chat`'s Paper code ground is `#e9e9e9` (`lib/tokens.ts`), the value
 `--well` takes.
+
+## Phase 2: applied (2026-10-13)
+
+Screenshots: scratchpad `web-design-audit/` → `before/`, `after/`. Each is
+named `<theme>-<desk|phone>-<state>.png`: Graphite and Paper, 1440×908 and
+390×844, with the e2e mock API. `capture.mts` takes them again.
+
+### Fixed
+
+**Theme**
+- `orrery-chat` and `orrery-session-rail` take `[theme]` from
+  `ThemeService.resolved()`, and so does the phone's info sheet. Paper's
+  consent command and code blocks are now light (`paper-desk-03-session`).
+- `--well` moved into `tokens.css` per theme, equal to the chat's code ground.
+- `--bg-2` became `--panel-2`.
+- `theme-color` is read from `--panel`.
+
+**Tokens**
+- The Cloud sizes live in `styles.css :root`: `--fs-tag` (11),
+  `--fs-phone` (15), `--fs-phone-title` (17), `--fs-boot` (40),
+  `--font-brand`, `--r-xl` (15), `--tap` (44) and `--shadow-knob`.
+- 266 raw px font, gap, padding, margin and radius values became the token
+  they equal.
+- The px values left are widths and heights, borders, icon boxes (`.ico-*`),
+  line heights, and the off-ramp gaps the generator draws (3, 5, 7, 9, 14,
+  18, 22).
+- Raw hex is gone from `styles.css`: the switch thumb, the claude mark and
+  `--well`. The mark's own gradient is the brand and stays.
+
+**kouji-ui**
+- `kj-skeleton` replaces every loading state: machines, sessions (desktop and
+  phone), extensions, sizes and phone machines.
+- `kj-alert` (`error`, class `load-error`) replaces the load-error cards.
+- Empty states are one `--ink-3` line plus one action.
+- `[kjInput]` from `@kouji-ui/core` is on every native input. That gives
+  kouji's form-control state, focus ring and `aria-invalid`, and keeps the
+  ids and labels the specs use.
+- `kj-checkbox` is used for the SSH picks.
+- `kj-radio-group` / `kj-radio` replace "Run on" and the sizes. Each card is
+  the radio: kouji's dot covers it invisibly, so there is one tab stop and
+  arrow keys work.
+- `kj-button-group` with `segmented` buttons and `aria-pressed` replaces the
+  ask/allow/deny picker and the theme picker.
+- The top bar uses `kj-breadcrumb` and `kj-avatar`; the phone header uses
+  `kj-avatar`.
+- The boot screen uses `kj-progress-bar`.
+- **Install from a source** is enabled, with a `kj-tooltip`, and copies
+  `orrery install <source>`.
+- The `quiet` and `danger` variants became kouji's `ghost` and `destructive`
+  (36 call sites). The `avatar` variant was dropped.
+- `.state-card`, `.skeleton`, `nav-toggle`, `navOpen` and the inline
+  `style=` heights were deleted.
+
+**Layout**
+- New session follows the artboard: Repository and Agent, then Run on, then
+  Branch and First message. The copy matches CloudApp-15, and the phone
+  hides the Ctrl Enter hint.
+- Settings cards are in the artboard order (Sign-in before SSH keys).
+- `.set-row` takes a min-height. Paired-screen and SSH rows are `.tall`.
+- The relay status uses `cw-dot`.
+- On the phone, toggle rows are 52 and instance rows 48, with the price at
+  13px mono.
+- The sessions table reads "Repo · branch".
+- Desktop `/sessions` uses the table recipe plus the needs banner.
+- Machine detail's restart icon is the artboard's `relay` glyph.
+- The phone machines list has loading and failed branches.
+- The phone machine kv order is Size, Price, Up, Latency (or Seen), Node,
+  Providers, Repos.
+- Consent sheet: the `shield` icon, 13px meta, and no icons on
+  Allow or Deny.
+- The info sheet header shows the dot and the session id at 17/600.
+- Sheet close buttons are 44px targets, and the sheet bottom honours the
+  safe area.
+- The tab-bar indicator uses `--ui-ind`.
+- The push banner has `role="status"`.
+- At 360 px the extensions toolbar, provider rows and the price breakdown
+  wrap.
+- The permissions row gap is 12.
+- Agents with none configured get an `@empty` line.
+- `.ns-error` uses `--del-fill`.
+- Found in the screenshots: the currency select overflowed its 110px cell,
+  because kouji's select has `min-width: 192px`.
+
+### Left, with the reason
+
+- **Quiet-hours time inputs** stay native `type=time` with `[kjInput]`.
+  `kj-time-picker` changes the control that `settings.spec` fills. It is a
+  follow-up with a spec change.
+- **Repository** stays an input with `<datalist>`. `kj-combobox` needs the
+  free-text mode checked, and `new-session.spec` fills `#ns-repo`.
+- **New session and Close account on the phone** stay a bottom-pinned dialog
+  (the `:has()` rule). Moving them to `KjSheetService` with PhoneApp-11's
+  chip layout is a larger change, and it is recorded rather than half-done.
+- **The consent sheet's "Always allow `<scope>`" and its age** need data
+  `@orrery/chat` does not expose (`PromptView` has no rule key or asked-at).
+- **The needs-you "Review"** stays a visual-only span, because a `<button>`
+  inside the `<a>` would be invalid. It is now on tokens.
+- **The palette has no close X** because kouji's palette has none; Esc and
+  the backdrop close it.
+- **The tab bar stays hand-rolled**, because kouji-ui has no bottom nav.
+- **The phone commands sheet**, if one is needed, belongs in `@orrery/chat`.
+
+### Verified
+
+- `pnpm -C cloud/web build` is clean (1.48 MB initial) and `pnpm typecheck`
+  is clean.
+- vitest: `consent-sheet`, `close-account` and `session-activity` pass,
+  17/17.
+- e2e (mocked, `--workers=2`): `create-instance`, `extension`,
+  `new-session`, `offline`, `phone`, `provider`, `push`, `settings` and
+  `sign-in` pass, 16/16. In `offline.spec` the error card is now found by
+  `.load-error`.
+- **Not run:** `real-stack.spec`. The host stopped it for low memory while it
+  was compiling.
+- Found in the `after/` shots and fixed before the final capture:
+  - "Run on" card text overflowed (`min-width: 0`);
+  - the `shield`/`relay` glyphs were missing from `ui/icons.ts`;
+  - the currency select overflowed its cell.

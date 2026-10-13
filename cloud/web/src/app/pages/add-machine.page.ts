@@ -1,7 +1,15 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal } from "@angular/core";
 import { Router, RouterLink } from "@angular/router";
-import { KjButtonComponent, KjOptionComponent, KjSelectComponent } from "@kouji-ui/components";
-import { KjIconDirective } from "@kouji-ui/core";
+import {
+  KjButtonComponent,
+  KjCheckboxComponent,
+  KjOptionComponent,
+  KjRadioComponent,
+  KjRadioGroupComponent,
+  KjSelectComponent,
+  KjSkeletonComponent,
+} from "@kouji-ui/components";
+import { KjIconDirective, KjInput } from "@kouji-ui/core";
 
 import { ApiError, CloudApi, errorText } from "../api/cloud-api";
 import type { Instance, PairInfo } from "../api/types";
@@ -56,7 +64,12 @@ export function normalizeCode(raw: string): string {
 @Component({
   selector: "cw-add-machine-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, KjButtonComponent, KjSelectComponent, KjOptionComponent, KjIconDirective],
+  imports: [
+    KjCheckboxComponent,
+    KjRadioGroupComponent,
+    KjRadioComponent,
+    KjSkeletonComponent,
+    KjInput,RouterLink, KjButtonComponent, KjSelectComponent, KjOptionComponent, KjIconDirective],
   host: { class: "page" },
   template: `
     <div class="page-head">
@@ -65,7 +78,7 @@ export function normalizeCode(raw: string): string {
         <p>A computer you own, or an instance we provision for you. Both run the same <code class="cw-code">orrery node</code>.</p>
       </div>
       <div class="head-actions">
-        <kj-button kjVariant="quiet" routerLink="/machines"><i kjIcon="chevron-left" class="ico-13"></i>Machines</kj-button>
+        <kj-button kjVariant="ghost" routerLink="/machines"><i kjIcon="chevron-left" class="ico-13"></i>Machines</kj-button>
       </div>
     </div>
 
@@ -82,20 +95,19 @@ export function normalizeCode(raw: string): string {
           <div class="cmd-well mono">
             <span class="faint">$</span>
             <span class="grow">{{ joinCommand() }}</span>
-            <kj-button kjVariant="quiet" (click)="copy()">{{ copied() ? 'Copied' : 'Copy' }}</kj-button>
+            <kj-button kjVariant="ghost" (click)="copy()">{{ copied() ? 'Copied' : 'Copy' }}</kj-button>
           </div>
         </div>
         <div class="add-step">
           <span class="eyebrow small">2 · type the code it prints</span>
           <div class="row-gap">
             <label class="sr-only" for="a-code">Device code</label>
-            <input id="a-code" class="cw-field code-field" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH" [value]="code()" (input)="onCode($any($event.target).value)" (keydown.enter)="approve()" />
+            <input kjInput id="a-code" class="cw-field code-field" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH" [value]="code()" (input)="onCode($any($event.target).value)" (keydown.enter)="approve()" />
             <kj-button kjVariant="default" [kjDisabled]="code().length !== 9 || pair() === 'checking' || pair() === 'waiting'" [kjLoading]="pair() === 'checking'" (click)="approve()">Approve</kj-button>
           </div>
         </div>
         @switch (pair()) {
           @case ("idle") { <div class="muted">The code expires in 10 minutes.</div> }
-          @case ("checking") { <div class="muted">Checking the code…</div> }
           @case ("waiting") {
             <div class="pair-wait"><span class="live-dot"></span>Waiting for {{ pairInfo()?.name ?? 'the machine' }} to answer…</div>
           }
@@ -119,22 +131,24 @@ export function normalizeCode(raw: string): string {
         @if (!creating()) {
           <p class="muted lh">A VPS we provision and keep running for you. It is yours: same machine every time, SSH if you want it. Sessions on it run in containers from the universal image, so any repo works.</p>
           @if (store.sizeList().length === 0) {
-            <div class="muted">Loading sizes…</div>
+            <div class="size-grid" aria-busy="true" aria-label="Loading sizes">
+              @for (i of [1, 2, 3]; track i) { <div class="size skel-size"><kj-skeleton kjSkeletonShape="text-block" [kjLines]="3" /></div> }
+            </div>
           } @else {
-            <div class="size-grid" role="radiogroup" aria-label="Size">
+            <kj-radio-group class="size-grid card-radios" ariaLabel="Size" orientation="horizontal" [value]="chosen()?.id ?? null" (valueChange)="size.set($any($event))">
               @for (z of store.sizeList(); track z.id) {
-                <button type="button" role="radio" class="size" [class.selected]="chosen()?.id === z.id" [attr.aria-checked]="chosen()?.id === z.id" (click)="size.set(z.id)">
+                <kj-radio class="size" [value]="z.id">
                   <span class="size-top"><b class="w500">{{ z.label }}</b><span class="size-price mono">{{ shownMonthly(z.display, z.total_cents, z.currency) }}</span></span>
                   <span class="mono small ink2">{{ spec(z) }}</span>
                   <span class="small muted">{{ z.fits }}</span>
-                </button>
+                </kj-radio>
               }
-            </div>
+            </kj-radio-group>
           }
           <div class="two-col">
             <div>
               <label class="field-label" for="i-name">Name</label>
-              <input id="i-name" class="cw-field mono" [value]="name()" (input)="nameEdited.set(true); name.set($any($event.target).value)" />
+              <input kjInput id="i-name" class="cw-field mono" [value]="name()" (input)="nameEdited.set(true); name.set($any($event.target).value)" />
             </div>
             <div>
               <label class="field-label" id="i-region-l">Region</label>
@@ -157,7 +171,7 @@ export function normalizeCode(raw: string): string {
             <div class="d-ssh" aria-label="SSH keys">
               <span class="field-label">SSH · optional, keys only</span>
               @for (k of store.sshKeys(); track k.id) {
-                <label><input type="checkbox" [checked]="sshPick().includes(k.id)" (change)="pickSsh(k.id, $any($event.target).checked)" /><span>{{ k.name }}</span><span class="mono faint small trunc">{{ k.fingerprint }}</span></label>
+                <label><kj-checkbox size="sm" [checked]="sshPick().includes(k.id)" (checkedChange)="pickSsh(k.id, $event)" /><span>{{ k.name }}</span><span class="mono faint small trunc">{{ k.fingerprint }}</span></label>
               }
             </div>
           }

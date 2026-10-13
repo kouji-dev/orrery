@@ -27,7 +27,7 @@ export const QUIET_POLL_MS = 15000;
     <div class="act-head">
       <span class="eyebrow small">Activity</span>
       @if (isLive()) { <span class="act-live"><span class="live-dot"></span>live</span> }
-      <kj-button class="push" kjVariant="quiet" kjSize="sm" [kjAriaLabel]="open() ? 'Hide the log' : 'Show the log'" [attr.aria-expanded]="open()" (click)="open.set(!open())">
+      <kj-button class="push" kjVariant="ghost" kjSize="sm" [kjAriaLabel]="open() ? 'Hide the log' : 'Show the log'" [attr.aria-expanded]="open()" (click)="open.set(!open())">
         Log{{ lines().length ? ' · ' + lines().length : '' }}<i [kjIcon]="open() ? 'chevron-up' : 'chevron-down'" class="ico-13"></i>
       </kj-button>
     </div>

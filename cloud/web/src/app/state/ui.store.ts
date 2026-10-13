@@ -11,8 +11,6 @@ export interface NewSessionSeed {
 export class UiStore {
   readonly paletteOpen = signal(false);
   readonly newSession = signal<NewSessionSeed | null>(null);
-  /** The sidebar at phone width. */
-  readonly navOpen = signal(false);
   /** The top bar's breadcrumb: the page sets it (`Machines / cloud-orrery-1`). */
   readonly crumbs = signal<readonly string[]>([]);
   /** The open session, for the phone header (title, machine · agent, state). */
