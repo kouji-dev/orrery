@@ -11,6 +11,7 @@
     "tauri": "pnpm -C ade tauri",
     "release": "pnpm -C ade release",
     "release:patch": "pnpm -C ade release:patch",
+    "release:harness": "node scripts/release/bump-harness.mjs",
     "ext:build": "pnpm -C ade ext:build",
     "ext:build:runtimes": "pnpm -C ade ext:build:runtimes",
     "ext:build:servers": "pnpm -C ade ext:build:servers",

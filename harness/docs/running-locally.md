@@ -1,6 +1,6 @@
 # Running Orrery from source
 
-There is no release yet. This is how to build the `orrery` binary, learn its
+No harness release is published yet; §1b is how one installs. This is how to build the `orrery` binary, learn its
 command tree, and drive a **local model through Ollama** — both as a one-shot
 command and as a conversation.
 
@@ -53,6 +53,41 @@ provider"*. It is the fastest way to tell which binary you are holding.
 > **`cargo test` silently un-features your binary.** `cargo test -p orrery-cli`
 > rebuilds `orrery.exe` **without** your `--features`. If `ollama:` suddenly
 > answers *"is not a provider"*, that is what happened. Rebuild.
+
+## 1b · Install a release instead
+
+Once a `harness-vX.Y.Z` release exists, no Rust is needed:
+
+```bash
+curl -fsSL https://orrery.kouji.dev/install.sh | sh          # Linux, macOS (Apple silicon), Git Bash
+```
+```powershell
+irm https://orrery.kouji.dev/install.ps1 | iex               # Windows
+```
+
+It reads the release manifest (`harness-latest.json` in `kouji-dev/orrery-releases`), downloads the
+archive for this machine, **checks its sha256 before writing anything**, and installs `orrery` to
+`/usr/local/bin` (root or writable), else `~/.local/bin`; on Windows to `~\.orrery\bin`, added to the
+user PATH (never next to the desktop app's `Orrery.exe`). Release builds carry every provider
+(`--features providers`).
+
+| Variable | Does |
+|---|---|
+| `ORRERY_VERSION=0.2.0` | that version, not the latest |
+| `ORRERY_INSTALL_DIR=DIR` | install there |
+| `ORRERY_WITH_RELAY=1` | also `orrery-relay` |
+| `ORRERY_RELAY=https://relay…` | then `orrery node join <relay>` (device code) and `orrery node up --install` |
+| `ORRERY_JOIN_ENV=/etc/orrery/join.env` | then `orrery node join --env-file …`, the node started at boot, the file shredded (cloud instances) |
+| `ORRERY_MANIFEST_URL=URL` | another manifest (a mirror, a test) |
+
+```bash
+curl -fsSL https://orrery.kouji.dev/install.sh | ORRERY_VERSION=0.2.0 sh
+```
+
+Running it again upgrades in place; a running node keeps its old binary until
+`orrery node down && orrery node up`. Releases are cut with `pnpm release:harness patch|release`
+(`scripts/release/bump-harness.mjs`, `.github/workflows/harness-release.yml`). The installers are
+tested against a fake release: `harness/install/test/fake-release.sh` and `fake-release.ps1`.
 
 ## 2 · The command tree
 

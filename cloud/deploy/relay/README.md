@@ -1,0 +1,132 @@
+# Self-hosted relay — deploy and run
+
+`orrery-relay` on its own: for a relay run apart from Orrery Cloud's one image (`cloud/Dockerfile`
+already carries a relay behind the cloud's Caddy; you do not need this to run Orrery Cloud). Use it to
+put a relay closer to your machines, or on hardware you control. What the relay is: platform plan
+[02](../../../docs/plans/02-relay.md), harness decision 0045; it keeps nothing but routing, speaks TLS
+and is trusted ([decision 0008](../../../docs/decisions/0008-sign-in-network-relay.md) §3).
+
+| File | What |
+|---|---|
+| `Dockerfile` | static musl `orrery-relay` on `distroless/static` (nonroot); amd64 + arm64 |
+| `compose.yml` | the relay + Caddy (TLS, port 443 only) |
+| `Caddyfile` | TLS-ALPN-01 certificate, tokens dropped from the access log |
+| `.env.example` | the settings |
+| `orrery-relay.service` | systemd unit for a machine without Docker (hardened, `DynamicUser`) |
+
+The image is `ghcr.io/kouji-dev/orrery-relay:<version>` (also `:<major.minor>` and `:latest`), built
+by `.github/workflows/relay.yml` on every `harness-v*` tag from the same commit as the CLI release.
+
+## Settings
+
+| Variable | Required | What |
+|---|---|---|
+| `RELAY_DOMAIN` | yes (compose) | Public host name; Caddy's certificate |
+| `CLOUD_URL` | yes | The Orrery Cloud origin the relay asks about tokens and tells about presence (`/api/v1` is added) |
+| `RELAY_TOKEN` | yes | The control plane's `RELAY_TOKEN`, exactly. Guards the cloud's `/relay/*` hooks and the relay's `/hint` |
+| `RELAY_LISTEN` | no | `0.0.0.0:8790` in the image, `127.0.0.1:8790` for the bare binary |
+| `RELAY_TLS_CERT`, `RELAY_TLS_KEY` | no | PEM files: the relay serves TLS itself (no Caddy) |
+| `RELAY_CONFIG` | no | A TOML file with the same keys (`listen`, `cloud_url`, `relay_token`, `tls_cert`, `tls_key`); flags and variables win |
+| `ACME_EMAIL` | yes (compose) | Let's Encrypt contact |
+| `ORRERY_RELAY_TAG` | no | Image tag; pin a version in production |
+| `RUST_LOG` | no | `orrery_relay=info` (default), `debug` to trace routing |
+
+## Deploy (Docker)
+
+You need a Linux host with Docker Compose v2 and **only port 443/tcp open** inbound. The relay
+dials nothing but `CLOUD_URL`; nodes and clients dial it.
+
+1. **DNS.** An `A` (and `AAAA` if you have IPv6) record `relay.example.com` → the host.
+2. **Token.** On the cloud side, `RELAY_TOKEN` already exists (`cloud/.env`). Copy it; never make a
+   second one.
+3. **Settings.** In this directory: `cp .env.example .env`, fill in `RELAY_DOMAIN`, `ACME_EMAIL`, `CLOUD_URL`,
+   `RELAY_TOKEN`, and pin `ORRERY_RELAY_TAG`.
+4. **Start.** `docker compose up -d`. Caddy obtains the certificate on start over TLS-ALPN-01
+   (port 443 only; port 80 stays closed).
+5. **Point the cloud at it.** In `cloud/.env` set `CLOUD_RELAY_URL=wss://relay.example.com` (what
+   nodes and instances dial) and `CLOUD_RELAY_HTTP_URL=https://relay.example.com` (where the cloud
+   sends `/hint`), then restart the cloud. New joins get the new relay; joined nodes keep the relay
+   they joined with until they re-join (`orrery node join https://relay.example.com`).
+6. **Check.**
+   ```bash
+   curl -fsS https://relay.example.com/health   # {"ok":true}
+   curl -fsS https://relay.example.com/info     # {"cloud_url":"https://cloud.example.com","version":"…"}
+   orrery node join https://relay.example.com   # on a machine: device code, then online in the web app
+   ```
+
+Routes, all on 443:
+
+| Path | Who |
+|---|---|
+| `GET /node` (WebSocket) | a node, with its node token, then a signed challenge |
+| `GET /client/<machine>[/<session>]` (WebSocket) | a client (TUI, ADE), with a client token |
+| `POST /hint` | the control plane, with `RELAY_TOKEN` |
+| `GET /health`, `GET /info` | anyone |
+
+`/hint` must stay reachable from the cloud (it is token-guarded). To also restrict it to the cloud's
+address, add to the site block in `Caddyfile`:
+
+```caddy
+@hint_outside {
+	path /hint
+	not remote_ip 203.0.113.10/32
+}
+respond @hint_outside 404
+```
+
+## Deploy (systemd, no Docker)
+
+```bash
+curl -fsSL https://orrery.kouji.dev/install.sh | ORRERY_WITH_RELAY=1 sh   # /usr/local/bin/orrery-relay
+install -m 0644 orrery-relay.service /etc/systemd/system/
+install -d -m 0750 /etc/orrery
+printf 'CLOUD_URL=%s\nRELAY_TOKEN=%s\nRELAY_LISTEN=127.0.0.1:8790\n' https://cloud.example.com '<token>' \
+  | install -m 0600 /dev/stdin /etc/orrery/relay.env
+systemctl daemon-reload && systemctl enable --now orrery-relay
+```
+
+Put a TLS proxy on 443 in front of `127.0.0.1:8790` (the `Caddyfile` here works with
+`reverse_proxy 127.0.0.1:8790`), or use built-in TLS: uncomment the five lines in the unit, set
+`RELAY_LISTEN=0.0.0.0:443`, and renew the certificate with your ACME client (then
+`systemctl restart orrery-relay`). Built-in TLS is not yet exercised by a test.
+
+## Logs
+
+```bash
+docker compose logs -f relay          # the relay (stderr, one line per event)
+docker compose logs -f caddy          # access log; query `token`, Authorization and cookies removed
+journalctl -u orrery-relay -f         # systemd install
+```
+
+The relay logs connections, presence changes and refusals; never tokens, message bodies or
+session content. Compose rotates container logs at 20 MB × 5.
+
+## Upgrade
+
+```bash
+# compose: pin the new version, then
+sed -i 's/^ORRERY_RELAY_TAG=.*/ORRERY_RELAY_TAG=0.3.0/' .env
+docker compose pull relay && docker compose up -d relay
+# systemd:
+curl -fsSL https://orrery.kouji.dev/install.sh | ORRERY_VERSION=0.3.0 ORRERY_WITH_RELAY=1 sh
+systemctl restart orrery-relay
+```
+
+A restart drops every socket: nodes reconnect with backoff (seconds), clients re-attach with
+`since` and replay what they missed. Nothing is stored, so there is nothing to migrate or back up.
+Roll back by pinning the previous tag.
+
+## Rotate RELAY_TOKEN
+
+The cloud and every relay must agree. Order: generate, set on the relay(s), set on the cloud,
+restart both within a minute (a relay with the wrong token cannot verify clients or report presence
+in the gap; nodes stay connected). Full procedure: [`docs/operations.md`](../../../docs/operations.md).
+
+## Troubleshooting
+
+| Symptom | Look at |
+|---|---|
+| `orrery node join` says the relay does not answer | DNS, port 443, `curl https://<domain>/info` |
+| Every client refused | `RELAY_TOKEN` differs from the cloud's; `CLOUD_URL` unreachable from the relay (`docker compose exec relay` has no shell: check from the host with `curl $CLOUD_URL/readyz`) |
+| Machines show offline after a relay restart | they reconnect with backoff; `orrery node status` on the machine, its `~/.orrery/node/node.log` |
+| Certificate not issued | port 443 reachable from the internet, `RELAY_DOMAIN` resolves to this host, `docker compose logs caddy` |

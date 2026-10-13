@@ -1,0 +1,35 @@
+# TLS in front of a self-hosted orrery-relay. Only 443 is open: the
+# certificate comes over TLS-ALPN-01, never the HTTP challenge on port 80.
+{
+	auto_https disable_redirects
+	email {$ACME_EMAIL}
+}
+
+{$RELAY_DOMAIN} {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+
+	# Nodes:   wss://<domain>/node
+	# Clients: wss://<domain>/client/<machine>/<session>
+	# Cloud:   POST https://<domain>/hint (RELAY_TOKEN)
+	# Anyone:  /health, /info
+	reverse_proxy relay:8790
+
+	log {
+		output stdout
+		# Tokens never reach the log: a browser client may send ?token=.
+		format filter {
+			wrap console
+			fields {
+				request>uri query {
+					delete token
+				}
+				request>headers>Authorization delete
+				request>headers>Cookie delete
+			}
+		}
+	}
+}

@@ -1,0 +1,65 @@
+# orrery-relay as a systemd service, for a relay on a machine without Docker.
+#
+#   curl -fsSL https://orrery.kouji.dev/install.sh | ORRERY_WITH_RELAY=1 sh
+#   install -m 0644 orrery-relay.service /etc/systemd/system/
+#   install -d -m 0750 /etc/orrery
+#   install -m 0600 relay.env /etc/orrery/relay.env
+#   systemctl daemon-reload && systemctl enable --now orrery-relay
+#
+# /etc/orrery/relay.env (root-only, read by systemd before the user drops):
+#   CLOUD_URL=https://cloud.example.com
+#   RELAY_TOKEN=...
+#   RELAY_LISTEN=127.0.0.1:8790     behind a TLS proxy on 443; or 0.0.0.0:443
+#                                   with the built-in TLS lines below
+#
+# Runbook: cloud/deploy/relay/README.md.
+
+[Unit]
+Description=Orrery relay
+Documentation=https://github.com/kouji-dev/orrery/tree/main/cloud/deploy/relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/orrery/relay.env
+Environment=RUST_LOG=orrery_relay=info
+ExecStart=/usr/local/bin/orrery-relay
+Restart=always
+RestartSec=2
+TimeoutStopSec=20
+
+# Built-in TLS: hand the certificate in without making it readable by the
+# service user, and allow binding 443. Uncomment all five.
+#LoadCredential=tls.crt:/etc/letsencrypt/live/relay.example.com/fullchain.pem
+#LoadCredential=tls.key:/etc/letsencrypt/live/relay.example.com/privkey.pem
+#Environment=RELAY_TLS_CERT=%d/tls.crt RELAY_TLS_KEY=%d/tls.key
+#AmbientCapabilities=CAP_NET_BIND_SERVICE
+#CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
+# It keeps nothing on disk: no state, no home, nothing writable.
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

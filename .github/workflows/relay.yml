@@ -1,0 +1,107 @@
+name: relay
+
+# The self-hosted relay image, ghcr.io/kouji-dev/orrery-relay (platform plan
+# 02): `orrery-relay` alone on distroless, for linux/amd64 and linux/arm64.
+# Orrery Cloud's own deployment carries the relay inside its one image
+# (cloud/Dockerfile, cloud.yml); this one is for a relay run apart from it.
+# Runbook: cloud/deploy/relay/README.md.
+#
+# Built on every harness tag, from the same commit as the CLI release
+# (harness-release.yml), cross-compiled on the build host (no emulation).
+on:
+  push:
+    tags: ["harness-v*"]
+  pull_request:
+    paths:
+      - "cloud/deploy/relay/**"
+      - ".github/workflows/relay.yml"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build (harness-vX.Y.Z)"
+        required: true
+        type: string
+      push:
+        description: "Push to ghcr.io (off: build + smoke only)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - id: meta
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          PUSH: ${{ github.event_name == 'push' || inputs.push == true }}
+        run: |
+          set -euo pipefail
+          img=ghcr.io/kouji-dev/orrery-relay
+          case "$TAG" in
+            harness-v*)
+              v="${TAG#harness-v}"
+              tags="$img:$v,$img:${v%.*},$img:latest" ;;
+            *)
+              v=0.0.0-dev; tags="$img:pr-${{ github.event.number || 'local' }}"; PUSH=false ;;
+          esac
+          {
+            echo "version=$v"
+            echo "tags=$tags"
+            echo "first=${tags%%,*}"
+            echo "push=$PUSH"
+            echo "epoch=$(git log -1 --format=%ct)"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: steps.meta.outputs.push == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Lint the Dockerfile
+        run: docker build --check -f cloud/deploy/relay/Dockerfile .
+      - name: Build for the runner (smoke)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: cloud/deploy/relay/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: orrery-relay:smoke
+          cache-from: type=gha,scope=orrery-relay
+          cache-to: type=gha,mode=max,scope=orrery-relay
+          build-args: SOURCE_DATE_EPOCH=${{ steps.meta.outputs.epoch }}
+      - name: Smoke the image
+        run: |
+          set -euo pipefail
+          docker run --rm orrery-relay:smoke --version
+          cid=$(docker run -d -e CLOUD_URL=http://127.0.0.1:9 -e RELAY_TOKEN=smoke -p 8790:8790 orrery-relay:smoke)
+          for _ in $(seq 1 20); do curl -fsS http://127.0.0.1:8790/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8790/info
+          docker rm -f "$cid"
+      - name: Build and push (amd64 + arm64)
+        if: steps.meta.outputs.push == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: cloud/deploy/relay/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: mode=max
+          sbom: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/kouji-dev/orrery
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=orrery-relay
+          cache-to: type=gha,mode=max,scope=orrery-relay
+          build-args: SOURCE_DATE_EPOCH=${{ steps.meta.outputs.epoch }}

@@ -1,0 +1,201 @@
+# Security: threat model
+
+What the platform protects, from whom, how, and what is still open. Scope: the first release
+(decisions [0005](decisions/0005-instances-and-pricing.md), [0006](decisions/0006-sessions-in-containers.md),
+[0007](decisions/0007-providers-configured-centrally.md), [0008](decisions/0008-sign-in-network-relay.md)).
+Cites are `path:line` at the time of writing (2026-10-13); line numbers drift, the function names
+next to them do not. Operating procedures (rotation, backups, incidents) are in
+[`operations.md`](operations.md).
+
+Paths below are short: `server/` is `cloud/server/src/`, `relay/` is
+`harness/core/crates/orrery-relay/src/`, `transport/` is `harness/core/crates/orrery-transport/src/`,
+`runner/` is `harness/core/crates/orrery-runner/src/`.
+
+## 1 · What is worth stealing
+
+| Asset | Where it lives | Who may hold it |
+|---|---|---|
+| Provider keys and other secrets (vault) | SQLite, sealed per account | the control plane; a node of that account, at delivery |
+| `CLOUD_MASTER_KEY` | the cloud's environment | the operator only |
+| Node token + node key pair | `~/.orrery/node/` on each machine; the token's hash in the cloud | that machine |
+| Client tokens (TUI, ADE, phone) | `~/.orrery/cloud.json`, the ADE's `cloud/sign-in.json`; hash in the cloud | that device |
+| Web session cookie | the browser | that browser |
+| Session content (prompts, code, tool output) | the node; in transit through the relay | the account's clients |
+| `RELAY_TOKEN` | the cloud's and every relay's environment | the operator |
+| Instance join token | cloud-init user data, `/etc/orrery/join.env` until joined | one instance, once |
+| Release binaries | `kouji-dev/orrery-releases`, `ghcr.io/kouji-dev/orrery-relay` | everyone (public), written by CI only |
+
+## 2 · Threats and mitigations
+
+### 2.1 Node tokens
+
+**Threat.** A stolen node token impersonates a machine: it receives the account's configuration
+and secrets (`/node/config`), reports fake presence, and could be offered to the relay as that machine.
+
+**Mitigations.**
+- Tokens are 256-bit random with a scope prefix (`ocn_` for nodes); only the SHA-256 is stored —
+  `server/auth.rs:9`, `server/crypto.rs:39-49`. A database leak yields no usable token.
+- Scope gates: a node token reaches `/node/*` only — `server/auth.rs:195,209,227`.
+- The relay requires the token **and** an Ed25519 signature over a fresh 32-byte challenge with the
+  key paired at join — `relay/server.rs:345-371` (token), `relay/server.rs:374-437` (challenge).
+  A token alone does not get a node socket.
+- Node sign-in to the cloud is signed over `machine_id:timestamp`, ±300 s — `server/routes/machines.rs:475-511`.
+- The key file is created `create_new`, mode 0600 — `transport/auth.rs:242-258`; on Windows it relies
+  on the profile ACL.
+- Removing a machine revokes all its tokens — `server/routes/machines.rs:273-279`.
+- Every secret delivery is audited (`config_deliveries`) — `server/routes/config.rs:604-607`, listed at `:539-546`.
+
+**Open.** Node and client tokens have no TTL (`server/routes/pair.rs:274,278`,
+`server/routes/instances.rs:682`, `server/routes/machines.rs:523`); node sign-in has no nonce, so a
+captured signature replays within the 300 s window; node-issued (local) tokens never expire
+(`transport/auth.rs:23-26`).
+
+### 2.2 Client tokens and web sessions
+
+**Threat.** A stolen client token reaches every machine and session of the account through the
+relay; a stolen cookie is the whole account.
+
+**Mitigations.**
+- Same storage as node tokens (hash only, scope prefix `occ_`/`ocw_`), revoked or expired tokens
+  refused — `server/auth.rs:65-121`.
+- The session cookie is `HttpOnly; SameSite=Lax`, 30 days — `server/auth.rs:22,263,273`; `Secure`
+  only when the base URL is https (`server/config.rs:179`, warned at `server/main.rs:188`).
+- Device-code pairing: 10-minute codes, hashed, consumed once, 5 s poll with `slow_down` —
+  `server/routes/pair.rs:22-23,75-88,248-266`; the paired public key is validated (`:34-38`).
+- Magic links: 15 minutes, hashed, one use, same answer whether the address exists —
+  `server/routes/account.rs:21,190-199,240-249,218`. GitHub OAuth `state` used once (`:94-97`).
+- Logout and revoke set `revoked_at`, scoped to the caller's account — `server/routes/account.rs:260-276,402-422`.
+- The relay caches a verification 60 s (`VERIFY_TTL`) — `relay/server.rs:60,179-189`: revocation
+  takes effect within a minute on a relay.
+- Token files on devices are owner-only — `harness/core/crates/orrery-config/src/cloud.rs:219-232`.
+
+**Open.** No TTL on client tokens; a client-scope token can revoke web sessions
+(`revoke_token` takes `User`, `server/routes/account.rs:404`); the relay also accepts `web`-scope tokens
+(`relay/server.rs:604`); browsers may send `?token=` (dropped from Caddy's log, but a proxy
+elsewhere may keep it); `write_private` writes then chmods (a short window with default mode).
+
+### 2.3 CSRF and cookies
+
+**Threat.** A page on another origin makes the browser write to the API with the user's cookie.
+
+**Mitigations.** Signed double submit: `orrery_csrf` = HMAC(session) under a key derived from the
+master key — `server/web.rs:6-14,256-265`; the cookie is `SameSite=Strict` and readable by the page
+(`:267-274`); checked in constant time on every unsafe method without a bearer header (`:395-419`).
+CORS is an exact-match allow-list with credentials — `server/web.rs:338-372,452-465`. Security
+headers (nosniff, frame DENY, HSTS, `no-store` on `/api`) — `server/web.rs:133-158`.
+
+**Open.** The web app does not send `X-CSRF-Token` yet (release-readiness §3): its cookie writes are
+refused until it does. No explicit request body limit (axum default).
+
+### 2.4 Relay abuse
+
+**Threat.** The relay is the one public socket every node holds open: an attacker floods it, holds
+sockets, drives cloud lookups with junk tokens, or reaches another account's machine.
+
+**Mitigations.**
+- Account scoping: a client reaches only nodes of its own account — `relay/server.rs:603-607`
+  (scope), `:616-623` (account match).
+- The `Hello`'s token is stripped before forwarding; the node admits relayed clients on the relay's
+  word and never sees a cloud credential — `relay/server.rs:632-635`, `transport/listener/channel.rs:35-44,122-129`.
+- A slow client is dropped after 4096 queued messages rather than slowing the node —
+  `relay/server.rs:63,494-500,638`.
+- 10 s handshake timeout — `relay/server.rs:66`. `/hint` requires `RELAY_TOKEN` — `relay/server.rs:686`;
+  Orrery Cloud's Caddy refuses `/relay/hint` from outside (`cloud/Caddyfile`).
+- Deployment: only 443 open, distroless nonroot image, read-only root, no capabilities
+  (`cloud/deploy/relay/compose.yml`); the systemd unit runs as a dynamic user with a syscall filter
+  (`cloud/deploy/relay/orrery-relay.service`).
+- The relay stores nothing: no configuration, keys or files (decision 0007 §3).
+
+**Open.** No WebSocket message/frame size cap beyond axum defaults, no connection cap, an unbounded
+node-bound channel (`relay/server.rs:446`); failed verifications are not cached (each bad token is a
+cloud call); `/hint` compares with `!=`, not constant time (`relay/server.rs:686`); the relay is
+trusted with plaintext (no end-to-end encryption, decision 0008 §3). Mitigate at the edge until
+fixed: rate-limit `/client/*` and `/node` per address in the proxy.
+
+### 2.5 Instance egress and inbound
+
+**Threat.** A session's code (or a prompt-injected agent) attacks the instance, other sessions, the
+control plane, or uses the instance to attack others.
+
+**Mitigations.**
+- Nothing reaches an instance: a per-instance provider firewall with no inbound rule (port 22 only
+  with owner keys) plus `ufw default deny incoming` — `server/provider.rs:106-114,149-157,507-524`;
+  sshd keys-only (`:494`). The node dials out (decision 0008 §2).
+- The join token travels in a root-only 0600 file, never on a command line, and is shredded after
+  join — `server/provider.rs:507-524`; stored hashed, one use, cleared on join, failure and destroy —
+  `server/routes/instances.rs:274-282,662,678,440,798`. `install.sh` with `ORRERY_JOIN_ENV` also
+  shreds it, and keeps it only when the join failed.
+- One container per session on its own bridge network, no Docker socket — `runner/runner.rs:5-11,482-493`;
+  memory (no swap), CPU and PID limits, optional disk quota (`:613-624`); published ports on
+  127.0.0.1 (`:595`); caches read-only by default (`:574`).
+- Users are isolated by instance: two accounts never share a VPS (decision 0005 §5).
+
+**Open.** Egress is unrestricted by design for now (decision 0008 §2), including the provider's
+metadata address; containers keep default capabilities, no `no-new-privileges`, run as root inside;
+sidecars have no limits (`runner/runner.rs:693-696`); the disk quota is dropped on drivers that
+refuse it (`:655-667`).
+
+### 2.6 Vault keys
+
+**Threat.** A database or backup leak exposes provider keys; a lost master key loses every secret.
+
+**Mitigations.** Each account has a data key wrapped with AES-GCM under an HKDF key from the master
+key (salt: account id) — `server/crypto.rs:1-6,93-119`; values are bound to account/layer/key as
+associated data (`:121-140`). The master key comes from the environment and is required outside
+`CLOUD_DEV` — `server/config.rs:61,73-84,210-216`. Rotation re-wraps every data key in one
+transaction, all or nothing — `server/rotate.rs:18-45`, `orrery-cloud rotate-key` (`server/main.rs:75-95`).
+Secrets go only to node tokens of the account, audited (2.1).
+
+**Open.** No KMS/HSM: the key sits in `cloud/.env`; a host compromise is a vault compromise. A
+backup is only as safe as the master key kept apart from it.
+
+### 2.7 Push payloads
+
+**Threat.** Push services (Google, Apple, Mozilla) see notification payloads.
+
+**Mitigations.** Payloads carry only `{kind, machine_id, session_id}` — `server/routes/push.rs:274-275`,
+encrypted per RFC 8291 and signed with VAPID (`server/webpush.rs`); only the endpoint's host is logged
+(`server/routes/push.rs:283-285`). No prompt, file name or model output leaves in a push.
+
+**Open.** A subscription goes to whichever account registered it last (`server/routes/push.rs:161-166`);
+`session_id` is not length-checked.
+
+### 2.8 Supply chain: install and release
+
+**Threat.** A tampered binary reaches every machine through `curl | sh`.
+
+**Mitigations.**
+- The install scripts verify the archive's sha256 against `harness-latest.json` before writing
+  anything, and refuse a pinned version the manifest does not match — `landing/install.sh`,
+  `landing/install.ps1`; tested against a fake release (`harness/install/test/`).
+- Releases are built only by CI from a tag (`.github/workflows/harness-release.yml`) with a pinned
+  toolchain, `--locked`, and `SHA256SUMS` published beside the archives; the relay image carries
+  SBOM and provenance attestations (`.github/workflows/relay.yml`).
+- The manifest and the archives are served over HTTPS from GitHub; the script itself from the
+  landing site over HTTPS.
+
+**Open.** No signature beyond TLS + checksum (the manifest and the archive come from the same
+place: whoever can write a release can write both). Next: sign `SHA256SUMS` (minisign, as the ADE
+updater does, or Sigstore) and verify in the scripts. macOS binaries are unsigned and not notarised.
+
+### 2.9 Local machine
+
+Loopback clients need no token — `transport/auth.rs:72-87` (`listener/ws.rs:139`, `listener/http.rs:286`):
+any local user, or a local proxy, reaches the node. Acceptable on a single-user PC; on a shared
+host, run the node under its own user. Logs: the cloud logs route templates only, never headers,
+bodies or queries (`server/web.rs:16-20,122`); SMTP credentials are never logged (`server/mail.rs:43-51`).
+
+## 3 · Open items, by priority
+
+| # | Item | Where |
+|---|---|---|
+| 1 | Sign release checksums; verify in install.sh/ps1 | release, landing |
+| 2 | Relay limits: frame/message size, connections per address, cached negative verifications, bounded node channel, constant-time `/hint` | `orrery-relay` |
+| 3 | TTL + rotation for node and client tokens; nonce on node sign-in | `cloud/server` |
+| 4 | Web app sends `X-CSRF-Token` | `cloud/web` |
+| 5 | Container hardening: `cap_drop`, `no-new-privileges`, non-root user, sidecar limits, metadata IP blocked | `orrery-runner` |
+| 6 | Rate limits on `/pair/poll`, `/relay/verify`, `/magic/verify`; per-address limits for magic links by email | `cloud/server` |
+| 7 | Client-scope tokens may not revoke web sessions | `cloud/server` |
+| 8 | KMS for the master key | operations |
+| 9 | Egress policy per session (decision 0008 open question) | platform |
+| 10 | End-to-end encryption node ↔ client (decision 0008: "not for now") | platform |
