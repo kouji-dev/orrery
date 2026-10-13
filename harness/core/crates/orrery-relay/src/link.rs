@@ -327,9 +327,11 @@ async fn serve_relayed(
     let Some(first) = inbound.recv().await else {
         return;
     };
-    let rest = futures_util::stream::unfold(inbound, |mut rx| async move {
-        rx.recv().await.map(|m| (m, rx))
-    });
+    let rest =
+        futures_util::stream::unfold(
+            inbound,
+            |mut rx| async move { rx.recv().await.map(|m| (m, rx)) },
+        );
     let named = serde_json::from_str::<orrery_transport::frame::Hello>(&first)
         .ok()
         .map(|h| h.session.or_else(|| opts.session.clone()))

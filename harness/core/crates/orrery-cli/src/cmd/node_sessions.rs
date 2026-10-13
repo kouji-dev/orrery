@@ -26,17 +26,20 @@
 //! it.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::{Duration, Instant};
 
 use orrery_config::node::NodeSettings;
+use orrery_config::session::SessionSettings;
 use orrery_proto::{ReqId, Request, SessionId, UserInput};
 use orrery_runner::{Container, Runner, RunnerConfig};
 use orrery_transport::listener::ControlHandler;
-use orrery_transport::node::{NewSession, NodeSession, RepoInfo};
+use orrery_transport::node::{NewSession, NodeSession, RepoInfo, Sessions};
 use orrery_transport::{Hub, TransportError};
 use serde::{Deserialize, Serialize};
+
+use super::node_limits::{self, Action, Diagnosis};
 
 /// The port `orrery serve` listens on inside a session container.
 pub const SERVE_PORT: u16 = 7700;
@@ -110,14 +113,24 @@ pub fn clone_dir_name(url: &str) -> String {
         .trim_end_matches(".git");
     let name: String = name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
         .collect();
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in url.bytes() {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
-    format!("{}-{:08x}", if name.is_empty() { "repo" } else { &name }, hash as u32)
+    format!(
+        "{}-{:08x}",
+        if name.is_empty() { "repo" } else { &name },
+        hash as u32
+    )
 }
 
 /// The id `sessions.new` asked for, checked: it must be a session id, and
@@ -177,7 +190,12 @@ pub fn prepare_as(
     fallback: Option<&Path>,
     clone: bool,
 ) -> Result<Prepared, String> {
-    let Some(repo) = spec.repo.as_deref().map(str::trim).filter(|r| !r.is_empty()) else {
+    let Some(repo) = spec
+        .repo
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+    else {
         if let Some(dir) = fallback {
             return Ok(Prepared {
                 workspace: dir.to_path_buf(),
@@ -216,8 +234,9 @@ pub fn prepare_as(
                 "`{repo}` is neither a git URL nor a directory on this machine"
             ));
         }
-        let top = git(Some(&dir), &["rev-parse", "--show-toplevel"])
-            .map_err(|_| format!("`{repo}` is not a git repository: `git init` it, or name a URL"))?;
+        let top = git(Some(&dir), &["rev-parse", "--show-toplevel"]).map_err(|_| {
+            format!("`{repo}` is not a git repository: `git init` it, or name a URL")
+        })?;
         // git looks upward: a directory inside another repository (or one
         // whose own `.git` is broken) would give a worktree of the one above.
         let same = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
@@ -229,13 +248,17 @@ pub fn prepare_as(
                 "`{repo}` is not the top of a git repository: git finds `{top}` above it. Name that, or `git init` `{repo}`"
             ));
         }
-        (dir, spec.branch.clone().unwrap_or_else(|| "HEAD".to_owned()))
+        (
+            dir,
+            spec.branch.clone().unwrap_or_else(|| "HEAD".to_owned()),
+        )
     };
     if clone {
         return clone_for(repo, &source, spec.branch.as_deref(), root, tag);
     }
     let workspace = root.join("worktrees").join(tag);
-    std::fs::create_dir_all(root.join("worktrees")).map_err(|e| format!("{}: {e}", root.display()))?;
+    std::fs::create_dir_all(root.join("worktrees"))
+        .map_err(|e| format!("{}: {e}", root.display()))?;
     let branch = branch_for(tag);
     git(
         Some(&source),
@@ -249,7 +272,7 @@ pub fn prepare_as(
             &base,
         ],
     )
-    .map_err(|e| format!("{e}\n  does the branch `{base}` exist?"))?;
+    .map_err(|e| why_not_made(&e, &base, &workspace))?;
     Ok(Prepared {
         repo: Some(RepoInfo {
             repo: repo.to_owned(),
@@ -260,6 +283,24 @@ pub fn prepare_as(
         source: Some(source),
         made: true,
     })
+}
+
+/// Why git could not make a session's worktree or checkout, with the fix.
+/// A path past Windows' 260-character limit fails as "Filename too long"
+/// (found deploying: it was reported as a missing branch).
+fn why_not_made(git_said: &str, base: &str, workspace: &Path) -> String {
+    let lower = git_said.to_ascii_lowercase();
+    if lower.contains("filename too long")
+        || lower.contains("file name too long")
+        || lower.contains("path too long")
+    {
+        return format!(
+            "{git_said}\n  the path is too long for this system: {} ({} characters, and the repository's own paths go below it)\n  fix: a shorter workspace root (`node.workspaces = \"C:/o\"`), or allow long paths (`git config --global core.longpaths true`, and on Windows the `LongPathsEnabled` setting)",
+            workspace.display(),
+            workspace.display().to_string().chars().count()
+        );
+    }
+    format!("{git_said}\n  does the branch `{base}` exist?")
 }
 
 /// A clone of its own for a container session, on `agent/<tag>` from
@@ -275,7 +316,11 @@ fn clone_for(
     let workspace = root.join("clones").join(tag);
     std::fs::create_dir_all(root.join("clones")).map_err(|e| format!("{}: {e}", root.display()))?;
     let ws = workspace.display().to_string();
-    git(None, &["clone", "-q", "--local", &source.display().to_string(), &ws])?;
+    git(
+        None,
+        &["clone", "-q", "--local", &source.display().to_string(), &ws],
+    )
+    .map_err(|e| why_not_made(&e, "HEAD", &workspace))?;
     if is_url(repo) {
         // The mirror's own remote branches, so any upstream branch can be
         // the base; then the URL, so a push goes upstream.
@@ -294,7 +339,7 @@ fn clone_for(
     let name = branch_for(tag);
     if let Err(e) = git(Some(&workspace), &["checkout", "-q", "-b", &name, &base]) {
         let _ = std::fs::remove_dir_all(&workspace);
-        return Err(format!("{e}\n  does the branch `{base}` exist?"));
+        return Err(why_not_made(&e, &base, &workspace));
     }
     Ok(Prepared {
         repo: Some(RepoInfo {
@@ -318,7 +363,12 @@ impl Prepared {
             return;
         }
         let to = branch_for(id);
-        if git(Some(&self.workspace), &["branch", "-m", &branch_for(tag), &to]).is_ok() {
+        if git(
+            Some(&self.workspace),
+            &["branch", "-m", &branch_for(tag), &to],
+        )
+        .is_ok()
+        {
             repo.branch = to;
         }
     }
@@ -333,7 +383,12 @@ impl Prepared {
             (Some(source), Some(repo)) => {
                 let _ = git(
                     Some(source),
-                    &["worktree", "remove", "--force", &self.workspace.display().to_string()],
+                    &[
+                        "worktree",
+                        "remove",
+                        "--force",
+                        &self.workspace.display().to_string(),
+                    ],
                 );
                 let _ = git(Some(source), &["branch", "-D", &repo.branch]);
             }
@@ -360,7 +415,12 @@ pub fn watch_changes(workspace: &Path, hub: &Hub) -> Option<orrery_runner::Watch
     }
     let pushed: Arc<Mutex<Option<orrery_proto::Pushed>>> = Arc::default();
     let last: Arc<Mutex<orrery_proto::SessionChanges>> = Arc::default();
-    hub.tap(push_tap(workspace.to_path_buf(), hub.clone(), Arc::clone(&pushed), Arc::clone(&last)));
+    hub.tap(push_tap(
+        workspace.to_path_buf(),
+        hub.clone(),
+        Arc::clone(&pushed),
+        Arc::clone(&last),
+    ));
     let hub = hub.clone();
     match orrery_runner::watch::watch(workspace, orrery_runner::watch::DEBOUNCE, move |batch| {
         let mut changes = batch.to_changes();
@@ -415,7 +475,10 @@ fn push_tap(
             ..
         } => {
             if let Some(verb) = push_verb(tool_call_name) {
-                calls.lock().expect("calls").insert(tool_call_id.clone(), verb);
+                calls
+                    .lock()
+                    .expect("calls")
+                    .insert(tool_call_id.clone(), verb);
             }
         }
         orrery_agui::AguiEvent::ToolCallResult {
@@ -473,6 +536,9 @@ pub struct Remembered {
     pub inner: Option<String>,
     /// Its workspace.
     pub prepared: Prepared,
+    /// When it hibernated (Unix seconds), for `node.retain_days`.
+    #[serde(default)]
+    pub hibernated_at: Option<i64>,
 }
 
 /// Every container session a node holds, and how to start one.
@@ -491,6 +557,18 @@ pub struct Containers {
     /// The node's own `--provider` flags, rewritten for inside the container.
     serve_args: Vec<String>,
     held: Mutex<Vec<Arc<Boxed>>>,
+    /// `[session]`: the defaults every container session starts with.
+    session: SessionSettings,
+    /// The machine's memory as Docker sees it, when it said.
+    machine_ram: Option<u64>,
+    /// [`orrery_runner::Limits::from_config`] of `[node]`, `[session]` and the machine.
+    base: orrery_runner::Limits,
+    /// The node's session table, so the sweep can end a session.
+    table: OnceLock<Weak<Sessions>>,
+    /// The instance's free disk, in percent, at its last reading.
+    disk_free: Mutex<Option<u8>>,
+    /// The instance-disk step last acted on ([`node_limits::instance_disk`]).
+    disk_level: AtomicU8,
 }
 
 /// Why a container node cannot run: said once, at start.
@@ -501,14 +579,16 @@ pub struct Containers {
 #[allow(clippy::too_many_lines)]
 pub fn containers(
     settings: &NodeSettings,
+    session: &SessionSettings,
     node_dir: &Path,
     providers: &[String],
     labels: std::collections::BTreeMap<String, String>,
 ) -> Result<Arc<Containers>, String> {
     let binary = match &settings.orrery_binary {
         Some(path) => path.clone(),
-        None if cfg!(target_os = "linux") => std::env::current_exe()
-            .map_err(|e| format!("where is this binary? {e}"))?,
+        None if cfg!(target_os = "linux") => {
+            std::env::current_exe().map_err(|e| format!("where is this binary? {e}"))?
+        }
         None => {
             return Err(
                 "a container node mounts a Linux `orrery` into each session, and this machine is not Linux: set `node.orrery_binary` to one".to_owned(),
@@ -568,7 +648,11 @@ pub fn containers(
                 }
             };
             serve_args.push("--provider".to_owned());
-            serve_args.push(format!("fixture:{}/{}", fixture_mount(n), name.to_string_lossy()));
+            serve_args.push(format!(
+                "fixture:{}/{}",
+                fixture_mount(n),
+                name.to_string_lossy()
+            ));
         } else {
             serve_args.push("--provider".to_owned());
             serve_args.push(p.clone());
@@ -593,13 +677,31 @@ pub fn containers(
         .enable_all()
         .build()
         .map_err(|e| format!("could not start a runtime: {e}"))?;
-    rt.block_on(runner.ping())
-        .map_err(|e| format!("Docker does not answer ({e}); start it, or set `node.sessions = \"host\"`"))?;
+    rt.block_on(runner.ping()).map_err(|e| {
+        format!("Docker does not answer ({e}); start it, or set `node.sessions = \"host\"`")
+    })?;
     let workspaces = settings
         .workspaces
         .clone()
         .unwrap_or_else(|| node_dir.join("workspaces"));
+    // Decision 0009: every session's limits from `[node]`, `[session]` and
+    // the machine's memory. Keys that cannot work stop the node here.
+    let machine_ram = rt.block_on(runner.machine_memory()).ok().flatten();
+    let base = orrery_runner::Limits::from_config(settings, session, machine_ram)?;
+    tracing::info!(
+        memory = base.memory_bytes,
+        cpus = base.nano_cpus,
+        pids = base.pids,
+        max_sessions = settings.max_sessions_on(machine_ram),
+        "session limits"
+    );
     let containers = Arc::new(Containers {
+        session: session.clone(),
+        machine_ram,
+        base,
+        table: OnceLock::new(),
+        disk_free: Mutex::new(None),
+        disk_level: AtomicU8::new(0),
         settings: settings.clone(),
         runner,
         rt: Arc::new(rt),
@@ -651,6 +753,20 @@ struct Boxed {
     waking: AtomicBool,
     watch: Mutex<Option<orrery_runner::Watch>>,
     setup_log: PathBuf,
+    /// The limits its container runs with, once it started.
+    limits: Mutex<Option<orrery_runner::Limits>>,
+    /// When it hibernated (Unix seconds).
+    hibernated_at: Mutex<Option<i64>>,
+    /// The diagnosis counters and timers (decision 0009 §5).
+    diag: Mutex<node_limits::Watch>,
+    /// The run in flight, by its id (`RUN_STARTED`'s `runId`).
+    run: Mutex<Option<String>>,
+    /// The bridge is replaying the `serve`'s history: not new, not counted.
+    replaying: AtomicBool,
+    /// The retention line was said (removal soon, or unpushed work).
+    swept: AtomicBool,
+    /// When the disk share was last measured.
+    disk_at: Mutex<Option<Instant>>,
 }
 
 impl Containers {
@@ -663,9 +779,34 @@ impl Containers {
     /// The workspace could not be made.
     pub fn create(self: &Arc<Self>, spec: &NewSession) -> Result<NodeSession, String> {
         let id = chosen_id(spec)?.unwrap_or_else(|| SessionId::new().to_string());
+        // Decision 0009 §2: a new session beyond `node.max_sessions` (or on a
+        // full disk) is refused, naming the key and the count.
+        if let Err(why) = node_limits::admit(
+            self.running(None),
+            self.settings.max_sessions_on(self.machine_ram),
+            *self.disk_free.lock().expect("disk"),
+        ) {
+            tracing::info!(session = %id, %why, "a new session was refused");
+            node_limits::starting().fail(&id, &why);
+            return Err(why);
+        }
+        node_limits::starting().begin(
+            &id,
+            if spec.repo.as_deref().is_some_and(is_url) {
+                "cloning its repository"
+            } else {
+                "preparing its workspace"
+            },
+        );
         // What the cloud set since the node started reaches this session.
         refresh_session_config(&self.session_config);
-        let prepared = prepare_as(spec, &self.workspaces, &id, None, true)?;
+        let prepared = match prepare_as(spec, &self.workspaces, &id, None, true) {
+            Ok(p) => p,
+            Err(why) => {
+                node_limits::starting().fail(&id, &why);
+                return Err(why);
+            }
+        };
         // The container's user is uid 1000 (the universal image's `orrery`);
         // a node running as root hands it the workspace.
         #[cfg(unix)]
@@ -680,7 +821,173 @@ impl Containers {
         self.remember();
         let up = Arc::clone(&boxed);
         self.rt.spawn(async move { up.bring_up(true).await });
+        node_limits::starting().done(&boxed.id);
         Ok(boxed.node_session())
+    }
+
+    /// The node's session table, so the retention sweep can end sessions.
+    /// Starts the retention sweep: only now, after the restored sessions
+    /// are in the table (found on the stack: a sweep during the restore ended
+    /// a session the table then took in).
+    pub fn set_table(self: &Arc<Self>, table: &Arc<Sessions>) {
+        if self.table.set(Arc::downgrade(table)).is_ok() {
+            let sweeping = Arc::clone(self);
+            self.rt.spawn(async move { sweeping.sweep_loop().await });
+        }
+    }
+
+    /// How many sessions are setting up or running now, `but` one.
+    fn running(&self, but: Option<&str>) -> usize {
+        self.held
+            .lock()
+            .expect("held")
+            .iter()
+            .filter(|b| but != Some(b.id.as_str()))
+            .filter(|b| matches!(b.phase(), Phase::SettingUp | Phase::Ready))
+            .count()
+    }
+
+    /// The memory the running sessions' limits add up to, `but` one.
+    fn running_memory(&self, but: &str) -> u64 {
+        self.held
+            .lock()
+            .expect("held")
+            .iter()
+            .filter(|b| b.id != but && matches!(b.phase(), Phase::SettingUp | Phase::Ready))
+            .filter_map(|b| {
+                b.limits
+                    .lock()
+                    .expect("limits")
+                    .as_ref()
+                    .map(|l| l.memory_bytes)
+            })
+            .map(|m| u64::try_from(m).unwrap_or(0))
+            .sum()
+    }
+
+    /// Every `ORRERY_NODE_SWEEP_SECS` (an hour): hibernated sessions past
+    /// `node.retain_days` with nothing unpushed are removed; ones holding
+    /// work are flagged; ones two days short are announced.
+    async fn sweep_loop(self: Arc<Self>) {
+        let every = secs_env("ORRERY_NODE_SWEEP_SECS").unwrap_or(Duration::from_secs(3600));
+        loop {
+            tokio::time::sleep(every).await;
+            let me = Arc::clone(&self);
+            // `sweep_now` waits on Docker and git: never on a runtime worker
+            // (two of them; a blocked pair stalled the node's start).
+            let _ = tokio::task::spawn_blocking(move || me.sweep_now(false)).await;
+        }
+    }
+
+    /// One pass of the retention sweep. `disk_full`: the instance's disk is
+    /// below 10 %, so every hibernated session with nothing unpushed goes,
+    /// oldest first, whatever its age.
+    pub fn sweep_now(&self, disk_full: bool) {
+        let retain = self.settings.retain_days;
+        let limit = secs_env("ORRERY_NODE_RETAIN_SECS").map_or_else(
+            || {
+                i64::try_from(retain)
+                    .unwrap_or(i64::MAX / node_limits::DAY)
+                    .saturating_mul(node_limits::DAY)
+            },
+            |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX),
+        );
+        let now = unix_secs();
+        let mut hibernated: Vec<(i64, Arc<Boxed>)> = self
+            .held
+            .lock()
+            .expect("held")
+            .iter()
+            .filter(|b| b.phase() == Phase::Hibernated)
+            .filter_map(|b| {
+                b.hibernated_at
+                    .lock()
+                    .expect("at")
+                    .map(|at| (at, Arc::clone(b)))
+            })
+            .collect();
+        hibernated.sort_by_key(|(at, _)| *at);
+        for (at, b) in hibernated {
+            let age = now - at;
+            // The rule in days, scaled to the knob a test sets.
+            let scaled = if limit == 0 {
+                0
+            } else {
+                age.saturating_mul(node_limits::DAY)
+                    .saturating_mul(i64::try_from(retain).unwrap_or(1))
+                    / limit
+            };
+            let unpushed = node_limits::unpushed(&b.prepared.workspace);
+            let rule = if disk_full {
+                match &unpushed {
+                    None => node_limits::Sweep::Remove,
+                    Some(_) => node_limits::Sweep::Keep,
+                }
+            } else {
+                node_limits::sweep(scaled, retain, unpushed.as_deref())
+            };
+            match rule {
+                node_limits::Sweep::Keep => {}
+                node_limits::Sweep::Warn => {
+                    if !b.swept.swap(true, Ordering::SeqCst) {
+                        b.act(&node_limits::removal_soon(retain));
+                    }
+                }
+                node_limits::Sweep::Flag(what) => {
+                    if !b.swept.swap(true, Ordering::SeqCst) {
+                        b.act(&node_limits::flagged(&what, age / node_limits::DAY, retain));
+                    }
+                }
+                node_limits::Sweep::Remove => {
+                    let why = if disk_full {
+                        "removed: the instance's disk is full and it held nothing unpushed"
+                            .to_owned()
+                    } else {
+                        format!(
+                            "removed: hibernated {} days with nothing unpushed (`node.retain_days = {retain}`)",
+                            age / node_limits::DAY
+                        )
+                    };
+                    tracing::info!(session = %b.id, %why, "retention");
+                    activity().log(&b.id, "info", "node", &why);
+                    let ended = self
+                        .table
+                        .get()
+                        .and_then(Weak::upgrade)
+                        .is_some_and(|t| t.end(&b.id).is_ok());
+                    if !ended {
+                        b.end();
+                    }
+                }
+            }
+        }
+    }
+
+    /// The instance's free disk, read off a session's container.
+    fn instance_disk(self: &Arc<Self>, free: u8) {
+        *self.disk_free.lock().expect("disk") = Some(free);
+        let before = self.disk_level.load(Ordering::SeqCst);
+        let (level, said) = node_limits::instance_disk(free, before);
+        self.disk_level.store(level, Ordering::SeqCst);
+        let Some(d) = said else { return };
+        let held: Vec<Arc<Boxed>> = self.held.lock().expect("held").clone();
+        for b in held.iter().filter(|b| b.phase() == Phase::Ready) {
+            b.act(&d);
+        }
+        if level >= 1 {
+            let runner = self.runner.clone();
+            self.rt.spawn(async move {
+                if let Ok(gone) = runner.prune_cache_images(None).await
+                    && !gone.is_empty()
+                {
+                    tracing::info!(images = ?gone, "instance disk low: unused cache images removed");
+                }
+            });
+        }
+        if level >= 2 {
+            let me = Arc::clone(self);
+            self.rt.spawn_blocking(move || me.sweep_now(true));
+        }
     }
 
     /// The sessions a node held before it restarted, hibernated: each comes
@@ -703,7 +1010,15 @@ impl Containers {
             let runner = self.runner.clone();
             let c = container.clone();
             let _ = on(&self.rt, async move { runner.hibernate(&c).await });
-            let boxed = self.boxed(r.id, r.prepared, r.inner, Phase::Hibernated, Some(container));
+            let boxed = self.boxed(
+                r.id,
+                r.prepared,
+                r.inner,
+                Phase::Hibernated,
+                Some(container),
+            );
+            *boxed.hibernated_at.lock().expect("at") =
+                Some(r.hibernated_at.unwrap_or_else(unix_secs));
             out.push(boxed.node_session());
         }
         self.remember();
@@ -740,7 +1055,15 @@ impl Containers {
             waking: AtomicBool::new(false),
             watch: Mutex::new(watch),
             setup_log,
+            limits: Mutex::new(None),
+            hibernated_at: Mutex::new(None),
+            diag: Mutex::new(node_limits::Watch::new()),
+            run: Mutex::new(None),
+            replaying: AtomicBool::new(false),
+            swept: AtomicBool::new(false),
+            disk_at: Mutex::new(None),
         });
+        boxed.hub.tap(diagnosis_tap(Arc::downgrade(&boxed)));
         self.held.lock().expect("held").push(Arc::clone(&boxed));
         let note = if boxed.container.lock().expect("container").is_some() {
             "restored after a node restart; hibernated until the next message"
@@ -766,6 +1089,7 @@ impl Containers {
                 id: b.id.clone(),
                 inner: b.inner.lock().expect("inner").clone(),
                 prepared: b.prepared.clone(),
+                hibernated_at: *b.hibernated_at.lock().expect("at"),
             })
             .collect();
         if let Ok(text) = serde_json::to_string_pretty(&rows) {
@@ -824,8 +1148,17 @@ impl Boxed {
                 Err(e) => return self.fail(format!("{e}")),
             };
             let manifest = resolved.manifest;
-            let limits = orrery_runner::Limits::default()
-                .with(&manifest.resources, &orrery_runner::Limits::default());
+            // Decision 0009: the node's limits, with the repo's `[resources]`
+            // capped at what this machine has beside its reserve.
+            let limits = self.host.base.for_repo(
+                &manifest.resources,
+                &self.host.settings,
+                self.host.machine_ram,
+            );
+            *self.limits.lock().expect("limits") = Some(limits.clone());
+            if !self.wait_for_room().await {
+                return;
+            }
             self.report(serde_json::json!({ "phase": "starting", "image": runner.config().image }));
             let container = match runner
                 .start(&self.id, &self.prepared.workspace, &manifest, &limits)
@@ -862,16 +1195,25 @@ impl Boxed {
                     self.report(serde_json::json!({ "phase": "setup", "report": r }));
                     if !r.ok {
                         heal = Some(self_heal_brief(&r, &tail, &manifest));
+                        let failed = r.steps.iter().find(|s| s.exit_code != 0).map_or_else(
+                            || "the setup".to_owned(),
+                            |s| format!("`{}` exit {}", s.cmd, s.exit_code),
+                        );
+                        self.diag.lock().expect("diag").healing(&failed);
                     }
                 }
                 Err(e) => {
                     heal = Some(self_heal_brief_text(&format!("{e}"), &tail, &manifest));
+                    self.diag.lock().expect("diag").healing(&e.to_string());
                 }
             }
         } else {
             let Some(c) = self.container.lock().expect("container").clone() else {
                 return self.fail("the session's container is gone".to_owned());
             };
+            if !self.wait_for_room().await {
+                return;
+            }
             if let Err(e) = runner.resume(&c).await {
                 return self.fail(format!("the session's container did not resume: {e}"));
             }
@@ -882,6 +1224,9 @@ impl Boxed {
         }
         self.set(Phase::Ready);
         self.waking.store(false, Ordering::SeqCst);
+        *self.hibernated_at.lock().expect("at") = None;
+        self.swept.store(false, Ordering::SeqCst);
+        self.diag.lock().expect("diag").reset_counters();
         self.host.remember();
         self.report(serde_json::json!({ "phase": "ready" }));
         // The brief first, then the person's own first words, then whatever
@@ -951,7 +1296,10 @@ impl Boxed {
                     draws: Some(everything_drawn()),
                     ..orrery_transport::frame::Hello::default()
                 };
-                let url = format!("ws://127.0.0.1:{port}{}", orrery_transport::listener::ws::PATH);
+                let url = format!(
+                    "ws://127.0.0.1:{port}{}",
+                    orrery_transport::listener::ws::PATH
+                );
                 match orrery_transport::listener::ws::connect(&url, hello, None).await {
                     Ok(client) => break client,
                     Err(e) => last_error = e.to_string(),
@@ -976,26 +1324,176 @@ impl Boxed {
         if let Some(id) = &inner_id {
             *self.inner.lock().expect("inner") = Some(id.clone());
         }
+        // What the `serve` replays first is history: published again for the
+        // node's clients, but not counted again by the diagnosis.
+        let replay_upto = client.ack().last_seq.unwrap_or(0);
         let (mut frames, requests) = client.into_split();
         *self.link.lock().expect("link") = Some(requests);
         let me = Arc::clone(self);
         let rename = inner_id.unwrap_or_default();
         tokio::spawn(async move {
             while let Some(frame) = frames.next_frame().await {
+                let replayed = frame.seq != 0 && frame.seq <= replay_upto;
+                me.replaying.store(replayed, Ordering::SeqCst);
                 let event = retag(frame.event, &rename, &me.id);
                 me.hub.publish_agui(vec![event]);
+                me.replaying.store(false, Ordering::SeqCst);
             }
             // The serve went away. On purpose (hibernate, end) the phase says
-            // so already; otherwise the container stopped under the session.
-            let mut phase = me.phase.lock().expect("phase");
-            if *phase == Phase::Ready {
-                *phase = Phase::Hibernated;
-                drop(phase);
+            // so already; otherwise it stopped under the session.
+            let unplanned = {
+                let mut phase = me.phase.lock().expect("phase");
+                let was = *phase == Phase::Ready;
+                if was {
+                    *phase = Phase::Hibernated;
+                }
+                was
+            };
+            if unplanned {
                 me.link.lock().expect("link").take();
-                tracing::warn!(session = %me.id, "the session's serve stopped; it restarts on the next message");
+                tracing::warn!(session = %me.id, "the session's serve stopped");
+                let oom = me.oom_since_last().await;
+                let limit = me.memory_limit();
+                let d = me
+                    .diag
+                    .lock()
+                    .expect("diag")
+                    .serve_exited(Instant::now(), oom, limit);
+                me.act(&d);
             }
         });
         Ok(())
+    }
+
+    /// The memory limit its container runs with.
+    fn memory_limit(&self) -> u64 {
+        self.limits
+            .lock()
+            .expect("limits")
+            .as_ref()
+            .map_or(0, |l| u64::try_from(l.memory_bytes).unwrap_or(0))
+    }
+
+    /// Whether the cgroup counted an OOM kill since the last reading.
+    async fn oom_since_last(&self) -> bool {
+        let Some(events) = self.cgroup().await else {
+            return false;
+        };
+        let limit = self.memory_limit();
+        let pids = self
+            .limits
+            .lock()
+            .expect("limits")
+            .as_ref()
+            .map_or(0, |l| l.pids);
+        self.diag
+            .lock()
+            .expect("diag")
+            .cgroup(events.oom_kill, events.pids_max, limit, pids)
+            .iter()
+            .any(|d| d.cause == "oom")
+    }
+
+    /// The container's cgroup counters, read inside it.
+    async fn cgroup(&self) -> Option<orrery_runner::limits::CgroupEvents> {
+        let c = self.container.lock().expect("container").clone()?;
+        let mut text = String::new();
+        self.host
+            .runner
+            .exec(&c, orrery_runner::limits::CGROUP_EVENTS, None, &mut |l| {
+                text.push_str(&l.text);
+                text.push('\n');
+            })
+            .await
+            .ok()?;
+        Some(orrery_runner::limits::parse_cgroup_events(&text))
+    }
+
+    /// Wait until this session's memory fits beside the running ones
+    /// (decision 0009 §2: nothing is killed to make room). False when the
+    /// session ended while it waited.
+    async fn wait_for_room(self: &Arc<Self>) -> bool {
+        let Some(ram) = self.host.machine_ram else {
+            return true;
+        };
+        let room = ram.saturating_sub(self.host.settings.reserve_memory_on(Some(ram)));
+        let asked = self.memory_limit();
+        let mut said = false;
+        loop {
+            let used = self.host.running_memory(&self.id);
+            if node_limits::fits(used, asked, room) {
+                return true;
+            }
+            if !said {
+                said = true;
+                let d = node_limits::waiting_for_room(
+                    self.host.running(Some(&self.id)),
+                    asked,
+                    room.saturating_sub(used),
+                );
+                self.act(&d);
+            }
+            if self.phase() == Phase::Ended {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    }
+
+    /// Say a diagnosis in the session and do what it calls for.
+    fn act(self: &Arc<Self>, d: &Diagnosis) {
+        tracing::info!(session = %self.id, cause = d.cause, text = %d.text, "diagnosis");
+        self.report(d.body());
+        if d.notify {
+            activity().notify(
+                &self.id,
+                if d.action == Action::Fail {
+                    "failed"
+                } else {
+                    "needs"
+                },
+            );
+        }
+        match d.action {
+            Action::None => {}
+            Action::CancelRun => {
+                let run = self.run.lock().expect("run").clone();
+                let (Some(run), Ok(session)) = (run, self.id.parse::<SessionId>()) else {
+                    return;
+                };
+                let Ok(turn) = run.parse() else { return };
+                let me = Arc::clone(self);
+                self.host.rt.spawn(async move {
+                    me.forward_quiet(Request::TurnCancel {
+                        id: ReqId::new(),
+                        session,
+                        turn,
+                    })
+                    .await;
+                });
+            }
+            Action::Hibernate => {
+                let me = Arc::clone(self);
+                self.host.rt.spawn_blocking(move || {
+                    me.hibernate_now();
+                    *me.hibernated_at.lock().expect("at") = Some(unix_secs());
+                    me.host.remember();
+                    me.report(serde_json::json!({ "phase": "hibernated" }));
+                });
+            }
+            Action::Restart => {
+                self.waking.store(false, Ordering::SeqCst);
+                let _ = self.wake(false);
+            }
+            Action::Fail => {
+                // Kept stopped, for a look: never removed by a diagnosis.
+                let (me, why) = (Arc::clone(self), d.text.clone());
+                self.host.rt.spawn_blocking(move || {
+                    me.hibernate_now();
+                    me.fail(why);
+                });
+            }
+        }
     }
 
     /// Hand a request to the `serve` inside, and wait for its reply.
@@ -1010,17 +1508,32 @@ impl Boxed {
         self.host.rt.spawn(async move {
             let _ = tx.send(link.request(&request).await);
         });
-        rx.recv_timeout(Duration::from_secs(40))
-            .map_err(|_| TransportError::Refused("the session's container did not answer".to_owned()))?
+        rx.recv_timeout(Duration::from_secs(40)).map_err(|_| {
+            TransportError::Refused("the session's container did not answer".to_owned())
+        })?
     }
 
-    fn wake(self: &Arc<Self>) {
+    /// Resume a hibernated session. `admit`: count it against
+    /// `node.max_sessions` (a restart of a running one is not a new one).
+    ///
+    /// # Errors
+    ///
+    /// The admission's refusal.
+    fn wake(self: &Arc<Self>, admit: bool) -> Result<(), String> {
+        if admit {
+            node_limits::admit(
+                self.host.running(Some(&self.id)),
+                self.host.settings.max_sessions_on(self.host.machine_ram),
+                *self.host.disk_free.lock().expect("disk"),
+            )?;
+        }
         if self.waking.swap(true, Ordering::SeqCst) {
-            return;
+            return Ok(());
         }
         self.set(Phase::SettingUp);
         let up = Arc::clone(self);
         self.host.rt.spawn(async move { up.bring_up(false).await });
+        Ok(())
     }
 
     fn hibernate_now(&self) {
@@ -1065,6 +1578,8 @@ impl Boxed {
             if !busy && quiet && self.hub.client_count() == 0 {
                 tracing::info!(session = %self.id, "idle: hibernating its container");
                 self.set(Phase::Hibernated);
+                *self.hibernated_at.lock().expect("at") = Some(unix_secs());
+                self.host.remember();
                 self.link.lock().expect("link").take();
                 let held = self.container.lock().expect("container").clone();
                 if let Some(c) = held
@@ -1088,8 +1603,89 @@ impl Boxed {
             tokio::time::sleep(every).await;
             match self.phase() {
                 Phase::Ended => return,
-                Phase::Ready => self.sample(true).await,
+                Phase::Ready => {
+                    self.sample(true).await;
+                    self.diagnose().await;
+                }
                 _ => activity().set_usage(&self.id, None),
+            }
+        }
+    }
+
+    /// One look by the diagnosis loop (decision 0009 §5, `docs/limits.md`
+    /// §4): the cgroup's OOM and PID counters, a stalled run, and every
+    /// `ORRERY_NODE_DISK_SECS` (5 min) the disk share and the instance's
+    /// free disk.
+    async fn diagnose(self: &Arc<Self>) {
+        let (memory, pids, disk) = match self.limits.lock().expect("limits").as_ref() {
+            Some(l) => (
+                u64::try_from(l.memory_bytes).unwrap_or(0),
+                l.pids,
+                l.disk_bytes,
+            ),
+            None => (0, 0, None),
+        };
+        if let Some(ev) = self.cgroup().await {
+            let said =
+                self.diag
+                    .lock()
+                    .expect("diag")
+                    .cgroup(ev.oom_kill, ev.pids_max, memory, pids);
+            for d in said {
+                self.act(&d);
+            }
+        }
+        let stall = secs_env("ORRERY_NODE_STALL_SECS")
+            .map_or(self.host.session.stall_minutes, |d| {
+                d.as_secs().div_ceil(60).max(1)
+            });
+        let quiet_for = secs_env("ORRERY_NODE_STALL_SECS")
+            .unwrap_or(Duration::from_secs(stall.saturating_mul(60)));
+        if self.hub.state() == orrery_transport::RunState::Running
+            && let Some(idle) = self.hub.idle_ms()
+            && Duration::from_millis(idle) >= quiet_for
+            && let Some(run) = self.run.lock().expect("run").clone()
+        {
+            let said = self.diag.lock().expect("diag").stall(
+                &run,
+                Duration::from_secs(stall.saturating_mul(60)),
+                stall,
+            );
+            if let Some(d) = said {
+                self.act(&d);
+            }
+        }
+        let every = secs_env("ORRERY_NODE_DISK_SECS").unwrap_or(node_limits::DISK_EVERY);
+        let due = self
+            .disk_at
+            .lock()
+            .expect("disk")
+            .is_none_or(|t| t.elapsed() >= every);
+        if !due {
+            return;
+        }
+        *self.disk_at.lock().expect("disk") = Some(Instant::now());
+        let Some(c) = self.container.lock().expect("container").clone() else {
+            return;
+        };
+        let runner = self.host.runner.clone();
+        let layer = runner.layer_size(&c).await.ok().flatten().unwrap_or(0);
+        let mut lines: Vec<String> = Vec::new();
+        let _ = runner
+            .exec(&c, DISK_READ, None, &mut |l| lines.push(l.text))
+            .await;
+        let (work, biggest, df) = parse_disk_read(&lines);
+        if let Some(free) = node_limits_free(&df) {
+            self.host.instance_disk(free);
+        }
+        if let Some(share) = disk.and_then(|d| u64::try_from(d).ok()) {
+            let said =
+                self.diag
+                    .lock()
+                    .expect("diag")
+                    .disk(layer.saturating_add(work), share, &biggest);
+            if let Some(d) = said {
+                self.act(&d);
             }
         }
     }
@@ -1116,7 +1712,9 @@ impl Boxed {
         let read = runner
             .exec(&c, &serve_log_read(offset), None, &mut |l| {
                 if header.is_none() && l.text.starts_with("@@ ") {
-                    let mut it = l.text[3..].split_whitespace().map(|n| n.parse::<u64>().ok());
+                    let mut it = l.text[3..]
+                        .split_whitespace()
+                        .map(|n| n.parse::<u64>().ok());
                     if let (Some(Some(from)), Some(Some(size))) = (it.next(), it.next()) {
                         header = Some((from, size));
                     }
@@ -1193,7 +1791,8 @@ fn fixture_mount(n: usize) -> String {
 /// Copy the user's `config.toml` into `dir` (what containers mount). False
 /// when there is none to copy.
 fn refresh_session_config(dir: &Path) -> bool {
-    let Some(cfg) = orrery_config::layer::user_dir().map(|u| u.join(orrery_config::CONFIG_FILE)) else {
+    let Some(cfg) = orrery_config::layer::user_dir().map(|u| u.join(orrery_config::CONFIG_FILE))
+    else {
         return false;
     };
     if !cfg.is_file() {
@@ -1218,7 +1817,11 @@ fn keep_setup(path: &Path, value: &serde_json::Value) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
         let _ = writeln!(f, "{value}");
     }
 }
@@ -1275,6 +1878,9 @@ impl ControlHandler for Control {
             request,
             Request::TurnSubmit { .. } | Request::RunSend { .. }
         );
+        if waits {
+            me.diag.lock().expect("diag").person_back();
+        }
         match me.phase() {
             Phase::Ready => me.forward(request),
             Phase::SettingUp if waits => {
@@ -1282,15 +1888,15 @@ impl ControlHandler for Control {
                 Ok(serde_json::json!({ "queued": true, "why": "the session's container is being set up" }))
             }
             Phase::Hibernated if waits => {
+                me.wake(true).map_err(TransportError::Refused)?;
                 me.pending.lock().expect("pending").push(request);
-                me.wake();
                 Ok(serde_json::json!({ "queued": true, "why": "the session's container is resuming" }))
             }
             Phase::SettingUp => Err(TransportError::Refused(
                 "the session's container is being set up; send it a message, and it runs once the container is ready".to_owned(),
             )),
             Phase::Hibernated => {
-                me.wake();
+                me.wake(true).map_err(TransportError::Refused)?;
                 Err(TransportError::Refused(
                     "the session was hibernated; it is resuming now, try again in a moment".to_owned(),
                 ))
@@ -1301,6 +1907,97 @@ impl ControlHandler for Control {
             Phase::Ended => Err(TransportError::Refused("the session has ended".to_owned())),
         }
     }
+}
+
+/// What the diagnosis sees in a container session's own frames: a run's
+/// start and end, its errors, and consent prompts that expired unanswered.
+fn diagnosis_tap(me: Weak<Boxed>) -> orrery_transport::Tap {
+    Arc::new(move |event: &orrery_agui::AguiEvent| {
+        use orrery_agui::AguiEvent;
+        let Some(me) = me.upgrade() else { return };
+        if me.replaying.load(Ordering::SeqCst) {
+            return;
+        }
+        let said = match event {
+            AguiEvent::RunStarted { run_id, .. } => {
+                *me.run.lock().expect("run") = Some(run_id.clone());
+                None
+            }
+            AguiEvent::RunFinished { .. } => {
+                me.run.lock().expect("run").take();
+                me.diag.lock().expect("diag").run_finished();
+                None
+            }
+            AguiEvent::RunError { message, .. } => {
+                me.run.lock().expect("run").take();
+                me.diag.lock().expect("diag").run_error(message)
+            }
+            AguiEvent::Custom { name, value }
+                if name == orrery_agui::CONSENT_RESOLVED
+                    && value["by"].as_str() == Some("fallback") =>
+            {
+                me.diag.lock().expect("diag").consent_expired()
+            }
+            _ => None,
+        };
+        if let Some(d) = said {
+            // Not on the publisher's thread: an action may publish or wait.
+            let host = Arc::clone(&me.host);
+            host.rt.spawn(async move { me.act(&d) });
+        }
+    })
+}
+
+/// The shell line the disk check runs in a session container: the
+/// workspace's size in bytes, its three biggest entries, and the free space
+/// of the filesystem it is on (the instance's disk).
+const DISK_READ: &str = "echo @du; du -sb /work 2>/dev/null | cut -f1; echo @big; du -sh /work/* /work/.[!.]* 2>/dev/null | sort -rh | head -3; echo @df; df -Pk /work 2>/dev/null";
+
+/// [`DISK_READ`]'s output: workspace bytes, the biggest entries in words,
+/// and `df`'s lines.
+fn parse_disk_read(lines: &[String]) -> (u64, String, String) {
+    let (mut section, mut work, mut big, mut df) = ("", 0u64, Vec::new(), String::new());
+    for line in lines {
+        match line.trim() {
+            "@du" => section = "du",
+            "@big" => section = "big",
+            "@df" => section = "df",
+            text => match section {
+                "du" => work = text.parse().unwrap_or(work),
+                "big" if !text.is_empty() => {
+                    big.push(text.split_once(char::is_whitespace).map_or_else(
+                        || text.to_owned(),
+                        |(size, path)| {
+                            format!("{} {size}", path.trim().trim_start_matches("/work/"))
+                        },
+                    ))
+                }
+                "df" => {
+                    df.push_str(text);
+                    df.push('\n');
+                }
+                _ => {}
+            },
+        }
+    }
+    let biggest = if big.is_empty() {
+        "unknown".to_owned()
+    } else {
+        big.join(", ")
+    };
+    (work, biggest, df)
+}
+
+fn node_limits_free(df: &str) -> Option<u8> {
+    orrery_runner::limits::free_percent(df)
+}
+
+/// A test's knob, in seconds.
+fn secs_env(name: &str) -> Option<Duration> {
+    std::env::var(name)
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .map(Duration::from_secs)
 }
 
 /// Every element there is: the node draws for whichever client it fans out
@@ -1354,14 +2051,10 @@ pub fn self_heal_brief(
     tail: &[String],
     manifest: &orrery_runner::EnvironmentManifest,
 ) -> String {
-    let failed = report
-        .steps
-        .iter()
-        .find(|s| s.exit_code != 0)
-        .map_or_else(
-            || "the setup".to_owned(),
-            |s| format!("`{}` in `{}` (exit {})", s.cmd, s.dir, s.exit_code),
-        );
+    let failed = report.steps.iter().find(|s| s.exit_code != 0).map_or_else(
+        || "the setup".to_owned(),
+        |s| format!("`{}` in `{}` (exit {})", s.cmd, s.dir, s.exit_code),
+    );
     self_heal_brief_text(&failed, tail, manifest)
 }
 
@@ -1439,6 +2132,9 @@ pub struct Activity {
     next: std::sync::atomic::AtomicU64,
     table: Mutex<std::collections::HashMap<String, Track>>,
     refresh: Mutex<Option<Refresh>>,
+    /// Pushes a diagnosis asked for (`needs`, `failed`), until the
+    /// heartbeat sends them.
+    notices: Mutex<Vec<(String, &'static str)>>,
 }
 
 impl Default for Activity {
@@ -1508,7 +2204,23 @@ impl Activity {
             next: std::sync::atomic::AtomicU64::new(start.max(1)),
             table: Mutex::new(std::collections::HashMap::new()),
             refresh: Mutex::new(None),
+            notices: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Ask for one push to the person's devices about a session (`needs`,
+    /// `failed`): the node's heartbeat sends it through `/node/notify`.
+    pub fn notify(&self, id: &str, kind: &'static str) {
+        let mut n = self.notices.lock().expect("notices");
+        if !n.iter().any(|(i, k)| i == id && *k == kind) {
+            n.push((id.to_owned(), kind));
+        }
+    }
+
+    /// The pushes asked for since the last call.
+    #[must_use]
+    pub fn take_notices(&self) -> Vec<(String, &'static str)> {
+        std::mem::take(&mut *self.notices.lock().expect("notices"))
     }
 
     /// Follow a session from now: its numbers and its log, read off every
@@ -1711,7 +2423,11 @@ fn setup_line(
 ) -> Option<(&'static str, &'static str, String)> {
     let phase = value["phase"].as_str().unwrap_or_default();
     Some(match phase {
-        "install" => ("info", "setup", plain(value["line"].as_str().unwrap_or_default())),
+        "install" => (
+            "info",
+            "setup",
+            plain(value["line"].as_str().unwrap_or_default()),
+        ),
         "failed" => {
             let why = value["error"].as_str().unwrap_or("unknown").to_owned();
             t.last_error = Some(why.clone());
@@ -1737,7 +2453,20 @@ fn setup_line(
                 "container started".to_owned()
             },
         ),
-        "self-heal" => ("info", "node", "self-heal brief sent to the agent".to_owned()),
+        "self-heal" => (
+            "info",
+            "node",
+            "self-heal brief sent to the agent".to_owned(),
+        ),
+        "diagnosis" => {
+            let text = value["text"].as_str().unwrap_or_default().to_owned();
+            if value["level"].as_str() == Some("error") {
+                t.last_error = Some(text.clone());
+                ("error", "node", text)
+            } else {
+                ("warn", "node", text)
+            }
+        }
         "hibernated" | "resumed" | "ready" | "starting" | "resolving" => {
             ("info", "node", format!("container {phase}"))
         }
@@ -1764,7 +2493,10 @@ mod gap_tests {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("setup").join("s1.jsonl");
         keep_setup(&log, &serde_json::json!({ "phase": "resolving" }));
-        keep_setup(&log, &serde_json::json!({ "phase": "install", "line": "npm ci" }));
+        keep_setup(
+            &log,
+            &serde_json::json!({ "phase": "install", "line": "npm ci" }),
+        );
         keep_setup(&log, &serde_json::json!({ "phase": "ready" }));
         let frames = futures_util::FutureExt::now_or_never(
             orrery_transport::node::ColdReplay::history(&SetupHistory(log.clone())),
@@ -1824,11 +2556,22 @@ mod gap_tests {
             ]);
         };
         call("c0", "git.push", "denied", "denied");
-        assert!(seen.lock().unwrap().is_empty(), "a refused push is not a push");
+        assert!(
+            seen.lock().unwrap().is_empty(),
+            "a refused push is not a push"
+        );
         call("c1", "git.push", "pushed", "ok");
-        call("c2", "git.pr", "opened https://github.com/o/r/pull/7.", "ok");
+        call(
+            "c2",
+            "git.pr",
+            "opened https://github.com/o/r/pull/7.",
+            "ok",
+        );
         let seen = seen.lock().unwrap();
-        assert_eq!(seen[0]["pushed"], serde_json::json!({ "branch": "agent/s1" }));
+        assert_eq!(
+            seen[0]["pushed"],
+            serde_json::json!({ "branch": "agent/s1" })
+        );
         assert_eq!(
             seen[1]["pushed"],
             serde_json::json!({ "branch": "agent/s1", "pr_url": "https://github.com/o/r/pull/7" })
@@ -1863,8 +2606,17 @@ mod gap_tests {
 
     #[test]
     fn the_serve_inside_keeps_its_state_out_of_the_workspace() {
-        let line = serve_line(&["--provider".into(), "fixture:/opt/orrery-fixture/0/t.jsonl".into()], Some("abc"));
-        assert!(line.contains("--state-dir \"$HOME/.orrery/state\""), "{line}");
+        let line = serve_line(
+            &[
+                "--provider".into(),
+                "fixture:/opt/orrery-fixture/0/t.jsonl".into(),
+            ],
+            Some("abc"),
+        );
+        assert!(
+            line.contains("--state-dir \"$HOME/.orrery/state\""),
+            "{line}"
+        );
         assert!(!line.contains("/work/.orrery"), "{line}");
         assert!(line.contains("--resume"), "{line}");
     }
@@ -1873,6 +2625,27 @@ mod gap_tests {
     fn fixture_directories_each_get_their_own_mount() {
         assert_eq!(fixture_mount(0), format!("{FIXTURE_DIR}/0"));
         assert_ne!(fixture_mount(0), fixture_mount(1));
+    }
+
+    #[test]
+    fn a_path_too_long_is_named_not_taken_for_a_missing_branch() {
+        let ws = Path::new("C:/very/long/workspace/worktrees/0199e0c1-1111-7222-8333-944455556666");
+        let why = why_not_made(
+            "`git worktree add` failed: error: unable to create file src/a/b/c.rs: Filename too long",
+            "HEAD",
+            ws,
+        );
+        assert!(
+            why.contains("path is too long") && why.contains("node.workspaces"),
+            "{why}"
+        );
+        assert!(
+            why.contains("core.longpaths") && why.contains(&ws.display().to_string()),
+            "{why}"
+        );
+        assert!(!why.contains("does the branch"), "{why}");
+        let why = why_not_made("fatal: invalid reference: nope", "nope", ws);
+        assert!(why.contains("does the branch `nope` exist?"), "{why}");
     }
 
     #[test]
@@ -1898,7 +2671,10 @@ mod tests {
         let hub = Hub::new("s1");
         a.track("s1", &hub, "started");
         hub.publish_agui(vec![
-            orrery_agui::AguiEvent::RunStarted { thread_id: "s1".into(), run_id: "1".into() },
+            orrery_agui::AguiEvent::RunStarted {
+                thread_id: "s1".into(),
+                run_id: "1".into(),
+            },
             orrery_agui::AguiEvent::RunFinished {
                 thread_id: "s1".into(),
                 run_id: "1".into(),
@@ -1906,8 +2682,14 @@ mod tests {
                     "input_tokens": 120, "output_tokens": 30, "cache_hits": 0, "micro_usd": 2500
                 })),
             },
-            orrery_agui::AguiEvent::RunStarted { thread_id: "s1".into(), run_id: "2".into() },
-            orrery_agui::AguiEvent::RunError { message: "provider said 529".into(), code: None },
+            orrery_agui::AguiEvent::RunStarted {
+                thread_id: "s1".into(),
+                run_id: "2".into(),
+            },
+            orrery_agui::AguiEvent::RunError {
+                message: "provider said 529".into(),
+                code: None,
+            },
         ]);
         let (tokens, cost, m) = a.report("s1").expect("tracked");
         assert_eq!((tokens.input, tokens.output), (120, 30));
@@ -1915,7 +2697,12 @@ mod tests {
         assert_eq!(m.turns, Some(2));
         assert_eq!(m.last_error.as_deref(), Some("provider said 529"));
         assert!(m.last_activity_at.is_some());
-        let lines: Vec<String> = a.lines_since("s1", None).unwrap().into_iter().map(|l| l.text).collect();
+        let lines: Vec<String> = a
+            .lines_since("s1", None)
+            .unwrap()
+            .into_iter()
+            .map(|l| l.text)
+            .collect();
         assert_eq!(
             lines,
             [
@@ -1945,7 +2732,12 @@ mod tests {
         assert_eq!(tail.len(), 2);
         assert!(a.lines_since("nobody", None).is_none());
         // A node that restarts starts its numbers past the old ones.
-        assert!(Activity::new().next.load(std::sync::atomic::Ordering::SeqCst) > 1_600_000_000_000);
+        assert!(
+            Activity::new()
+                .next
+                .load(std::sync::atomic::Ordering::SeqCst)
+                > 1_600_000_000_000
+        );
     }
 
     #[test]
@@ -1953,10 +2745,15 @@ mod tests {
         let a = leaked();
         let hub = Hub::new("s3");
         a.track("s3", &hub, "started in a container");
-        let setup = |v: serde_json::Value| orrery_agui::AguiEvent::Custom { name: SETUP_EVENT.into(), value: v };
+        let setup = |v: serde_json::Value| orrery_agui::AguiEvent::Custom {
+            name: SETUP_EVENT.into(),
+            value: v,
+        };
         hub.publish_agui(vec![
             setup(serde_json::json!({ "phase": "started", "from_cache": true })),
-            setup(serde_json::json!({ "phase": "install", "line": "\u{1b}[32mok\u{1b}[0m pnpm i" })),
+            setup(
+                serde_json::json!({ "phase": "install", "line": "\u{1b}[32mok\u{1b}[0m pnpm i" }),
+            ),
             orrery_agui::AguiEvent::Custom {
                 name: orrery_agui::CONSENT_REQUEST.into(),
                 value: serde_json::json!({ "prompt": { "rule": "tool(builtin.shell)" } }),
@@ -1994,7 +2791,10 @@ mod tests {
         assert!(line.contains("head -c 65536"), "{line}");
         assert_eq!(level_of("2026-10-13T10:00:00Z  WARN orrery: slow"), "warn");
         assert_eq!(level_of("2026-10-13T10:00:00Z ERROR orrery: no"), "error");
-        assert_eq!(plain("\u{1b}[2m10:00\u{1b}[0m  INFO hi\r"), "10:00  INFO hi");
+        assert_eq!(
+            plain("\u{1b}[2m10:00\u{1b}[0m  INFO hi\r"),
+            "10:00  INFO hi"
+        );
     }
 
     #[test]

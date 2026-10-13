@@ -79,7 +79,9 @@ Cloud (`ade/src-tauri/src/cloud/`), the same flow as `orrery login <relay>`:
    `AguiSession.connect({ kind: "ws", url, token })`.
 5. A new session on a machine: `sessions.new` on `/client/<machine>`; an older
    node falls back to a `Hello` naming the session `new` and the
-   `sessions.list` diff.
+   `sessions.list` diff. A container node that holds no session yet lets the
+   socket in on no session for this (release-readiness entry 114); an attach
+   to a session the node is still creating is held until it is up (entry 115).
 
 A remote session draws exactly like a local one: same component, same
 transport contract, only the address differs.

@@ -96,4 +96,14 @@ describe("setup", () => {
     expect(setupTurnStarted(s)).toBe(s);
     expect(texts(setupLines(s, 60, false))).toEqual(["● setup failed", "  ⎿ ✓ npm ci", "    ✗ npm test · exit 1", "    docker: not running"]);
   });
+  it("draws a node diagnosis as one line under the setup row, past the first turn", () => {
+    let s = applySetup(emptySetup(), { phase: "setup", report: { ok: true, steps: [{ dir: ".", cmd: "npm ci", exit_code: 0 }] } });
+    s = setupTurnStarted(applySetup(s, { phase: "ready" }));
+    expect(setupLines(s, 60, false)).toEqual([]);
+    s = applySetup(s, { phase: "diagnosis", cause: "oom", level: "error", text: "killed: out of memory (limit 2.00 GiB)", key: "[resources] memory" });
+    expect(texts(setupLines(s, 80, false))).toEqual(["● setup node · oom", "  ⎿ killed: out of memory (limit 2.00 GiB)"]);
+    s = applySetup(s, { phase: "diagnosis", cause: "disk", level: "warn", text: "disk share 92% used" });
+    expect(texts(setupLines(s, 80, false))[0]).toBe("● setup node · disk");
+    expect(setupTurnStarted(s).visible).toBe(false);
+  });
 });

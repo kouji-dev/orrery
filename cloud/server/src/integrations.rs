@@ -387,6 +387,44 @@ pub trait RelayHint: Send + Sync {
     async fn hint(&self, machine_id: &str, what: &str) -> Result<(), String>;
 }
 
+/// The HTTP client this server calls the relay with: the platform's roots,
+/// plus the PEM CA `CLOUD_TLS_CA` names when the relay's certificate is a
+/// dev or private CA's (symmetric with the CLI's `[cloud] tls_ca`).
+///
+/// # Errors
+///
+/// The file does not read, or holds no PEM certificate; the message names
+/// `CLOUD_TLS_CA` and the fix.
+pub fn relay_http_client(tls_ca: Option<&std::path::Path>) -> Result<reqwest::Client, String> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let mut builder = reqwest::Client::builder()
+        .user_agent("orrery-cloud")
+        .timeout(std::time::Duration::from_secs(30));
+    if let Some(path) = tls_ca {
+        let pem = std::fs::read(path).map_err(|e| {
+            format!(
+                "CLOUD_TLS_CA = {}: {e}
+  fix: name a PEM CA file this server can read, or unset CLOUD_TLS_CA",
+                path.display()
+            )
+        })?;
+        let certs = reqwest::Certificate::from_pem_bundle(&pem)
+            .ok()
+            .filter(|c| !c.is_empty())
+            .ok_or_else(|| {
+                format!(
+                    "CLOUD_TLS_CA = {}: no `-----BEGIN CERTIFICATE-----` in it
+  fix: name the CA's PEM file (`orrery-relay gen-dev-cert` writes `ca.pem`)",
+                    path.display()
+                )
+            })?;
+        builder = builder.tls_certs_merge(certs);
+    }
+    builder
+        .build()
+        .map_err(|e| format!("relay http client: {e}"))
+}
+
 pub struct HttpRelayHint {
     base: String,
     token: String,

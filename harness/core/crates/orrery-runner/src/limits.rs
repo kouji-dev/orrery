@@ -12,11 +12,13 @@
 //! - [`Limits::for_repo`]: the two together.
 //! - [`Runner::machine_memory`]: the daemon's view of the machine's memory.
 
+use std::collections::HashMap;
+
 use orrery_config::node::{NodeSettings, SizeDefaults};
 use orrery_config::session::SessionSettings;
 
 use crate::manifest::Resources;
-use crate::runner::{Limits, Result, Runner, ctx};
+use crate::runner::{Container, Limits, Result, Runner, ctx};
 
 const GIB: u64 = 1 << 30;
 /// Memory is handed out in quarters of a GiB.
@@ -139,6 +141,120 @@ impl Runner {
     }
 }
 
+/// A session container's cgroup counters (`memory.events`, `pids.events`),
+/// as the node's diagnosis reads them (decision 0009 §5).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CgroupEvents {
+    /// `memory.events` `oom_kill`: processes the kernel killed for memory.
+    pub oom_kill: u64,
+    /// `pids.events` `max`: forks refused at `pids.max`.
+    pub pids_max: u64,
+}
+
+/// The shell line that prints a container's own cgroup counters (cgroup v2,
+/// namespaced: `/sys/fs/cgroup` is the container's).
+pub const CGROUP_EVENTS: &str = "echo @memory; cat /sys/fs/cgroup/memory.events 2>/dev/null; echo @pids; cat /sys/fs/cgroup/pids.events 2>/dev/null";
+
+/// Read [`CGROUP_EVENTS`]' output. Absent counters are 0.
+#[must_use]
+pub fn parse_cgroup_events(text: &str) -> CgroupEvents {
+    let mut out = CgroupEvents::default();
+    let mut section = "";
+    for line in text.lines() {
+        if let Some(name) = line.trim().strip_prefix('@') {
+            section = if name == "pids" { "pids" } else { "memory" };
+            continue;
+        }
+        let mut it = line.split_whitespace();
+        let (Some(key), Some(value)) = (it.next(), it.next().and_then(|v| v.parse::<u64>().ok()))
+        else {
+            continue;
+        };
+        match (section, key) {
+            ("memory", "oom_kill") => out.oom_kill = value,
+            ("pids", "max") => out.pids_max = value,
+            _ => {}
+        }
+    }
+    out
+}
+
+/// `df -Pk <dir>`'s data row → the percent of the filesystem still free.
+#[must_use]
+pub fn free_percent(df: &str) -> Option<u8> {
+    let row = df.lines().rfind(|l| !l.trim().is_empty())?;
+    let cols: Vec<&str> = row.split_whitespace().collect();
+    // Filesystem 1024-blocks Used Available Capacity Mounted-on
+    let size: u64 = cols.get(1)?.parse().ok()?;
+    let avail: u64 = cols.get(3)?.parse().ok()?;
+    if size == 0 {
+        return None;
+    }
+    u8::try_from(avail.saturating_mul(100) / size).ok()
+}
+
+impl Runner {
+    /// The session container's writable layer, in bytes (`SizeRw`).
+    ///
+    /// # Errors
+    ///
+    /// When Docker fails.
+    pub async fn layer_size(&self, c: &Container) -> Result<Option<u64>> {
+        let inspect = self
+            .docker()
+            .inspect_container(
+                &c.id,
+                Some(bollard::query_parameters::InspectContainerOptions { size: true }),
+            )
+            .await
+            .map_err(ctx("inspect size"))?;
+        Ok(inspect.size_rw.and_then(|s| u64::try_from(s).ok()))
+    }
+
+    /// Remove the per-repo cache images (`orrery-cache:*`) no container
+    /// uses, oldest first, until `enough` were removed (`None`: all of
+    /// them). One in use is skipped: Docker refuses it. Returns the tags
+    /// removed.
+    ///
+    /// # Errors
+    ///
+    /// When Docker cannot list the images.
+    pub async fn prune_cache_images(&self, enough: Option<usize>) -> Result<Vec<String>> {
+        let mut images = self
+            .docker()
+            .list_images(Some(bollard::query_parameters::ListImagesOptions {
+                filters: Some(HashMap::from([(
+                    "reference".to_owned(),
+                    vec!["orrery-cache".to_owned()],
+                )])),
+                ..Default::default()
+            }))
+            .await
+            .map_err(ctx("list images"))?;
+        images.sort_by_key(|i| i.created);
+        let mut removed = Vec::new();
+        for image in images {
+            if enough.is_some_and(|n| removed.len() >= n) {
+                break;
+            }
+            let name = image.repo_tags.first().cloned().unwrap_or(image.id.clone());
+            if self
+                .docker()
+                .remove_image(
+                    &name,
+                    None::<bollard::query_parameters::RemoveImageOptions>,
+                    None,
+                )
+                .await
+                .is_ok()
+            {
+                removed.push(name);
+            }
+        }
+        Ok(removed)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,5 +362,23 @@ mod tests {
         assert_eq!(l.disk_bytes, Some(30 << 30), "disk is measured, not capped");
         assert_eq!(l.nano_cpus, base.nano_cpus, "unset keeps the node's");
         assert_eq!(l.network, base.network);
+    }
+
+    #[test]
+    fn limits_cgroup_counters_and_free_space_are_read() {
+        let ev = parse_cgroup_events("@memory\nlow 0\nmax 3\noom 1\noom_kill 2\n@pids\nmax 7\n");
+        assert_eq!(
+            ev,
+            CgroupEvents {
+                oom_kill: 2,
+                pids_max: 7
+            },
+            "memory's `max` is not the PIDs'"
+        );
+        assert_eq!(parse_cgroup_events("@memory\nmax 3\n@pids\n").pids_max, 0);
+        assert_eq!(parse_cgroup_events(""), CgroupEvents::default());
+        let df = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 40000000 36000000 4000000 90% /work\n";
+        assert_eq!(free_percent(df), Some(10));
+        assert_eq!(free_percent("nonsense"), None);
     }
 }

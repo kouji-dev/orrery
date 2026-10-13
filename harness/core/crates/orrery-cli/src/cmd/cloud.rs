@@ -444,10 +444,14 @@ fn signed_in() -> ClientCloud {
 
 fn person_call(e: &CloudError) -> ! {
     if e.is_unauthorized() {
+        let why = if e.code() == Some("token_expired") {
+            "token expired: this terminal's Orrery Cloud sign-in went unused for 30 days"
+        } else {
+            "Orrery Cloud refused this terminal's token (revoked or expired)"
+        };
         fail_with(
             Exit::Usage,
-            &Report::failure("Orrery Cloud refused this terminal's token (revoked or expired)")
-                .step("sign in again", "orrery login https://<relay>"),
+            &Report::failure(why).step("sign in again", "orrery login https://<relay>"),
         );
     }
     cloud_failed(e)
@@ -652,6 +656,11 @@ pub fn start(
                 _ => {}
             })
         }),
+        // A client attaching before the node holds its session is told
+        // what the node is doing about it (relay `link::open_channel`).
+        pending: Some(Arc::new(|id: &str| {
+            crate::cmd::node_limits::starting().state(id)
+        })),
         backoff: Duration::from_secs(1),
     });
 
@@ -690,6 +699,13 @@ pub fn start(
                     activity.note_waiting(&r.id, r.needs_you);
                 }
                 let held = token.lock().expect("token").clone();
+                // What a diagnosis asked to push (decision 0009 §5), even
+                // with someone attached: it needs the person.
+                for (id, kind) in activity.take_notices() {
+                    if let Err(e) = cloud.notify(&held, &id, kind).await {
+                        tracing::debug!(error = %e, "notify failed");
+                    }
+                }
                 if let Some(before) = &seen {
                     for (info, report) in list.iter().zip(&reports) {
                         if let Some(kind) = notice(before.get(&report.id), report, info.clients)
@@ -795,7 +811,19 @@ pub async fn run_commands(cloud: &Cloud, token: &str, sessions: &Arc<Sessions>) 
                     agent: text("agent"),
                     prompt: c["prompt"].as_str().map(str::to_owned),
                 };
-                sessions.start(spec).await.err()
+                // Until it is in the table, an early attach is told this.
+                let id = spec.session.clone();
+                if let Some(id) = &id {
+                    crate::cmd::node_limits::starting().begin(id, "its start was fetched; starting it");
+                }
+                let failed = sessions.start(spec).await.err();
+                if let Some(id) = &id {
+                    match &failed {
+                        Some(why) => crate::cmd::node_limits::starting().fail(id, why),
+                        None => crate::cmd::node_limits::starting().done(id),
+                    }
+                }
+                failed
             }
             Some("logs") => {
                 // The lines after `since`, the container's `serve` stderr read first.

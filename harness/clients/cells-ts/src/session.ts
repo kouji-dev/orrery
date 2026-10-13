@@ -43,14 +43,16 @@ export interface SetupView {
   ok: boolean | null;
   /** The self-heal brief, when setup failed and the agent repairs it. */
   brief: string | null;
-  /** Why it failed, in words. */
+  /** Why it failed, in words; for `diagnosis`, the node's line (what it noticed, the limit, the key). */
   error: string | null;
+  /** For `diagnosis`: the cause (`oom`, `disk`, `stall`, …) and whether it is an error (platform decision 0009 §5). */
+  diagnosis: { cause: string; error: boolean } | null;
   /** Drawn: from the first event until the first turn starts after it (a failure stays). */
   visible: boolean;
 }
 
 export function emptySetup(): SetupView {
-  return { phase: "", image: null, fromCache: false, lines: [], steps: [], ok: null, brief: null, error: null, visible: false };
+  return { phase: "", image: null, fromCache: false, lines: [], steps: [], ok: null, brief: null, error: null, diagnosis: null, visible: false };
 }
 
 /** Fold one event body in; a new view, or the same one when nothing changed. */
@@ -94,6 +96,13 @@ export function applySetup(v: SetupView, body: unknown): SetupView {
     case "failed":
       o.error = s("error");
       break;
+    case "diagnosis":
+      // One line of its own: not under the setup's old steps.
+      o.steps = [];
+      o.lines = [];
+      o.error = s("text");
+      o.diagnosis = { cause: s("cause") ?? "", error: b["level"] === "error" };
+      break;
   }
   return o;
 }
@@ -135,6 +144,8 @@ export function setupHead(v: SetupView): [string, ToolState] {
       return ["resuming", "run"];
     case "failed":
       return ["failed", "err"];
+    case "diagnosis":
+      return [v.diagnosis ? `node · ${v.diagnosis.cause}` : "node", v.diagnosis?.error ? "err" : "wait"];
     default:
       return [v.phase, "run"];
   }
@@ -159,6 +170,7 @@ export function setupLines(v: SetupView, w: number, m: boolean): Line[] {
   }
   if (v.phase === "self-heal" && v.brief !== null) body(v.brief.split("\n")[0] ?? "", "at");
   if (v.phase === "failed") body(v.error ?? "setup failed", "er");
+  if (v.phase === "diagnosis") body(v.error ?? "", v.diagnosis?.error ? "er" : "at");
   return o;
 }
 

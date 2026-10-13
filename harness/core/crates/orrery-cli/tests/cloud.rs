@@ -27,6 +27,8 @@ use serde_json::{Value, json};
 const RELAY_TOKEN: &str = "relay-secret";
 const NODE_TOKEN: &str = "ocn_box";
 const CLIENT_TOKEN: &str = "occ_me";
+/// A client token the mock says ran out (`401 token_expired`).
+const EXPIRED_TOKEN: &str = "occ_expired";
 const MACHINE: &str = "m-box";
 const SECRET: &str = "sk-from-the-cloud";
 
@@ -181,6 +183,9 @@ async fn presence(State(c): State<Shared>, Json(b): Json<Value>) -> Response {
 }
 
 async fn machines(State(c): State<Shared>, h: HeaderMap) -> Response {
+    if bearer(&h).as_deref() == Some(EXPIRED_TOKEN) {
+        return api_error(StatusCode::UNAUTHORIZED, "token_expired");
+    }
     if bearer(&h).as_deref() != Some(CLIENT_TOKEN) {
         return api_error(StatusCode::UNAUTHORIZED, "unauthorized");
     }
@@ -377,6 +382,25 @@ async fn login_then_machines_and_sessions_json() {
     let out = orrery(dir.path(), home.path(), &["logout"]).await;
     assert!(out.status.success());
     assert!(!home.path().join(".orrery/cloud.json").exists());
+}
+
+/// A sign-in unused for 30 days: the cloud answers `401 token_expired`, and
+/// the CLI says so and how to sign in again (exit 2), not a generic refusal.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_expired_sign_in_says_token_expired_and_orrery_login() {
+    let (_cloud, relay, _shared) = cloud_and_relay().await;
+    let (dir, home) = (workspace(), home_with(""));
+    let out = orrery(dir.path(), home.path(), &["login", &relay]).await;
+    assert!(out.status.success(), "{}", said(&out));
+    let path = home.path().join(".orrery/cloud.json");
+    let mut saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    saved["token"] = json!(EXPIRED_TOKEN);
+    std::fs::write(&path, saved.to_string()).unwrap();
+
+    let out = orrery(dir.path(), home.path(), &["machines"]).await;
+    assert_eq!(out.status.code(), Some(2), "{}", said(&out));
+    let all = said(&out);
+    assert!(all.contains("token expired") && all.contains("orrery login"), "{all}");
 }
 
 /// A cloud instance: cloud-init runs one line, `node join --env-file`, and

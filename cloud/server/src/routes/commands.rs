@@ -204,7 +204,14 @@ pub async fn stop_session(
                  WHERE machine_id = ?1 AND session_id = ?2 AND kind = 'start_session' AND state = 'pending'",
                 params![mid, sid, now],
             )?;
-            if n > 0 {
+            // A start the node refused: nothing runs, the row is all there is.
+            let refused: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM node_commands WHERE machine_id = ?1 AND session_id = ?2
+                   AND kind = 'start_session' AND state = 'failed')",
+                params![mid, sid],
+                |r| r.get(0),
+            )?;
+            if n > 0 || refused {
                 tx.execute(
                     "DELETE FROM machine_sessions WHERE machine_id = ?1 AND session_id = ?2",
                     params![mid, sid],
@@ -457,10 +464,27 @@ pub async fn node_ack(
                 "UPDATE node_commands SET state = ?1, failure = ?2, sealed = NULL, nonce = NULL, acked_at = ?3 WHERE id = ?4",
                 params![st, failure, now, id],
             )?;
-            if let (Some(s), true, true) = (&session_id, failure.is_some(), kind != "logs") {
+            if let (Some(s), Some(why), true) = (&session_id, &failure, kind != "logs") {
+                // The node's reason is the session's last error: the web app
+                // shows why it did not start (`node.max_sessions`, a disk
+                // that is full, a repository that is not one).
+                let held: Option<String> = tx
+                    .query_row(
+                        "SELECT metrics FROM machine_sessions WHERE machine_id = ?1 AND session_id = ?2",
+                        params![node.machine_id, s],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .flatten();
+                let mut metrics: Value = held
+                    .as_deref()
+                    .and_then(|m| serde_json::from_str(m).ok())
+                    .filter(Value::is_object)
+                    .unwrap_or_else(|| json!({}));
+                metrics["last_error"] = json!(why);
                 tx.execute(
-                    "UPDATE machine_sessions SET state = 'failed', updated_at = ?1 WHERE machine_id = ?2 AND session_id = ?3",
-                    params![now, node.machine_id, s],
+                    "UPDATE machine_sessions SET state = 'failed', metrics = ?4, updated_at = ?1 WHERE machine_id = ?2 AND session_id = ?3",
+                    params![now, node.machine_id, s, metrics.to_string()],
                 )?;
             }
             if let (true, Some(s), Some(batch), None) = (kind == "logs", &session_id, &b.logs, &failure) {

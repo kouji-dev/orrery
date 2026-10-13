@@ -42,7 +42,7 @@ pub struct Config {
     pub vapid_subject: String,
     pub stripe_secret_key: Option<String>,
     pub stripe_webhook_secret: Option<String>,
-    /// Size id → Stripe price id (`STRIPE_PRICES=cx22=price_1,cx32=price_2`).
+    /// Size id → Stripe price id (`STRIPE_PRICES=cx23=price_1,cx33=price_2`).
     pub stripe_prices: BTreeMap<String, String>,
     /// Product for sizes without a price id (inline `price_data`).
     pub stripe_product: Option<String>,
@@ -59,6 +59,12 @@ pub struct Config {
     pub relay_http_url: Option<String>,
     /// Bearer for `GET /metrics` (`CLOUD_METRICS_TOKEN`). Unset: loopback only.
     pub metrics_token: Option<String>,
+    /// A PEM CA this server trusts when it calls the relay (`CLOUD_TLS_CA`), on
+    /// top of the platform's roots: a relay serving a dev or private CA's
+    /// certificate. The same role as the CLI's `[cloud] tls_ca`.
+    pub tls_ca: Option<PathBuf>,
+    /// Body and rate limits (`CLOUD_MAX_BODY`, `CLOUD_*_RATE_LIMIT*`, …; `web::WebLimits`).
+    pub web_limits: crate::web::WebLimits,
     pub bind: SocketAddr,
     pub provision_poll: Duration,
     pub provision_max_polls: u32,
@@ -149,6 +155,8 @@ impl Config {
             rate_limit_per_minute,
             trust_proxy: var("CLOUD_TRUST_PROXY").is_some_and(|v| v == "1" || v == "true"),
             metrics_token: var("CLOUD_METRICS_TOKEN"),
+            tls_ca: var("CLOUD_TLS_CA").map(PathBuf::from),
+            web_limits: crate::web::WebLimits::from_env()?,
             bind,
             provision_poll: Duration::from_secs(5),
             provision_max_polls: 120,
@@ -186,6 +194,8 @@ impl Config {
             trust_proxy: false,
             relay_http_url: Some("https://relay.test".into()),
             metrics_token: None,
+            tls_ca: None,
+            web_limits: crate::web::WebLimits::default(),
             bind: "127.0.0.1:0".parse().expect("static addr"),
             provision_poll: Duration::from_millis(5),
             provision_max_polls: 20,
@@ -227,7 +237,7 @@ fn relay_http(url: &str) -> Option<String> {
     }
 }
 
-/// `cx22=price_1,cx32=price_2` → map.
+/// `cx23=price_1,cx33=price_2` → map.
 fn parse_prices(v: &str) -> Result<BTreeMap<String, String>, String> {
     let mut out = BTreeMap::new();
     for pair in v.split(',').map(str::trim).filter(|p| !p.is_empty()) {

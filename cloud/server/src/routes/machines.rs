@@ -159,6 +159,10 @@ fn sessions_of(
     .collect()
 }
 
+/// How long a session whose start the node refused stays listed (seconds),
+/// with the node's reason as its `metrics.last_error`.
+pub const FAILED_START_KEPT: i64 = 60 * 60;
+
 /// Where a client attaches to a session: the relay, through this server's
 /// origin. `attach_ws_url` beside it is absolute (`Config::attach_base_url`).
 pub fn attach_url(machine_id: &str, session_id: &str) -> String {
@@ -455,8 +459,12 @@ pub async fn heartbeat(
                    AND session_id NOT IN (SELECT value FROM json_each(?2))
                    AND session_id NOT IN
                    (SELECT session_id FROM node_commands WHERE machine_id = ?1 AND kind = 'start_session'
-                    AND state = 'pending' AND session_id IS NOT NULL)",
-                params![node.machine_id, reported],
+                    AND state = 'pending' AND session_id IS NOT NULL)
+                   AND session_id NOT IN
+                   (SELECT session_id FROM node_commands WHERE machine_id = ?1 AND kind = 'start_session'
+                    AND state = 'failed' AND acked_at >= ?3 AND session_id IS NOT NULL)",
+                // A start the node refused stays an hour, so the person reads why.
+                params![node.machine_id, reported, now - FAILED_START_KEPT],
             )?;
             // A session's log goes with its row.
             tx.execute(

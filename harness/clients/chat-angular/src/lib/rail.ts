@@ -114,7 +114,7 @@ export function setupModel(v: session.SetupView | null | undefined): SetupModel 
     lines: v.steps.length === 0 && (v.phase === "install" || v.phase === "setup") ? [...v.lines] : [],
     steps: v.steps.map((x) => ({ cmd: x.cmd, ok: x.exitCode === 0, exitCode: x.exitCode })),
     brief: v.phase === "self-heal" && v.brief ? (v.brief.split(/\r?\n/)[0] ?? null) : null,
-    error: v.phase === "failed" ? (v.error ?? "setup failed") : null,
+    error: v.phase === "failed" ? (v.error ?? "setup failed") : v.phase === "diagnosis" ? (v.error ?? null) : null,
     busy: session.setupBusy(v),
   };
 }

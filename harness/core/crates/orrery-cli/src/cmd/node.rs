@@ -256,6 +256,8 @@ pub(crate) struct Hosting {
     kept: Mutex<Vec<(Session, Arc<KernelControl>)>>,
     /// `[node]`: where sessions run, how long they idle.
     pub(crate) node: orrery_config::node::NodeSettings,
+    /// `[session]`: the limits every container session starts with.
+    pub(crate) session: orrery_config::session::SessionSettings,
     /// What is wrong with `[node]`, said when the node starts.
     node_error: Option<String>,
     /// The container sessions, on a node with `sessions = "container"`.
@@ -285,8 +287,16 @@ impl Hosting {
             Ok(node) => (node, None),
             Err(why) => (Default::default(), Some(why)),
         };
+        let (session, node_error) = match effective.as_table().map_or_else(
+            || Ok(Default::default()),
+            orrery_config::session::SessionSettings::from_config,
+        ) {
+            Ok(session) => (session, node_error),
+            Err(why) => (Default::default(), node_error.or(Some(why))),
+        };
         Self {
             node,
+            session,
             node_error,
             containers: std::sync::OnceLock::new(),
             watches: Mutex::new(Vec::new()),
@@ -558,6 +568,7 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
     let rt = if containerised {
         let containers = crate::cmd::node_sessions::containers(
             &hosting.node,
+            &hosting.session,
             &dir,
             &cli.provider,
             // `ORRERY_NODE_LABEL=k=v`: one more label on everything the node
@@ -578,6 +589,7 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
         for restored in containers.restore() {
             table.insert(restored);
         }
+        containers.set_table(&table);
         let _ = hosting.containers.set(containers);
         NodeRt::Own(
             tokio::runtime::Builder::new_multi_thread()
