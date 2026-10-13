@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { Frame } from "@orrery/client";
 
-import { type ChatConnection, type ChatState, FixtureConnection, OrreryChatComponent, OrrerySessionRailComponent, refusalFix, refusalOf } from "../src/public-api";
+import { type ChatConnection, type ChatState, FixtureConnection, OrreryChatComponent, chatHead, OrrerySessionRailComponent, refusalFix, refusalOf } from "../src/public-api";
 import { Script, apiRefactor, apiRefactorAfter } from "./script";
 import { MARK, frames, settle } from "./fixtures";
 
@@ -256,6 +256,47 @@ class TwoChats {
   readonly b = signal<ChatConnection | null>(null);
   readonly bHidden = signal(false);
 }
+
+@Component({
+  standalone: true,
+  imports: [OrreryChatComponent],
+  template: `<orrery-chat [connection]="connection()" [banner]="false" address="local/api-refactor" theme="graphite" (ready)="state.set($event)" />`,
+})
+class HostHeader {
+  readonly connection = signal<ChatConnection | null>(null);
+  readonly state = signal<ChatState | null>(null);
+}
+
+describe("orrery-chat [banner]=false (the host draws the header)", () => {
+  async function mountHeadless(conn: ChatConnection) {
+    const fixture = TestBed.createComponent(HostHeader);
+    fixture.componentInstance.connection.set(conn);
+    fixture.detectChanges();
+    await settle();
+    fixture.detectChanges();
+    return { fixture, el: fixture.nativeElement as HTMLElement };
+  }
+
+  it("draws no banner; chatHead gives the host the same facts", async () => {
+    const { fixture, el } = await mountHeadless(new FixtureConnection(apiRefactor(MARK).frames));
+    expect(el.querySelector(".banner")).toBeNull();
+    expect(kinds(el).length).toBeGreaterThan(0);
+    const head = chatHead(fixture.componentInstance.state()!, "local/api-refactor");
+    expect(head.title).toBe("api-refactor");
+    expect(head.workspace).toContain("/work/orrery");
+    expect(head.branch).toBe("agent/api-refactor");
+    expect(head.stateLabel).toBe("needs you");
+  });
+
+  it("moves Stop to the footer while a turn runs", async () => {
+    const s = new Script().anim(MARK);
+    s.started("turn-1").ev({ type: "TEXT_MESSAGE_START", messageId: "m", role: "assistant" });
+    const { fixture, el } = await mountHeadless(new FixtureConnection(s.frames));
+    expect(el.querySelector(".banner")).toBeNull();
+    expect([...el.querySelectorAll(".footer kj-button")].some((b) => b.textContent!.includes("Stop"))).toBe(true);
+    expect(chatHead(fixture.componentInstance.state()!).live).toBe(true);
+  });
+});
 
 describe("orrery-chat Esc", () => {
   function esc(): void {

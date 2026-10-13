@@ -7,7 +7,7 @@ import { IconComponent } from "../shared/icon.component";
 import { StatusDotComponent } from "../shared/status-dot.component";
 import { ToolBadgeComponent } from "../shared/tool-badge.component";
 import { UiStore } from "../ui/ui.store";
-import { fmtDur } from "../utils";
+import { fmtDur, fmtSince } from "../utils";
 import { TerminalComponent } from "../workspace/terminal.component";
 import { type DeckCard, STATUS_LABEL } from "./deck-model";
 import { AgentChangesComponent } from "./agent-changes.component";
@@ -100,6 +100,16 @@ import { DeckService } from "./deck.service";
           <b class="deck-state">{{ label[c.status] }}</b>
           <span class="trunc deck-where">{{ c.group }}@if (c.branch) { · {{ c.branch }} }</span>
           <span class="tnum deck-el">{{ elapsed(c) }}</span>
+          @if (headOf(c); as h) {
+            <!-- the chat's banner, drawn here: one header for a harness session (App-01) -->
+            @if (h.cost) { <span class="tnum deck-cost" data-testid="deck-cost">{{ h.cost }}</span> }
+            @if (h.ctxPct !== null) { <span class="tnum deck-ctx">ctx {{ h.ctxPct }}%</span> }
+            <span class="chip chip-sm deck-harness" data-testid="deck-harness" [title]="h.workspace ?? ''">{{ h.title }}</span>
+            @if (!h.trusted) { <span class="chip chip-sm deck-untrusted" data-testid="deck-untrusted" title="This workspace's own configuration is not in force">untrusted</span> }
+            @if (h.stateLabel === "connecting" || h.stateLabel === "disconnected" || h.stateLabel === "refused") {
+              <span class="deck-link" data-testid="deck-link" [attr.data-state]="h.stateLabel">{{ h.stateLabel }}</span>
+            }
+          }
           @if (c.setup) { <span class="chip chip-sm deck-setup" [attr.data-failed]="c.setup === 'setup failed' ? '' : null">{{ c.setup }}</span> }
           <span class="chip chip-sm deck-at" [title]="c.machine === 'local' ? 'local · this machine' : c.machine + ' · through the relay'">
             <app-icon [name]="c.machine === 'local' ? 'cpu' : 'globe'" size="sm" />{{ c.machine === 'local' ? 'local' : c.machine }}
@@ -182,6 +192,11 @@ import { DeckService } from "./deck.service";
       .deck-where { min-width: 0; font-family: var(--font-mono); }
       .deck-head .deck-el { font-family: var(--font-mono); color: var(--ink-3); }
       .deck-at { margin-left: auto; }
+      .deck-cost, .deck-ctx { font-family: var(--font-mono); color: var(--ink-3); }
+      .deck-harness { font-family: var(--font-mono); }
+      .deck-untrusted { color: var(--st-waiting); }
+      .deck-link { color: var(--ink-3); }
+      .deck-link[data-state="disconnected"], .deck-link[data-state="refused"] { color: var(--sem-del); }
       .deck-tools { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-4); min-height: round(calc(34px * var(--density)), 1px); padding: 0 var(--sp-6); background: var(--panel); border-bottom: 1px solid var(--hair); flex: none; }
       .deck-conv { flex: 1; min-height: 0; display: flex; flex-direction: column; }
       .deck-conv > * { flex: 1; min-height: 0; }
@@ -213,6 +228,12 @@ export class DeckComponent {
     });
   }
 
+  /** The chat banner's facts for a harness card, once its panel has them. */
+  headOf(c: DeckCard) {
+    const h = this.deck.chatHead();
+    return c.chat && h && h.address === c.chat.address ? h.head : null;
+  }
+
   agentOf(c: DeckCard) {
     return c.agentId ? (this.agents().get(c.agentId) ?? null) : null;
   }
@@ -223,7 +244,6 @@ export class DeckComponent {
       const s = this.runtime.elapsedFor(c.agentId);
       return s ? fmtDur(s) : "—";
     }
-    if (!c.startedMs) return "—";
-    return fmtDur(Math.max(0, Math.round((this.runtime.now() - c.startedMs) / 1000)));
+    return fmtSince(c.startedMs, this.runtime.now());
   }
 }

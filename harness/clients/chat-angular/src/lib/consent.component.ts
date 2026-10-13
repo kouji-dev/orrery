@@ -76,7 +76,7 @@ function editable(target: EventTarget | null): boolean {
         }
       </div>
       <div class="actions">
-        <kj-button kjVariant="primary" kjSize="sm" [kjDisabled]="item().answering" [kjLoading]="item().answering && chosen() === 'allow-once'" (click)="choose('allow-once')">Allow once</kj-button>
+        <kj-button kjVariant="default" kjSize="sm" [kjDisabled]="item().answering" [kjLoading]="item().answering && chosen() === 'allow-once'" (click)="choose('allow-once')">Allow once</kj-button>
         <kj-button kjVariant="outline" kjSize="sm" [kjDisabled]="item().answering" [kjLoading]="item().answering && chosen() === 'allow-always'" (click)="choose('allow-always')">{{ alwaysLabel() }}</kj-button>
         <kj-button kjVariant="destructive" kjSize="sm" [kjDisabled]="item().answering" [kjLoading]="item().answering && chosen() === 'deny'" (click)="choose('deny')">Deny</kj-button>
         @if (keys()) {

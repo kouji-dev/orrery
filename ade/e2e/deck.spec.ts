@@ -72,10 +72,21 @@ test("j / k walk the rail, ⌥N jumps to the next blocked", async ({ page }) => 
 });
 
 test("a harness card opens its conversation; consent is answered in it", async ({ page }) => {
+  const kjWarnings: string[] = [];
+  page.on("console", (m) => {
+    if (m.text().includes("[kj] unknown variant")) kjWarnings.push(m.text());
+  });
   await deck(page);
   await page.locator("[data-testid=deck-card][data-status=blocked]").click();
   const chat = page.locator(".deck-detail orrery-chat");
   await expect(chat).toBeVisible();
+  // One header (App-01): the deck's carries the banner's facts; the chat draws none.
+  await expect(chat.locator(".banner")).toHaveCount(0);
+  const head = page.getByTestId("deck-head");
+  await expect(head.getByTestId("deck-harness")).toBeVisible();
+  // A start the node reports as 1 ms (epoch) reads "—", never "497745h 56m".
+  await expect(head.locator(".deck-el")).toHaveText("—");
+  await expect(page.locator("[data-testid=deck-card][data-status=blocked] .deck-el")).toHaveText("—");
   const consent = chat.locator("orrery-consent");
   await expect(consent).toContainText("rm -rf target");
   await consent.getByRole("button", { name: /allow/i }).first().click();
@@ -83,6 +94,7 @@ test("a harness card opens its conversation; consent is answered in it", async (
   // settled: the card is no longer blocked, nobody needs you
   await expect(page.locator("[data-testid=deck-card][data-status=blocked]")).toHaveCount(0);
   await expect(page.getByTestId("needs-you-pill")).toHaveCount(0);
+  expect(kjWarnings).toEqual([]);
 });
 
 test("Deck ↔ Full IDE, from the top bar and from a card; the face is remembered", async ({ page }) => {

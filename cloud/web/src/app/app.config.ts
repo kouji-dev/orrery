@@ -24,7 +24,7 @@ export const appConfig: ApplicationConfig = {
     // `attn` (the needs-you pill), `pill` (an action-pill segment) and
     // `avatar` (the account button).
     provideKjButton({
-      variants: [...KJ_BUTTON_DEFAULTS.variants, "danger", "quiet", "danger-soft", "field", "attn", "pill", "avatar", "primary", "warning"],
+      variants: [...KJ_BUTTON_DEFAULTS.variants, "danger", "quiet", "danger-soft", "field", "attn", "pill", "avatar", "warning"],
       sizes: KJ_BUTTON_DEFAULTS.sizes,
       defaults: { variant: "ghost", size: "sm" },
     }),

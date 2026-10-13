@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from "@angular/core";
 import { KjButtonComponent, KjSkeletonComponent } from "@kouji-ui/components";
 import { session } from "@orrery/cells";
-import { type ChatState, type ChatTheme, OrreryChatComponent, OrrerySessionRailComponent } from "@orrery/chat";
+import { type ChatState, type ChatTheme, OrreryChatComponent, OrrerySessionRailComponent, chatHead } from "@orrery/chat";
 
 import { DeckService } from "../deck/deck.service";
 import { setupLabel } from "../deck/deck-model";
@@ -18,7 +18,9 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
  * any machine through the relay; both draw the same.
  *
  * Every Tier 1 element (banner, thread, message, input, footer, status,
- * overlay, dock, consent, …: harness decision 0042) is drawn by `orrery-chat`;
+ * overlay, dock, consent, …: harness decision 0042) is drawn by `orrery-chat`
+ * — the banner too, except in the deck, where the deck's header draws its
+ * facts (`chatHead`) so a session has one header;
  * the ADE says which session, and puts the rail beside it. Terminals stay for
  * the external agents (Claude Code, Codex, pi): this tab is the harness's own.
  */
@@ -60,7 +62,7 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
         @if (view() === "changes" && chat(); as st) {
           <app-session-changes class="hc-changes" [state]="st" [readDiff]="readDiff()" [(path)]="changesPath" (back)="view.set('chat')" />
         }
-        <orrery-chat class="hc-chat" [class.hc-away]="view() === 'changes'" [theme]="chatTheme()" [connection]="o.connection" [address]="o.address" [machine]="o.machine" (ready)="onReady($event)">
+        <orrery-chat class="hc-chat" [class.hc-away]="view() === 'changes'" [banner]="!session()" [theme]="chatTheme()" [connection]="o.connection" [address]="o.address" [machine]="o.machine" (ready)="onReady($event)">
           <orrery-session-rail [theme]="chatTheme()" [state]="chat()" [openIn]="openIn()" [machine]="machine()" (openChange)="openChanges($event)" />
         </orrery-chat>
       } @else {
@@ -158,7 +160,21 @@ export class HarnessChatPanelComponent {
         this.deck.changesRequest.set(null);
       });
     });
+    // In the deck the deck's header carries the banner's facts (one header,
+    // design App-01): publish them for the session this panel shows.
+    effect(() => {
+      const t = this.target();
+      const st = this.chat();
+      if (!this.session() || !t) return;
+      const head = st ? chatHead(st, t.address) : null;
+      untracked(() => {
+        if (head) this.deck.chatHead.set({ address: t.address, head });
+        else if (this.deck.chatHead()?.address === t.address) this.deck.chatHead.set(null);
+      });
+    });
     inject(DestroyRef).onDestroy(() => {
+      const t = this.target();
+      if (this.session() && t && this.deck.chatHead()?.address === t.address) this.deck.chatHead.set(null);
       this.generation += 1;
       void this.opened()?.close();
     });

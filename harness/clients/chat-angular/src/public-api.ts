@@ -21,6 +21,7 @@ export * from "./lib/tier1";
 export * from "./lib/transcript";
 export * from "./lib/rail";
 export * from "./lib/chat-state";
+export { type ChatHead, bannerNode, chatHead } from "./lib/head";
 export { type ChatTheme, TOKENS_CSS, animTheme } from "./lib/tokens";
 export { OrreryChatComponent } from "./lib/chat.component";
 export { OrrerySessionRailComponent } from "./lib/session-rail.component";

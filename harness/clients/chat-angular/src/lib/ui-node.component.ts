@@ -58,7 +58,7 @@ const MODES = ["default", "accept", "plan", "bypass"];
           </div>
         }
         @case ("button") {
-          <kj-button kjVariant="primary" kjSize="sm" (click)="act(buttonAction(n), null)">{{ buttonLabel(n) }}</kj-button>
+          <kj-button kjVariant="default" kjSize="sm" (click)="act(buttonAction(n), null)">{{ buttonLabel(n) }}</kj-button>
         }
         @case ("command") {
           <div class="command">
@@ -91,7 +91,7 @@ const MODES = ["default", "accept", "plan", "bypass"];
                 }
                 <div class="opts">
                   @for (o of trustOptions(); track $index) {
-                    <kj-button [kjVariant]="$index === 0 ? 'primary' : $index === trustOptions().length - 1 ? 'destructive' : 'outline'" kjSize="sm" [kjDisabled]="!!p()['error'] && $index === 0" (click)="choose($index)">{{ $index + 1 }}. {{ o }}</kj-button>
+                    <kj-button [kjVariant]="$index === 0 ? 'default' : $index === trustOptions().length - 1 ? 'destructive' : 'outline'" kjSize="sm" [kjDisabled]="!!p()['error'] && $index === 0" (click)="choose($index)">{{ $index + 1 }}. {{ o }}</kj-button>
                   }
                 </div>
               </section>

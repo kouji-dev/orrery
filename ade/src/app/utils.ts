@@ -48,7 +48,20 @@ export function fmtDur(sec: number): string {
     s = sec % 60;
   if (m < 60) return m + "m" + (s ? " " + s + "s" : "");
   const h = Math.floor(m / 60);
+  // Past two days the minutes are noise: "3d 4h".
+  if (h >= 48) return Math.floor(h / 24) + "d " + (h % 24) + "h";
   return h + "h " + (m % 60) + "m";
+}
+
+/** Before this (2001-09-09) a start in ms is not a real start: 0, a fixture's
+ *  `1`, or seconds where ms were meant. Measuring from it reads "497745h". */
+const PLAUSIBLE_START_MS = 1e12;
+
+/** Time since `startMs`, for an elapsed clock; "—" when the start is unknown
+ *  or not a real time, "0s" for a start ahead of `nowMs` (clock skew). */
+export function fmtSince(startMs: number | null | undefined, nowMs: number): string {
+  if (!startMs || !Number.isFinite(startMs) || startMs < PLAUSIBLE_START_MS) return "—";
+  return fmtDur(Math.max(0, Math.round((nowMs - startMs) / 1000)));
 }
 
 /** Name the platform's own file manager, so a menu item reads the way the OS

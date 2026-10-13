@@ -103,7 +103,7 @@ const TASK_GLYPH: Record<string, string> = { done: "✓", running: "●", failed
           <div class="prompt">{{ question().prompt }}</div>
           <div class="choices">
             @for (c of question().choices ?? []; track c.value) {
-              <kj-button [kjVariant]="c.value === question().default ? 'primary' : 'outline'" kjSize="sm" [kjDisabled]="answered()" (click)="answer(c.value)">{{ c.label }}</kj-button>
+              <kj-button [kjVariant]="c.value === question().default ? 'default' : 'outline'" kjSize="sm" [kjDisabled]="answered()" (click)="answer(c.value)">{{ c.label }}</kj-button>
             }
           </div>
           @if (question().free) {
@@ -136,7 +136,7 @@ const TASK_GLYPH: Record<string, string> = { done: "✓", running: "●", failed
               }
             </label>
           }
-          <kj-button kjVariant="primary" kjSize="sm" kjType="submit" [kjDisabled]="answered()">{{ form().submit || "Submit" }}</kj-button>
+          <kj-button kjVariant="default" kjSize="sm" kjType="submit" [kjDisabled]="answered()">{{ form().submit || "Submit" }}</kj-button>
         </form>
       }
       @case ("stack") {

@@ -9,7 +9,7 @@
  * | Tier 1 | Where |
  * |---|---|
  * | `layout` | this component; `data-layout` names the host's mode |
- * | `banner` | the header: mark, harness, workspace · branch, model, trust |
+ * | `banner` | the header: mark, harness, workspace · branch, model, trust; or the host's own header (`[banner]="false"`, facts from `chatHead`) |
  * | `thread` | the transcript (`role="log"`), plus nodes the host puts in it |
  * | `message` | `orrery-transcript-item` user / assistant |
  * | `status` | the working line, with the mark in the host's state |
@@ -53,6 +53,7 @@ import { ChatState } from "./chat-state";
 import { type ChatConnection, type ConsentAnswer, refusalFix } from "./connection";
 import { holdsFocus } from "./focus";
 import { OrreryMarkComponent } from "./mark.component";
+import { chatHead } from "./head";
 import { footerNode } from "./rail";
 import { type ChatTheme, TOKENS_CSS, animTheme } from "./tokens";
 import { OrreryTranscriptItemComponent } from "./transcript-item.component";
@@ -88,11 +89,12 @@ function prefersDark(): boolean {
   },
   template: `
     @if (state(); as s) {
+      @if (showBanner()) {
       <header class="banner" aria-label="Session">
         <orrery-mark [def]="markDef()" [state]="agentState()" [theme]="markTheme()" [size]="22" [mono]="mono()" label="Orrery" />
         <div class="facts">
           <b class="name">{{ title() }}</b>
-          @if (banner(); as b) {
+          @if (bannerDoc(); as b) {
             <span class="where">{{ b.workspace }}@if (b.branch) { · {{ b.branch }}}</span>
             @if (!b.trusted) {
               <span class="untrusted" title="This workspace's own configuration is not in force">untrusted</span>
@@ -113,6 +115,7 @@ function prefersDark(): boolean {
           <kj-button kjVariant="outline" kjSize="sm" kjAriaLabel="Stop the turn (Esc)" (click)="stop()">■ Stop</kj-button>
         }
       </header>
+      }
       @if (bannerError(); as e) {
         <div class="banner-error" role="alert">✗ {{ e }}</div>
       }
@@ -196,7 +199,7 @@ function prefersDark(): boolean {
                 @if (inputMode() === "secret") {
                   <form class="secret" (submit)="$event.preventDefault(); sendSecret()">
                     <kj-password-input [(kjValue)]="secret" [kjPlaceholder]="placeholder()" kjAutocomplete="off" />
-                    <kj-button kjVariant="primary" kjSize="sm" kjType="submit">Send</kj-button>
+                    <kj-button kjVariant="default" kjSize="sm" kjType="submit">Send</kj-button>
                   </form>
                 } @else {
                   <kj-prompt-input
@@ -227,6 +230,10 @@ function prefersDark(): boolean {
                   </span>
                 }
                 <span class="note">{{ queueNote() }}</span>
+                @if (!showBanner() && s.live()) {
+                  <!-- the host draws the header: Stop sits with the composer (design App-01) -->
+                  <kj-button class="fstop" kjVariant="outline" kjSize="xs" kjAriaLabel="Stop the turn (Esc)" (click)="stop()">■ Stop</kj-button>
+                }
               </div>
               @if (inputHint()) {
                 <div class="hint-row">{{ inputHint() }}</div>
@@ -314,6 +321,12 @@ export class OrreryChatComponent {
   readonly theme = input<ChatTheme>("inherit");
   /** No colour: the mark draws its glyphs. */
   readonly mono = input(false, { transform: booleanAttribute });
+  /**
+   * Draw the Tier 1 banner as this component's header. A host with its own
+   * header (the ADE's deck) sets `false` and draws `chatHead(state)` there;
+   * Stop then moves to the footer. Default `true`.
+   */
+  readonly banner = input(true, { transform: booleanAttribute });
 
   /** The state this chat draws, so a rail can share it. */
   readonly ready = output<ChatState>();
@@ -340,7 +353,12 @@ export class OrreryChatComponent {
     for (const [id, n] of Object.entries(this.nodes())) if (n.type === type) return [id, n as Extract<Node, { type: T }>];
     return null;
   }
-  protected readonly banner = computed((): Banner | null => this.byType("banner")?.[1] ?? null);
+  protected readonly showBanner = computed(() => this.banner());
+  protected readonly bannerDoc = computed((): Banner | null => this.byType("banner")?.[1] ?? null);
+  private readonly head = computed(() => {
+    const s = this._state();
+    return s ? chatHead(s, this.address()) : null;
+  });
   private readonly inputNode = computed((): InputNode | null => this.byType("input")?.[1] ?? null);
   protected readonly overlay = computed(() => this.byType("overlay")?.[1].children ?? []);
   protected readonly dock = computed(() => this.byType("dock")?.[1].children ?? []);
@@ -353,38 +371,15 @@ export class OrreryChatComponent {
       return n !== undefined && !regions.has(n.type);
     });
   });
-  protected readonly title = computed(() => {
-    const b = this.banner();
-    if (!b) return this.address() ?? "Orrery";
-    return b.harness ? `${b.harness}` : b.name;
-  });
+  protected readonly title = computed(() => this.head()?.title ?? this.address() ?? "Orrery");
   protected readonly fix = refusalFix;
-  protected readonly bannerError = computed(() => this.banner()?.error ?? null);
+  protected readonly bannerError = computed(() => this.bannerDoc()?.error ?? null);
   protected readonly markDef = computed(() => this._state()?.anims()["orrery"]);
-  protected readonly agentState = computed(() => {
-    const s = this._state();
-    const st = s?.status();
-    if (s && s.pending().length > 0) return "waiting";
-    if (st) return st.state;
-    return s?.live() ? "thinking" : "idle";
-  });
-  protected readonly stateLabel = computed(() => {
-    const s = this._state();
-    if (s?.refused()) return "refused";
-    if (s?.error()) return "disconnected";
-    if (s && !s.connected()) return "connecting";
-    const st = this.agentState();
-    return st === "waiting" ? "needs you" : st;
-  });
+  protected readonly agentState = computed(() => this.head()?.state ?? "idle");
+  protected readonly stateLabel = computed(() => this.head()?.stateLabel ?? "connecting");
   private readonly footer = computed(() => (this._state() ? footerNode(this._state()!.state()) : null));
-  protected readonly model = computed(() => this.footer()?.model ?? this.banner()?.model ?? null);
-  protected readonly costLine = computed(() => {
-    const f = this.footer();
-    const parts: string[] = [];
-    if (f?.tokens != null) parts.push(`${from.kilo(f.tokens)} tok`);
-    if (f?.micro_usd != null) parts.push(from.usd(f.micro_usd));
-    return parts.join(" · ");
-  });
+  protected readonly model = computed(() => this.head()?.model ?? null);
+  protected readonly costLine = computed(() => this.head()?.cost ?? "");
   protected readonly footerFacts = computed(() => {
     const f = this.footer();
     const parts: string[] = [];

@@ -210,7 +210,7 @@ kj-button.push > .kj-button, kj-button.d-close > .kj-button, kj-button.ns-close 
   --kj-button-letter-spacing: -0.13px;
   white-space: nowrap;
 }
-.kj-button[data-variant="default"], .kj-button[data-variant="primary"] { --kj-button-bg: var(--ui-fill); --kj-button-fg: var(--ui-on-fill); --kj-button-border-color: transparent; --kj-button-bg-hover: color-mix(in oklch, var(--ui-fill), white 8%); --kj-button-fg-hover: var(--ui-on-fill); }
+.kj-button[data-variant="default"] { --kj-button-bg: var(--ui-fill); --kj-button-fg: var(--ui-on-fill); --kj-button-border-color: transparent; --kj-button-bg-hover: color-mix(in oklch, var(--ui-fill), white 8%); --kj-button-fg-hover: var(--ui-on-fill); }
 .kj-button[data-variant="outline"] { --kj-button-bg: transparent; --kj-button-fg: var(--ink-2); --kj-button-border-color: var(--hair); --kj-button-bg-hover: var(--panel-3); --kj-button-fg-hover: var(--ink); }
 .kj-button[data-variant="ghost"],
 .kj-button[data-variant="quiet"] { --kj-button-bg: transparent; --kj-button-fg: var(--ink-2); --kj-button-border-color: transparent; --kj-button-bg-hover: var(--panel-3); --kj-button-fg-hover: var(--ink); }

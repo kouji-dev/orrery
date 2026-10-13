@@ -53,15 +53,24 @@ used it.
 
 ## Left out of `ade/`
 
-- `@orrery/chat` asks kouji-ui for `kjVariant="primary"` (consent **Allow
-  once**, Send, form submit, the button node). kouji-ui has no such variant,
-  logs `[kj] unknown variant "primary"` and falls back to `default`. The
-  result still looks right, but the variant should be `default`
-  (`harness/clients/chat-angular/src/lib/{consent,chat,surface,ui-node}.component.ts`).
+- ~~`@orrery/chat` asks kouji-ui for `kjVariant="primary"`~~ **Resolved
+  (readiness entry 139).** kouji-ui's button variants are `default`,
+  `destructive`, `outline`, `ghost`, `link`, `segmented`; consent **Allow
+  once**, Send, form submit, the button node and the trust/choice defaults
+  now ask for `default`. cloud/web dropped the `primary` variant it had
+  registered to silence the warning.
 - With `theme="inherit"`, `@orrery/chat` derives `--oc-code-bg` from black.
   A host that inherits on a light theme gets a dark code ground. The ADE now
   pins the theme instead. The library fix is to inherit a host token.
-- In the deck, a harness session shows the deck header, then the toolbar, then
-  the chat's own banner (Tier 1 `banner`, drawn by `@orrery/chat`). App-01
-  shows an external agent, so it has no third row. This needs a decision on
-  whether the deck should suppress or merge the banner. Recorded, not changed.
+- ~~In the deck, a harness session shows the deck header, then the toolbar,
+  then the chat's own banner~~ **Resolved (readiness entry 139; decision: one
+  header, per App-01).** The deck mounts `<orrery-chat [banner]="false">`;
+  the deck header carries the banner's facts from `chatHead()` (status,
+  where, elapsed, cost, ctx, harness, untrusted, link state, machine) and
+  **Stop** sits beside the composer as in the artboard. The chat tab keeps
+  the banner: its `hc-bar` is a toolbar (address, Changes, Switch), not a
+  second header.
+- **Elapsed from epoch** (found in the `after/` screenshots): the deck rail
+  and header read "497745h 56m" for a session whose node reported
+  `started_ms: 1`. `fmtSince` shows `—` for an unknown or implausible start;
+  `fmtDur` reads days past 48 h. Resolved in entry 139.

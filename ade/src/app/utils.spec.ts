@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   appendPtyTail,
+  fmtDur,
+  fmtSince,
   isPermissionPrompt,
   langId,
   langTag,
@@ -344,5 +346,28 @@ describe("isPermissionPrompt", () => {
   it("treats open questions as not-permission", () => {
     expect(isPermissionPrompt("Which database should I use, Redis or Postgres?")).toBe(false);
     expect(isPermissionPrompt("What should the retry cap be?")).toBe(false);
+  });
+});
+
+describe("fmtDur / fmtSince (elapsed clocks)", () => {
+  const now = Date.UTC(2026, 9, 13, 12, 0, 0);
+  it("formats seconds, minutes, hours, and days past 48 h", () => {
+    expect(fmtDur(0)).toBe("0s");
+    expect(fmtDur(59)).toBe("59s");
+    expect(fmtDur(418)).toBe("6m 58s");
+    expect(fmtDur(47 * 3600 + 5 * 60)).toBe("47h 5m");
+    expect(fmtDur(3 * 86400 + 4 * 3600 + 59)).toBe("3d 4h");
+  });
+  it("shows a dash for an unknown or epoch start, never 497745h", () => {
+    expect(fmtSince(undefined, now)).toBe("—");
+    expect(fmtSince(null, now)).toBe("—");
+    expect(fmtSince(0, now)).toBe("—");
+    expect(fmtSince(1, now)).toBe("—");
+    expect(fmtSince(Math.floor(now / 1000), now)).toBe("—"); // seconds where ms were meant
+    expect(fmtSince(Number.NaN, now)).toBe("—");
+  });
+  it("measures a real start, and clamps one ahead of the clock to 0s", () => {
+    expect(fmtSince(now - 418_000, now)).toBe("6m 58s");
+    expect(fmtSince(now + 5_000, now)).toBe("0s");
   });
 });

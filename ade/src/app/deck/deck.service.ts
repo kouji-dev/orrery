@@ -7,6 +7,7 @@ import { NotificationService } from "../notifications/notification.service";
 import { ProjectsStore } from "../stores/projects.store";
 import { UiStore } from "../ui/ui.store";
 import { session } from "@orrery/cells";
+import type { ChatHead } from "@orrery/chat";
 
 import { type DeckCard, harnessStatus, nextBlocked, orderDeck, setupLabel, walk } from "./deck-model";
 import { HarnessFleetService } from "./harness-fleet.service";
@@ -184,6 +185,13 @@ export class DeckService {
    * when given. `n` makes the same ask twice a new ask.
    */
   readonly changesRequest = signal<{ address: string; path: string | null; n: number } | null>(null);
+
+  /**
+   * The banner facts of the harness session the detail pane shows, published
+   * by its chat panel: the deck draws them in its own header, and the chat
+   * draws no banner of its own (one header, design App-01).
+   */
+  readonly chatHead = signal<{ address: string; head: ChatHead } | null>(null);
 
   /**
    * "Changes": the session's changes review, in agent mode, in place — for

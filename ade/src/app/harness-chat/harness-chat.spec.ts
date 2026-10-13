@@ -5,6 +5,7 @@
  * no network, no model.
  */
 
+import type { ChatHead } from "@orrery/chat";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -236,6 +237,8 @@ describe("chat panel", () => {
   let ui: UiStore;
   /** The deck's "Changes" ask (its header), as the real `DeckService` holds it. */
   let changesRequest: WritableSignal<{ address: string; path: string | null; n: number } | null>;
+  /** The banner facts the panel publishes for the deck's header. */
+  let chatHead: WritableSignal<{ address: string; head: ChatHead } | null>;
 
   function mount(fixture: HarnessFixture) {
     backend = new FixtureHarnessBackend(fixture);
@@ -247,7 +250,7 @@ describe("chat panel", () => {
         { provide: ProjectsStore, useValue: { all: signal([{ id: "p1", name: "orrery", path: "/code/orrery" }]) } },
         {
           provide: DeckService,
-          useValue: { changesRequest },
+          useValue: { changesRequest, chatHead },
         },
       ],
     });
@@ -277,6 +280,7 @@ describe("chat panel", () => {
 
   beforeEach(() => {
     changesRequest = signal(null);
+    chatHead = signal(null);
     try {
       localStorage.clear();
     } catch {
@@ -308,6 +312,8 @@ describe("chat panel", () => {
     expect(ui.tabs().find((t) => t.id === tabId)?.chat).toEqual({ via: "local", address: "api-refactor" });
     expect(el.querySelector("[data-testid=hc-address]")?.textContent).toBe("api-refactor");
     expect(el.querySelector("orrery-chat")).not.toBeNull();
+    // A chat tab (not the deck) keeps the chat's own banner.
+    expect(el.querySelector("orrery-chat .banner")).not.toBeNull();
     expect(backend.clients("api-refactor")).toBe(1);
 
     // A turn typed in another client of the same session shows here.
@@ -471,7 +477,7 @@ describe("chat panel", () => {
         provideZonelessChangeDetection(),
         { provide: HARNESS_BACKEND, useValue: backend },
         { provide: ProjectsStore, useValue: { all: signal([]) } },
-        { provide: DeckService, useValue: { changesRequest } },
+        { provide: DeckService, useValue: { changesRequest, chatHead } },
       ],
     });
     TestBed.overrideComponent(HarnessChatPanelComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
@@ -487,6 +493,32 @@ describe("chat panel", () => {
     await render(f);
     expect(el.querySelector("app-session-changes [aria-selected=true] .p")?.textContent).toBe("new.rs");
     expect(changesRequest()).toBeNull();
+  });
+
+  it("in the deck: the chat draws no banner, the deck's header gets its facts; a chat tab keeps its banner", async () => {
+    backend = new FixtureHarnessBackend({ sessions: SESSIONS });
+    TestBed.configureTestingModule({
+      imports: [HarnessChatPanelComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: HARNESS_BACKEND, useValue: backend },
+        { provide: ProjectsStore, useValue: { all: signal([]) } },
+        { provide: DeckService, useValue: { changesRequest, chatHead } },
+      ],
+    });
+    TestBed.overrideComponent(HarnessChatPanelComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
+    const f = TestBed.createComponent(HarnessChatPanelComponent);
+    f.componentRef.setInput("session", { via: "local", address: "api-refactor" });
+    await render(f);
+    const el = f.nativeElement as HTMLElement;
+    expect(el.querySelector("orrery-chat")).not.toBeNull();
+    expect(el.querySelector("orrery-chat .banner")).toBeNull();
+    expect(el.querySelector(".hc-bar")).toBeNull();
+    expect(chatHead()?.address).toBe("api-refactor");
+    expect(chatHead()?.head.title).toBeTruthy();
+    f.destroy();
+    expect(chatHead()).toBeNull();
   });
 });
 
