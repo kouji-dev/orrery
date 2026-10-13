@@ -31,8 +31,9 @@
 //!
 //! # Starting at login
 //!
-//! `up --install` registers it with the system: a per-user scheduled task on
-//! Windows (`schtasks /SC ONLOGON`), a systemd user unit on Linux, a launchd
+//! `up --install` registers it with the system: on Windows a scheduled task
+//! for this user's logon, named after the home (two homes, two tasks), that
+//! runs `node up` with that `HOME`; a systemd user unit on Linux; a launchd
 //! agent on macOS. Without `--install`, `up` starts a detached process and
 //! nothing else: it lasts until logout or `down`.
 //!
@@ -838,7 +839,7 @@ pub fn up_with(cli: &Cli, install: bool, argv: Vec<String>) -> ! {
 
     if let Some(file) = running(&dir) {
         if install {
-            install_service(&exe, &args);
+            install_service(&dir, &exe, &args);
         }
         Report::success(format!("the node is already running (pid {})", file.pid))
             .step("attach", "orrery attach")
@@ -899,9 +900,7 @@ pub fn up_with(cli: &Cli, install: bool, argv: Vec<String>) -> ! {
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    if install {
-        install_service(&exe, &args);
-    }
+    let installed = install && install_service(&dir, &exe, &args);
     {
         let stdout = std::io::stdout();
         let mut out = stdout.lock();
@@ -911,8 +910,10 @@ pub fn up_with(cli: &Cli, install: bool, argv: Vec<String>) -> ! {
     Report::success(format!("node up · pid {} · {}", file.pid, file.fingerprint))
         .step("attach", "orrery attach")
         .step("its sessions", "orrery node status")
-        .note(if install {
+        .note(if installed {
             "it starts again at every login"
+        } else if install {
+            "it runs until logout or `orrery node down`: it was not registered to start at login (above)"
         } else {
             "it runs until logout or `orrery node down`; `--install` starts it at every login"
         })
@@ -1036,7 +1037,7 @@ fn spawn_detached_env(
 fn down(uninstall: bool) -> ! {
     let dir = node_dir();
     if uninstall {
-        uninstall_service();
+        uninstall_service(&dir);
     }
     let Some(file) = read_node_file(&dir) else {
         Report::success("no node is running on this machine").eprint();
@@ -1246,32 +1247,168 @@ pub fn launchd_plist(exe: &Path, args: &[String]) -> String {
     )
 }
 
-/// The `schtasks` arguments that register the node to start at logon.
+/// The scheduled task's name for the node kept in `dir`: the node's pipe
+/// name, so two homes on one machine (a test's, a person's) register two
+/// tasks and never replace each other's.
 #[must_use]
-pub fn schtasks_create(exe: &Path, args: &[String]) -> Vec<String> {
-    let quote = |s: &str| {
-        if s.contains(' ') || s.is_empty() {
-            format!("\"{s}\"")
-        } else {
-            s.to_owned()
-        }
-    };
-    let run: Vec<String> = std::iter::once(exe.display().to_string())
-        .chain(args.iter().cloned())
-        .map(|a| quote(&a))
-        .collect();
+pub fn task_name(dir: &Path) -> String {
+    pipe_name(dir)
+}
+
+/// What the scheduled task needs to start one node at logon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogonTask {
+    /// `DOMAIN\user`: whose logon starts it, and who it runs as.
+    pub user: Option<String>,
+    /// The home the node keeps `.orrery/node` in; the task sets `HOME` to it.
+    pub home: PathBuf,
+    /// `cmd.exe`: the task runs `node up` through it to set `HOME`.
+    pub shell: PathBuf,
+    /// This binary.
+    pub exe: PathBuf,
+    /// What `node run` is started with ([`run_args`]); the task runs `node up`.
+    pub args: Vec<String>,
+    /// The working directory: the node's workspace.
+    pub cwd: PathBuf,
+}
+
+/// The `node run` arguments turned back into `node up`: the task starts the
+/// node detached and ends, so no console stays open for the session and a
+/// node that already runs is left alone.
+#[must_use]
+pub fn task_up_args(args: &[String]) -> Vec<String> {
+    let mut out = args.to_vec();
+    if let Some(i) = out.iter().position(|a| a == "node")
+        && out.get(i + 1).is_some_and(|a| a == "run")
+    {
+        out[i + 1] = "up".to_owned();
+    }
+    out
+}
+
+impl LogonTask {
+    /// The action's arguments to `cmd.exe`: set `HOME`, then `orrery … node up`.
+    #[must_use]
+    pub fn arguments(&self) -> String {
+        let quote = |s: &str| format!("\"{s}\"");
+        let run: Vec<String> = std::iter::once(quote(&self.exe.display().to_string()))
+            .chain(task_up_args(&self.args).iter().map(|a| {
+                if a.is_empty() || a.contains([' ', '&', '(', ')', '^', '|', '<', '>']) {
+                    quote(a)
+                } else {
+                    a.clone()
+                }
+            }))
+            .collect();
+        // `/s /c "…"`: cmd strips the outer quotes and keeps the inner ones.
+        format!(
+            "/d /s /c \"set \"HOME={}\"&& {}\"",
+            self.home.display(),
+            run.join(" ")
+        )
+    }
+
+    /// The task's definition (`schtasks /Create /XML`): a logon trigger for
+    /// this user only (an any-user `/SC ONLOGON` needs an administrator),
+    /// least privilege, no time limit, one instance.
+    #[must_use]
+    pub fn xml(&self) -> String {
+        let escape = |s: &str| {
+            s.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;")
+        };
+        let user = self
+            .user
+            .as_deref()
+            .map(|u| format!("<UserId>{}</UserId>", escape(u)))
+            .unwrap_or_default();
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n\
+<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n\
+  <RegistrationInfo><Description>Orrery node for {home}: started at logon by `orrery node up --install`</Description></RegistrationInfo>\r\n\
+  <Triggers><LogonTrigger><Enabled>true</Enabled>{user}</LogonTrigger></Triggers>\r\n\
+  <Principals><Principal id=\"Author\">{user}<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\r\n\
+  <Settings>\r\n\
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n\
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n\
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n\
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n\
+    <Enabled>true</Enabled>\r\n\
+  </Settings>\r\n\
+  <Actions Context=\"Author\"><Exec>\r\n\
+    <Command>{shell}</Command>\r\n\
+    <Arguments>{arguments}</Arguments>\r\n\
+    <WorkingDirectory>{cwd}</WorkingDirectory>\r\n\
+  </Exec></Actions>\r\n\
+</Task>\r\n",
+            home = escape(&self.home.display().to_string()),
+            shell = escape(&self.shell.display().to_string()),
+            arguments = escape(&self.arguments()),
+            cwd = escape(&self.cwd.display().to_string()),
+        )
+    }
+}
+
+/// The `schtasks` arguments that register the task from its XML file.
+#[must_use]
+pub fn schtasks_create(name: &str, xml: &Path) -> Vec<String> {
     vec![
         "/Create".into(),
         "/F".into(),
-        "/SC".into(),
-        "ONLOGON".into(),
-        "/RL".into(),
-        "LIMITED".into(),
         "/TN".into(),
-        SERVICE.into(),
-        "/TR".into(),
-        run.join(" "),
+        name.into(),
+        "/XML".into(),
+        xml.display().to_string(),
     ]
+}
+
+/// Register the logon task for the node kept in `dir`.
+fn install_task(dir: &Path, exe: &Path, args: &[String]) -> Result<(), String> {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .ok_or_else(|| "no home directory (set HOME or USERPROFILE)".to_owned())?;
+    let user = match (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) {
+        (Ok(d), Ok(u)) if !d.is_empty() => Some(format!("{d}\\{u}")),
+        (_, Ok(u)) => Some(u),
+        _ => None,
+    };
+    let cwd = workspace_of(args).map_or_else(|| home.clone(), PathBuf::from);
+    let task = LogonTask {
+        user,
+        home,
+        shell: std::env::var_os("ComSpec").map_or_else(
+            || PathBuf::from(r"C:\Windows\System32\cmd.exe"),
+            PathBuf::from,
+        ),
+        exe: exe.to_path_buf(),
+        args: args.to_vec(),
+        cwd,
+    };
+    std::fs::create_dir_all(dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
+    let file = dir.join("logon-task.xml");
+    // schtasks reads its XML as UTF-16.
+    let bytes: Vec<u8> = std::iter::once(0xFEFF_u16)
+        .chain(task.xml().encode_utf16())
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    std::fs::write(&file, bytes).map_err(|e| format!("could not write {}: {e}", file.display()))?;
+    let result = system("schtasks", &schtasks_create(&task_name(dir), &file));
+    let _ = std::fs::remove_file(&file);
+    result
+}
+
+/// The `--workspace` in a node's arguments.
+fn workspace_of(args: &[String]) -> Option<&str> {
+    args.iter().enumerate().find_map(|(i, a)| {
+        a.strip_prefix("--workspace=").or_else(|| {
+            (a == "--workspace")
+                .then(|| args.get(i + 1).map(String::as_str))
+                .flatten()
+        })
+    })
 }
 
 /// Where the service definition goes, on systems that keep one in a file.
@@ -1306,15 +1443,16 @@ fn system(tool: &str, args: &[String]) -> Result<(), String> {
     }
 }
 
-fn install_service(exe: &Path, args: &[String]) {
+/// Register the node to start at login; whether that worked.
+fn install_service(dir: &Path, exe: &Path, args: &[String]) -> bool {
     // A test's knob: the node starts, nothing is registered on the machine.
     if std::env::var_os("ORRERY_NODE_NO_SERVICE").is_some() {
         Report::warning("not registered to start at login (ORRERY_NODE_NO_SERVICE is set)")
             .eprint();
-        return;
+        return false;
     }
     let result = if cfg!(windows) {
-        system("schtasks", &schtasks_create(exe, args))
+        install_task(dir, exe, args)
     } else if let Some(file) = service_file() {
         let text = if cfg!(target_os = "macos") {
             launchd_plist(exe, args)
@@ -1348,18 +1486,30 @@ fn install_service(exe: &Path, args: &[String]) {
         Err("no home directory to register a service in".to_owned())
     };
     match result {
-        Ok(()) => Report::success("the node starts at every login").eprint(),
+        Ok(()) if cfg!(windows) => {
+            Report::success(format!(
+                "the node starts at every login (scheduled task `{}`)",
+                task_name(dir)
+            ))
+            .eprint();
+            true
+        }
+        Ok(()) => {
+            Report::success("the node starts at every login").eprint();
+            true
+        }
         Err(why) => {
-            Report::warning(format!("the node runs, but will not start at login: {why}")).eprint()
+            Report::warning(format!("the node runs, but will not start at login: {why}")).eprint();
+            false
         }
     }
 }
 
-fn uninstall_service() {
+fn uninstall_service(dir: &Path) {
     let result = if cfg!(windows) {
         system(
             "schtasks",
-            &["/Delete".into(), "/F".into(), "/TN".into(), SERVICE.into()],
+            &["/Delete".into(), "/F".into(), "/TN".into(), task_name(dir)],
         )
     } else if let Some(file) = service_file() {
         let unregistered = if cfg!(target_os = "macos") {
@@ -1453,13 +1603,60 @@ mod tests {
             "{plist}"
         );
         assert!(plist.contains("<key>RunAtLoad</key>"));
-        let task = schtasks_create(Path::new(r"C:\Program Files\orrery.exe"), &args);
-        assert_eq!(&task[..4], &s(&["/Create", "/F", "/SC", "ONLOGON"])[..]);
-        assert!(
-            task.last()
-                .unwrap()
-                .starts_with("\"C:\\Program Files\\orrery.exe\""),
-            "{task:?}"
+    }
+
+    #[test]
+    fn the_windows_task_is_per_home_and_runs_node_up_with_that_home() {
+        let a = Path::new(r"C:\Users\me\.orrery\node");
+        let b = Path::new(r"C:\Temp\other home\.orrery\node");
+        assert_ne!(task_name(a), task_name(b), "two homes, two tasks");
+        assert_eq!(task_name(a), task_name(a));
+        assert!(task_name(a).starts_with("orrery-node-"));
+
+        let task = LogonTask {
+            user: Some(r"BOX\me".to_owned()),
+            home: PathBuf::from(r"C:\Temp\other home"),
+            shell: PathBuf::from(r"C:\Windows\System32\cmd.exe"),
+            exe: PathBuf::from(r"C:\Program Files\orrery.exe"),
+            args: s(&[
+                "--workspace",
+                r"C:\my repo",
+                "--provider",
+                "fixture:a&b.jsonl",
+                "node",
+                "run",
+                "--listen",
+                "127.0.0.1:7420",
+            ]),
+            cwd: PathBuf::from(r"C:\my repo"),
+        };
+        assert_eq!(
+            task.arguments(),
+            r#"/d /s /c "set "HOME=C:\Temp\other home"&& "C:\Program Files\orrery.exe" --workspace "C:\my repo" --provider "fixture:a&b.jsonl" node up --listen 127.0.0.1:7420""#
+        );
+        let xml = task.xml();
+        for part in [
+            "<LogonTrigger><Enabled>true</Enabled><UserId>BOX\\me</UserId></LogonTrigger>",
+            "<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel>",
+            "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>",
+            r"<Command>C:\Windows\System32\cmd.exe</Command>",
+            r"<WorkingDirectory>C:\my repo</WorkingDirectory>",
+            "fixture:a&amp;b.jsonl&quot; node up",
+        ] {
+            assert!(xml.contains(part), "{part} not in {xml}");
+        }
+        assert!(!xml.contains("ONLOGON"));
+        assert_eq!(
+            schtasks_create("orrery-node-x", Path::new(r"C:\t.xml")),
+            s(&["/Create", "/F", "/TN", "orrery-node-x", "/XML", r"C:\t.xml"])
+        );
+        assert_eq!(
+            task_up_args(&s(&["--workspace", "/w", "node", "run"])),
+            s(&["--workspace", "/w", "node", "up"])
+        );
+        assert_eq!(
+            workspace_of(&s(&["--workspace=/x", "node", "run"])),
+            Some("/x")
         );
     }
 }

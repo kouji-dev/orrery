@@ -1041,6 +1041,45 @@ Non-interactive coverage: `cargo test -p orrery-cli --test node_sessions`
 carries changes), `--test cloud` (heartbeat shape, config hint, queued
 `start_session`, `join --env-file` starts the node), `--test git_permissions`.
 
+### Starting at login on Windows (`node up --install`)
+
+`node up --install` registers a per-user scheduled task named after the
+node's home (`orrery-node-<hash>`, the same name as its pipe), so two homes
+on one machine (a test's, a person's) get two tasks and two nodes side by
+side. No administrator: the task is created from XML with a logon trigger
+for this user only (the old `schtasks /SC ONLOGON` is an any-user trigger and
+answered `Access is denied` without elevation). At logon it runs
+`cmd.exe /d /s /c "set "HOME=<home>"&& "<this orrery.exe>" --workspace <ws> node up"`
+in the workspace: `node up` starts the node detached and ends, so a console
+flashes for a second and none stays open; a node that already runs is left
+alone. `node down` stops the node and keeps the task; `node down --uninstall`
+removes it.
+
+```powershell
+$env:HOME = "$env:TEMP
+ode-home-a"                   # a sandbox home, never your own ~/.orrery
+& $orrery node up --install                           # ... scheduled task `orrery-node-<hash>`
+schtasks /query /fo list | Select-String orrery-node  # the task
+schtasks /query /tn orrery-node-<hash> /xml           # trigger, user, cmd line, working dir
+Stop-Process -Id <node pid>                           # by pid, never by name
+schtasks /run /tn orrery-node-<hash>                  # what a logon does
+& $orrery node status --json                          # running again, same fingerprint
+& $orrery node down --uninstall                       # node stopped, task removed
+```
+
+Run 2026-10-13 on Windows 11 (non-admin, the debug build): two sandbox homes
+→ two tasks and two nodes; `up --install` twice → one node, the task
+re-registered in place; the node killed by pid, then `schtasks /run` → back
+with a new pid and the same fingerprint, the task `Ready` with result 0 and
+the node outliving it; `schtasks /run` with the node running → the same pid;
+`down --uninstall` on both → no task, no process. The same run is the
+ignored test `cargo test -p orrery-cli --test node windows_logon_task -- --ignored`;
+the task's XML and command line are unit-tested
+(`the_windows_task_is_per_home_and_runs_node_up_with_that_home`). A real
+logoff/boot was not run. Known: `orrery node up` with its output captured
+by a pipe (`$(...)`, `.output()`) waits until the node stops, because the
+detached node inherits that pipe; redirect to a file.
+
 ## Child processes
 
 Everything `orrery` starts — a tool's shell, an MCP server, a language

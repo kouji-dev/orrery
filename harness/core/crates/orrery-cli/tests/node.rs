@@ -475,3 +475,115 @@ fn attach_names_what_it_cannot_reach() {
         String::from_utf8_lossy(&nothing.stderr)
     );
 }
+
+/// `orrery` with output to files: a detached node inherits every handle it
+/// can, and a pipe it holds would keep `.output()` waiting until it stops.
+#[cfg(windows)]
+fn orrery_to_files(dir: &Path, home: &Path, args: &[&str]) -> (bool, String) {
+    let out = home.join("out.txt");
+    let err = home.join("err.txt");
+    let ok = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home)
+        .arg("--workspace")
+        .arg(dir)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(std::fs::File::create(&out).expect("out file"))
+        .stderr(std::fs::File::create(&err).expect("err file"))
+        .status()
+        .expect("the orrery binary runs")
+        .success();
+    let said = std::fs::read_to_string(&out).unwrap_or_default()
+        + &std::fs::read_to_string(&err).unwrap_or_default();
+    (ok, said)
+}
+
+/// The real Windows logon task (`node up --install`): registered for this
+/// user under a name of its home's own, it carries that home, this binary
+/// and the workspace; run by hand after the node was killed it brings the
+/// node back; `down --uninstall` removes it. Registers a real scheduled
+/// task, so it is not run by default:
+/// `cargo test -p orrery-cli --test node windows_logon_task -- --ignored`.
+#[cfg(windows)]
+#[test]
+#[ignore = "registers a real scheduled task on this machine"]
+fn windows_logon_task_brings_the_node_back() {
+    struct Cleanup<'a>(&'a Path, &'a Path, String);
+    impl Drop for Cleanup<'_> {
+        fn drop(&mut self) {
+            let _ = Command::new("schtasks")
+                .args(["/Delete", "/F", "/TN", &self.2])
+                .output();
+            let _ = orrery_to_files(self.0, self.1, &["node", "down"]);
+        }
+    }
+    let schtasks = |args: &[&str]| {
+        Command::new("schtasks")
+            .args(args)
+            .output()
+            .expect("schtasks runs")
+    };
+    let (dir, home) = (workspace(), home_with(""));
+    let (ok, said) = orrery_to_files(dir.path(), home.path(), &["node", "up", "--install"]);
+    let first = status(dir.path(), home.path());
+    let task = first["pipe"]
+        .as_str()
+        .and_then(|p| p.strip_prefix("pipe:"))
+        .expect("a pipe name")
+        .to_owned();
+    let _cleanup = Cleanup(dir.path(), home.path(), task.clone());
+    assert!(ok, "{said}");
+    assert!(said.contains(&format!("scheduled task `{task}`")), "{said}");
+
+    let xml = schtasks(&["/Query", "/TN", &task, "/XML"]);
+    assert!(xml.status.success(), "the task is registered");
+    let xml = String::from_utf8_lossy(&xml.stdout);
+    let exe = env!("CARGO_BIN_EXE_orrery").replace('/', "\\");
+    for part in [
+        "<LogonTrigger>".to_owned(),
+        format!("HOME={}", home.path().display()),
+        exe,
+        format!(
+            "<WorkingDirectory>{}</WorkingDirectory>",
+            dir.path().display()
+        ),
+        " node up".to_owned(),
+    ] {
+        assert!(xml.contains(&part), "{part} not in {xml}");
+    }
+
+    // A second `up --install` is the same node and the same task.
+    let (ok, said) = orrery_to_files(dir.path(), home.path(), &["node", "up", "--install"]);
+    assert!(ok && said.contains("already running"), "{said}");
+
+    // Killed (by its pid), then the task run by hand, as a logon would.
+    let pid = first["pid"].as_u64().expect("a pid").to_string();
+    assert!(
+        Command::new("taskkill")
+            .args(["/F", "/PID", &pid])
+            .output()
+            .expect("taskkill runs")
+            .status
+            .success()
+    );
+    wait_until("the node is gone", || {
+        status(dir.path(), home.path())["running"] == false
+    });
+    assert!(schtasks(&["/Run", "/TN", &task]).status.success());
+    wait_until("the task brings the node back", || {
+        let now = status(dir.path(), home.path());
+        now["running"] == true && now["pid"] != first["pid"]
+    });
+    assert_eq!(
+        status(dir.path(), home.path())["fingerprint"],
+        first["fingerprint"],
+        "the same home's node"
+    );
+
+    let (ok, said) = orrery_to_files(dir.path(), home.path(), &["node", "down", "--uninstall"]);
+    assert!(ok, "{said}");
+    assert!(
+        !schtasks(&["/Query", "/TN", &task]).status.success(),
+        "the task is gone"
+    );
+    assert_eq!(status(dir.path(), home.path())["running"], false);
+}
