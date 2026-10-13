@@ -95,7 +95,32 @@ gitoxide's blob diff; `.gitignore`d files and `.git/` are silent. Proposed (not 
   `network`), `orrery.service`, `orrery.base`, `orrery.cache`, `orrery.from-cache`,
   `orrery.disk-quota`, `orrery.network` (on the network: `session.network` as written).
 - Mounts: workspace → `/work` (rw); `<cache_root>/{pnpm,cargo-registry,m2,pip}` →
-  `/caches/*` (ro unless `RunnerConfig::writable_caches`). No Docker socket, ever.
+  `/caches/*` (ro unless `RunnerConfig::writable_caches`). No Docker socket, ever: a
+  `RunnerConfig::mounts` entry naming `docker.sock` / `docker_engine` is refused at start.
+- **Hardening** (`session_host`, `sidecar_host` in `src/runner.rs`; platform `docs/security.md`
+  §2.5). Hard-coded, not keys: none is something a session legitimately needs to turn off.
+  - User `1000:1000` whatever the image says (the universal image's `orrery`).
+  - `CapDrop ALL`, nothing added. Probed on `orrery-universal:dev` as uid 1000 with no
+    capability: node/pnpm/npm (esbuild's native binary), python venv + pip, uv, cargo (+ a
+    crate), go, java, dotnet, ruby, php, bun, deno, git clone, `mise install node@18`,
+    Playwright's Chromium headless, killing its own processes — all pass. For a uid-1000
+    process capabilities do nothing anyway, so there is no `session.caps` key.
+  - `no-new-privileges`: `sudo` (passwordless in the image) and any setuid binary stop
+    working. That is the one thing lost: system packages belong in the image, not a session.
+  - Docker's default seccomp profile (never `unconfined`), `Privileged false`,
+    `OomKillDisable false`, `Init true` (orphans reaped), `ulimit nofile 65536:65536`.
+  - `/tmp` is a tmpfs `rw,exec,nosuid,nodev,mode=1777`, size half the memory limit
+    (`tmp_size`, floor 64 MiB): its pages are charged to the container's memory, so a full
+    `/tmp` fails with `ENOSPC` before it starves the session into the OOM killer. Exec stays
+    on (builds and test runners execute from it). It is empty after a hibernate and not in
+    the cache layer: setup's work belongs in `$HOME`, `/work` or the caches.
+  - The root filesystem stays writable: `mise` installs toolchains into it.
+  - Hostname = the session id (a DNS label); no extra hosts; DNS as the bridge gives.
+  - Sidecars (decision 0009 §2): 512 MiB with no swap, 0.5 CPU, 256 PIDs, `no-new-privileges`,
+    `nofile` 65536; Docker's default capabilities less `NET_RAW`, `MKNOD`, `SYS_CHROOT`,
+    `AUDIT_WRITE`, `SETFCAP` (a database image starts as root and drops to its own user).
+  - Not here: blocking `169.254.169.254` and the host from session bridges is a host
+    firewall rule (`DOCKER-USER`), open in `docs/security.md` §3.
 - Limits: `Memory` = `MemorySwap` (hard, no swap), `NanoCpus`, `PidsLimit`, and `StorageOpt
   size` for the writable layer. Where the storage driver refuses a size (overlay2 on ext4 — most
   VPSes), the container is created without it and `Container::disk_quota` is `false`; on this

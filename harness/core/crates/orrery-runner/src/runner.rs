@@ -23,7 +23,7 @@ use bollard::Docker;
 use bollard::exec::StartExecResults;
 use bollard::models::{
     ContainerConfig, ContainerCreateBody, ExecConfig, HostConfig, Mount, MountTypeEnum,
-    NetworkCreateRequest, PortBinding,
+    NetworkCreateRequest, PortBinding, ResourcesUlimits,
 };
 use bollard::query_parameters::{
     CommitContainerOptionsBuilder, CreateContainerOptionsBuilder, CreateImageOptionsBuilder,
@@ -608,6 +608,13 @@ impl Runner {
             });
         }
         for m in &self.cfg.mounts {
+            if is_docker_socket(&m.source) || is_docker_socket(Path::new(&m.target)) {
+                return Err(RunnerError::Limits(format!(
+                    "a session container never gets the Docker socket ({} -> {}): it is root on the instance\n  fix: remove that mount from the node's configuration",
+                    m.source.display(),
+                    m.target
+                )));
+            }
             mounts.push(Mount {
                 target: Some(m.target.clone()),
                 source: Some(host_path(&m.source)),
@@ -648,6 +655,10 @@ impl Runner {
             labels.insert(LABEL_DISK_QUOTA.to_owned(), disk.to_string());
             ContainerCreateBody {
                 image: Some(image.to_owned()),
+                // uid 1000 whatever the image says (the universal image's
+                // `orrery`): a changed or third-party image never runs as root.
+                user: Some(SESSION_USER.to_owned()),
+                hostname: Some(session_hostname(session_id)),
                 cmd: Some(vec!["sleep".to_owned(), "infinity".to_owned()]),
                 working_dir: Some("/work".to_owned()),
                 env: Some(env.clone()),
@@ -710,10 +721,7 @@ impl Runner {
                     image: Some(svc.image.clone()),
                     env: Some(svc.env.iter().map(|(k, v)| format!("{k}={v}")).collect()),
                     labels: Some(labels),
-                    host_config: Some(HostConfig {
-                        network_mode: Some(format!("container:{}", c.id)),
-                        ..Default::default()
-                    }),
+                    host_config: Some(sidecar_host(&c.id)),
                     ..Default::default()
                 },
             )
@@ -1263,6 +1271,16 @@ impl LineBuf {
 /// backgrounded job, a daemon) stayed a zombie holding a PID for the life of
 /// the container — found live, a session hit `session.pids` once and its
 /// zombies kept it there, every later fork refused.
+///
+/// Hardened (security.md §2.5, README "Hardening"): every capability
+/// dropped and none added (the session runs as uid 1000, for which
+/// capabilities do nothing: every toolchain of the universal image builds
+/// without one), `no-new-privileges` (no `sudo`, no setuid binary gains
+/// root), Docker's default seccomp profile (never `unconfined`), not
+/// privileged, the OOM killer on, `nofile` 65536, `/tmp` a tmpfs (exec
+/// allowed: builds run from it) of half the memory limit, which it is
+/// charged to. The root filesystem stays writable: `mise` installs
+/// toolchains into it.
 fn session_host(
     mounts: Vec<Mount>,
     limits: &Limits,
@@ -1281,6 +1299,95 @@ fn session_host(
         storage_opt: limits
             .disk_bytes
             .map(|d| HashMap::from([("size".to_owned(), d.to_string())])),
+        cap_drop: Some(vec!["ALL".to_owned()]),
+        cap_add: None,
+        security_opt: Some(vec![NO_NEW_PRIVILEGES.to_owned()]),
+        privileged: Some(false),
+        oom_kill_disable: Some(false),
+        ulimits: Some(vec![nofile()]),
+        tmpfs: Some(HashMap::from([(
+            "/tmp".to_owned(),
+            format!(
+                "rw,exec,nosuid,nodev,mode=1777,size={}",
+                tmp_size(limits.memory_bytes)
+            ),
+        )])),
+        extra_hosts: None,
+        ..Default::default()
+    }
+}
+
+/// The user a session container runs as: the universal image's `orrery`.
+pub const SESSION_USER: &str = "1000:1000";
+
+const NO_NEW_PRIVILEGES: &str = "no-new-privileges:true";
+
+/// Open files per process in a session or a sidecar, soft and hard.
+pub const NOFILE: i64 = 65_536;
+
+fn nofile() -> ResourcesUlimits {
+    ResourcesUlimits {
+        name: Some("nofile".to_owned()),
+        soft: Some(NOFILE),
+        hard: Some(NOFILE),
+    }
+}
+
+/// `/tmp`'s size: half the memory limit, which tmpfs pages are charged to.
+/// A full `/tmp` then fails a write (`ENOSPC`) before it can starve the
+/// session's processes into the OOM killer.
+#[must_use]
+pub fn tmp_size(memory_bytes: i64) -> i64 {
+    (memory_bytes / 2).max(64 << 20)
+}
+
+/// The session container's hostname: its id, cut to a DNS label.
+#[must_use]
+pub fn session_hostname(session_id: &str) -> String {
+    let s: String = sanitize(session_id)
+        .chars()
+        .map(|c| if c == '_' || c == '.' { '-' } else { c })
+        .take(63)
+        .collect();
+    let s = s.trim_matches('-');
+    if s.is_empty() {
+        "session".to_owned()
+    } else {
+        s.to_owned()
+    }
+}
+
+fn is_docker_socket(p: &Path) -> bool {
+    let s = p.to_string_lossy().to_ascii_lowercase();
+    s.ends_with("docker.sock") || s.contains("docker_engine")
+}
+
+/// A sidecar's memory (decision 0009 §2), with no swap: 512 MiB.
+pub const SIDECAR_MEMORY: i64 = 512 << 20;
+/// A sidecar's CPU quota: half a CPU.
+pub const SIDECAR_NANO_CPUS: i64 = 500_000_000;
+/// A sidecar's process limit.
+pub const SIDECAR_PIDS: i64 = 256;
+
+/// A sidecar's host side: decision 0009's limits and `no-new-privileges`.
+/// It keeps Docker's default capabilities less the ones no service needs (a
+/// database image starts as root and drops to its own user).
+fn sidecar_host(session_container: &str) -> HostConfig {
+    HostConfig {
+        network_mode: Some(format!("container:{session_container}")),
+        memory: Some(SIDECAR_MEMORY),
+        memory_swap: Some(SIDECAR_MEMORY),
+        nano_cpus: Some(SIDECAR_NANO_CPUS),
+        pids_limit: Some(SIDECAR_PIDS),
+        cap_drop: Some(
+            ["NET_RAW", "MKNOD", "SYS_CHROOT", "AUDIT_WRITE", "SETFCAP"]
+                .map(str::to_owned)
+                .to_vec(),
+        ),
+        security_opt: Some(vec![NO_NEW_PRIVILEGES.to_owned()]),
+        privileged: Some(false),
+        oom_kill_disable: Some(false),
+        ulimits: Some(vec![nofile()]),
         ..Default::default()
     }
 }
@@ -1377,6 +1484,70 @@ mod tests {
         assert_eq!(host.pids_limit, Some(128));
         assert_eq!(host.memory_swap, host.memory, "no swap");
         assert!(host.port_bindings.is_none());
+    }
+
+    #[test]
+    fn a_session_container_is_hardened() {
+        let limits = Limits {
+            memory_bytes: 1 << 30,
+            ..Limits::default()
+        };
+        let host = session_host(Vec::new(), &limits, "net", HashMap::new());
+        assert_eq!(host.cap_drop, Some(vec!["ALL".to_owned()]));
+        assert_eq!(host.cap_add, None, "no capability added back");
+        let opts = host.security_opt.unwrap();
+        assert_eq!(opts, vec!["no-new-privileges:true".to_owned()]);
+        assert!(
+            !opts.iter().any(|o| o.contains("unconfined")),
+            "default seccomp"
+        );
+        assert_eq!(host.privileged, Some(false));
+        assert_eq!(host.oom_kill_disable, Some(false));
+        assert_eq!(host.extra_hosts, None);
+        let n = &host.ulimits.unwrap()[0];
+        assert_eq!(
+            (n.name.as_deref(), n.soft, n.hard),
+            (Some("nofile"), Some(NOFILE), Some(NOFILE))
+        );
+        let tmp = &host.tmpfs.unwrap()["/tmp"];
+        assert!(
+            tmp.contains("size=536870912") && !tmp.contains("noexec"),
+            "{tmp}"
+        );
+        assert!(tmp.contains("nosuid"), "{tmp}");
+        assert_eq!(tmp_size(64 << 20), 64 << 20, "a floor");
+    }
+
+    #[test]
+    fn a_sidecar_has_its_own_limits() {
+        let host = sidecar_host("abc");
+        assert_eq!(host.network_mode.as_deref(), Some("container:abc"));
+        assert_eq!(host.memory, Some(512 << 20));
+        assert_eq!(host.memory_swap, host.memory);
+        assert_eq!(host.nano_cpus, Some(500_000_000));
+        assert_eq!(host.pids_limit, Some(256));
+        assert_eq!(
+            host.security_opt,
+            Some(vec!["no-new-privileges:true".to_owned()])
+        );
+    }
+
+    #[test]
+    fn a_session_hostname_is_its_id_as_a_dns_label() {
+        assert_eq!(
+            session_hostname("0199e0c1-1111-7222-8333-944455556666"),
+            "0199e0c1-1111-7222-8333-944455556666"
+        );
+        assert_eq!(session_hostname("a_b.c"), "a-b-c");
+        assert_eq!(session_hostname(&"x".repeat(80)).len(), 63);
+        assert_eq!(session_hostname("--"), "session");
+    }
+
+    #[test]
+    fn the_docker_socket_is_known_whatever_its_spelling() {
+        assert!(is_docker_socket(Path::new("/var/run/docker.sock")));
+        assert!(is_docker_socket(Path::new("//./pipe/docker_engine")));
+        assert!(!is_docker_socket(Path::new("/opt/orrery-fixture/0")));
     }
 
     #[test]

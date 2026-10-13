@@ -189,15 +189,24 @@ control plane, or uses the instance to attack others.
   join — `server/provider.rs:507-524`; stored hashed, one use, cleared on join, failure and destroy —
   `server/routes/instances.rs:274-282,662,678,440,798`. `install.sh` with `ORRERY_JOIN_ENV` also
   shreds it, and keeps it only when the join failed.
-- One container per session on its own bridge network, no Docker socket — `runner/runner.rs:5-11,482-493`;
-  memory (no swap), CPU and PID limits, optional disk quota (`:613-624`); published ports on
-  127.0.0.1 (`:595`); caches read-only by default (`:574`).
+- One container per session on its own bridge network, no Docker socket (a mount naming it is
+  refused, `runner/runner.rs:611`) — `runner/runner.rs:5-11`; memory (no swap), CPU and PID
+  limits, optional disk quota (`:1293-1301`); published ports on 127.0.0.1 (`:634`); caches
+  read-only by default (`:606`).
+- Hardened (2026-10-13, `runner/runner.rs:1268-1318`, README "Hardening"): uid 1000 whatever the
+  image says (`:660`), `CapDrop ALL` with nothing added (`:1302`), `no-new-privileges` (`:1304`,
+  so the image's passwordless `sudo` no longer works), Docker's default seccomp, not privileged
+  (`:1305`), the OOM killer on, `nofile` 65536 (`:1307`), `/tmp` a size-capped tmpfs (`:1308`,
+  `:1340`), hostname = the session id (`:661`), no extra hosts, `--init`. Every toolchain of the
+  universal image builds with no capability. Sidecars get decision 0009's 512 MiB / 0.5 CPU /
+  256 PIDs and `no-new-privileges` (`:1375-1393`).
 - Users are isolated by instance: two accounts never share a VPS (decision 0005 §5).
 
 **Open.** Egress is unrestricted by design for now (decision 0008 §2), including the provider's
-metadata address; containers keep default capabilities, no `no-new-privileges`, run as root inside;
-sidecars have no limits (`runner/runner.rs:693-696`); the disk quota is dropped on drivers that
-refuse it (`:655-667`).
+metadata address and the host's own addresses (a `DOCKER-USER` rule on the instance, not the
+runner); the root filesystem stays writable (`mise` installs into it); the disk quota is dropped
+on drivers that refuse it (`runner/runner.rs:686-698`); sidecars keep Docker's default
+capabilities less five.
 
 ### 2.6 Vault keys
 
@@ -271,7 +280,7 @@ behind; or a stolen device token that closes the account.
 | # | Item | Where |
 |---|---|---|
 | 1 | Sign release checksums; verify in install.sh/ps1 | release, landing |
-| 2 | Container hardening: `cap_drop`, `no-new-privileges`, non-root user, sidecar limits, metadata IP blocked | `orrery-runner` |
+| 2 | Container hardening: ~~`cap_drop`, `no-new-privileges`, non-root user, sidecar limits~~ (done 2026-10-13, §2.5); left: block the metadata IP and the host from session bridges (`DOCKER-USER` in cloud-init) | instance provisioning |
 | 3 | KMS for the master key | operations |
 | 4 | Egress policy per session (decision 0008 open question) | platform |
 | 5 | End-to-end encryption node ↔ client (decision 0008: "not for now") | platform |
@@ -280,5 +289,7 @@ Closed 2026-10-13: relay limits (§2.4), client token TTL + clean "sign in again
 (§2.2), client tokens may not revoke web sessions (§2.2), the web app's `X-CSRF-Token` (§2.3),
 the server's request body limit (§2.3), server rate limits beyond sign-in and pairing (§2.2), the
 relay's new-connection rate per address (§2.4), magic links per email address (§2.2), account
-closure with data deletion (§2.10), the node sign-in nonce and one node token per machine (§2.1).
+closure with data deletion (§2.10), the node sign-in nonce and one node token per machine (§2.1),
+container hardening in the runner (§2.5: no capabilities, `no-new-privileges`, uid 1000, sidecar
+limits, `/tmp` tmpfs, `nofile`).
 Node tokens stay untimed by decision (§2.1, release-readiness "Decisions taken without asking").

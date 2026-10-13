@@ -108,7 +108,7 @@ async fn lifecycle(runner: Runner) {
     let manifest = EnvironmentManifest {
         installs: vec![Install {
             dir: ".".into(),
-            cmd: "echo installed > /tmp/setup-marker && echo setup done".into(),
+            cmd: "echo installed > ~/setup-marker && echo setup done".into(),
         }],
         services: vec![Service {
             name: "cache".into(),
@@ -164,7 +164,43 @@ async fn lifecycle(runner: Runner) {
         ),
         "no docker socket in the container"
     );
-    let labels = info.config.unwrap().labels.unwrap();
+    // Hardening (README "Hardening"), as Docker applied it.
+    assert_eq!(host.cap_drop, Some(vec!["ALL".to_owned()]));
+    assert!(host.cap_add.unwrap_or_default().is_empty());
+    assert_eq!(
+        host.security_opt,
+        Some(vec!["no-new-privileges:true".to_owned()])
+    );
+    assert_ne!(host.privileged, Some(true));
+    assert!(host.tmpfs.unwrap().contains_key("/tmp"));
+    let config = info.config.clone().unwrap();
+    assert_eq!(config.user.as_deref(), Some("1000:1000"));
+    assert_eq!(config.hostname.as_deref(), Some("t-session-1"));
+    let (code, lines) = collect(
+        &runner,
+        &c,
+        "id -u; grep -E '^(CapEff|NoNewPrivs)' /proc/self/status; \
+         printf '#!/bin/sh\necho ran-from-tmp\n' > /tmp/x.sh && chmod +x /tmp/x.sh && /tmp/x.sh; \
+         ulimit -n; hostname",
+    )
+    .await;
+    let out = text(&lines);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with("1000\n"), "uid 1000: {out}");
+    assert!(out.contains("CapEff:\t0000000000000000"), "{out}");
+    assert!(out.contains("NoNewPrivs:\t1"), "{out}");
+    assert!(out.contains("ran-from-tmp"), "/tmp allows exec: {out}");
+    assert!(out.contains("\n65536\n"), "nofile: {out}");
+    let sidecar = runner
+        .docker()
+        .inspect_container(&c.sidecars["cache"], None::<InspectContainerOptions>)
+        .await
+        .unwrap()
+        .host_config
+        .unwrap();
+    assert_eq!(sidecar.memory, Some(512 << 20));
+    assert_eq!(sidecar.pids_limit, Some(256));
+    let labels = config.labels.unwrap();
     assert_eq!(
         labels.get(LABEL_SESSION).map(String::as_str),
         Some("t-session-1")
@@ -237,7 +273,7 @@ async fn lifecycle(runner: Runner) {
     assert_eq!(found.cache_image, c.cache_image);
     runner.resume(&found).await.unwrap();
     assert_eq!(runner.state(&c).await.unwrap(), State::Running);
-    let (code, lines) = collect(&runner, &c, "cat /tmp/setup-marker").await;
+    let (code, lines) = collect(&runner, &c, "cat ~/setup-marker").await;
     assert_eq!((code, text(&lines).as_str()), (0, "installed"));
 
     // ── destroy ────────────────────────────────────────────────────────
@@ -252,7 +288,7 @@ async fn lifecycle(runner: Runner) {
         .unwrap();
     assert!(c2.from_cache, "same lockfiles, same manifest: cache hit");
     assert_eq!(c2.image, c.cache_image);
-    let (code, lines) = collect(&runner, &c2, "cat /tmp/setup-marker").await;
+    let (code, lines) = collect(&runner, &c2, "cat ~/setup-marker").await;
     assert_eq!(
         (code, text(&lines).as_str()),
         (0, "installed"),

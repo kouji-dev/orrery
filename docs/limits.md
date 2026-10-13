@@ -193,9 +193,11 @@ work: removing is reserved for hibernated sessions with nothing unpushed.
 
 **Today** (`security.md` §2.5): users are isolated by instance (decision 0005 §5); sessions by one
 container each on their own bridge network, no Docker socket, not privileged, caches read-only,
-published ports on 127.0.0.1, memory/CPU/PID limits. **Gaps:** root inside, default capabilities, no
-`no-new-privileges`, sidecars unlimited, egress open including the provider's metadata address, disk
-quota dropped on ext4.
+published ports on 127.0.0.1, memory/CPU/PID limits, and step 1 below in the runner (2026-10-13):
+uid 1000, every capability dropped (no toolchain needed one), `no-new-privileges`, default seccomp,
+`/tmp` a tmpfs of half the memory, `nofile` 65536, sidecars at 512 MiB / 0.5 CPU / 256 PIDs.
+**Gaps:** egress open including the provider's metadata address and the host (the `DOCKER-USER`
+rule of step 1 is still to write, in cloud-init), disk quota dropped on ext4.
 
 | Step | What | When it is warranted |
 |---|---|---|

@@ -264,7 +264,9 @@ pub fn prepare_as(
     std::fs::create_dir_all(root.join("worktrees"))
         .map_err(|e| format!("{}: {e}", root.display()))?;
     let branch = branch_for(tag);
-    git(
+    let had_branch = has_branch(&source, &branch);
+    let had_dir = workspace.exists();
+    if let Err(e) = git(
         Some(&source),
         &[
             "worktree",
@@ -275,8 +277,12 @@ pub fn prepare_as(
             &workspace.display().to_string(),
             &base,
         ],
-    )
-    .map_err(|e| why_not_made(&e, &base, &workspace))?;
+    ) {
+        // git makes the branch before the checkout: a failed checkout (a path
+        // too long, a hook) left `agent/<tag>` and a half-made worktree behind.
+        undo_worktree(&source, &workspace, &branch, had_branch, had_dir);
+        return Err(why_not_made(&e, &base, &workspace));
+    }
     Ok(Prepared {
         repo: Some(RepoInfo {
             repo: repo.to_owned(),
@@ -289,6 +295,34 @@ pub fn prepare_as(
     })
 }
 
+fn has_branch(source: &Path, branch: &str) -> bool {
+    git(
+        Some(source),
+        &[
+            "rev-parse",
+            "-q",
+            "--verify",
+            &format!("refs/heads/{branch}"),
+        ],
+    )
+    .is_ok()
+}
+
+/// Take back what a failed `git worktree add -b` left: the worktree (its
+/// directory and git's record of it) and the branch, each only when it was
+/// not there before.
+fn undo_worktree(source: &Path, workspace: &Path, branch: &str, had_branch: bool, had_dir: bool) {
+    if !had_dir {
+        let ws = workspace.display().to_string();
+        let _ = git(Some(source), &["worktree", "remove", "--force", &ws]);
+        let _ = std::fs::remove_dir_all(workspace);
+        let _ = git(Some(source), &["worktree", "prune"]);
+    }
+    if !had_branch && has_branch(source, branch) {
+        let _ = git(Some(source), &["branch", "-D", branch]);
+    }
+}
+
 /// Why git could not make a session's worktree or checkout, with the fix.
 /// A path past Windows' 260-character limit fails as "Filename too long"
 /// (found deploying: it was reported as a missing branch).
@@ -297,6 +331,7 @@ fn why_not_made(git_said: &str, base: &str, workspace: &Path) -> String {
     if lower.contains("filename too long")
         || lower.contains("file name too long")
         || lower.contains("path too long")
+        || lower.contains("' too big")
     {
         return format!(
             "{git_said}\n  the path is too long for this system: {} ({} characters, and the repository's own paths go below it)\n  fix: a shorter workspace root (`node.workspaces = \"C:/o\"`), or allow long paths (`git config --global core.longpaths true`, and on Windows the `LongPathsEnabled` setting)",
@@ -2760,6 +2795,72 @@ mod gap_tests {
         assert_ne!(fixture_mount(0), fixture_mount(1));
     }
 
+    /// Found in the ADE run (item 6): a failed `git worktree add -b` left
+    /// the branch `agent/<tag>` behind. The failure is forced with a
+    /// `post-checkout` hook that exits 1: git has made the branch and the
+    /// worktree by then.
+    #[test]
+    fn a_failed_worktree_leaves_no_branch_and_no_directory() {
+        let repo = tempfile::tempdir().unwrap();
+        let run = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .arg("-C")
+                .arg(repo.path())
+                .args(args)
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        run(&["init", "-q"]);
+        run(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "one",
+        ]);
+        let hooks = repo.path().join(".git").join("hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        std::fs::write(
+            hooks.join("post-checkout"),
+            "#!/bin/sh
+echo 'forced failure' >&2
+exit 1
+",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(
+                hooks.join("post-checkout"),
+                std::fs::Permissions::from_mode(0o755),
+            )
+            .unwrap();
+        }
+        let root = tempfile::tempdir().unwrap();
+        let spec = NewSession {
+            repo: Some(repo.path().display().to_string()),
+            ..NewSession::default()
+        };
+        let why = prepare(&spec, root.path(), "t1", None).unwrap_err();
+        assert!(why.contains("forced failure"), "the real cause: {why}");
+        assert!(!has_branch(repo.path(), "agent/t1"), "branch left: {why}");
+        assert!(!root.path().join("worktrees").join("t1").exists());
+        let list = git(Some(repo.path()), &["worktree", "list", "--porcelain"]).unwrap();
+        assert!(!list.contains("t1"), "{list}");
+        // A second try with the cause gone works: nothing stands in its way.
+        std::fs::remove_file(hooks.join("post-checkout")).unwrap();
+        let made = prepare(&spec, root.path(), "t1", None).unwrap();
+        assert!(has_branch(repo.path(), "agent/t1"));
+        made.remove();
+    }
+
     #[test]
     fn a_path_too_long_is_named_not_taken_for_a_missing_branch() {
         let ws = Path::new("C:/very/long/workspace/worktrees/0199e0c1-1111-7222-8333-944455556666");
@@ -2777,6 +2878,9 @@ mod gap_tests {
             "{why}"
         );
         assert!(!why.contains("does the branch"), "{why}");
+        // The ADE run's wording (item 6).
+        let why = why_not_made("fatal: '$GIT_DIR' too big", "HEAD", ws);
+        assert!(why.contains("path is too long"), "{why}");
         let why = why_not_made("fatal: invalid reference: nope", "nope", ws);
         assert!(why.contains("does the branch `nope` exist?"), "{why}");
     }
