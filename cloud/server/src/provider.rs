@@ -10,103 +10,10 @@ use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------- sizes
 
-#[derive(Clone, Debug, Serialize)]
-pub struct Size {
-    pub id: &'static str,
-    pub label: &'static str,
-    pub vcpu: u32,
-    pub memory_gb: u32,
-    pub disk_gb: u32,
-    pub fits: &'static str,
-    /// Sessions running at once: `[node] max_sessions` (decision 0009 §2).
-    pub max_sessions: u32,
-    /// Memory kept for the host: `[node] reserve_memory`.
-    pub reserve_memory: &'static str,
-    /// Each session's memory, derived on the node from the two above.
-    pub session_memory: &'static str,
-    /// Hetzner's monthly price for the server type.
-    pub provider_cents: i64,
-    /// Our monthly service fee.
-    pub fee_cents: i64,
-    pub total_cents: i64,
-    pub currency: &'static str,
-}
-
-#[allow(clippy::too_many_arguments)] // a table row, read positionally in SIZES below
-const fn size(
-    id: &'static str,
-    label: &'static str,
-    vcpu: u32,
-    memory_gb: u32,
-    disk_gb: u32,
-    fits: &'static str,
-    (max_sessions, reserve_memory, session_memory): (u32, &'static str, &'static str),
-    provider_cents: i64,
-    fee_cents: i64,
-) -> Size {
-    Size {
-        id,
-        label,
-        vcpu,
-        memory_gb,
-        disk_gb,
-        fits,
-        max_sessions,
-        reserve_memory,
-        session_memory,
-        provider_cents,
-        fee_cents,
-        total_cents: provider_cents + fee_cents,
-        currency: "EUR",
-    }
-}
-
-/// Figures from the Cloud design (CloudApp-00 `sizes()`): Hetzner's price in EUR
-/// plus our fee in EUR. The design's "$9/mo" is a rounded display figure; the
-/// server bills the exact EUR sum. Prices are an open question of decision 0005.
-/// Sessions, reserve and per-session memory are platform decision 0009 §2;
-/// cloud-init writes the first two into the node's `config.toml`.
-pub const SIZES: &[Size] = &[
-    size(
-        "cx22",
-        "Small",
-        2,
-        4,
-        40,
-        "up to 2 agents at once · 1.25 GiB memory each",
-        (2, "1g", "1.25 GiB"),
-        435,
-        400,
-    ),
-    size(
-        "cx32",
-        "Medium",
-        4,
-        8,
-        80,
-        "up to 3 agents at once · 2 GiB memory each",
-        (3, "1.5g", "2 GiB"),
-        809,
-        600,
-    ),
-    size(
-        "cx42",
-        "Large",
-        8,
-        16,
-        160,
-        "up to 5 agents at once · 2.5 GiB memory each",
-        (5, "2g", "2.5 GiB"),
-        1619,
-        900,
-    ),
-];
+/// The size catalogue is data ([`crate::sizes`], `CLOUD_SIZES`).
+pub use crate::sizes::{Size, catalogue as sizes, find_size};
 
 pub const REGIONS: &[&str] = &["fsn1", "nbg1", "hel1"];
-
-pub fn find_size(id: &str) -> Option<&'static Size> {
-    SIZES.iter().find(|s| s.id == id)
-}
 
 // ---------------------------------------------------------------- trait
 
@@ -489,7 +396,7 @@ pub struct CloudInitParams {
     /// The owner's SSH public keys (validated lines). Empty: no SSH at all.
     #[serde(default)]
     pub ssh_keys: Vec<String>,
-    /// The size id (`cx22`): picks the `[node]` limits written into the
+    /// The size name (`cx23`): picks the `[node]` limits written into the
     /// node's `config.toml`. Unknown or empty: the node derives them from
     /// the machine's memory, which gives the same row.
     #[serde(default)]

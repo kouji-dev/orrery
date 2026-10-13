@@ -671,9 +671,9 @@ async fn me_has_the_relay_display_currency_and_push_key() {
     assert_eq!(r.body["currency"], "EUR");
     assert_eq!(r.body["display_currency"], "USD");
     let small = &r.body["sizes"][0];
-    assert_eq!(small["total_cents"], 835);
+    assert_eq!(small["total_cents"], 999);
     assert_eq!(small["display"]["currency"], "USD");
-    assert_eq!(small["display"]["cents"], 902);
+    assert_eq!(small["display"]["cents"], 1079);
     assert_eq!(small["display"]["approximate"], true);
     let r = get(&app, "/api/v1/instances/sizes?currency=GBP", None).await;
     assert_eq!(r.body["sizes"][0]["display"]["currency"], "GBP");
@@ -1343,7 +1343,7 @@ async fn stripe_flow_card_subscription_cancel_and_webhook() {
                 "sk_test_1".into(),
                 base,
                 http(),
-                BTreeMap::from([("cx22".to_string(), "price_small".to_string())]),
+                BTreeMap::from([("cx23".to_string(), "price_small".to_string())]),
                 None,
             ))
         },
@@ -1355,7 +1355,7 @@ async fn stripe_flow_card_subscription_cancel_and_webhook() {
         &app,
         "/api/v1/instances",
         Some(&web),
-        json!({ "name": "box", "size": "cx22" }),
+        json!({ "name": "box", "size": "cx23" }),
     )
     .await;
     assert_eq!(r.status, StatusCode::PAYMENT_REQUIRED, "{}", r.text);
@@ -1414,7 +1414,7 @@ async fn stripe_flow_card_subscription_cancel_and_webhook() {
         &app,
         "/api/v1/instances",
         Some(&web),
-        json!({ "name": "box", "size": "cx22" }),
+        json!({ "name": "box", "size": "cx23" }),
     )
     .await;
     assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
@@ -1484,7 +1484,7 @@ async fn hetzner_request_shapes() {
         .mount(&server).await;
     Mock::given(method("POST")).and(path("/servers"))
         .and(body_partial_json(json!({
-            "name": "orrery-1", "server_type": "cx22", "location": "fsn1", "image": "ubuntu-24.04",
+            "name": "orrery-1", "server_type": "cx23", "location": "fsn1", "image": "ubuntu-24.04",
             "start_after_create": true, "firewalls": [{ "firewall": 77 }], "labels": { "orrery-instance": "i1" }
         })))
         .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "server": { "id": 42, "status": "initializing",
@@ -1559,12 +1559,16 @@ async fn hetzner_request_shapes() {
         install_url: "https://cloud.test/install.sh".into(),
         image: "img".into(),
         ssh_keys: vec![],
-        size: "cx22".into(),
+        size: "cx23".into(),
     });
     let info = h
         .create_server(CreateServer {
             name: "orrery-1".into(),
-            server_type: "cx22".into(),
+            // What the provisioner sends: the catalogue's server type for the size.
+            server_type: orrery_cloud::provider::find_size("cx23")
+                .unwrap()
+                .server_type
+                .clone(),
             location: "fsn1".into(),
             image: "ubuntu-24.04".into(),
             user_data: user_data.clone(),
@@ -1627,7 +1631,13 @@ async fn node_reports_keep_the_web_start_and_config_edits_hint_the_node() {
         .as_str()
         .unwrap()
         .to_string();
-    post(&app, &format!("/api/v1/node/commands/{cid}/ack"), Some(&node), json!({ "ok": true, "error": null })).await;
+    post(
+        &app,
+        &format!("/api/v1/node/commands/{cid}/ack"),
+        Some(&node),
+        json!({ "ok": true, "error": null }),
+    )
+    .await;
 
     // Exactly what `orrery node` heartbeats: no repo/agent, a title, `source`.
     let r = heartbeat(
@@ -1648,24 +1658,64 @@ async fn node_reports_keep_the_web_start_and_config_edits_hint_the_node() {
     assert_eq!(s["branch"], "main");
     assert_eq!(s["title"], "kouji/orrery · agent/x");
     // An absolute attach address, for a relay on another domain.
-    assert_eq!(s["attach_ws_url"], format!("wss://relay.test/client/{mid}/{sid}"));
+    assert_eq!(
+        s["attach_ws_url"],
+        format!("wss://relay.test/client/{mid}/{sid}")
+    );
     let me = get(&app, "/api/v1/me", Some(&web)).await.body;
-    assert_eq!(me["relay"]["attach_base_url"], "wss://relay.test/client", "{me}");
-    let m = get(&app, &format!("/api/v1/machines/{mid}"), Some(&web)).await.body;
+    assert_eq!(
+        me["relay"]["attach_base_url"], "wss://relay.test/client",
+        "{me}"
+    );
+    let m = get(&app, &format!("/api/v1/machines/{mid}"), Some(&web))
+        .await
+        .body;
     assert_eq!(m["extensions"][0]["source"], "builtin", "{m}");
     // A session the node stops reporting goes.
     heartbeat(&app, &node, json!({ "sessions": [] })).await;
-    assert!(get(&app, "/api/v1/sessions", Some(&web)).await.body["sessions"].as_array().unwrap().is_empty());
+    assert!(
+        get(&app, "/api/v1/sessions", Some(&web)).await.body["sessions"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
 
     // Every config write tells the node to fetch now.
-    let hints = |app: &TestApp| app.hint.sent.lock().unwrap().iter().filter(|(_, w)| w == "config").count();
+    let hints = |app: &TestApp| {
+        app.hint
+            .sent
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, w)| w == "config")
+            .count()
+    };
     let before = hints(&app);
-    let r = put(&app, "/api/v1/config", Some(&web), json!({ "key": "permissions.ask", "value": ["tool(git.push)"] })).await;
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "key": "permissions.ask", "value": ["tool(git.push)"] }),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(hints(&app), before + 1, "user layer → every machine");
-    put(&app, &format!("/api/v1/machines/{mid}/config"), Some(&web), json!({ "key": "extensions.git.enabled", "value": true })).await;
+    put(
+        &app,
+        &format!("/api/v1/machines/{mid}/config"),
+        Some(&web),
+        json!({ "key": "extensions.git.enabled", "value": true }),
+    )
+    .await;
     assert_eq!(hints(&app), before + 2, "machine layer → that machine");
-    let r = call(&app, Method::DELETE, "/api/v1/config/keys/permissions.ask", Some(&web), None).await;
+    let r = call(
+        &app,
+        Method::DELETE,
+        "/api/v1/config/keys/permissions.ask",
+        Some(&web),
+        None,
+    )
+    .await;
     assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.text);
     assert_eq!(hints(&app), before + 3, "a delete too");
     assert!(app.hint.sent.lock().unwrap().iter().all(|(m, _)| m == &mid));
@@ -1700,8 +1750,16 @@ fn cloud_init_runs_the_node_agents_contract() {
         .map(|l| format!("{}\n", &l[6..]))
         .collect();
     let toml: toml::Table = toml::from_str(&block).expect("config.toml parses");
-    assert_eq!(toml["node"]["max_sessions"].as_integer(), Some(3), "{block}");
-    assert_eq!(toml["node"]["reserve_memory"].as_str(), Some("1.5g"), "{block}");
+    assert_eq!(
+        toml["node"]["max_sessions"].as_integer(),
+        Some(3),
+        "{block}"
+    );
+    assert_eq!(
+        toml["node"]["reserve_memory"].as_str(),
+        Some("1.5g"),
+        "{block}"
+    );
     assert_eq!(toml["budget"]["maxUsd"].as_integer(), Some(10), "{block}");
     // Another size, another row; an unknown size leaves the node to derive them.
     let params = |size: &str| orrery_cloud::provider::CloudInitParams {
@@ -1715,23 +1773,44 @@ fn cloud_init_runs_the_node_agents_contract() {
         size: size.into(),
     };
     let small = orrery_cloud::provider::cloud_init(&params("cx22"));
-    assert!(small.contains("      max_sessions = 2\n      reserve_memory = \"1g\"\n"), "{small}");
+    assert!(
+        small.contains("      max_sessions = 2\n      reserve_memory = \"1g\"\n"),
+        "{small}"
+    );
     let unknown = orrery_cloud::provider::cloud_init(&params("cx99"));
-    assert!(!unknown.contains("max_sessions") && unknown.contains("      maxUsd = 10\n"), "{unknown}");
-    let rows: Vec<(u32, &str)> =
-        orrery_cloud::provider::SIZES.iter().map(|s| (s.max_sessions, s.fits)).collect();
+    assert!(
+        !unknown.contains("max_sessions") && unknown.contains("      maxUsd = 10\n"),
+        "{unknown}"
+    );
+    let rows: Vec<(u32, &str)> = orrery_cloud::provider::sizes()
+        .iter()
+        .map(|s| (s.max_sessions, s.fits.as_str()))
+        .collect();
     assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), [2, 3, 5]);
-    assert!(rows[0].1.starts_with("up to 2 agents at once") && rows[0].1.contains("1.25 GiB"), "{rows:?}");
+    assert!(
+        rows[0].1.starts_with("up to 2 agents at once") && rows[0].1.contains("1.25 GiB"),
+        "{rows:?}"
+    );
     let runcmd = ud.split("runcmd:\n").nth(1).unwrap();
-    let pull = runcmd.find("  - docker pull ghcr.io/kouji-dev/orrery-universal:2026.10\n").expect("pull");
+    let pull = runcmd
+        .find("  - docker pull ghcr.io/kouji-dev/orrery-universal:2026.10\n")
+        .expect("pull");
     // The install script joins, shreds the file and starts the node.
     let join = runcmd
         .find("  - curl -fsSL https://cloud.test/install.sh | ORRERY_JOIN_ENV=/etc/orrery/join.env sh\n")
         .expect("install + join");
-    let home = runcmd.find("  - export HOME=/root\n").expect("HOME for the node");
+    let home = runcmd
+        .find("  - export HOME=/root\n")
+        .expect("HOME for the node");
     assert!(home < pull && pull < join, "{runcmd}");
-    assert!(!runcmd.contains("orrery node"), "no direct orrery call: {runcmd}");
-    assert_eq!(orrery_cloud::config::DEFAULT_INSTALL_URL, "https://orrery.kouji.dev/install.sh");
+    assert!(
+        !runcmd.contains("orrery node"),
+        "no direct orrery call: {runcmd}"
+    );
+    assert_eq!(
+        orrery_cloud::config::DEFAULT_INSTALL_URL,
+        "https://orrery.kouji.dev/install.sh"
+    );
 }
 
 /// Not a check: renders the user data for a local boot of the template
@@ -1745,7 +1824,8 @@ fn cloud_init_user_data_for_a_local_boot() {
         std::env::var("ORRERY_CLOUD_INIT_PARAMS").expect("ORRERY_CLOUD_INIT_PARAMS=<params.json>"),
     );
     let params: orrery_cloud::provider::CloudInitParams =
-        serde_json::from_str(&std::fs::read_to_string(&path).expect("read params")).expect("CloudInitParams JSON");
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("read params"))
+            .expect("CloudInitParams JSON");
     let out = path.with_file_name("user-data");
     std::fs::write(&out, orrery_cloud::provider::cloud_init(&params)).expect("write user-data");
     println!("{}", out.display());
@@ -1758,19 +1838,45 @@ async fn relay_ticket_is_short_bound_and_reaches_no_api() {
     let app = TestApp::new();
     let web = sign_in(&app, "t@example.com").await;
     let (_node, mid) = pair_node(&app, &web, "box").await;
-    let r = post(&app, "/api/v1/relay/ticket", Some(&web), json!({ "machine_id": mid, "session_id": "s-1" })).await;
+    let r = post(
+        &app,
+        "/api/v1/relay/ticket",
+        Some(&web),
+        json!({ "machine_id": mid, "session_id": "s-1" }),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(r.body["expires_in"], 60);
-    assert_eq!(r.body["attach_ws_url"], format!("wss://relay.test/client/{mid}/s-1"));
+    assert_eq!(
+        r.body["attach_ws_url"],
+        format!("wss://relay.test/client/{mid}/s-1")
+    );
     let ticket = r.body["ticket"].as_str().unwrap().to_string();
-    let v = post(&app, "/api/v1/relay/verify", Some("relay-secret"), json!({ "token": ticket })).await;
+    let v = post(
+        &app,
+        "/api/v1/relay/verify",
+        Some("relay-secret"),
+        json!({ "token": ticket }),
+    )
+    .await;
     assert_eq!(v.status, StatusCode::OK, "{}", v.text);
     assert_eq!(v.body["scope"], "client");
     assert_eq!(v.body["machine_id"], mid.as_str());
     assert_eq!(v.body["session_id"], "s-1");
     let r = get(&app, "/api/v1/machines", Some(&ticket)).await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN, "a ticket is not an API token: {}", r.text);
-    let r = post(&app, "/api/v1/relay/ticket", Some(&web), json!({ "machine_id": "not-mine" })).await;
+    assert_eq!(
+        r.status,
+        StatusCode::FORBIDDEN,
+        "a ticket is not an API token: {}",
+        r.text
+    );
+    let r = post(
+        &app,
+        "/api/v1/relay/ticket",
+        Some(&web),
+        json!({ "machine_id": "not-mine" }),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
 }
 
@@ -1787,14 +1893,88 @@ async fn permission_keys_take_the_per_action_form_or_the_lists() {
         ("permissions.pr", json!("allow")),
         ("permissions.ask", json!(["tool(git.push)"])),
     ] {
-        let r = put(&app, "/api/v1/config", Some(&web), json!({ "key": k, "value": v })).await;
+        let r = put(
+            &app,
+            "/api/v1/config",
+            Some(&web),
+            json!({ "key": k, "value": v }),
+        )
+        .await;
         assert_eq!(r.status, StatusCode::OK, "{k}: {}", r.text);
     }
-    let r = put(&app, "/api/v1/config", Some(&web), json!({ "key": "permissions.shell", "value": "sometimes" })).await;
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "key": "permissions.shell", "value": "sometimes" }),
+    )
+    .await;
     assert_eq!(r.body["error"], "bad_value", "{}", r.text);
-    let r = put(&app, "/api/v1/config", Some(&web), json!({ "key": "permissions.docker", "value": "ask" })).await;
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "key": "permissions.docker", "value": "ask" }),
+    )
+    .await;
     assert_eq!(r.body["error"], "bad_key", "{}", r.text);
     assert!(r.text.contains("permissions.shell"), "{}", r.text);
-    let r = put(&app, "/api/v1/config", Some(&web), json!({ "key": "permissions.allow", "value": "tool(*)" })).await;
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "key": "permissions.allow", "value": "tool(*)" }),
+    )
+    .await;
     assert_eq!(r.body["error"], "bad_value", "{}", r.text);
+}
+
+/// The node refuses a start (`node.max_sessions` reached): the session is
+/// marked failed with the node's reason as its last error, stays listed
+/// past the next heartbeat so the person reads it, and stopping it removes it.
+#[tokio::test]
+async fn a_start_the_node_refuses_shows_why() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "refused@example.com").await;
+    let (node, mid) = pair_node(&app, &web, "box").await;
+    heartbeat(&app, &node, json!({ "sessions": [] })).await;
+    let r = post(
+        &app,
+        "/api/v1/sessions",
+        Some(&web),
+        json!({ "machine_id": mid, "repo": "r", "agent": "a", "prompt": "hi" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    let sid = r.body["id"].as_str().unwrap().to_string();
+    let cid = get(&app, "/api/v1/node/commands", Some(&node)).await.body["commands"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let why = "`node.max_sessions = 2`: 2 sessions are already running on this machine";
+    let r = post(
+        &app,
+        &format!("/api/v1/node/commands/{cid}/ack"),
+        Some(&node),
+        json!({ "ok": false, "error": why }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    heartbeat(&app, &node, json!({ "sessions": [] })).await;
+    let r = get(&app, "/api/v1/sessions", Some(&web)).await;
+    let s = &r.body["sessions"][0];
+    assert_eq!(s["id"], sid.as_str(), "kept past the heartbeat: {}", r.text);
+    assert_eq!(s["state"], "failed");
+    assert_eq!(s["metrics"]["last_error"], why);
+    let r = post(
+        &app,
+        &format!("/api/v1/sessions/{mid}/{sid}/stop"),
+        Some(&web),
+        json!({}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    assert_eq!(r.body["state"], "cancelled");
+    let r = get(&app, "/api/v1/sessions", Some(&web)).await;
+    assert!(r.body["sessions"].as_array().unwrap().is_empty());
 }

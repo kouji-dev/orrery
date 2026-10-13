@@ -6012,6 +6012,7 @@ dependencies = [
  "hkdf",
  "hmac",
  "lettre",
+ "orrery-relay",
  "p256",
  "reqwest 0.13.4",
  "rusqlite",

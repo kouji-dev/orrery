@@ -4,26 +4,45 @@ What one cloud session may use, what the node notices by itself and what it does
 are isolated today and later. The settled defaults are [decision 0009](decisions/0009-session-limits.md);
 this page is the research behind them (plan [07](plans/07-cloud-instance.md)). Researched 2026-10-13.
 
-Status: **defaults and rules settled; the code still runs the placeholders** (4 GiB, 2 CPUs, 1024
-PIDs, 20 GiB — `orrery-runner` `Limits::default`, release-readiness entry 15). Every key below
-marked *to build* is a target, not yet read by the node.
+Status: **defaults, keys, admission, retention and the diagnosis loop built** (`orrery-config`
+`[node]`/`[session]`, `orrery-runner` `Limits::from_config`/`for_repo`, the node's
+`cmd::node_limits` and `cmd::node_sessions`; release-readiness §1 "Limits keys"). Not built: the
+hard disk quota and the egress allow-list (§5), a hung *tool* past `toolTimeoutMs` (the harness's
+own budget), sidecar limits. Nothing here has run on a paid instance yet.
 
 ## 1 · What an instance has
 
-The sizes `cloud/server` offers (`server/provider.rs` `SIZES`), with the prices it bills today:
+The sizes `cloud/server` offers (built-in catalogue `server/src/sizes.rs`, the same rows in
+[`cloud/sizes.toml`](../cloud/sizes.toml); `CLOUD_SIZES` names a file that replaces it), with the
+prices it bills today:
 
-| Size | Hetzner type | vCPU | RAM | Disk | Hetzner €/mo | Our fee €/mo | Total €/mo |
+| Size | Hetzner type (API `server_type`) | vCPU | RAM | Disk | Hetzner €/mo incl. IPv4 | Our fee €/mo | Total €/mo |
 |---|---|---|---|---|---|---|---|
-| Small | `cx22` | 2 | 4 GB | 40 GB | 4.35 | 4.00 | **8.35** |
-| Medium | `cx32` | 4 | 8 GB | 80 GB | 8.09 | 6.00 | **14.09** |
-| Large | `cx42` | 8 | 16 GB | 160 GB | 16.19 | 9.00 | **25.19** |
+| Small | `cx23` | 2 | 4 GB | 40 GB | 5.99 | 4.00 | **9.99** |
+| Medium | `cx33` | 4 | 8 GB | 80 GB | 8.99 | 6.00 | **14.99** |
+| Large | `cx43` | 8 | 16 GB | 160 GB | 16.49 | 9.00 | **25.49** |
 
-**Caveat on the provider side.** Third-party trackers report that Hetzner replaced the CX22–CX42
-line with CX23/CX33/CX43 (same vCPU/RAM/disk) and raised prices in 2026; figures disagree by about
-€2/month per tier and one reports "currently not available" on the cost-optimized lines in August
-2026 ([bitdoze](https://www.bitdoze.com/hetzner-cloud-cost-optimized-plans),
-[findstack](https://findstack.com/resources/hetzner-price-increase-2026)). Check the server type
-ids and prices against Hetzner's API before the first paid instance (decision 0005 open question).
+**Provider side, verified 2026-10-13.** Hetzner replaced the CX Gen2 line (`cx22`/`cx32`/`cx42`,
+now on its [deprecated plans](https://docs.hetzner.com/cloud/servers/deprecated-plans/) page) with
+CX Gen3 `cx23`/`cx33`/`cx43`, same vCPU/RAM/disk, shared Intel/AMD, 20 TB traffic, Germany/Finland
+only ([cost-optimized page](https://www.hetzner.com/cloud/cost-optimized/),
+[Cloudfleet on CX Gen3](https://cloudfleet.ai/blog/partner-news/2025-10-hetzner-cloud-introduces-new-shared-vcpu-server-families-cx-gen3-and-cpx-gen2/)).
+Prices are Hetzner's own [15 June 2026 adjustment](https://docs.hetzner.com/general/infrastructure-and-availability/price-adjustment/)
+(new orders and rescales; VAT and IPv4 excluded): CX23 €3.99 → **€5.49**, CX33 €6.49 → **€8.49**,
+CX43 €11.99 → **€15.99** (CX53 €29.49; Arm CAX11/21/31 €5.99/10.49/20.99; AMD CPX22/32/42
+€19.49/35.49/69.49). A primary IPv4 is **€0.50/mo** ([primary IPs](https://docs.hetzner.com/cloud/servers/primary-ips/overview/));
+an instance gets one, so the provider figure above includes it (CostGoat's
+[calculator](https://costgoat.com/pricing/hetzner) lists the same €5.99/8.99/16.49 incl. IPv4).
+Earlier figures in this page (€4.35/8.09/16.19, pre-April 2026) are gone. The fee per size is
+unchanged (decision 0005: provider + our margin), so each total rose by the provider's rise.
+
+Not checked here, and needed before the first paid instance (release-readiness "Hetzner
+untested"): **availability** — on 2026-10-13 hetzner.com shows every cost-optimized and regular
+type as "currently unavailable", and third parties report the CX line out of stock since mid-2026
+([AgentDeals](https://agentdeals.dev/hetzner-pricing-2026)); and the API names, which Hetzner
+writes lowercase (`cx23`) — confirm with `GET /v1/server_types?name=cx23` (and its `deprecation`
+per location) on the manual run. The `server_type` and price are one edit to the catalogue file,
+never a release; `aliases` keep `cx22`/`cx32`/`cx42` resolving for instances ordered before.
 
 What is not available to sessions:
 
@@ -71,10 +90,10 @@ overcommitted, with equal CPU shares so contention is fair. A hibernated session
 | What | Default | Key | Today |
 |---|---|---|---|
 | Idle → hibernate (container stopped, layer kept) | 15 min | `node.idle_minutes` | built |
-| Hibernated, no message → removed | 14 days; notified 2 days before | `node.retain_days` | to build |
+| Hibernated, no message → removed | 14 days; notified 2 days before | `node.retain_days` | built (hourly sweep) |
 | One run (a turn) wall clock | 60 min | `[budget] wallClockMs = 3600000` | key exists; cloud-init to write it |
 | One tool call | 10 min | `[budget] toolTimeoutMs = 600000` | key exists; cloud-init to write it |
-| Stalled run: no frame while running | 10 min | `session.stall_minutes` | to build |
+| Stalled run: no frame while running | 10 min | `session.stall_minutes` | built (checked every 10 s) |
 | Consent | held until its deadline (entry 73) | — | built |
 
 A removal never loses pushed work; a session with unpushed commits is not removed by age, only
@@ -84,9 +103,9 @@ flagged ("unpushed work, 14 days idle — push or end it").
 
 | Size | €/mo | Running slots | € per slot / mo | Provider tokens |
 |---|---|---|---|---|
-| Small | 8.35 | 2 | 4.18 | the user's own keys (decision 0007) |
-| Medium | 14.09 | 3 | 4.70 | same |
-| Large | 25.19 | 5 | 5.04 | same |
+| Small | 9.99 | 2 | 5.00 | the user's own keys (decision 0007) |
+| Medium | 14.99 | 3 | 5.00 | same |
+| Large | 25.49 | 5 | 5.10 | same |
 
 The instance is flat-priced; the variable cost is model tokens on the user's keys. Default guard:
 `[budget] maxUsd = 10` per run, written by cloud-init into the instance's `config.toml`, editable
@@ -101,12 +120,12 @@ decision 0003). Unset means "derived from the machine".
 ```toml
 [node]
 sessions = "container"
-max_sessions = 3          # running at once; memory per session follows      (to build)
-reserve_memory = "1.5g"   # kept for the host                                  (to build)
-idle_minutes = 15         # hibernate after                                    (built)
-retain_days = 14          # remove a hibernated session after                  (to build)
+max_sessions = 3          # running at once; memory per session follows
+reserve_memory = "1.5g"   # kept for the host
+idle_minutes = 15         # hibernate after
+retain_days = 14          # remove a hibernated session after
 
-[session]                 # defaults for every container session              (to build)
+[session]                 # defaults for every container session
 memory = "2g"             # unset: (RAM − reserve) / max_sessions
 cpus = 2
 pids = 4096
@@ -126,6 +145,17 @@ A repo's `[resources]` overrides `[session]` for that repo, capped as in §2.
 
 Each diagnosis is one line the person reads in the session (drawn by every client), naming the
 cause, the limit and the key that changes it. "Notify" is the existing "needs you" push (entry 73).
+
+**How it is built.** The rules are `orrery-cli` `cmd::node_limits` (pure, unit-tested); the
+container node feeds them every 10 s (`stats_loop`): the cgroup's `memory.events`/`pids.events`
+read inside the container, the hub's run state and last frame, and every 5 min the layer's
+`SizeRw` plus `du` of `/work` and `df` of the disk it is on. A diagnosis rides the existing
+`orrery.session.setup` event as phase `diagnosis` (`{cause, level, text, key}`) — every client
+already folds that event (`SetupView`), and draws it as one line under a `setup` row — is written
+to the session's log (the web app's Activity) and, when the rule says notify, is pushed through
+`/node/notify` by the next heartbeat. Not built from the table: a tool past `toolTimeoutMs` (the
+harness ends it itself); `serve`'s own exit code (it runs under `docker exec`, so an OOM is read
+off the cgroup counter instead of `OOMKilled`).
 
 | Signal | How the node sees it | What it does |
 |---|---|---|

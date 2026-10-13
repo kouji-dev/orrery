@@ -107,7 +107,7 @@ export function machineView(m: Machine, inp: ViewInputs): MachineView {
   if (isInstance && size) sizeLine = `${size.label} · ${size.vcpu} vCPU · ${size.memory_gb} GB`;
   let priceDetail = "yours";
   if (isInstance && inst) {
-    priceDetail = `Hetzner ${inst.size.toUpperCase()} ${money(inst.price.provider_cents, currency)} + service ${money(inst.price.fee_cents, currency)}`;
+    priceDetail = `Hetzner ${(inst.server_type ?? inst.size).toUpperCase()} ${money(inst.price.provider_cents, currency)} + service ${money(inst.price.fee_cents, currency)}`;
     if (inst.price.display?.approximate) priceDetail += ` · billed ${monthly(inst.price.monthly_cents, currency)}`;
   }
   const display = inst?.price.display ?? null;

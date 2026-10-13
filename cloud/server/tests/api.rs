@@ -956,7 +956,7 @@ async fn instance_create_to_ready_with_mock_provider_and_billing() {
         .body;
     assert_eq!(m["kind"], "instance");
     assert_eq!(m["presence"], "online");
-    assert_eq!(m["instance"]["monthly_cents"], 835);
+    assert_eq!(m["instance"]["monthly_cents"], 999);
     let r = call(
         &app,
         Method::DELETE,
@@ -1620,4 +1620,263 @@ async fn token_revoke_client_cannot_sign_out_the_browser() {
     )
     .await;
     assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.text);
+}
+
+// ---------------------------------------------------------------- limits
+
+/// One request as built, read back like `call`.
+async fn send(app: &TestApp, req: Request<Body>) -> Resp {
+    let resp = app.router().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    let body = serde_json::from_str(&text).unwrap_or(Value::Null);
+    Resp {
+        status,
+        body,
+        text,
+        headers,
+    }
+}
+
+fn assert_too_large(r: &Resp, max: usize, knob: &str) {
+    assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.text);
+    assert_eq!(r.body["error"], "too_large", "{}", r.text);
+    let msg = r.body["message"].as_str().unwrap();
+    assert!(
+        msg.contains(&max.to_string()) && msg.contains(knob),
+        "{msg}"
+    );
+}
+
+/// Over `CLOUD_MAX_BODY`: `413` JSON naming the limit, whether the size is
+/// declared or the body streams; config uploads and logs ingest have their own.
+#[tokio::test]
+async fn body_limit_413_names_the_setting_and_routes_have_their_own() {
+    use orrery_cloud::web::WebLimits;
+    let app = TestApp::new();
+    assert_eq!(
+        app.state.limiter.limits().max_body,
+        1 << 20,
+        "1 MiB by default"
+    );
+    let web = sign_in(&app, "ada@example.com").await;
+    app.state.limiter.set_limits(WebLimits {
+        max_body: 64,
+        max_config_body: 4096,
+        max_logs_body: 128,
+        ..WebLimits::default()
+    });
+    let big = json!({ "email": "x".repeat(200) });
+
+    // No Content-Length: the body is read up to the limit, then refused.
+    let r = post(&app, "/api/v1/auth/magic/start", None, big.clone()).await;
+    assert_too_large(&r, 64, "CLOUD_MAX_BODY");
+
+    // Declared: refused before a byte is read.
+    let text = big.to_string();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/magic/start")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CONTENT_LENGTH, text.len())
+        .body(Body::from(text))
+        .unwrap();
+    assert_too_large(&send(&app, req).await, 64, "CLOUD_MAX_BODY");
+
+    // A config upload takes its own, larger ceiling...
+    let cfg = json!({ "toml": format!("# {}\n", "x".repeat(200)) });
+    let r = call(&app, Method::PUT, "/api/v1/config", Some(&web), Some(cfg)).await;
+    assert_ne!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.text);
+    let r = call(
+        &app,
+        Method::PUT,
+        "/api/v1/config",
+        Some(&web),
+        Some(json!({ "toml": "x".repeat(5000) })),
+    )
+    .await;
+    assert_too_large(&r, 4096, "CLOUD_MAX_CONFIG_BODY");
+    // ...and so does logs ingest.
+    let r = post(
+        &app,
+        "/api/v1/node/commands/c1/ack",
+        Some("ocn_nobody"),
+        json!({ "logs": "x".repeat(200) }),
+    )
+    .await;
+    assert_too_large(&r, 128, "CLOUD_MAX_LOGS_BODY");
+
+    // Under the limit, the route answers as before.
+    let r = post(
+        &app,
+        "/api/v1/auth/magic/start",
+        None,
+        json!({ "email": "b@x.io" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+
+    // axum's own 2 MiB cut is off: a 3 MiB config upload reaches the route at the defaults.
+    app.state.limiter.set_limits(WebLimits::default());
+    let r = call(
+        &app,
+        Method::PUT,
+        "/api/v1/config",
+        Some(&web),
+        Some(json!({ "toml": format!("# {}\n", "x".repeat(3 << 20)) })),
+    )
+    .await;
+    assert_ne!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.text);
+}
+
+fn assert_limited(r: &Resp, knob: &str) {
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.text);
+    assert_eq!(r.body["error"], "rate_limited", "{}", r.text);
+    let wait: u64 = r.headers[header::RETRY_AFTER]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(wait >= 1, "{wait}");
+    let msg = r.body["message"].as_str().unwrap();
+    assert!(msg.contains(knob) && msg.contains("wait"), "{msg}");
+}
+
+/// Writes are limited per token and per address (`429` + `Retry-After`,
+/// naming the setting); reads are not; the relay's own calls are exempt;
+/// `X-Forwarded-For` counts only with `CLOUD_TRUST_FORWARDED`.
+#[tokio::test]
+async fn rate_limit_writes_per_token_per_address_and_forwarded() {
+    use orrery_cloud::web::WebLimits;
+    let app = TestApp::new();
+    let d = app.state.limiter.limits();
+    assert_eq!(
+        (d.writes_per_ip, d.writes_per_token, d.polls_per_minute),
+        (600, 300, 60),
+        "the documented defaults"
+    );
+    let ada = sign_in(&app, "ada@example.com").await;
+    let bob = sign_in(&app, "bob@example.com").await;
+    app.state.limiter.set_limits(WebLimits {
+        writes_per_token: 3,
+        ..WebLimits::default()
+    });
+    async fn patch(app: &TestApp, t: &str) -> Resp {
+        call(app, Method::PATCH, "/api/v1/me", Some(t), Some(json!({}))).await
+    }
+    for _ in 0..3 {
+        let r = patch(&app, &ada).await;
+        assert_ne!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.text);
+    }
+    assert_limited(&patch(&app, &ada).await, "CLOUD_WRITE_RATE_LIMIT_TOKEN");
+    // Reads go on; another token has its own bucket.
+    assert_eq!(
+        get(&app, "/api/v1/me", Some(&ada)).await.status,
+        StatusCode::OK
+    );
+    assert_ne!(
+        patch(&app, &bob).await.status,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+
+    // Per address, by the last X-Forwarded-For hop when trusted.
+    let fwd = |ip: &str| {
+        Request::builder()
+            .method(Method::POST)
+            .uri("/api/v1/auth/logout")
+            .header("x-forwarded-for", format!("198.51.100.1, {ip}"))
+            .body(Body::empty())
+            .unwrap()
+    };
+    app.state.limiter.set_limits(WebLimits {
+        writes_per_ip: 2,
+        trust_forwarded: true,
+        ..WebLimits::default()
+    });
+    for _ in 0..2 {
+        let r = send(&app, fwd("203.0.113.5")).await;
+        assert_ne!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.text);
+    }
+    assert_limited(
+        &send(&app, fwd("203.0.113.5")).await,
+        "CLOUD_WRITE_RATE_LIMIT_IP",
+    );
+    let r = send(&app, fwd("203.0.113.6")).await;
+    assert_ne!(
+        r.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "another address: {}",
+        r.text
+    );
+    // Untrusted, the header is ignored: every caller is the one peer.
+    app.state.limiter.set_limits(WebLimits {
+        writes_per_ip: 2,
+        ..WebLimits::default()
+    });
+    let mut last = StatusCode::OK;
+    for i in 0..3 {
+        last = send(&app, fwd(&format!("192.0.2.{i}"))).await.status;
+    }
+    assert_eq!(
+        last,
+        StatusCode::TOO_MANY_REQUESTS,
+        "a spoofed hop does not reset the bucket"
+    );
+
+    // The relay speaks for every client: its token skips the write buckets.
+    for _ in 0..5 {
+        let r = post(
+            &app,
+            "/api/v1/relay/verify",
+            Some("relay-secret"),
+            json!({ "token": "occ_x" }),
+        )
+        .await;
+        assert_ne!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.text);
+    }
+
+    // Counted for /metrics.
+    let text = app.state.metrics.render(&Default::default());
+    assert!(
+        text.contains(
+            "orrery_cloud_limited_total{reason=\"rate_limited\",limit=\"writes-token\"} 1"
+        ),
+        "{text}"
+    );
+}
+
+/// `/pair/poll` and `/relay/ticket` have their own per-address bucket.
+#[tokio::test]
+async fn rate_limit_pair_poll_and_relay_ticket() {
+    use orrery_cloud::web::WebLimits;
+    let app = TestApp::new();
+    app.state.limiter.set_limits(WebLimits {
+        polls_per_minute: 2,
+        ..WebLimits::default()
+    });
+    let poll = || {
+        post(
+            &app,
+            "/api/v1/pair/poll",
+            None,
+            json!({ "device_code": "nope" }),
+        )
+    };
+    for _ in 0..2 {
+        let r = poll().await;
+        assert_ne!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.text);
+    }
+    assert_limited(&poll().await, "CLOUD_POLL_RATE_LIMIT");
+    for _ in 0..2 {
+        let r = post(&app, "/api/v1/relay/ticket", None, json!({})).await;
+        assert_ne!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.text);
+    }
+    assert_limited(
+        &post(&app, "/api/v1/relay/ticket", None, json!({})).await,
+        "CLOUD_POLL_RATE_LIMIT",
+    );
 }

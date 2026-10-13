@@ -29,8 +29,8 @@ use crate::error::{ApiError, ApiResult};
 use crate::integrations::BillingLine;
 use crate::new_id;
 use crate::provider::{
-    CloudInitParams, CloudProvider, CreateFirewall, CreateServer, REGIONS, SIZES, ServerStatus,
-    cloud_init, find_size,
+    CloudInitParams, CloudProvider, CreateFirewall, CreateServer, REGIONS, ServerStatus,
+    cloud_init, find_size, sizes as size_catalogue,
 };
 use std::sync::Arc;
 
@@ -82,7 +82,7 @@ pub async fn sizes(
         }
         (None, None) => currency::BILLING.to_string(),
     };
-    let sizes: Vec<Value> = SIZES
+    let sizes: Vec<Value> = size_catalogue()
         .iter()
         .map(|s| {
             let mut v = serde_json::to_value(s).unwrap_or(Value::Null);
@@ -132,7 +132,8 @@ fn instance_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "id": r.get::<_, String>(0)?,
         "name": r.get::<_, String>(1)?,
         "size": size,
-        "size_label": find_size(&size).map(|s| s.label),
+        "size_label": find_size(&size).map(|s| s.label.clone()),
+        "server_type": find_size(&size).map(|s| s.server_type.clone()),
         "region": r.get::<_, String>(3)?,
         "provider": r.get::<_, String>(4)?,
         "provider_server_id": r.get::<_, Option<String>>(5)?,
@@ -243,7 +244,7 @@ pub async fn create(
         ));
     }
     let size = find_size(&b.size).ok_or_else(|| {
-        let ids: Vec<&str> = SIZES.iter().map(|s| s.id).collect();
+        let ids: Vec<&str> = size_catalogue().iter().map(|s| s.id.as_str()).collect();
         ApiError::bad_request(
             "bad_size",
             format!(
@@ -348,7 +349,7 @@ async fn start_billing(
     let now = state.now();
     let line = BillingLine {
         instance_id: instance_id.to_string(),
-        size: size.id.to_string(),
+        size: size.id.clone(),
         description: description.clone(),
         amount_cents: size.total_cents,
         currency: size.currency.to_string(),
@@ -362,7 +363,7 @@ async fn start_billing(
         account_id.to_string(),
         instance_id.to_string(),
         size.total_cents,
-        size.currency,
+        size.currency.clone(),
     );
     state
         .db
@@ -508,6 +509,16 @@ pub async fn provision(state: AppState, instance_id: String, join_token: String)
     let Ok((account_id, size, region)) = row else {
         return;
     };
+    // The VPS is created as the size's provider server type, which the
+    // catalogue may have moved since the instance was ordered (`CLOUD_SIZES`).
+    let Some(server_type) = find_size(&size).map(|s| s.server_type.clone()) else {
+        return fail(
+            &state,
+            &instance_id,
+            &format!("size `{size}` is not in the size catalogue (CLOUD_SIZES) any more: create the instance again with a size it lists"),
+        )
+        .await;
+    };
     let iid = instance_id.clone();
     let ssh_keys = state
         .db
@@ -558,7 +569,7 @@ pub async fn provision(state: AppState, instance_id: String, join_token: String)
     // Provider names are global to our project, so the user's name is a label.
     let req = CreateServer {
         name: format!("orrery-{}", instance_id.replace('-', "")),
-        server_type: size,
+        server_type,
         location: region,
         image: "ubuntu-24.04".into(),
         user_data,

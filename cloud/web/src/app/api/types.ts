@@ -163,6 +163,8 @@ export type InstanceState = "creating" | "installing" | "joining" | "ready" | "o
 export interface InstanceSize {
   id: string;
   label: string;
+  /** The provider's server type the VPS is created as (Hetzner `cx23`); the catalogue is `CLOUD_SIZES`. */
+  server_type?: string;
   vcpu: number;
   memory_gb: number;
   disk_gb: number;
@@ -207,6 +209,7 @@ export interface Instance {
   name: string;
   size: string;
   size_label: string | null;
+  server_type?: string | null;
   region: string;
   provider: string;
   provider_server_id: string | null;

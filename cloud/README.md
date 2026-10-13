@@ -49,7 +49,8 @@ it, and ports 80 and 443 open. Instances need a Hetzner Cloud project; billing n
      `VAPID_PRIVATE_KEY`, set `VAPID_SUBJECT` to a contact (`mailto:`).
    - Instances: `HETZNER_TOKEN` (read/write API token of the project).
    - Billing: `STRIPE_SECRET_KEY`; one monthly EUR price per size in `STRIPE_PRICES`
-     (`cx22=price_…,cx32=price_…,cx42=price_…`) or a product in `STRIPE_PRODUCT` (inline prices
+     keyed by size name (`cx23=price_…,cx33=price_…,cx43=price_…`, the names in `CLOUD_SIZES` /
+     [`sizes.toml`](sizes.toml); an old name like `cx22` is not looked up: its price was the old one) or a product in `STRIPE_PRODUCT` (inline prices
      from the size table). Add a webhook endpoint `https://<CLOUD_DOMAIN>/api/v1/billing/stripe/webhook`
      with the events `payment_method.attached`, `customer.subscription.deleted`,
      `invoice.payment_failed` and `invoice.paid`; set `STRIPE_WEBHOOK_SECRET` to its signing secret.
@@ -119,6 +120,7 @@ volume is removed. Port 80's redirect drops a non-default port: use the https UR
 | `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | unset | Web Push; `orrery-cloud vapid-keys` makes a key |
 | `HETZNER_TOKEN` | unset | Cloud instances |
 | `HETZNER_FIREWALL_ID` | unset | An extra firewall of yours on every instance (each instance also gets its own) |
+| `CLOUD_SIZES` | unset → built-in table | Path to a size catalogue in the format of [`sizes.toml`](sizes.toml) (name, label, Hetzner `server_type`, specs, `provider_cents`, `fee_cents`, `max_sessions`, `reserve_memory`): a provider rename or new price is a file edit and a restart. In compose the path is inside the container: put the file in the data volume (`/data/sizes.toml`) |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | unset | Billing; unset → recording mock (dev only with instances) |
 | `STRIPE_PRICES`, `STRIPE_PRODUCT` | unset | Price per size, or a product for inline prices |
 | `STRIPE_API_BASE` | `https://api.stripe.com` | Tests only |

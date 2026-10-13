@@ -123,7 +123,7 @@ export function normalizeCode(raw: string): string {
           } @else {
             <div class="size-grid" role="radiogroup" aria-label="Size">
               @for (z of store.sizeList(); track z.id) {
-                <button type="button" role="radio" class="size" [class.selected]="size() === z.id" [attr.aria-checked]="size() === z.id" (click)="size.set(z.id)">
+                <button type="button" role="radio" class="size" [class.selected]="chosen()?.id === z.id" [attr.aria-checked]="chosen()?.id === z.id" (click)="size.set(z.id)">
                   <span class="size-top"><b class="w500">{{ z.label }}</b><span class="size-price mono">{{ shownMonthly(z.display, z.total_cents, z.currency) }}</span></span>
                   <span class="mono small ink2">{{ spec(z) }}</span>
                   <span class="small muted">{{ z.fits }}</span>
@@ -147,7 +147,7 @@ export function normalizeCode(raw: string): string {
           </div>
           @if (chosen(); as z) {
             <div class="breakdown">
-              <span class="k">Hetzner {{ z.id }}</span><span class="v">{{ money(z.provider_cents, z.currency) }}/mo</span>
+              <span class="k">Hetzner {{ z.server_type ?? z.id }}</span><span class="v">{{ money(z.provider_cents, z.currency) }}/mo</span>
               <span class="k">Orrery service</span><span class="v">{{ money(z.fee_cents, z.currency) }}/mo</span>
               <span class="k">You pay</span><span class="v"><b class="price mono">{{ shownMonthly(z.display, z.total_cents, z.currency) }}</b>@if (z.display?.approximate) { <span class="faint"> · billed {{ monthly(z.total_cents, z.currency) }}</span>} · first invoice today, then monthly</span>
               <span class="k">Providers</span><span class="v trunc">your keys set in Orrery Cloud are synced to it on first boot</span>
@@ -220,7 +220,8 @@ export class AddMachinePage {
   protected readonly pairedName = computed(() => this.store.machines().find((m) => m.id === this.pairedId())?.name ?? this.pairInfo()?.name ?? "machine");
 
   // ── instance ─────────────────────────────────────────────────────────
-  protected readonly size = signal("cx22");
+  /** The picked size; empty (or a name the catalogue no longer has) picks the first. */
+  protected readonly size = signal("");
   protected readonly region = signal("fsn1");
   protected readonly name = signal("");
   protected readonly nameEdited = signal(false);
@@ -235,7 +236,10 @@ export class AddMachinePage {
   protected readonly creating = computed(() => this.instance() !== null);
   protected readonly ready = computed(() => this.instance()?.state === "ready");
   protected readonly regions = computed(() => this.store.sizes()?.regions ?? ["fsn1", "nbg1", "hel1"]);
-  protected readonly chosen = computed(() => this.store.sizeList().find((z) => z.id === this.size()) ?? null);
+  protected readonly chosen = computed(() => {
+    const list = this.store.sizeList();
+    return list.find((z) => z.id === this.size()) ?? list.at(0) ?? null;
+  });
   protected readonly validName = computed(() => /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/.test(this.name()));
   protected readonly steps = computed(() => {
     const inst = this.instance();

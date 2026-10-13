@@ -19,6 +19,7 @@ pub mod mail;
 pub mod metrics;
 pub mod provider;
 pub mod rotate;
+pub mod sizes;
 pub mod routes;
 pub mod stripe;
 pub mod testing;
