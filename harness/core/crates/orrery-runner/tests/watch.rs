@@ -102,3 +102,34 @@ fn watch_diff_file_without_git_counts_lines_as_added() {
     let c = watch::diff_file(dir.path(), "f.txt").unwrap();
     assert_eq!((c.kind, c.add, c.del), (ChangeKind::Added, 3, 0));
 }
+
+/// A `serve` running in the workspace writes its session store, audit and
+/// task logs under `.orrery/`: none of it is the agent's work. The files a
+/// person writes there (`config.toml`, `environment.toml`) still are.
+#[test]
+fn watch_ignores_the_harness_own_state() {
+    let r = repo();
+    let (tx, rx) = mpsc::channel();
+    let w = watch::watch(r.path(), Duration::from_millis(150), move |b| {
+        let _ = tx.send(b);
+    })
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+
+    let state = r.path().join(".orrery");
+    std::fs::create_dir_all(state.join("audit")).unwrap();
+    std::fs::write(state.join("sessions.db"), b"SQLite format 3\0").unwrap();
+    std::fs::write(state.join("sessions.db-wal"), b"wal").unwrap();
+    std::fs::write(state.join("audit").join("log.jsonl"), "{}\n").unwrap();
+    std::fs::write(state.join("credentials"), "token\n").unwrap();
+    std::fs::write(r.path().join("a.txt.orrery-123456789.tmp"), "half\n").unwrap();
+    std::fs::write(state.join("environment.toml"), "detect = true\n").unwrap();
+    std::fs::write(r.path().join("work.rs"), "fn f() {}\n").unwrap();
+
+    let b = until(&rx, |b| b.totals.files >= 2);
+    std::thread::sleep(Duration::from_millis(400));
+    let mut paths: Vec<String> = w.changeset().files.into_keys().collect();
+    paths.sort();
+    assert_eq!(paths, [".orrery/environment.toml", "work.rs"], "{b:?}");
+    w.stop();
+}

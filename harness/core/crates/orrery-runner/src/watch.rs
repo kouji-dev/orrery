@@ -5,7 +5,10 @@
 //! Events are debounced per path (250 ms by default), then each path is
 //! compared with the git index: added (untracked), modified, deleted, or
 //! clean again. Line counts come from gitoxide's blob diff, the same engine
-//! the ADE uses. Ignored files (`.gitignore`) and `.git/` never produce events.
+//! the ADE uses. Ignored files (`.gitignore`), `.git/` and the harness's own
+//! state ([`harness_owned`]) never produce events: the change set is what the
+//! person would see in `git status` for the agent's work, not the bookkeeping
+//! of the `serve` running in the same directory.
 //!
 //! What a client receives is one AG-UI `CUSTOM` event per flush, named
 //! [`EVENT`], whose value is a [`Batch`]: the files that changed in this
@@ -29,6 +32,34 @@ pub const EVENT: &str = "orrery.session.changes";
 
 /// The default quiet period before a path is reported.
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
+
+/// The user-written files under `.orrery/`: configuration (harness decision
+/// 0003) and the environment file the agent may propose (platform decision
+/// 0006 §4). Everything else under `.orrery/` is the harness's own state.
+pub const ORRERY_USER_FILES: &[&str] = &[".orrery/config.toml", ".orrery/environment.toml"];
+
+/// Whether `rel` (workspace-relative, `/`-separated) is never a change: the
+/// git directory, the harness's state in `.orrery/` (session store, audit,
+/// task logs, credentials, lease and extension installs) other than
+/// [`ORRERY_USER_FILES`], and the broker's atomic-write temporaries
+/// (`<name>.orrery-<nanos>.tmp`). The one list every watcher uses, host and
+/// container alike.
+#[must_use]
+pub fn harness_owned(rel: &str) -> bool {
+    let under = |dir: &str| rel == dir || rel.starts_with(&format!("{dir}/"));
+    if under(".git") {
+        return true;
+    }
+    if under(".orrery") && !ORRERY_USER_FILES.contains(&rel) {
+        return true;
+    }
+    let leaf = rel.rsplit('/').next().unwrap_or(rel);
+    leaf.ends_with(".tmp")
+        && leaf.rfind(".orrery-").is_some_and(|at| {
+            let stamp = &leaf[at + ".orrery-".len()..leaf.len() - ".tmp".len()];
+            !stamp.is_empty() && stamp.bytes().all(|b| b.is_ascii_digit())
+        })
+}
 
 /// How a file differs from the index.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -385,7 +416,7 @@ fn flush(root: &Path, paths: &[PathBuf], current: &ChangeSet) -> Vec<FileChanged
         let Some(rel) = relative(root, p) else {
             continue;
         };
-        if rel == ".git" || rel.starts_with(".git/") {
+        if harness_owned(&rel) {
             continue;
         }
         let abs = root.join(&rel);
@@ -404,7 +435,7 @@ fn flush(root: &Path, paths: &[PathBuf], current: &ChangeSet) -> Vec<FileChanged
                     .cloned(),
             );
             for u in under {
-                if seen.insert(u.clone()) {
+                if !harness_owned(&u) && seen.insert(u.clone()) {
                     rels.push(u);
                 }
             }
@@ -486,6 +517,34 @@ fn counts(old: &[u8], new: &[u8]) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn harness_state_is_never_a_change() {
+        for owned in [
+            ".git",
+            ".git/index",
+            ".orrery",
+            ".orrery/sessions.db",
+            ".orrery/sessions.db-wal",
+            ".orrery/audit/2026-10-13.jsonl",
+            ".orrery/tasks/s1/t.log",
+            ".orrery/credentials",
+            "src/lib.rs.orrery-1760000000123456789.tmp",
+        ] {
+            assert!(harness_owned(owned), "{owned}");
+        }
+        for user in [
+            ".orrery/config.toml",
+            ".orrery/environment.toml",
+            "src/lib.rs",
+            ".gitignore",
+            ".orrery-notes.md",
+            "a.orrery-x.tmp",
+            "notes.tmp",
+        ] {
+            assert!(!harness_owned(user), "{user}");
+        }
+    }
 
     #[test]
     fn counts_lines() {

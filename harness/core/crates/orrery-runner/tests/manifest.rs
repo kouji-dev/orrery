@@ -142,6 +142,52 @@ fn manifest_broken_file_is_an_error_with_the_fix() {
     assert!(err.to_string().contains("fix:"), "{err}");
 }
 
+/// A misspelled section is refused, naming the typo, its line and the
+/// nearest valid key; it is never silently dropped (the file would then set
+/// up nothing it says).
+#[test]
+fn manifest_unknown_section_is_refused_with_the_nearest_key() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".orrery")).unwrap();
+    let text = "detect = false\n\n[[installs]]\ndir = \".\"\ncmd = \"pnpm install\"\n";
+    std::fs::write(dir.path().join(manifest::FILE), text).unwrap();
+    let err = manifest::resolve(dir.path()).unwrap_err().to_string();
+    assert!(
+        err.contains("unknown section `[[installs]]` (line 3)"),
+        "{err}"
+    );
+    assert!(err.contains("did you mean `[[install]]`?"), "{err}");
+    assert!(err.contains("fix:"), "{err}");
+
+    // The same through the string API, for each kind of mistake.
+    let msg = |t: &str| {
+        EnvironmentManifest::from_toml(t)
+            .unwrap_err()
+            .message()
+            .to_owned()
+    };
+    assert!(msg("[resource]\nmemory = \"2g\"\n").contains("did you mean `[resources]`?"));
+    assert!(
+        msg("tests = \"make\"\n").contains("unknown key `tests` (line 1); did you mean `test`?")
+    );
+    assert!(msg("[[toolchains]]\ntool = \"node\"\nversion = \"22\"\n").contains("`[[toolchain]]`"));
+    assert!(msg("colour = 1\n").contains("the keys are detect, image"));
+    // An unknown field inside an entry is refused by the entry, naming the
+    // fields it takes.
+    let inner = msg("[[install]]\ncommand = \"make\"\n");
+    assert!(
+        inner.contains("unknown field `command`") && inner.contains("`cmd`"),
+        "{inner}"
+    );
+    // The singular forms still parse.
+    assert!(
+        EnvironmentManifest::from_toml(
+            "[[install]]\ncmd = \"make\"\n[[service]]\nname = \"db\"\nimage = \"postgres:16\"\n"
+        )
+        .is_ok()
+    );
+}
+
 #[test]
 fn manifest_detected_without_file() {
     let dir = tempfile::tempdir().unwrap();

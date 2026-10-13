@@ -34,6 +34,7 @@
 #![forbid(unsafe_code)]
 
 mod bash;
+mod diff;
 mod files;
 mod path;
 mod search;

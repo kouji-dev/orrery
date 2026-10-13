@@ -21,6 +21,7 @@ pub const FILE: &str = ".orrery/environment.toml";
 
 /// A toolchain a directory needs: `node 22` at `apps/web`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Toolchain {
     /// The `mise` tool name: `node`, `python`, `java`, `rust`, `go`, `ruby`,
     /// `dotnet`, `maven`, `gradle`…
@@ -35,6 +36,7 @@ pub struct Toolchain {
 
 /// A command that installs a package root's dependencies.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Install {
     /// The package root, relative to the repository root; `.` is the root.
     #[serde(default = "dot")]
@@ -46,6 +48,7 @@ pub struct Install {
 /// A service the repo needs, run as a sidecar container sharing the session's
 /// network namespace (so it answers on `127.0.0.1`).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Service {
     /// Its name: `postgres`.
     pub name: String,
@@ -59,6 +62,7 @@ pub struct Service {
 /// Overrides of the runner's default limits for this repo. Every field is
 /// optional; the runner caps each at the instance's maximum.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Resources {
     /// Hard memory limit: `4g`, `512m`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -166,6 +170,105 @@ pub enum ManifestError {
     },
 }
 
+/// Every top-level key of the file. `[[toolchain]]`, `[[install]]` and
+/// `[[service]]` are singular (readiness entry 10).
+pub const KEYS: &[&str] = &[
+    "detect",
+    "image",
+    "test",
+    "registries",
+    "toolchain",
+    "install",
+    "service",
+    "resources",
+];
+
+impl EnvironmentFile {
+    /// Parse the file, refusing any key it does not know: a misspelled
+    /// section (`[[installs]]`) is an error naming the nearest valid key,
+    /// never silently ignored. Unknown fields inside an entry are refused the
+    /// same way, by the entry's own type.
+    ///
+    /// # Errors
+    ///
+    /// When the text is not valid TOML for the schema.
+    pub fn from_toml(text: &str) -> Result<Self, toml::de::Error> {
+        let table: toml::Table = toml::from_str(text)?;
+        if let Some(key) = table.keys().find(|k| !KEYS.contains(&k.as_str())) {
+            return Err(<toml::de::Error as serde::de::Error>::custom(unknown_key(
+                text, key,
+            )));
+        }
+        toml::from_str(text)
+    }
+}
+
+/// "unknown section `[[installs]]` (line 4); did you mean `[[install]]`?"
+fn unknown_key(text: &str, key: &str) -> String {
+    // The line that names it: `[[key]]`, `[key]`, `[key.sub]`, `key = ...`.
+    let at = text.lines().enumerate().find_map(|(n, l)| {
+        let l = l.trim_start();
+        let rest = l.trim_start_matches('[').strip_prefix(key)?;
+        let section = l.starts_with('[');
+        let ends = if section {
+            rest.starts_with([']', '.'])
+        } else {
+            rest.trim_start().starts_with('=') || rest.starts_with('.')
+        };
+        ends.then_some((n + 1, l.starts_with("[[")))
+    });
+    let shown = |k: &str, array: bool| match k {
+        _ if array => format!("[[{k}]]"),
+        "toolchain" | "install" | "service" => format!("[[{k}]]"),
+        "resources" => "[resources]".to_owned(),
+        _ => k.to_owned(),
+    };
+    let (what, name, line) = match at {
+        Some((n, true)) => ("section", shown(key, true), format!(" (line {n})")),
+        Some((n, false))
+            if text
+                .lines()
+                .nth(n - 1)
+                .is_some_and(|l| l.trim_start().starts_with('[')) =>
+        {
+            ("section", format!("[{key}]"), format!(" (line {n})"))
+        }
+        Some((n, false)) => ("key", key.to_owned(), format!(" (line {n})")),
+        None => ("key", key.to_owned(), String::new()),
+    };
+    let hint = match nearest(key) {
+        Some(near) => format!("; did you mean `{}`?", shown(near, false)),
+        None => format!("; the keys are {}", KEYS.join(", ")),
+    };
+    format!("unknown {what} `{name}`{line}{hint}")
+}
+
+/// The valid key closest to `key`, when it is close enough to be a typo.
+fn nearest(key: &str) -> Option<&'static str> {
+    let key = key.to_ascii_lowercase();
+    KEYS.iter()
+        .map(|k| (edits(&key, k), *k))
+        .filter(|(d, k)| *d <= 2.max(k.len() / 4))
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, k)| k)
+}
+
+/// Levenshtein distance.
+fn edits(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cur = row[j + 1];
+            row[j + 1] = (prev + usize::from(ca != *cb)).min(row[j] + 1).min(cur + 1);
+            prev = cur;
+        }
+    }
+    row[b.len()]
+}
+
 fn dot() -> String {
     ".".to_owned()
 }
@@ -182,7 +285,7 @@ impl EnvironmentManifest {
     ///
     /// When the text is not valid TOML for the schema.
     pub fn from_toml(text: &str) -> Result<Self, toml::de::Error> {
-        Ok(toml::from_str::<EnvironmentFile>(text)?.manifest)
+        Ok(EnvironmentFile::from_toml(text)?.manifest)
     }
 
     /// The manifest as TOML, without comments.
@@ -269,7 +372,7 @@ pub fn load(root: &Path) -> Result<Option<EnvironmentFile>, ManifestError> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(source) => return Err(ManifestError::Read { path, source }),
     };
-    toml::from_str::<EnvironmentFile>(&text)
+    EnvironmentFile::from_toml(&text)
         .map(Some)
         .map_err(|e| ManifestError::Parse {
             path,

@@ -1,10 +1,16 @@
 //! `read`, `write`, `edit` — the three that touch a file.
 //!
+//! `write` and `edit` show what they did as one shape: a `diff` surface of the
+//! file before and after (a new file is every line added from `-0,0`), the
+//! surface every client draws as an edit card. The model still gets the one
+//! line of text. Binary content, or a file the call could not read whole
+//! first, shows the text alone.
+//!
 //! None of them opens one. Every byte moves through
 //! [`BrokerFacade`](orrery_ext_api::BrokerFacade), which is what makes the
 //! ceiling real and the write revertible.
 
-use orrery_ext_api::{CallCtx, ReadRequest, WriteRequest};
+use orrery_ext_api::{BrokerError, CallCtx, ReadRequest, SurfaceBuilders, WriteRequest};
 use orrery_proto::Outcome;
 use serde_json::Value;
 
@@ -44,19 +50,82 @@ pub(crate) async fn read(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome
     })
 }
 
+/// What a file held before a `write`: its text, `None` for no file, or
+/// `Err(())` when that is unknown (unreadable, past the ceiling, binary) and
+/// no diff can be shown.
+async fn before_write(
+    path: &std::path::Path,
+    ctx: &CallCtx,
+) -> Result<Result<Option<String>, ()>, Outcome> {
+    match ctx
+        .broker
+        .read(ReadRequest::new(path, ctx.budget.output_bytes))
+        .await
+    {
+        Ok(chunk) if chunk.eof => Ok(String::from_utf8(chunk.bytes).map(Some).map_err(|_| ())),
+        Ok(_) => Ok(Err(())),
+        // The read was stopped: so is the write.
+        Err(e @ BrokerError::Cancelled { .. }) => Err(e.into_outcome()),
+        // No such file (or one this call may not read): a new file as far as
+        // the diff can tell. A denied read is not the write's denial; the
+        // write asks for itself.
+        Err(BrokerError::Io { .. }) => Ok(Ok(None)),
+        Err(_) => Ok(Err(())),
+    }
+}
+
+/// The outcome of a change to `path`: its diff as the surface when there is
+/// one to show, the text for the model either way.
+fn changed(
+    ctx: &CallCtx,
+    path: &std::path::Path,
+    before: &str,
+    after: &str,
+    text: String,
+) -> Outcome {
+    let hunks = if before.contains(char::from(0)) || after.contains(char::from(0)) {
+        Vec::new()
+    } else {
+        crate::diff::hunks(before, after)
+    };
+    if hunks.is_empty() {
+        return text_outcome(ctx, text);
+    }
+    let surface = ctx.ui.diff(path.display().to_string(), hunks);
+    Outcome::Ok {
+        surface: Some(surface),
+        value: Some(serde_json::json!({ "text": text })),
+    }
+}
+
 /// Replace a file's contents, all-or-nothing.
 pub(crate) async fn write(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome> {
     let path = normalise(string_arg(&input, "path")?);
     let content = string_arg(&input, "content")?;
     let bytes = content.len() as u64;
+    let before = before_write(&path, ctx).await?;
     ctx.broker
-        .write(WriteRequest::new(&path, content.into_bytes()))
+        .write(WriteRequest::new(&path, content.clone().into_bytes()))
         .await
         .map_err(orrery_ext_api::BrokerError::into_outcome)?;
-    Ok(text_outcome(
-        ctx,
-        format!("wrote {bytes} bytes to {path}", path = path.display()),
-    ))
+    let shown = path.display();
+    Ok(match before {
+        Ok(Some(old)) => changed(
+            ctx,
+            &path,
+            &old,
+            &content,
+            format!("wrote {bytes} bytes to {shown}"),
+        ),
+        Ok(None) => changed(
+            ctx,
+            &path,
+            "",
+            &content,
+            format!("wrote {bytes} bytes to {shown} (new file)"),
+        ),
+        Err(()) => text_outcome(ctx, format!("wrote {bytes} bytes to {shown}")),
+    })
 }
 
 /// Replace one run of text in a file with another.
@@ -106,15 +175,13 @@ pub(crate) async fn edit(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome
     };
 
     ctx.broker
-        .write(WriteRequest::new(&path, after.into_bytes()))
+        .write(WriteRequest::new(&path, after.clone().into_bytes()))
         .await
         .map_err(orrery_ext_api::BrokerError::into_outcome)?;
-    Ok(text_outcome(
-        ctx,
-        format!(
-            "replaced {n} occurrence(s) in {path}",
-            n = if all { hits } else { 1 },
-            path = path.display()
-        ),
-    ))
+    let text = format!(
+        "replaced {n} occurrence(s) in {path}",
+        n = if all { hits } else { 1 },
+        path = path.display()
+    );
+    Ok(changed(ctx, &path, &before, &after, text))
 }

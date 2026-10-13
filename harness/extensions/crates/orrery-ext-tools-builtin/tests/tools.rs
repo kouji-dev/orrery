@@ -16,7 +16,7 @@
 use orrery_ext_api::testing::{BrokerCall, TestHarness, load_for_test};
 use orrery_ext_api::{NativeExtension, SpawnOutput, ToolBudget};
 use orrery_ext_tools_builtin::{BuiltinTools, MANIFEST};
-use orrery_proto::Outcome;
+use orrery_proto::{DiffLineKind, Outcome, SurfaceKind};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -187,6 +187,7 @@ async fn write_goes_out_atomically() {
     assert!(text_of(&outcome).contains("4 bytes"));
     match harness.recorded().as_slice() {
         [
+            BrokerCall::Read { .. },
             BrokerCall::Write {
                 bytes,
                 atomic,
@@ -197,8 +198,76 @@ async fn write_goes_out_atomically() {
             assert_eq!(*bytes, 4);
             assert!(*atomic, "a `write` is all-or-nothing");
         }
-        other => panic!("one atomic write: {other:?}"),
+        other => panic!("a read of what was there, then one atomic write: {other:?}"),
     }
+}
+
+/// A hunk header: `(old_start, old_lines, new_start, new_lines)`.
+type Head = (u64, u64, u64, u64);
+
+/// The diff an outcome shows: a [`Head`] per hunk, and every line as `+text` / `-text` / ` text`.
+fn diff_of(outcome: &Outcome) -> (String, Vec<Head>, Vec<String>) {
+    let Outcome::Ok {
+        surface: Some(surface),
+        ..
+    } = outcome
+    else {
+        panic!("a change shows a surface: {outcome:?}")
+    };
+    let SurfaceKind::Diff { path, hunks } = &surface.kind else {
+        panic!("a change shows a diff, the edit card's shape: {surface:?}")
+    };
+    let heads = hunks
+        .iter()
+        .map(|h| (h.old_start, h.old_lines, h.new_start, h.new_lines))
+        .collect();
+    let lines = hunks
+        .iter()
+        .flat_map(|h| &h.lines)
+        .map(|l| {
+            let sign = match l.kind {
+                DiffLineKind::Add => '+',
+                DiffLineKind::Remove => '-',
+                _ => ' ',
+            };
+            format!("{sign}{}", l.text)
+        })
+        .collect();
+    (path.clone(), heads, lines)
+}
+
+/// A new file is every line added, from `-0,0`: the same `diff` surface an
+/// edit shows, so the clients draw a write as an edit card too.
+#[tokio::test]
+async fn write_of_a_new_file_shows_every_line_added() {
+    let harness = rig();
+    let outcome = call(
+        &harness,
+        "write",
+        json!({ "path": format!("{WS}/new.txt"), "content": "one\ntwo\n" }),
+    )
+    .await;
+    assert!(text_of(&outcome).contains("(new file)"), "{outcome:?}");
+    let (path, heads, lines) = diff_of(&outcome);
+    assert!(path.ends_with("new.txt"), "{path}");
+    assert_eq!(heads, [(0, 0, 1, 2)]);
+    assert_eq!(lines, ["+one", "+two"]);
+}
+
+/// Over an existing file, the diff is old against new.
+#[tokio::test]
+async fn write_over_a_file_shows_old_against_new() {
+    let harness = rig().with_file(format!("{WS}/a.txt"), "keep\nold\n");
+    let outcome = call(
+        &harness,
+        "write",
+        json!({ "path": format!("{WS}/a.txt"), "content": "keep\nnew\n" }),
+    )
+    .await;
+    assert!(!text_of(&outcome).contains("new file"), "{outcome:?}");
+    let (_, heads, lines) = diff_of(&outcome);
+    assert_eq!(heads, [(1, 2, 1, 2)]);
+    assert_eq!(lines, [" keep", "-old", "+new"]);
 }
 
 #[tokio::test]
@@ -226,6 +295,9 @@ async fn edit_replaces_one_run_of_text() {
     )
     .await;
     assert!(text_of(&outcome).contains("1 occurrence"));
+    let (_, heads, lines) = diff_of(&outcome);
+    assert_eq!(heads, [(1, 1, 1, 1)]);
+    assert_eq!(lines, ["-one two one", "+one three one"]);
     match harness.recorded().as_slice() {
         [BrokerCall::Read { .. }, BrokerCall::Write { atomic, .. }] => {
             assert!(*atomic, "an `edit` is all-or-nothing");
@@ -357,7 +429,10 @@ async fn bash_timeout_is_its_own_outcome_with_the_output_so_far() {
         message.contains("timeout_ms") && message.contains("60000"),
         "the hint names the argument and a longer value: {message}"
     );
-    assert!(!message.contains("at most"), "the call's wall clock is not a ceiling: {message}");
+    assert!(
+        !message.contains("at most"),
+        "the call's wall clock is not a ceiling: {message}"
+    );
 
     // Nothing printed says so, rather than an empty block.
     let silent = rig().with_spawn_output(
@@ -393,13 +468,27 @@ async fn bash_timeout_ms_may_lengthen_the_call_wall_clock() {
     let Outcome::Failed { message, .. } = &outcome else {
         panic!("a timeout: {outcome:?}");
     };
-    assert!(message.contains("timed out after 600s"), "not clamped to 30 s: {message}");
+    assert!(
+        message.contains("timed out after 600s"),
+        "not clamped to 30 s: {message}"
+    );
 
     // And the description says the default and that it can be lengthened.
     let tools = BuiltinTools::new().tools();
-    let bash = tools.iter().find(|t| t.name == "bash").expect("bash is offered");
-    assert!(bash.description.contains("5 minutes"), "{}", bash.description);
-    assert!(bash.description.contains("shorten or lengthen"), "{}", bash.description);
+    let bash = tools
+        .iter()
+        .find(|t| t.name == "bash")
+        .expect("bash is offered");
+    assert!(
+        bash.description.contains("5 minutes"),
+        "{}",
+        bash.description
+    );
+    assert!(
+        bash.description.contains("shorten or lengthen"),
+        "{}",
+        bash.description
+    );
 }
 
 /// The model is told which OS and which shell, so it does not reach for `du`
