@@ -629,7 +629,7 @@ impl Runner {
             });
         }
         for m in &self.cfg.mounts {
-            if is_docker_socket(&m.source) || is_docker_socket(Path::new(&m.target)) {
+            if exposes_docker_socket(&m.source) || is_docker_socket(Path::new(&m.target)) {
                 return Err(RunnerError::Limits(format!(
                     "a session container never gets the Docker socket ({} -> {}): it is root on the instance\n  fix: remove that mount from the node's configuration",
                     m.source.display(),
@@ -1383,6 +1383,53 @@ fn is_docker_socket(p: &Path) -> bool {
     s.ends_with("docker.sock") || s.contains("docker_engine")
 }
 
+/// Where the daemon's socket lives on a host: the usual places and
+/// `DOCKER_HOST`'s `unix://` path.
+fn docker_socket_paths() -> Vec<PathBuf> {
+    let mut out = vec![
+        PathBuf::from("/var/run/docker.sock"),
+        PathBuf::from("/run/docker.sock"),
+        PathBuf::from("/run/docker"),
+        PathBuf::from("/var/run/docker"),
+    ];
+    if let Some(p) = std::env::var("DOCKER_HOST")
+        .ok()
+        .and_then(|h| h.strip_prefix("unix://").map(PathBuf::from))
+    {
+        out.push(p);
+    }
+    out
+}
+
+/// Whether bind-mounting `source` hands a session the daemon socket: the
+/// socket itself by any spelling, a symlink to it, or any directory whose
+/// tree holds it (`/`, `/run`, `/var/run`, …) (security review L6).
+fn exposes_docker_socket(source: &Path) -> bool {
+    exposes_socket_among(source, &docker_socket_paths())
+}
+
+fn exposes_socket_among(source: &Path, sockets: &[PathBuf]) -> bool {
+    let canonical = std::fs::canonicalize(source).ok();
+    let spellings: Vec<&Path> = std::iter::once(source)
+        .chain(canonical.as_deref())
+        .collect();
+    if spellings.iter().any(|p| is_docker_socket(p)) {
+        return true;
+    }
+    for sock in sockets {
+        let real = std::fs::canonicalize(sock).ok();
+        for s in std::iter::once(sock.as_path()).chain(real.as_deref()) {
+            if spellings.iter().any(|p| s.starts_with(p)) {
+                return true;
+            }
+        }
+    }
+    // A directory that holds a socket by that name, wherever it is.
+    spellings
+        .iter()
+        .any(|p| p.is_dir() && p.join("docker.sock").exists())
+}
+
 /// A sidecar's memory (decision 0009 §2), with no swap: 512 MiB.
 pub const SIDECAR_MEMORY: i64 = 512 << 20;
 /// A sidecar's CPU quota: half a CPU.
@@ -1583,6 +1630,35 @@ mod tests {
         assert!(is_docker_socket(Path::new("/var/run/docker.sock")));
         assert!(is_docker_socket(Path::new("//./pipe/docker_engine")));
         assert!(!is_docker_socket(Path::new("/opt/orrery-fixture/0")));
+    }
+
+    #[test]
+    fn a_parent_of_the_docker_socket_is_refused_too() {
+        let sockets = [PathBuf::from("/var/run/docker.sock")];
+        for parent in ["/", "/var", "/var/run", "/var/run/docker.sock"] {
+            assert!(
+                exposes_socket_among(Path::new(parent), &sockets),
+                "{parent}"
+            );
+        }
+        assert!(!exposes_socket_among(
+            Path::new("/opt/orrery-fixture/0"),
+            &sockets
+        ));
+        assert!(!exposes_socket_among(Path::new("/var/lib/x"), &sockets));
+        // A directory holding a `docker.sock`, and a symlink to the socket.
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("docker.sock");
+        std::fs::write(&sock, "").unwrap();
+        assert!(exposes_socket_among(dir.path(), &[]));
+        let other = tempfile::tempdir().unwrap();
+        assert!(!exposes_socket_among(other.path(), &[]));
+        #[cfg(unix)]
+        {
+            let link = other.path().join("innocent");
+            std::os::unix::fs::symlink(&sock, &link).unwrap();
+            assert!(exposes_socket_among(&link, &[]));
+        }
     }
 
     #[test]
