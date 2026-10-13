@@ -45,13 +45,18 @@ export class HarnessChatService {
 
   private ensuring: Promise<NodeEndpoint | null> | null = null;
 
-  /** The local node: the one running, or one started now (`orrery node up`). */
+  /**
+   * The local node: the one running, or one started now (`orrery node up`).
+   * A node remembered from earlier is asked again first: it may have stopped
+   * or been restarted on another port since (`orrery node down` / `up`, a
+   * crash), and a stale address only fails later, at `POST /control`.
+   */
   ensureLocal(workspace?: string | null): Promise<NodeEndpoint | null> {
-    if (this.node()) return Promise.resolve(this.node());
     this.ensuring ??= (async () => {
-      this.nodeState.set("starting");
-      this.nodeError.set(null);
       try {
+        if (this.node() && (await this.stillRunning())) return this.node();
+        this.nodeState.set("starting");
+        this.nodeError.set(null);
         const node = await this.backend.ensureNode(workspace ?? null);
         this.node.set(node);
         this.nodeState.set("ready");
@@ -70,17 +75,32 @@ export class HarnessChatService {
 
   /** The local node if one already runs; never starts one (the deck asks this). */
   async localIfRunning(): Promise<NodeEndpoint | null> {
-    if (this.node()) return this.node();
+    return (await this.stillRunning()) ? this.node() : null;
+  }
+
+  /**
+   * Ask `node.json` again and keep what it says: the node now answering
+   * (another port after a restart), or none (forgotten, so the picker offers
+   * to start one). True when a node answers.
+   */
+  private async stillRunning(): Promise<boolean> {
+    let live: NodeEndpoint | null = null;
     try {
-      const node = await this.backend.nodeStatus();
-      if (node && !this.node()) {
-        this.node.set(node);
-        this.nodeState.set("ready");
-      }
-      return node;
+      live = await this.backend.nodeStatus();
     } catch {
-      return null;
+      live = null;
     }
+    if (!live) {
+      if (this.node()) this.resetLocal();
+      return false;
+    }
+    const known = this.node();
+    if (!known || known.http !== live.http || known.pid !== live.pid) {
+      this.node.set({ ...live, started: false });
+      this.nodeState.set("ready");
+      if (known) await this.refreshSessions();
+    }
+    return true;
   }
 
   /** Forget the node (it stopped, or the person asked to retry). */
@@ -123,25 +143,40 @@ export class HarnessChatService {
     const t = new WebSocketTransport({ url: ticket.url, token: ticket.token, ...ws });
     try {
       await t.connect({ format: "json", protocol: AGUI_PROTOCOL_VERSION, machine });
+      let refused: unknown = null;
       try {
         const v = (await t.send({ t: "sessions.new", id: reqId(), repo: ask.repo ?? null, branch: ask.branch ?? null, agent: ask.agent ?? null, prompt: ask.prompt ?? null })) as Partial<NewSession> | null;
         if (v?.id) return { id: v.id, machine: v.machine ?? machine, repo: v.repo ?? null, branch: v.branch ?? null, prompted: !!ask.prompt?.trim() };
-      } catch {
-        /* an older node: fall back to the list diff */
+      } catch (e) {
+        // An older node does not know `sessions.new`: fall back to the list
+        // diff. A node that knows it and refused (a repository that is not
+        // one, say) is kept: when the fallback fails too, the person reads
+        // the node's own reason, not the fallback's.
+        refused = e;
       }
-      const ids = async (): Promise<string[]> => (((await t.send({ t: "sessions.list", id: reqId() })) as { sessions?: { id: string }[] } | null)?.sessions ?? []).map((s) => s.id);
-      const before = await ids();
-      const fresh = await this.backend.relayTicket(machine, "new");
-      const opener = new WebSocketTransport({ url: fresh.url, token: fresh.token, ...ws });
-      await opener.connect({ format: "json", protocol: AGUI_PROTOCOL_VERSION, machine, session: "new" });
-      const after = await ids();
-      await opener.close();
-      const id = after.find((x) => !before.includes(x));
-      if (!id) throw new Error(`\`${machine}\` started a session but \`sessions.list\` does not name it`);
-      return { id, machine, repo: null, branch: null, prompted: false };
+      try {
+        return await this.listDiffSession(t, machine);
+      } catch (e) {
+        throw refused ? new Error(`\`${machine}\` did not start the session: ${message(refused)}`) : e;
+      }
     } finally {
       await t.close();
     }
+  }
+
+  /** `sessions.new` on a node too old for it: open `new`, the id is the one `sessions.list` gained. */
+  private async listDiffSession(t: WebSocketTransport, machine: string): Promise<NewSession> {
+    const ws = this.backend.WebSocket ? { WebSocket: this.backend.WebSocket } : {};
+    const ids = async (): Promise<string[]> => (((await t.send({ t: "sessions.list", id: reqId() })) as { sessions?: { id: string }[] } | null)?.sessions ?? []).map((s) => s.id);
+    const before = await ids();
+    const fresh = await this.backend.relayTicket(machine, "new");
+    const opener = new WebSocketTransport({ url: fresh.url, token: fresh.token, ...ws });
+    await opener.connect({ format: "json", protocol: AGUI_PROTOCOL_VERSION, machine, session: "new" });
+    const after = await ids();
+    await opener.close();
+    const id = after.find((x) => !before.includes(x));
+    if (!id) throw new Error(`\`${machine}\` started a session but \`sessions.list\` does not name it`);
+    return { id, machine, repo: null, branch: null, prompted: false };
   }
 
   /** Open a session for the chat. Throws, saying what is missing, when it cannot. */

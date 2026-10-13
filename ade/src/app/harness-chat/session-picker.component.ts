@@ -69,16 +69,16 @@ export interface PickedSession {
         </div>
         <kj-field>
           <kj-field-label>Repository</kj-field-label>
-          <app-select data-testid="hc-repo" [value]="repo()" [options]="repoOptions()" placeholder="This machine's workspace" (valueChange)="repo.set($event)" />
+          <app-select data-testid="hc-repo" [value]="repo()" [options]="repoOptions()" [placeholder]="repoPlaceholder()" (valueChange)="repo.set($event)" />
         </kj-field>
         <div class="hc-where" role="radiogroup" aria-label="Run on">
           <span class="hc-label">Run on</span>
-          <button type="button" role="radio" class="hc-where-opt" data-testid="hc-where-local" [attr.aria-checked]="where() === 'local'" (click)="where.set('local')">
+          <button type="button" role="radio" class="hc-where-opt" data-testid="hc-where-local" [attr.aria-checked]="where() === 'local'" (click)="runOn('local')">
             <app-icon name="cpu" />
             <span><b>This machine</b><small>{{ nodeLine() }}</small></span>
           </button>
           @for (m of onlineMachines(); track m.id) {
-            <button type="button" role="radio" class="hc-where-opt" data-testid="hc-where-machine" [attr.aria-checked]="where() === m.id" (click)="where.set(m.id)">
+            <button type="button" role="radio" class="hc-where-opt" data-testid="hc-where-machine" [attr.aria-checked]="where() === m.id" (click)="runOn(m.id)">
               <app-icon name="globe" />
               <span><b>{{ m.name }}</b><small>through the relay · {{ m.os || m.kind || 'machine' }}</small></span>
             </button>
@@ -204,7 +204,25 @@ export class HarnessSessionPickerComponent {
   protected readonly newError = signal<string | null>(null);
   protected readonly relayError = signal<string | null>(null);
 
-  protected readonly repoOptions = computed(() => this.projects.all().map((p) => ({ value: p.path, label: p.name })));
+  /**
+   * The repositories offered where the session runs: this machine's projects
+   * here; on another machine, the repositories its sessions already use (a
+   * path on THIS machine means nothing there — sent to a node that shares the
+   * disk, it made a worktree of the local project). Empty = that machine's
+   * own workspace.
+   */
+  protected readonly repoOptions = computed(() => {
+    const where = this.where();
+    if (where === "local") return this.projects.all().map((p) => ({ value: p.path, label: p.name }));
+    const seen = new Set<string>();
+    for (const s of this.cloud.sessions()) if (s.machine_id === where && s.repo) seen.add(s.repo);
+    return [...seen].sort().map((r) => ({ value: r, label: r }));
+  });
+  protected readonly repoPlaceholder = computed(() => {
+    const where = this.where();
+    if (where === "local") return "This machine's workspace";
+    return `${this.cloud.machineById().get(where)?.name ?? where}'s workspace`;
+  });
   protected readonly onlineMachines = computed(() => (this.cloud.signedIn() ? this.cloud.machines().filter((m) => m.presence !== "offline") : []));
   /** The node's state as the shared status dot draws it (ADE-08). */
   protected readonly dot = computed<AgentStatus>(() => {
@@ -245,9 +263,19 @@ export class HarnessSessionPickerComponent {
   /** The New session dialog, on this machine or on `machine`. */
   protected openNew(machine?: CloudMachine): void {
     this.newError.set(null);
-    if (!this.repo()) this.repo.set(this.defaultWorkspace() ?? "");
-    this.where.set(machine?.id ?? "local");
+    this.runOn(machine?.id ?? "local");
     this.newOpen.set(true);
+  }
+
+  /** Where the new session runs; a repository the new place does not offer is dropped. */
+  protected runOn(where: string): void {
+    this.where.set(where);
+    const offered = this.repoOptions().map((o) => o.value);
+    if (where === "local") {
+      if (!offered.includes(this.repo())) this.repo.set(this.defaultWorkspace() ?? "");
+    } else if (!offered.includes(this.repo())) {
+      this.repo.set("");
+    }
   }
 
   protected onNewKey(e: KeyboardEvent): void {

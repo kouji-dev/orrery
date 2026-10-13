@@ -94,6 +94,27 @@ describe("HarnessChatService", () => {
     expect(svc.sessions().map((s) => s.id)).toEqual(["api-refactor", "docs-pass"]);
   });
 
+  it("asks again for a node it remembers: a restarted node on another port is used, a stopped one is started again", async () => {
+    // Seen in the running app: the deck remembered a node, the node was
+    // restarted, and New session failed with `POST /control: error sending
+    // request for url (http://127.0.0.1:<old port>/control)`.
+    const { svc, backend } = service();
+    await svc.localIfRunning(); // nothing yet
+    await svc.ensureLocal();
+    expect(backend.ensured).toBe(1);
+    const moved = { ...backend.endpoint, http: "http://127.0.0.1:59999", pid: 4242, started: false };
+    backend.nodeStatus = async () => moved;
+    expect((await svc.ensureLocal())?.http).toBe("http://127.0.0.1:59999");
+    expect((await svc.localIfRunning())?.pid).toBe(4242);
+    expect(backend.ensured).toBe(1);
+    backend.nodeStatus = async () => null;
+    expect(await svc.localIfRunning()).toBeNull();
+    expect(svc.node()).toBeNull();
+    expect(await svc.ensureLocal()).not.toBeNull();
+    expect(backend.ensured).toBe(2);
+    expect(svc.nodeState()).toBe("ready");
+  });
+
   it("says why the node did not start, and retries", async () => {
     const { svc } = service({ startFails: "no harness `orrery` found: install the Orrery Harness CLI, or set ORRERY_HARNESS_BIN" });
     expect(await svc.ensureLocal()).toBeNull();
@@ -128,6 +149,28 @@ describe("HarnessChatService", () => {
     const old = await svc.startRelaySession("m-2", { repo: "/w/x" });
     expect(old).toEqual({ id: "m-2-1", machine: "m-2", repo: null, branch: null, prompted: false });
     expect(backend.relayOpened).toContain("ws://relay.fixture/client/m-2/new");
+  });
+
+  it("a node that refuses `sessions.new` says why, not the fallback's error", async () => {
+    // Seen in the running app: a repository path the node refused showed
+    // "ws ...: not connected; call connect() first" from the list-diff fallback.
+    const { svc, backend } = service({
+      cloud: { signedIn: true, machines: [{ id: "m-1", name: "gpu-box", presence: "online" }], nodes: { "m-1": {} } },
+    });
+    const node = backend.remote.get("m-1")!;
+    const control = node.control.bind(node);
+    node.control = (b: Record<string, unknown>) => {
+      if (b["t"] === "sessions.new") throw new Error("`/x/ws` is not the top of a repository: name the repository itself");
+      return control(b);
+    };
+    const ticket = backend.relayTicket.bind(backend);
+    backend.relayTicket = async (m: string, s?: string | null) => {
+      if (s === "new") throw new Error("ws ws://relay.fixture/client/m-1: not connected; call connect() first");
+      return ticket(m, s);
+    };
+    await expect(svc.startRelaySession("m-1", { repo: "/x/ws", prompt: "go" })).rejects.toThrow(
+      "`m-1` did not start the session: `/x/ws` is not the top of a repository: name the repository itself",
+    );
   });
 
   it("opens a relayed session through the relay's client route, the token in the hello", async () => {
@@ -299,6 +342,45 @@ describe("chat panel", () => {
     // the node started the turn itself: the chat sends nothing twice
     expect(backend.sent.find((r) => r["t"] === "turn.submit")).toBeUndefined();
     expect(el.textContent).toContain("three crates: proto, provider and kernel.");
+  });
+
+  it("a new session on another machine does not take this machine's project path: the machine's workspace, or a repo its sessions use", async () => {
+    // Seen in the running app: New session on a relayed machine sent the
+    // ADE's first project (a path on THIS disk) as the repository.
+    const { f, el } = mount({
+      sessions: SESSIONS,
+      cloud: {
+        signedIn: true,
+        machines: [{ id: "m-1", name: "gpu-box", presence: "online" }],
+        nodes: { "m-1": { sessions: [{ id: "s-a", label: "/w/api", clients: 0, started_ms: 1 }] } },
+      },
+    });
+    await render(f);
+    const newOn = el.querySelector("[data-testid=hc-relay] [data-testid=cloud-new-session]")!;
+    ((newOn.querySelector("button") ?? newOn) as HTMLButtonElement).click();
+    await render(f);
+    const picker = f.debugElement.query((d) => d.componentInstance instanceof HarnessSessionPickerComponent).componentInstance as unknown as {
+      repo(): string;
+      repoOptions(): { value: string }[];
+      repoPlaceholder(): string;
+    };
+    expect(picker.repo()).toBe("");
+    expect(picker.repoOptions().map((o) => o.value)).toEqual(["/w/api"]);
+    expect(picker.repoPlaceholder()).toBe("gpu-box's workspace");
+    // back to this machine: its projects again
+    (el.querySelector("[data-testid=hc-where-local]") as HTMLButtonElement).click();
+    await render(f);
+    expect(picker.repo()).toBe("/code/orrery");
+    (el.querySelector("[data-testid=hc-where-machine]") as HTMLButtonElement).click();
+    await render(f);
+    expect(picker.repo()).toBe("");
+    const first = el.querySelector("[data-testid=hc-first] textarea") as HTMLTextAreaElement;
+    first.value = "go";
+    first.dispatchEvent(new Event("input", { bubbles: true }));
+    el.querySelector("[aria-label='New session']")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+    await render(f);
+    await render(f);
+    expect(backend.remote.get("m-1")!.sent.find((r) => r["t"] === "sessions.new")).toMatchObject({ repo: null, prompt: "go" });
   });
 
   it("an older node (no `sessions.new`): the chat sends the first message once attached", async () => {
