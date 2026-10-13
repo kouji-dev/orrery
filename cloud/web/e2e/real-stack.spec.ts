@@ -21,11 +21,11 @@
  */
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type BrowserContext, type Page, expect, test } from "@playwright/test";
+import { type BrowserContext, type Locator, type Page, expect, test } from "@playwright/test";
 
 import { MAGIC_LINK, REPO, WEB, build, orreryCopy, stackEnv, start, startServers, waitHttp } from "../scripts/stack.mjs";
 import { type FakeGitHub, startFakeGitHub } from "./fake-github";
@@ -422,4 +422,175 @@ test("GitHub sign-in against a stand-in GitHub: consent → signed in and linked
   }
   // Every exchange the server made was a good one.
   expect(gh.refused).toEqual([]);
+});
+
+test("legal links open the server's pages; close the account in the browser → sessions and the node's token refused, its relay socket closed, the email starts over empty", async ({ browser }) => {
+  test.setTimeout(300_000);
+  // A fresh email and a node of its own (its own HOME: a node keeps its key and
+  // token under ~/.orrery/node), so the other tests' account is left alone.
+  const email = "close-e2e@example.com";
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+
+  /** Magic link for `email` in `p`: the confirm page, its button, signed in. */
+  const signIn = async (p: Page) => {
+    await p.goto(`${S.web}/machines`);
+    await expect(p).toHaveURL(/\/sign-in/);
+    const mark = S.log.length;
+    await p.getByLabel("Email").fill(email);
+    await p.getByRole("button", { name: "Email me a sign-in link" }).click();
+    await expect(p.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
+    await p.goto((await logLine(MAGIC_LINK, mark))[1]!);
+    await expect(p.getByText(email)).toBeVisible();
+    await p.getByRole("button", { name: "Sign in" }).click();
+    await expect(p).toHaveURL(/\/machines$/);
+    const me = await p.request.get(`${S.web}/api/v1/me`);
+    expect(me.status(), await me.text()).toBe(200);
+    return ((await me.json()) as { account: { id: string } }).account.id;
+  };
+
+  /** A legal link opens the server's page (through the proxy), its draft banner on top. */
+  const opensLegal = async (scope: Locator, name: string, slug: string, title: string) => {
+    const back = page.url();
+    await scope.getByRole("link", { name, exact: true }).click();
+    await expect(page).toHaveURL(`${S.web}/legal/${slug}`);
+    await expect(page).toHaveTitle(`${title} · Orrery Cloud`);
+    await expect(page.locator("blockquote.draft[role=note]").first()).toContainText("DRAFT");
+    await expect(page.getByRole("navigation", { name: "Legal" }).locator("[aria-current=page]")).toHaveText(title);
+    await page.goto(back);
+  };
+
+  // 1 · The sign-in footer links the three texts.
+  await page.goto(`${S.web}/sign-in`);
+  const footer = page.getByRole("navigation", { name: "Legal" });
+  await opensLegal(footer, "Terms", "terms", "Terms of Service");
+  await opensLegal(footer, "Privacy", "privacy", "Privacy notice");
+  await opensLegal(footer, "Refunds", "refunds", "Refund policy");
+
+  const firstId = await signIn(page);
+
+  // 2 · Pair a node of this account and give it one session.
+  const home = join(S.tmp, "close-home");
+  const ws = join(S.tmp, "close-ws");
+  for (const d of [join(home, ".orrery"), join(home, "ProgramData"), ws]) mkdirSync(d, { recursive: true });
+  const env = { ...S.env, HOME: home, USERPROFILE: home, ProgramData: join(home, "ProgramData"), COMPUTERNAME: "close-node", HOSTNAME: "close-node" };
+  for (const dir of [ws, S.repo]) execFileSync(S.exe, ["--workspace", ws, "trust", "grant", dir], { env: { ...process.env, ...env }, stdio: "pipe" });
+  let joinOut = "";
+  const joiner = start("close-join", S.exe, ["--workspace", ws, "node", "join", S.relay, "--cloud", S.cloud], {
+    env,
+    onLine: (t, l) => {
+      joinOut += l + "\n";
+      S.log.push(`[${t}] ${l}`);
+    },
+  });
+  S.procs.push(joiner);
+  const codeRe = /approve the code ([A-Z0-9]{4}-[A-Z0-9]{4})/;
+  await expect.poll(() => codeRe.exec(joinOut)?.[1] ?? "", { timeout: 30_000 }).not.toBe("");
+  await page.goto(`${S.web}/pair?code=${codeRe.exec(joinOut)![1]}`);
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByText("is paired")).toBeVisible();
+  const joined = await new Promise<number | null>((resolve) => (joiner.exitCode !== null ? resolve(joiner.exitCode) : joiner.on("exit", resolve)));
+  expect(joined, joinOut).toBe(0);
+  const enrolment = JSON.parse(readFileSync(join(home, ".orrery", "node", "cloud.json"), "utf8")) as { machine_id: string; token: string };
+
+  const text = join(STREAMS, "text-turn.jsonl");
+  const nodeLog: string[] = [];
+  const node = start("close-node", S.exe, ["--workspace", ws, "--state-dir", join(ws, ".orrery"), ...[text, text, text].flatMap((f) => ["--provider", `fixture:${f}`]), "node", "run"], {
+    env,
+    onLine: (t, l) => {
+      nodeLog.push(l);
+      S.log.push(`[${t}] ${l}`);
+    },
+  });
+  S.procs.push(node);
+
+  // The node's token is good while the account lives.
+  const nodeConfig = () => ctx.request.get(`${S.cloud}/api/v1/node/config`, { headers: { Authorization: `Bearer ${enrolment.token}` } });
+  expect((await nodeConfig()).status()).toBe(200);
+
+  await page.goto(`${S.web}/machines`);
+  const card = page.locator("article.machine-card");
+  await expect(card).toHaveCount(1, { timeout: 30_000 });
+  await expect(card).toContainText("online", { timeout: 60_000 });
+  await page.locator(".top-actions").getByRole("button", { name: "New session" }).click();
+  const ns = page.getByRole("dialog", { name: "New session" });
+  await ns.locator("#ns-repo").fill(S.repo);
+  await ns.getByRole("radio").first().click();
+  await ns.locator("textarea").fill("What is in here?");
+  await ns.getByRole("button", { name: "Start session" }).click();
+  await expect(page).toHaveURL(/\/sessions\/[^/]+\/[^/?]+$/, { timeout: 15_000 });
+  await expect(page.getByRole("log", { name: "Transcript" })).toHaveAttribute("data-empty", "false", { timeout: 90_000 });
+
+  // 3 · Settings → Account: the same three texts, then "Close account…".
+  await page.goto(`${S.web}/settings`);
+  const account = page.getByRole("region", { name: "Account" });
+  await opensLegal(account, "Terms of Service", "terms", "Terms of Service");
+  await opensLegal(account, "Privacy notice", "privacy", "Privacy notice");
+  await opensLegal(account, "Refund policy", "refunds", "Refund policy");
+  // This browser's session as it is now, to replay after the close.
+  const before = await ctx.storageState();
+
+  // The node reports its workspace session and the one just started.
+  const listed = ((await (await ctx.request.get(`${S.web}/api/v1/sessions`)).json()) as { sessions: { machine_id: string }[] }).sessions;
+  expect(listed.length).toBeGreaterThanOrEqual(2);
+  await account.getByRole("button", { name: "Close account…" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Close your account" });
+  // What goes, counted from what the app has loaded: this machine and its session.
+  await expect(dialog).toContainText("1 computer unpaired (their files stay where they are)");
+  await expect(dialog).toContainText(`${listed.length} session summaries and their logs`);
+  await expect(dialog).toContainText("signed-in screen");
+  const confirm = dialog.getByRole("button", { name: "Close account" });
+  const field = dialog.getByLabel(/to confirm/);
+  // A wrong email: refused in place (the button stays off)…
+  await field.fill("someone@else.example.com");
+  await expect(confirm).toBeDisabled();
+  // …and the server's own refusal, shown in the dialog, when a wrong one reaches it.
+  await page.route("**/api/v1/account", (route) =>
+    route.request().method() === "DELETE" ? route.continue({ postData: JSON.stringify({ confirm: "someone@else.example.com" }) }) : route.continue(),
+  );
+  await field.fill(email.toUpperCase());
+  await confirm.click();
+  await expect(dialog.getByRole("alert")).toContainText("type the account's email exactly");
+  await expect(page).toHaveURL(/\/settings$/);
+  expect((await ctx.request.get(`${S.web}/api/v1/me`)).status()).toBe(200);
+  expect((await nodeConfig()).status()).toBe(200);
+  await page.unroute("**/api/v1/account");
+
+  // The right email (any case) closes it: sign-in says so.
+  const mark = S.log.length;
+  const closing = page.waitForResponse((r) => r.url().endsWith("/api/v1/account") && r.request().method() === "DELETE");
+  await confirm.click();
+  const closed = await closing;
+  expect(closed.status()).toBe(200);
+  // The server removed what the dialog listed.
+  const res = (await closed.json()) as { closed: boolean; failures: unknown[]; destroyed: { machines: number; sessions: number } };
+  expect(res).toMatchObject({ closed: true, failures: [], destroyed: { machines: 1, sessions: listed.length } });
+  await expect(page).toHaveURL(/\/sign-in\?closed=1$/, { timeout: 30_000 });
+  await expect(page.getByTestId("closed")).toContainText("Your account is closed");
+  await expect(page.getByTestId("closed")).toContainText("Signing in again starts a new, empty account.");
+
+  // 4 · Afterwards: this browser, the old session replayed elsewhere and the node's token all get 401.
+  expect((await ctx.request.get(`${S.web}/api/v1/me`)).status()).toBe(401);
+  const replay = await browser.newContext({ storageState: before });
+  expect((await replay.request.get(`${S.web}/api/v1/me`)).status()).toBe(401);
+  expect((await replay.request.get(`${S.web}/api/v1/machines`)).status()).toBe(401);
+  await replay.close();
+  expect((await nodeConfig()).status()).toBe(401);
+  // The relay closed the node's socket at once (the cloud's `/revoke`), and the
+  // node, dialling again, is refused and told to pair again.
+  const id = enrolment.machine_id;
+  await logLine(new RegExp(`^\\[relay\\] .*(node offline.*${id}|${id}.*node offline)`), mark, 15_000);
+  await expect.poll(() => nodeLog.some((l) => /relay refused this node|could not renew its token/.test(l)), { timeout: 60_000 }).toBe(true);
+
+  // 5 · The same email signs in to a new, empty account.
+  const fresh = await browser.newContext();
+  const again = await fresh.newPage();
+  const secondId = await signIn(again);
+  expect(secondId).not.toBe(firstId);
+  await expect(again.locator("#main").getByText("No machines yet.")).toBeVisible();
+  const machines = await fresh.request.get(`${S.web}/api/v1/machines`);
+  expect(machines.status()).toBe(200);
+  expect(JSON.stringify(await machines.json())).not.toContain(id);
+  await fresh.close();
+  await ctx.close();
 });
