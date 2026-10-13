@@ -52,6 +52,7 @@ printing `PASS`/`FAIL` per step and keeping every screen:
 | Script | Drives |
 | --- | --- |
 | [scripts/consent.py](scripts/consent.py) | `permissions-trust.md` Consent: once / always / deny / never / queued / expiry — `--ui rat\|ink\|both`, `--cols`, `--mono`, `--expiry` |
+| [scripts/attach_picker.py](scripts/attach_picker.py) | `non-interactive.md` / running-locally §12: `orrery attach <url>` on a node holding no session — picker, `new`, a second terminal joins, `q`, `-p`/`--json` refusals — `<orrery.exe> [cols]` |
 | [scripts/mark.py](scripts/mark.py) | `clients-ink.md` §E: the banner and status mark in Ink — pixel (100 / 40 columns), mono glyph, forced Sixel and Kitty bytes, `ORRERY_GRAPHICS=none` |
 | [`scripts/stack/walkthrough.py`](../../../scripts/stack/walkthrough.py) | The whole platform: real `orrery-cloud` + `orrery-relay` + a joined node (`scripts/stack/up.ps1`), consent held and answered across four terminals, git commit/push asks, a container session hibernating and resuming — `host` / `container`; results in `docs/stack-walkthrough.md` |
 | [scripts/sub_agents.py](scripts/sub_agents.py) | `runs-agents.md` §B6: three sub-agents, talk to main, indicator, a view, steer, stop from `/tasks` — `--ui rat\|ink\|both`, `--cols`, `--mono` |
