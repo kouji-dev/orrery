@@ -2,8 +2,10 @@
 //!
 //! [`Runner::start`] creates, for a session id:
 //!
-//! - a bridge network `orrery-<session>` of its own: outbound allowed
-//!   (decision 0008 §2), no route to another session's container;
+//! - a bridge network `orrery-<session>` of its own, its host interface
+//!   `orr-<hash>` ([`bridge_name`], what the instance firewall matches):
+//!   outbound allowed (decision 0008 §2), no route to another session's
+//!   container;
 //! - the session container from the universal image (or this repo's cache
 //!   layer), the workspace at `/work` (rw), the instance's package caches at
 //!   `/caches/{pnpm,cargo-registry,m2,pip}` (ro by default), a hard memory
@@ -333,6 +335,21 @@ fn is_storage_opt_unsupported(e: &bollard::errors::Error) -> bool {
     }
 }
 
+/// The host interface of a session's bridge: `orr-` and 11 hex digits of the
+/// network name's hash (Linux allows 15 bytes). The prefix is what the
+/// instance firewall matches (`iptables -i orr+`, cloud-init's
+/// `/etc/orrery/docker-user.sh`): Docker's own `br-<id>` names every bridge
+/// alike. Stable per session, so a restart recreates the same interface.
+#[must_use]
+pub fn bridge_name(session_id: &str) -> String {
+    let net = format!("orrery-{}", sanitize(session_id));
+    let hex = blake3::hash(net.as_bytes()).to_hex();
+    format!("orr-{}", &hex[..11])
+}
+
+/// Docker's driver option naming the bridge interface.
+pub const BRIDGE_NAME_OPTION: &str = "com.docker.network.bridge.name";
+
 /// A Docker name part: `[a-zA-Z0-9_.-]`, anything else becomes `-`.
 #[must_use]
 pub fn sanitize(id: &str) -> String {
@@ -519,6 +536,10 @@ impl Runner {
                 driver: Some("bridge".to_owned()),
                 internal: Some(internal),
                 labels: Some(net_labels),
+                options: Some(HashMap::from([(
+                    BRIDGE_NAME_OPTION.to_owned(),
+                    bridge_name(session_id),
+                )])),
                 ..Default::default()
             })
             .await
@@ -1541,6 +1562,20 @@ mod tests {
         assert_eq!(session_hostname("a_b.c"), "a-b-c");
         assert_eq!(session_hostname(&"x".repeat(80)).len(), 63);
         assert_eq!(session_hostname("--"), "session");
+    }
+
+    #[test]
+    fn a_session_bridge_is_named_for_the_instance_firewall() {
+        let a = bridge_name("0199e0c1-1111-7222-8333-944455556666");
+        // `iptables -i orr+` in cloud-init's docker-user.sh; Linux's 15 bytes.
+        assert!(a.starts_with("orr-"), "{a}");
+        assert_eq!(a.len(), 15, "{a}");
+        assert!(a[4..].chars().all(|c| c.is_ascii_hexdigit()), "{a}");
+        assert_eq!(a, bridge_name("0199e0c1-1111-7222-8333-944455556666"));
+        assert_ne!(a, bridge_name("0199e0c1-1111-7222-8333-944455556667"));
+        // Same network name, same bridge: `a/b` and `a-b` share `orrery-a-b`.
+        assert_eq!(bridge_name("a/b"), bridge_name("a-b"));
+        assert_eq!(BRIDGE_NAME_OPTION, "com.docker.network.bridge.name");
     }
 
     #[test]

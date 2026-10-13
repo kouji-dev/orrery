@@ -53,3 +53,5 @@ wiremock = "0.6"
 # A relay serving TLS from a dev CA, for the `CLOUD_TLS_CA` test.
 orrery-relay = { path = "../../harness/core/crates/orrery-relay" }
 tempfile = { workspace = true }
+# The cloud-init test parses the user data.
+serde_yaml_ng = { workspace = true }

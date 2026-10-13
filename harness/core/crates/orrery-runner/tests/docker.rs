@@ -146,6 +146,23 @@ async fn lifecycle(runner: Runner) {
     assert_eq!(host.nano_cpus, Some(500_000_000));
     assert_eq!(host.pids_limit, Some(128));
     assert_eq!(host.network_mode.as_deref(), Some(c.network.as_str()));
+    // The bridge's host interface is `orr-…`, what the instance firewall
+    // matches (cloud-init's docker-user.sh, `iptables -i orr+`).
+    let net = runner
+        .docker()
+        .inspect_network(
+            &c.network,
+            None::<bollard::query_parameters::InspectNetworkOptions>,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        net.options
+            .unwrap_or_default()
+            .get(orrery_runner::runner::BRIDGE_NAME_OPTION)
+            .map(String::as_str),
+        Some(orrery_runner::runner::bridge_name("t-session-1").as_str())
+    );
     let mounts = info.mounts.clone().unwrap();
     let work = mounts
         .iter()

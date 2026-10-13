@@ -480,6 +480,78 @@ fn limits_toml(size: Option<&Size>) -> String {
     lines.iter().map(|l| format!("      {l}\n")).collect()
 }
 
+/// `/etc/orrery/docker-user.sh`: session bridges reach the internet, never
+/// the instance (decision 0008 §2, `docs/security.md` §2.5). A session
+/// bridge's interface is `orr-<11 hex>` (`orrery-runner` `bridge_name`),
+/// which `iptables -i orr+` matches. Idempotent: it
+/// rebuilds its own two chains and moves their jumps to the top each run.
+/// - `ORRERY-FWD` (from `DOCKER-USER`, forwarded traffic): link-local
+///   `169.254.0.0/16` (the metadata service, which serves this user data)
+///   and another session's bridge are dropped.
+/// - `ORRERY-IN` (from `INPUT`, traffic to the host itself): every address
+///   of the host — public, private, the Docker gateways — is local, so it
+///   lands here and is dropped. Replies to what the host opened (the node's
+///   published-port connection to `serve`) pass.
+///
+/// No LOG rule: nothing about a session is written to the kernel log.
+pub const DOCKER_USER_SH: &str = r#"#!/bin/sh
+# Orrery: session bridges (orr-*) reach the internet, not the instance.
+# Written by cloud-init; run by orrery-docker-user.service after Docker.
+set -eu
+B='orr+'
+ipt() { iptables -w "$@"; }
+top() { # top CHAIN TARGET: the jump from CHAIN for $B, once, first
+  while ipt -D "$1" -i "$B" -j "$2" 2>/dev/null; do :; done
+  ipt -I "$1" 1 -i "$B" -j "$2"
+}
+ipt -N ORRERY-FWD 2>/dev/null || ipt -F ORRERY-FWD
+ipt -A ORRERY-FWD -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+ipt -A ORRERY-FWD -d 169.254.0.0/16 -j DROP
+ipt -A ORRERY-FWD -o "$B" -j DROP
+ipt -N DOCKER-USER 2>/dev/null || true
+top DOCKER-USER ORRERY-FWD
+ipt -N ORRERY-IN 2>/dev/null || ipt -F ORRERY-IN
+ipt -A ORRERY-IN -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+ipt -A ORRERY-IN -j DROP
+top INPUT ORRERY-IN
+if command -v ip6tables >/dev/null 2>&1; then
+  ip6tables -w -N ORRERY-IN 2>/dev/null || ip6tables -w -F ORRERY-IN
+  ip6tables -w -A ORRERY-IN -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+  ip6tables -w -A ORRERY-IN -j DROP
+  while ip6tables -w -D INPUT -i "$B" -j ORRERY-IN 2>/dev/null; do :; done
+  ip6tables -w -I INPUT 1 -i "$B" -j ORRERY-IN
+fi
+"#;
+
+/// The unit that runs [`DOCKER_USER_SH`]: after Docker (which makes
+/// `DOCKER-USER`) and ufw (which writes `INPUT`), again whenever Docker
+/// restarts (`PartOf`, `WantedBy=docker.service`).
+pub const DOCKER_USER_UNIT: &str = "[Unit]
+Description=Orrery: session bridges cannot reach the instance or its metadata
+After=docker.service ufw.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/etc/orrery/docker-user.sh
+
+[Install]
+WantedBy=docker.service multi-user.target
+";
+
+fn indented(body: &str) -> String {
+    body.lines()
+        .map(|l| {
+            if l.is_empty() {
+                "\n".to_string()
+            } else {
+                format!("      {l}\n")
+            }
+        })
+        .collect()
+}
+
 /// cloud-init user data: lock inbound traffic (decision 0008), install Docker
 /// and `orrery`, pre-pull the universal image (decision 0006), then join with
 /// the one-time token. The node's `config.toml` says sessions run in
@@ -490,6 +562,8 @@ fn limits_toml(size: Option<&Size>) -> String {
 /// runs as a system unit. `runcmd` is one script and has no `HOME` of its
 /// own, so it exports `HOME=/root` first: the node lives under `/root/.orrery`. The token lives in a root-only file, never on a command line.
 /// With owner SSH keys, port 22 opens (keys only, no passwords); without, it stays shut.
+/// Session bridges are walled off from the instance by [`DOCKER_USER_SH`],
+/// enabled right after Docker, before the image pull and the join.
 pub fn cloud_init(p: &CloudInitParams) -> String {
     let (ssh_keys, ssh_files, ssh_allow) = if p.ssh_keys.is_empty() {
         (String::new(), String::new(), String::new())
@@ -530,12 +604,22 @@ write_files:
       [node]
       sessions = "container"
       image = "{image}"
-{limits}{ssh_files}runcmd:
+{limits}  - path: /etc/orrery/docker-user.sh
+    owner: root:root
+    permissions: '0755'
+    content: |
+{fw_sh}  - path: /etc/systemd/system/orrery-docker-user.service
+    owner: root:root
+    permissions: '0644'
+    content: |
+{fw_unit}{ssh_files}runcmd:
   - export HOME=/root
   - ufw default deny incoming
   - ufw default allow outgoing
 {ssh_allow}  - ufw --force enable
   - systemctl enable --now docker
+  - systemctl daemon-reload
+  - systemctl enable --now orrery-docker-user.service
   - docker pull {image}
   - curl -fsSL {install} | ORRERY_JOIN_ENV=/etc/orrery/join.env sh
 "#,
@@ -546,5 +630,7 @@ write_files:
         install = p.install_url,
         image = p.image,
         limits = limits_toml(find_size(&p.size)),
+        fw_sh = indented(DOCKER_USER_SH),
+        fw_unit = indented(DOCKER_USER_UNIT),
     )
 }

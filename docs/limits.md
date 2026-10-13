@@ -195,13 +195,16 @@ work: removing is reserved for hibernated sessions with nothing unpushed.
 container each on their own bridge network, no Docker socket, not privileged, caches read-only,
 published ports on 127.0.0.1, memory/CPU/PID limits, and step 1 below in the runner (2026-10-13):
 uid 1000, every capability dropped (no toolchain needed one), `no-new-privileges`, default seccomp,
-`/tmp` a tmpfs of half the memory, `nofile` 65536, sidecars at 512 MiB / 0.5 CPU / 256 PIDs.
-**Gaps:** egress open including the provider's metadata address and the host (the `DOCKER-USER`
-rule of step 1 is still to write, in cloud-init), disk quota dropped on ext4.
+`/tmp` a tmpfs of half the memory, `nofile` 65536, sidecars at 512 MiB / 0.5 CPU / 256 PIDs; and
+the rest of step 1 in cloud-init (2026-10-13): session bridges are `orr-…` interfaces, and
+`/etc/orrery/docker-user.sh` drops from them `169.254.0.0/16` (the metadata service), another
+session's bridge and every address of the host (`DOCKER-USER` and `INPUT`, ahead of ufw).
+**Gaps:** egress otherwise open (the instance's private network included), disk quota dropped on
+ext4.
 
 | Step | What | When it is warranted |
 |---|---|---|
-| 1 · Harden the container | `cap_drop: ALL` plus the few installs need (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`, `KILL`), `no-new-privileges`, non-root user, sidecar limits, block `169.254.169.254` and the host's own addresses from session bridges (`DOCKER-USER` rule) | **Before the first paid instance.** Cheap, no workflow change; the metadata endpoint serves the instance's cloud-init `user_data` |
+| 1 · Harden the container — **done 2026-10-13** (runner + cloud-init) | `cap_drop: ALL` plus the few installs need (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`, `KILL`), `no-new-privileges`, non-root user, sidecar limits, block `169.254.169.254` and the host's own addresses from session bridges (`DOCKER-USER` rule) | **Before the first paid instance.** Cheap, no workflow change; the metadata endpoint serves the instance's cloud-init `user_data` |
 | 2 · Hard disk quota | `/var/lib/docker` on an XFS loop file with `pquota` (cloud-init), workspaces under it | When measuring (§4) proves too slow — a session fills the disk between two 5-min checks |
 | 3 · Egress allow-list | `session.network`: `open` (default, decision 0008 §2), `trusted` (registries, git hosts, the provider), `none`, or a list; enforced by a per-session proxy | When a person asks, when teams arrive, or for sessions started by people other than the owner (an issue or PR from outside) — that is where prompt injection leads to exfiltration |
 | 4 · gVisor (`runsc`) | `node.runtime = "runsc"`; same image, same flow (decision 0006 §7) | When an instance runs code its owner did not choose: public-repo automation, or several people's sessions on one instance (teams). Costs speed on syscall-heavy builds |

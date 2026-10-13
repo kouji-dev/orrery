@@ -1859,6 +1859,90 @@ fn cloud_init_runs_the_node_agents_contract() {
         !runcmd.contains("orrery node"),
         "no direct orrery call: {runcmd}"
     );
+    // Session bridges cannot reach the instance or its metadata address
+    // (docs/security.md §2.5): the script and its unit are written, the
+    // unit is enabled after Docker, before the pull and the join.
+    let sh = "  - path: /etc/orrery/docker-user.sh
+    owner: root:root
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+";
+    assert!(ud.contains(sh), "{ud}");
+    for line in [
+        "      B='orr+'
+",
+        "      ipt -A ORRERY-FWD -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+",
+        "      ipt -A ORRERY-FWD -d 169.254.0.0/16 -j DROP
+",
+        "      ipt -A ORRERY-FWD -o \"$B\" -j DROP
+",
+        "      top DOCKER-USER ORRERY-FWD
+",
+        "      ipt -A ORRERY-IN -j DROP
+",
+        "      top INPUT ORRERY-IN
+",
+    ] {
+        assert!(ud.contains(line), "missing {line:?}");
+    }
+    assert!(!ud.contains("LOG"), "no LOG rule");
+    assert!(
+        ud.contains(
+            "  - path: /etc/systemd/system/orrery-docker-user.service
+    owner: root:root
+    permissions: '0644'
+    content: |
+      [Unit]
+"
+        ),
+        "{ud}"
+    );
+    for line in [
+        "      After=docker.service ufw.service
+",
+        "      PartOf=docker.service
+",
+        "      Type=oneshot
+",
+        "      ExecStart=/etc/orrery/docker-user.sh
+",
+        "      WantedBy=docker.service multi-user.target
+",
+    ] {
+        assert!(ud.contains(line), "missing {line:?}");
+    }
+    let docker = runcmd
+        .find(
+            "  - systemctl enable --now docker
+",
+        )
+        .expect("docker");
+    let fw = runcmd
+        .find(
+            "  - systemctl enable --now orrery-docker-user.service
+",
+        )
+        .expect("firewall unit");
+    let ufw = runcmd
+        .find(
+            "  - ufw --force enable
+",
+        )
+        .expect("ufw");
+    assert!(ufw < docker && docker < fw && fw < pull, "{runcmd}");
+    // The user data is still one YAML document.
+    let doc: serde_yaml_ng::Value = serde_yaml_ng::from_str(&ud).expect("user data is YAML");
+    let files = doc["write_files"].as_sequence().expect("write_files");
+    let script = files
+        .iter()
+        .find(|f| f["path"] == "/etc/orrery/docker-user.sh")
+        .expect("script entry");
+    assert_eq!(
+        script["content"].as_str(),
+        Some(orrery_cloud::provider::DOCKER_USER_SH)
+    );
     assert_eq!(
         orrery_cloud::config::DEFAULT_INSTALL_URL,
         "https://orrery.kouji.dev/install.sh"

@@ -183,10 +183,10 @@ control plane, or uses the instance to attack others.
 
 **Mitigations.**
 - Nothing reaches an instance: a per-instance provider firewall with no inbound rule (port 22 only
-  with owner keys) plus `ufw default deny incoming` — `server/provider.rs:106-114,149-157,507-524`;
-  sshd keys-only (`:494`). The node dials out (decision 0008 §2).
+  with owner keys) plus `ufw default deny incoming` — `server/provider.rs:106-114,149-157,615-619`;
+  sshd keys-only (`:578`). The node dials out (decision 0008 §2).
 - The join token travels in a root-only 0600 file, never on a command line, and is shredded after
-  join — `server/provider.rs:507-524`; stored hashed, one use, cleared on join, failure and destroy —
+  join — `server/provider.rs:592-596,624`; stored hashed, one use, cleared on join, failure and destroy —
   `server/routes/instances.rs:274-282,662,678,440,798`. `install.sh` with `ORRERY_JOIN_ENV` also
   shreds it, and keeps it only when the join failed.
 - One container per session on its own bridge network, no Docker socket (a mount naming it is
@@ -200,11 +200,21 @@ control plane, or uses the instance to attack others.
   `:1340`), hostname = the session id (`:661`), no extra hosts, `--init`. Every toolchain of the
   universal image builds with no capability. Sidecars get decision 0009's 512 MiB / 0.5 CPU /
   256 PIDs and `no-new-privileges` (`:1375-1393`).
+- Session bridges cannot reach the instance (2026-10-13): the runner names each bridge's interface
+  `orr-<11 hex>` (`runner/runner.rs:344`, `:540`); cloud-init writes `/etc/orrery/docker-user.sh`
+  and `orrery-docker-user.service`, enabled right after Docker (`server/provider.rs:497-541,
+  607-622`). Forwarded from `orr+` (`DOCKER-USER` → `ORRERY-FWD`): `169.254.0.0/16`, the metadata
+  service that serves the user data, is dropped (`:509`), and so is another session's bridge.
+  To the host itself (`INPUT` → `ORRERY-IN`, rule 1, ahead of ufw): every address of the
+  instance — public, private, every Docker gateway — is dropped (`:515`), so an open port 22
+  is not open to a session; replies to what the host opened (the node's published port) pass.
+  No LOG rule. Verified on Ubuntu 24.04 + Docker 29.1.3 under cloud-init
+  (`docs/stack-walkthrough.md` "Session bridges walled off").
 - Users are isolated by instance: two accounts never share a VPS (decision 0005 §5).
 
-**Open.** Egress is unrestricted by design for now (decision 0008 §2), including the provider's
-metadata address and the host's own addresses (a `DOCKER-USER` rule on the instance, not the
-runner); the root filesystem stays writable (`mise` installs into it); the disk quota is dropped
+**Open.** Egress is unrestricted by design for now (decision 0008 §2) except the instance and its
+metadata address; the instance's private network (another of the owner's instances, RFC1918) is
+still reachable; the root filesystem stays writable (`mise` installs into it); the disk quota is dropped
 on drivers that refuse it (`runner/runner.rs:686-698`); sidecars keep Docker's default
 capabilities less five.
 
@@ -280,7 +290,7 @@ behind; or a stolen device token that closes the account.
 | # | Item | Where |
 |---|---|---|
 | 1 | Sign release checksums; verify in install.sh/ps1 | release, landing |
-| 2 | Container hardening: ~~`cap_drop`, `no-new-privileges`, non-root user, sidecar limits~~ (done 2026-10-13, §2.5); left: block the metadata IP and the host from session bridges (`DOCKER-USER` in cloud-init) | instance provisioning |
+| 2 | ~~Container hardening: `cap_drop`, `no-new-privileges`, non-root user, sidecar limits, metadata IP and host blocked from session bridges~~ (done 2026-10-13, §2.5) | instance provisioning |
 | 3 | KMS for the master key | operations |
 | 4 | Egress policy per session (decision 0008 open question) | platform |
 | 5 | End-to-end encryption node ↔ client (decision 0008: "not for now") | platform |
@@ -291,5 +301,6 @@ the server's request body limit (§2.3), server rate limits beyond sign-in and p
 relay's new-connection rate per address (§2.4), magic links per email address (§2.2), account
 closure with data deletion (§2.10), the node sign-in nonce and one node token per machine (§2.1),
 container hardening in the runner (§2.5: no capabilities, `no-new-privileges`, uid 1000, sidecar
-limits, `/tmp` tmpfs, `nofile`).
+limits, `/tmp` tmpfs, `nofile`), session bridges walled off from the instance and its metadata
+address (§2.5, cloud-init `docker-user.sh`).
 Node tokens stay untimed by decision (§2.1, release-readiness "Decisions taken without asking").

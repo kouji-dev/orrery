@@ -119,8 +119,10 @@ gitoxide's blob diff; `.gitignore`d files and `.git/` are silent. Proposed (not 
   - Sidecars (decision 0009 §2): 512 MiB with no swap, 0.5 CPU, 256 PIDs, `no-new-privileges`,
     `nofile` 65536; Docker's default capabilities less `NET_RAW`, `MKNOD`, `SYS_CHROOT`,
     `AUDIT_WRITE`, `SETFCAP` (a database image starts as root and drops to its own user).
-  - Not here: blocking `169.254.169.254` and the host from session bridges is a host
-    firewall rule (`DOCKER-USER`), open in `docs/security.md` §3.
+  - The bridge's host interface is `orr-<11 hex>` (`bridge_name`, Docker's
+    `com.docker.network.bridge.name`): the instance firewall cloud-init writes
+    (`/etc/orrery/docker-user.sh`, `docs/security.md` §2.5) matches `-i orr+` to drop the
+    metadata address, the host and other sessions' bridges. The rule itself is not here.
 - Limits: `Memory` = `MemorySwap` (hard, no swap), `NanoCpus`, `PidsLimit`, and `StorageOpt
   size` for the writable layer. Where the storage driver refuses a size (overlay2 on ext4 — most
   VPSes), the container is created without it and `Container::disk_quota` is `false`; on this

@@ -174,6 +174,59 @@ Nothing broke: no change to `install.sh`, `install.ps1` or the template. Not cov
 instance (container sessions need the universal image and a repository; the join path is what this
 checks), a real VM kernel (the container shares Docker Desktop's), Hetzner's own image and network.
 
+## Session bridges walled off (2026-10-13)
+
+The `DOCKER-USER`/`INPUT` rules cloud-init writes (`/etc/orrery/docker-user.sh` +
+`orrery-docker-user.service`, `docs/security.md` §2.5), run by **cloud-init itself** on the same
+Ubuntu 24.04 systemd image as "Instance join on Ubuntu", then probed from session-shaped bridges.
+No stack: the join is not what this checks.
+
+```bash
+# 1. User data from the template (the ignored tool test), minus the install/join line
+ORRERY_CLOUD_INIT_PARAMS=fw/params.json cargo test -p orrery-cloud --test production   cloud_init_user_data_for_a_local_boot -- --ignored      # image alpine:3.20, size cx22
+grep -v 'curl -fsSL' fw/user-data > fw/seed/user-data; echo 'instance-id: i-fwtest' > fw/seed/meta-data
+docker run -d --privileged --cgroupns=host --tmpfs /run --tmpfs /run/lock   -v /sys/fs/cgroup:/sys/fs/cgroup:rw -v "$PWD/fw/seed:/var/lib/cloud/seed/nocloud:ro"   --label orrery-stack-test=1 --name orrery-fw-test orrery-ubu-cloudinit:24.04
+docker exec orrery-fw-test cloud-init status --wait --long
+# 2. Inside: Docker's storage on tmpfs (overlay on Docker Desktop's overlay fails: "invalid argument"),
+#    which restarts docker and so reruns the unit
+systemctl stop docker docker.socket containerd
+mount -t tmpfs -o size=2g tmpfs /var/lib/containerd; mount -t tmpfs -o size=2g tmpfs /var/lib/docker
+systemctl start containerd docker
+# 3. Fixtures: a metadata stand-in OFF the host (a netns behind a veth, so the traffic is forwarded
+#    as on a VM), an open host port (as 22 is with owner keys), two session bridges and a plain one
+ip netns add meta; ip link add vm0 type veth peer name vm1; ip link set vm1 netns meta
+ip addr add 169.254.169.1/24 dev vm0; ip link set vm0 up
+ip -n meta addr add 169.254.169.254/24 dev vm1; ip -n meta link set vm1 up
+ip netns exec meta python3 -m http.server 80 --bind 169.254.169.254 &   # serves "user-data-secret"
+python3 -m http.server 8080 & ufw allow 8080/tcp
+docker network create -o com.docker.network.bridge.name=orr-0000000001 orrery-s1
+docker network create -o com.docker.network.bridge.name=orr-0000000002 orrery-s2
+docker network create plain
+docker run -d --name s2 --network orrery-s2 -p 127.0.0.1:18080:8080 alpine:3.20   sh -c 'while true; do printf "HTTP/1.0 200 OK
+
+ok
+" | nc -l -p 8080; done'
+# 4. The probe (curl -m 2 from an alpine container), on each network
+docker run --rm --network orrery-s1 -v /tmp/probe.sh:/probe.sh:ro alpine:3.20 sh /probe.sh <s2 ip>
+```
+
+| From | metadata `169.254.169.254` | host eth0 `:8080` | own gateway | `docker0` | other session | `https://example.com`, `apk add` |
+|---|---|---|---|---|---|---|
+| `plain` (`br-…`, control) | reached (200) | reached | reached | reached | refused (Docker's isolation) | 200 |
+| `orrery-s1` (`orr-…`) | **refused** | **refused** | **refused** | **refused** | **refused** | 200 |
+
+| Check | Result |
+|---|---|
+| cloud-init | `status: done`, `errors: []`; Docker 29.1.3; `orrery-docker-user` enabled + active |
+| Rule order | `INPUT` rule 1 `-i orr+ -j ORRERY-IN` (ufw's jumps after it), `FORWARD` rule 1 `DOCKER-USER`, its rule 1 `-i orr+ -j ORRERY-FWD`; `ip6tables` `INPUT` the same |
+| Idempotent | script run twice, `systemctl restart docker`, `ufw reload`, `ufw disable` + `enable`, a reboot (`docker restart`): one jump each, chains of 4 and 3 rules, still first |
+| Published port | the host reaches `s2` through `127.0.0.1:18080` (200): replies pass `ORRERY-IN` |
+| Runner | the Docker lifecycle test (`ORRERY_RUNNER_DOCKER=1`) sees `com.docker.network.bridge.name = orr-…` on a real session's network |
+
+Not covered: Hetzner's real metadata service and private network, a real VM kernel (the rules
+ran in Docker Desktop's), the runner on the instance (bridges here were made by hand with the
+same option).
+
 ## Diagnosis: decision 0009's rules on a live container session (2026-10-13)
 
 ```powershell
