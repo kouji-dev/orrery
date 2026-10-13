@@ -14,7 +14,10 @@ docs/stack-walkthrough.md "Upgrade and RELAY_TOKEN drill on host binaries".
    migrations apply, the node reconnects with its token, the old session is
    listed and attachable, the secret still decrypts and delivers, a new
    session runs a turn, /readyz 200. Then the node: `node down`, swap the
-   binary, `node up`; it comes back without a join.
+   binary, `node up`; it comes back without a join. Then once more on HEAD
+   (the next upgrade): a host session with a turn survives `node down` +
+   `node up` hibernated, on the node and in the cloud; attaching resumes it
+   with its turn in the history, and a new message runs.
 2. RELAY_TOKEN rotation: a new token on cloud and relay, both restarted;
    presence and hints work; the old token is refused on /hint, /revoke and
    the cloud's /relay/verify.
@@ -205,6 +208,25 @@ def relay_call(s, path, token, body):
     return st, out
 
 
+def node_up(s, node_before, mid, label):
+    """`orrery node up` on the stack's node, as install.sh does after a swap."""
+    t0 = time.time()
+    p = subprocess.run([s.orrery, "--workspace", s.ws, "--state-dir", os.path.join(s.dir, "state"),
+                        "--provider", "fixture:" + STREAM, "node", "up"],
+                       env=s.env(RUST_LOG="orrery=info,orrery_cli=info,orrery_relay=info"), capture_output=True,
+                       encoding="utf-8", text=True, timeout=60, check=False)
+    pid = node_pid(s)
+    if pid:
+        s.state["pids"]["node"] = pid
+        s.save()
+    check(f"`orrery node up` ({label}): {p.stderr.strip().splitlines()[0] if p.stderr.strip() else p.returncode}",
+          p.returncode == 0 and pid and pid != node_before, p.stdout + p.stderr)
+    check(f"…online again with no join and no new machine ({time.time() - t0:.1f} s)",
+          online(s) and len(machines(s)) == 1 and machines(s)[0]["id"] == mid, (presence(s), machines(s)))
+    live = [t for t, alive in node_tokens(s) if alive]
+    check("…still one live node token for the machine", len(live) == 1, node_tokens(s))
+
+
 def node_pid(s):
     p = os.path.join(s.home, ".orrery", "node", "node.json")
     try:
@@ -259,7 +281,7 @@ def upgrade(s, a):
     mid = s.state["machine_id"]
     migs = [r[0] for r in db(s, "SELECT name FROM _migrations ORDER BY name")]
     check(f"OLD cloud: migrations up to 0003 only ({', '.join(m[:4] for m in migs)})",
-          not any(m.startswith(("0004", "0005", "0006", "0007")) for m in migs), migs)
+          not any(m.startswith(("0004", "0005", "0006", "0007", "0008")) for m in migs), migs)
     old_sid = session_turn(s, "OLD: a session")
     keys = [{"key": "providers.drill.kind", "value": "fixture"},
             {"key": "providers.drill.path", "value": STREAM.replace("\\", "/")},
@@ -281,10 +303,11 @@ def upgrade(s, a):
     start_relay(s)
     log = s.log_text("cloud.log")[cloud_log_mark:]
     migs = [r[0] for r in db(s, "SELECT name FROM _migrations ORDER BY name")]
-    want = [m for m in ("0004_node_auth", "0005_signin_binding", "0006_account_closing", "0007_pair_source")
-            if any(x.startswith(m) for x in migs)]
-    check(f"HEAD cloud on the old database: migrations 0004-0007 applied at start ({len(want)}/4)", len(want) == 4,
-          migs)
+    names = ("0004_node_auth", "0005_signin_binding", "0006_account_closing", "0007_pair_source",
+             "0008_session_hibernated")
+    want = [m for m in names if any(x.startswith(m) for x in migs)]
+    check(f"HEAD cloud on the old database: migrations 0004-0008 applied at start ({len(want)}/{len(names)})",
+          len(want) == len(names), migs)
     check("/readyz 200", readyz(s) == 200, readyz(s))
     check("the old web session still works (/me 200)", s.api("GET", "/me")[0] == 200)
     check(f"the node (old binary, same pid) reconnected without a join ({time.time() - t0:.1f} s after the start)",
@@ -315,29 +338,44 @@ def upgrade(s, a):
           r.returncode == 0 and gone, r.stdout + r.stderr)
     copy_bin(a.head_bin, "orrery", s.orrery)
     print(f"  node binary now {version(s.orrery)}")
-    t0 = time.time()
-    p = subprocess.run([s.orrery, "--workspace", s.ws, "--state-dir", os.path.join(s.dir, "state"),
-                        "--provider", "fixture:" + STREAM, "node", "up"],
-                       env=s.env(RUST_LOG="orrery=info,orrery_cli=info,orrery_relay=info"), capture_output=True, encoding="utf-8",
-                       text=True, timeout=60, check=False)
-    pid = node_pid(s)
-    if pid:
-        s.state["pids"]["node"] = pid
-        s.save()
-    check(f"`orrery node up` (HEAD binary): {p.stderr.strip().splitlines()[0] if p.stderr.strip() else p.returncode}",
-          p.returncode == 0 and pid and pid != node_before, p.stdout + p.stderr)
-    check(f"…online again with no join and no new machine ({time.time() - t0:.1f} s)",
-          online(s) and len(machines(s)) == 1 and machines(s)[0]["id"] == mid, (presence(s), machines(s)))
-    live2 = [t for t, alive in node_tokens(s) if alive]
-    check("…still one live node token for the machine", len(live2) == 1, node_tokens(s))
+    node_up(s, node_before, mid, "HEAD binary")
     hint_now(s, "after the node upgrade")
-    # `node down` stops the node as `node.stop` does: its host sessions' runs end `closed` and the
-    # next node starts with an empty table (any restart, not only an upgrade; container sessions
-    # are restored, decision 0047 §6). The cloud drops their rows on the next heartbeat.
+    # The old binary kept no record of its host sessions, so the one it held ended with its
+    # `node down` and the cloud dropped its row on the next heartbeat. From HEAD on, a node
+    # writes them down and brings them back hibernated (below).
     rows = [x["id"] for x in (s.api("GET", "/sessions")[1] or {}).get("sessions", [])]
-    check("the old session ended with `node down` (host sessions are not restored by a restart) and left "
-          "the cloud's list", old_sid not in rows and wt.node_session(s, old_sid) is None, rows)
-    session_turn(s, "HEAD everywhere: a new session")
+    check("the old session ended with the OLD node's `node down` (it kept no ledger) and left the cloud's list",
+          old_sid not in rows and wt.node_session(s, old_sid) is None, rows)
+    sid = session_turn(s, "HEAD everywhere: a new session")
+
+    # -- the next upgrade (HEAD -> HEAD): the host session survives down + up, hibernated
+    node_before = node_pid(s)
+    r = s.cli("node", "down", check=False)
+    gone = wait(lambda: stack.exe_of(node_before) is None, 20, 0.2)
+    check("`orrery node down` (HEAD binary)", r.returncode == 0 and gone, r.stdout + r.stderr)
+    ledger = os.path.join(s.home, ".orrery", "node", "host-sessions.json")
+    try:
+        with open(ledger, encoding="utf-8") as f:
+            rows = json.load(f)
+    except (OSError, ValueError):
+        rows = []
+    row = next((x for x in rows if x.get("id") == sid), None)
+    check("…the session is written down hibernated (~/.orrery/node/host-sessions.json)",
+          bool(row) and isinstance(row.get("hibernated_at"), int) and row.get("ran") is True, rows)
+    node_up(s, node_before, mid, "HEAD again")
+    held = wait(lambda: (wt.node_session(s, sid) or {}).get("state") == "hibernated", 30)
+    check("the host session is back after the restart, `hibernated` on the node (`node status`)", held,
+          wt.node_session(s, sid))
+    row = wait(lambda: (lambda r: r if r and r.get("state") == "hibernated" else None)(wt.session_row(s, sid)), 60)
+    check("…and `hibernated` in the cloud's list, not lost", row is not None, wt.session_row(s, sid))
+    seen = wt.history(s, sid)
+    text = json.dumps(seen)
+    check(f"attaching through the relay resumes it, its earlier turn in the history ({len(seen)} events)",
+          "three crates" in text and '"resumed"' in text, text[-600:])
+    ev, raw = wt.turn(s, sid, "and now?", 60)
+    ran = wait(lambda: (wt.node_session(s, sid) or {}).get("state") == "done", 60)
+    check("…and a new message runs on it (state done)",
+          ran and any(e.get("type") == "RUN_FINISHED" for e in ev), (wt.node_session(s, sid), raw[-400:]))
 
 
 # ------------------------------------------------------------------ 2 RELAY_TOKEN

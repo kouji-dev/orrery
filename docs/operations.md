@@ -156,7 +156,7 @@ Relays hold nothing. Machines hold their own sessions (`~/.orrery/`), which are 
 | Cloud | `git pull && docker compose -f cloud/docker-compose.yml pull && … up -d` (migrations run at start; backup first) | restore the backup, pin the previous `ORRERY_CLOUD_TAG` |
 | Relay | pin `ORRERY_RELAY_TAG`, `docker compose pull relay && docker compose up -d relay` | pin the previous tag |
 | Cloud on a host | backup (§5), `systemctl stop orrery-cloud`, replace the binary, `systemctl start orrery-cloud` (migrations run at start) | restore the backup, the previous binary |
-| A machine | `curl -fsSL https://orrery.kouji.dev/install.sh \| sh`, then `orrery node down && orrery node up` (**ends the machine's host sessions**, see below) | `ORRERY_VERSION=<previous>` |
+| A machine | `curl -fsSL https://orrery.kouji.dev/install.sh \| sh`, then `orrery node down && orrery node up` (host sessions come back **hibernated**, see below) | `ORRERY_VERSION=<previous>` |
 | An instance | same as a machine, over SSH (when the owner set keys); otherwise recreate | — |
 
 A relay restart drops every socket; nodes reconnect with backoff and clients re-attach with `since`.
@@ -170,10 +170,16 @@ to HEAD (`scripts/stack/drill.py`, docs/stack-walkthrough.md):
 - **Cloud and relay first.** Sessions survive it: the old node reconnects in about a second with
   the token it holds (no join; still one node token for the machine), its sessions stay listed and
   attachable from old and new CLIs, vault secrets decrypt and deliver, web sign-ins stay valid.
-- **Then each machine.** `node down` ends the node's **host** sessions (their runs close; the cloud
-  drops their rows) and `node up` starts with none: a restart does not restore them (container
-  sessions are restored). Upgrade a machine when its host sessions are done. It comes back online
-  without a join.
+- **Then each machine.** `node down` closes the runs of the node's **host** sessions and writes
+  them down (`~/.orrery/node/host-sessions.json`, also rewritten on every session start, run and
+  end, so a crash or a reboot keeps them too); `node up` brings them back **hibernated** — the cloud
+  shows them `hibernated`, not gone — and the first attach or message resumes each from its session
+  store, earlier turns replayed (harness decision 0048; container sessions were already restored).
+  It comes back online without a join. A node from before this change (the drill's `50b8694`)
+  kept no such record: upgrading **from** it still ends its host sessions, once.
+- **Upgrade the cloud before the nodes.** A node that says `hibernated` in its heartbeat needs the
+  cloud's migration `0008_session_hibernated`; an older cloud refuses that heartbeat
+  (`bad_session_state`) and shows the machine offline until it is upgraded.
 - A node whose token was lost or revoked signs in again; the pre-nonce sign-in of an older node is
   accepted with a warning until the next release (readiness entry 122).
 

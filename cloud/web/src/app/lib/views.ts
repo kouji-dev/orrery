@@ -11,7 +11,7 @@ import { metricsLine } from "./activity";
 import { ago, duration, money, monthly, plural, shownMonthly } from "./format";
 
 /** A presence or session state, as the dot and its label draw it (design/Cloud-01 §02). */
-export type DotState = "online" | "needs" | "offline" | "running" | "waiting" | "done" | "failed" | "idle";
+export type DotState = "online" | "needs" | "offline" | "running" | "waiting" | "done" | "failed" | "idle" | "hibernated";
 
 export interface MachineView {
   id: string;
@@ -78,6 +78,7 @@ const STATE_LABEL: Record<SessionState, string> = {
   done: "done",
   failed: "failed",
   idle: "idle",
+  hibernated: "hibernated · the next message resumes it",
 };
 
 const PRESENCE_LABEL = { online: "online", needs: "needs you", offline: "offline" } as const;

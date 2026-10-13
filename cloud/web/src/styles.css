@@ -190,8 +190,8 @@ kj-button.push > .kj-button, kj-button.d-close > .kj-button, kj-button.ns-close 
 .status-dot[data-state="needs"], .status-dot[data-state="waiting"] { --hue: var(--sem-attn); animation: pulse 1.1s ease-in-out infinite; }
 .status-dot[data-state="done"] { --hue: var(--sem-add); }
 .status-dot[data-state="failed"] { --hue: var(--sem-del); }
-.status-dot[data-state="offline"], .status-dot[data-state="idle"] { background: transparent; border-color: var(--ink-4); }
-.status-dot[data-state="offline"] .halo, .status-dot[data-state="idle"] .halo { opacity: 0; }
+.status-dot[data-state="offline"], .status-dot[data-state="idle"], .status-dot[data-state="hibernated"] { background: transparent; border-color: var(--ink-4); }
+.status-dot[data-state="offline"] .halo, .status-dot[data-state="idle"] .halo, .status-dot[data-state="hibernated"] .halo { opacity: 0; }
 .st, .mc-state { color: var(--ink-3); }
 [data-state="online"].mc-state, .st[data-state="running"] { color: var(--sem-live); }
 [data-state="needs"].mc-state, .st[data-state="waiting"] { color: var(--sem-attn); }

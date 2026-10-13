@@ -1327,6 +1327,17 @@ async fn presence_transitions() {
     let r = heartbeat(&app, &node, json!([{ "id": "x", "state": "sleeping" }])).await;
     assert_eq!(r.body["error"], "bad_session_state");
 
+    // A session the node holds with nothing running (a host session after a
+    // node restart): shown hibernated, not lost.
+    let r = heartbeat(&app, &node, json!([{ "id": "h1", "state": "hibernated" }])).await;
+    assert_eq!(r.body["presence"], "online", "{:?}", r.body);
+    let listed = get(&app, "/api/v1/sessions", Some(&web)).await;
+    let row = listed.body["sessions"]
+        .as_array()
+        .and_then(|s| s.iter().find(|s| s["id"] == "h1").cloned())
+        .unwrap_or_else(|| panic!("h1 listed: {:?}", listed.body));
+    assert_eq!(row["state"], "hibernated");
+
     // The relay can check who holds a token.
     let r = post(
         &app,

@@ -70,6 +70,11 @@ pub struct NodeSession {
     /// What ending it does beyond leaving the table: stop its container,
     /// remove its worktree (`sessions.end`).
     pub on_end: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// What the session is, when its hub cannot say: `hibernated` for one
+    /// the node holds without a kernel or a container running (a host
+    /// session after a node restart, a container session gone idle). `None`,
+    /// or a `None` answer, and the listing reads the hub's run state.
+    pub status: Option<Arc<dyn Fn() -> Option<&'static str> + Send + Sync>>,
 }
 
 /// The repository a session was started on.
@@ -106,7 +111,18 @@ impl NodeSession {
             started_ms: unix_ms(),
             repo: None,
             on_end: None,
+            status: None,
         }
+    }
+
+    /// What it is doing, as `sessions.list` and the heartbeat say it:
+    /// [`NodeSession::status`] when it answers, the hub's run state otherwise.
+    #[must_use]
+    pub fn state(&self) -> String {
+        self.status
+            .as_ref()
+            .and_then(|s| s())
+            .map_or_else(|| self.hub.state().as_str().to_owned(), str::to_owned)
     }
 }
 
@@ -187,7 +203,9 @@ pub struct SessionInfo {
     pub last_seq: Option<u64>,
     /// When it started, in Unix milliseconds.
     pub started_ms: u64,
-    /// What it is doing: `idle`, `running`, `waiting`, `done` or `failed`.
+    /// What it is doing: `idle`, `running`, `waiting`, `done`, `failed`, or
+    /// `hibernated` (held, nothing running; the next attach or message
+    /// resumes it).
     #[serde(default)]
     pub state: String,
     /// Whether a person has to answer something.
@@ -358,7 +376,7 @@ impl Sessions {
                 clients: s.hub.client_count(),
                 last_seq: s.hub.last_seq(),
                 started_ms: s.started_ms,
-                state: s.hub.state().as_str().to_owned(),
+                state: s.state(),
                 needs_you: s.hub.needs_you(),
                 repo: s.repo.clone(),
             })

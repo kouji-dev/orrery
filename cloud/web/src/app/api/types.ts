@@ -49,7 +49,8 @@ export interface ExtensionReport {
 }
 
 export type Presence = "online" | "offline" | "needs";
-export type SessionState = "running" | "waiting" | "done" | "failed" | "idle";
+/** `hibernated`: held by its node, nothing running; the next message resumes it. */
+export type SessionState = "running" | "waiting" | "done" | "failed" | "idle" | "hibernated";
 
 export interface MachineInstanceRef {
   id: string;

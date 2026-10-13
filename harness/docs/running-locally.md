@@ -958,6 +958,38 @@ other's turns.
 Non-interactive coverage: `cargo test -p orrery-cli --test node` and
 `cargo test -p orrery-transport --test node`.
 
+### A restart keeps the host sessions (decision 0048)
+
+`node down`, an upgrade, a reboot or a crash no longer ends the sessions a
+host node held. The node writes them to `~/.orrery/node/host-sessions.json`
+(rewritten whole on every session start and end, every run, every wake, and
+at shutdown), and the next `node up` puts them back on its table
+**hibernated**, after its fresh first session (a bare `attach` still lands on
+that one):
+
+```powershell
+& $orrery node status                 # <id>  hibernated
+& $orrery attach <id>                 # resumes it: its earlier turns drawn, then `resumed`
+& $orrery attach <id> -p "carry on"   # or a message resumes it and runs
+```
+
+The first attach or message opens the kernel with `--resume` on the session
+store, replays the turns into the session (a late joiner sees the
+transcript), and the session runs as before; its runs ended `closed` at the
+`down` (decision 0028). `sessions.list`, the heartbeat and the web app say
+`hibernated` until then (a container session whose container is stopped says
+the same). Not brought back: a session where nothing ran on no repository,
+and one whose workspace is gone. A hibernated session past
+`node.retain_days` is removed by the sweep when nothing in its worktree is
+unpushed (flagged otherwise), as a container session is. The file is the
+node's runtime state, like the session store: not a configuration key.
+
+Non-interactive coverage: `cargo test -p orrery-cli --test node_sessions
+survives` (down + up, and a crash, through the real binary) and the unit
+tests `host_` in `cmd::node_sessions`; `scripts/stack/drill.py` checks it on
+the stack (node and cloud say `hibernated`, attach through the relay replays
+the turn, a new message runs).
+
 ## 12 · Through the relay, on a repository, in containers (decisions 0045, 0046)
 
 A node joined to a relay is reachable from any machine signed in to the same

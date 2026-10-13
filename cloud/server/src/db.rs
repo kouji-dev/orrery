@@ -33,6 +33,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0007_pair_source",
         include_str!("../migrations/0007_pair_source.sql"),
     ),
+    (
+        "0008_session_hibernated",
+        include_str!("../migrations/0008_session_hibernated.sql"),
+    ),
 ];
 
 #[derive(Clone)]

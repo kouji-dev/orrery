@@ -157,7 +157,7 @@ impl Metrics {
             "gauge",
             "orrery_cloud_sessions",
         );
-        for s in ["running", "waiting", "idle", "done", "failed"] {
+        for s in ["running", "waiting", "idle", "done", "failed", "hibernated"] {
             let n = g.sessions.get(s).copied().unwrap_or(0);
             let _ = writeln!(out, "orrery_cloud_sessions{{state=\"{s}\"}} {n}");
         }

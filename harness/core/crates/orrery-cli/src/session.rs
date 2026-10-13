@@ -2024,7 +2024,18 @@ impl Session {
     ///
     /// [`SetupError::Build`] when the harness would not build.
     pub fn open(setup: &Setup) -> Result<Self, SetupError> {
-        let publisher = Arc::new(Publisher::new(Hub::new(&setup.profile)));
+        Self::open_on(setup, Hub::new(&setup.profile))
+    }
+
+    /// [`Session::open`], publishing into a hub that already exists: a node
+    /// that held a session hibernated across its restart had clients on that
+    /// hub before the kernel came back.
+    ///
+    /// # Errors
+    ///
+    /// As [`Session::open`].
+    pub fn open_on(setup: &Setup, hub: Hub) -> Result<Self, SetupError> {
+        let publisher = Arc::new(Publisher::new(hub));
 
         // One selector, shared with `Harness::build`'s own. The narrator wraps
         // the slot, so every provider the enum names is narrated the same way

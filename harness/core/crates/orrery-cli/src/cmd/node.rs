@@ -54,7 +54,7 @@ use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use orrery_harness::Harness;
@@ -65,6 +65,7 @@ use orrery_transport::node::{ColdReplay, HistoryFuture, NodeSession, SessionFact
 use serde::{Deserialize, Serialize};
 
 use crate::args::{Cli, NodeCommand};
+use crate::cmd::node_sessions::{HostLedger, HostRecord, Prepared, now_secs, phase_event};
 use crate::control::KernelControl;
 use crate::exit::{Exit, fail, fail_with};
 use crate::session::{Session, Setup};
@@ -298,6 +299,11 @@ pub(crate) struct Hosting {
     watches: Mutex<Vec<(String, orrery_runner::Watch)>>,
     /// `--profile`, so a new session's rules are read the way the node's were.
     profile: Option<String>,
+    /// `orrery node run` only: the host sessions written down so a restart,
+    /// an upgrade or a crash brings them back hibernated (`serve` keeps none).
+    ledger: OnceLock<Arc<HostLedger>>,
+    /// The node's table, so a hibernated session that wakes takes its place.
+    table: OnceLock<Weak<Sessions>>,
 }
 
 impl Hosting {
@@ -340,6 +346,8 @@ impl Hosting {
             known: crate::ui::known_elements(&resolved),
             kept: Mutex::new(Vec::new()),
             profile: cli.profile.clone(),
+            ledger: OnceLock::new(),
+            table: OnceLock::new(),
         }
     }
 
@@ -402,10 +410,190 @@ impl Hosting {
     /// screen, its consent gate and its history.
     pub(crate) fn host(&self, session: Session) -> NodeSession {
         let workspace = self.setup.workspace.clone();
-        let node = self.host_in(session, &workspace);
+        let kernel = session.id().to_string();
+        let mut node = self.host_in(session, &workspace);
         // Turns, tokens, errors and the log the control plane shows (plan 07).
         crate::cmd::node_sessions::activity().track(&node.id, &node.hub, "started");
+        let prepared = Prepared {
+            workspace,
+            ..Prepared::default()
+        };
+        let agent = self.setup.profile.clone();
+        self.keep(&mut node, &kernel, prepared, &agent, (false, None));
         node
+    }
+
+    /// Write a host session down (`orrery node run` only) and keep its row
+    /// current: a run marks it `ran`, every run moves its last activity, and
+    /// ending it forgets it. `(ran, last_activity)` carry a resumed one's.
+    fn keep(
+        &self,
+        node: &mut NodeSession,
+        kernel: &str,
+        prepared: Prepared,
+        agent: &str,
+        (ran, last_activity): (bool, Option<i64>),
+    ) {
+        let Some(ledger) = self.ledger.get() else {
+            return;
+        };
+        ledger.put(HostRecord {
+            id: node.id.clone(),
+            kernel: kernel.to_owned(),
+            prepared,
+            agent: agent.to_owned(),
+            model: model_of(self.setup.provider.as_ref()),
+            store: self.setup.state_dir.clone(),
+            started_ms: node.started_ms,
+            last_activity,
+            ran,
+            hibernated_at: None,
+        });
+        let (rows, id) = (Arc::downgrade(ledger), node.id.clone());
+        node.hub.tap(Arc::new(move |event| {
+            use orrery_agui::AguiEvent;
+            let started = matches!(event, AguiEvent::RunStarted { .. });
+            let ended = matches!(
+                event,
+                AguiEvent::RunFinished { .. } | AguiEvent::RunError { .. }
+            );
+            if !(started || ended) {
+                return;
+            }
+            if let Some(rows) = rows.upgrade() {
+                rows.update(&id, |r| {
+                    r.ran |= started;
+                    r.last_activity = Some(now_secs());
+                });
+            }
+        }));
+        let (rows, id, before) = (Arc::downgrade(ledger), node.id.clone(), node.on_end.take());
+        node.on_end = Some(Arc::new(move || {
+            if let Some(rows) = rows.upgrade() {
+                rows.forget(&id);
+            }
+            if let Some(before) = &before {
+                before();
+            }
+        }));
+    }
+
+    /// A host session the last node held, on the table again without its
+    /// kernel: listed `hibernated`; its first attach or message resumes it.
+    fn sleeping(self: &Arc<Self>, record: HostRecord) -> NodeSession {
+        let hub = orrery_transport::Hub::new(&record.agent);
+        crate::cmd::node_sessions::activity().track(
+            &record.id,
+            &hub,
+            "restored after a node restart; hibernated until the next attach or message",
+        );
+        let asleep = Arc::new(Sleeping {
+            hosting: Arc::downgrade(self),
+            record: record.clone(),
+            hub: hub.clone(),
+            woken: Mutex::new(None),
+            awake: std::sync::atomic::AtomicBool::new(false),
+        });
+        let mut node = NodeSession::new(
+            record.id.clone(),
+            hub,
+            Arc::new(SleepingControl(Arc::clone(&asleep))) as Arc<dyn ControlHandler>,
+        );
+        node.gate = Some(Arc::new(SleepingGate(Arc::clone(&asleep))));
+        node.label = Some(record.prepared.workspace.display().to_string());
+        node.repo.clone_from(&record.prepared.repo);
+        node.started_ms = record.started_ms;
+        let me = Arc::downgrade(&asleep);
+        node.status = Some(Arc::new(move || {
+            me.upgrade()
+                .filter(|s| !s.awake.load(std::sync::atomic::Ordering::SeqCst))
+                .map(|_| "hibernated")
+        }));
+        let (hosting, keep) = (Arc::downgrade(self), self.node.keep_workspace);
+        node.on_end = Some(Arc::new(move || {
+            if let Some(h) = hosting.upgrade()
+                && let Some(ledger) = h.ledger.get()
+            {
+                ledger.forget(&record.id);
+            }
+            if !keep {
+                record.prepared.remove();
+            }
+        }));
+        node
+    }
+
+    /// Resume a hibernated host session from its store into the hub its
+    /// clients already hold: its turns first, so a joiner sees the history
+    /// (decision 0006), then `resumed`, then whatever runs next.
+    fn resume(
+        self: &Arc<Self>,
+        record: &HostRecord,
+        hub: &orrery_transport::Hub,
+    ) -> Result<NodeSession, String> {
+        let mut setup = self.setup.clone();
+        setup.session = orrery_harness::resume::SessionChoice::Resume(record.kernel.clone());
+        setup.workspace.clone_from(&record.prepared.workspace);
+        setup.state_dir.clone_from(&record.store);
+        setup.profile.clone_from(&record.agent);
+        if let Some(policy) = self.fresh_policy(&record.prepared.workspace) {
+            setup.policy = policy;
+        }
+        let session = Session::open_on(&setup, hub.clone()).map_err(|e| {
+            format!(
+                "session `{}` could not be resumed from its store ({}): {e}",
+                record.id,
+                record.store.display()
+            )
+        })?;
+        let harness = session.harness();
+        match harness
+            .handle()
+            .block_on(harness.store().turns(harness.branch()))
+        {
+            Ok(rows) => {
+                let frames =
+                    crate::cmd::replay::encode_rows(&record.agent, &rows).unwrap_or_default();
+                hub.publish_agui(frames.into_iter().map(|f| f.event).collect());
+            }
+            Err(e) => {
+                tracing::warn!(session = %record.id, error = %e, "resumed without its history");
+            }
+        }
+        hub.publish_agui(vec![phase_event("resumed")]);
+        let kernel = session.id().to_string();
+        let mut node = self.host_in(session, &record.prepared.workspace);
+        node.id.clone_from(&record.id);
+        node.repo.clone_from(&record.prepared.repo);
+        node.started_ms = record.started_ms;
+        let (hosting, prepared, keep) = (
+            Arc::downgrade(self),
+            record.prepared.clone(),
+            self.node.keep_workspace,
+        );
+        let watched = kernel.clone();
+        node.on_end = Some(Arc::new(move || {
+            if let Some(h) = hosting.upgrade() {
+                h.unwatch(&watched);
+            }
+            if !keep {
+                prepared.remove();
+            }
+        }));
+        self.keep(
+            &mut node,
+            &kernel,
+            record.prepared.clone(),
+            &record.agent,
+            (record.ran, record.last_activity),
+        );
+        crate::cmd::node_sessions::activity().log(
+            &record.id,
+            "info",
+            "node",
+            "resumed from its session store",
+        );
+        Ok(node)
     }
 
     /// [`Hosting::host`], for a session working in `workspace`: its live
@@ -467,6 +655,117 @@ impl Hosting {
         for control in &controls {
             control.settle(crate::cmd::interactive::SETTLE).await;
         }
+        // Every host session comes back hibernated on the next `node up`.
+        if let Some(ledger) = self.ledger.get() {
+            ledger.hibernate_all(now_secs());
+        }
+    }
+}
+
+/// A host session held hibernated after a node restart (see
+/// [`Hosting::sleeping`]): its hub, and its kernel once something woke it.
+struct Sleeping {
+    hosting: Weak<Hosting>,
+    record: HostRecord,
+    hub: orrery_transport::Hub,
+    /// The resumed session, once awake. Held while waking: a second caller
+    /// waits for the first rather than resuming the store twice.
+    woken: Mutex<Option<NodeSession>>,
+    /// Whether it woke, for a listing: read under the table's lock, so it
+    /// never waits on `woken` (held while the kernel is built, and the wake
+    /// then takes the table's lock to put the session in).
+    awake: std::sync::atomic::AtomicBool,
+}
+
+impl Sleeping {
+    /// The session, resumed now if it was not. The kernel is built on a
+    /// thread of its own (it starts a runtime and blocks on it, which a
+    /// runtime's own threads may not do), and takes this one's place on the
+    /// table.
+    fn wake(&self) -> Result<NodeSession, String> {
+        let mut woken = self.woken.lock().expect("woken");
+        if let Some(node) = &*woken {
+            return Ok(node.clone());
+        }
+        let hosting = self
+            .hosting
+            .upgrade()
+            .ok_or_else(|| "the node is stopping".to_owned())?;
+        let table = hosting.table.get().and_then(Weak::upgrade);
+        // Ended while hibernated (`sessions.end`, the sweep): a client that
+        // still held it does not bring it back.
+        if table
+            .as_ref()
+            .is_some_and(|t| t.get(&self.record.id).is_none())
+        {
+            return Err("the session has ended".to_owned());
+        }
+        let (record, hub, h) = (self.record.clone(), self.hub.clone(), Arc::clone(&hosting));
+        let node = std::thread::Builder::new()
+            .name("orrery-node-resume".to_owned())
+            .spawn(move || h.resume(&record, &hub))
+            .map_err(|e| format!("could not resume the session: {e}"))?
+            .join()
+            .map_err(|_| "resuming the session panicked".to_owned())??;
+        tracing::info!(session = %node.id, "resumed after a node restart");
+        if let Some(table) = table {
+            table.insert(node.clone());
+        }
+        *woken = Some(node.clone());
+        self.awake.store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(node)
+    }
+}
+
+/// A hibernated host session's control: the first request resumes it.
+struct SleepingControl(Arc<Sleeping>);
+
+impl ControlHandler for SleepingControl {
+    fn control(
+        &self,
+        request: orrery_proto::Request,
+    ) -> Result<serde_json::Value, orrery_transport::TransportError> {
+        let node = self
+            .0
+            .wake()
+            .map_err(orrery_transport::TransportError::Refused)?;
+        node.control.control(request)
+    }
+}
+
+/// A hibernated host session's gate: the first attach resumes it, then the
+/// resumed session's own gate decides.
+struct SleepingGate(Arc<Sleeping>);
+
+impl std::fmt::Debug for SleepingGate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SleepingGate")
+            .field(&self.0.record.id)
+            .finish()
+    }
+}
+
+impl http::AttachGate for SleepingGate {
+    fn attach(&self, declared: &http::Declared) -> Result<http::AttachGuard, String> {
+        let node = self.0.wake()?;
+        match &node.gate {
+            Some(gate) => gate.attach(declared),
+            None => Err("the resumed session has no gate to attach through".to_owned()),
+        }
+    }
+}
+
+/// The model a node's sessions talk to, as the node named it, for a ledger
+/// row: `fixture`, `<provider>:<model>`, or the provider alone.
+fn model_of(provider: Option<&orrery_harness::ProviderChoice>) -> Option<String> {
+    match provider? {
+        orrery_harness::ProviderChoice::Fixture { .. } => Some("fixture".to_owned()),
+        orrery_harness::ProviderChoice::Named { id, settings } => Some(
+            settings
+                .model()
+                .map_or_else(|| id.clone(), |m| format!("{id}:{m}")),
+        ),
+        _ => None,
     }
 }
 
@@ -522,13 +821,20 @@ impl SessionFactory for NewSessions {
         node.id.clone_from(&id);
         node.repo.clone_from(&prepared.repo);
         crate::cmd::node_sessions::activity().track(&id, &node.hub, "started on a repository");
-        let (hosting, keep) = (Arc::clone(&self.0), self.0.node.keep_workspace);
+        let (hosting, keep, kept) = (
+            Arc::clone(&self.0),
+            self.0.node.keep_workspace,
+            prepared.clone(),
+        );
+        let kernel = kernel_id.clone();
         node.on_end = Some(Arc::new(move || {
             hosting.unwatch(&kernel_id);
             if !keep {
                 prepared.remove();
             }
         }));
+        self.0
+            .keep(&mut node, &kernel, kept, &setup.profile, (false, None));
         if let Some(prompt) = spec.prompt.as_deref().filter(|p| !p.trim().is_empty())
             && let Ok(session) = id.parse()
         {
@@ -643,7 +949,19 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
         // client is where a person sets a provider up, as in bare `orrery`.
         let first = Session::open(hosting.setup()).unwrap_or_else(|e| fail(Exit::Kernel, e));
         let harness = first.harness();
+        // The host sessions the last node held (a `down`, an upgrade or a
+        // crash) come back hibernated, after the fresh one: that stays the
+        // default a bare `attach` lands on.
+        let ledger = Arc::new(HostLedger::open(&dir));
+        let restored = ledger.restore(now_secs());
+        let _ = hosting.ledger.set(Arc::clone(&ledger));
+        let _ = hosting.table.set(Arc::downgrade(&table));
         table.insert(hosting.host(first));
+        for record in restored {
+            tracing::info!(session = %record.id, "restored hibernated after a node restart");
+            table.insert(hosting.sleeping(record));
+        }
+        crate::cmd::node_sessions::host_sweep(&ledger, &table, hosting.node.retain_days);
         NodeRt::Harness(harness)
     };
 
@@ -1400,8 +1718,10 @@ fn status(cli: &Cli) -> ! {
                 1 => "1 client".to_owned(),
                 n => format!("{n} clients"),
             };
+            // `hibernated` (decision 0048): held, the next attach resumes it.
+            let state = if s.state.is_empty() { "idle" } else { &s.state };
             println!(
-                "  {}  {clients}  {}",
+                "  {}  {state}  {clients}  {}",
                 s.id,
                 s.label.as_deref().unwrap_or("")
             );

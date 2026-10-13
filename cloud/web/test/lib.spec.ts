@@ -185,6 +185,12 @@ describe("view models", () => {
     expect(splitSessions(sv).earlier.map((x) => x.id)).toEqual(["b"]);
   });
 
+  it("shows a hibernated session as held, not lost", () => {
+    const h = sessionView({ machine_id: "m1", id: "h", title: null, repo: "kouji-dev/orrery", agent: "main", state: "hibernated", needs_you: false, updated_at: 0 }, raw, 40);
+    expect(h).toMatchObject({ state: "hibernated", label: "hibernated · the next message resumes it", needsYou: false });
+    expect(splitSessions([h]).active.map((x) => x.id)).toEqual(["h"]);
+  });
+
   it("offers online machines to run on, with the repo dot", () => {
     const online = views.filter((m) => m.presence !== "offline").map((m) => ({ ...m, repos: m.id === "m1" ? ["kouji-dev/orrery"] : [] }));
     const c = runOnChoices(online, "kouji-dev/orrery");

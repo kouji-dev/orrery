@@ -359,3 +359,222 @@ fn a_new_session_reads_the_rules_written_since_the_node_started_and_holds_the_as
         std::thread::sleep(Duration::from_millis(100));
     }
 }
+
+/// One session's row in `sessions.list`, when it is listed.
+fn listed_row(node: &Node, id: &str) -> Option<serde_json::Value> {
+    let (_, listed) = post(&node.http, &serde_json::json!({ "t": "sessions.list" })).ok()?;
+    let listed: serde_json::Value = serde_json::from_str(&listed).ok()?;
+    listed["sessions"]
+        .as_array()?
+        .iter()
+        .find(|s| s["id"] == id)
+        .cloned()
+}
+
+/// Wait until `id` is listed in `state`.
+fn wait_state(node: &Node, id: &str, state: &str) -> serde_json::Value {
+    let started = Instant::now();
+    loop {
+        let row = listed_row(node, id);
+        if let Some(row) = &row
+            && row["state"] == state
+        {
+            return row.clone();
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "`{id}` never `{state}`: {row:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// A host session on a repository that ran one turn, on a fresh node: its id.
+fn host_session_with_a_turn(node: &Node, repo: &Path) -> String {
+    let (status, body) = post(
+        &node.http,
+        &serde_json::json!({
+            "t": "sessions.new",
+            "id": "n1",
+            "repo": repo.display().to_string(),
+            "prompt": "what is in here?",
+        }),
+    )
+    .unwrap();
+    assert_eq!(status, 200, "{body}");
+    let made: serde_json::Value = serde_json::from_str(&body).expect("JSON");
+    let id = made["id"].as_str().expect("an id").to_owned();
+    wait_state(node, &id, "done");
+    id
+}
+
+/// Attach to `id`, and read frames until `done` says the stream holds what
+/// the test waits for (or fail after `within`). Returns the client and every
+/// frame seen, as JSON.
+async fn attach_until(
+    node: &Node,
+    id: &str,
+    within: Duration,
+    done: impl Fn(&[serde_json::Value]) -> bool,
+) -> (ws::WsClient, Vec<serde_json::Value>) {
+    let url = format!("{}/ws", node.http.replace("http://", "ws://"));
+    let mut client = ws::connect(
+        &url,
+        Hello {
+            session: Some(id.to_owned()),
+            ..Hello::default()
+        },
+        None,
+    )
+    .await
+    .expect("attached");
+    let seen = read_until(&mut client, Vec::new(), within, done).await;
+    (client, seen)
+}
+
+async fn read_until(
+    client: &mut ws::WsClient,
+    mut seen: Vec<serde_json::Value>,
+    within: Duration,
+    done: impl Fn(&[serde_json::Value]) -> bool,
+) -> Vec<serde_json::Value> {
+    let deadline = tokio::time::Instant::now() + within;
+    while !done(&seen) {
+        let frame = tokio::time::timeout_at(deadline, client.next_frame())
+            .await
+            .unwrap_or_else(|_| panic!("not seen within {within:?}: {seen:#?}"))
+            .expect("the connection stays open");
+        seen.push(serde_json::to_value(&frame.event).unwrap());
+    }
+    seen
+}
+
+fn says(frames: &[serde_json::Value], text: &str) -> bool {
+    frames.iter().any(|f| f.to_string().contains(text))
+}
+
+fn finished(frames: &[serde_json::Value]) -> usize {
+    frames
+        .iter()
+        .filter(|f| f["type"] == "RUN_FINISHED")
+        .count()
+}
+
+/// The ledger the node writes in its home.
+fn host_ledger(home: &Path) -> Vec<serde_json::Value> {
+    let text = std::fs::read_to_string(home.join(".orrery/node/host-sessions.json"))
+        .expect("the node wrote its host sessions down");
+    serde_json::from_str(&text).expect("JSON")
+}
+
+/// Found by the upgrade drill: `orrery node down` ended the machine's host
+/// sessions, and `node up` did not bring them back. Now a host session
+/// survives the restart the way a container session survives idle: listed
+/// `hibernated`, the first attach resumes it with its earlier turn in the
+/// history, and a new turn runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_session_survives_node_down_and_up_hibernated() {
+    let (dir, home, repo) = (workspace(), home_with(""), a_repo());
+    let first = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    let h1 = host_session_with_a_turn(&first, repo.path());
+    let ws_dir = std::path::PathBuf::from(
+        listed_row(&first, &h1).unwrap()["repo"]["workspace"]
+            .as_str()
+            .unwrap(),
+    );
+
+    // `orrery node down`: the node leaves cleanly.
+    let down = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home.path())
+        .args(["node", "down"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("the orrery binary runs");
+    assert!(
+        down.status.success(),
+        "{}",
+        String::from_utf8_lossy(&down.stderr)
+    );
+    drop(first);
+    let rows = host_ledger(home.path());
+    let row = rows
+        .iter()
+        .find(|r| r["id"] == h1.as_str())
+        .expect("h1 written down");
+    assert!(row["hibernated_at"].is_i64(), "hibernated at down: {row}");
+    assert_eq!(row["ran"], true, "{row}");
+    assert!(ws_dir.is_dir(), "its worktree stays: {}", ws_dir.display());
+
+    // `node up` again: listed hibernated, on its repository.
+    let second = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    let row = wait_state(&second, &h1, "hibernated");
+    assert_eq!(row["repo"]["branch"], format!("agent/{h1}"), "{row}");
+
+    // The first attach resumes it, its earlier turn in front.
+    let (mut client, seen) = attach_until(&second, &h1, Duration::from_secs(30), |f| {
+        says(f, "three crates") && says(f, "\"resumed\"")
+    })
+    .await;
+    let before = finished(&seen);
+    assert!(before >= 1, "the earlier turn is in the history: {seen:#?}");
+    assert_ne!(
+        listed_row(&second, &h1).unwrap()["state"],
+        "hibernated",
+        "awake once attached"
+    );
+
+    // A new turn runs on the resumed session.
+    let (status, answer) = post(
+        &second.http,
+        &serde_json::json!({ "t": "turn.submit", "id": orrery_proto::ReqId::new().to_string(), "session": h1, "input": { "text": "again" } }),
+    )
+    .unwrap();
+    assert_eq!(status, 200, "{answer}");
+    read_until(&mut client, seen, Duration::from_secs(30), |f| {
+        finished(f) > before
+    })
+    .await;
+    wait_state(&second, &h1, "done");
+    // Its row is current again: awake, not hibernated.
+    let rows = host_ledger(home.path());
+    let row = rows
+        .iter()
+        .find(|r| r["id"] == h1.as_str())
+        .expect("h1 kept");
+    assert!(row.get("hibernated_at").is_none(), "{row}");
+}
+
+/// The same after a crash: no clean `down`, the ledger written on start and
+/// on every run is enough. A session that never ran on no repository (the
+/// node's own first one) is not brought back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_session_survives_a_node_crash() {
+    let (dir, home, repo) = (workspace(), home_with(""), a_repo());
+    let mut first = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    let c1 = host_session_with_a_turn(&first, repo.path());
+    let fresh: Vec<String> = host_ledger(home.path())
+        .iter()
+        .filter(|r| r["id"] != c1.as_str())
+        .map(|r| r["id"].as_str().unwrap().to_owned())
+        .collect();
+    // Killed: only the child this test started, by its own handle.
+    first.child.kill().unwrap();
+    first.child.wait().unwrap();
+
+    let second = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    wait_state(&second, &c1, "hibernated");
+    for id in &fresh {
+        assert!(
+            listed_row(&second, id).is_none(),
+            "an empty session is not brought back: {id}"
+        );
+    }
+    let (status, answer) = post(
+        &second.http,
+        &serde_json::json!({ "t": "turn.submit", "id": orrery_proto::ReqId::new().to_string(), "session": c1, "input": { "text": "again" } }),
+    )
+    .unwrap();
+    assert_eq!(status, 200, "a message resumes it: {answer}");
+    wait_state(&second, &c1, "done");
+    let (_, seen) = attach_until(&second, &c1, Duration::from_secs(30), |f| finished(f) >= 2).await;
+    assert!(says(&seen, "three crates"), "{seen:#?}");
+}

@@ -17,7 +17,9 @@ use crate::crypto::b64_decode;
 use crate::error::{ApiError, ApiResult};
 
 pub const HEARTBEAT_STALE: i64 = 90;
-const SESSION_STATES: &[&str] = &["running", "waiting", "done", "failed", "idle"];
+/// `hibernated`: held by the node with nothing running (a container gone
+/// idle, a host session after a node restart); the next message resumes it.
+const SESSION_STATES: &[&str] = &["running", "waiting", "done", "failed", "idle", "hibernated"];
 
 pub fn presence(
     now: i64,

@@ -396,7 +396,10 @@ python scripts/stack/stack.py down --dir .stack-drill; git worktree remove <scra
 
 Keep both the target and the stack directory short: a deep scratchpad path broke `blake3`'s MASM
 build (`line too long`) and the node's `git worktree add` (`'$GIT_DIR' too big`; HEAD's node names
-the long path in its error). 45 / 45 pass.
+the long path in its error). 45 / 45 pass. Since readiness entry 170 the upgrade step also
+restarts the HEAD node once more and checks that its host session comes back `hibernated` on the
+node and in the cloud, resumes through the relay with its turn replayed, and runs a new message:
+54 / 54 pass.
 
 | Step | What was seen |
 |---|---|

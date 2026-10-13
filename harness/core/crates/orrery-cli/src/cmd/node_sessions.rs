@@ -84,7 +84,7 @@ const PIDS_MARGIN: u64 = 4;
 // ------------------------------------------------------------- workspaces
 
 /// The directory a session works in, and how it was made.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Prepared {
     /// The session's workspace.
     pub workspace: PathBuf,
@@ -1278,6 +1278,14 @@ impl Boxed {
         node.cold = Some(Arc::new(SetupHistory(self.setup_log.clone())));
         let ending = Arc::clone(self);
         node.on_end = Some(Arc::new(move || ending.end()));
+        // `hibernated` in `sessions.list` and the heartbeat, not the last
+        // run's state: the cloud shows it held, not lost.
+        let me = Arc::downgrade(self);
+        node.status = Some(Arc::new(move || {
+            me.upgrade()
+                .filter(|b| b.phase() == Phase::Hibernated)
+                .map(|_| "hibernated")
+        }));
         node
     }
 
@@ -2487,6 +2495,269 @@ pub fn self_heal_brief_text(
     )
 }
 
+// --------------------------------------------------------- host sessions
+
+/// Where a node keeps its host sessions across a restart, in its directory.
+pub const HOST_SESSIONS: &str = "host-sessions.json";
+
+/// What a node remembers about a host session, so a restart, an upgrade or a
+/// crash finds it again, hibernated: the next attach or message resumes it
+/// from its session store (`orrery --resume`'s path).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostRecord {
+    /// Its id, as clients name it.
+    pub id: String,
+    /// The id its session store knows it by (the kernel's).
+    pub kernel: String,
+    /// Its workspace, and the worktree the node made for it, if it did.
+    pub prepared: Prepared,
+    /// The agent (profile) it runs.
+    pub agent: String,
+    /// The model it talked to, as the node named it (`fixture`,
+    /// `ollama:qwen3`), for a listing. A resumed session talks to the node's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The directory of its session store.
+    pub store: PathBuf,
+    /// When it started, in Unix milliseconds.
+    pub started_ms: u64,
+    /// When it last did anything (Unix seconds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_activity: Option<i64>,
+    /// Whether a run ever started in it. A session where nothing ran and
+    /// that is on no repository is not brought back (decision 0028 §3, as
+    /// `--continue` reads it): the new node opens a fresh one anyway.
+    #[serde(default)]
+    pub ran: bool,
+    /// When it hibernated (Unix seconds), for `node.retain_days`. `None`
+    /// while its kernel runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hibernated_at: Option<i64>,
+}
+
+/// The host sessions a node holds, written to [`HOST_SESSIONS`] on every
+/// start, end, finished run and wake, and at shutdown: a crash loses nothing
+/// a clean `node down` would have kept.
+#[derive(Debug)]
+pub struct HostLedger {
+    path: PathBuf,
+    rows: Mutex<Vec<HostRecord>>,
+    /// Sessions the retention sweep already warned about or flagged.
+    told: Mutex<std::collections::HashSet<String>>,
+}
+
+impl HostLedger {
+    /// The ledger in `node_dir`, with what the last node left there.
+    #[must_use]
+    pub fn open(node_dir: &Path) -> Self {
+        let path = node_dir.join(HOST_SESSIONS);
+        Self {
+            rows: Mutex::new(Self::read(&path)),
+            path,
+            told: Mutex::new(std::collections::HashSet::new()),
+        }
+    }
+
+    /// The rows in a ledger file; none when it is missing or unreadable (a
+    /// torn write is never seen: the file is replaced whole).
+    #[must_use]
+    pub fn read(path: &Path) -> Vec<HostRecord> {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
+    }
+
+    /// Every row, as held now.
+    #[must_use]
+    pub fn rows(&self) -> Vec<HostRecord> {
+        self.rows.lock().expect("ledger").clone()
+    }
+
+    /// What a starting node brings back, hibernated ([`restorable`]). The
+    /// ledger keeps exactly these.
+    pub fn restore(&self, now: i64) -> Vec<HostRecord> {
+        let kept = restorable(self.rows(), now);
+        (*self.rows.lock().expect("ledger")).clone_from(&kept);
+        self.write();
+        kept
+    }
+
+    /// Add a session, or replace the row with its id.
+    pub fn put(&self, row: HostRecord) {
+        {
+            let mut rows = self.rows.lock().expect("ledger");
+            match rows.iter_mut().find(|r| r.id == row.id) {
+                Some(r) => *r = row,
+                None => rows.push(row),
+            }
+        }
+        self.write();
+    }
+
+    /// Change one row and write the ledger; nothing when there is none.
+    pub fn update(&self, id: &str, change: impl FnOnce(&mut HostRecord)) {
+        let changed = {
+            let mut rows = self.rows.lock().expect("ledger");
+            rows.iter_mut().find(|r| r.id == id).map(change).is_some()
+        };
+        if changed {
+            self.write();
+        }
+    }
+
+    /// A session ended: it is not brought back.
+    pub fn forget(&self, id: &str) {
+        self.rows.lock().expect("ledger").retain(|r| r.id != id);
+        self.told.lock().expect("told").remove(id);
+        self.write();
+    }
+
+    /// The node is leaving: every session hibernates now (one already
+    /// hibernated keeps its time).
+    pub fn hibernate_all(&self, now: i64) {
+        for r in self.rows.lock().expect("ledger").iter_mut() {
+            r.hibernated_at.get_or_insert(now);
+        }
+        self.write();
+    }
+
+    /// Whether the sweep has said something about `id` already (and it is
+    /// counted as said now).
+    fn told_once(&self, id: &str) -> bool {
+        !self.told.lock().expect("told").insert(id.to_owned())
+    }
+
+    fn write(&self) {
+        let rows = self.rows();
+        let Ok(text) = serde_json::to_string_pretty(&rows) else {
+            return;
+        };
+        if let Some(dir) = self.path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        // Whole or not at all: a crash mid-write leaves the last ledger.
+        let tmp = self.path.with_extension("json.tmp");
+        if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &self.path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+
+    /// One pass of the retention sweep over the hibernated host sessions
+    /// (decision 0009 §3, as for containers): past `node.retain_days` with
+    /// nothing unpushed, ended through `end`; holding work, flagged once;
+    /// two days short, announced once. `limit` is the retention in seconds
+    /// (`ORRERY_NODE_RETAIN_SECS` shortens it for a test).
+    pub fn sweep_now(&self, retain: u64, limit: i64, now: i64, end: &dyn Fn(&str) -> bool) {
+        let mut hibernated: Vec<(i64, HostRecord)> = self
+            .rows()
+            .into_iter()
+            .filter_map(|r| r.hibernated_at.map(|at| (at, r)))
+            .collect();
+        hibernated.sort_by_key(|(at, _)| *at);
+        for (at, r) in hibernated {
+            let age = now - at;
+            let scaled = if limit == 0 {
+                0
+            } else {
+                age.saturating_mul(node_limits::DAY)
+                    .saturating_mul(i64::try_from(retain).unwrap_or(1))
+                    / limit
+            };
+            // A session in the node's own workspace (no worktree of its own)
+            // holds nothing the sweep could lose: ending it removes nothing.
+            let unpushed = if r.prepared.made {
+                node_limits::unpushed(&r.prepared.workspace)
+            } else {
+                None
+            };
+            let said = match node_limits::sweep(scaled, retain, unpushed.as_deref()) {
+                node_limits::Sweep::Keep => None,
+                node_limits::Sweep::Warn => Some(node_limits::removal_soon(retain)),
+                node_limits::Sweep::Flag(what) => {
+                    Some(node_limits::flagged(&what, age / node_limits::DAY, retain))
+                }
+                node_limits::Sweep::Remove => {
+                    let why = format!(
+                        "removed: hibernated {} days with nothing unpushed (`node.retain_days = {retain}`)",
+                        age / node_limits::DAY
+                    );
+                    tracing::info!(session = %r.id, %why, "retention");
+                    activity().log(&r.id, "info", "node", &why);
+                    if !end(&r.id) {
+                        self.forget(&r.id);
+                    }
+                    None
+                }
+            };
+            if let Some(d) = said
+                && !self.told_once(&r.id)
+            {
+                activity().log(&r.id, d.level, "node", &d.text);
+                if d.notify {
+                    activity().notify(&r.id, "needs");
+                }
+            }
+        }
+    }
+}
+
+/// What a starting node brings back from the rows the last one left: every
+/// session but those where nothing ran on no repository, and those whose
+/// workspace is gone. A row without `hibernated_at` (the last node crashed)
+/// hibernated `now`.
+#[must_use]
+pub fn restorable(rows: Vec<HostRecord>, now: i64) -> Vec<HostRecord> {
+    rows.into_iter()
+        .filter(|r| r.ran || r.prepared.repo.is_some())
+        .filter(|r| r.prepared.workspace.is_dir())
+        .map(|mut r| {
+            r.hibernated_at.get_or_insert(now);
+            r
+        })
+        .collect()
+}
+
+/// The retention sweep over a host node's hibernated sessions, every
+/// `ORRERY_NODE_SWEEP_SECS` (an hour), on a thread of its own for the life
+/// of the node: [`HostLedger::sweep_now`], ending through the table.
+pub fn host_sweep(ledger: &Arc<HostLedger>, table: &Arc<Sessions>, retain: u64) {
+    let every = secs_env("ORRERY_NODE_SWEEP_SECS").unwrap_or(Duration::from_secs(3600));
+    let limit = secs_env("ORRERY_NODE_RETAIN_SECS").map_or_else(
+        || {
+            i64::try_from(retain)
+                .unwrap_or(i64::MAX / node_limits::DAY)
+                .saturating_mul(node_limits::DAY)
+        },
+        |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX),
+    );
+    let (ledger, table) = (Arc::downgrade(ledger), Arc::downgrade(table));
+    let _ = std::thread::Builder::new()
+        .name("orrery-node-sweep".to_owned())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(every);
+                let (Some(ledger), Some(table)) = (ledger.upgrade(), table.upgrade()) else {
+                    return;
+                };
+                ledger.sweep_now(retain, limit, unix_secs(), &|id| table.end(id).is_ok());
+            }
+        });
+}
+
+/// One `orrery.session.setup` event (`hibernated`, `resumed`) for a host
+/// session's hub: clients already draw them for container sessions.
+#[must_use]
+pub fn phase_event(phase: &str) -> orrery_agui::AguiEvent {
+    setup_event(serde_json::json!({ "phase": phase }))
+}
+
+/// Seconds since the epoch, for a ledger row.
+#[must_use]
+pub fn now_secs() -> i64 {
+    unix_secs()
+}
+
 // ------------------------------------------------------------- activity
 
 /// Log lines a node keeps per session (the control plane keeps as many).
@@ -3363,6 +3634,134 @@ exit 1
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn host_row(id: &str, workspace: &Path, ran: bool) -> HostRecord {
+        HostRecord {
+            id: id.to_owned(),
+            kernel: format!("k-{id}"),
+            prepared: Prepared {
+                workspace: workspace.to_path_buf(),
+                ..Prepared::default()
+            },
+            agent: "default".to_owned(),
+            model: Some("fixture".to_owned()),
+            store: workspace.join("state"),
+            started_ms: 1_700_000_000_000,
+            last_activity: Some(1_700_000_100),
+            ran,
+            hibernated_at: None,
+        }
+    }
+
+    #[test]
+    fn the_host_ledger_round_trips_through_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let ledger = HostLedger::open(dir.path());
+        assert!(ledger.rows().is_empty(), "no file yet: nothing held");
+        let mut on_repo = host_row("r1", dir.path(), false);
+        on_repo.prepared.repo = Some(RepoInfo {
+            repo: "https://example.com/a.git".into(),
+            branch: "agent/r1".into(),
+            workspace: dir.path().display().to_string(),
+        });
+        on_repo.prepared.made = true;
+        ledger.put(host_row("s1", dir.path(), true));
+        ledger.put(on_repo.clone());
+        ledger.update("s1", |r| r.last_activity = Some(42));
+        // Replacing a row by its id, not appending a second.
+        ledger.put(on_repo.clone());
+
+        let read = HostLedger::read(&dir.path().join(HOST_SESSIONS));
+        assert_eq!(read.len(), 2, "{read:?}");
+        assert_eq!(read[0].last_activity, Some(42));
+        assert_eq!(read[1], on_repo, "every field survives the file");
+        // A second ledger on the same directory (the next node) reads it.
+        assert_eq!(HostLedger::open(dir.path()).rows(), read);
+
+        ledger.forget("s1");
+        let read = HostLedger::read(&dir.path().join(HOST_SESSIONS));
+        assert_eq!(
+            read.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            ["r1"]
+        );
+        assert!(
+            !dir.path().join("host-sessions.json.tmp").exists(),
+            "written whole, through a temporary file"
+        );
+    }
+
+    #[test]
+    fn a_clean_down_hibernates_every_host_session_and_keeps_earlier_times() {
+        let dir = tempfile::tempdir().unwrap();
+        let ledger = HostLedger::open(dir.path());
+        let mut earlier = host_row("old", dir.path(), true);
+        earlier.hibernated_at = Some(100);
+        ledger.put(earlier);
+        ledger.put(host_row("live", dir.path(), true));
+        ledger.hibernate_all(500);
+        let read = HostLedger::read(&dir.path().join(HOST_SESSIONS));
+        assert_eq!(read[0].hibernated_at, Some(100));
+        assert_eq!(read[1].hibernated_at, Some(500));
+    }
+
+    #[test]
+    fn a_crash_recovers_host_sessions_from_the_last_write() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            // The node that crashed: rows written on start and on each run,
+            // never `hibernate_all`.
+            let ledger = HostLedger::open(dir.path());
+            ledger.put(host_row("ran", dir.path(), false));
+            ledger.update("ran", |r| r.ran = true);
+            ledger.put(host_row("empty", dir.path(), false));
+            ledger.put(host_row("gone", &dir.path().join("deleted"), true));
+            let mut repo = host_row("repo", dir.path(), false);
+            repo.prepared.repo = Some(RepoInfo::default());
+            ledger.put(repo);
+        }
+        let next = HostLedger::open(dir.path());
+        let back = next.restore(900);
+        let ids: Vec<&str> = back.iter().map(|r| r.id.as_str()).collect();
+        // Nothing ran on no repository: not brought back (the new node opens
+        // a fresh session anyway). Its workspace gone: nothing to resume in.
+        assert_eq!(ids, ["ran", "repo"]);
+        assert!(
+            back.iter().all(|r| r.hibernated_at == Some(900)),
+            "a crash leaves no hibernation time: it is the restart's"
+        );
+        // The ledger keeps exactly what came back.
+        assert_eq!(HostLedger::read(&dir.path().join(HOST_SESSIONS)), back);
+        // A row a clean `down` stamped keeps its time.
+        next.update("ran", |r| r.hibernated_at = Some(10));
+        assert_eq!(next.restore(2000)[0].hibernated_at, Some(10));
+    }
+
+    #[test]
+    fn the_sweep_ends_host_sessions_hibernated_past_retention() {
+        let dir = tempfile::tempdir().unwrap();
+        let ledger = HostLedger::open(dir.path());
+        let mut old = host_row("old", dir.path(), true);
+        old.hibernated_at = Some(0);
+        let mut young = host_row("young", dir.path(), true);
+        young.hibernated_at = Some(1_000_000 - 60);
+        ledger.put(old);
+        ledger.put(young);
+        ledger.put(host_row("awake", dir.path(), true));
+        let ended = Mutex::new(Vec::new());
+        let end = |id: &str| {
+            ended.lock().unwrap().push(id.to_owned());
+            false
+        };
+        // 14 days of retention, one day per 1000 s.
+        ledger.sweep_now(14, 14_000, 1_000_000, &end);
+        assert_eq!(*ended.lock().unwrap(), ["old"]);
+        let ids: Vec<String> = ledger.rows().into_iter().map(|r| r.id).collect();
+        assert_eq!(
+            ids,
+            ["young", "awake"],
+            "an end the table refused still forgets it"
+        );
+    }
 
     fn leaked() -> &'static Activity {
         Box::leak(Box::new(Activity::new()))
