@@ -1,4 +1,6 @@
-import type { AgentStatus, ChatTabTarget } from "../models";
+import type { ChangeRow } from "@orrery/chat";
+
+import type { AgentFile, AgentStatus, ChatTabTarget } from "../models";
 
 /**
  * The deck's model (design App-01): one card per agent, whatever runs it — an
@@ -129,4 +131,19 @@ export function harnessStatus(s: { prompts: number; running: boolean; finished: 
       return "done";
   }
   return s.finished ? "done" : "idle";
+}
+
+/**
+ * An external agent's worktree changes (git status, `agent_changes`) as the
+ * rows the in-place changes review draws (readiness entry 126): added,
+ * deleted, or modified (a rename shows at its new path).
+ */
+export function agentChangeRows(files: readonly AgentFile[]): ChangeRow[] {
+  return files.map((f) => ({
+    path: f.path,
+    add: f.add,
+    del: f.del,
+    kind: f.state === "A" ? "added" : f.state === "D" ? "deleted" : "modified",
+    binary: false,
+  }));
 }

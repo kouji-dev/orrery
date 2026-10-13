@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, input, model, output, signal, untracked } from "@angular/core";
 import { KjButtonComponent } from "@kouji-ui/components";
-import { type ChatState, type DiffRow, OrreryTranscriptItemComponent, TOKENS_CSS, type TranscriptItem } from "@orrery/chat";
+import { type ChangeRow, type ChangesNote, type ChatState, type DiffRow, OrreryTranscriptItemComponent, TOKENS_CSS, type TranscriptItem } from "@orrery/chat";
 
 import { IconComponent } from "../shared/icon.component";
 
@@ -115,6 +115,11 @@ export function lineDiffRows(before: string, after: string, context = 3, limit =
  * (`orrery-transcript-item`, unfolded). It stands in place of the
  * conversation, which stays attached underneath; "Back to chat" or Esc
  * returns. No Full IDE view is involved (readiness entry 123).
+ *
+ * An external agent (a PTY agent on the deck) has no conversation state: it
+ * passes its worktree's changed files as `rows` and its worktree diff as
+ * `readDiff` instead (readiness entry 126). Extra actions for the bar (the
+ * deck's secondary "Open in Full IDE") are projected with `[scActions]`.
  */
 @Component({
   selector: "app-session-changes",
@@ -133,6 +138,7 @@ export function lineDiffRows(before: string, after: string, context = 3, limit =
         <span class="add tnum">+{{ total().add }}</span><span class="del tnum">−{{ total().del }}</span>
       }
       @if (note(); as n) { <span class="sc-note" [attr.data-tone]="n.tone">{{ n.text }}</span> }
+      <span class="sc-actions"><ng-content select="[scActions]" /></span>
     </header>
     @if (changes().length === 0) {
       <p class="sc-empty" data-testid="sc-empty">No changes yet. Files show here as the agent edits them.</p>
@@ -154,7 +160,11 @@ export function lineDiffRows(before: string, after: string, context = 3, limit =
             <p class="sc-empty" aria-live="polite">Reading {{ selected() }}…</p>
           } @else if (selected(); as p) {
             <p class="sc-empty" data-testid="sc-nodiff">
+              @if (rows()) {
+                No diff of <code>{{ p }}</code>: its working tree could not be read. The counts come from the agent's worktree.
+              } @else {
               No diff of <code>{{ p }}</code>: the conversation holds none (its edit carried no diff, or a command changed it)@if (readDiff()) {, and its working tree could not be read.} @else {, and the session runs on another machine, whose working tree this ADE cannot read.} The counts come from the session's live changes.
+              }
             </p>
           }
         </div>
@@ -167,6 +177,9 @@ export function lineDiffRows(before: string, after: string, context = 3, limit =
       :host { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg, var(--oc-bg)); outline: none; }
       .sc-bar { display: flex; align-items: center; gap: var(--sp-4, 8px); height: var(--row-h, 36px); flex: none; padding: 0 var(--sp-6, 12px); border-bottom: 1px solid var(--hair, var(--oc-hair)); color: var(--ink-3, var(--oc-ink-3)); }
       .sc-bar b { color: var(--ink, var(--oc-ink)); font-weight: 500; }
+      .sc-actions { margin-left: auto; display: flex; align-items: center; gap: var(--sp-3, 6px); }
+      .sc-actions:empty { display: none; }
+      .sc-note ~ .sc-actions { margin-left: 0; }
       .sc-note { margin-left: auto; font: 12px var(--oc-font-mono); color: var(--oc-ink-3); }
       .sc-note[data-tone="ok"] { color: var(--oc-add); }
       .sc-note[data-tone="live"] { color: var(--oc-live); }
@@ -191,7 +204,12 @@ export function lineDiffRows(before: string, after: string, context = 3, limit =
   ],
 })
 export class SessionChangesComponent {
-  readonly state = input.required<ChatState>();
+  /** A harness session's chat: its live changes and its conversation's edits. */
+  readonly state = input<ChatState | null>(null);
+  /** An external agent's changed files (its worktree's git status), in place of `state`. */
+  readonly rows = input<ChangeRow[] | null>(null);
+  /** Bumps when the files' content may have moved with unchanged counts (a worktree scan): the diff is read again. */
+  readonly rev = input(0);
   /**
    * The working tree's own diff of a file, when the ADE can read the
    * session's workspace (a session on this machine). Null elsewhere: the
@@ -203,22 +221,27 @@ export class SessionChangesComponent {
   readonly back = output<void>();
 
   protected readonly folded = signal(false);
-  protected readonly changes = computed(() => this.state().rail().changes);
-  protected readonly total = computed(() => this.state().rail().changesTotal);
-  protected readonly note = computed(() => this.state().rail().changesNote);
+  protected readonly changes = computed<ChangeRow[]>(() => this.rows() ?? this.state()?.rail().changes ?? []);
+  protected readonly total = computed(() => {
+    const r = this.rows();
+    if (!r) return this.state()?.rail().changesTotal ?? { files: 0, add: 0, del: 0 };
+    return { files: r.length, add: r.reduce((n, c) => n + c.add, 0), del: r.reduce((n, c) => n + c.del, 0) };
+  });
+  protected readonly note = computed<ChangesNote | null>(() => (this.rows() ? null : (this.state()?.rail().changesNote ?? null)));
   protected readonly selected = computed(() => {
     const p = this.path();
     const rows = this.changes();
     return rows.some((c) => c.path === p) ? p : (rows[0]?.path ?? null);
   });
   /** The worktree's diff of the selected file, once read (`key`: path and its live counts). */
-  private readonly worktree = signal<{ key: string; rows: DiffRow[] } | null>(null);
+  private readonly worktree = signal<{ key: string; path: string; rows: DiffRow[] } | null>(null);
   private readonly selectedKey = computed(() => {
     const p = this.selected();
     const c = this.changes().find((x) => x.path === p);
-    return p && c ? `${p}|${c.add}|${c.del}|${c.kind}` : null;
+    return p && c ? `${p}|${c.add}|${c.del}|${c.kind}|${this.rev()}` : null;
   });
-  protected readonly reading = computed(() => !!this.readDiff() && !!this.selectedKey() && this.worktree()?.key !== this.selectedKey());
+  /** Reading a file not shown yet; a re-read of the shown file (a scan, new counts) keeps the last diff up meanwhile. */
+  protected readonly reading = computed(() => !!this.readDiff() && !!this.selectedKey() && this.worktree()?.path !== this.selected());
   /**
    * The selected file as the chat's edit card, unfolded: the worktree's diff
    * when the ADE can read it (it holds what commands changed too), else the
@@ -228,8 +251,9 @@ export class SessionChangesComponent {
     const p = this.selected();
     if (!p) return null;
     const w = this.worktree();
-    const fromTree = w && w.key === this.selectedKey() && w.rows.length > 0 ? w.rows : null;
-    const e = fromTree ? null : fileEdits(this.state().items(), p);
+    const fromTree = w && w.path === p && w.rows.length > 0 ? w.rows : null;
+    const st = this.state();
+    const e = fromTree || !st ? null : fileEdits(st.items(), p);
     const rows = fromTree ?? e?.rows;
     if (!rows) return null;
     const add = rows.filter((r) => r.kind === "add").length;
@@ -246,10 +270,10 @@ export class SessionChangesComponent {
       untracked(() => {
         read(p).then(
           (d) => {
-            if (this.selectedKey() === key) this.worktree.set({ key, rows: lineDiffRows(d.old, d.new) });
+            if (this.selectedKey() === key) this.worktree.set({ key, path: p, rows: lineDiffRows(d.old, d.new) });
           },
           () => {
-            if (this.selectedKey() === key) this.worktree.set({ key, rows: [] });
+            if (this.selectedKey() === key) this.worktree.set({ key, path: p, rows: [] });
           },
         );
       });

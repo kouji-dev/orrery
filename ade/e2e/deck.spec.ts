@@ -141,3 +141,44 @@ test("Changes opens the session's review in agent mode: the files, the worktree 
   await expect(review).toBeHidden();
   await expect(page.locator("app-harness-chat-panel orrery-chat")).toBeVisible();
 });
+
+test("Changes of an external agent: its worktree review in agent mode, Esc back to the terminal — the Full IDE only on ask", async ({ page }) => {
+  await deck(page);
+  // the agent's worktree: two changed files, and its diff read (`agent_diff`)
+  await page.evaluate(() => {
+    const bar = (window as unknown as { ng: { getComponent(e: Element | null): Record<string, Record<string, unknown>> } }).ng.getComponent(document.querySelector("app-top-bar"));
+    const actions = bar["agentActions"]!;
+    (actions["agentsStore"] as { diff: unknown }).diff = (_id: string, path: string) =>
+      Promise.resolve(path === "src/retry.ts" ? { old: "const tries = 1;\n", new: "const tries = 3;\n", lang: "ts" } : { old: "", new: "export {};\n", lang: "ts" });
+    const work = actions["work"] as { patch(m: unknown, id: string, v: unknown): void; changesMap: unknown };
+    work.patch(work.changesMap, "e2e-d1", {
+      status: "ready",
+      data: [
+        { path: "src/retry.ts", add: 1, del: 1, state: "M" },
+        { path: "src/new.ts", add: 1, del: 0, state: "A" },
+      ],
+    });
+  });
+  await page.locator("[data-testid=deck-card][data-source=agent]").filter({ hasText: "stripe-retry" }).click();
+  await expect(page.locator(".deck-conv app-terminal")).toBeVisible();
+  await page.getByTestId("deck-open-changes").click();
+  const review = page.locator("app-agent-changes app-session-changes");
+  await expect(review).toBeVisible();
+  await expect(review.getByTestId("sc-file")).toHaveText([/src\/retry\.ts/, /src\/new\.ts/]);
+  await expect(review.getByTestId("sc-diff")).toContainText("const tries = 3;");
+  await expect(page.locator(".deck-conv app-terminal")).toBeHidden();
+  // ↓ to the next file: its worktree diff
+  await review.getByTestId("sc-list").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(review.getByTestId("sc-diff")).toContainText("export {};");
+  // still agent mode: the Deck face, no IDE
+  await expect(page.locator(".tb-face").getByRole("tab", { name: "Deck" })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Escape");
+  await expect(review).toBeHidden();
+  await expect(page.locator(".deck-conv app-terminal")).toBeVisible();
+  // the secondary action, on ask: the Full IDE's diff (blame, commits, inline review)
+  await page.getByTestId("deck-open-changes").click();
+  await page.getByTestId("sc-open-ide").click();
+  await expect(page.getByTestId("deck")).toHaveCount(0);
+  await expect(page.locator(".diff-head")).toBeVisible();
+});

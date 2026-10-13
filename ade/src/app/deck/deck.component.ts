@@ -10,6 +10,7 @@ import { UiStore } from "../ui/ui.store";
 import { fmtDur } from "../utils";
 import { TerminalComponent } from "../workspace/terminal.component";
 import { type DeckCard, STATUS_LABEL } from "./deck-model";
+import { AgentChangesComponent } from "./agent-changes.component";
 import { DeckService } from "./deck.service";
 
 /**
@@ -25,7 +26,7 @@ import { DeckService } from "./deck.service";
 @Component({
   selector: "app-deck",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, StatusDotComponent, ToolBadgeComponent, KjButtonComponent, KjSpinnerComponent, TerminalComponent, HarnessChatPanelComponent],
+  imports: [IconComponent, StatusDotComponent, ToolBadgeComponent, KjButtonComponent, KjSpinnerComponent, TerminalComponent, HarnessChatPanelComponent, AgentChangesComponent],
   host: { class: "deck", "data-testid": "deck" },
   template: `
     <aside class="deck-rail" aria-label="Agents">
@@ -104,8 +105,8 @@ import { DeckService } from "./deck.service";
           @if (c.setup) { <span class="chip deck-setup" [attr.data-failed]="c.setup === 'setup failed' ? '' : null">{{ c.setup }}</span> }
           @if (c.agentId) {
             @let t = deck.totals(c);
-            <kj-button kjVariant="ghost" kjSize="sm" (click)="deck.openInIde(c, 'diff')" title="Review the changes in the Full IDE">
-              Changes @if (t) { <span class="chip tnum">{{ t.files }}</span> }
+            <kj-button kjVariant="ghost" kjSize="sm" data-testid="deck-open-changes" [attr.aria-pressed]="deck.showsAgentChanges(c)" (click)="deck.showsAgentChanges(c) ? deck.closeAgentChanges() : deck.openAgentChanges(c)" title="Review this agent's changes here">
+              <app-icon name="diff" size="sm" /> Changes @if (t) { <span class="chip tnum">{{ t.files }}</span> }
             </kj-button>
           } @else if (c.chat) {
             @let t = deck.totals(c);
@@ -119,7 +120,14 @@ import { DeckService } from "./deck.service";
         </header>
         <div class="deck-conv">
           @if (agentOf(c); as ag) {
-            <app-terminal [agent]="ag" [autofocus]="false" />
+            @if (deck.showsAgentChanges(c)) {
+              <app-agent-changes [agentId]="ag.id" [path]="deck.agentChanges()?.path ?? null" (back)="deck.closeAgentChanges()" data-testid="deck-agent-changes">
+                <kj-button scActions kjVariant="ghost" kjSize="sm" data-testid="sc-open-ide" (click)="deck.openInIde(c, 'diff')" title="Blame, commits and inline review in the Full IDE">
+                  <app-icon name="columns" size="sm" /> Open in Full IDE
+                </kj-button>
+              </app-agent-changes>
+            }
+            <app-terminal [agent]="ag" [autofocus]="false" [hidden]="deck.showsAgentChanges(c)" />
           } @else if (c.chat) {
             @defer (on immediate) {
               <app-harness-chat-panel [session]="c.chat" />
@@ -173,6 +181,7 @@ import { DeckService } from "./deck.service";
       .deck-ide { display: flex; margin-left: auto; }
       .deck-conv { flex: 1; min-height: 0; display: flex; flex-direction: column; }
       .deck-conv > * { flex: 1; min-height: 0; }
+      .deck-conv > [hidden] { display: none; }
       .deck-empty { display: flex; flex-direction: column; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-8) var(--sp-6); color: var(--ink-3); }
       .deck-empty b { color: var(--ink); }
       .deck-none { margin: auto; max-width: round(calc(420px * var(--density)), 1px); align-items: center; text-align: center; }

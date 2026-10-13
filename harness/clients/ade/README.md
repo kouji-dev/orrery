@@ -18,7 +18,8 @@ the chat tab is the harness's own.
 | `orrery-session-rail` | `@orrery/chat` | Plan, live changes, agents, context, "open in", projected into the chat |
 | `app-harness-chat-panel` | `ade/src/app/harness-chat/` | A tab (`Tab.kind = "chat"`): the picker, or the chat on the picked session |
 | `app-harness-session-picker` | same | This machine's node and its sessions, the account's machines and their sessions (through the relay), or a new session on either (repository first) |
-| `app-session-changes` | `ade/src/app/harness-chat/` | The changes review, in place of the conversation (bar's or deck's **Changes**, a file in the rail): the live files and the diff, drawn by `@orrery/chat`'s edit card; the worktree's own diff for a session on this machine (`harness_file_diff`) |
+| `app-session-changes` | `ade/src/app/harness-chat/` | The changes review, in place of the conversation (bar's or deck's **Changes**, a file in the rail): the live files and the diff, drawn by `@orrery/chat`'s edit card; the worktree's own diff for a session on this machine (`harness_file_diff`); an external agent's review passes its worktree's files as `rows` instead |
+| `app-agent-changes` | `ade/src/app/deck/` | An external agent's **Changes** on the deck: its worktree's files (`agent_changes`, kept live by the watcher) and diff (`agent_diff`) drawn by `app-session-changes`, in place of its terminal; **Open in Full IDE** is the secondary action (blame, commits, inline review) |
 | `app-deck` | `ade/src/app/deck/` | The deck (design App-01): every agent on one rail — external agents and harness sessions, local or relayed — and the selected one's conversation |
 | `app-needs-you-pill` | `ade/src/app/needs-you/` | Needs you (App-04): every prompt waiting, across agents, answered inline |
 | `app-cloud-sign-in`, `app-cloud-machines` | `ade/src/app/cloud/` | Orrery Cloud: the device-code sign-in, the machines and sessions (Settings → Orrery Cloud, and the picker) |
@@ -102,6 +103,14 @@ one another client answered first (the `orrery.consent.resolved` frame; the
 host refuses a late answer, harness decision 0041). External agents' prompts
 come from the hook bridge, as before, and are answered through it.
 
+**Changes** in the deck's header is a view of agent mode for every card
+(release readiness entries 123 and 126): a harness session's live changes, or
+an external agent's worktree (git status and its diff against HEAD), drawn by
+the same `app-session-changes` in place of the conversation or the terminal
+(which stays attached, hidden). Esc or Back to chat returns. The Full IDE is
+reached only on ask: the header's **Full IDE**, or the review's **Open in Full
+IDE** for an external agent.
+
 Keys: `ade/docs/keys.md` (j / k walk the rail, ⌥N the next blocked card).
 
 ## Which Tier 1 elements come from `@orrery/chat`
@@ -124,7 +133,8 @@ decision 0041).
 - `ade/src/app/deck/deck.spec.ts`, `needs-you/needs-you.spec.ts`,
   `commands/keymap.spec.ts` (vitest): the deck's order and walk, the fleet and
   its watchers (a prompt settled elsewhere), Needs you's count and answers,
-  the ADE-10 key table.
+  the ADE-10 key table; an external agent's changes review (`app-agent-changes`:
+  the worktree's files, its diff, re-read on a scan).
 - `ade/e2e/deck.spec.ts`, `needs-you.spec.ts`, `relay-session.spec.ts`: the
   same in the app, the cloud and the relay played in the page (a WebSocket
   that speaks the relay's client route).

@@ -195,4 +195,32 @@ export class DeckService {
     this.changesRequest.set({ address: t.address, path: path ?? null, n: (this.changesRequest()?.n ?? 0) + 1 });
     return true;
   }
+
+  /**
+   * The external agent whose changes review shows in the deck's detail pane,
+   * in place of its terminal (which stays attached underneath), on `path`.
+   * Null: the terminal.
+   */
+  readonly agentChanges = signal<{ agentId: string; path: string | null } | null>(null);
+
+  /**
+   * "Changes" of an external agent: its worktree's review, in agent mode, in
+   * place (readiness entry 126) — the Full IDE's diff is only the secondary
+   * "Open in Full IDE". False when the card is not an external agent.
+   */
+  openAgentChanges(card: DeckCard | null, path?: string): boolean {
+    if (!card?.agentId) return false;
+    this.agentChanges.set({ agentId: card.agentId, path: path ?? null });
+    return true;
+  }
+
+  /** Back from an external agent's changes review to its terminal. */
+  closeAgentChanges(): void {
+    this.agentChanges.set(null);
+  }
+
+  /** Is `card`'s changes review showing (an external agent's)? */
+  showsAgentChanges(card: DeckCard | null): boolean {
+    return !!card?.agentId && this.agentChanges()?.agentId === card.agentId;
+  }
 }

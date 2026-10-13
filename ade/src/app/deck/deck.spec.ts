@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { provideZonelessChangeDetection, signal } from "@angular/core";
+import { Component, input, provideZonelessChangeDetection, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { type Frame, conformance } from "@orrery/client";
 import { afterEach, describe, expect, it } from "vitest";
@@ -21,8 +21,13 @@ import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { AgentWorkStore } from "../agents/agent-work.store";
 import { NotificationService } from "../notifications/notification.service";
 import { UiStore } from "../ui/ui.store";
-import { type DeckCard, harnessStatus, nextBlocked, orderDeck, setupLabel, walk } from "./deck-model";
+import { type DeckCard, agentChangeRows, harnessStatus, nextBlocked, orderDeck, setupLabel, walk } from "./deck-model";
 import { DeckService } from "./deck.service";
+import { AgentChangesComponent } from "./agent-changes.component";
+import { SessionChangesComponent } from "../harness-chat/session-changes.component";
+import { IconComponent } from "../shared/icon.component";
+import { AgentsStore } from "../stores/agents.store";
+import type { AgentFile } from "../models";
 import { fold } from "./fleet-watchers";
 import { type FleetSession, HarnessFleetService, type WatchState, projectFor } from "./harness-fleet.service";
 
@@ -277,5 +282,108 @@ describe("live changes and setup on the deck", () => {
     // no jump to the IDE's diff, no face switch
     expect(calls).toEqual([]);
     expect(svc.face()).toBe("deck");
+  });
+
+  it("Changes of an external agent: its worktree review in place, in agent mode — the Full IDE only on ask", () => {
+    const { svc, calls } = deck([], [{ id: "ag1", branch: "agent/x", tool: "claude" }]);
+    svc.setFace("deck");
+    const ag = svc.cards().find((c) => c.agentId === "ag1")!;
+    expect(svc.showsAgentChanges(ag)).toBe(false);
+    expect(svc.openAgentChanges(ag, "src/a.ts")).toBe(true);
+    expect(svc.agentChanges()).toEqual({ agentId: "ag1", path: "src/a.ts" });
+    expect(svc.showsAgentChanges(ag)).toBe(true);
+    expect(calls).toEqual([]);
+    expect(svc.face()).toBe("deck");
+    svc.closeAgentChanges();
+    expect(svc.showsAgentChanges(ag)).toBe(false);
+    // a harness card is not an external agent: its review goes through openChanges
+    expect(svc.openAgentChanges({ ...ag, agentId: undefined })).toBe(false);
+    expect(svc.openAgentChanges(null)).toBe(false);
+    // the secondary action still reaches the IDE's diff
+    svc.openInIde(ag, "diff");
+    expect(svc.face()).toBe("ide");
+  });
+
+  it("agentChangeRows: git status as the review's rows", () => {
+    expect(
+      agentChangeRows([
+        { path: "a.ts", add: 3, del: 0, state: "A" },
+        { path: "b.ts", add: 1, del: 2, state: "M" },
+        { path: "c.ts", add: 0, del: 9, state: "D" },
+        { path: "d.ts", add: 0, del: 0, state: "R", oldPath: "old/d.ts" },
+      ]),
+    ).toEqual([
+      { path: "a.ts", add: 3, del: 0, kind: "added", binary: false },
+      { path: "b.ts", add: 1, del: 2, kind: "modified", binary: false },
+      { path: "c.ts", add: 0, del: 9, kind: "deleted", binary: false },
+      { path: "d.ts", add: 0, del: 0, kind: "modified", binary: false },
+    ]);
+  });
+});
+
+@Component({ selector: "app-icon", template: "" })
+class IconStub {
+  readonly name = input<string>("");
+  readonly size = input<string>("");
+}
+
+describe("an external agent's changes review in the deck", () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  it("draws the worktree's files and the selected file's worktree diff with the session review, re-read on a scan", async () => {
+    const files = signal<AgentFile[]>([
+      { path: "src/a.ts", add: 1, del: 1, state: "M" },
+      { path: "new.ts", add: 1, del: 0, state: "A" },
+    ]);
+    const seq = signal(1);
+    const pins: string[] = [];
+    const reads: string[] = [];
+    let text = "b2";
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        {
+          provide: AgentWorkStore,
+          useValue: {
+            changesFor: () => ({ status: "ready", data: files() }),
+            scanSeqFor: () => seq(),
+            pin: (id: string) => (pins.push(id), () => {}),
+            loadChanges: () => {},
+          },
+        },
+        {
+          provide: AgentsStore,
+          useValue: {
+            diff: async (id: string, path: string) => {
+              reads.push(`${id}:${path}`);
+              return { old: "a\nb\nc\n", new: `a\n${text}\nc\n`, lang: "ts" };
+            },
+          },
+        },
+      ],
+    });
+    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
+    const f = TestBed.createComponent(AgentChangesComponent);
+    f.componentRef.setInput("agentId", "ag1");
+    const render = async () => {
+      for (let i = 0; i < 4; i += 1) {
+        await new Promise((r) => setTimeout(r, 0));
+        f.detectChanges();
+        await f.whenStable();
+      }
+    };
+    await render();
+    const el = f.nativeElement as HTMLElement;
+    expect(pins).toEqual(["ag1"]);
+    expect([...el.querySelectorAll("[data-testid=sc-file] .p")].map((x) => x.textContent)).toEqual(["src/a.ts", "new.ts"]);
+    expect(el.querySelector("[data-testid=sc-count]")?.textContent).toBe("2");
+    expect(reads).toEqual(["ag1:src/a.ts"]);
+    expect(el.querySelector("[data-testid=sc-diff]")?.textContent).toContain("b2");
+    // a scan with the same counts: the diff is read again
+    text = "b3";
+    seq.set(2);
+    await render();
+    expect(reads).toEqual(["ag1:src/a.ts", "ag1:src/a.ts"]);
+    expect(el.querySelector("[data-testid=sc-diff]")?.textContent).toContain("b3");
   });
 });
