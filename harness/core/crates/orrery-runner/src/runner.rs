@@ -306,7 +306,9 @@ pub enum RunnerError {
 
 pub(crate) type Result<T, E = RunnerError> = std::result::Result<T, E>;
 
-pub(crate) fn ctx(context: impl Into<String>) -> impl FnOnce(bollard::errors::Error) -> RunnerError {
+pub(crate) fn ctx(
+    context: impl Into<String>,
+) -> impl FnOnce(bollard::errors::Error) -> RunnerError {
     let context = context.into();
     move |source| RunnerError::Docker { context, source }
 }
@@ -640,19 +642,7 @@ impl Runner {
         labels.insert(LABEL_BASE.to_owned(), base.to_owned());
         labels.insert(LABEL_CACHE.to_owned(), cache_image.to_owned());
         labels.insert(LABEL_FROM_CACHE.to_owned(), cached.to_string());
-        let host = HostConfig {
-            mounts: Some(mounts),
-            memory: Some(limits.memory_bytes),
-            memory_swap: Some(limits.memory_bytes),
-            nano_cpus: Some(limits.nano_cpus),
-            pids_limit: Some(limits.pids),
-            network_mode: Some(name.to_owned()),
-            port_bindings: (!port_bindings.is_empty()).then_some(port_bindings),
-            storage_opt: limits
-                .disk_bytes
-                .map(|d| HashMap::from([("size".to_owned(), d.to_string())])),
-            ..Default::default()
-        };
+        let host = session_host(mounts, limits, name, port_bindings);
         let body = |host: HostConfig, disk: bool| {
             let mut labels = labels.clone();
             labels.insert(LABEL_DISK_QUOTA.to_owned(), disk.to_string());
@@ -1267,6 +1257,34 @@ impl LineBuf {
     }
 }
 
+/// A session container's host side: its mounts, limits and network. Its
+/// PID 1 is Docker's init (`--init`), which reaps orphans: with `sleep
+/// infinity` as PID 1, every process whose parent exited (a tool's
+/// backgrounded job, a daemon) stayed a zombie holding a PID for the life of
+/// the container — found live, a session hit `session.pids` once and its
+/// zombies kept it there, every later fork refused.
+fn session_host(
+    mounts: Vec<Mount>,
+    limits: &Limits,
+    network: &str,
+    port_bindings: HashMap<String, Option<Vec<PortBinding>>>,
+) -> HostConfig {
+    HostConfig {
+        mounts: Some(mounts),
+        init: Some(true),
+        memory: Some(limits.memory_bytes),
+        memory_swap: Some(limits.memory_bytes),
+        nano_cpus: Some(limits.nano_cpus),
+        pids_limit: Some(limits.pids),
+        network_mode: Some(network.to_owned()),
+        port_bindings: (!port_bindings.is_empty()).then_some(port_bindings),
+        storage_opt: limits
+            .disk_bytes
+            .map(|d| HashMap::from([("size".to_owned(), d.to_string())])),
+        ..Default::default()
+    }
+}
+
 /// A container's CPU and memory, as [`Runner::stats`] reads them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ContainerUsage {
@@ -1276,6 +1294,23 @@ pub struct ContainerUsage {
     pub mem_bytes: Option<u64>,
     /// The hard memory limit.
     pub mem_limit_bytes: Option<u64>,
+    /// Processes and threads in the container's cgroup (`pids.current`).
+    pub pids: Option<u64>,
+    /// Their limit (`pids.max`); `None` when there is none.
+    pub pids_limit: Option<u64>,
+}
+
+impl ContainerUsage {
+    /// Whether the container is at (or within `margin` of) its process
+    /// limit, read from Docker's stats rather than from inside: an exec into
+    /// a container with no PID left fails, and each failed exec leaves a
+    /// stuck process holding one more PID (found live: a container whose
+    /// limit was reached once stayed full forever under the node's own
+    /// periodic execs). Nothing is exec'd into it while this holds.
+    #[must_use]
+    pub fn pids_full(&self, margin: u64) -> bool {
+        matches!((self.pids, self.pids_limit), (Some(n), Some(max)) if n.saturating_add(margin) >= max)
+    }
 }
 
 /// CPU as `docker stats` computes it; memory less `inactive_file` (cgroup
@@ -1318,12 +1353,49 @@ pub fn usage_of(r: &bollard::models::ContainerStatsResponse) -> ContainerUsage {
         cpu_pct,
         mem_bytes: mem.and_then(|m| m.usage).map(|u| u.saturating_sub(cache)),
         mem_limit_bytes: mem.and_then(|m| m.limit),
+        pids: r.pids_stats.as_ref().and_then(|p| p.current),
+        pids_limit: r
+            .pids_stats
+            .as_ref()
+            .and_then(|p| p.limit)
+            .filter(|l| *l > 0 && *l < u64::from(u32::MAX)),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_container_reaps_orphans_under_its_limits() {
+        let limits = Limits {
+            pids: 128,
+            ..Limits::default()
+        };
+        let host = session_host(Vec::new(), &limits, "net", HashMap::new());
+        assert_eq!(host.init, Some(true), "PID 1 must reap orphans");
+        assert_eq!(host.pids_limit, Some(128));
+        assert_eq!(host.memory_swap, host.memory, "no swap");
+        assert!(host.port_bindings.is_none());
+    }
+
+    #[test]
+    fn a_container_at_its_process_limit_is_read_from_the_stats() {
+        let stats = |current: u64, limit: u64| -> bollard::models::ContainerStatsResponse {
+            serde_json::from_value(serde_json::json!({
+                "pids_stats": { "current": current, "limit": limit }
+            }))
+            .expect("stats")
+        };
+        let full = usage_of(&stats(128, 128));
+        assert_eq!((full.pids, full.pids_limit), (Some(128), Some(128)));
+        assert!(full.pids_full(0));
+        assert!(usage_of(&stats(125, 128)).pids_full(4), "within the margin");
+        assert!(!usage_of(&stats(20, 128)).pids_full(4));
+        // No limit (0, or cgroup v1's "max" as u64::MAX): never full.
+        assert!(!usage_of(&stats(500, 0)).pids_full(4));
+        assert!(!usage_of(&stats(500, u64::MAX)).pids_full(4));
+    }
 
     #[test]
     fn sizes_parse() {
@@ -1374,4 +1446,3 @@ mod tests {
         assert_eq!(got, vec!["hello", "wor"]);
     }
 }
-

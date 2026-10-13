@@ -25,6 +25,12 @@ the glibc stand-in image (harness/core/crates/orrery-cli/tests/docker-node)
 and a Linux `orrery` (`--linux-bin`, or built in Docker into the volume
 `orrery-stack-target`).
 
+`--set section.key=value` writes keys into the node's config.toml (e.g.
+`--set session.memory=256m --set permissions.shell=allow`, not `[node]`, which
+`--container` writes), and `--node-env NAME=VALUE` gives the node a test knob
+(`ORRERY_NODE_STATS_SECS`, `ORRERY_NODE_DISK_SECS`, `ORRERY_NODE_STALL_SECS`);
+both also on `restart-node`, which the node needs to read a changed key.
+
 `--tls` has the relay serve TLS itself (`RELAY_TLS_CERT` / `RELAY_TLS_KEY`)
 with a dev CA and certificate from `orrery-relay gen-dev-cert` (<dir>/tls),
 and has the node and the terminal trust that CA through the configuration key
@@ -362,7 +368,8 @@ class Stack:
             say(f"tls           dev CA {ca} (cloud.tls_ca in {self.home}/.orrery/config.toml)")
         self.state = {"dir": self.dir, "cloud_url": cloud_url, "relay_url": relay_url, "pids": {},
                       "container": a.container, "tls_ca": ca,
-                      "streams": [os.path.abspath(x) for x in a.stream] if a.stream else None}
+                      "streams": [os.path.abspath(x) for x in a.stream] if a.stream else None,
+                      "node_env": dict(kv.split("=", 1) for kv in (a.node_env or []))}
         self.save()
 
         say(f"orrery-cloud  {cloud_url}")
@@ -399,6 +406,8 @@ class Stack:
         self.cli("trust", "grant", self.ws, check=False)
         if a.container:
             self.container_config(a)
+        if a.set:
+            self.set_keys(dict(kv.split("=", 1) for kv in a.set))
         code, joined = self.approve_pairing(["node", "join", relay_url, "--cloud", cloud_url, "--name", "stack-node"],
                                             "node join")
         self.state["machine_id"] = joined.get("machine_id")
@@ -471,6 +480,35 @@ class Stack:
                     f'workspaces = "{toml(os.path.join(self.dir, "workspaces"))}"\n')
         say(f"container node: image {STANDIN}, idle_minutes {a.idle_minutes}")
 
+    SET_MARK = "# --- stack.py --set (rewritten on each call) ---"
+
+    def set_keys(self, keys):
+        """Write `section.key = value` keys into the node's config.toml, in one
+        block at its end that each call replaces (the `[node]` table is
+        `container_config`'s). A whole number or a bool is written bare, a
+        list `[a, b]` as is, anything else as a string. The node reads them
+        when it (re)starts: `restart-node` after a change."""
+        cfg = os.path.join(self.home, ".orrery", "config.toml")
+        text = open(cfg, encoding="utf-8").read() if os.path.isfile(cfg) else ""
+        text = text.split("\n" + self.SET_MARK)[0].rstrip("\n") + "\n"
+        tables = {}
+        for k, v in keys.items():
+            section, _, key = k.rpartition(".")
+            if not section or section == "node":
+                die(f"--set {k}: write section.key, and not a [node] key (stack.py writes that table)")
+            bare = re.fullmatch(r"-?\d+|true|false|\[.*\]", v)
+            tables.setdefault(section, []).append(f"{key} = {v if bare else json.dumps(v)}")
+        if tables:
+            text += "\n" + self.SET_MARK + "\n"
+            for section, lines in tables.items():
+                text += f"[{section}]\n" + "\n".join(lines) + "\n"
+        with open(cfg, "w", encoding="utf-8") as f:
+            f.write(text)
+        self.state["set"] = keys
+        self.save()
+        if keys:
+            say("config keys   " + ", ".join(f"{k} = {v}" for k, v in keys.items()))
+
     def node_args(self):
         streams = self.state.get("streams") or [os.path.join(STREAMS, "text-turn.jsonl")]
         args = [self.orrery, "--workspace", self.ws, "--state-dir", os.path.join(self.dir, "state")]
@@ -486,6 +524,7 @@ class Stack:
             self.state["idle_secs"] = a.idle_secs
         elif self.state.get("idle_secs"):
             extra["ORRERY_NODE_IDLE_SECS"] = str(self.state["idle_secs"])
+        extra.update(self.state.get("node_env") or {})
         node = spawn(self.node_args(), self.env(**extra), os.path.join(self.logs, "node.log"), cwd=self.ws)
         self.state["pids"]["node"] = node.pid
         self.save()
@@ -609,6 +648,10 @@ def main():
     ap.add_argument("--idle-secs", type=int, default=None, help="ORRERY_NODE_IDLE_SECS (tests' knob)")
     ap.add_argument("--stream", action="append", default=None,
                     help="fixture streams for the node, one per pass (default: text-turn)")
+    ap.add_argument("--set", action="append", default=None, metavar="SECTION.KEY=VALUE",
+                    help="a config.toml key for the node, e.g. session.memory=256m (repeatable)")
+    ap.add_argument("--node-env", action="append", default=None, metavar="NAME=VALUE",
+                    help="an environment variable for the node, e.g. ORRERY_NODE_STATS_SECS=3 (tests' knobs)")
     ap.add_argument("--instance-name", default="stack-instance", help="instance: its name")
     ap.add_argument("--instance-host", default="host.docker.internal",
                     help="instance: the host name the instance reaches this stack by")
@@ -631,6 +674,10 @@ def main():
             time.sleep(1)
         if a.stream:
             s.state["streams"] = [os.path.abspath(x) for x in a.stream]
+        if a.node_env:
+            s.state["node_env"] = dict(kv.split("=", 1) for kv in a.node_env)
+        if a.set is not None:
+            s.set_keys(dict(kv.split("=", 1) for kv in a.set))
         s.start_node(a)
     else:
         s.status()

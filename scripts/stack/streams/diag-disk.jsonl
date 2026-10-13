@@ -1,0 +1,7 @@
+{"t": "started", "id": "msg_stack_disk"}
+{"delay_ms": 5, "t": "text-delta", "text": "I will write a big file."}
+{"t": "tool-use-start", "call": "0192f3a0-0000-7000-8000-0000000d1a03", "name": "builtin.bash"}
+{"t": "tool-use-delta", "call": "0192f3a0-0000-7000-8000-0000000d1a03", "json_fragment": "{\"command\": \"dd if=/dev/zero of=/work/big.bin bs=1M count=20"}
+{"t": "tool-use-delta", "call": "0192f3a0-0000-7000-8000-0000000d1a03", "json_fragment": "0 2>&1 | tail -1; sleep 120; echo still writing\", \"cwd\": \".\"}"}
+{"t": "tool-use-end", "call": "0192f3a0-0000-7000-8000-0000000d1a03"}
+{"t": "done", "stop": "tool-use"}

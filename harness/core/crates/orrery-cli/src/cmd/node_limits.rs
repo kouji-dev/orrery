@@ -294,9 +294,16 @@ impl Diagnosis {
     }
 }
 
-/// Is a run's error the provider refusing the key (401/403)?
+/// Is a run's error the provider refusing the key (401/403)? `code` is the
+/// `RUN_ERROR`'s (`<scope>:<ProviderError::code>`): `…:auth` is every
+/// provider's 401/403 whatever its message says. Found on the stack: an
+/// OpenAI-style "Incorrect API key provided" carried none of the words
+/// below and was counted as a run failure.
 #[must_use]
-pub fn is_auth_error(message: &str) -> bool {
+pub fn is_auth_error(message: &str, code: Option<&str>) -> bool {
+    if code.is_some_and(|c| c == "auth" || c.ends_with(":auth")) {
+        return true;
+    }
     let m = message.to_ascii_lowercase();
     m.contains("401")
         || m.contains("403")
@@ -312,6 +319,7 @@ pub fn is_auth_error(message: &str) -> bool {
 pub struct Watch {
     oom_kill: Option<u64>,
     pids_max: Option<u64>,
+    pids_said: bool,
     disk_warned: bool,
     disk_over: bool,
     run_failures: u32,
@@ -336,6 +344,7 @@ impl Watch {
         Self {
             oom_kill: None,
             pids_max: None,
+            pids_said: false,
             disk_warned: false,
             disk_over: false,
             run_failures: 0,
@@ -375,21 +384,34 @@ impl Watch {
         }
         if let Some(before) = self.pids_max
             && pids_max > before
+            && !self.pids_said
         {
-            out.push(Diagnosis {
-                cause: "pids",
-                level: "error",
-                text: format!(
-                    "process limit reached ({pids_limit}): a fork was refused — raise `session.pids` (or `[resources] pids`)"
-                ),
-                key: Some("session.pids"),
-                notify: false,
-                action: Action::None,
-            });
+            self.pids_said = true;
+            out.push(pids_reached(pids_limit));
         }
         self.oom_kill = Some(oom_kill);
         self.pids_max = Some(pids_max);
         out
+    }
+
+    /// Docker's own count of the container's processes against its limit
+    /// (no exec needed: one into a full container fails, and leaks a PID).
+    /// At the limit the line is said once — by this or by the counter,
+    /// whichever sees it first — and said again only after the count fell
+    /// below three quarters of the limit (a fork storm that retries hovers
+    /// at the limit: found live, it was said twice in five seconds).
+    pub fn pids_reading(&mut self, current: u64, limit: u64) -> Option<Diagnosis> {
+        if current < limit {
+            if current < limit / 4 * 3 {
+                self.pids_said = false;
+            }
+            return None;
+        }
+        if self.pids_said {
+            return None;
+        }
+        self.pids_said = true;
+        Some(pids_reached(i64::try_from(limit).unwrap_or(i64::MAX)))
     }
 
     /// The container was replaced or restarted: counters start again.
@@ -478,8 +500,8 @@ impl Watch {
         self.healing = Some(first.to_owned());
     }
 
-    /// A run ended in an error.
-    pub fn run_error(&mut self, message: &str) -> Option<Diagnosis> {
+    /// A run ended in an error: its message and its code (`RUN_ERROR.code`).
+    pub fn run_error(&mut self, message: &str, code: Option<&str>) -> Option<Diagnosis> {
         if let Some(first) = self.healing.take() {
             return Some(Diagnosis {
                 cause: "setup",
@@ -492,7 +514,7 @@ impl Watch {
                 action: Action::Fail,
             });
         }
-        if is_auth_error(message) {
+        if is_auth_error(message, code) {
             self.run_failures = 0;
             return Some(Diagnosis {
                 cause: "provider",
@@ -602,6 +624,20 @@ impl Watch {
             notify: false,
             action: Action::None,
         }
+    }
+}
+
+/// The line a session at its process limit shows.
+fn pids_reached(pids_limit: i64) -> Diagnosis {
+    Diagnosis {
+        cause: "pids",
+        level: "error",
+        text: format!(
+            "process limit reached ({pids_limit}): a fork was refused — raise `session.pids` (or `[resources] pids`)"
+        ),
+        key: Some("session.pids"),
+        notify: false,
+        action: Action::None,
     }
 }
 
@@ -773,6 +809,25 @@ mod tests {
     }
 
     #[test]
+    fn a_full_process_table_is_said_from_dockers_count_once() {
+        let mut w = Watch::new();
+        assert!(w.pids_reading(40, 128).is_none());
+        let d = w.pids_reading(128, 128).expect("at the limit");
+        assert_eq!((d.cause, d.key), ("pids", Some("session.pids")));
+        assert!(d.text.contains("(128)"), "{}", d.text);
+        assert!(w.pids_reading(128, 128).is_none(), "once while full");
+        // The counter seen afterwards says nothing more for the same episode.
+        w.cgroup(0, 3, 1 << 30, 128);
+        assert!(w.cgroup(0, 9, 1 << 30, 128).is_empty());
+        // Hovering just under it is the same storm.
+        assert!(w.pids_reading(120, 128).is_none());
+        assert!(w.pids_reading(128, 128).is_none());
+        // Well below it again: the next time is said again.
+        assert!(w.pids_reading(30, 128).is_none());
+        assert!(w.pids_reading(128, 128).is_some());
+    }
+
+    #[test]
     fn a_stalled_run_is_cancelled_once() {
         let mut w = Watch::new();
         assert!(w.stall("r1", Duration::from_secs(9 * 60), 10).is_none());
@@ -786,16 +841,24 @@ mod tests {
     #[test]
     fn provider_refusals_stop_at_once_and_three_failures_fail_the_session() {
         let mut w = Watch::new();
-        let d = w.run_error("provider said 401 Unauthorized").unwrap();
+        let d = w.run_error("provider said 401 Unauthorized", None).unwrap();
         assert_eq!(d.cause, "provider");
         assert!(d.notify && d.text.contains("Orrery Cloud"));
-        assert!(w.run_error("529 overloaded").is_none());
-        assert!(w.run_error("529 overloaded").is_none());
-        let d = w.run_error("529 overloaded").unwrap();
+        assert!(w.run_error("529 overloaded", None).is_none());
+        assert!(w.run_error("529 overloaded", None).is_none());
+        let d = w.run_error("529 overloaded", None).unwrap();
         assert_eq!((d.cause, d.action.clone()), ("run-failures", Action::Fail));
-        w.run_error("500");
+        w.run_error("500", None);
         w.run_finished();
-        assert!(w.run_error("500").is_none(), "a clean run resets the count");
+        assert!(
+            w.run_error("500", None).is_none(),
+            "a clean run resets the count"
+        );
+        // What the kernel sends for any provider's 401/403: the code says it.
+        let said = "authentication: Incorrect API key provided (after 1 attempt(s))";
+        assert!(!is_auth_error(said, None));
+        let d = w.run_error(said, Some("turn:auth")).unwrap();
+        assert_eq!((d.cause, d.action.clone()), ("provider", Action::None));
     }
 
     #[test]
@@ -839,14 +902,14 @@ mod tests {
     fn setup_failing_twice_fails_with_both_outputs() {
         let mut w = Watch::new();
         w.healing("`npm ci` exit 1");
-        let d = w.run_error("the build still fails").unwrap();
+        let d = w.run_error("the build still fails", None).unwrap();
         assert_eq!((d.cause, d.action.clone()), ("setup", Action::Fail));
         assert!(d.text.contains("npm ci") && d.text.contains("the build still fails"));
         let mut w = Watch::new();
         w.healing("x");
         w.run_finished();
         assert!(
-            w.run_error("later").is_none(),
+            w.run_error("later", None).is_none(),
             "a repair that worked is not a second failure"
         );
     }

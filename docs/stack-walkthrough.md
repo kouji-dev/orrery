@@ -174,6 +174,40 @@ Nothing broke: no change to `install.sh`, `install.ps1` or the template. Not cov
 instance (container sessions need the universal image and a repository; the join path is what this
 checks), a real VM kernel (the container shares Docker Desktop's), Hetzner's own image and network.
 
+## Diagnosis: decision 0009's rules on a live container session (2026-10-13)
+
+```powershell
+python scripts/stack/stack.py up --container --dir .stack-diag --cloud-port 8887 --relay-port 8889 `
+  --linux-bin .stack-ade2/linux/orrery --idle-minutes 30
+python scripts/stack/walkthrough.py diagnosis --dir .stack-diag     # --rule oom|pids|disk|stall|provider|crash|consent
+python scripts/stack/stack.py down --dir .stack-diag
+```
+
+Each rule restarts the node with its keys (`stack.py --set section.key=value`, rewritten per rule) and
+fixture streams (`scripts/stack/streams/diag-*.jsonl`; the stall uses the conformance
+`never-ends.jsonl`), knobs `ORRERY_NODE_STATS_SECS=3`, `ORRERY_NODE_DISK_SECS=5` (`--node-env`), starts a
+session from the API, provokes the rule, and looks for the line where a person sees it: `orrery attach
+stack-node/<id> --json` (live, or a later attach), the web app's Activity (`GET /sessions/<m>/<s>/logs`),
+and the push (`POST /node/notify` in `cloud.log`, `push` lines in `node.log`). **67 / 67 pass** after the
+fixes below (the first run: 4 of 7 rules failed).
+
+| Rule | Provoked by | Seen live | Fix it needed |
+|---|---|---|---|
+| Out of memory | `session.memory = "256m"`; `perl` builds a 1 GiB string | pass: `killed: out of memory (limit 0.25 GiB)` drawn mid-tool; `perl` exits 137, the tool goes on, the next pass runs, `RUN_FINISHED`; Activity line; container keeps running | the counters' baseline was the first stats tick after ready: an OOM in a turn that started at once *was* the baseline, never said → read at ready |
+| PIDs exhausted | `session.pids = 128`; `bash` forks 300 `sleep 4` | pass: `process limit reached (128)` drawn, the turn goes on, Activity; PIDs back under 64 after | (1) zombies: the container's PID 1 was `sleep infinity`, orphans never reaped, `pids.current` stuck at 128 for good → Docker's init (`--init`); (2) every failed `docker exec` into the full container left a stuck process holding a PID → no exec at the limit, read from Docker's `pids_stats` instead (and said from them); (3) said twice in 5 s while the storm hovered → said again only after it fell below ¾ |
+| Disk share over 100 % | `session.disk = "100m"`; `dd` 200 MiB to `/work/big.bin`, then `sleep 120` | pass: `disk share used up: 0.20 GiB of 0.10 GiB … biggest: big.bin 200M` drawn; the tool stopped and the turn ended in 8 s; notify; Activity | — |
+| Hung turn | `session.stall_minutes = 1`; `never-ends.jsonl` (a 1 h pause after the first delta) | pass: the line at 60 s, the run cancelled (62 s), container and session stay; notify; Activity | the line was said and the run **never cancelled**: the `run` lock taken in the `if let` lived through the block and `act` locked it again — the stats loop deadlocked on itself |
+| Provider 401 | `diag-auth.jsonl`: `{"error":{"code":"auth","message":"Incorrect API key provided"}}` (OpenAI's words) | pass: `RUN_ERROR`, `provider key refused (…)` (a later attach and Activity); notify; not failed | the message carried none of the matched words and counted as a run failure → known by the `RUN_ERROR` code (`turn:auth`) |
+| Crash loop | `kill -9` the `serve` inside (by PID, in the session's container), a message, `kill -9` again | pass: a warning line, the message restarts it and its turn runs; second exit: `the session failed: it stopped 2 times within 5 minutes`, container kept **stopped**, notify, the node lists it `failed`, a later attach draws the line | (1) the container kept running: `Fail` stopped it only if the phase was not already `hibernated`, which an unplanned exit sets; (2) the session read `done` (the last run) everywhere → `Hub::mark_failed` |
+| Three expired consents | `permissions.shell = "ask"`; three `rm -rf target` asks in one turn, nobody attached (60 s each) | pass: hibernated after the third; `waiting for you: 3 questions expired unanswered`; pushes: the first ask's `needs`, none for asks 2 and 3, one for the diagnosis | only timing kept asks 2 and 3 from pushing (a model's next pass would) → after an expiry the heartbeat's `needs` is held until the person is back; and one push per session per 10 s whichever path asks (a crash loop pushed `failed` twice) |
+
+Found on the way: `orrery attach <machine>/<session> -p …` on a session with history stopped at the
+replayed `RUN_FINISHED` of an earlier turn, before its own ran, and a turn ending in `RUN_ERROR` never
+ended the watch. With a turn submitted, replayed ends no longer count, and a run error ends it
+(`cmd::attach::the_run_watched_is_past_the_history`; `serve`'s "re-attach replays the turn" kept).
+
+Regression tests: `cargo test -p orrery-cli --bin orrery cmd::node_limits` (`a_full_process_table_is_said_from_dockers_count_once`, the provider code in `provider_refusals_…`), `one_push_per_session_and_none_per_prompt_after_an_expiry`, `cmd::attach`; `cargo test -p orrery-runner --lib a_session_container_reaps_orphans_under_its_limits a_container_at_its_process_limit_is_read_from_the_stats`; `cargo test -p orrery-transport --lib a_session_failed_outside_a_run_reads_failed_until_one_starts`. The baseline and the deadlock live in the node's async loop; `walkthrough.py diagnosis` is their test. Not covered: the instance-disk steps (15 / 10 / 5 %), three failed runs (429/5xx), setup failed twice, the OOM of `serve` itself (restart once); the web app's screen (checked through its API).
+
 ## Not covered here
 
 - The real universal image (10–15 GB), a real Hetzner server, TLS: see

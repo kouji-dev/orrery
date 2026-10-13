@@ -157,6 +157,22 @@ to the session's log (the web app's Activity) and, when the rule says notify, is
 harness ends it itself); `serve`'s own exit code (it runs under `docker exec`, so an OOM is read
 off the cgroup counter instead of `OOMKilled`).
 
+**Seen on a live container session** (`scripts/stack/walkthrough.py diagnosis`, results in
+[`stack-walkthrough.md`](stack-walkthrough.md) "Diagnosis"), which also settled how the node reads
+and pushes (entries 130–134):
+
+- The counters' baseline is read when the container is ready, before the first turn; Docker's
+  stats (`pids_stats`) are read first each tick, and at the PID limit the node says so from them
+  and does **not** exec into the container (a failed exec leaves a stuck process holding a PID).
+- A session container's PID 1 is Docker's init (`--init`): orphans are reaped, so a fork storm
+  ends and the PIDs come back.
+- A provider refusal is known by the `RUN_ERROR` code (`…:auth`), whatever the provider's words.
+- A session failed by a diagnosis reads `failed` everywhere (listing, heartbeat, web row) and its
+  container is stopped, whatever phase it was in.
+- One push per session per 10 s, whichever path asks (a diagnosis, or the heartbeat's state
+  change); after a consent prompt expires unanswered, the next prompts push nothing until the
+  person is back: three expiries are the first ask's push, then the diagnosis's one.
+
 | Signal | How the node sees it | What it does |
 |---|---|---|
 | **Out of memory** | the cgroup's `memory.events` `oom_kill` count rises, or the container exits with `OOMKilled` | A tool killed: its result says "killed: out of memory (limit 2 GiB) — raise `[resources] memory` or lower `node.max_sessions`"; the turn goes on. `serve` killed: restart the container once from its layer; a second time → session `failed`, notify |

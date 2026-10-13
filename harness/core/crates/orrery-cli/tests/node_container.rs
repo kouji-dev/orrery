@@ -34,7 +34,10 @@ const STANDIN: &str = "orrery-node-test:standin";
 const LABEL: &str = "orrery.node.test";
 
 fn docker(args: &[&str]) -> std::process::Output {
-    Command::new("docker").args(args).output().expect("docker runs")
+    Command::new("docker")
+        .args(args)
+        .output()
+        .expect("docker runs")
 }
 
 fn image() -> String {
@@ -100,8 +103,15 @@ fn post(http: &str, body: &serde_json::Value) -> std::io::Result<(u16, String)> 
     )?;
     let mut answer = String::new();
     socket.read_to_string(&mut answer)?;
-    let status = answer.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
-    let body = answer.split_once("\r\n\r\n").map(|(_, b)| b.to_owned()).unwrap_or_default();
+    let status = answer
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let body = answer
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b.to_owned())
+        .unwrap_or_default();
     Ok((status, body))
 }
 
@@ -133,7 +143,11 @@ fn wait_for(what: &str, within: Duration, mut ok: impl FnMut() -> bool) {
 }
 
 /// Every frame a WebSocket client sees, kept for the test to look through.
-fn watch(url: String, id: String, since: Option<u64>) -> (Arc<Mutex<Vec<Frame>>>, tokio::task::JoinHandle<()>) {
+fn watch(
+    url: String,
+    id: String,
+    since: Option<u64>,
+) -> (Arc<Mutex<Vec<Frame>>>, tokio::task::JoinHandle<()>) {
     let frames = Arc::new(Mutex::new(Vec::new()));
     let kept = Arc::clone(&frames);
     let task = tokio::spawn(async move {
@@ -211,7 +225,13 @@ async fn node_container_session_end_to_end() {
     if image == STANDIN {
         let _ = docker(&["image", "rm", "-f", STANDIN]);
     }
-    let _ = docker(&["image", "prune", "-f", "--filter", "label=orrery.node.test=standin"]);
+    let _ = docker(&[
+        "image",
+        "prune",
+        "-f",
+        "--filter",
+        "label=orrery.node.test=standin",
+    ]);
     if let Err(e) = outcome {
         std::panic::resume_unwind(e.into_panic());
     }
@@ -241,7 +261,15 @@ async fn body(run: &str, image: &str, bin: &Path) {
     git(repo.path(), &["commit", "-q", "-m", "first"]);
 
     // The node, in the foreground.
-    let mut args = base(dir.path(), &["text-turn.jsonl", "text-turn.jsonl", "text-turn.jsonl", "text-turn.jsonl"]);
+    let mut args = base(
+        dir.path(),
+        &[
+            "text-turn.jsonl",
+            "text-turn.jsonl",
+            "text-turn.jsonl",
+            "text-turn.jsonl",
+        ],
+    );
     args.extend(["node".to_owned(), "run".to_owned()]);
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
         .args(&args)
@@ -267,7 +295,9 @@ async fn body(run: &str, image: &str, bin: &Path) {
                 if n == 0 {
                     break;
                 }
-                log.lock().unwrap().push_str(&String::from_utf8_lossy(&buf[..n]));
+                log.lock()
+                    .unwrap()
+                    .push_str(&String::from_utf8_lossy(&buf[..n]));
             }
         });
     }
@@ -279,7 +309,11 @@ async fn body(run: &str, image: &str, bin: &Path) {
         http: http.trim().to_owned(),
         log,
     };
-    assert!(node.http.starts_with("http://"), "the node started: {}", node.log.lock().unwrap());
+    assert!(
+        node.http.starts_with("http://"),
+        "the node started: {}",
+        node.log.lock().unwrap()
+    );
 
     // A container node holds no session until asked.
     let (_, listed) = post(&node.http, &serde_json::json!({ "t": "sessions.list" })).unwrap();
@@ -295,25 +329,40 @@ async fn body(run: &str, image: &str, bin: &Path) {
     let id = made["id"].as_str().unwrap().to_owned();
     assert_eq!(made["branch"], format!("agent/{id}"));
     let ws_dir = PathBuf::from(made["workspace"].as_str().unwrap());
-    assert!(ws_dir.join("README.md").is_file(), "a clone of its own: {made}");
+    assert!(
+        ws_dir.join("README.md").is_file(),
+        "a clone of its own: {made}"
+    );
     let url = format!("{}/ws", node.http.replace("http://", "ws://"));
 
     let (frames, task) = watch(url.clone(), id.clone(), None);
     let name = format!("orrery-{id}");
     until("the container is ready", Duration::from_secs(240), || {
         let p = phases(&frames);
-        assert!(!p.iter().any(|p| p == "failed"), "it failed: {:?} / {}", customs(&frames, "orrery.session.setup"), node.log.lock().unwrap());
+        assert!(
+            !p.iter().any(|p| p == "failed"),
+            "it failed: {:?} / {}",
+            customs(&frames, "orrery.session.setup"),
+            node.log.lock().unwrap()
+        );
         p.iter().any(|p| p == "ready")
     })
     .await;
     let setup = customs(&frames, "orrery.session.setup");
-    let report = setup.iter().find(|v| v["phase"] == "setup").expect("the setup report");
+    let report = setup
+        .iter()
+        .find(|v| v["phase"] == "setup")
+        .expect("the setup report");
     assert_eq!(report["report"]["ok"], false, "{report}");
     assert!(
-        setup.iter().any(|v| v["phase"] == "install" && v["line"].as_str().is_some_and(|l| l.contains("frobnicate"))),
+        setup.iter().any(|v| v["phase"] == "install"
+            && v["line"].as_str().is_some_and(|l| l.contains("frobnicate"))),
         "the install's output streams: {setup:?}"
     );
-    let heal = setup.iter().find(|v| v["phase"] == "self-heal").expect("a self-heal brief");
+    let heal = setup
+        .iter()
+        .find(|v| v["phase"] == "self-heal")
+        .expect("a self-heal brief");
     let brief = heal["brief"].as_str().unwrap();
     assert!(brief.contains("frobnicate: command not found"), "{brief}");
     assert!(brief.contains(".orrery/environment.toml"), "{brief}");
@@ -321,14 +370,19 @@ async fn body(run: &str, image: &str, bin: &Path) {
 
     // The brief's turn (and the prompt, steered into it or after it) ran in
     // the container and reached this client through the node.
-    until("a turn finishes", Duration::from_secs(60), || finished(&frames) >= 1).await;
+    until("a turn finishes", Duration::from_secs(60), || {
+        finished(&frames) >= 1
+    })
+    .await;
 
     // Live changes, from the node's watch of the session's clone.
     std::fs::write(ws_dir.join("README.md"), "hello\nfrom the host\n").unwrap();
     until("a change event", Duration::from_secs(20), || {
-        customs(&frames, "orrery.session.changes")
-            .iter()
-            .any(|v| v["files"].as_array().is_some_and(|f| f.iter().any(|f| f["path"] == "README.md")))
+        customs(&frames, "orrery.session.changes").iter().any(|v| {
+            v["files"]
+                .as_array()
+                .is_some_and(|f| f.iter().any(|f| f["path"] == "README.md"))
+        })
     })
     .await;
 
@@ -337,12 +391,19 @@ async fn body(run: &str, image: &str, bin: &Path) {
     let last = frames.lock().unwrap().last().map(|f| f.seq);
     tokio::task::spawn_blocking({
         let name = name.clone();
-        move || wait_for("hibernated", Duration::from_secs(60), || container_running(&name) == Some(false))
+        move || {
+            wait_for("hibernated", Duration::from_secs(60), || {
+                container_running(&name) == Some(false)
+            })
+        }
     })
     .await
     .unwrap();
     let (_, listed) = post(&node.http, &serde_json::json!({ "t": "sessions.list" })).unwrap();
-    assert!(listed.contains(&id), "still listed while hibernated: {listed}");
+    assert!(
+        listed.contains(&id),
+        "still listed while hibernated: {listed}"
+    );
 
     // The next message resumes it.
     let (frames, task) = watch(url.clone(), id.clone(), last);
@@ -362,7 +423,11 @@ async fn body(run: &str, image: &str, bin: &Path) {
     task.abort();
 
     // Ending it removes the container and the clone.
-    let (status, ended) = post(&node.http, &serde_json::json!({ "t": "sessions.end", "id": "e1", "session": id })).unwrap();
+    let (status, ended) = post(
+        &node.http,
+        &serde_json::json!({ "t": "sessions.end", "id": "e1", "session": id }),
+    )
+    .unwrap();
     assert_eq!(status, 200, "{ended}");
     assert_eq!(container_running(&name), None, "the container is gone");
     assert!(!ws_dir.exists(), "the clone is gone");

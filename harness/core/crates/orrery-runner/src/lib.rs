@@ -29,6 +29,7 @@ pub use manifest::{
     EnvironmentFile, EnvironmentManifest, Install, Resolved, Resources, Service, Source, Toolchain,
 };
 pub use runner::{
-    Container, ExtraMount, Limits, OutputLine, Runner, RunnerConfig, RunnerError, SetupReport, State,
+    Container, ExtraMount, Limits, OutputLine, Runner, RunnerConfig, RunnerError, SetupReport,
+    State,
 };
 pub use watch::{Batch, ChangeKind, ChangeSet, FileChanged, Watch};

@@ -750,6 +750,10 @@ pub fn start(
                 // What a diagnosis asked to push (decision 0009 §5), even
                 // with someone attached: it needs the person.
                 for (id, kind) in activity.take_notices() {
+                    if !activity.may_push(&id, kind, false) {
+                        continue;
+                    }
+                    tracing::info!(session = %id, kind, "push (diagnosis)");
                     if let Err(e) = cloud.notify(&held, &id, kind).await {
                         tracing::debug!(error = %e, "notify failed");
                     }
@@ -757,9 +761,12 @@ pub fn start(
                 if let Some(before) = &seen {
                     for (info, report) in list.iter().zip(&reports) {
                         if let Some(kind) = notice(before.get(&report.id), report, info.clients)
-                            && let Err(e) = cloud.notify(&held, &report.id, kind).await
+                            && activity.may_push(&report.id, kind, true)
                         {
-                            tracing::debug!(error = %e, "notify failed");
+                            tracing::info!(session = %report.id, kind, "push");
+                            if let Err(e) = cloud.notify(&held, &report.id, kind).await {
+                                tracing::debug!(error = %e, "notify failed");
+                            }
                         }
                     }
                 }

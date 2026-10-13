@@ -364,9 +364,7 @@ pub fn dispatch(
         let mut frames = Attached {
             source,
             done: false,
-            // With a turn submitted, the run watched is that one: the
-            // history replayed first ends in earlier runs' ends.
-            replayed: if submit.is_some() { history } else { 0 },
+            watch: Watched::new(if submit.is_some() { history } else { 0 }),
         };
         match renderer.render(&mut frames, &NoControl).await {
             Ok(()) => Exit::Ok,
@@ -389,12 +387,11 @@ fn refuse_target(why: &str) -> ! {
 ///
 /// The frames stop at the end of the run: `attach` watches one turn, and a
 /// renderer that kept waiting after it would hold a terminal open for a session
-/// that already said it was finished. A run ends finished or in an error; an
-/// end replayed from the history (`seq <= replayed`) is not the run's.
+/// that already said it was finished. Which run is watched is [`Watched`]'s.
 struct Attached {
     source: Source,
     done: bool,
-    replayed: u64,
+    watch: Watched,
 }
 
 #[async_trait]
@@ -404,7 +401,7 @@ impl Frames for Attached {
             return None;
         }
         let frame = self.source.next().await?;
-        if ends_the_watch(&frame, self.replayed) {
+        if self.watch.ends_with(&frame) {
             self.done = true;
         }
         Some(frame)
@@ -955,14 +952,33 @@ impl Control for Remote {
     }
 }
 
-/// Whether `frame` ends the run `attach` watches: a run's end (finished, or
-/// an error) that is not history replayed up to `replayed`. Found on the
-/// stack: `attach <machine>/<session> -p …` on a session with a finished
-/// turn exited at the replayed end, before its own turn ran; and a turn that
-/// failed never ended the watch.
-fn ends_the_watch(frame: &Frame, replayed: u64) -> bool {
-    let live = frame.seq == 0 || frame.seq > replayed;
-    live && (render::is_run_finished(frame) || matches!(frame.event, AguiEvent::RunError { .. }))
+/// Which run `attach` watches, and so where it stops. With a turn
+/// submitted, it is that turn: the history replayed first (up to `history`,
+/// the ack's `last_seq`) ends in earlier runs' ends, which do not count. With
+/// nothing submitted, it is the first run the frames show, replayed or live
+/// (`serve`'s "re-attach replays the turn that ran without you"). A run ends
+/// finished, or in an error.
+///
+/// Found on the stack: `attach <machine>/<session> -p …` on a session with a
+/// finished turn exited at the replayed end, before its own turn ran; and a
+/// turn that failed never ended the watch.
+struct Watched {
+    history: u64,
+}
+
+impl Watched {
+    /// `history`: the ack's `last_seq` when a turn was submitted, else 0.
+    fn new(history: u64) -> Self {
+        Self { history }
+    }
+
+    /// Whether the watch ends with `frame` (drawn first).
+    fn ends_with(&self, frame: &Frame) -> bool {
+        let end =
+            render::is_run_finished(frame) || matches!(frame.event, AguiEvent::RunError { .. });
+        let replayed = frame.seq != 0 && frame.seq <= self.history;
+        end && !replayed
+    }
 }
 
 /// A connected renderer's frames, whichever transport carried them.
@@ -989,7 +1005,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_submitted_turn_is_watched_past_the_replayed_ends() {
+    fn the_run_watched_is_past_the_history() {
         let at = Frame::new;
         let finished = || AguiEvent::RunFinished {
             thread_id: "t".into(),
@@ -1000,14 +1016,16 @@ mod tests {
             message: "authentication: refused".into(),
             code: Some("turn:auth".into()),
         };
-        // History up to 16: its RUN_FINISHED is an earlier turn's.
-        assert!(!ends_the_watch(&at(16, finished()), 16));
-        assert!(ends_the_watch(&at(17, finished()), 16));
-        // A run that fails ends the watch too.
-        assert!(ends_the_watch(&at(20, error()), 16));
-        assert!(!ends_the_watch(&at(3, error()), 16));
-        // Nothing submitted: the history's last end is the run watched.
-        assert!(ends_the_watch(&at(16, finished()), 0));
+        // `-p` on a history (to 20) holding a finished turn and a failed one:
+        // neither ends the watch; its own run's end does, a failure too.
+        let w = Watched::new(20);
+        assert!(!w.ends_with(&at(16, finished())));
+        assert!(!w.ends_with(&at(19, error())));
+        assert!(w.ends_with(&at(25, finished())));
+        assert!(w.ends_with(&at(25, error())), "a failed run ends it too");
+        // Nothing submitted (history 0): the first run shown, replayed too.
+        assert!(Watched::new(0).ends_with(&at(4, finished())));
+        assert!(Watched::new(0).ends_with(&at(16, finished())));
     }
 
     #[test]

@@ -1,0 +1,7 @@
+{"t": "started", "id": "msg_stack_pids"}
+{"delay_ms": 5, "t": "text-delta", "text": "I will start many workers."}
+{"t": "tool-use-start", "call": "0192f3a0-0000-7000-8000-0000000d1a02", "name": "builtin.bash"}
+{"t": "tool-use-delta", "call": "0192f3a0-0000-7000-8000-0000000d1a02", "json_fragment": "{\"command\": \"bash -c 'for i in $(seq 1 300); do sleep 4 & done 2>/dev/null; wait; "}
+{"t": "tool-use-delta", "call": "0192f3a0-0000-7000-8000-0000000d1a02", "json_fragment": "echo forked 300'; echo \\\"bash exited $?\\\"; sleep 10; echo carried on\", \"cwd\": \".\"}"}
+{"t": "tool-use-end", "call": "0192f3a0-0000-7000-8000-0000000d1a02"}
+{"t": "done", "stop": "tool-use"}

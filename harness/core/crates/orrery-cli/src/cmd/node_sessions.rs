@@ -60,6 +60,10 @@ pub const SETUP_EVENT: &str = "orrery.session.setup";
 /// How long the node waits for the `serve` in a container to answer.
 const SERVE_WAIT: Duration = Duration::from_secs(60);
 
+/// PIDs kept free before the node execs into a container: a `sh -lc` and
+/// what it runs, with room for the session's own next fork.
+const PIDS_MARGIN: u64 = 4;
+
 // ------------------------------------------------------------- workspaces
 
 /// The directory a session works in, and how it was made.
@@ -723,7 +727,9 @@ pub fn containers(
             .iter()
             .find(|b| b.id == id)
             .cloned()?;
-        Some(host.rt.spawn(async move { boxed.sample(false).await }))
+        Some(host.rt.spawn(async move {
+            boxed.sample(false).await;
+        }))
     }));
     Ok(containers)
 }
@@ -1226,7 +1232,11 @@ impl Boxed {
         self.waking.store(false, Ordering::SeqCst);
         *self.hibernated_at.lock().expect("at") = None;
         self.swept.store(false, Ordering::SeqCst);
+        // The cgroup counters' baseline is read now, before any turn runs:
+        // taken at the stats loop's next tick (found live), an OOM in a
+        // turn that started at once was the baseline, and never said.
         self.diag.lock().expect("diag").reset_counters();
+        self.baseline_counters().await;
         self.host.remember();
         self.report(serde_json::json!({ "phase": "ready" }));
         // The brief first, then the person's own first words, then whatever
@@ -1268,6 +1278,9 @@ impl Boxed {
     fn fail(&self, why: String) {
         tracing::warn!(session = %self.id, %why, "container session failed");
         self.report(serde_json::json!({ "phase": "failed", "error": why }));
+        // Its state reads `failed` (the listing, the heartbeat, the web
+        // app), not the last run's `done` (found live).
+        self.hub.mark_failed();
         self.set(Phase::Failed(why));
         self.waking.store(false, Ordering::SeqCst);
     }
@@ -1394,6 +1407,32 @@ impl Boxed {
             .any(|d| d.cause == "oom")
     }
 
+    /// Read the cgroup counters as the baseline (after
+    /// [`node_limits::Watch::reset_counters`] the first reading is one).
+    async fn baseline_counters(&self) {
+        if let Some(ev) = self.cgroup().await {
+            let (memory, pids) = self
+                .limits
+                .lock()
+                .expect("limits")
+                .as_ref()
+                .map_or((0, 0), |l| {
+                    (u64::try_from(l.memory_bytes).unwrap_or(0), l.pids)
+                });
+            let said =
+                self.diag
+                    .lock()
+                    .expect("diag")
+                    .cgroup(ev.oom_kill, ev.pids_max, memory, pids);
+            debug_assert!(said.is_empty(), "a baseline says nothing");
+        }
+    }
+
+    /// [`Self::cgroup`], unless the container has no PID to spare.
+    async fn cgroup_unless(&self, full: bool) -> Option<orrery_runner::limits::CgroupEvents> {
+        if full { None } else { self.cgroup().await }
+    }
+
     /// The container's cgroup counters, read inside it.
     async fn cgroup(&self) -> Option<orrery_runner::limits::CgroupEvents> {
         let c = self.container.lock().expect("container").clone()?;
@@ -1440,6 +1479,11 @@ impl Boxed {
         }
     }
 
+    /// The run in flight, if any (its guard dropped before this returns).
+    fn current_run(&self) -> Option<String> {
+        self.run.lock().expect("run").clone()
+    }
+
     /// Say a diagnosis in the session and do what it calls for.
     fn act(self: &Arc<Self>, d: &Diagnosis) {
         tracing::info!(session = %self.id, cause = d.cause, text = %d.text, "diagnosis");
@@ -1457,11 +1501,16 @@ impl Boxed {
         match d.action {
             Action::None => {}
             Action::CancelRun => {
-                let run = self.run.lock().expect("run").clone();
+                let run = self.current_run();
                 let (Some(run), Ok(session)) = (run, self.id.parse::<SessionId>()) else {
+                    tracing::warn!(session = %self.id, "no run to cancel");
                     return;
                 };
-                let Ok(turn) = run.parse() else { return };
+                let Ok(turn) = run.parse() else {
+                    tracing::warn!(session = %self.id, %run, "the run's id is not a turn id: not cancelled");
+                    return;
+                };
+                tracing::info!(session = %self.id, %run, "cancelling the run");
                 let me = Arc::clone(self);
                 self.host.rt.spawn(async move {
                     me.forward_quiet(Request::TurnCancel {
@@ -1487,9 +1536,12 @@ impl Boxed {
             }
             Action::Fail => {
                 // Kept stopped, for a look: never removed by a diagnosis.
+                // Stopped whatever the phase: after an unplanned exit it
+                // already reads `hibernated` (found live: a crash loop left
+                // the container running).
                 let (me, why) = (Arc::clone(self), d.text.clone());
                 self.host.rt.spawn_blocking(move || {
-                    me.hibernate_now();
+                    me.stop_container();
                     me.fail(why);
                 });
             }
@@ -1542,8 +1594,14 @@ impl Boxed {
             return;
         }
         self.set(Phase::Hibernated);
+        self.stop_container();
+    }
+
+    /// Stop the container, keeping it (its layer, for a look or a resume).
+    fn stop_container(&self) {
         self.link.lock().expect("link").take();
-        if let Some(c) = self.container.lock().expect("container").clone() {
+        let held = self.container.lock().expect("container").clone();
+        if let Some(c) = held {
             let runner = self.host.runner.clone();
             let _ = on(&self.host.rt, async move { runner.hibernate(&c).await });
         }
@@ -1604,8 +1662,8 @@ impl Boxed {
             match self.phase() {
                 Phase::Ended => return,
                 Phase::Ready => {
-                    self.sample(true).await;
-                    self.diagnose().await;
+                    let full = self.sample(true).await;
+                    self.diagnose(full).await;
                 }
                 _ => activity().set_usage(&self.id, None),
             }
@@ -1615,8 +1673,9 @@ impl Boxed {
     /// One look by the diagnosis loop (decision 0009 §5, `docs/limits.md`
     /// §4): the cgroup's OOM and PID counters, a stalled run, and every
     /// `ORRERY_NODE_DISK_SECS` (5 min) the disk share and the instance's
-    /// free disk.
-    async fn diagnose(self: &Arc<Self>) {
+    /// free disk. `full`: the container has no PID to spare, so nothing is
+    /// exec'd into it (each failed exec would hold one more).
+    async fn diagnose(self: &Arc<Self>, full: bool) {
         let (memory, pids, disk) = match self.limits.lock().expect("limits").as_ref() {
             Some(l) => (
                 u64::try_from(l.memory_bytes).unwrap_or(0),
@@ -1625,7 +1684,7 @@ impl Boxed {
             ),
             None => (0, 0, None),
         };
-        if let Some(ev) = self.cgroup().await {
+        if let Some(ev) = self.cgroup_unless(full).await {
             let said =
                 self.diag
                     .lock()
@@ -1641,10 +1700,15 @@ impl Boxed {
             });
         let quiet_for = secs_env("ORRERY_NODE_STALL_SECS")
             .unwrap_or(Duration::from_secs(stall.saturating_mul(60)));
+        // The run is read into a value first: a guard taken in the `if let`
+        // lives through the block, and `act` (cancelling the run) locks
+        // `run` again — found live, the stall line was said, the stats loop
+        // deadlocked on itself and the run was never cancelled.
+        let run = self.current_run();
         if self.hub.state() == orrery_transport::RunState::Running
             && let Some(idle) = self.hub.idle_ms()
             && Duration::from_millis(idle) >= quiet_for
-            && let Some(run) = self.run.lock().expect("run").clone()
+            && let Some(run) = run
         {
             let said = self.diag.lock().expect("diag").stall(
                 &run,
@@ -1654,6 +1718,9 @@ impl Boxed {
             if let Some(d) = said {
                 self.act(&d);
             }
+        }
+        if full {
+            return;
         }
         let every = secs_env("ORRERY_NODE_DISK_SECS").unwrap_or(node_limits::DISK_EVERY);
         let due = self
@@ -1691,18 +1758,32 @@ impl Boxed {
     }
 
     /// Read the `serve`'s new stderr lines into the log, and with `stats`
-    /// the container's CPU and memory. Nothing while it is not running.
-    async fn sample(&self, stats: bool) {
+    /// the container's CPU, memory and processes. Nothing while it is not
+    /// running. True when the container is at its process limit: then
+    /// nothing is exec'd into it, and the line says so.
+    async fn sample(self: &Arc<Self>, stats: bool) -> bool {
         if self.phase() != Phase::Ready {
-            return;
+            return false;
         }
         let Some(c) = self.container.lock().expect("container").clone() else {
-            return;
+            return false;
         };
         let runner = self.host.runner.clone();
         if stats {
             match runner.stats(&c).await {
-                Ok(u) => activity().set_usage(&self.id, Some(u)),
+                Ok(u) => {
+                    activity().set_usage(&self.id, Some(u));
+                    if let (Some(n), Some(max)) = (u.pids, u.pids_limit) {
+                        let said = self.diag.lock().expect("diag").pids_reading(n, max);
+                        if let Some(d) = said {
+                            self.act(&d);
+                        }
+                    }
+                    if u.pids_full(PIDS_MARGIN) {
+                        tracing::debug!(session = %self.id, pids = ?u.pids, "at the process limit: no exec");
+                        return true;
+                    }
+                }
                 Err(e) => tracing::debug!(session = %self.id, error = %e, "container stats"),
             }
         }
@@ -1725,9 +1806,11 @@ impl Boxed {
             .await;
         if let Err(e) = read {
             tracing::debug!(session = %self.id, error = %e, "reading the serve's stderr");
-            return;
+            return false;
         }
-        let Some((from, size)) = header else { return };
+        let Some((from, size)) = header else {
+            return false;
+        };
         activity().set_serve_offset(&self.id, size.min(from + SERVE_LOG_CHUNK));
         for line in lines {
             let text = plain(&line);
@@ -1735,6 +1818,7 @@ impl Boxed {
                 activity().log(&self.id, level_of(&text), "serve", &text);
             }
         }
+        false
     }
 
     fn end(&self) {
@@ -1880,6 +1964,7 @@ impl ControlHandler for Control {
         );
         if waits {
             me.diag.lock().expect("diag").person_back();
+            activity().hold_needs(&me.id, false);
         }
         match me.phase() {
             Phase::Ready => me.forward(request),
@@ -1928,14 +2013,18 @@ fn diagnosis_tap(me: Weak<Boxed>) -> orrery_transport::Tap {
                 me.diag.lock().expect("diag").run_finished();
                 None
             }
-            AguiEvent::RunError { message, .. } => {
+            AguiEvent::RunError { message, code } => {
                 me.run.lock().expect("run").take();
-                me.diag.lock().expect("diag").run_error(message)
+                me.diag
+                    .lock()
+                    .expect("diag")
+                    .run_error(message, code.as_deref())
             }
             AguiEvent::Custom { name, value }
                 if name == orrery_agui::CONSENT_RESOLVED
                     && value["by"].as_str() == Some("fallback") =>
             {
+                activity().hold_needs(&me.id, true);
                 me.diag.lock().expect("diag").consent_expired()
             }
             _ => None,
@@ -2135,7 +2224,16 @@ pub struct Activity {
     /// Pushes a diagnosis asked for (`needs`, `failed`), until the
     /// heartbeat sends them.
     notices: Mutex<Vec<(String, &'static str)>>,
+    /// What was pushed for each session, and when: [`Activity::may_push`].
+    pushed: Mutex<std::collections::HashMap<String, std::time::Instant>>,
+    /// Sessions whose consent prompts expire unanswered: the heartbeat's
+    /// `needs` push is held for their next prompts, until the person is back.
+    held: Mutex<std::collections::HashSet<String>>,
 }
+
+/// One push per session within this long, whichever path asks
+/// ([`Activity::may_push`]).
+pub const PUSH_WINDOW: Duration = Duration::from_secs(10);
 
 impl Default for Activity {
     fn default() -> Self {
@@ -2205,6 +2303,8 @@ impl Activity {
             table: Mutex::new(std::collections::HashMap::new()),
             refresh: Mutex::new(None),
             notices: Mutex::new(Vec::new()),
+            pushed: Mutex::new(std::collections::HashMap::new()),
+            held: Mutex::new(std::collections::HashSet::new()),
         }
     }
 
@@ -2214,6 +2314,39 @@ impl Activity {
         let mut n = self.notices.lock().expect("notices");
         if !n.iter().any(|(i, k)| i == id && *k == kind) {
             n.push((id.to_owned(), kind));
+        }
+    }
+
+    /// Whether a push of `kind` for session `id` may go now, and if so it is
+    /// counted as sent. A diagnosis and the heartbeat's state change often
+    /// see one event (a run that failed; a session marked failed): found
+    /// live, the person got two pushes for one crash loop. And after a
+    /// consent prompt expired unanswered, the next prompts do not push
+    /// `needs` one by one; the consent diagnosis pushes once for all of them.
+    pub fn may_push(&self, id: &str, kind: &str, from_heartbeat: bool) -> bool {
+        if from_heartbeat && kind == "needs" && self.held.lock().expect("held").contains(id) {
+            return false;
+        }
+        let mut pushed = self.pushed.lock().expect("pushed");
+        let now = std::time::Instant::now();
+        if pushed
+            .get(id)
+            .is_some_and(|at| now.duration_since(*at) < PUSH_WINDOW)
+        {
+            return false;
+        }
+        pushed.insert(id.to_owned(), now);
+        true
+    }
+
+    /// A consent prompt in `id` expired unanswered (`true`), or the person
+    /// is back (`false`): see [`Activity::may_push`].
+    pub fn hold_needs(&self, id: &str, on: bool) {
+        let mut held = self.held.lock().expect("held");
+        if on {
+            held.insert(id.to_owned());
+        } else {
+            held.remove(id);
         }
     }
 
@@ -2663,6 +2796,23 @@ mod tests {
 
     fn leaked() -> &'static Activity {
         Box::leak(Box::new(Activity::new()))
+    }
+
+    #[test]
+    fn one_push_per_session_and_none_per_prompt_after_an_expiry() {
+        let a = leaked();
+        // A crash loop: the diagnosis and the heartbeat both see `failed`.
+        assert!(a.may_push("s", "failed", false));
+        assert!(!a.may_push("s", "failed", true), "one push for one event");
+        assert!(a.may_push("t", "needs", true), "another session is its own");
+        // Consent: a prompt expired unanswered; the next prompts are held,
+        // the diagnosis is not, and the person's message lifts the hold.
+        a.hold_needs("u", true);
+        assert!(!a.may_push("u", "needs", true));
+        assert!(a.may_push("u", "needs", false));
+        a.hold_needs("u", false);
+        a.pushed.lock().unwrap().clear();
+        assert!(a.may_push("u", "needs", true));
     }
 
     #[test]
