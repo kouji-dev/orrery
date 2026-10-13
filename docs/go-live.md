@@ -69,22 +69,39 @@ Restore runbook: `cloud/README.md` "Backups" (drilled). Moves no row (Operations
 - Moves: **Real SMTP sender for magic links** → ✅.
 
 **B3 · Hetzner, then one real instance.** Need: a Hetzner Cloud project, a read/write API token; C2, C3 done (cloud-init installs the
-published harness and pulls the universal image); B4 test mode on (the server refuses `HETZNER_TOKEN` without Stripe).
-1. CX availability (hetzner.com showed the CX line "currently unavailable" on 2026-10-13):
+published harness and pulls the universal image); a machine with this repo, Python and the Rust toolchain; stripe-mock
+(`--stripe-mock <stripe-mock.exe>`, or Docker runs its image) — billing stays a mock here, B4 is the real Stripe's run.
+1. Two public HTTPS names routed to the stack on that machine (the VM must reach both; loopback and private addresses are refused),
+   e.g. two Cloudflare quick tunnels, one per port: `cloudflared tunnel --url http://127.0.0.1:8787` (cloud) and `… :8790` (relay).
+2. One command brings the stack up, one runs every check. `HETZNER_TOKEN` is read from the environment only, never printed:
    ```bash
-   H="Authorization: Bearer $HETZNER_TOKEN"
-   curl -s -H "$H" "https://api.hetzner.cloud/v1/server_types?name=cx23" | jq '.server_types[] | {id, name, deprecation, prices: [.prices[] | {location, monthly: .price_monthly.gross}]}'
-   curl -s -H "$H" https://api.hetzner.cloud/v1/datacenters | jq '.datacenters[] | {name, available: .server_types.available}'
+   export HETZNER_TOKEN=…        # PowerShell: $env:HETZNER_TOKEN = "…"
+   python scripts/stack/stack.py up --real-hetzner --dir .stack-hz --public-url https://<cloud-name> --public-relay-url wss://<relay-name>
+   gh gist create --public harness/clients/conformance/streams/text-turn.jsonl    # the session's repo → <gist-url>.git
+   python scripts/stack/walkthrough.py instance --real-hetzner --dir .stack-hz --repo-url https://gist.github.com/<id>.git \
+     --stripe-mock <stripe-mock.exe> --yes-spend          # --size cx23 --region fsn1 are the defaults
+   python scripts/stack/stack.py down --dir .stack-hz
    ```
-   Pass: `cx23`/`cx33`/`cx43` exist, not deprecated, their ids are in `available` for fsn1/nbg1/hel1, prices match `cloud/sizes.toml`.
-   If not: copy `cloud/sizes.toml`, change `server_type` (CPX equivalents) and `provider_cents`, `$C cp sizes.toml cloud:/data/sizes.toml`,
-   set `CLOUD_SIZES=/data/sizes.toml` (size names, and so `STRIPE_PRICES` keys, stay `cx23`/`cx33`/`cx43`).
-2. `cloud/.env`: `HETZNER_TOKEN=…` (optional `HETZNER_FIREWALL_ID`); `HETZNER_API_BASE` unset. `$C up -d cloud`.
-3. The run. `walkthrough.py instance` drives only the fake Hetzner (it stops with "no fake Hetzner"), so this one is by hand, its checks mirrored:
-   web app → Instances → New → Small (`cx23`) → watch `creating → installing → joining → ready` (≤ 15 min);
-   Hetzner console: one server `cx23` and one firewall with **no inbound rule**; `orrery machines` lists it online, linux;
-   start a session on it from the web app, `orrery attach <instance>/<session>` answers; power off → `off`, machine offline;
-   power on → `ready`, back online by itself; Delete → `destroyed`; console: server **and** firewall gone; the Stripe subscription cancelled.
+   `up` refuses unless both URLs are public and answer as this stack's cloud and relay. The walkthrough then refuses unless the size's
+   `server_type` is orderable in the region (`GET /v1/server_types` + `/v1/datacenters`: it exists, is not deprecated, is in a
+   datacenter's `available` list; otherwise it prints the orderable alternatives — copy `cloud/sizes.toml`, change `server_type`
+   and `provider_cents`, `up` again with `--cloud-env CLOUD_SIZES=<file>`, size names stay `cx23`/`cx33`/`cx43`); it prints the
+   cost (two servers one after the other, about two server-hours) and creates nothing without `--yes-spend`.
+   Checks, as the fake path's: card → `creating → installing → joining → ready` (≤ 25 min); the server's type, region and its firewall with
+   **no inbound rule** read from the Hetzner API; `orrery machines` online; a secret `apiKey` masked and delivered to the node;
+   a session from the repo on the universal image, its fixture turn through the relay (`attach --json`), the secret in no log;
+   power off → `off` + offline, on → `ready` + online by itself; destroy → server **and** firewall 404; account closure with a second
+   instance ready → closed, its server and firewall 404, `/me` 401. Pass: `0 failure(s)`.
+3. Cleanup is automatic: every server and firewall is labelled `orrery-walkthrough=<run id>` as soon as it exists, and the end of
+   the run (pass, fail or Ctrl-C) deletes everything with that label and checks nothing is left. If the process itself died:
+   ```bash
+   python scripts/stack/walkthrough.py instance --real-hetzner --dir .stack-hz --cleanup <run id>   # printed at the start as RUN
+   ```
+   Hetzner console → Servers and Firewalls, filter `orrery-walkthrough`: empty.
+4. Then production: `cloud/.env` `HETZNER_TOKEN=…` (optional `HETZNER_FIREWALL_ID`; `HETZNER_API_BASE` unset), `CLOUD_SIZES` if step 2 changed
+   a type, `$C up -d cloud` (the server refuses `HETZNER_TOKEN` without Stripe: after B4 test mode).
+- Rehearse the guards without a token first: `stack.py up --real-hetzner --dry-run --public-url https://example.com --dir .stack-dry`,
+  `walkthrough.py instance --real-hetzner --dry-run --yes-spend --dir .stack-dry` (fake Hetzner, stops before the boot).
 - Moves: **Real Hetzner calls tested against the API** → ✅ (and Blockers "Hetzner untested" closed).
 
 **B4 · Stripe: test mode, webhook, prices, then live.** Need: a Stripe account (live mode needs D1's entity, address, VAT).

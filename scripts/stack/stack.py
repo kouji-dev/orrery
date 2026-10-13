@@ -43,6 +43,13 @@ stripe-mock, `--stripe-port`); `--fake-boot wsl:<distro>` boots its servers as
 systemd-nspawn machines inside that THROWAWAY WSL distro instead of Docker
 containers (docs/stack-walkthrough.md "Instance rehearsal on WSL").
 
+`--real-hetzner --public-url https://<public name>` puts instances on the
+real Hetzner API (HETZNER_TOKEN read from the environment only), billing on
+stripe-mock, the user data naming the public cloud and relay URLs (both must
+be public and answer from here); `--dry-run` runs the same guards on the
+in-process fake Hetzner with no boot and no token (`walkthrough.py instance
+--real-hetzner`, docs/go-live.md B3).
+
 `instance` (on a stack that is up) mints a cloud instance's one-time join as
 `POST /instances` would, with no provider, and renders the instance's
 cloud-init user data into <dir>/instance (`--size`, `--install-url`,
@@ -158,6 +165,36 @@ def free_port(preferred):
     s.close()
     say(f"  port {preferred} is busy; using {p}")
     return p
+
+
+def public_url_problem(url, schemes=("https",)):
+    """Why a real Hetzner VM could not reach `url`, or None. A VM on the
+    internet reaches only a public name or address: loopback, private,
+    link-local, CGNAT and `.local`/`.internal` names are refused, and so is a
+    name that does not resolve or resolves to any such address."""
+    import ipaddress  # noqa: PLC0415
+    try:
+        u = urllib.parse.urlsplit(url or "")
+    except ValueError as e:
+        return f"`{url}` is not a URL ({e})"
+    if u.scheme not in schemes or not u.hostname:
+        return f"`{url}`: write {' or '.join(s + '://' for s in schemes)}<public host>"
+    host = u.hostname.lower().rstrip(".")
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".lan", ".home.arpa")):
+        return f"`{host}` is a local name: a Hetzner VM cannot reach it"
+    try:
+        addrs = {ipaddress.ip_address(host)}
+    except ValueError:
+        try:
+            addrs = {ipaddress.ip_address(i[4][0].split("%")[0])
+                     for i in socket.getaddrinfo(host, u.port or 443, proto=socket.IPPROTO_TCP)}
+        except OSError as e:
+            return f"`{host}` does not resolve here ({e}): a public DNS name is needed"
+    bad = sorted(str(a) for a in addrs if not a.is_global)
+    if bad:
+        return (f"`{host}` is {', '.join(bad)}, a loopback or private address: a Hetzner VM cannot reach it. "
+                "Point a public name at this stack (a tunnel or a reverse proxy on a public server)")
+    return None
 
 
 def http(method, url, body=None, token=None, follow=True, cookie=None):
@@ -331,6 +368,10 @@ class Stack:
         """A web session for this script: a magic link opened (a page with a
         "Sign in" button), its form posted, the session cookie kept as a bearer."""
         link, cookie = self.magic_link()
+        public = (self.state.get("real_hetzner") or {}).get("public_url")
+        if public and link.startswith(public):
+            # CLOUD_BASE_URL is the public name the VM uses; this script talks to the cloud directly.
+            link = self.state["cloud_url"] + link[len(public):]
         st, page, _ = http("GET", link, follow=False, cookie=cookie)
         if st != 200 or 'action="/api/v1/auth/magic/verify"' not in str(page):
             die(f"magic link page gave {st}: {str(page)[:200]}")
@@ -382,6 +423,8 @@ class Stack:
     # -------------------------------------------------------------- up
 
     def up(self, a):
+        if a.real_hetzner:
+            self.real_guard(a)  # before anything is built or started
         if self.state.get("pids"):
             alive = [p for p in self.state["pids"].values() if exe_of(p)]
             if alive:
@@ -449,6 +492,8 @@ class Stack:
             self.state["stripe_port"] = a.stripe_port
         if a.fake_cloud:
             cloud_vars.update(self.fake_cloud_env(a.fake_boot))
+        if a.real_hetzner:
+            cloud_vars.update(self.real_hetzner_env(a))
         # `--cloud-env`: e.g. CLOUD_PROVIDER=fake-hetzner, STRIPE_API_BASE (walkthrough.py instance).
         cloud_vars.update(dict(kv.split("=", 1) for kv in (a.cloud_env or [])))
         self.state["cloud_env"] = a.cloud_env or []
@@ -463,6 +508,9 @@ class Stack:
         self.state["pids"]["relay"] = relay.pid
         self.save()
         wait_http(f"{relay_url}/info", cafile=ca)
+        rh = self.state.get("real_hetzner") or {}
+        if rh and not rh["dry_run"]:
+            self.check_public(rh)
 
         self.sign_in()
         say(f"signed in as {EMAIL} (the script's own web session)")
@@ -505,6 +553,11 @@ class Stack:
     def cloud_cmd(self, *args, **overrides):
         """`orrery-cloud-stack <args>` with the stack's environment (and overrides)."""
         env = dict(os.environ, **(self.state.get("cloud_vars") or {}))
+        rh = self.state.get("real_hetzner") or {}
+        if not rh or rh.get("dry_run"):
+            # A real token reaches the cloud only through `up --real-hetzner` (no dry run):
+            # a HETZNER_TOKEN left in the shell must never turn a dev stack into real servers.
+            env.pop("HETZNER_TOKEN", None)
         env.update(overrides)
         return [os.path.join(self.bin, "orrery-cloud-stack" + EXE), *args], env
 
@@ -603,6 +656,77 @@ class Stack:
         if not distro:
             env["FAKE_HETZNER_LABEL"] = f"{LABEL}={os.path.basename(self.dir)}"
         return env
+
+    @staticmethod
+    def real_guard(a):
+        """`up --real-hetzner`: refuse before anything is built or started.
+        A real run needs HETZNER_TOKEN in the environment (never an argument,
+        never printed, never written to state.json) and public URLs a Hetzner
+        VM can reach: the cloud (`--public-url https://…`) and the relay
+        (`--public-relay-url wss://…`, default `<public-url>/relay` as compose's
+        Caddy serves it). `--dry-run` checks the same URLs but runs on the
+        in-process fake Hetzner without booting anything, and needs no token."""
+        if a.fake_cloud:
+            die("--real-hetzner and --fake-cloud exclude each other (--real-hetzner --dry-run is the fake rehearsal)")
+        if not a.dry_run and not os.environ.get("HETZNER_TOKEN", "").strip():
+            die("--real-hetzner: HETZNER_TOKEN is not set. Export a read/write API token of the Hetzner Cloud project "
+                "(console -> Security -> API tokens) in this shell; it is read from the environment only")
+        if not a.public_url:
+            die("--real-hetzner: --public-url https://<public name of this stack's cloud> is required: the VM "
+                "fetches its join from it (a tunnel or a reverse proxy to --cloud-port)")
+        public = a.public_url.rstrip("/")
+        relay = (a.public_relay_url or re.sub(r"^https", "wss", public) + "/relay").rstrip("/")
+        for what, url, schemes in (("--public-url", public, ("https",)),
+                                   ("--public-relay-url", relay, ("wss", "https"))):
+            why = public_url_problem(url, schemes)
+            if why:
+                die(f"{what} refused: {why}")
+        return {"public_url": public, "public_relay_url": re.sub(r"^https", "wss", relay), "dry_run": a.dry_run}
+
+    def real_hetzner_env(self, a):
+        """The cloud's variables for a real Hetzner run (or its dry run):
+        user data names the public URLs; billing on stripe-mock (B4 is the real
+        Stripe's own run); the published harness and universal image."""
+        rh = self.real_guard(a)
+        self.state["real_hetzner"] = rh
+        FAKE["stripe"] = a.stripe_port
+        self.state["stripe_port"] = a.stripe_port
+        env = {"CLOUD_BASE_URL": rh["public_url"], "CLOUD_RELAY_URL": rh["public_relay_url"]}
+        if rh["dry_run"]:
+            # The fake Hetzner with no boot backend: a server is `running` at once and nothing joins.
+            fake = os.path.join(self.dir, "fake-hetzner")
+            os.makedirs(fake, exist_ok=True)
+            env.update({"CLOUD_PROVIDER": "fake-hetzner", "FAKE_HETZNER_BIND": f"127.0.0.1:{FAKE['hetzner']}",
+                        "FAKE_HETZNER_DIR": fake})
+            say(f"real Hetzner  DRY RUN: the fake Hetzner 127.0.0.1:{FAKE['hetzner']} (no boot), no token used; "
+                f"public {rh['public_url']} / {rh['public_relay_url']} (checked, not served)")
+        else:
+            env.update({"CLOUD_PROVIDER": "hetzner", "STRIPE_SECRET_KEY": "sk_test_123",
+                        "STRIPE_API_BASE": f"http://127.0.0.1:{FAKE['stripe']}",
+                        "STRIPE_WEBHOOK_SECRET": FAKE["webhook_secret"],
+                        "STRIPE_PRICES": "cx23=price_1,cx33=price_2,cx43=price_3"})
+            say(f"real Hetzner  api.hetzner.cloud (HETZNER_TOKEN from the environment), billing on stripe-mock "
+                f":{FAKE['stripe']}; the VM reaches {rh['public_url']} and {rh['public_relay_url']}")
+        return env
+
+    def check_public(self, rh):
+        """The public URLs answer as this stack's cloud and relay (checked from
+        here; a VM on the internet sees the same names)."""
+        def get(url):
+            try:
+                return http("GET", url)[0]
+            except OSError as e:
+                return f"nothing ({e})"
+        st = get(f"{rh['public_url']}/healthz")
+        if st != 200:
+            die(f"{rh['public_url']}/healthz answered {st}: route the public name to 127.0.0.1:"
+                f"{urllib.parse.urlsplit(self.state['cloud_url']).port} first (`stack.py down`, then up again)")
+        info = re.sub(r"^ws", "http", rh["public_relay_url"]) + "/info"
+        st = get(info)
+        if st != 200:
+            die(f"{info} answered {st}: route the relay's public name to 127.0.0.1:"
+                f"{urllib.parse.urlsplit(self.state['relay_url']).port} first")
+        say(f"public        {rh['public_url']} and {rh['public_relay_url']} answer")
 
     SET_MARK = "# --- stack.py --set (rewritten on each call) ---"
 
@@ -805,6 +929,15 @@ def main():
                     help="up --fake-cloud: servers as containers on Docker (default), or as systemd-nspawn machines "
                          "inside a THROWAWAY WSL distro (wsl:orrery-rehearsal; docs/stack-walkthrough.md "
                          "\"Instance rehearsal on WSL\")")
+    ap.add_argument("--real-hetzner", action="store_true",
+                    help="up: instances on the real Hetzner API (HETZNER_TOKEN from the environment), billing on "
+                         "stripe-mock; needs --public-url (docs/go-live.md B3)")
+    ap.add_argument("--public-url", default=None,
+                    help="up --real-hetzner: the https:// public name routed to this stack's cloud (the VM's view)")
+    ap.add_argument("--public-relay-url", default=None,
+                    help="up --real-hetzner: the wss:// public name of the relay (default <public-url>/relay)")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="up --real-hetzner: the same guards, on the fake Hetzner without a boot; no token, nothing spent")
     ap.add_argument("--cloud-env", action="append", default=None, metavar="NAME=VALUE",
                     help="up: an environment variable for orrery-cloud, e.g. CLOUD_PROVIDER=fake-hetzner (repeatable)")
     ap.add_argument("--node-env", action="append", default=None, metavar="NAME=VALUE",

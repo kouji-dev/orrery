@@ -4,6 +4,7 @@ the API, the real `orrery` CLI, and two TUIs in ConPTYs through the relay.
     python scripts/stack/stack.py up --stream <...see docs/stack-walkthrough.md>
     python scripts/stack/walkthrough.py host
     python scripts/stack/stack.py down; up --container ...; walkthrough.py container
+    stack.py up --real-hetzner --public-url https://<name>; walkthrough.py instance --real-hetzner --yes-spend
 
 Each step prints PASS / FAIL; the exit code is the number of failures. Screens
 are kept in <stack>/logs/screens-<mode>.txt. Needs `pip install pywinpty pyte`.
@@ -965,9 +966,9 @@ def instance(s, linux_bin, boot_minutes, stripe_mock=None):
         aux.stop()
 
 
-def card_on_file(s, name="prov-1"):
+def card_on_file(s, name="prov-1", size="cx23"):
     """No card → 402 → Checkout on stripe-mock → the card by a signed webhook."""
-    st, body, _ = s.api("POST", "/instances", {"name": name, "size": "cx23"})
+    st, body, _ = s.api("POST", "/instances", {"name": name, "size": size})
     check("POST /instances without a card: 402 card_required", st == 402 and body.get("error") == "card_required", body)
     st, body, _ = s.api("POST", "/billing/card", {})
     check("POST /billing/card: a Checkout page from stripe-mock", st == 200 and
@@ -1113,6 +1114,564 @@ def _instance(s, sizes, boot_minutes):
                any(c.endswith(" 204") for c in fake_calls(f"DELETE /firewalls/{fw2}")), 90, 2),
           fake_calls("DELETE"))
     check("…its server is gone", wait(lambda: server_gone(c2), 120, 2), server_running(c2))
+    st, body, _ = s.api("GET", "/me")
+    check("…the session token is revoked (GET /me 401)", st == 401, (st, body))
+
+
+# ---------------------------------------------------------------- real Hetzner
+# `instance --real-hetzner` (docs/go-live.md B3): the instance scenario against
+# api.hetzner.cloud, on a stack from `stack.py up --real-hetzner --public-url
+# https://…`. Guards before anything is created: the public URLs, the size's
+# server type orderable in the region, the cost printed, `--yes-spend`. Every
+# server and firewall is labelled orrery-walkthrough=<run id> as soon as it
+# exists, and a sweep ALWAYS deletes them at the end (also `--cleanup <run
+# id>`). No shell on the VM (its firewall has no inbound rule): what the fake
+# path reads inside the server is read through the cloud, the relay and the
+# Hetzner API instead. `--dry-run`: the same code on the fake Hetzner
+# (`stack.py up --real-hetzner --dry-run`), stopping before the boot.
+
+HZ_API = "https://api.hetzner.cloud/v1"
+RUN_LABEL = "orrery-walkthrough"
+REAL_SECRET = "sk-real-" + "3f8a1d6c9e2b7054"
+
+
+class HzError(Exception):
+    pass
+
+
+def hz_msg(body):
+    e = body.get("error") if isinstance(body, dict) else None
+    return f"{e.get('code')}: {e.get('message')}" if isinstance(e, dict) else str(body)[:200]
+
+
+class Hz:
+    """The Hetzner Cloud API calls the walkthrough makes itself. The token
+    rides in one header; it is never printed, logged or written."""
+
+    def __init__(self, base, token):
+        self.base, self._token = base.rstrip("/"), token
+
+    def __repr__(self):
+        return f"Hz({self.base})"
+
+    def call(self, method, path, body=None):
+        import urllib.error  # noqa: PLC0415
+        import urllib.request  # noqa: PLC0415
+        req = urllib.request.Request(self.base + path, method=method,
+                                     data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"Authorization": f"Bearer {self._token}",
+                                              "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                raw = r.read()
+                return r.status, (json.loads(raw) if raw else {})
+        except urllib.error.HTTPError as e:
+            raw = e.read()
+            try:
+                return e.code, json.loads(raw)
+            except ValueError:
+                return e.code, {"error": {"code": e.code, "message": raw.decode(errors="replace")[:200]}}
+        except (urllib.error.URLError, OSError) as e:
+            raise HzError(f"{method} {self.base}{path}: {getattr(e, 'reason', e)}") from None
+
+    def get(self, path):
+        st, body = self.call("GET", path)
+        if st != 200:
+            raise HzError(f"GET {path}: {st} {hz_msg(body)}")
+        return body
+
+    def all(self, kind, query):
+        import urllib.parse  # noqa: PLC0415
+        out, page = [], 1
+        while page:
+            b = self.get(f"/{kind}?{urllib.parse.urlencode(dict(query, per_page=50, page=page))}")
+            out += b.get(kind) or []
+            page = ((b.get("meta") or {}).get("pagination") or {}).get("next_page")
+        return out
+
+    def by_name(self, kind, name):
+        return next(iter(self.all(kind, {"name": name})), None)
+
+    def labelled(self, kind, run):
+        return self.all(kind, {"label_selector": f"{RUN_LABEL}={run}"})
+
+    def label(self, kind, obj, run):
+        labels = dict(obj.get("labels") or {}, **{RUN_LABEL: run})
+        st, body = self.call("PUT", f"/{kind}/{obj['id']}", {"labels": labels})
+        return st == 200
+
+    def gone(self, kind, oid):
+        return self.call("GET", f"/{kind}/{oid}")[0] == 404
+
+
+def hz_availability(hz, server_type, region):
+    """((type, price), None) when `server_type` is orderable in `region` now,
+    else (None, why + the orderable alternatives at least as large)."""
+    types = hz.all("server_types", {})
+    dcs = [d for d in hz.all("datacenters", {}) if (d.get("location") or {}).get("name") == region]
+    if not dcs:
+        return None, f"Hetzner has no datacenter in `{region}`"
+    avail = set().union(*[set((d.get("server_types") or {}).get("available") or []) for d in dcs])
+    price = lambda t: next((p for p in t.get("prices") or [] if p.get("location") == region), None)  # noqa: E731
+    deprecated = lambda t: bool(t.get("deprecation") or t.get("deprecated"))  # noqa: E731
+    ok = lambda t: t.get("id") in avail and not deprecated(t) and price(t) is not None  # noqa: E731
+    want = next((t for t in types if t.get("name") == server_type), None)
+    if want and ok(want):
+        return (want, price(want)), None
+    why = (f"server type `{server_type}` does not exist" if not want else
+           f"server type `{server_type}` is deprecated" if deprecated(want) else
+           f"server type `{server_type}` is not orderable in {region} right now (out of stock)")
+    big = lambda t: not want or (t.get("cores", 0) >= want.get("cores", 0)  # noqa: E731
+                                 and t.get("memory", 0) >= want.get("memory", 0))
+    alts = sorted((t for t in types if ok(t) and big(t)), key=lambda t: float(price(t)["price_monthly"]["gross"]))[:6]
+    lines = [f"  {t['name']:<8} {t.get('cores')} vCPU, {t.get('memory')} GB, {t.get('disk')} GB disk: "
+             f"€{float(price(t)['price_monthly']['gross']):.2f}/month gross" for t in alts]
+    return None, (why + (f". Orderable in {region} now:\n" + "\n".join(lines) if lines else f"; nothing as large in {region}")
+                  + "\nEither pick another region (--region nbg1|hel1) or put one of these in a copy of cloud/sizes.toml "
+                    "(`server_type`, `provider_cents`) and restart the stack with --cloud-env CLOUD_SIZES=<file>")
+
+
+class RunRecord:
+    """<dir>/walkthrough-runs/<run>.json: the instances a run created, so
+    `--cleanup <run>` finds their servers by name even before a label landed."""
+
+    def __init__(self, d, run):
+        self.path = os.path.join(d, "walkthrough-runs", f"{run}.json")
+        self.run = run
+        self.data = {"run": run, "instances": [], "servers": [], "firewalls": []}
+        if os.path.isfile(self.path):
+            with open(self.path, encoding="utf-8") as f:
+                self.data = json.load(f)
+
+    def add(self, key, value):
+        if value is not None and value not in self.data[key]:
+            self.data[key].append(value)
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            with open(self.path, "w", encoding="utf-8") as f:
+                json.dump(self.data, f, indent=2)
+
+
+def provider_name(iid):
+    """The name the cloud gives an instance's server and firewall (routes/instances.rs)."""
+    return "orrery-" + iid.replace("-", "")
+
+
+def tag(hz, rec, iid, seconds=180):
+    """Label the instance's server and firewall with the run as soon as each exists."""
+    rec.add("instances", iid)
+    srv = fw = None
+    end = time.time() + seconds
+    while time.time() < end and not (srv and fw):
+        fw = fw or hz.by_name("firewalls", provider_name(iid))
+        srv = srv or hz.by_name("servers", provider_name(iid))
+        if not (srv and fw):
+            time.sleep(2)
+    for kind, obj in (("servers", srv), ("firewalls", fw)):
+        if obj:
+            rec.add(kind, obj["id"])
+            if not hz.label(kind, obj, rec.run):
+                print(f"      could not label {kind[:-1]} {obj['id']}; the sweep still finds it by name", flush=True)
+    return srv, fw
+
+
+def sweep(hz, rec, settle=240):
+    """Delete every server, then every firewall, labelled with the run or
+    recorded by it; a firewall is refused (resource_in_use) until Hetzner has
+    detached it, so it is retried. Returns (servers, firewalls, left over)."""
+    servers = {x["id"] for x in hz.labelled("servers", rec.run)} | set(rec.data["servers"])
+    fws = {x["id"] for x in hz.labelled("firewalls", rec.run)} | set(rec.data["firewalls"])
+    for iid in rec.data["instances"]:
+        for kind, ids in (("servers", servers), ("firewalls", fws)):
+            obj = hz.by_name(kind, provider_name(iid))
+            if obj:
+                ids.add(obj["id"])
+    for sid in sorted(servers):
+        st, body = hz.call("DELETE", f"/servers/{sid}")
+        print(f"      sweep: DELETE /servers/{sid} {st}{'' if st in (200, 204, 404) else ' ' + hz_msg(body)}", flush=True)
+    left_fw, end = set(fws), time.time() + settle
+    while left_fw and time.time() < end:
+        for fid in sorted(left_fw):
+            st, body = hz.call("DELETE", f"/firewalls/{fid}")
+            if st in (200, 204, 404):
+                print(f"      sweep: DELETE /firewalls/{fid} {st}", flush=True)
+                left_fw.discard(fid)
+        if left_fw:
+            time.sleep(5)
+    wait(lambda: all(hz.gone("servers", x) for x in servers), settle, 5)
+    left = [f"server {x}" for x in sorted(servers) if not hz.gone("servers", x)] + \
+           [f"firewall {x}" for x in sorted(fws) if not hz.gone("firewalls", x)]
+    return sorted(servers), sorted(fws), left
+
+
+class DryHetzner:
+    """`--dry-run`: the Hetzner routes the walkthrough calls itself and the
+    fake does not serve (the catalogue, lists by name or label, labels), in
+    front of the fake; every other call goes through to it. The catalogue is
+    the cloud's own size table priced as Hetzner prices it, plus a deprecated
+    `cx22` and an orderable `cpx32`, so a refusal and its alternatives run too."""
+
+    def __init__(self, fake_base, token, sizes):
+        import http.server  # noqa: PLC0415
+        import threading  # noqa: PLC0415
+        self.fake, self.token, self.labels = fake_base, token, {}
+
+        def prices(cents):
+            net = (cents - 50) / 100  # the catalogue includes the IPv4; Hetzner's type price does not
+            return [{"location": loc, "price_hourly": {"net": f"{net / 730:.4f}", "gross": f"{net * 1.19 / 730:.4f}"},
+                     "price_monthly": {"net": f"{net:.4f}", "gross": f"{net * 1.19:.4f}"}}
+                    for loc in ("fsn1", "nbg1", "hel1")]
+        self.types = [{"id": i, "name": z["server_type"], "cores": z["vcpu"], "memory": z["memory_gb"],
+                       "disk": z["disk_gb"],
+                       "deprecation": None, "prices": prices(z["provider_cents"])} for i, z in enumerate(sizes, 1)]
+        self.types += [{"id": 90, "name": "cx22", "cores": 2, "memory": 4, "disk": 40, "prices": prices(479),
+                        "deprecation": {"announced": "2025-10-01T00:00:00+00:00",
+                                        "unavailable_after": "2026-01-01T00:00:00+00:00"}},
+                       {"id": 91, "name": "cpx32", "cores": 4, "memory": 8, "disk": 160, "deprecation": None,
+                        "prices": prices(1399)}]
+        avail = [t["id"] for t in self.types if not t.get("deprecation")]
+        self.dcs = [{"id": n, "name": f"{loc}-dc{n}", "location": {"name": loc},
+                     "server_types": {"supported": avail, "available": avail, "available_for_migration": avail}}
+                    for n, loc in enumerate(("fsn1", "nbg1", "hel1"), 1)]
+        dry = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def answer(self):
+                st, body = dry.handle(self.command, self.path, self.headers.get("Authorization"),
+                                      self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+                raw = json.dumps(body).encode() if body is not None else b""
+                self.send_response(st)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+            do_GET = do_PUT = do_POST = do_DELETE = answer
+
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def stop(self):
+        self.srv.shutdown()
+
+    def world(self):
+        w = fake("servers")
+        for x in w["servers"]:
+            x["labels"] = dict(x.get("labels") or {}, **self.labels.get(("servers", x["id"]), {}))
+        w["firewalls"] = [{"id": f["id"], "name": f["name"], "rules": f["rules"],
+                           "labels": self.labels.get(("firewalls", f["id"]), {}),
+                           "applied_to": [{"type": "server", "server": {"id": s}} for s in f["applied_to"]]}
+                          for f in w["firewalls"]]
+        return w
+
+    def handle(self, method, path, auth, raw):
+        import urllib.parse  # noqa: PLC0415
+        if auth != f"Bearer {self.token}":
+            return 401, {"error": {"code": "unauthorized", "message": "unable to authenticate"}}
+        u = urllib.parse.urlsplit(path)
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+        parts = u.path.strip("/").split("/")
+        page = {"meta": {"pagination": {"page": 1, "next_page": None}}}
+        if method == "GET" and parts == ["server_types"]:
+            return 200, dict(page, server_types=[t for t in self.types if q.get("name") in (None, t["name"])])
+        if method == "GET" and parts == ["datacenters"]:
+            return 200, dict(page, datacenters=self.dcs)
+        if parts[0] in ("servers", "firewalls") and len(parts) == 1 and method == "GET":
+            sel = dict(kv.split("=", 1) for kv in q.get("label_selector", "").split(",") if "=" in kv)
+            rows = [x for x in self.world()[parts[0]] if q.get("name") in (None, x["name"])
+                    and all((x.get("labels") or {}).get(k) == v for k, v in sel.items())]
+            return 200, dict(page, **{parts[0]: rows})
+        if parts[0] in ("servers", "firewalls") and len(parts) == 2 and method in ("GET", "PUT"):
+            row = next((x for x in self.world()[parts[0]] if str(x["id"]) == parts[1]), None)
+            if row is None:
+                return 404, {"error": {"code": "not_found", "message": f"{parts[0][:-1]} {parts[1]} not found"}}
+            if method == "PUT":
+                self.labels[(parts[0], row["id"])] = json.loads(raw or b"{}").get("labels") or {}
+                row = next(x for x in self.world()[parts[0]] if x["id"] == row["id"])
+            return 200, {parts[0][:-1]: row}
+        import urllib.error  # noqa: PLC0415
+        import urllib.request  # noqa: PLC0415
+        req = urllib.request.Request(self.fake + path, data=raw or None, method=method,
+                                     headers={"Authorization": auth, "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                b = r.read()
+                return r.status, (json.loads(b) if b else None)
+        except urllib.error.HTTPError as e:
+            b = e.read()
+            return e.code, (json.loads(b) if b else None)
+
+
+def start_stripe_mock(s, exe):
+    """Billing for a real run is stripe-mock (B4 is the real Stripe's own run):
+    its Windows build (`--stripe-mock`), else its image on Docker."""
+    if not stack.port_free(F["stripe"]):
+        return None
+    if exe:
+        p = subprocess.Popen([exe, "-http-addr", f"127.0.0.1:{F['stripe']}"],
+                             stdout=open(os.path.join(s.logs, "stripe-mock.log"), "w"), stderr=subprocess.STDOUT)
+    else:
+        docker("run", "-d", "--rm", "--name", "orrery-stripe-mock", "--label", "orrery-stack-test=1",
+               "-p", f"{F['stripe']}:12111", "stripe/stripe-mock:latest", check=True)
+        p = "orrery-stripe-mock"
+    if not wait(lambda: not stack.port_free(F["stripe"]), 30):
+        stack.die("stripe-mock did not come up")
+    return p
+
+
+def real_hz(s, dry):
+    """The API client of this run: api.hetzner.cloud with HETZNER_TOKEN, or
+    (dry run) the fake behind DryHetzner. Returns (hz, proxy or None)."""
+    if not dry:
+        token = os.environ.get("HETZNER_TOKEN", "").strip()
+        if not token:
+            stack.die("--real-hetzner: HETZNER_TOKEN is not set in this shell (the same token the stack's cloud got)")
+        return Hz(HZ_API, token), None
+    if not answers(f"http://127.0.0.1:{F['hetzner']}/_fake/servers"):
+        stack.die("--dry-run: no fake Hetzner: python scripts/stack/stack.py up --real-hetzner --dry-run "
+                  "--public-url https://<name> --dir <dir>")
+    st, sizes, _ = s.api("GET", "/instances/sizes")
+    proxy = DryHetzner(f"http://127.0.0.1:{F['hetzner']}", "fake-hetzner", sizes.get("sizes") or [])
+    return Hz(proxy.url, "fake-hetzner"), proxy
+
+
+def real_cleanup(s, d, run, dry):
+    """`--cleanup <run>`: delete whatever is left with the run's label (and
+    the servers of the instances it recorded). Exit code: what is left."""
+    hz, proxy = real_hz(s, dry)
+    try:
+        servers, fws, left = sweep(hz, RunRecord(d, run))
+    finally:
+        if proxy:
+            proxy.stop()
+    print(f"cleanup {run}: {len(servers)} server(s), {len(fws)} firewall(s) found and deleted; "
+          f"{'nothing left' if not left else 'STILL THERE: ' + ', '.join(left)}")
+    return len(left)
+
+
+def real_instance(s, a):
+    rh = s.state.get("real_hetzner") or {}
+    dry = a.dry_run
+    if not rh:
+        stack.die("not a --real-hetzner stack: python scripts/stack/stack.py up --real-hetzner "
+                  "--public-url https://<public name> [--dry-run] --dir <dir>")
+    if bool(rh.get("dry_run")) != dry:
+        stack.die("the stack was brought up " + ("as a dry run: add --dry-run" if rh.get("dry_run")
+                                                 else "for real: drop --dry-run"))
+    if not dry and not a.repo_url:
+        stack.die("--real-hetzner: --repo-url https://<a public git repo with text-turn.jsonl at its root> "
+                  "(`gh gist create --public harness/clients/conformance/streams/text-turn.jsonl` makes one)")
+    st, sizes, _ = s.api("GET", "/instances/sizes")
+    size = next((z for z in sizes.get("sizes") or [] if z["id"] == a.size), None)
+    if size is None or a.region not in (sizes.get("regions") or []):
+        stack.die(f"size {a.size!r} / region {a.region!r}: the cloud offers "
+                  f"{[z['id'] for z in sizes.get('sizes') or []]} in {sizes.get('regions')}")
+
+    # -- guard 1: the URLs the VM is given are public
+    for what, url, schemes in (("cloud", rh["public_url"], ("https",)),
+                               ("relay", rh["public_relay_url"], ("wss", "https"))):
+        why = stack.public_url_problem(url, schemes)
+        if why:
+            stack.die(f"refused: the {what} URL {why}")
+    print(f"GUARD public URLs: cloud {rh['public_url']}, relay {rh['public_relay_url']} (public addresses only)",
+          flush=True)
+    if dry:
+        for url in ("https://127.0.0.1:8787", "https://localhost", "https://10.0.0.4", "https://192.168.1.20",
+                    "https://host.docker.internal", s.state["cloud_url"]):
+            check(f"the guard refuses {url} (a VM cannot reach it)", stack.public_url_problem(url) is not None,
+                  stack.public_url_problem(url))
+
+    hz, proxy = real_hz(s, dry)
+    stripe = start_stripe_mock(s, a.stripe_mock) if sizes.get("card_required") else None
+    try:
+        # -- guard 2: the size's server type is orderable in the region
+        got, why = hz_availability(hz, size["server_type"], a.region)
+        if why:
+            stack.die(f"refused: {why}")
+        t, price = got
+        print(f"GUARD {a.size} = Hetzner {t['name']} ({t.get('cores')} vCPU, {t.get('memory')} GB): orderable in "
+              f"{a.region}, not deprecated", flush=True)
+        if dry:
+            _, why = hz_availability(hz, "cx22", a.region)
+            check("the guard refuses a deprecated type and names orderable alternatives (cx22 → cpx32 …)",
+                  why is not None and "deprecated" in why and "cpx32" in why, why)
+            _, why = hz_availability(hz, size["server_type"], "ash")
+            check("…and a region with no datacenter", why is not None and "no datacenter" in why, why)
+
+        # -- guard 3: the cost, and --yes-spend
+        monthly, hourly = float(price["price_monthly"]["gross"]), float(price["price_hourly"]["gross"])
+        servers = 1 if dry else 2
+        print(f"COST  {servers} Hetzner server(s) {t['name']} in {a.region}, one after the other, each with its own "
+              f"firewall (free): €{monthly:.2f}/month gross each, billed per started hour while it exists "
+              f"(€{hourly:.4f}/h, plus its primary IPv4). Expect about {servers} server-hour(s) ≈ "
+              f"€{hourly * servers:.2f}; every server is deleted at the end." +
+              (" DRY RUN: nothing is billed." if dry else ""), flush=True)
+        if not a.yes_spend:
+            stack.die("nothing created: add --yes-spend to accept the cost above")
+
+        run = time.strftime("wt-%Y%m%d-%H%M%S-") + os.urandom(2).hex()
+        rec = RunRecord(s.dir, run)
+        print(f"RUN   {run}: everything created is labelled {RUN_LABEL}={run}. If this process dies:\n"
+              f"      python scripts/stack/walkthrough.py instance --real-hetzner{' --dry-run' if dry else ''} "
+              f"--cleanup {run} --dir {s.dir}", flush=True)
+        try:
+            (_real_dry if dry else _real)(s, hz, rec, a, size, t)
+        finally:
+            servers_, fws, left = sweep(hz, rec)
+            check(f"cleanup: everything labelled {RUN_LABEL}={run} is deleted ({len(servers_)} server(s), "
+                  f"{len(fws)} firewall(s) seen in this run); nothing left on Hetzner", not left, left)
+            if left:
+                print(f"!!!   STILL ON HETZNER: {', '.join(left)}. Run the --cleanup command above, or delete them in "
+                      f"the console (label {RUN_LABEL}={run}): they are billed while they exist.", flush=True)
+    finally:
+        if proxy:
+            proxy.stop()
+        if isinstance(stripe, subprocess.Popen):
+            stripe.terminate()
+        elif stripe:
+            docker("rm", "-f", stripe)
+
+
+def _real_dry(s, hz, rec, a, size, t):
+    """Create, label, sweep, then the cloud's own destroy: no boot."""
+    st, body, _ = s.api("POST", "/instances", {"name": "prov-1", "size": a.size, "region": a.region})
+    check(f"POST /instances {{prov-1, {a.size}, {a.region}}}: 202 creating", st == 202, body)
+    iid = body.get("id")
+    srv, fw = tag(hz, rec, iid)
+    check(f"its server and firewall exist ({provider_name(iid)}), labelled {RUN_LABEL}={rec.run}",
+          srv is not None and fw is not None and
+          [x["id"] for x in hz.labelled("servers", rec.run)] == [srv["id"]] and
+          [x["id"] for x in hz.labelled("firewalls", rec.run)] == [fw["id"]], (srv, fw))
+    srv = hz.get(f"/servers/{srv['id']}")["server"]
+    check(f"…the server is {t['name']} in {a.region}", srv["server_type"]["name"] == t["name"] and
+          srv["datacenter"]["location"]["name"] == a.region, srv)
+    f = hz.get(f"/firewalls/{fw['id']}")["firewall"]
+    check("…its firewall has no inbound rule and is applied to it (decision 0008)",
+          f["rules"] == [] and any((x.get("server") or {}).get("id") == srv["id"] for x in f["applied_to"]), f)
+    print("      dry run: stopping before the boot (the fake has no boot backend). The sweep deletes first:", flush=True)
+    servers, fws, left = sweep(hz, rec)
+    check(f"the sweep deletes by label: server {servers}, firewall {fws}; nothing left",
+          servers == [srv["id"]] and fws == [fw["id"]] and not left, (servers, fws, left))
+    st, body, _ = s.api("DELETE", f"/instances/{iid}")
+    check("…then DELETE /instances/:id still ends the instance (a server already gone counts as destroyed)",
+          st == 200 and body.get("state") == "destroyed", body)
+
+
+def _real(s, hz, rec, a, size, t):
+    boot = a.boot_minutes * 60
+    if s.api("GET", "/instances/sizes")[1].get("card_required"):
+        card_on_file(s, size=a.size)
+
+    # -- create → ready on Hetzner; the server and its firewall labelled at once
+    t0 = time.time()
+    st, body, _ = s.api("POST", "/instances", {"name": "prov-1", "size": a.size, "region": a.region})
+    check(f"POST /instances {{prov-1, {a.size}, {a.region}}}: 202 creating", st == 202 and body.get("state") == "creating",
+          body)
+    iid = body.get("id")
+    srv, fw = tag(hz, rec, iid)
+    check(f"Hetzner: server {srv and srv['id']} and firewall {fw and fw['id']}, labelled {RUN_LABEL}={rec.run}",
+          srv is not None and fw is not None, (srv, fw))
+    seen, v = follow(s, iid, ("ready",), boot)
+    steps = [x.get("state") for x in v.get("steps") or []]
+    check(f"creating → installing → joining → ready ({time.time() - t0:.0f} s; steps {' → '.join(steps)})",
+          seen[-1:] == ["ready"] and "installing" in steps and "joining" in steps and steps[-1:] == ["ready"],
+          (seen, v.get("failure"), v.get("steps", [])[-3:]))
+    srv = hz.get(f"/servers/{srv['id']}")["server"] if srv else {}
+    check(f"…the server: {t['name']} in {a.region}, running", (srv.get("server_type") or {}).get("name") == t["name"]
+          and ((srv.get("datacenter") or {}).get("location") or {}).get("name") == a.region
+          and srv.get("status") == "running", srv.get("status"))
+    f = hz.get(f"/firewalls/{fw['id']}")["firewall"] if fw else {}
+    check("…its firewall: no inbound rule, applied to the server (decision 0008)",
+          f.get("rules") == [] and any((x.get("server") or {}).get("id") == srv.get("id")
+                                       for x in f.get("applied_to") or []), f.get("rules"))
+    mid = v.get("machine_id")
+    r = s.cli("machines", check=False)
+    check("orrery machines: prov-1 online linux (cloud-init ran, orrery-node joined through the public relay)",
+          any("prov-1" in l and "online" in l for l in r.stdout.splitlines()), r.stdout)
+
+    # -- vault: a provider key marked secret reaches the node (no shell on the VM: the audited delivery)
+    keys = [{"key": "providers.default", "value": "rehearsal"},
+            {"key": "providers.rehearsal.kind", "value": "fixture"},
+            {"key": "providers.rehearsal.path", "value": f"/work/{a.fixture}"},
+            {"key": "providers.rehearsal.apiKey", "value": REAL_SECRET, "secret": True}]
+    st, body, _ = s.api("PUT", "/config", {"keys": keys})
+    check("PUT /config: a provider (fixture kind) with apiKey marked secret", st == 200, body)
+    st, body, _ = s.api("GET", "/config")
+    check("GET /config: the secret is masked", REAL_SECRET not in json.dumps(body), "")
+
+    def delivered():
+        st, body, _ = s.api("GET", "/config/deliveries")
+        d = next((x for x in body.get("deliveries", []) if x.get("machine_id") == mid), {}) if st == 200 else {}
+        return "providers.rehearsal.apiKey" in d.get("secret_keys", []) and REAL_SECRET not in json.dumps(body)
+    check("GET /config/deliveries: delivered to prov-1, the secret key listed, no value", wait(delivered, 120, 2), "")
+
+    # -- a container session on the instance (the universal image), a fixture turn through the relay
+    st, body, _ = s.api("POST", "/sessions", {"machine_id": mid, "repo": a.repo_url, "agent": "main",
+                                              "prompt": "what is in here?"})
+    check(f"POST /sessions on prov-1 ({a.repo_url}): 202, woken through the relay",
+          st == 202 and body.get("woken") is True, body)
+    sid = body.get("id")
+
+    def attach_json():
+        p = subprocess.run([s.orrery, "--workspace", s.ws, "attach", f"prov-1/{sid}", "--json"], env=s.env(),
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+                           check=False)
+        return p.stdout
+    t1 = time.time()
+    out = wait(lambda: (lambda o: o if "RUN_FINISHED" in o and TAIL in o else None)(attach_json()),
+               a.session_minutes * 60, 10) or ""
+    check(f"orrery attach prov-1/<id> --json (through the relay): the fixture turn, RUN_FINISHED "
+          f"({time.time() - t1:.0f} s, the image pull included)", bool(out), attach_json()[-600:])
+    leaks = [n for n in ("relay.log", "cloud.log") if REAL_SECRET in s.log_text(n)]
+    check("the secret is in neither relay.log nor cloud.log (invariant 2)", not leaks, leaks)
+    st, body, _ = s.api("POST", f"/sessions/{mid}/{sid}/stop")
+    check("POST …/stop: the session ends", st == 202, body)
+
+    # -- power off / on
+    hz_status = lambda: (hz.get(f"/servers/{srv['id']}")["server"] or {}).get("status")  # noqa: E731
+    st, body, _ = s.api("POST", f"/instances/{iid}/power-off")
+    check("POST /instances/:id/power-off: off", st == 200 and body.get("state") == "off", body)
+    check("…Hetzner: status off", wait(lambda: hz_status() == "off", 300, 5), hz_status())
+    check("…the machine goes offline", wait(lambda: machine_presence(s, mid) == "offline", 300, 3),
+          machine_presence(s, mid))
+    st, body, _ = s.api("POST", f"/instances/{iid}/power-on")
+    check("POST /instances/:id/power-on: ready", st == 200 and body.get("state") == "ready", body)
+    check("…Hetzner: status running", wait(lambda: hz_status() == "running", 300, 5), hz_status())
+    check("…the node comes back online by itself (systemd at boot)",
+          wait(lambda: machine_presence(s, mid) == "online", 600, 3), machine_presence(s, mid))
+
+    # -- destroy
+    st, body, _ = s.api("DELETE", f"/instances/{iid}")
+    check("DELETE /instances/:id: destroyed", st == 200 and body.get("state") == "destroyed", body)
+    check(f"…Hetzner: server {srv['id']} and firewall {fw['id']} are gone (404)",
+          wait(lambda: hz.gone("servers", srv["id"]) and hz.gone("firewalls", fw["id"]), 300, 5),
+          (hz.gone("servers", srv["id"]), hz.gone("firewalls", fw["id"])))
+    st, body, _ = s.api("GET", "/billing")
+    check("…its billing line ends (stripe-mock took the cancel)", body.get("items") == [] and
+          "could not end the item" not in s.log_text("cloud.log"), body)
+    r = s.cli("machines", check=False)
+    check("…prov-1 is no longer in orrery machines", "prov-1" not in r.stdout, r.stdout)
+
+    # -- account closure with an instance present (the 409 race of a create in flight is the fake's:
+    #    a real create leaves `creating` in about a second)
+    st, body, _ = s.api("POST", "/instances", {"name": "prov-2", "size": a.size, "region": a.region})
+    check("POST /instances {prov-2}: 202 creating", st == 202, body)
+    iid2 = body.get("id")
+    srv2, fw2 = tag(hz, rec, iid2)
+    seen, v = follow(s, iid2, ("ready",), boot)
+    check("prov-2: … → ready", seen[-1:] == ["ready"], (seen, v.get("failure")))
+    st, me, _ = s.api("GET", "/me")
+    email = (me.get("account") or {}).get("email") or stack.EMAIL
+    st, body = browser_call(s, "DELETE", "/account", {"confirm": email})
+    dest = (body or {}).get("destroyed", {}) if isinstance(body, dict) else {}
+    check("DELETE /account with prov-2 ready: closed, 1 instance destroyed, no failure",
+          st == 200 and body.get("closed") is True and dest.get("instances_destroyed") == 1 and
+          body.get("failures") == [], (st, body))
+    check("…Hetzner: prov-2's server and firewall are gone (404)",
+          wait(lambda: srv2 and fw2 and hz.gone("servers", srv2["id"]) and hz.gone("firewalls", fw2["id"]), 300, 5),
+          (srv2, fw2))
     st, body, _ = s.api("GET", "/me")
     check("…the session token is revoked (GET /me 401)", st == 401, (st, body))
 
@@ -1314,7 +1873,25 @@ def main():
     ap.add_argument("--cols", type=int, default=110)
     ap.add_argument("--rule", action="append", choices=list(RULES), help="diagnosis: only these rules")
     ap.add_argument("--linux-bin", default=None, help="instance: a static Linux (musl) orrery for the release")
-    ap.add_argument("--boot-minutes", type=int, default=15, help="instance: how long a server may take to be ready")
+    ap.add_argument("--boot-minutes", type=int, default=None,
+                    help="instance: how long a server may take to be ready (15; 25 with --real-hetzner)")
+    ap.add_argument("--real-hetzner", action="store_true",
+                    help="instance: on api.hetzner.cloud (stack.py up --real-hetzner; HETZNER_TOKEN from the "
+                         "environment), docs/go-live.md B3")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="instance --real-hetzner: the same guards, labels and sweep on the fake Hetzner, stopping "
+                         "before the boot (stack.py up --real-hetzner --dry-run)")
+    ap.add_argument("--yes-spend", action="store_true", help="instance --real-hetzner: accept the printed cost")
+    ap.add_argument("--cleanup", default=None, metavar="RUN_ID",
+                    help="instance --real-hetzner: delete every server and firewall labelled orrery-walkthrough=RUN_ID")
+    ap.add_argument("--size", default="cx23", help="instance --real-hetzner: the size to create")
+    ap.add_argument("--region", default="fsn1", help="instance --real-hetzner: fsn1, nbg1 or hel1")
+    ap.add_argument("--repo-url", default=None,
+                    help="instance --real-hetzner: a public https git repo holding the fixture stream at its root "
+                         "(the session clones it on the VM)")
+    ap.add_argument("--fixture", default="text-turn.jsonl", help="instance --real-hetzner: the stream's file in the repo")
+    ap.add_argument("--session-minutes", type=int, default=30,
+                    help="instance --real-hetzner: how long the first turn may take (the universal image pull)")
     ap.add_argument("--stripe-mock", default=None,
                     help="instance on WSL: stripe-mock's own build (stripe-mock.exe), run here instead of its image")
     ap.add_argument("--on-instance", action="store_true",
@@ -1323,9 +1900,17 @@ def main():
     a = ap.parse_args()
     s = stack.Stack(a.dir)
     F["stripe"] = s.state.get("stripe_port") or F["stripe"]
+    if a.boot_minutes is None:
+        a.boot_minutes = 25 if a.real_hetzner and not a.dry_run else 15
+    if a.mode == "instance" and a.real_hetzner and a.cleanup and not a.dry_run:
+        sys.exit(real_cleanup(s, s.dir, a.cleanup, False))  # needs only the token, not the stack
     if not s.state.get("pids"):
         stack.die("the stack is not up: python scripts/stack/stack.py up")
-    if a.mode == "instance":
+    if a.mode == "instance" and a.real_hetzner:
+        if a.cleanup:
+            sys.exit(real_cleanup(s, s.dir, a.cleanup, True))
+        real_instance(s, a)
+    elif a.mode == "instance":
         if not a.linux_bin or not os.path.isfile(a.linux_bin):
             stack.die("instance: --linux-bin <a static Linux orrery> (the release the server installs)")
         instance(s, os.path.abspath(a.linux_bin), a.boot_minutes, a.stripe_mock)

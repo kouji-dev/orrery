@@ -419,6 +419,59 @@ commands; a machine's upgrade ends its host sessions. Not covered: the compose f
 a breaking wire change, a rollback to the old binaries over a migrated database (migrations only add;
 the runbook's rollback is the backup).
 
+## Instance on the real Hetzner (`--real-hetzner`, go-live B3)
+
+The instance scenario against `api.hetzner.cloud`, for the owner's one real run (readiness entry 172).
+The stack's cloud gets the real token and public URLs; billing stays on stripe-mock.
+
+```bash
+export HETZNER_TOKEN=…        # read from the environment only, never printed or written
+python scripts/stack/stack.py up --real-hetzner --dir .stack-hz \
+  --public-url https://<cloud-name> --public-relay-url wss://<relay-name>      # default relay: <public-url>/relay
+python scripts/stack/walkthrough.py instance --real-hetzner --dir .stack-hz \
+  --repo-url https://gist.github.com/<id>.git --stripe-mock <stripe-mock.exe> --yes-spend [--size cx23 --region fsn1]
+python scripts/stack/walkthrough.py instance --real-hetzner --dir .stack-hz --cleanup <run id>   # only if the run died
+python scripts/stack/stack.py down --dir .stack-hz
+```
+
+| Guard | Refuses when |
+|---|---|
+| `up` | no `HETZNER_TOKEN`; a URL not https/wss, a loopback/private/link-local/CGNAT address, a `.local`/`.internal` name, a name that does not resolve or resolves to such an address; the public names do not answer as this stack (`/healthz`, `/info`) |
+| availability | the size's `server_type` is missing, deprecated, or in no datacenter's `available` list for the region (`/v1/server_types`, `/v1/datacenters`): the message lists orderable types at least as large, with prices, and the `CLOUD_SIZES` fix |
+| cost | always printed (monthly and hourly gross, two servers one after the other); nothing is created without `--yes-spend` |
+
+Every server and firewall is labelled `orrery-walkthrough=<run id>` the moment it exists and recorded in
+`<dir>/walkthrough-runs/<run id>.json`; the end of the run (pass, fail or Ctrl-C) deletes everything
+labelled or recorded and checks Hetzner returns 404 for each. The VM has no inbound port, so the
+checks the fake path makes inside the server are made through the cloud, the relay and the Hetzner API:
+ready (recorded steps), type/region and the firewall's empty rules from the API, `orrery machines`
+online, the vault secret masked and its audited delivery, a session cloned from `--repo-url` (a public
+repo or gist with `text-turn.jsonl` at its root, read as `/work/text-turn.jsonl`) with its fixture turn
+through the relay, power off/on, destroy, account closure with a second instance ready.
+
+**Dry run, no token (2026-10-13): 15 / 15 pass, on the host stack, no Docker.**
+
+```bash
+python scripts/stack/stack.py up --real-hetzner --dry-run --public-url https://example.com --dir <short dir> --cloud-port 8947 --relay-port 8949
+python scripts/stack/walkthrough.py instance --real-hetzner --dry-run --dir <short dir>              # refused: no --yes-spend
+python scripts/stack/walkthrough.py instance --real-hetzner --dry-run --yes-spend --dir <short dir>
+```
+
+The cloud runs the fake Hetzner with no boot backend (a server is `running` at once, nothing joins);
+the walkthrough's own client talks to a stdlib stand-in in front of the fake for the routes the fake
+does not serve (catalogue, lists by name or label, label `PUT`); its catalogue is the cloud's size
+table plus a deprecated `cx22` and an orderable `cpx32`. Seen: six URL refusals (loopback, localhost,
+10/8, 192.168/16, `host.docker.internal`, the stack's own URL); `cx22` refused as deprecated naming
+`cpx32`; an unknown region refused; the cost printed and, without `--yes-spend`, no call reached the
+fake; with it: create → server and firewall labelled, `cx23` in fsn1, firewall with no inbound rule
+applied; the sweep deleted both by label; `DELETE /instances/:id` afterwards still `destroyed`; the
+final check found nothing. `--cleanup` from a fresh process deleted a server and firewall left behind on
+purpose (found through the run's record). Refusals of `stack.py up` checked too: no token, no
+`--public-url`, a loopback cloud URL, a private relay URL.
+
+Not covered by the dry run: the real API's labels, pagination and errors, a real boot, the session on
+the universal image — the owner's run.
+
 ## Not covered here
 
 - The real universal image (10–15 GB), a real Hetzner server, TLS: see
