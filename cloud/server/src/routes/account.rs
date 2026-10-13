@@ -877,15 +877,15 @@ pub async fn close(
             format!("type {what} exactly in `confirm` to close the account; nothing changed"),
         ));
     }
-    if !h.creating.is_empty() {
-        return Err(ApiError::conflict(
-            "instance_creating",
-            format!(
-                "{} is still being created: wait until it is ready or failed (a minute or two), then close the account; nothing changed",
-                h.creating.join(", ")
-            ),
-        ));
-    }
+    // Mark the account as closing before anything is torn down: `POST /instances`
+    // refuses with 409 `account_closing` from here on and the provisioner aborts
+    // what it is still creating (security review M5), so nothing new appears
+    // while the holdings below are removed.
+    let (acct, now) = (p.account_id.clone(), state.now());
+    state
+        .db
+        .call(move |c| crate::db::mark_closing(c, &acct, now))
+        .await?;
 
     let mut failures: Vec<Value> = Vec::new();
     // Billing first: a subscription left running charges for nothing.
@@ -966,7 +966,9 @@ pub async fn close(
         failures = failures.len(),
         "account closed"
     );
+    let aborted = h.creating.clone();
     let mut resp = Json(json!({
+        "aborted_creations": aborted,
         "closed": true,
         "destroyed": counts,
         "failures": failures,
