@@ -471,6 +471,7 @@ export class SettingsPage {
       /* the cookie may already be gone */
     }
     this.store.stop();
+    this.store.forget();
     this.store.me.set(null);
     await this.router.navigateByUrl("/sign-in");
   }

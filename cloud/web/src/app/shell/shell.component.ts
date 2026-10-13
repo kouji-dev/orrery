@@ -11,14 +11,24 @@ import {
   viewChild,
   type AfterViewInit,
 } from "@angular/core";
+import { NgTemplateOutlet } from "@angular/common";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from "@angular/router";
-import { KjButtonComponent, KjKbdComponent, KjToastComponent, KjToastViewportComponent } from "@kouji-ui/components";
+import {
+  KjAlertComponent,
+  KjAlertDescriptionComponent,
+  KjAlertTitleComponent,
+  KjButtonComponent,
+  KjKbdComponent,
+  KjToastComponent,
+  KjToastViewportComponent,
+} from "@kouji-ui/components";
 import { KjIconDirective } from "@kouji-ui/core";
 import { filter, map } from "rxjs";
 
 import type { DotState } from "../lib/views";
 import { CloudStore } from "../state/cloud.store";
+import { Connectivity } from "../state/connectivity";
 import { LayoutService } from "../state/layout";
 import { type ToastData, Toasts } from "../state/toasts";
 import { UiStore } from "../state/ui.store";
@@ -40,8 +50,12 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
   selector: "cw-shell",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    NgTemplateOutlet,
     RouterOutlet,
     RouterLink,
+    KjAlertComponent,
+    KjAlertTitleComponent,
+    KjAlertDescriptionComponent,
     KjButtonComponent,
     KjKbdComponent,
     KjIconDirective,
@@ -59,6 +73,17 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
     "(document:keydown)": "onKey($event)",
   },
   template: `
+    <ng-template #offlineTpl>
+      @if (net.notice(); as n) {
+        <kj-alert class="offline-note" kjVariant="warning" kjAlertMode="polite" kjSize="sm">
+          <kj-alert-title>{{ n.title }}</kj-alert-title>
+          <kj-alert-description>
+            @if (n.asOf) { Showing your sessions as of {{ n.asOf }}. } @else { Your sessions show once Orrery Cloud answers. }
+            Sending messages and answering consent prompts need a connection. This reconnects on its own.
+          </kj-alert-description>
+        </kj-alert>
+      }
+    </ng-template>
     @if (layout.phone()) {
       @if (booting()) {
         <button type="button" class="boot" aria-label="Skip" (click)="skipBoot()">
@@ -85,7 +110,7 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
           <a class="p-icon" routerLink="/settings" [attr.aria-label]="'Account: ' + accountName()"><span class="p-avatar">{{ initials() }}</span></a>
         }
       </header>
-      <main class="app-main phone-main" id="main"><router-outlet /></main>
+      <main class="app-main phone-main" id="main"><ng-container [ngTemplateOutlet]="offlineTpl" /><router-outlet /></main>
       @if (!phoneHead().info) {
         <nav class="tabbar" aria-label="Sections">
           <a routerLink="/sessions" [class.active]="nav() === 'sessions'" [attr.aria-current]="nav() === 'sessions' ? 'page' : null"><span class="tb-ind"></span><i kjIcon="list" class="ico-20"></i>Sessions</a>
@@ -181,6 +206,7 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
         <a class="side-add-machine" routerLink="/add"><i kjIcon="plus" class="ico-15"></i>Add a machine</a>
       </aside>
       <main class="app-main" id="main">
+        <ng-container [ngTemplateOutlet]="offlineTpl" />
         <router-outlet />
       </main>
     </div>
@@ -211,6 +237,7 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
 })
 export class ShellComponent implements AfterViewInit {
   protected readonly store = inject(CloudStore);
+  protected readonly net = inject(Connectivity);
   protected readonly ui = inject(UiStore);
   protected readonly layout = inject(LayoutService);
   private readonly toasts = inject(Toasts);

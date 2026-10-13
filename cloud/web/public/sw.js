@@ -4,6 +4,13 @@
  *
  * - Navigations: network first, the cached index.html when offline.
  * - Hashed bundles, fonts, icons: cache first (a new build has new names).
+ *   Install caches index.html and every script and stylesheet it names, so
+ *   the first offline reload has the bundles even though the page that
+ *   registered the worker fetched them before the worker controlled it; the
+ *   page then posts `{type: "cache", urls}` with what else it loaded
+ *   (state/pwa.ts), which the worker adds.
+ * - Offline with nothing cached for a navigation: a small page that says so,
+ *   never the browser's own error (decisions log 103).
  * - Never cached: /api/ (accounts, config, keys) and /relay/ (the session
  *   stream). The control plane and the relay are always live.
  *
@@ -14,7 +21,7 @@
  * Registered as `/sw.js?dev=1` by the dev server: push only, no cache (the
  * dev bundles are not hashed, so a cache would serve stale code).
  */
-const CACHE = "orrery-cloud-v2";
+const CACHE = "orrery-cloud-v3";
 const DEV = new URL(self.location.href).searchParams.has("dev");
 const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icons/orrery.svg", "/icons/orrery-192.png"];
 
@@ -23,8 +30,51 @@ self.addEventListener("install", (event) => {
     event.waitUntil(self.skipWaiting());
     return;
   }
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then(async (c) => {
+        await c.addAll(SHELL);
+        const html = await (await c.match("/index.html")).text();
+        const named = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)].map((m) => new URL(m[1], self.location.origin).href);
+        await Promise.all(named.filter(cacheable).map((u) => c.add(u).catch(() => undefined)));
+      })
+      .then(() => self.skipWaiting()),
+  );
 });
+
+/** What the worker may keep: this origin's files (never /api/ or /relay/) and the web fonts. */
+function cacheable(href) {
+  let url;
+  try {
+    url = new URL(href);
+  } catch {
+    return false;
+  }
+  if (url.origin === self.location.origin) return !url.pathname.startsWith("/api/") && !url.pathname.startsWith("/relay/") && !url.pathname.endsWith("/sw.js");
+  return url.protocol === "https:" && (url.hostname.endsWith("gstatic.com") || url.hostname.endsWith("googleapis.com"));
+}
+
+/* The page names what it loaded before the worker controlled it. */
+self.addEventListener("message", (event) => {
+  const msg = event.data;
+  if (DEV || !msg || msg.type !== "cache" || !Array.isArray(msg.urls)) return;
+  event.waitUntil(
+    caches.open(CACHE).then((c) =>
+      Promise.all(
+        msg.urls
+          .filter((u) => typeof u === "string" && cacheable(u))
+          .map((u) => c.match(u).then((hit) => hit || c.add(u).catch(() => undefined))),
+      ),
+    ),
+  );
+});
+
+const OFFLINE_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Offline · Orrery Cloud</title>
+<style>:root{color-scheme:dark light}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#121315;color:#dee0e2;font:15px/22px system-ui,sans-serif}
+@media (prefers-color-scheme: light){body{background:#dedede;color:#3b3b3b}}main{max-width:320px;padding:24px}h1{font-size:17px;margin:0 0 8px;color:#d9a441}p{margin:0 0 8px;opacity:.85}</style></head>
+<body><main role="status"><h1>You're offline</h1><p>Orrery Cloud has not been opened on this device with a connection yet, so nothing is saved here to show.</p><p>Connect and this page reloads on its own.</p></main>
+<script>addEventListener("online",()=>location.reload())</script></body></html>`;
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
@@ -49,7 +99,9 @@ self.addEventListener("fetch", (event) => {
           caches.open(CACHE).then((c) => c.put("/index.html", copy));
           return res;
         })
-        .catch(() => caches.match("/index.html")),
+        .catch(() =>
+          caches.match("/index.html").then((hit) => hit || new Response(OFFLINE_PAGE, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } })),
+        ),
     );
     return;
   }
@@ -59,7 +111,7 @@ self.addEventListener("fetch", (event) => {
       (hit) =>
         hit ||
         fetch(req).then((res) => {
-          if (res.ok && (url.origin === self.location.origin || url.hostname.endsWith("gstatic.com") || url.hostname.endsWith("googleapis.com"))) {
+          if (res.ok && cacheable(req.url)) {
             const copy = res.clone();
             caches.open(CACHE).then((c) => c.put(req, copy));
           }

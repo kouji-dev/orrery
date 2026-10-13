@@ -10,6 +10,15 @@ export type Load = "idle" | "loading" | "ready" | "failed";
 /** How often the machine list and session summaries refresh (presence moves every heartbeat). */
 export const POLL_MS = 10_000;
 
+/** The last list this browser loaded, for the offline shell (decisions log 103). */
+const SNAPSHOT_KEY = "orrery.cloud.snapshot.v1";
+interface Snapshot {
+  at: number;
+  me: Me | null;
+  machines: Machine[];
+  sessions: SessionSummary[];
+}
+
 /**
  * Everything the shell and the pages draw from, as signals. One fetch per
  * resource, shared; the pages call `refresh*` after they write.
@@ -33,6 +42,10 @@ export class CloudStore {
   readonly error = signal<string | null>(null);
   /** False while the API is unreachable (the status bar's relay item). */
   readonly reachable = signal(true);
+  /** True while the lists come from the last load this browser kept (offline), not from the server. */
+  readonly stale = signal(false);
+  /** When the lists were last loaded from the server (epoch seconds), `null` before the first load. */
+  readonly syncedAt = signal<number | null>(null);
   /** Seconds, refreshed with every poll so "40s ago" moves. */
   readonly now = signal(Date.now() / 1000);
 
@@ -71,6 +84,7 @@ export class CloudStore {
     } catch (e) {
       if (e instanceof ApiError && e.unauthorized) {
         this.me.set(null);
+        this.forget();
         return null;
       }
       throw e;
@@ -107,24 +121,75 @@ export class CloudStore {
       if (sizes) this.sizes.set(sizes);
       this.userConfig.set(user);
       this.now.set(Date.now() / 1000);
+      this.syncedAt.set(this.now());
       this.load.set("ready");
       this.error.set(null);
       this.reachable.set(true);
+      if (this.stale()) {
+        this.stale.set(false);
+        // The account came from the snapshot: ask for it again.
+        void this.loadMe().catch(() => undefined);
+      }
+      this.keep();
       void this.loadMachineConfigs(machines);
     } catch (e) {
       this.error.set(errorText(e));
-      this.reachable.set(!(e instanceof ApiError && e.status === 0));
-      if (this.load() !== "ready") this.load.set("failed");
+      const unreachable = e instanceof ApiError && e.status === 0;
+      this.reachable.set(!unreachable);
+      if (this.load() !== "ready" && !(unreachable && this.restore())) this.load.set("failed");
     }
   }
 
+  /** Drop the kept snapshot (sign-out, or the server says nobody is signed in). */
+  forget(): void {
+    try {
+      localStorage.removeItem(SNAPSHOT_KEY);
+    } catch {
+      /* no storage */
+    }
+  }
+
+  /** Keep what the offline shell shows: the account, machines and sessions. Never configs, keys or tokens. */
+  private keep(): void {
+    const snap: Snapshot = { at: this.syncedAt() ?? Date.now() / 1000, me: this.me(), machines: this.machinesRaw(), sessions: this.sessionsRaw() };
+    try {
+      localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(snap));
+    } catch {
+      /* no storage, or full: the offline shell shows no list */
+    }
+  }
+
+  /** The server is unreachable before anything loaded: show the kept snapshot, marked stale. */
+  private restore(): boolean {
+    let snap: Snapshot | null = null;
+    try {
+      const raw = localStorage.getItem(SNAPSHOT_KEY);
+      snap = raw ? (JSON.parse(raw) as Snapshot) : null;
+    } catch {
+      snap = null;
+    }
+    if (!snap || !Array.isArray(snap.sessions) || !Array.isArray(snap.machines)) return false;
+    if (!this.me() && snap.me) this.me.set(snap.me);
+    this.machinesRaw.set(snap.machines);
+    this.sessionsRaw.set(snap.sessions);
+    this.syncedAt.set(snap.at);
+    this.now.set(Date.now() / 1000);
+    this.stale.set(true);
+    this.load.set("ready");
+    return true;
+  }
+
   private async poll(): Promise<void> {
+    // Reconnected after an offline start: load everything, not only the lists.
+    if (this.stale()) return this.refresh();
     try {
       const [machines, sessions] = await Promise.all([this.api.machines(), this.api.sessions()]);
       this.machinesRaw.set(machines);
       this.sessionsRaw.set(sessions);
       this.now.set(Date.now() / 1000);
+      this.syncedAt.set(this.now());
       this.reachable.set(true);
+      this.keep();
     } catch (e) {
       this.reachable.set(!(e instanceof ApiError && e.status === 0));
     }

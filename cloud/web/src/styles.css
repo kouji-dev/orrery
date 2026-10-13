@@ -940,3 +940,20 @@ cw-shell.app.phone { grid-template-rows: auto minmax(0, 1fr) auto; font-size: 15
 .act-note { margin: 0; }
 .d-session-metrics { margin: -4px 0 0 8px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sheet-body .act { padding: 12px 0 0; border-bottom: 0; }
+
+/* The offline notice (decisions log 103): above the page, phone and desktop.
+   No mockup draws it; it takes the needs-you amber (an attention state, not an
+   error) on the panel, like the push banner's surface. */
+.app-main > .offline-note {
+  flex: none;
+  margin: 10px 12px 0;
+  --kj-alert-bg: var(--panel);
+  --kj-alert-fg: var(--ink-2);
+  --kj-alert-border-color: var(--attn-line);
+  --kj-alert-accent: var(--sem-attn);
+  --kj-alert-radius: var(--r-lg);
+  --kj-alert-font-size: var(--fs-meta);
+  font-family: var(--font-ui);
+  line-height: 20px;
+}
+.app-main > .offline-note .kj-alert__title { color: var(--sem-attn); font-weight: var(--fw-strong); }

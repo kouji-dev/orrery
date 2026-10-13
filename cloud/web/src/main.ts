@@ -3,7 +3,7 @@ import { bootstrapApplication } from "@angular/platform-browser";
 
 import { AppComponent } from "./app/app.component";
 import { appConfig } from "./app/app.config";
-import { registerWorker } from "./app/state/pwa";
+import { cacheLoaded, registerWorker } from "./app/state/pwa";
 
 bootstrapApplication(AppComponent, appConfig).catch((err) => console.error(err));
 
@@ -13,6 +13,8 @@ bootstrapApplication(AppComponent, appConfig).catch((err) => console.error(err))
 // serve stale bundles.
 if (!isDevMode() && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    registerWorker().catch(() => undefined);
+    registerWorker()
+      .then(() => cacheLoaded())
+      .catch(() => undefined);
   });
 }

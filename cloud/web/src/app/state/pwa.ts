@@ -22,6 +22,17 @@ export function registerWorker(): Promise<ServiceWorkerRegistration> {
   return navigator.serviceWorker.register(isDevMode() ? "/sw.js?dev=1" : "/sw.js");
 }
 
+/**
+ * Tell the worker what this page loaded before it controlled the page (lazy
+ * chunks, fonts), so the next offline start has them too. The worker keeps
+ * only this origin's files and the web fonts, never `/api/` or `/relay/`.
+ */
+export async function cacheLoaded(): Promise<void> {
+  const reg = await navigator.serviceWorker.ready;
+  const urls = performance.getEntriesByType("resource").map((e) => e.name);
+  reg.active?.postMessage({ type: "cache", urls: [location.origin + "/index.html", ...urls] });
+}
+
 interface InstallPrompt extends Event {
   prompt(): Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
