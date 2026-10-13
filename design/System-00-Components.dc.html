@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>System components</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="system/tokens.css">
+<link rel="stylesheet" href="system/base.css">
+<link rel="stylesheet" href="system/layout.css">
+<link rel="stylesheet" href="system/components.css">
+<script src="system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+.sx-sec{display:flex;flex-direction:column;gap:12px;min-width:0}
+.sx-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-width:0}
+.sx-cap{font-size:var(--fs-badge);color:var(--ink-4);font-family:var(--font-mono)}
+</style>
+</helmet>
+<div style="width: 2560px; display: flex; flex-direction: row; font-family: var(--font-ui)">
+<sc-for list="{{themes}}" as="th" hint-placeholder-count="2">
+<div data-theme="{{th.id}}" style="flex: 1 1 0; min-width: 0; background: var(--bg); color: var(--ink); padding: 48px 56px 64px; display: flex; flex-direction: column; gap: 40px; box-sizing: border-box">
+
+<header style="display: flex; align-items: center; gap: 16px">
+<orr-mark size="40"></orr-mark>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<div style="font: 600 28px/1.1 var(--font-brand); letter-spacing: -0.5px">Orrery system · components</div>
+<div class="meta">{{th.name}} · data-theme="{{th.id}}" · tokens.css, components.css, components.js</div>
+</div>
+</header>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 48px">
+
+<section class="sx-sec">
+<div class="eyebrow">Button · orr-button</div>
+<div class="sx-row">
+<orr-button>Spawn agent</orr-button>
+<orr-button variant="outline">Review diff</orr-button>
+<orr-button variant="ghost">Cancel</orr-button>
+<orr-button variant="destructive">Stop session</orr-button>
+<orr-button variant="link">Open logs</orr-button>
+</div>
+<div class="sx-row">
+<orr-button size="sm" icon="plus">New</orr-button>
+<orr-button size="sm" variant="outline" icon="git-branch">main</orr-button>
+<orr-button size="lg" icon="play">Run harness</orr-button>
+<orr-button variant="outline" icon="settings" label="Settings"></orr-button>
+<orr-button variant="ghost" size="sm" icon="more" label="More"></orr-button>
+</div>
+<div class="sx-row">
+<orr-button disabled="">Disabled</orr-button>
+<orr-button variant="outline" disabled="">Disabled</orr-button>
+<orr-button loading="">Pushing</orr-button>
+<orr-button variant="outline" pressed="true" icon="columns">Split</orr-button>
+<orr-button variant="outline" pressed="false" icon="columns">Split</orr-button>
+</div>
+<div class="sx-row">
+<button class="o-btn" type="button">Class form</button>
+<button class="o-btn o-btn--outline o-btn--sm" type="button">.o-btn--outline.o-btn--sm</button>
+<button class="o-btn o-btn--danger" type="button">Delete machine</button>
+</div>
+<div class="sx-row">
+<orr-button-group label="History">
+<orr-button variant="ghost" icon="arrow-left" label="Back"></orr-button>
+<orr-button variant="ghost" icon="arrow-right" label="Forward"></orr-button>
+</orr-button-group>
+<div class="o-btn-group" role="group" aria-label="App">
+<button class="o-btn o-btn--ghost o-btn--icon" type="button" aria-label="Pause"><orr-icon name="pause" size="sm"></orr-icon></button>
+<button class="o-btn o-btn--ghost o-btn--icon" type="button" aria-label="Theme"><orr-icon name="moon" size="sm"></orr-icon></button>
+<button class="o-btn o-btn--ghost o-btn--icon" type="button" aria-label="Settings"><orr-icon name="settings" size="sm"></orr-icon></button>
+</div>
+<span class="sx-cap">button group</span>
+<div style="display: flex; background: var(--panel); border: 1px solid var(--hair)">
+<orr-button variant="caption" icon="arrow-down" label="Hide to tray"></orr-button>
+<orr-button variant="caption" icon="minus" label="Minimize"></orr-button>
+<orr-button variant="caption" icon="square" label="Restore"></orr-button>
+<orr-button variant="caption-close" icon="x" label="Close"></orr-button>
+</div>
+<span class="sx-cap">caption</span>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Icon · orr-icon (sm 14 / md 16 / lg 20)</div>
+<div class="sx-row" style="gap: 14px; color: var(--ink-2)">
+<sc-for list="{{icons}}" as="ic" hint-placeholder-count="40">
+<orr-tooltip text="{{ic}}"><orr-icon name="{{ic}}" size="lg"></orr-icon></orr-tooltip>
+</sc-for>
+</div>
+<div class="sx-row" style="color: var(--ink-2)">
+<orr-icon name="terminal" size="sm"></orr-icon><orr-icon name="terminal"></orr-icon><orr-icon name="terminal" size="lg"></orr-icon>
+<span class="sx-cap">sizes</span>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Status · orr-dot, orr-pill</div>
+<div class="sx-row">
+<orr-dot state="running" pulse=""></orr-dot><span class="sx-cap">running</span>
+<orr-dot state="waiting"></orr-dot><span class="sx-cap">waiting</span>
+<orr-dot state="blocked"></orr-dot><span class="sx-cap">blocked</span>
+<orr-dot state="done"></orr-dot><span class="sx-cap">done</span>
+<orr-dot state="idle"></orr-dot><span class="sx-cap">idle</span>
+<orr-dot state="online"></orr-dot><span class="sx-cap">online</span>
+<orr-dot state="offline"></orr-dot><span class="sx-cap">offline</span>
+</div>
+<div class="sx-row">
+<orr-pill state="running">Running</orr-pill>
+<orr-pill state="waiting">Needs you</orr-pill>
+<orr-pill state="blocked">Failed</orr-pill>
+<orr-pill state="done">Done</orr-pill>
+<orr-pill state="idle">Idle</orr-pill>
+<orr-pill state="online">Online</orr-pill>
+<orr-pill state="offline">Offline</orr-pill>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Chip, kbd, badge</div>
+<div class="sx-row">
+<orr-chip>src/agent</orr-chip>
+<orr-chip icon="file" removable="">plan.md</orr-chip>
+<orr-chip selected="">claude-sonnet</orr-chip>
+<orr-kbd>Ctrl K</orr-kbd>
+<orr-kbd>Ctrl+Shift+P</orr-kbd>
+<orr-kbd>Esc</orr-kbd>
+</div>
+<div class="sx-row">
+<orr-badge tone="add">+128</orr-badge>
+<orr-badge tone="del">−42</orr-badge>
+<orr-badge tone="attn">2 waiting</orr-badge>
+<orr-badge tone="change">M</orr-badge>
+<orr-badge tone="live">live</orr-badge>
+<orr-badge tone="accent">beta</orr-badge>
+<orr-badge>3</orr-badge>
+<orr-badge tone="del" solid="">9</orr-badge>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Tabs · orr-tabs, Segmented · orr-seg</div>
+<orr-tabs value="changes">
+<orr-tab value="chat" icon="message">Chat</orr-tab>
+<orr-tab value="changes" icon="git-pull-request" count="7">Changes</orr-tab>
+<orr-tab value="terminal" icon="terminal">Terminal</orr-tab>
+<orr-tab value="logs" disabled="">Logs</orr-tab>
+</orr-tabs>
+<div class="sx-row">
+<orr-seg value="ask" label="Permission">
+<orr-seg-opt value="ask">Ask</orr-seg-opt>
+<orr-seg-opt value="allow">Allow</orr-seg-opt>
+<orr-seg-opt value="deny">Deny</orr-seg-opt>
+</orr-seg>
+<orr-seg value="split" label="Diff mode">
+<orr-seg-opt value="unified" icon="menu">Unified</orr-seg-opt>
+<orr-seg-opt value="split" icon="columns">Split</orr-seg-opt>
+</orr-seg>
+<orr-seg value="paper" label="Theme">
+<orr-seg-opt value="graphite" icon="moon">Graphite</orr-seg-opt>
+<orr-seg-opt value="paper" icon="sun">Paper</orr-seg-opt>
+</orr-seg>
+</div>
+<div style="width: 360px">
+<orr-seg value="sessions" size="tap" block="" label="Phone view">
+<orr-seg-opt value="sessions">Sessions</orr-seg-opt>
+<orr-seg-opt value="machines">Machines</orr-seg-opt>
+</orr-seg>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Fields · orr-input, orr-textarea, orr-select</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px">
+<orr-input label="Session name" placeholder="fix-login-redirect" hint="Shown in the sidebar and on your phone."></orr-input>
+<orr-input label="Search" icon="search" placeholder="Files, agents, commands"></orr-input>
+<orr-input label="Repository" value="git@github.com:kouji/orrery" error="Cannot reach the remote. Check your SSH key, then retry." mono=""></orr-input>
+<orr-input label="Machine" value="hetzner-fsn1-02" disabled=""></orr-input>
+<orr-select label="Model" value="sonnet">
+<option value="sonnet">claude-sonnet-4.5</option>
+<option value="opus">claude-opus-4.1</option>
+<option value="local">qwen2.5-coder (local)</option>
+</orr-select>
+<orr-textarea label="System prompt" rows="2" placeholder="You are the reviewer agent. Read the diff, then…"></orr-textarea>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Switch · orr-switch, Checkbox · orr-checkbox</div>
+<div class="sx-row" style="gap: 24px">
+<orr-switch checked="">Notify on phone</orr-switch>
+<orr-switch>Auto-approve reads</orr-switch>
+<orr-switch disabled="">Telemetry</orr-switch>
+</div>
+<div class="sx-row" style="gap: 24px">
+<orr-checkbox checked="">Stage all</orr-checkbox>
+<orr-checkbox>Sign commit</orr-checkbox>
+<orr-checkbox indeterminate="">3 of 7 files</orr-checkbox>
+<orr-checkbox disabled="">Force push</orr-checkbox>
+</div>
+<div class="eyebrow" style="margin-top: 8px">Setting row · orr-row</div>
+<div class="o-card" style="padding: 0 16px">
+<orr-set-group heading="Appearance">
+<orr-row label="Density" config="ui.density" hint="Compact fits more rows; comfy is easier to read.">
+<orr-seg value="regular"><orr-seg-opt value="compact">Compact</orr-seg-opt><orr-seg-opt value="regular">Regular</orr-seg-opt><orr-seg-opt value="comfy">Comfy</orr-seg-opt></orr-seg>
+</orr-row>
+<orr-row label="Reduce motion" config="ui.motion" hint="Stops pulses, rises and shimmers."><orr-switch></orr-switch></orr-row>
+</orr-set-group>
+<orr-set-group heading="Updates">
+<orr-row label="Channel" config="update.channel" hint="Beta receives pre-release builds first."><orr-seg value="stable"><orr-seg-opt value="stable">Stable</orr-seg-opt><orr-seg-opt value="beta">Beta</orr-seg-opt></orr-seg></orr-row>
+</orr-set-group>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Menu · orr-menu (icon then text)</div>
+<div class="sx-row" style="align-items: flex-start; gap: 24px">
+<orr-menu label="Agent">
+<orr-menu-label>Agent</orr-menu-label>
+<orr-menu-item icon="edit" shortcut="F2">Rename</orr-menu-item>
+<orr-menu-item icon="copy" shortcut="Ctrl C">Copy session id</orr-menu-item>
+<orr-menu-item icon="external">Open in phone</orr-menu-item>
+<orr-menu-item icon="pause" disabled="">Pause</orr-menu-item>
+<orr-menu-sep></orr-menu-sep>
+<orr-menu-item icon="trash" danger="">Remove agent</orr-menu-item>
+</orr-menu>
+<div style="display: flex; flex-direction: column; gap: 18px; padding-top: 28px">
+<orr-tooltip text="Spawn a new agent (Ctrl N)" open=""><orr-button variant="outline" size="sm" icon="plus">New agent</orr-button></orr-tooltip>
+<span class="sx-cap">orr-tooltip open</span>
+</div>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Toast · orr-toast, Banner · orr-banner</div>
+<orr-toast tone="ok" heading="Pushed to origin">feat/login-redirect · 3 commits<orr-button slot="action" variant="ghost" size="sm">View</orr-button></orr-toast>
+<orr-toast tone="info" heading="Relay reconnected">Your phone can attach again.</orr-toast>
+<orr-toast tone="warn" heading="Context at 82%">Compact the session before the next long task.</orr-toast>
+<orr-toast tone="error" heading="Push rejected">The remote has new commits. Pull, then push again.<orr-button slot="action" variant="outline" size="sm">Pull</orr-button></orr-toast>
+<orr-banner tone="attn">2 agents are waiting for your approval.<orr-button slot="action" size="sm">Review</orr-button></orr-banner>
+<orr-banner tone="error" dismissible="">Machine hetzner-fsn1-02 is offline. Sessions on it are hibernated.</orr-banner>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Loading · orr-skeleton, orr-spinner, Empty · orr-empty</div>
+<div class="o-card" style="padding: 16px; gap: 12px">
+<div class="sx-row"><orr-skeleton circle="" w="28px" h="28px"></orr-skeleton><div style="flex: 1"><orr-skeleton lines="2"></orr-skeleton></div></div>
+<orr-skeleton lines="3"></orr-skeleton>
+</div>
+<div class="sx-row"><orr-spinner size="sm"></orr-spinner><orr-spinner></orr-spinner><orr-spinner size="lg"></orr-spinner><span class="sx-cap">sm · md · lg</span></div>
+<div class="o-card">
+<orr-empty icon="layers" heading="No sessions yet">Start one from the ADE, the CLI, or here.<orr-button slot="action" size="sm" icon="plus">New session</orr-button></orr-empty>
+</div>
+<orr-empty line="">Nothing staged.<orr-button slot="action" variant="link">Stage all</orr-button></orr-empty>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Card · orr-card, List · orr-list, Avatar, Meter</div>
+<orr-card heading="hetzner-fsn1-02" icon="server">
+<orr-pill slot="actions" state="online">Online</orr-pill>
+<div class="sx-row"><span class="meta">CPU</span><div style="flex: 1"><orr-meter value="34"></orr-meter></div><span class="sx-cap">34%</span></div>
+<div class="sx-row"><span class="meta">Context</span><div style="flex: 1"><orr-meter value="82" max="100"></orr-meter></div><span class="sx-cap">82%</span></div>
+<div class="sx-row"><span class="meta">Spend</span><div style="flex: 1"><orr-meter value="19" max="20"></orr-meter></div><span class="sx-cap">$19 / $20</span></div>
+<orr-button slot="foot" variant="outline" size="sm" icon="terminal">Open shell</orr-button>
+</orr-card>
+<orr-list boxed="" label="Agents">
+<orr-item icon="bot" meta="2m" sub="fix-login-redirect">planner</orr-item>
+<orr-item icon="bot" meta="14s" sub="writing tests" selected="">tester</orr-item>
+<orr-item icon="bot" meta="1h" sub="idle">reviewer</orr-item>
+<orr-item icon="bot" disabled="">archived</orr-item>
+</orr-list>
+<div class="sx-row">
+<orr-avatar name="Driss Najih" tone="1"></orr-avatar><orr-avatar name="planner" tone="2"></orr-avatar><orr-avatar name="tester" tone="3"></orr-avatar>
+<orr-avatar name="reviewer" tone="4"></orr-avatar><orr-avatar name="cloud" tone="5"></orr-avatar><orr-avatar name="phone" tone="6"></orr-avatar><orr-avatar name="relay" tone="7"></orr-avatar>
+<orr-avatar name="Kouji Lab" size="lg"></orr-avatar><orr-avatar name="sm" size="sm" square=""></orr-avatar>
+<orr-mark size="24"></orr-mark><orr-mark size="20" wordmark=""></orr-mark><orr-mark size="32" plate=""></orr-mark>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">File tree · orr-filetree (↑ ↓ ← → Enter)</div>
+<div class="o-card" style="max-width: 420px">
+<orr-filetree files="{{tree}}" selected="src/auth/redirect.ts"></orr-filetree>
+</div>
+<orr-filetree files="[]"></orr-filetree>
+<span class="sx-cap">empty state above</span>
+<div class="eyebrow">Changes list · orr-filetree mode="tree" | "flat"</div>
+<div style="display: flex; flex-direction: column; gap: 16px; max-width: 420px">
+<div class="o-card" style="height: 300px"><orr-filetree mode="tree" heading="Changed" files="{{tree}}" selected="src/auth/redirect.ts"></orr-filetree></div>
+<div class="o-card" style="height: 300px"><orr-filetree mode="flat" heading="Changed" files="{{tree}}" selected="src/auth/redirect.ts"></orr-filetree></div>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Diff · orr-diff unified (n / p jumps change)</div>
+<div class="o-card" style="max-height: 360px">
+<orr-diff>
+<pre>--- a/src/auth/redirect.ts
++++ b/src/auth/redirect.ts
+@@ -12,9 +12,11 @@ export function redirectAfterLogin(req: Request) {
+   const target = req.query.next;
+-  if (!target) return "/";
+-  return target;
++  if (!target || !target.startsWith("/")) {
++    return "/";
++  }
++  return safePath(target);
+ }
+
+ export function safePath(p: string) {
+   return p.replace(/\/{2,}/g, "/");
+ }</pre>
+</orr-diff>
+</div>
+</section>
+
+<section class="sx-sec" style="grid-column: 1 / -1">
+<div class="eyebrow">Diff · orr-diff mode="split"</div>
+<div class="o-card" style="max-height: 300px">
+<orr-diff mode="split">
+<pre>+++ b/src/auth/redirect.ts
+@@ -12,6 +12,8 @@
+   const target = req.query.next;
+-  if (!target) return "/";
+-  return target;
++  if (!target || !target.startsWith("/")) {
++    return "/";
++  }
++  return safePath(target);
+ }</pre>
+</orr-diff>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Code · orr-code, Terminal · orr-terminal</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<orr-code lang="rs"><pre>fn main() {
+    let v: Vec&lt;u8&gt; = vec![1, 2]; // bytes
+    println!("{}", v.len());
+}</pre></orr-code>
+<orr-code lang="toml"><pre>[package]
+name = "orrery"
+version = "0.24.6"
+edition = "2021"</pre></orr-code>
+<orr-code lang="json"><pre>{ "agent": "planner", "tokens": 1200, "ok": true }</pre></orr-code>
+<orr-code lang="css"><pre>.o-btn { height: var(--ctl-h); padding: 0 10px; }</pre></orr-code>
+<orr-code lang="md"><pre># Fix redirect
+Use `safePath` and **never** trust `next`.</pre></orr-code>
+</div>
+<orr-code lang="ts" highlight="3"><pre>export function safePath(p: string) {
+  // collapse doubled slashes
+  return p.replace(/\/{2,}/g, "/");
+}</pre></orr-code>
+<orr-terminal prompt="$" cursor="">
+<div>$ orrery run -p "fix the login redirect" --json</div>
+<div class="o-term__line--sys">session 7f3a attached · fixture provider</div>
+<div class="o-term__line--ok">✓ 12 tests passed</div>
+<div class="o-term__line--warn">warn: context at 82%</div>
+<div class="o-term__line--err">error: push rejected (non-fast-forward)</div>
+</orr-terminal>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Chat · orr-message, orr-tool-call, orr-composer</div>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<orr-message kind="user" author="You" time="10:42">Fix the open redirect after login, then run the auth tests.</orr-message>
+<orr-message kind="agent" author="planner" time="10:42">The redirect trusts any <code>next</code> value. I will restrict it to same-origin paths.</orr-message>
+<orr-tool-call name="Edit" state="ok" arg="src/auth/redirect.ts" time="0.4s"></orr-tool-call>
+<orr-tool-call name="Bash" state="running" arg="pnpm vitest run src/auth" open="">RUN  v2.1.4 src/auth
+ ✓ redirect.test.ts (6)</orr-tool-call>
+<orr-tool-call name="Bash" state="error" arg="git push origin HEAD" time="1.2s"></orr-tool-call>
+<orr-tool-call compact="" name="Read" state="ok" arg="src/auth/redirect.ts" meta="1.2k tok · 48 lines"></orr-tool-call>
+<orr-tool-call compact="" name="Bash" state="running" arg="pnpm vitest run src/auth" meta="run 4s"></orr-tool-call>
+<orr-message kind="tool">Read 3 files · 412 lines</orr-message>
+<orr-message kind="system">Session resumed from hibernation</orr-message>
+</div>
+<orr-composer placeholder="Ask, or type / for commands">
+<orr-button slot="tools" variant="ghost" size="sm" icon="paperclip" label="Attach"></orr-button>
+<orr-button slot="tools" variant="ghost" size="sm" icon="at" label="Mention"></orr-button>
+<span slot="meta" class="sx-cap">sonnet · 41%</span>
+</orr-composer>
+<orr-composer busy="" value="Also update the changelog"></orr-composer>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Consent · orr-consent (y / a / n)</div>
+<orr-consent command="rm -rf node_modules &amp;&amp; pnpm install" rule="Bash(pnpm install:*)" age="12s" tool="Bash"></orr-consent>
+<orr-consent command="git push --force-with-lease origin feat/login" age="2m" decided="deny"></orr-consent>
+<div class="eyebrow" style="margin-top: 8px">Status bar · orr-statusbar</div>
+<orr-statusbar>
+<span class="o-status__item"><orr-icon name="git-branch" size="sm"></orr-icon>feat/login-redirect</span>
+<span class="o-status__item"><orr-dot state="running" pulse=""></orr-dot>3 running</span>
+<span class="o-status__item"><orr-dot state="waiting"></orr-dot>1 waiting</span>
+<span slot="right" class="o-status__item"><orr-icon name="relay" size="sm"></orr-icon>relay ok</span>
+<span slot="right" class="o-status__item">UTF-8 · LF</span>
+</orr-statusbar>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Command palette · orr-cmd-palette inline</div>
+<orr-cmd-palette open="" inline="" placeholder="Type a command or search">
+<orr-cmd-item group="Agent" icon="plus" shortcut="Ctrl N">New agent</orr-cmd-item>
+<orr-cmd-item group="Agent" icon="bot" sub="planner · 2m">Switch to planner</orr-cmd-item>
+<orr-cmd-item group="Git" icon="git-commit" sub="3 staged">Commit staged</orr-cmd-item>
+<orr-cmd-item group="Git" icon="arrow-up">Push</orr-cmd-item>
+<orr-cmd-item group="View" icon="sun">Theme: Paper</orr-cmd-item>
+</orr-cmd-palette>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Split button · popover · nav bar item · search trigger</div>
+<div class="sx-row">
+<div class="o-split-btn"><button class="o-btn o-btn--ghost" type="button"><orr-icon name="git-commit" size="sm"></orr-icon>Commit</button><button class="o-btn o-btn--ghost" type="button"><orr-icon name="sparkle" size="sm"></orr-icon>AI message <span class="o-split-btn__chip">~1.2k · $0.004</span></button></div>
+<button class="o-search-trigger" type="button" aria-label="Search everywhere"><orr-icon name="search" size="sm"></orr-icon><span>Search</span><orr-kbd>Ctrl K</orr-kbd></button>
+<orr-button variant="outline" size="sm" icon="terminal">Terminal<orr-kbd>Ctrl `</orr-kbd></orr-button>
+<orr-button size="sm" icon="play">Run<orr-kbd>F5</orr-kbd></orr-button>
+</div>
+<div class="sx-row" style="align-items: flex-start; gap: 24px">
+<div class="o-popover" role="dialog" aria-label="Language servers">
+<div class="o-popover__head"><span class="o-popover__title">Language servers</span><span class="o-popover__meta">2 running</span></div>
+<div class="o-popover__body">
+<div class="o-popover__row"><orr-dot state="running"></orr-dot><span class="grow">typescript-language-server</span><span class="meta">4.3.3</span></div>
+<div class="o-popover__row"><orr-dot state="idle"></orr-dot><span class="grow">rust-analyzer</span><span class="meta">stopped</span></div>
+</div>
+<div class="o-popover__foot"><a href="#">Manage extensions</a></div>
+</div>
+<orr-list bar="" label="Extensions sections" style="width: 200px">
+<orr-item icon="puzzle" selected="">Installed</orr-item>
+<orr-item icon="download">Marketplace</orr-item>
+<orr-item icon="refresh">Updates</orr-item>
+</orr-list>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Page head · .o-page-head</div>
+<header class="o-page-head o-page-head--rule">
+<span class="o-page-head__eyebrow">Settings</span>
+<div class="o-page-head__row">
+<h2 class="o-page-head__title o-page-head__title--sm">Permissions</h2>
+<div class="o-page-head__actions"><button class="o-btn o-btn--outline o-btn--sm" type="button">Reset</button><button class="o-btn o-btn--sm" type="button">Save</button></div>
+</div>
+<p class="o-page-head__sub">What agents may run without asking. Rules apply to every session on this machine.</p>
+<div class="o-page-head__meta"><span>12 rules</span><span>Edited 2m ago</span></div>
+</header>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Table · .o-table</div>
+<table class="o-table">
+<thead><tr><th>Prop</th><th>Type</th><th>Default</th></tr></thead>
+<tbody>
+<tr><td class="o-table__key">variant</td><td>default · outline · ghost · destructive · link</td><td class="o-table__muted">default</td></tr>
+<tr><td class="o-table__key">size</td><td>sm · md · lg · tap</td><td class="o-table__muted">md</td></tr>
+<tr><td class="o-table__key">loading</td><td>boolean</td><td class="o-table__muted">absent</td></tr>
+</tbody>
+</table>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Dialog · orr-dialog open, in a .o-sheet-host frame</div>
+<div class="o-sheet-host" style="height: 380px; border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--bg)">
+<orr-dialog open="" heading="Close account" sub="This cannot be undone." icon="trash" tone="danger" size="sm" nofocus="">
+<p style="margin: 0">Your 3 machines are deleted and running sessions end. Local repositories are not touched.</p>
+<orr-input label="Type your email to confirm" placeholder="you@example.com"></orr-input>
+<span slot="foot" class="o-hint" style="margin-right: auto">Esc to cancel</span>
+<orr-button slot="foot" variant="ghost">Cancel</orr-button>
+<orr-button slot="foot" variant="destructive">Close account</orr-button>
+</orr-dialog>
+</div>
+</section>
+
+<section class="sx-sec">
+<div class="eyebrow">Sheet · orr-sheet open, phone width 390</div>
+<div class="o-sheet-host" style="width: 390px; height: 480px; border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--bg)">
+<orr-sheet open="" heading="Allow this command?" nofocus="">
+<div class="o-consent__cmd">pnpm vitest run src/auth</div>
+<span class="meta">Requested by tester · 8s ago</span>
+<orr-button slot="foot" variant="outline" size="lg">Deny</orr-button>
+<orr-button slot="foot" size="lg">Allow once</orr-button>
+</orr-sheet>
+</div>
+<div class="eyebrow">Phone tab bar · orr-tabbar</div>
+<div style="width: 390px; border: 1px solid var(--hair); border-radius: var(--r-lg); overflow: hidden">
+<orr-tabbar value="sessions" label="Sections">
+<orr-tabbar-item value="sessions" icon="message">Sessions</orr-tabbar-item>
+<orr-tabbar-item value="machines" icon="server" badge="2">Machines</orr-tabbar-item>
+<orr-tabbar-item value="settings" icon="settings">Settings</orr-tabbar-item>
+</orr-tabbar>
+</div>
+</section>
+
+</div>
+</div>
+</sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2560,"height":6080}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const files = [
+      { path: 'src/auth/redirect.ts', status: 'M', add: 5, del: 2 },
+      { path: 'src/auth/redirect.test.ts', status: 'A', add: 48 },
+      { path: 'src/auth/session.ts', status: 'M', add: 1, del: 1 },
+      { path: 'src/legacy/login.ts', status: 'D', del: 120 },
+      { path: 'docs/auth.md', status: 'R', from: 'docs/login.md', add: 3, del: 3 },
+      { path: 'package.json', status: 'M', add: 1, del: 1 }
+    ];
+    return {
+      themes: [{ id: 'graphite', name: 'Graphite' }, { id: 'paper', name: 'Paper' }],
+      icons: ['check','x','plus','minus','chevron-down','chevron-up','chevron-left','chevron-right','search','terminal','shield','git-branch','git-commit','git-pull-request','file','folder','folder-open','play','pause','square','stop','bell','settings','layers','columns','message','send','copy','external','more','user','cloud','server','relay','phone','sun','moon','maximize','minimize','arrow-up','arrow-down','arrow-left','arrow-right','alert','info','check-circle','x-circle','trash','edit','refresh','clock','lock','eye','download','upload','menu','filter','sparkle','bot','cpu','globe','link','key','help','home','paperclip','at','zap','puzzle','history','panel-left','panel-right','grip','monitor','repo'],
+      tree: JSON.stringify(files)
+    };
+  }
+}
+</script>
+</body>
+</html>

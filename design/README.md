@@ -6,12 +6,15 @@ a snapshot of it, refreshed on request.
 - `canvas.json`: the canvas index (artboards, their frames, order, notes).
 - `*.dc.html`: one file per artboard (a Design Component page). They render inside the canvas
   editor; on their own they lack its `support.js` runtime.
+- `system/`: the shared design system every artboard links: `tokens.css`, `base.css`, `layout.css`,
+  `components.css` and `components.js`. `components.css` is the master; after editing it, run
+  `node system/embed-css.mjs` to re-embed it into `components.js`.
 
 | Prefix | What |
 |---|---|
-| `Main`, `Tokens-*` | Overview and tokens |
+| `Main`, `Tokens-*`, `System-00` | Overview, tokens, shared components |
 | `ADE-00…14` | ADE design system: principles, color, type, shape, motion, brand, components, shell, keys, git, updates, extensions |
-| `App-*` | ADE screens |
+| `App-*` | ADE screens (`App-00` Agent mode prototype, `App-01` Agent mode, `App-02` IDE mode, …) |
 | `H1-Chrome-*`, `H1-Content-*` | Harness Tier 1 elements (TUI) |
 | `H2-*` | Harness interactions: agent, context, sessions, input, feedback |
 | `HS-Screen-*`, `HX-*` | Full TUI screens; light and system themes |
@@ -26,4 +29,4 @@ Claude Design export (2026-10-11):
 
 When a generator moves to reading the canvas, its frozen copy goes.
 
-Synced 2026-10-11 from canvas version `1791756423-eb07`.
+Synced 2026-10-14 from canvas version `1791928110-55e8`.

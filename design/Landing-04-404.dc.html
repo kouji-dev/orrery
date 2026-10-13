@@ -4,47 +4,46 @@
 <meta charset="utf-8">
 <title>Orrery landing — 404</title>
 <script src="./support.js"></script>
+<link rel="stylesheet" href="system/tokens.css">
+<link rel="stylesheet" href="system/base.css">
+<link rel="stylesheet" href="system/layout.css">
+<link rel="stylesheet" href="system/components.css">
+<script src="system/components.js"></script>
 </head>
 <body>
 <x-dc>
 <helmet>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@400;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
 <style>
 body{margin:0}
 
-  :root{
-    --bg:#07080d; --ink:#e8ebf2; --ink-2:#aab2c5; --ink-3:#6b7488; --ink-4:#444b5e;
-    --hair:rgba(255,255,255,.07); --panel:#0e1018;
-    --accent:#a855f7; --grad:linear-gradient(100deg,#ff5d9e,#a855f7,#22d3ee);
-    --mono:'JetBrains Mono',ui-monospace,monospace; --disp:'Space Grotesk',var(--mono);
-  }
   *{box-sizing:border-box;margin:0;padding:0;}
-  body{min-height:100vh;background:var(--bg);color:var(--ink);font-family:var(--disp);
+  body{min-height:100vh;background:var(--bg);color:var(--ink);font-family:var(--font-brand);
     -webkit-font-smoothing:antialiased;display:flex;align-items:center;justify-content:center;padding:40px 22px;
     background-image:linear-gradient(rgba(255,255,255,.02) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.02) 1px,transparent 1px);
     background-size:38px 38px;}
   body::before{content:'';position:absolute;top:0;left:0;right:0;height:620px;pointer-events:none;
     background:radial-gradient(46% 70% at 50% -10%,rgba(168,85,247,.16),transparent 66%);}
   main{position:relative;width:100%;max-width:620px;}
-  .code{font-family:var(--mono);font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink-4);
+  .code{font-family:var(--font-mono);font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink-4);
     display:flex;align-items:center;gap:14px;margin-bottom:16px;}
   .code::after{content:'';flex:1;height:1px;background:var(--hair);}
   h1{font-weight:600;font-size:clamp(28px,6vw,42px);line-height:1.06;letter-spacing:-.022em;}
-  .grad{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;}
+  .grad{background:linear-gradient(100deg, var(--brand-1), var(--brand-2), var(--brand-3));-webkit-background-clip:text;background-clip:text;color:transparent;}
   p{margin-top:16px;color:var(--ink-2);line-height:1.6;font-size:15.5px;}
   ul{margin:26px 0 0;list-style:none;display:grid;gap:2px;}
   li a{display:flex;align-items:baseline;gap:12px;padding:11px 14px;border:1px solid transparent;border-radius:8px;
     color:var(--ink);text-decoration:none;transition:background .15s,border-color .15s;}
   li a:hover{background:var(--panel);border-color:var(--hair);}
-  li a .k{font-family:var(--mono);font-size:12.5px;color:var(--accent);min-width:132px;}
+  li a .k{font-family:var(--font-mono);font-size:12.5px;color:var(--accent);min-width:132px;}
   li a .d{color:var(--ink-3);font-size:14px;}
   pre{margin-top:28px;padding:16px;background:var(--panel);border:1px solid var(--hair);border-radius:8px;
-    font-family:var(--mono);font-size:12.5px;line-height:1.75;color:var(--ink-3);overflow-x:auto;}
+    font-family:var(--font-mono);font-size:12.5px;line-height:1.75;color:var(--ink-3);overflow-x:auto;}
   @media(max-width:520px){ li a{flex-direction:column;gap:3px} li a .k{min-width:0} }
 
 </style>
 </helmet>
-<div style="width: 1440px; min-height: 900px; box-sizing: border-box; position: relative; overflow: hidden; background: #07080d; color: #e8ebf2; font-family: 'Space Grotesk', 'JetBrains Mono', ui-monospace, monospace; background-image: linear-gradient(rgba(255,255,255,.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.02) 1px, transparent 1px); background-size: 38px 38px">
+<div style="width: 1440px; min-height: 900px; box-sizing: border-box; position: relative; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font-brand); background-image: linear-gradient(rgba(255,255,255,.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.02) 1px, transparent 1px); background-size: 38px 38px">
 
 <main>
   <div class="code">HTTP 404 · Not found</div>

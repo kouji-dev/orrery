@@ -4,55 +4,48 @@
 <meta charset="utf-8">
 <title>Orrery landing — Changelog</title>
 <script src="./support.js"></script>
+<link rel="stylesheet" href="system/tokens.css">
+<link rel="stylesheet" href="system/base.css">
+<link rel="stylesheet" href="system/layout.css">
+<link rel="stylesheet" href="system/components.css">
+<script src="system/components.js"></script>
 </head>
 <body>
 <x-dc>
 <helmet>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
 <style>
 body{margin:0}
 
-  :root{
-    --bg:#07080d; --panel:#0e1018; --panel-2:#11141e; --panel-3:#161a26;
-    --hair:rgba(255,255,255,.07); --hair-2:rgba(255,255,255,.12);
-    --ink:#e8ebf2; --ink-2:#aab2c5; --ink-3:#6b7488; --ink-4:#444b5e;
-    --accent:#a855f7; --accent-2:#22d3ee;
-    --mono:'JetBrains Mono',ui-monospace,monospace;
-    --disp:'Space Grotesk',var(--mono);
-    --grad:linear-gradient(100deg,#ff5d9e,#a855f7,#22d3ee);
-  }
   *{box-sizing:border-box;margin:0;padding:0;}
   html{scroll-behavior:smooth;}
-  body{background:var(--bg);color:var(--ink);font-family:var(--disp);position:relative;overflow-x:hidden;-webkit-font-smoothing:antialiased;
+  body{background:var(--bg);color:var(--ink);font-family:var(--font-brand);position:relative;overflow-x:hidden;-webkit-font-smoothing:antialiased;
     background-image:linear-gradient(rgba(255,255,255,.02) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.02) 1px,transparent 1px);
     background-size:38px 38px;}
   body::before{content:'';position:absolute;top:0;left:0;right:0;height:560px;pointer-events:none;z-index:0;
     background:radial-gradient(44% 100% at 50% -10%,rgba(168,85,247,.16),transparent 70%);}
   a{color:inherit;text-decoration:none;}
-  .grad{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;}
-  .wm{font-family:var(--disp);font-weight:600;letter-spacing:-.01em;color:var(--ink);font-size:18px;} .wm .o{color:var(--accent);}
+  .grad{background:linear-gradient(100deg, var(--brand-1), var(--brand-2), var(--brand-3));-webkit-background-clip:text;background-clip:text;color:transparent;}
+  .wm{font-family:var(--font-brand);font-weight:600;letter-spacing:-.01em;color:var(--ink);font-size:18px;} .wm .o{color:var(--accent);}
 
   /* nav (matches home) */
   .nav{position:sticky;top:0;z-index:50;background:rgba(8,9,14,.72);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--hair);}
   .nav-in{max-width:1080px;margin:0 auto;padding:15px clamp(20px,5vw,48px);display:flex;align-items:center;gap:18px;}
   .nav-brand{display:flex;align-items:center;gap:9px;}
   .nav-links{display:flex;gap:26px;margin-left:16px;}
-  .nav-links a{font-family:var(--mono);font-size:12.5px;color:var(--ink-3);transition:color .14s;}
+  .nav-links a{font-family:var(--font-mono);font-size:12.5px;color:var(--ink-3);transition:color .14s;}
   .nav-links a:hover,.nav-links a.on{color:var(--ink);}
   .nav-r{margin-left:auto;display:flex;align-items:center;gap:12px;}
-  .btn-dl{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 16px;border-radius:9px;font-family:var(--disp);font-weight:600;font-size:13px;
-    color:#15040d;background:linear-gradient(180deg,#cf95ff,#a855f7);box-shadow:0 0 26px -8px rgba(168,85,247,.7),inset 0 1px 0 rgba(255,255,255,.4);}
-  .btn-dl:hover{filter:brightness(1.07);}
-  .btn-dl .sub{font-family:var(--mono);font-weight:400;font-size:11px;opacity:.65;padding-left:8px;border-left:1px solid rgba(0,0,0,.22);}
+  .btn-dl .sub{font-family:var(--font-mono);font-weight:400;font-size:11px;opacity:.65;padding-left:8px;border-left:1px solid rgba(0,0,0,.22);}
 
   /* header */
   .cl-head{max-width:880px;margin:0 auto;padding:clamp(56px,8vw,86px) clamp(20px,5vw,48px) 0;}
-  .cl-eyebrow{display:inline-flex;align-items:center;gap:9px;font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3);
+  .cl-eyebrow{display:inline-flex;align-items:center;gap:9px;font-family:var(--font-mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3);
     padding:6px 13px;border:1px solid var(--hair-2);border-radius:999px;background:rgba(255,255,255,.02);}
-  .cl-eyebrow .d{width:7px;height:7px;border-radius:50%;background:var(--accent-2);box-shadow:0 0 10px 1px rgba(34,211,238,.7);}
-  .cl-h1{font-family:var(--disp);font-weight:600;font-size:clamp(38px,6vw,58px);letter-spacing:-.03em;margin-top:22px;line-height:1.02;}
+  .cl-eyebrow .d{width:7px;height:7px;border-radius:50%;background:var(--brand-3);box-shadow:0 0 10px 1px rgba(34,211,238,.7);}
+  .cl-h1{font-family:var(--font-brand);font-weight:600;font-size:clamp(38px,6vw,58px);letter-spacing:-.03em;margin-top:22px;line-height:1.02;}
   .cl-sub{font-size:16px;line-height:1.6;color:var(--ink-2);max-width:560px;margin-top:18px;}
-  .cl-meta{font-family:var(--mono);font-size:11.5px;color:var(--ink-4);margin-top:16px;display:flex;align-items:center;gap:8px;}
+  .cl-meta{font-family:var(--font-mono);font-size:11.5px;color:var(--ink-4);margin-top:16px;display:flex;align-items:center;gap:8px;}
   .cl-meta code{color:var(--ink-2);}
 
   /* releases */
@@ -61,35 +54,33 @@ body{margin:0}
   .rel:first-child{border-top:none;}
   .rel-side{position:relative;}
   .rel-ver{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
-  .rel-tag{font-family:var(--disp);font-weight:600;font-size:24px;letter-spacing:-.01em;color:var(--ink);font-variant-numeric:tabular-nums;}
-  .rel-badge{font-family:var(--mono);font-size:8.5px;font-weight:700;letter-spacing:.12em;padding:2px 7px;border-radius:999px;}
-  .rel-badge.beta{color:var(--accent-2);border:1px solid color-mix(in srgb,var(--accent-2) 42%,transparent);background:color-mix(in srgb,var(--accent-2) 12%,transparent);}
-  .rel-badge.dev{color:#f5c451;border:1px solid color-mix(in srgb,#f5c451 42%,transparent);background:color-mix(in srgb,#f5c451 12%,transparent);}
-  .rel-date{font-family:var(--mono);font-size:11.5px;color:var(--ink-4);margin-top:9px;}
-  .rel-tagref{font-family:var(--mono);font-size:10.5px;color:var(--ink-4);margin-top:4px;display:flex;align-items:center;gap:5px;}
+  .rel-tag{font-family:var(--font-brand);font-weight:600;font-size:24px;letter-spacing:-.01em;color:var(--ink);font-variant-numeric:tabular-nums;}
+  .rel-badge{font-family:var(--font-mono);font-size:8.5px;font-weight:700;letter-spacing:.12em;padding:2px 7px;border-radius:999px;}
+  .rel-badge.beta{color:var(--brand-3);border:1px solid color-mix(in srgb,var(--brand-3) 42%,transparent);background:color-mix(in srgb,var(--brand-3) 12%,transparent);}
+  .rel-badge.dev{color:var(--sem-attn);border:1px solid color-mix(in srgb,var(--sem-attn) 42%,transparent);background:color-mix(in srgb,var(--sem-attn) 12%,transparent);}
+  .rel-date{font-family:var(--font-mono);font-size:11.5px;color:var(--ink-4);margin-top:9px;}
+  .rel-tagref{font-family:var(--font-mono);font-size:10.5px;color:var(--ink-4);margin-top:4px;display:flex;align-items:center;gap:5px;}
   .rel-summary{font-size:13.5px;line-height:1.55;color:var(--ink-2);margin-top:14px;max-width:230px;text-wrap:pretty;}
   .rel-list{display:flex;flex-direction:column;}
   .commit{display:grid;grid-template-columns:auto auto 1fr;gap:11px;align-items:baseline;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.04);}
   .commit:last-child{border-bottom:none;}
-  .c-type{font-family:var(--mono);font-size:9.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:5px;white-space:nowrap;align-self:center;}
-  .c-type.feat{color:#22d3ee;background:rgba(34,211,238,.12);}
-  .c-type.fix{color:#34e0a1;background:rgba(52,224,161,.12);}
-  .c-type.perf{color:#c084fc;background:rgba(192,132,252,.14);}
-  .c-type.refactor{color:#a855f7;background:rgba(168,85,247,.14);}
-  .c-type.chore,.c-type.ci,.c-type.docs,.c-type.test,.c-type.build{color:#8b94a8;background:rgba(255,255,255,.05);}
-  .c-hash{font-family:var(--mono);font-size:11px;color:var(--ink-4);align-self:center;}
+  .c-type{font-family:var(--font-mono);font-size:9.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:5px;white-space:nowrap;align-self:center;}
+  .c-type.feat{color:var(--brand-3);background:rgba(34,211,238,.12);}
+  .c-type.fix{color:var(--sem-add);background:rgba(52,224,161,.12);}
+  .c-type.perf{color:var(--accent-ink);background:rgba(192,132,252,.14);}
+  .c-type.refactor{color:var(--accent);background:rgba(168,85,247,.14);}
+  .c-type.chore,.c-type.ci,.c-type.docs,.c-type.test,.c-type.build{color:var(--ink-3);background:rgba(255,255,255,.05);}
+  .c-hash{font-family:var(--font-mono);font-size:11px;color:var(--ink-4);align-self:center;}
   .c-msg{font-size:13.5px;line-height:1.5;color:var(--ink);text-wrap:pretty;}
-  .c-msg .scope{color:var(--accent);font-family:var(--mono);font-size:12px;}
-  .c-msg .by{color:var(--ink-4);font-family:var(--mono);font-size:11px;margin-left:6px;}
+  .c-msg .scope{color:var(--accent);font-family:var(--font-mono);font-size:12px;}
+  .c-msg .by{color:var(--ink-4);font-family:var(--font-mono);font-size:11px;margin-left:6px;}
 
   .cl-more{max-width:880px;margin:0 auto;padding:0 clamp(20px,5vw,48px) 80px;display:flex;justify-content:center;}
-  .btn-more{font-family:var(--mono);font-size:12px;color:var(--ink-2);background:rgba(255,255,255,.03);border:1px solid var(--hair-2);border-radius:9px;padding:11px 22px;cursor:pointer;transition:color .14s,border-color .14s,background .14s;}
-  .btn-more:hover{color:var(--ink);border-color:var(--accent);background:rgba(168,85,247,.08);}
 
   .cl-foot{max-width:880px;margin:0 auto;padding:28px clamp(20px,5vw,48px) 60px;border-top:1px solid var(--hair);
     display:flex;align-items:center;gap:18px;flex-wrap:wrap;}
-  .cl-foot .l{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:12px;color:var(--ink-3);}
-  .cl-foot .r{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--ink-4);}
+  .cl-foot .l{display:flex;align-items:center;gap:8px;font-family:var(--font-mono);font-size:12px;color:var(--ink-3);}
+  .cl-foot .r{margin-left:auto;font-family:var(--font-mono);font-size:11px;color:var(--ink-4);}
 
   @media (max-width:680px){
     .nav-links{display:none;}
@@ -101,12 +92,12 @@ body{margin:0}
 
 </style>
 </helmet>
-<div style="width: 1440px; min-height: 900px; box-sizing: border-box; position: relative; overflow: hidden; background: #07080d; color: #e8ebf2; font-family: 'Space Grotesk', 'JetBrains Mono', ui-monospace, monospace; background-image: linear-gradient(rgba(255,255,255,.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.02) 1px, transparent 1px); background-size: 38px 38px">
+<div style="width: 1440px; min-height: 900px; box-sizing: border-box; position: relative; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font-brand); background-image: linear-gradient(rgba(255,255,255,.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.02) 1px, transparent 1px); background-size: 38px 38px">
 
 <header class="nav scrolled" style="position: static;">
   <div class="nav-in">
     <a class="nav-brand" href="index.html">
-      <svg width="24" height="24" viewBox="0 0 100 100"><defs><linearGradient id="m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff5d9e"></stop><stop offset=".5" stop-color="#a855f7"></stop><stop offset="1" stop-color="#22d3ee"></stop></linearGradient><radialGradient id="mc"><stop offset="0" stop-color="#fff"></stop><stop offset=".45" stop-color="#a855f7"></stop><stop offset="1" stop-color="#a855f7" stop-opacity="0"></stop></radialGradient></defs><path id="mp" fill="none" stroke="url(#m)" stroke-width="6" stroke-linejoin="round" d="M85.00 50.00 L84.82 48.83 L84.30 47.71 L83.43 46.68 L82.25 45.80 L80.77 45.10 L79.03 44.62 L77.08 44.39 L74.94 44.43 L72.67 44.77 L70.33 45.42 L67.95 46.37 L65.58 47.62 L63.29 49.17 L61.12 50.98 L59.10 53.03 L57.28 55.29 L55.69 57.72 L54.37 60.27 L53.32 62.90 L52.56 65.56 L52.09 68.19 L51.92 70.75 L52.04 73.18 L52.41 75.44 L53.03 77.48 L53.85 79.28 L54.85 80.78 L55.97 81.97 L57.18 82.82 L58.42 83.33 L59.65 83.48 L60.82 83.29 L61.87 82.76 L62.78 81.91 L63.48 80.77 L63.96 79.37 L64.17 77.75 L64.09 75.95 L63.70 74.02 L63.00 72.00 L61.98 69.95 L60.64 67.91 L59.00 65.95 L57.08 64.09 L54.90 62.38 L52.51 60.87 L49.93 59.59 L47.22 58.56 L44.42 57.80 L41.58 57.33 L38.76 57.14 L35.99 57.24 L33.35 57.61 L30.86 58.24 L28.59 59.10 L26.55 60.16 L24.80 61.38 L23.35 62.71 L22.23 64.12 L21.44 65.56 L21.00 66.97 L20.91 68.31 L21.14 69.52 L21.68 70.57 L22.52 71.41 L23.60 72.01 L24.90 72.33 L26.38 72.35 L27.99 72.05 L29.67 71.42 L31.39 70.45 L33.09 69.16 L34.73 67.55 L36.25 65.65 L37.62 63.48 L38.79 61.08 L39.74 58.49 L40.43 55.74 L40.86 52.90 L41.00 50.00 L40.86 47.10 L40.43 44.26 L39.74 41.51 L38.79 38.92 L37.62 36.52 L36.25 34.35 L34.73 32.45 L33.09 30.84 L31.39 29.55 L29.67 28.58 L27.99 27.95 L26.38 27.65 L24.90 27.67 L23.60 27.99 L22.52 28.59 L21.68 29.43 L21.14 30.48 L20.91 31.69 L21.00 33.03 L21.44 34.44 L22.23 35.88 L23.35 37.29 L24.80 38.62 L26.55 39.84 L28.59 40.90 L30.86 41.76 L33.35 42.39 L35.99 42.76 L38.76 42.86 L41.58 42.67 L44.42 42.20 L47.22 41.44 L49.93 40.41 L52.51 39.13 L54.90 37.62 L57.08 35.91 L59.00 34.05 L60.64 32.09 L61.98 30.05 L63.00 28.00 L63.70 25.98 L64.09 24.05 L64.17 22.25 L63.96 20.63 L63.48 19.23 L62.78 18.09 L61.87 17.24 L60.82 16.71 L59.65 16.52 L58.42 16.67 L57.18 17.18 L55.97 18.03 L54.85 19.22 L53.85 20.72 L53.03 22.52 L52.41 24.56 L52.04 26.82 L51.92 29.25 L52.09 31.81 L52.56 34.44 L53.32 37.10 L54.37 39.73 L55.69 42.28 L57.28 44.71 L59.10 46.97 L61.12 49.02 L63.29 50.83 L65.58 52.38 L67.95 53.63 L70.33 54.58 L72.67 55.23 L74.94 55.57 L77.08 55.61 L79.03 55.38 L80.77 54.90 L82.25 54.20 L83.43 53.32 L84.30 52.29 L84.82 51.17 L85.00 50.00 Z"></path><circle cx="50" cy="50" r="13" fill="url(#mc)"></circle></svg>
+      <orr-mark size="24"></orr-mark>
       <span class="wm"><span class="o">O</span>rrery</span>
     </a>
     <nav class="nav-links">
@@ -114,7 +105,7 @@ body{margin:0}
       <a href="changelog.html" class="on">Changelog</a>
     </nav>
     <div class="nav-r">
-      <a class="btn-dl" href="https://github.com/kouji-dev/orrery-releases/releases/latest" target="_blank" rel="noopener"><span>Download</span><span class="sub js-ver">v0.24.9</span></a>
+      <a class="o-btn o-btn--default btn-dl" href="https://github.com/kouji-dev/orrery-releases/releases/latest" target="_blank" rel="noopener"><span>Download</span><span class="sub js-ver">v0.24.9</span></a>
     </div>
   </div>
 </header>
@@ -127,11 +118,11 @@ body{margin:0}
 </section>
 
 <main class="cl-body" id="releases"><section class="rel"><div class="rel-side"><div class="rel-ver"><span class="rel-tag">v0.24.9</span><span class="rel-badge beta">BETA</span></div><div class="rel-date">September 19, 2026</div><div class="rel-tagref">⎇ v0.24.9 · f205403</div><p class="rel-summary">the commit/compare split keeps the pane's full height when folders collapse</p></div><div class="rel-list"><div class="commit"><span class="c-type fix">fix</span><span class="c-hash">8094ba2</span><span class="c-msg"><span class="scope">diff:</span> the commit/compare split keeps the pane's full height when folders collapse</span></div></div></section><section class="rel"><div class="rel-side"><div class="rel-ver"><span class="rel-tag">v0.24.8</span><span class="rel-badge beta">BETA</span></div><div class="rel-date">September 18, 2026</div><div class="rel-tagref">⎇ v0.24.8 · b30b889</div><p class="rel-summary">one changed-file list for every diff surface; compare header names its commits</p></div><div class="rel-list"><div class="commit"><span class="c-type ci">ci</span><span class="c-hash">f548c2b</span><span class="c-msg"><span class="scope">release:</span> park the macOS build until the Mac app is ready</span></div><div class="commit"><span class="c-type feat">feat</span><span class="c-hash">9cc5dd3</span><span class="c-msg"><span class="scope">git:</span> one changed-file list for every diff surface; compare header names its commits</span></div></div></section><section class="rel"><div class="rel-side"><div class="rel-ver"><span class="rel-tag">v0.24.7</span><span class="rel-badge beta">BETA</span></div><div class="rel-date">September 17, 2026</div><div class="rel-tagref">⎇ v0.24.7 · b475ebe</div><p class="rel-summary">markdown fence syntax highlighting; fix diagram full size and edge-clipped context menus</p></div><div class="rel-list"><div class="commit"><span class="c-type feat">feat</span><span class="c-hash">0d891d1</span><span class="c-msg">markdown fence syntax highlighting; fix diagram full size and edge-clipped context menus</span></div></div></section><section class="rel"><div class="rel-side"><div class="rel-ver"><span class="rel-tag">v0.24.6</span><span class="rel-badge beta">BETA</span></div><div class="rel-date">September 17, 2026</div><div class="rel-tagref">⎇ v0.24.6 · e151756</div><p class="rel-summary">edit a spawned agent; fix three long-failing specs</p></div><div class="rel-list"><div class="commit"><span class="c-type feat">feat</span><span class="c-hash">06359d3</span><span class="c-msg">edit a spawned agent; fix three long-failing specs</span></div></div></section></main>
-<div class="cl-more" id="moreWrap" style="display: flex;"><button class="btn-more" id="loadMore" type="button">Load more</button></div>
+<div class="cl-more" id="moreWrap" style="display: flex;"><button class="o-btn o-btn--outline o-btn--lg btn-more" id="loadMore" type="button">Load more</button></div>
 
 <footer class="cl-foot">
   <span class="l">
-    <svg width="18" height="18" viewBox="0 0 100 100"><defs><linearGradient id="fm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff5d9e"></stop><stop offset=".5" stop-color="#a855f7"></stop><stop offset="1" stop-color="#22d3ee"></stop></linearGradient></defs><path id="fmp" fill="none" stroke="url(#fm)" stroke-width="6" stroke-linejoin="round" d="M85.00 50.00 L84.82 48.83 L84.30 47.71 L83.43 46.68 L82.25 45.80 L80.77 45.10 L79.03 44.62 L77.08 44.39 L74.94 44.43 L72.67 44.77 L70.33 45.42 L67.95 46.37 L65.58 47.62 L63.29 49.17 L61.12 50.98 L59.10 53.03 L57.28 55.29 L55.69 57.72 L54.37 60.27 L53.32 62.90 L52.56 65.56 L52.09 68.19 L51.92 70.75 L52.04 73.18 L52.41 75.44 L53.03 77.48 L53.85 79.28 L54.85 80.78 L55.97 81.97 L57.18 82.82 L58.42 83.33 L59.65 83.48 L60.82 83.29 L61.87 82.76 L62.78 81.91 L63.48 80.77 L63.96 79.37 L64.17 77.75 L64.09 75.95 L63.70 74.02 L63.00 72.00 L61.98 69.95 L60.64 67.91 L59.00 65.95 L57.08 64.09 L54.90 62.38 L52.51 60.87 L49.93 59.59 L47.22 58.56 L44.42 57.80 L41.58 57.33 L38.76 57.14 L35.99 57.24 L33.35 57.61 L30.86 58.24 L28.59 59.10 L26.55 60.16 L24.80 61.38 L23.35 62.71 L22.23 64.12 L21.44 65.56 L21.00 66.97 L20.91 68.31 L21.14 69.52 L21.68 70.57 L22.52 71.41 L23.60 72.01 L24.90 72.33 L26.38 72.35 L27.99 72.05 L29.67 71.42 L31.39 70.45 L33.09 69.16 L34.73 67.55 L36.25 65.65 L37.62 63.48 L38.79 61.08 L39.74 58.49 L40.43 55.74 L40.86 52.90 L41.00 50.00 L40.86 47.10 L40.43 44.26 L39.74 41.51 L38.79 38.92 L37.62 36.52 L36.25 34.35 L34.73 32.45 L33.09 30.84 L31.39 29.55 L29.67 28.58 L27.99 27.95 L26.38 27.65 L24.90 27.67 L23.60 27.99 L22.52 28.59 L21.68 29.43 L21.14 30.48 L20.91 31.69 L21.00 33.03 L21.44 34.44 L22.23 35.88 L23.35 37.29 L24.80 38.62 L26.55 39.84 L28.59 40.90 L30.86 41.76 L33.35 42.39 L35.99 42.76 L38.76 42.86 L41.58 42.67 L44.42 42.20 L47.22 41.44 L49.93 40.41 L52.51 39.13 L54.90 37.62 L57.08 35.91 L59.00 34.05 L60.64 32.09 L61.98 30.05 L63.00 28.00 L63.70 25.98 L64.09 24.05 L64.17 22.25 L63.96 20.63 L63.48 19.23 L62.78 18.09 L61.87 17.24 L60.82 16.71 L59.65 16.52 L58.42 16.67 L57.18 17.18 L55.97 18.03 L54.85 19.22 L53.85 20.72 L53.03 22.52 L52.41 24.56 L52.04 26.82 L51.92 29.25 L52.09 31.81 L52.56 34.44 L53.32 37.10 L54.37 39.73 L55.69 42.28 L57.28 44.71 L59.10 46.97 L61.12 49.02 L63.29 50.83 L65.58 52.38 L67.95 53.63 L70.33 54.58 L72.67 55.23 L74.94 55.57 L77.08 55.61 L79.03 55.38 L80.77 54.90 L82.25 54.20 L83.43 53.32 L84.30 52.29 L84.82 51.17 L85.00 50.00 Z"></path><circle cx="50" cy="50" r="13" fill="#a855f7" opacity=".5"></circle></svg>
+    <orr-mark size="18"></orr-mark>
     Orrery
   </span>
   <span class="r">© 2026 Orrery · <span class="js-ver">v0.24.9</span> · Windows 10/11</span>

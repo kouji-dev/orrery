@@ -1,0 +1,1282 @@
+/* Orrery design system — web components (v1, 2026-10-13).
+   Custom elements, prefix orr-. Shadow DOM + <slot>s: light-DOM children (React-owned) are never touched.
+   Each shadow root adopts the embedded components.css (no URL); tokens inherit through the shadow boundary.
+   Attributes are strings, booleans present/absent. Events: CustomEvent, bubbles + composed:
+     orr-change {value}   orr-close   orr-select {value | path | line}   (+ orr-submit / orr-stop on orr-composer)
+   Keys are handled inside each component only; there is no global keydown listener. No dependencies. */
+(() => {
+  if (window.customElements && customElements.get('orr-button')) return;
+
+  /* The component CSS is EMBEDDED, not linked: the canvas serves each artboard and its files from blob: URLs,
+     so no relative or derived URL resolves inside a shadow root. Every shadow root adopts ONE constructed sheet
+     built from this text. Source of truth: components.css; re-embed with `node embed-css.mjs` after editing it. */
+  /*@embedded-css-start*/
+  const COMPONENT_CSS = "[class^=\"o-\"], [class*=\" o-\"], .o-kbd > kbd { -webkit-text-fill-color: currentColor; } .o-icon { display: inline-block; width: 16px; height: 16px; flex-shrink: 0; vertical-align: middle; color: currentColor; } .o-icon--sm { width: 14px; height: 14px; } .o-icon--lg { width: 20px; height: 20px; } .o-icon svg { width: 100%; height: 100%; display: block; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; } .o-btn { --b-bg: var(--ui-fill); --b-fg: var(--ui-on-fill); --b-bd: transparent; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-3); height: var(--ctl-h); padding: 0 var(--sp-5); border: 1px solid var(--b-bd); border-radius: var(--btn-r, var(--r-sm)); background: var(--b-bg); color: var(--b-fg); font-family: var(--font-ui) !important; font-size: var(--fs-body) !important; font-weight: var(--fw-normal) !important; font-style: normal !important; line-height: normal !important; letter-spacing: normal !important; text-transform: none !important; -webkit-text-fill-color: currentColor !important; -webkit-font-smoothing: antialiased; white-space: nowrap; text-decoration: none; cursor: pointer; user-select: none; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease); } .o-btn:hover { text-decoration: none; } .o-btn:focus-visible { outline: none; box-shadow: var(--ui-ring); } .o-btn--default, .o-btn:not([class*=\"o-btn--outline\"]):not([class*=\"o-btn--ghost\"]):not([class*=\"o-btn--destructive\"]):not([class*=\"o-btn--danger\"]):not([class*=\"o-btn--link\"]):not([class*=\"o-btn--caption\"]) { font-weight: var(--fw-strong) !important; } .o-btn--default:hover, .o-btn:not([class*=\"o-btn--\"]):hover { filter: brightness(1.06); } .o-btn--default:active, .o-btn:not([class*=\"o-btn--\"]):active { filter: brightness(0.96); } .o-btn--outline { --b-bg: transparent; --b-fg: var(--ink-2); --b-bd: var(--hair); } .o-btn--outline:hover { --b-bd: var(--hair-2); } .o-btn--ghost { --b-bg: transparent; --b-fg: var(--ink-2); --b-bd: transparent; } .o-btn--ghost:hover { --b-bg: var(--panel-3); --b-fg: var(--ink); } .o-btn--destructive { --b-bg: transparent; --b-fg: var(--st-blocked); --b-bd: transparent; } .o-btn--destructive:hover { --b-bg: color-mix(in oklch, var(--sem-del), transparent 88%); } .o-btn--danger { --b-bg: var(--sem-del); --b-fg: var(--on-solid); } .o-btn--danger:hover { filter: brightness(1.06); } .o-btn--link { --b-bg: transparent; --b-fg: var(--ui-link); --b-bd: transparent; height: auto; padding: 0; border: 0; } .o-btn--link:hover { text-decoration: underline; text-underline-offset: 2px; --b-fg: var(--ink); } .o-btn--sm { height: var(--ctl-h-sm); padding: 0 var(--sp-4); font-size: var(--fs-badge) !important; gap: var(--sp-2); } .o-btn--lg { height: var(--ctl-h-lg); padding: 0 var(--sp-7); font-size: var(--fs-sm) !important; } .o-btn--tap { height: var(--tap); padding: 0 var(--sp-7); font-size: var(--fs-phone) !important; } .o-btn--icon { width: var(--ctl-h); padding: 0; } .o-btn--icon.o-btn--sm { width: var(--ctl-h-sm); } .o-btn--icon.o-btn--lg { width: var(--ctl-h-lg); } .o-btn--block { width: 100%; } .o-btn[aria-pressed=\"true\"] { --b-bg: var(--panel-3); --b-fg: var(--ink); --b-bd: var(--hair-2); } .o-btn[aria-pressed=\"true\"] svg { color: var(--ui-ink); } .o-btn--default[aria-pressed=\"true\"] { --b-bg: var(--ui-fill); --b-fg: var(--ui-on-fill); box-shadow: var(--glow); } .o-btn--default[aria-pressed=\"true\"] svg { color: inherit; } .o-btn:disabled, .o-btn[aria-disabled=\"true\"] { opacity: 0.4; cursor: default; pointer-events: none; filter: none; } .o-btn[aria-busy=\"true\"] { cursor: progress; pointer-events: none; } .o-btn[aria-busy=\"true\"] .o-spin { width: 1em; height: 1em; } .o-dot { --d: var(--st-idle); display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--d); flex-shrink: 0; vertical-align: middle; color: var(--d); } .o-dot--sm { width: 6px; height: 6px; } .o-dot--running { --d: var(--st-running); } .o-dot--waiting { --d: var(--st-waiting); } .o-dot--blocked { --d: var(--st-blocked); } .o-dot--done { --d: var(--st-done); } .o-dot--idle { --d: var(--st-idle); } .o-dot--online { --d: var(--st-online); } .o-dot--offline { --d: transparent; box-shadow: inset 0 0 0 1.5px var(--st-offline); } .o-dot--pulse { animation: o-pulse var(--dur-pulse) ease-in-out infinite, o-ring var(--dur-pulse) ease-out infinite; } .o-pill { --p: var(--st-idle); display: inline-flex; align-items: center; gap: var(--sp-3); height: 20px; padding: 0 var(--sp-4); border-radius: var(--r-pill); border: 1px solid color-mix(in oklch, var(--p), transparent 60%); background: color-mix(in oklch, var(--p), transparent 88%); color: var(--p); font: var(--fw-strong) var(--fs-badge) / 1 var(--font-ui); white-space: nowrap; } .o-pill::before { content: \"\"; width: 6px; height: 6px; border-radius: 50%; background: currentColor; } .o-pill--nodot::before { display: none; } .o-pill--running { --p: var(--st-running); } .o-pill--running::before { animation: o-pulse var(--dur-pulse) ease-in-out infinite; } .o-pill--waiting { --p: var(--st-waiting); } .o-pill--blocked { --p: var(--st-blocked); } .o-pill--done { --p: var(--st-done); } .o-pill--idle { --p: var(--ink-3); } .o-pill--online { --p: var(--st-online); } .o-pill--offline { --p: var(--ink-3); } .o-pill--offline::before { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; } .o-chip { display: inline-flex; align-items: center; gap: var(--sp-2); height: 22px; padding: 0 var(--sp-4); border-radius: var(--r-pill); border: 1px solid var(--hair); background: var(--panel-2); color: var(--ink-2); font-size: var(--fs-badge); white-space: nowrap; } .o-chip__x { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: -4px; border: 0; border-radius: 50%; background: transparent; color: var(--ink-3); padding: 0; cursor: pointer; } .o-chip__x:hover { background: var(--panel-3); color: var(--ink); } .o-chip[aria-selected=\"true\"] { border-color: var(--ui-line); background: var(--ui-sel); color: var(--ink); } .o-kbd { display: inline-flex; gap: 3px; align-items: center; } .o-kbd > kbd, .o-kbd__key { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; background: var(--panel-2); border: 1px solid var(--hair-2); border-bottom-width: 2px; border-radius: 4px; color: var(--ink-2); font: var(--fw-medium) var(--fs-tag) / 1 var(--font-mono); } .o-kbd:not(:has(kbd, .o-kbd__key)) { min-width: 18px; height: 18px; padding: 0 5px; background: var(--panel-2); border: 1px solid var(--hair-2); border-bottom-width: 2px; border-radius: 4px; color: var(--ink-2); font: var(--fw-medium) var(--fs-tag) / 1 var(--font-mono); justify-content: center; } .o-badge { --t: var(--ink-3); display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 18px; height: 18px; padding: 0 6px; border-radius: var(--r-pill); background: color-mix(in oklch, var(--t), transparent 88%); color: var(--t); font: var(--fw-medium) var(--fs-badge) / 1 var(--font-ui); font-variant-numeric: tabular-nums; letter-spacing: normal; white-space: nowrap; } .o-badge--neutral { --t: var(--ink-2); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--hair); } .o-badge--add { --t: var(--sem-add); } .o-badge--del { --t: var(--sem-del); } .o-badge--attn { --t: var(--sem-attn); } .o-badge--change { --t: var(--sem-change); } .o-badge--live { --t: var(--sem-live); } .o-badge--accent { --t: var(--ui-ink); background: var(--ui-sel); } .o-badge--solid { background: var(--t); color: var(--on-solid); } .o-badge--mono { font-family: var(--font-mono); } .o-badge--square { border-radius: 4px; } .o-scrim { position: fixed; inset: 0; z-index: var(--z-dialog); display: grid; place-items: center; padding: var(--sp-7); background: var(--scrim); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); animation: o-fade var(--dur) var(--ease); } .o-scrim--sheet { place-items: end center; padding: 0; } .o-dialog { position: relative; display: flex; flex-direction: column; width: 600px; max-width: calc(100% - 32px); max-height: calc(100% - 48px); background: var(--panel); color: var(--ink); border: 1px solid var(--hair-2); border-radius: var(--r-xl); box-shadow: var(--shadow); overflow: hidden; animation: o-rise var(--dur-enter) var(--ease); } .o-dialog--sm { width: 480px; } .o-dialog--md { width: 600px; } .o-dialog--lg { width: 880px; } .o-dialog--xl { width: 1200px; } .o-dialog__head { display: flex; align-items: center; gap: 9px; padding: var(--sp-7) 18px 0; } .o-dialog__title { flex: 1; min-width: 0; font-size: var(--fs-sm); font-weight: var(--fw-strong); } .o-dialog__sub { font-size: var(--fs-meta); color: var(--ink-4); } .o-dialog__ico { width: 26px; height: 26px; display: grid; place-items: center; border-radius: var(--r-md); background: var(--ui-sel); box-shadow: inset 0 0 0 1px var(--ui-sel-2); color: var(--ui-ink); flex-shrink: 0; } .o-dialog__ico--danger { background: var(--del-fill); box-shadow: inset 0 0 0 1px var(--del-line); color: var(--sem-del); } .o-dialog__body { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; font-size: var(--fs-body); line-height: 1.5; color: var(--ink-2); } .o-dialog__foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-4); padding: var(--sp-6) 18px 18px; } .o-dialog__foot > .o-hint, .o-dialog__foot > .meta { margin-right: auto; } .o-dialog__close { margin-left: auto; } .o-sheet { position: relative; display: flex; flex-direction: column; width: 100%; max-height: 86%; background: var(--panel); color: var(--ink); border: 1px solid var(--hair-2); border-bottom: 0; border-radius: var(--r-xl) var(--r-xl) 0 0; box-shadow: var(--shadow); animation: o-sheet-up var(--dur-enter) var(--ease); overflow: hidden; } .o-sheet::before { content: \"\"; display: block; width: 36px; height: 4px; margin: var(--sp-4) auto 0; border-radius: 2px; background: var(--hair-2); flex-shrink: 0; } .o-sheet__head { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-4) 0 var(--sp-7); min-height: var(--tap); } .o-sheet__title { flex: 1; min-width: 0; font-size: var(--fs-phone-title); font-weight: var(--fw-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .o-sheet__body { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-4) var(--sp-7) var(--sp-7); display: flex; flex-direction: column; gap: 14px; font-size: var(--fs-phone); } .o-sheet__foot { display: flex; gap: var(--sp-4); padding: var(--sp-4) var(--sp-7) max(var(--sp-9), env(safe-area-inset-bottom)); } .o-sheet__foot > * { flex: 1; } .o-tabs { display: flex; align-items: stretch; gap: var(--sp-1); border-bottom: 1px solid var(--hair); min-width: 0; overflow-x: auto; scrollbar-width: none; } .o-tab { position: relative; display: inline-flex; align-items: center; gap: var(--sp-3); height: 34px; padding: 0 var(--sp-5); border: 0; background: transparent; color: var(--ink-3); font: var(--fw-normal) var(--fs-body) / 1 var(--font-ui); white-space: nowrap; cursor: pointer; transition: color var(--dur-fast) var(--ease); } .o-tab:hover { color: var(--ink); } .o-tab[aria-selected=\"true\"] { color: var(--ink); font-weight: var(--fw-medium); } .o-tab[aria-selected=\"true\"]::after { content: \"\"; position: absolute; left: var(--sp-4); right: var(--sp-4); bottom: -1px; height: 2px; border-radius: 2px 2px 0 0; background: var(--ui-ind); } .o-tab:focus-visible { outline: none; box-shadow: inset var(--ui-ring); border-radius: var(--r-sm); } .o-tab:disabled { opacity: 0.45; cursor: not-allowed; } .o-seg { display: inline-flex; padding: var(--sp-1); gap: var(--sp-1); background: var(--panel-2); border: 1px solid var(--hair); border-radius: var(--r-md); flex-shrink: 0; } .o-seg__opt { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); height: var(--seg-h, var(--ctl-h-sm)); padding: 0 var(--seg-px, var(--sp-5)); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-3); font: var(--fw-normal) var(--seg-fs, var(--fs-badge)) / 1 var(--font-ui); letter-spacing: normal; white-space: nowrap; cursor: pointer; transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); } .o-seg__opt:hover { background: var(--panel-3); color: var(--ink); } .o-seg__opt[aria-checked=\"true\"], .o-seg__opt[aria-pressed=\"true\"], .o-seg__opt[aria-selected=\"true\"] { background: var(--panel-3); color: var(--ink); box-shadow: 0 0 0 1px var(--hair-2); } .o-seg__opt:focus-visible { outline: none; box-shadow: var(--ui-ring); } .o-seg__opt:disabled { opacity: 0.45; cursor: not-allowed; } .o-seg--block { display: flex; --seg-flex: 1 1 0; } .o-seg--block .o-seg__opt { flex: 1; } .o-seg--tap { --seg-h: 36px; --seg-fs: var(--fs-body); } .o-field { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; } .o-label { font-size: var(--fs-badge); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); font-weight: var(--fw-medium); } .o-hint { font-size: var(--fs-badge); color: var(--ink-4); line-height: 1.45; } .o-error { font-size: var(--fs-badge); color: var(--sem-del); line-height: 1.45; display: flex; align-items: center; gap: var(--sp-2); } .o-input, .o-textarea, .o-select { width: 100%; min-width: 0; height: var(--ctl-h); padding: 0 var(--sp-5); background: var(--panel-2); border: 1px solid var(--hair); border-radius: var(--r-sm); color: var(--ink); font: var(--fw-normal) var(--fs-body) / 1.4 var(--font-ui); outline: none; transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); } .o-input::placeholder, .o-textarea::placeholder { color: var(--ink-4); } .o-input:hover, .o-textarea:hover, .o-select:hover { border-color: var(--hair-2); } .o-input:focus, .o-textarea:focus, .o-select:focus, .o-input:focus-visible, .o-textarea:focus-visible, .o-select:focus-visible { border-color: var(--ui-focus); box-shadow: var(--ui-ring); } .o-input[aria-invalid=\"true\"], .o-textarea[aria-invalid=\"true\"], .o-select[aria-invalid=\"true\"], .o-field--error .o-input { border-color: var(--sem-del); box-shadow: 0 0 0 3px var(--del-fill); } .o-input:disabled, .o-textarea:disabled, .o-select:disabled { opacity: 0.5; cursor: not-allowed; } .o-input--mono, .o-textarea--mono { font-family: var(--font-mono); font-size: var(--fs-meta); } .o-input--lg { height: var(--ctl-h-lg); } .o-input--tap { height: var(--tap); font-size: var(--fs-phone); } .o-textarea { height: auto; min-height: 72px; padding: var(--sp-4) var(--sp-5); resize: vertical; line-height: 1.5; } .o-select { appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 28px; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8b8c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\"); background-repeat: no-repeat; background-position: right 8px center; background-size: 14px; } .o-input-wrap { position: relative; display: flex; align-items: center; } .o-input-wrap > .o-icon { position: absolute; left: var(--sp-5); color: var(--ink-3); pointer-events: none; } .o-input-wrap > .o-icon + .o-input { padding-left: 32px; } .o-switch { position: relative; display: inline-flex; align-items: center; gap: var(--sp-4); cursor: pointer; font-size: var(--fs-body); color: var(--ink); } .o-switch__track, .o-switch > input { appearance: none; -webkit-appearance: none; margin: 0; position: relative; width: 34px; height: 19px; flex-shrink: 0; border-radius: var(--r-pill); background: var(--panel-3); border: 1px solid var(--hair-2); cursor: pointer; transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease); } .o-switch__track::after, .o-switch > input::after { content: \"\"; position: absolute; top: 1px; left: 1px; width: 15px; height: 15px; border-radius: 50%; background: var(--ink-3); box-shadow: var(--shadow-knob); transition: transform var(--dur) var(--ease), background var(--dur) var(--ease); } .o-switch[aria-checked=\"true\"] .o-switch__track, .o-switch > input:checked { background: var(--ui-fill); border-color: var(--ui-fill); } .o-switch[aria-checked=\"true\"] .o-switch__track::after, .o-switch > input:checked::after { transform: translateX(15px); background: var(--ui-on-fill); } .o-switch:focus-visible .o-switch__track, .o-switch > input:focus-visible { box-shadow: var(--ui-ring); outline: none; } .o-switch[aria-disabled=\"true\"], .o-switch:has(input:disabled) { opacity: 0.45; cursor: not-allowed; } .o-check { display: inline-flex; align-items: center; gap: var(--sp-4); cursor: pointer; font-size: var(--fs-body); color: var(--ink); } .o-check__box, .o-check > input { appearance: none; -webkit-appearance: none; margin: 0; position: relative; width: 16px; height: 16px; flex-shrink: 0; border-radius: 4px; border: 1px solid var(--hair-2); background: var(--panel-2); display: inline-grid; place-items: center; cursor: pointer; color: var(--ui-on-fill); transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); } .o-check > input::after { content: \"\"; width: 9px; height: 5px; border: 2px solid currentColor; border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); opacity: 0; } .o-check > input:checked::after { opacity: 1; } .o-check[aria-checked=\"true\"] .o-check__box, .o-check > input:checked { background: var(--ui-fill); border-color: var(--ui-fill); } .o-check[aria-checked=\"mixed\"] .o-check__box { background: var(--ui-fill); border-color: var(--ui-fill); } .o-check__box svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 2.5; fill: none; opacity: 0; } .o-check[aria-checked=\"true\"] .o-check__box svg { opacity: 1; } .o-check:hover .o-check__box, .o-check > input:hover { border-color: var(--ink-4); } .o-check:focus-visible .o-check__box, .o-check > input:focus-visible { box-shadow: var(--ui-ring); outline: none; } .o-check[aria-disabled=\"true\"], .o-check:has(input:disabled) { opacity: 0.45; cursor: not-allowed; } .o-menu { display: flex; flex-direction: column; min-width: 200px; padding: var(--sp-2); background: var(--elev); border: 1px solid var(--hair-2); border-radius: var(--r-md); box-shadow: var(--shadow); color: var(--ink); font-size: var(--fs-body); z-index: var(--z-dropdown); } .o-menu__item { display: flex; align-items: center; gap: var(--sp-4); height: 28px; padding: 0 var(--sp-4); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: left; white-space: nowrap; cursor: pointer; } .o-menu__item > .o-icon, .o-menu__item > orr-icon { color: var(--ink-3); } .o-menu__item:hover, .o-menu__item[data-active], .o-menu__item:focus-visible { background: var(--elev-hover); outline: none; } .o-menu__item:hover > .o-icon, .o-menu__item:hover > orr-icon { color: var(--ink); } .o-menu__item--danger, .o-menu__item--danger > .o-icon, .o-menu__item--danger > orr-icon { color: var(--sem-del); } .o-menu__item:disabled, .o-menu__item[aria-disabled=\"true\"] { opacity: 0.45; cursor: not-allowed; background: transparent; } .o-menu__item[aria-checked=\"true\"]::after { content: \"✓\"; margin-left: auto; color: var(--ui-ink); } .o-menu__key { margin-left: auto; padding-left: var(--sp-7); color: var(--ink-4); font: var(--fs-tag) var(--font-mono); } .o-menu__sep { height: 1px; margin: var(--sp-2) var(--sp-2); background: var(--hair); border: 0; } .o-menu__label { padding: var(--sp-3) var(--sp-4) var(--sp-2); font-size: var(--fs-micro); letter-spacing: 1.2px; text-transform: uppercase; color: var(--ink-4); } .o-tip { display: inline-block; max-width: 280px; padding: var(--sp-2) var(--sp-4); background: var(--elev); color: var(--ink); border: 1px solid var(--hair-2); border-radius: var(--r-sm); box-shadow: var(--shadow); font: var(--fs-badge) / 1.4 var(--font-ui); z-index: var(--z-tooltip); pointer-events: none; } .o-toast { --tt: var(--sem-change); display: flex; align-items: flex-start; gap: var(--sp-5); width: 380px; max-width: calc(100vw - 32px); padding: var(--sp-6) 14px; background: var(--elev); border: 1px solid var(--hair-2); border-radius: var(--r-lg); box-shadow: var(--shadow); color: var(--ink); font: var(--fs-meta) / 1.4 var(--font-ui); animation: o-rise var(--dur-enter) var(--ease); } .o-toast__ico { color: var(--tt); flex-shrink: 0; margin-top: 1px; } .o-toast__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; color: var(--ink-2); } .o-toast__title { color: var(--ink); font-weight: var(--fw-medium); font-size: var(--fs-body); } .o-toast__actions { display: flex; gap: var(--sp-3); align-items: center; flex-shrink: 0; } .o-toast--info { --tt: var(--sem-change); } .o-toast--ok { --tt: var(--sem-add); } .o-toast--warn { --tt: var(--sem-attn); } .o-toast--error { --tt: var(--sem-del); border-color: var(--del-line); } .o-banner { --bt: var(--sem-change); display: flex; align-items: center; gap: var(--sp-5); padding: var(--sp-5) var(--sp-6); border: 1px solid color-mix(in oklch, var(--bt), transparent 60%); background: color-mix(in oklch, var(--bt), transparent 90%); border-radius: var(--r-md); color: var(--ink); font-size: var(--fs-meta); line-height: 1.45; } .o-banner > .o-icon:first-child, .o-banner > orr-icon:first-child { color: var(--bt); } .o-banner__body { flex: 1; min-width: 0; } .o-banner--info { --bt: var(--sem-change); } .o-banner--ok { --bt: var(--sem-add); } .o-banner--warn, .o-banner--attn { --bt: var(--sem-attn); } .o-banner--error { --bt: var(--sem-del); } .o-banner--accent { --bt: var(--accent); } .o-banner--flat { border-radius: 0; border-left: 0; border-right: 0; } .o-skel { display: block; height: 12px; border-radius: var(--r-sm); background: var(--panel-3); animation: o-shimmer 1.4s ease-in-out infinite; } .o-skel + .o-skel { margin-top: var(--sp-4); } .o-skel--line:last-child:not(:first-child) { width: 60%; } .o-skel--circle { border-radius: 50%; } .o-spin { display: inline-block; width: 16px; height: 16px; flex-shrink: 0; border-radius: 50%; border: 2px solid color-mix(in oklch, currentColor, transparent 75%); border-top-color: currentColor; animation: o-spin 0.8s linear infinite; vertical-align: middle; } .o-spin--sm { width: 12px; height: 12px; border-width: 1.5px; } .o-spin--lg { width: 24px; height: 24px; border-width: 2.5px; } .o-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-4); padding: var(--sp-11) var(--sp-9); text-align: center; color: var(--ink-3); } .o-empty__ico { width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--r-lg); background: var(--panel-2); border: 1px solid var(--hair); color: var(--ink-3); margin-bottom: var(--sp-2); } .o-empty__title { color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-medium); } .o-empty__body { font-size: var(--fs-meta); max-width: 360px; line-height: 1.5; } .o-empty__action { margin-top: var(--sp-4); display: flex; gap: var(--sp-4); } .o-empty--line { flex-direction: row; justify-content: flex-start; padding: var(--sp-4) 0; text-align: left; font-size: var(--fs-meta); } .o-card { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--hair); border-radius: var(--r-lg); min-width: 0; overflow: hidden; } .o-card__head { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-6) var(--sp-7); border-bottom: 1px solid var(--hair); font-weight: var(--fw-medium); } .o-card__title { flex: 1; min-width: 0; font-weight: var(--fw-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .o-card__body { padding: var(--sp-7); display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0; } .o-card__foot { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-5) var(--sp-7); border-top: 1px solid var(--hair); } .o-card--hover { cursor: pointer; transition: border-color var(--dur-fast) var(--ease); } .o-card--hover:hover { border-color: var(--hair-2); } .o-card[aria-selected=\"true\"] { border-color: var(--ui-line); box-shadow: var(--glow); } .o-set-row { display: flex; align-items: flex-start; gap: var(--sp-7); padding: var(--sp-5) 0; min-width: 0; } .o-set-row--wide { flex-direction: column; gap: var(--sp-3); } .o-set-row--dis { opacity: 0.45; pointer-events: none; } .o-set-row__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); } .o-set-row__label { display: flex; align-items: center; gap: var(--sp-4); color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.2; } .o-set-row__hint { max-width: 46ch; color: var(--ink-3); font-size: var(--fs-meta); line-height: 1.5; } .o-set-row__hint code { color: var(--ink-3); background: var(--panel-2); padding: 0 var(--sp-2); border: 0; border-radius: 4px; } .o-set-row__key { font-family: var(--font-mono); font-size: var(--fs-badge); color: var(--ink-4); letter-spacing: normal; } .o-set-row__ctl { flex: none; display: flex; align-items: center; gap: var(--sp-4); padding-top: 1px; } .o-set-row--wide .o-set-row__ctl { width: 100%; padding-top: 0; } .o-set-group { padding: var(--sp-7) 0; border-bottom: 1px solid var(--hair); } .o-set-group:last-child { border-bottom: 0; } .o-set-group__head { display: flex; align-items: center; gap: var(--sp-4); margin: 0 0 var(--sp-3); color: var(--ink-3); font-size: var(--fs-badge); font-weight: var(--fw-normal); text-transform: uppercase; letter-spacing: 0.12em; } .o-set-group__head::after { content: \"\"; flex: 1; height: 1px; background: var(--hair); } .o-list { display: flex; flex-direction: column; gap: 1px; min-width: 0; } .o-list--boxed { border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--panel); padding: var(--sp-2); } .o-list--rows { gap: 0; } .o-list--rows > .o-item { border-radius: 0; border-bottom: 1px solid var(--hair); } .o-item { display: flex; align-items: center; gap: var(--sp-4); min-height: var(--row-h); padding: var(--sp-2) var(--sp-4); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-2); font: var(--fs-body) / 1.35 var(--font-ui); text-align: left; text-decoration: none; cursor: pointer; width: 100%; min-width: 0; } .o-item > .o-icon, .o-item > orr-icon { color: var(--ink-3); } .o-item:hover { background: var(--panel-3); color: var(--ink); text-decoration: none; } .o-item[aria-selected=\"true\"], .o-item[aria-current=\"page\"] { background: var(--ui-sel); color: var(--ink); font-weight: var(--fw-medium); } .o-item[aria-selected=\"true\"] > .o-icon, .o-item[aria-selected=\"true\"] > orr-icon { color: var(--ui-ink); } .o-item:focus-visible { outline: none; box-shadow: inset var(--ui-ring); } .o-item[aria-disabled=\"true\"] { opacity: 0.45; cursor: not-allowed; } .o-item__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; } .o-item__title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .o-item__sub { font-size: var(--fs-badge); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-normal); } .o-item__meta { margin-left: auto; flex-shrink: 0; font-size: var(--fs-meta); color: var(--ink-4); font-variant-numeric: tabular-nums; font-weight: var(--fw-normal); } .o-item--tap { min-height: var(--tap); font-size: var(--fs-phone); } .o-avatar { --av: var(--id-1); display: inline-grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border-radius: 50%; background: color-mix(in oklch, var(--av), transparent 78%); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--av), transparent 50%); color: var(--av); font: var(--fw-strong) var(--fs-tag) / 1 var(--font-ui); text-transform: uppercase; user-select: none; } .o-avatar--sm { width: 18px; height: 18px; font-size: 9px; } .o-avatar--lg { width: 32px; height: 32px; font-size: var(--fs-badge); } .o-avatar--sq { border-radius: var(--r-sm); } .o-avatar--1 { --av: var(--id-1); } .o-avatar--2 { --av: var(--id-2); } .o-avatar--3 { --av: var(--id-3); } .o-avatar--4 { --av: var(--id-4); } .o-avatar--5 { --av: var(--id-5); } .o-avatar--6 { --av: var(--id-6); } .o-avatar--7 { --av: var(--id-7); } .o-mark { display: inline-block; width: 24px; height: 24px; flex-shrink: 0; vertical-align: middle; } .o-mark svg { width: 100%; height: 100%; display: block; } .o-mark--plate { border-radius: 22%; background: var(--brand-plate); } .o-wordmark { font: var(--fw-medium) var(--fs-md) / 1 var(--font-brand); letter-spacing: -0.3px; color: var(--ink); } .o-meter { --v: 0%; --m: var(--ui-meter); position: relative; display: block; width: 100%; height: 4px; border-radius: var(--r-pill); background: var(--panel-3); overflow: hidden; } .o-meter::after, .o-meter__fill { content: \"\"; position: absolute; inset: 0 auto 0 0; width: var(--v); border-radius: inherit; background: var(--m); transition: width var(--dur-slow) var(--ease); } .o-meter--attn { --m: var(--sem-attn); } .o-meter--danger { --m: var(--sem-del); } .o-meter--ok { --m: var(--sem-add); } .o-meter--lg { height: 6px; } .o-meter-row { display: flex; align-items: center; gap: var(--sp-4); font-size: var(--fs-meta); color: var(--ink-3); font-variant-numeric: tabular-nums; } .o-tree { display: flex; flex-direction: column; min-width: 0; font: var(--fs-label) / 1 var(--font-ui); padding: var(--sp-2) 0; } .o-tree:focus-visible { outline: none; box-shadow: inset var(--ui-ring); } .o-tree__row { --indent: 0; display: flex; align-items: center; gap: var(--sp-3); height: var(--tree-row-h); padding: 0 var(--sp-5) 0 calc(var(--sp-5) + var(--indent) * 14px); border: 0; border-left: 2px solid transparent; background: transparent; color: var(--ink-2); font: inherit; text-align: left; white-space: nowrap; cursor: pointer; width: 100%; min-width: 0; } .o-tree__row:hover { background: var(--panel-3); color: var(--ink); } .o-tree__row[aria-selected=\"true\"] { background: var(--ui-sel); color: var(--ink); border-left-color: var(--ui-ind); } .o-tree__row[data-focus] { box-shadow: inset 0 0 0 1px var(--ui-line); } .o-tree__dir { color: var(--ink-3); cursor: pointer; } .o-tree__dir .o-tree__name { color: var(--ink-2); } .o-tree__chev { width: 12px; height: 12px; color: var(--ink-4); transition: transform var(--dur-fast) var(--ease); flex-shrink: 0; } .o-tree__dir[aria-expanded=\"false\"] .o-tree__chev { transform: rotate(-90deg); } .o-tree__ico { width: 14px; height: 14px; color: var(--ink-4); flex-shrink: 0; } .o-tree__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); font-size: var(--fs-meta); } .o-tree__status { width: 14px; text-align: center; font: var(--fw-strong) var(--fs-badge) / 1 var(--font-mono); flex-shrink: 0; } .o-tree__status[data-status=\"A\"], .o-tree__row[data-status=\"A\"] .o-tree__name { color: var(--vcs-added); } .o-tree__status[data-status=\"M\"], .o-tree__row[data-status=\"M\"] .o-tree__name { color: var(--vcs-modified); } .o-tree__status[data-status=\"R\"], .o-tree__row[data-status=\"R\"] .o-tree__name { color: var(--vcs-renamed); } .o-tree__status[data-status=\"D\"] { color: var(--vcs-deleted); } .o-tree__row[data-status=\"D\"] .o-tree__name { color: var(--vcs-deleted); text-decoration: line-through; } .o-tree__status[data-status=\"C\"], .o-tree__status[data-status=\"U\"] { color: var(--vcs-conflicted); } .o-tree__status[data-status=\"?\"], .o-tree__row[data-status=\"?\"] .o-tree__name { color: var(--vcs-untracked); } .o-tree__status[data-status=\"!\"], .o-tree__row[data-status=\"!\"] .o-tree__name { color: var(--vcs-ignored); } .o-tree__row[data-status=\"C\"] .o-tree__name, .o-tree__row[data-status=\"U\"] .o-tree__name { color: var(--vcs-conflicted); } .o-tree__add, .o-tree__del { font: var(--fs-badge) / 1 var(--font-mono); font-variant-numeric: tabular-nums; flex-shrink: 0; } .o-tree__add { color: var(--sem-add); } .o-tree__del { color: var(--sem-del); } .o-tree__empty { padding: var(--sp-4) var(--sp-6); color: var(--ink-3); font-size: var(--fs-meta); } .o-diff { display: flex; flex-direction: column; min-width: 0; background: var(--panel-2); font: var(--fs-code) / var(--lh-code) var(--font-mono); color: var(--ink-2); overflow: auto; } .o-diff:focus-visible { outline: none; box-shadow: inset var(--ui-ring); } .o-diff__file { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-6); background: var(--panel); border-bottom: 1px solid var(--hair); font: var(--fs-meta) / 1.4 var(--font-mono); color: var(--ink); } .o-diff__line { display: grid; grid-template-columns: 44px 44px 16px minmax(0, 1fr); min-width: max-content; white-space: pre; } .o-diff--split .o-diff__line { grid-template-columns: 44px 16px minmax(0, 1fr) 44px 16px minmax(0, 1fr); } .o-diff__num { padding: 0 var(--sp-3); text-align: right; color: var(--ink-4); user-select: none; font-variant-numeric: tabular-nums; } .o-diff__sign { text-align: center; color: var(--ink-4); user-select: none; } .o-diff__text { padding-right: var(--sp-7); min-width: 0; } .o-diff__line--add { background: var(--code-add-bg); } .o-diff__line--add .o-diff__text, .o-diff__line--add .o-diff__sign { color: var(--code-add-ink); } .o-diff__line--del { background: var(--code-del-bg); } .o-diff__line--del .o-diff__text, .o-diff__line--del .o-diff__sign { color: var(--code-del-ink); } .o-diff__line--ctx .o-diff__text { color: var(--ink-2); } .o-diff--syn .o-diff__line--add .o-diff__text, .o-diff--syn .o-diff__line--del .o-diff__text, .o-diff--syn .o-diff__line--ctx .o-diff__text { color: var(--ink); } .o-diff--syn .o-diff__cell--add.o-diff__text, .o-diff--syn .o-diff__cell--del.o-diff__text { color: var(--ink); } .o-diff__line--hunk { background: color-mix(in oklch, var(--sem-change), transparent 92%); color: var(--ink-3); } .o-diff__line--hunk .o-diff__text { color: var(--ink-3); font-style: italic; } .o-diff__cell--add { background: var(--code-add-bg); color: var(--code-add-ink); } .o-diff__cell--del { background: var(--code-del-bg); color: var(--code-del-ink); } .o-diff__cell--empty { background: repeating-linear-gradient(135deg, transparent 0 4px, var(--side-a) 4px 8px); } .o-diff__line[data-current=\"1\"], .o-diff__line[data-current=\"true\"] { box-shadow: inset 2px 0 0 var(--ui-ind); background-image: linear-gradient(var(--ui-sel), var(--ui-sel)); } .o-diff__line:hover .o-diff__num { color: var(--ink-2); } .o-diff__comment { margin: var(--sp-3) var(--sp-6) var(--sp-3) 104px; padding: var(--sp-5) var(--sp-6); background: var(--panel); border: 1px solid var(--hair-2); border-radius: var(--r-md); font: var(--fs-body) / 1.5 var(--font-ui); color: var(--ink); white-space: normal; display: flex; flex-direction: column; gap: var(--sp-4); } .o-diff__comment .o-textarea { min-height: 56px; } .o-diff__fold { padding: var(--sp-1) var(--sp-6); color: var(--ink-4); font-size: var(--fs-badge); background: var(--side-a); cursor: pointer; border: 0; text-align: left; } .o-diff__fold:hover { color: var(--ink); } .o-code { display: block; background: var(--well); border: 1px solid var(--hair); border-radius: var(--r-md); font: var(--fs-code) / var(--lh-code) var(--font-mono); color: var(--ink); overflow: auto; padding: var(--sp-4) 0; white-space: pre; } .o-code--flat { border: 0; border-radius: 0; background: var(--panel-2); } .o-code__line { display: flex; min-width: max-content; padding-right: var(--sp-7); } .o-code__num { width: 44px; padding-right: var(--sp-5); text-align: right; color: var(--ink-4); user-select: none; flex-shrink: 0; font-variant-numeric: tabular-nums; } .o-code__line[data-current=\"1\"] { background: var(--ui-sel); } .o-code pre, .o-code code { margin: 0; padding: 0 var(--sp-6); background: none; border: 0; font: inherit; color: inherit; } .tk-kw { color: var(--syn-kw); } .tk-str { color: var(--syn-str); } .tk-num { color: var(--syn-num); } .tk-com { color: var(--syn-com); font-style: italic; } .tk-fn { color: var(--syn-fn); } .tk-type { color: var(--syn-type); } .tk-punc { color: var(--syn-punc); } .o-term { display: flex; flex-direction: column; background: var(--term-bg); color: var(--term-body); font: var(--fs-code) / var(--lh-code) var(--font-mono); padding: var(--sp-5) var(--sp-6); overflow: auto; border-radius: var(--r-md); border: 1px solid var(--hair); white-space: pre-wrap; word-break: break-word; } .o-term--flat { border: 0; border-radius: 0; } .o-term__line { min-height: var(--lh-code); } .o-term__line--err { color: var(--log-err); } .o-term__line--warn { color: var(--log-warn); } .o-term__line--sys { color: var(--log-sys); } .o-term__line--ok { color: var(--sem-add); } .o-term__prompt { color: var(--ui-ink); user-select: none; margin-right: 1ch; } .o-term__input { display: flex; align-items: center; } .o-term__input input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: var(--ink); font: inherit; padding: 0; } .o-term__cursor { display: inline-block; width: 0.6em; height: 1.1em; vertical-align: text-bottom; background: var(--ink); animation: o-blink 1s steps(1) infinite; } .o-composer { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-5); background: var(--panel-2); border: 1px solid var(--hair); border-radius: var(--r-lg); transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); } .o-composer:focus-within { border-color: var(--ui-focus); box-shadow: var(--ui-ring); } .o-composer .o-textarea, .o-composer__input { min-height: 44px; max-height: 240px; padding: 0 var(--sp-2); background: transparent; border: 0; box-shadow: none; resize: none; font-size: var(--fs-body); color: var(--ink); outline: none; width: 100%; font-family: var(--font-ui); line-height: 1.5; } .o-composer .o-textarea:focus { box-shadow: none; } .o-composer__bar { display: flex; align-items: center; gap: var(--sp-3); } .o-composer__bar > .o-composer__spacer { flex: 1; } .o-composer[aria-busy=\"true\"] { border-color: var(--live-line); } .o-msg { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; max-width: 760px; font-size: var(--fs-body); line-height: 1.55; color: var(--ink); } .o-msg__head { display: flex; align-items: center; gap: var(--sp-4); font-size: var(--fs-meta); color: var(--ink-3); } .o-msg__author { color: var(--ink); font-weight: var(--fw-medium); } .o-msg__time { margin-left: auto; color: var(--ink-4); font-variant-numeric: tabular-nums; } .o-msg__body { min-width: 0; overflow-wrap: anywhere; } .o-msg__body p + p { margin-top: var(--sp-4); } .o-msg--user { align-self: flex-end; max-width: 620px; } .o-msg--user .o-msg__body { padding: var(--sp-5) var(--sp-6); background: var(--panel-3); border: 1px solid var(--hair); border-radius: var(--r-lg) var(--r-lg) var(--r-sm) var(--r-lg); } .o-msg--user .o-msg__head { justify-content: flex-end; } .o-msg--agent .o-msg__body { padding: 0 var(--sp-1); } .o-msg--tool { color: var(--ink-2); font-size: var(--fs-meta); } .o-msg--tool .o-msg__body { font-family: var(--font-mono); } .o-msg--system { align-self: center; color: var(--ink-3); font-size: var(--fs-meta); text-align: center; } .o-msg--system .o-msg__body { display: inline-flex; align-items: center; gap: var(--sp-3); } .o-tool { --ts: var(--sem-live); display: flex; flex-direction: column; min-width: 0; background: var(--panel); border: 1px solid var(--hair); border-radius: var(--r-md); overflow: hidden; font-size: var(--fs-meta); } .o-tool[data-state=\"ok\"] { --ts: var(--sem-add); } .o-tool[data-state=\"error\"] { --ts: var(--sem-del); border-color: var(--del-line); } .o-tool__head { display: flex; align-items: center; gap: var(--sp-4); min-height: 32px; padding: 0 var(--sp-6); border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; width: 100%; } .o-tool__head:hover { background: var(--panel-3); } .o-tool__head:focus-visible { outline: none; box-shadow: inset var(--ui-ring); } .o-tool__state { color: var(--ts); display: inline-flex; } .o-tool__name { font-family: var(--font-mono); font-weight: var(--fw-medium); } .o-tool__arg { flex: 1; min-width: 0; color: var(--ink-3); font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .o-tool__chev { color: var(--ink-4); transition: transform var(--dur-fast) var(--ease); } .o-tool[data-open] .o-tool__chev, .o-tool[open] .o-tool__chev { transform: rotate(90deg); } .o-tool__body { border-top: 1px solid var(--hair); padding: var(--sp-5) var(--sp-6); background: var(--well); font: var(--fs-code) / var(--lh-code) var(--font-mono); color: var(--ink-2); white-space: pre-wrap; overflow: auto; max-height: 320px; } .o-tool__row { display: flex; gap: var(--sp-4); padding: var(--sp-2) var(--sp-6); font-family: var(--font-mono); color: var(--ink-2); border-top: 1px solid var(--hair); } .o-tool__row > :first-child { color: var(--ink-4); min-width: 64px; } .o-consent { display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--sp-6) var(--sp-7); background: var(--panel); border: 1px solid var(--attn-line); border-radius: var(--r-lg); box-shadow: 0 0 0 3px var(--attn-fill); min-width: 0; } .o-consent__head { display: flex; align-items: center; gap: var(--sp-4); color: var(--ink); font-weight: var(--fw-medium); } .o-consent__head > .o-icon, .o-consent__head > orr-icon { color: var(--sem-attn); } .o-consent__age { margin-left: auto; font-weight: var(--fw-normal); font-size: var(--fs-meta); color: var(--ink-4); font-variant-numeric: tabular-nums; } .o-consent__cmd { padding: var(--sp-5) var(--sp-6); border-radius: var(--r-sm); background: var(--well); border: 1px solid var(--hair); font: 13.5px / 20px var(--font-mono); color: var(--ink); word-break: break-word; white-space: pre-wrap; } .o-consent__rule { font-size: var(--fs-meta); color: var(--ink-3); } .o-consent__rule code { color: var(--ink-2); } .o-consent__actions { display: flex; gap: var(--sp-4); flex-wrap: wrap; align-items: center; } .o-consent__actions .o-kbd { margin-left: var(--sp-2); } .o-status { display: flex; align-items: center; gap: var(--sp-6); height: var(--statusbar-h); padding: 0 var(--sp-6); background: var(--panel); border-top: 1px solid var(--hair); color: var(--ink-3); font: var(--fs-badge) / 1 var(--font-ui); white-space: nowrap; overflow: hidden; min-width: 0; } .o-status__item { display: inline-flex; align-items: center; gap: var(--sp-3); } .o-status__spacer { flex: 1; } .o-status button { background: none; border: 0; padding: 0 var(--sp-2); height: 100%; color: inherit; font: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: var(--sp-3); } .o-status button:hover { color: var(--ink); background: var(--panel-3); } .o-palette { display: flex; flex-direction: column; width: 620px; max-width: calc(100% - 32px); max-height: 460px; background: var(--panel); border: 1px solid var(--hair-2); border-radius: var(--r-lg); box-shadow: var(--shadow); color: var(--ink); overflow: hidden; animation: o-rise var(--dur-enter) var(--ease); } .o-scrim--palette { place-items: start center; padding-top: 90px; z-index: var(--z-palette); } .o-palette__input { display: flex; align-items: center; gap: var(--sp-5); padding: var(--sp-5) 14px; border-bottom: 1px solid var(--hair); color: var(--ink-3); } .o-palette__input input { flex: 1; min-width: 0; height: 30px; border: 0; outline: none; background: transparent; color: var(--ink); font: var(--fs-phone) var(--font-ui); } .o-palette__input input::placeholder { color: var(--ink-4); } .o-palette__list { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-3) 0; } .o-palette__item { display: flex; align-items: center; gap: var(--sp-5); width: 100%; padding: 7px 14px; border: 0; border-left: 2px solid transparent; background: transparent; color: var(--ink); font: var(--fs-body) var(--font-ui); text-align: left; cursor: pointer; } .o-palette__item > .o-icon, .o-palette__item > orr-icon { color: var(--ink-3); } .o-palette__item[data-active], .o-palette__item:hover { background: var(--panel-3); border-left-color: var(--accent); } .o-palette__group { width: 70px; font-size: var(--fs-badge); color: var(--ink-4); flex-shrink: 0; } .o-palette__label { font-weight: var(--fw-medium); } .o-palette__sub { margin-left: auto; font-size: var(--fs-badge); color: var(--ink-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .o-palette__empty { padding: 14px; color: var(--ink-3); font-size: var(--fs-meta); } .o-palette__foot { display: flex; gap: 14px; padding: var(--sp-4) 14px; border-top: 1px solid var(--hair); font-size: var(--fs-badge); color: var(--ink-4); } .o-table { width: 100%; border-collapse: collapse; font-size: var(--fs-meta); line-height: 1.45; color: var(--ink-2); border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); } .o-table th { padding: var(--sp-3) var(--sp-6); text-align: left; vertical-align: bottom; font-weight: var(--fw-medium); color: var(--ink-3); border-bottom: 1px solid var(--hair-2); white-space: nowrap; } .o-table td { padding: var(--sp-3) var(--sp-6); text-align: left; vertical-align: top; border-top: 1px solid var(--hair); } .o-table tr:first-child td { border-top: 0; } .o-table--flush { border-top: 0; border-bottom: 0; } .o-table--flush th:first-child, .o-table--flush td:first-child { padding-left: 0; } .o-table--flush th:last-child, .o-table--flush td:last-child { padding-right: 0; } .o-table--zebra tbody tr:nth-child(even) td { background: var(--side-a); } .o-table--hover tbody tr:hover td { background: var(--panel-3); color: var(--ink); } .o-table__key { font-family: var(--font-mono); color: var(--ink); width: 160px; white-space: nowrap; } .o-table__num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--font-mono); } .o-table__muted { color: var(--ink-3); } .o-changes { display: flex; flex-direction: column; min-height: 0; height: 100%; background: var(--panel); color: var(--ink); font: var(--fs-body) / 1.35 var(--font-ui); } .o-changes__head { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-5); border-bottom: 1px solid var(--hair); flex: none; min-width: 0; } .o-changes__title { flex: none; font-size: var(--fs-badge); text-transform: uppercase; letter-spacing: 0.12em; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .o-changes__list { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-2) 0; outline: none; } .o-changes__list:focus-visible { box-shadow: inset var(--ui-ring); } .o-changes__empty { padding: var(--sp-5) var(--sp-6); color: var(--ink-4); } .o-changes__row { display: flex; align-items: center; gap: var(--sp-3); height: var(--row-h); margin: 1px var(--sp-3); padding: 0 var(--sp-5); border-radius: var(--r-sm); cursor: pointer; min-width: 0; } .o-changes__row--dir { padding: 0 var(--sp-4); } .o-changes__row:hover { background: var(--panel-2); } .o-changes__row[aria-selected=\"true\"], .o-changes__row[aria-selected=\"true\"]:hover { background: var(--panel-3); } .o-changes__list:focus-visible .o-changes__row[data-focus] { box-shadow: inset 0 0 0 1px var(--ui-line); } .o-changes__ico { color: var(--ink-4); width: 14px; height: 14px; flex: none; } .o-changes__name { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .o-changes__dir { flex: 1 1 auto; min-width: 0; font-size: var(--fs-meta); color: var(--ink-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .o-changes__dir--from { color: var(--vcs-renamed); } .o-changes__dname { flex: 0 1 auto; min-width: 0; font-size: var(--fs-sm); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .o-changes__row--gone .o-changes__dname { color: var(--ink-4); text-decoration: line-through; opacity: 0.7; } .o-changes__counts { flex: none; margin-left: auto; } .o-changes__row--dir .o-changes__counts { opacity: 0.75; } .o-addel { display: inline-flex; gap: var(--sp-2); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; flex: none; } .o-addel__add { color: var(--code-add-ink); } .o-addel__del { color: var(--code-del-ink); } .o-state { --s: var(--vcs-modified); display: inline-grid; place-items: center; width: var(--sp-6); height: var(--sp-6); flex: none; border-radius: 3px; background: color-mix(in oklch, var(--s), transparent 88%); color: var(--s); font: var(--fw-strong) var(--fs-2xs) / 1 var(--font-ui); } .o-state[data-state=\"A\"] { --s: var(--vcs-added); } .o-state[data-state=\"R\"] { --s: var(--vcs-renamed); } .o-state[data-state=\"D\"] { --s: var(--vcs-deleted); background: transparent; } .o-state[data-state=\"C\"], .o-state[data-state=\"U\"] { --s: var(--vcs-conflicted); } .o-state[data-state=\"?\"] { --s: var(--vcs-untracked); } .o-state[data-state=\"!\"] { --s: var(--vcs-ignored); background: transparent; } .o-seg--xs { padding: 2px; gap: 1px; } .o-seg--xs { --seg-px: var(--sp-3); } .o-seg--xs .o-seg__opt { gap: var(--sp-3); } .o-seg__opt[aria-selected=\"true\"] svg, .o-seg__opt[aria-checked=\"true\"] svg { color: var(--ui-ink); } .o-tabbar { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); padding: var(--sp-2) 0 var(--sp-8); background: var(--panel); border-top: 1px solid var(--hair); } .o-tabbar__item { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: var(--tap); padding: var(--sp-2) var(--sp-2); border: 0; background: transparent; color: var(--ink-3); font: var(--fw-normal) var(--fs-tag) / 1.2 var(--font-ui); letter-spacing: normal; cursor: pointer; -webkit-tap-highlight-color: transparent; } .o-tabbar__item:hover { color: var(--ink-2); } .o-tabbar__item[aria-selected=\"true\"] { color: var(--ink); font-weight: var(--fw-medium); } .o-tabbar__item[aria-selected=\"true\"]::before { content: \"\"; position: absolute; top: calc(-1 * var(--sp-2) - 1px); left: 50%; width: 24px; height: 2px; margin-left: -12px; border-radius: 0 0 2px 2px; background: var(--ui-ind); } .o-tabbar__item[aria-selected=\"true\"] .o-tabbar__ico { color: var(--ui-ink); } .o-tabbar__item:focus-visible { outline: none; box-shadow: inset var(--ui-ring); border-radius: var(--r-md); } .o-tabbar__item:disabled { opacity: 0.45; cursor: not-allowed; } .o-tabbar__ico { position: relative; display: inline-flex; width: 20px; height: 20px; } .o-tabbar__ico svg { width: 20px; height: 20px; } .o-tabbar__label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; } .o-tabbar__badge { position: absolute; top: -4px; right: -8px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-pill); background: var(--sem-attn); color: var(--on-solid); font: var(--fw-strong) 10px / 16px var(--font-ui); text-align: center; } .o-btn-group { --btn-r: 0; display: inline-flex; align-items: stretch; background: var(--panel-2); border: 1px solid var(--hair); border-radius: var(--r-sm); overflow: hidden; flex-shrink: 0; } .o-btn-group > .o-btn { border: 0; border-radius: 0; height: var(--ctl-h); } .o-btn-group { gap: 1px; } .o-btn-group > * + * { box-shadow: -1px 0 0 var(--hair); } .o-btn-group .o-btn--ghost:hover { --b-bg: var(--panel-3); } .o-btn-group--sm { height: calc(var(--ctl-h-sm) + 4px); align-items: center; } .o-btn-group--sm > .o-btn { height: var(--ctl-h-sm); } .o-btn--caption, .o-btn--caption-close { --b-bg: transparent; --b-fg: var(--ink-3); --b-bd: transparent; width: 36px; height: 43px; padding: 0; border: 0; border-radius: 0; } .o-btn--caption:hover, .o-btn--caption-close:hover { --b-bg: var(--panel-3); --b-fg: var(--ink); } .o-btn--caption-close:hover { --b-bg: var(--sem-del); --b-fg: var(--on-solid); } .o-tool--row { background: transparent; border: 0; border-radius: 0; overflow: visible; } .o-tool--row .o-tool__head { min-height: 19px; height: 19px; padding: 1px 0; gap: 7px; font: var(--fs-meta) / normal var(--font-ui); letter-spacing: normal; color: var(--ink-3); } .o-tool--row .o-tool__head:hover { background: transparent; color: var(--ink); } .o-tool--row .o-tool__name { font-family: var(--font-ui); font-weight: var(--fw-normal); color: var(--ink-2); } .o-tool--row .o-tool__arg { flex: 0 1 auto; min-width: 0; padding: 0; font: var(--fs-badge) / normal var(--font-mono); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .o-tool__meta { flex: none; color: var(--ink-4); font-family: var(--font-mono); font-variant-numeric: tabular-nums; } .o-tool--row .o-tool__chev { width: 11px; height: 11px; color: var(--ink-4); } .o-tool--row .o-tool__body { margin: var(--sp-2) 0 var(--sp-3) var(--sp-6); border: 1px solid var(--hair); border-radius: var(--r-sm); } .o-split-btn { display: inline-flex; align-items: stretch; height: var(--ctl-h); border: 1px solid var(--hair-2); border-radius: var(--r-sm); overflow: hidden; flex-shrink: 0; } .o-split-btn > .o-btn { --btn-r: 0; height: 100%; border: 0; border-radius: 0; } .o-split-btn > * + *, .o-split-btn > .o-btn + .o-btn { border-left: 1px solid var(--hair-2); } .o-split-btn--primary { border-color: transparent; } .o-split-btn--primary > * + *, .o-split-btn--primary > .o-btn + .o-btn { border-left-color: color-mix(in oklch, var(--ui-on-fill), transparent 75%); } .o-split-btn__chip { display: inline-flex; align-items: center; height: 18px; padding: 0 var(--sp-3); border-radius: var(--r-pill); background: var(--panel-3); color: var(--ink-3); font: var(--fw-normal) var(--fs-tag) / 1 var(--font-mono); font-variant-numeric: tabular-nums; } .o-btn--default .o-split-btn__chip, .o-split-btn--primary .o-btn .o-split-btn__chip { background: color-mix(in oklch, var(--ui-on-fill), transparent 85%); color: inherit; } .o-popover { display: flex; flex-direction: column; min-width: 280px; max-width: 420px; background: var(--elev); color: var(--ink); border: 1px solid var(--hair-2); border-radius: var(--r-lg); box-shadow: var(--shadow); font-size: var(--fs-body); overflow: hidden; z-index: var(--z-dropdown); } .o-popover__head { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-5) var(--sp-6); border-bottom: 1px solid var(--hair); } .o-popover__title { flex: 1; min-width: 0; font-weight: var(--fw-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .o-popover__meta { font-size: var(--fs-meta); color: var(--ink-3); } .o-popover__body { display: flex; flex-direction: column; padding: var(--sp-2); max-height: 360px; overflow: auto; } .o-popover__row { display: flex; align-items: center; gap: var(--sp-4); min-height: var(--row-h); padding: 0 var(--sp-4); border-radius: var(--r-sm); color: var(--ink-2); } .o-popover__row:hover { background: var(--elev-hover); color: var(--ink); } .o-popover__foot { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-4) var(--sp-6); border-top: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink-3); } .o-item--bar { position: relative; } .o-item--bar[aria-selected=\"true\"], .o-item--bar[aria-current=\"page\"] { background: var(--panel-3); box-shadow: inset 0 0 0 1px var(--hair-2); color: var(--ink); } .o-item--bar[aria-selected=\"true\"]::before, .o-item--bar[aria-current=\"page\"]::before { content: \"\"; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2.5px; border-radius: 0 2px 2px 0; background: var(--ui-ind); } .o-item--bar[aria-selected=\"true\"] > .o-icon, .o-item--bar[aria-selected=\"true\"] > svg { color: var(--ui-ink); } .o-search-trigger { display: inline-flex; align-items: center; gap: var(--sp-4); height: 26px; padding: 0 var(--sp-3) 0 var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-sm); background: transparent; color: var(--ink-3); font: var(--fw-normal) var(--fs-meta) / 1 var(--font-ui); letter-spacing: normal; cursor: pointer; flex-shrink: 0; } .o-search-trigger:hover { border-color: var(--hair-2); color: var(--ink-2); background: var(--panel-2); } .o-search-trigger:focus-visible { outline: none; box-shadow: var(--ui-ring); } .o-kbd--md > kbd, .o-kbd--md .o-kbd__key { height: 20px; min-width: 20px; padding: 0 var(--sp-3); font-size: var(--fs-xs); font-weight: var(--fw-normal); } .o-kbd--inline, .o-btn .o-kbd, .o-search-trigger .o-kbd, .o-menu__item .o-kbd, .o-palette__item .o-kbd, .o-input-wrap .o-kbd, .o-chip .o-kbd, .o-pill .o-kbd, .o-tab .o-kbd, .o-seg__opt .o-kbd, .o-item .o-kbd { gap: var(--sp-2); margin-left: var(--sp-2); } .o-kbd--inline > kbd, .o-kbd--inline .o-kbd__key, .o-kbd--inline:not(:has(kbd, .o-kbd__key)), .o-btn .o-kbd > kbd, .o-btn .o-kbd__key, .o-btn .o-kbd:not(:has(kbd, .o-kbd__key)), .o-search-trigger .o-kbd > kbd, .o-search-trigger .o-kbd__key, .o-search-trigger .o-kbd:not(:has(kbd, .o-kbd__key)), .o-menu__item .o-kbd > kbd, .o-menu__item .o-kbd__key, .o-palette__item .o-kbd > kbd, .o-palette__item .o-kbd__key, .o-input-wrap .o-kbd > kbd, .o-input-wrap .o-kbd__key, .o-chip .o-kbd__key, .o-pill .o-kbd__key, .o-tab .o-kbd__key, .o-seg__opt .o-kbd__key, .o-item .o-kbd__key { min-width: 0; height: auto; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--ink-3); font: var(--fw-normal) var(--fs-tag) / 1 var(--font-mono); letter-spacing: normal; } .o-btn--default .o-kbd > kbd, .o-btn--default .o-kbd__key, .o-btn:not([class*=\"o-btn--\"]) .o-kbd__key { color: inherit; opacity: 0.7; } .o-scrim--local { position: absolute; } @keyframes o-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } } @keyframes o-ring { 0% { box-shadow: 0 0 0 0 color-mix(in oklch, currentColor, transparent 55%); } 100% { box-shadow: 0 0 0 6px transparent; } } @keyframes o-blink { 50% { opacity: 0; } } @keyframes o-rise { from { transform: translateY(7px); opacity: 0; } to { transform: none; opacity: 1; } } @keyframes o-sheet-up { from { transform: translateY(100%); } to { transform: none; } } @keyframes o-fade { from { opacity: 0; } to { opacity: 1; } } @keyframes o-spin { to { transform: rotate(360deg); } } @keyframes o-shimmer { 0%, 100% { opacity: 0.55; } 50% { opacity: 0.95; } } @media (prefers-reduced-motion: reduce) { .o-dot--pulse, .o-pill--running::before, .o-skel, .o-term__cursor, .o-dialog, .o-sheet, .o-toast, .o-scrim, .o-palette { animation: none; } }";
+  /*@embedded-css-end*/
+
+  const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const emit = (el, name, detail) => el.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true, cancelable: true }));
+  const parseJSON = (s, d) => { if (!s) return d; try { return JSON.parse(s); } catch (e) { console.warn('[orr] bad JSON attribute', e); return d; } };
+
+  /* ── icons: lucide-style stroke set, 24 grid ─────────────────────────── */
+  const ICONS = {
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    minus: '<path d="M5 12h14"/>',
+    'chevron-down': '<path d="m6 9 6 6 6-6"/>',
+    'chevron-up': '<path d="m18 15-6-6-6 6"/>',
+    'chevron-left': '<path d="m15 18-6-6 6-6"/>',
+    'chevron-right': '<path d="m9 18 6-6-6-6"/>',
+    search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>',
+    shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+    'git-branch': '<path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
+    'git-commit': '<circle cx="12" cy="12" r="3"/><path d="M3 12h6"/><path d="M15 12h6"/>',
+    'git-pull-request': '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M6 9v12"/>',
+    file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+    folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+    'folder-open': '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
+    play: '<path d="M6 3l14 9-14 9z"/>',
+    pause: '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',
+    square: '<rect width="18" height="18" x="3" y="3" rx="2"/>',
+    stop: '<rect width="14" height="14" x="5" y="5" rx="2"/>',
+    bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+    layers: '<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+    columns: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/>',
+    message: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+    send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+    copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+    user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
+    server: '<rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/>',
+    relay: '<path d="M4.9 16.1C1 12.2 1 5.8 4.9 1.9"/><path d="M7.8 4.7a6.14 6.14 0 0 0-.8 7.5"/><circle cx="12" cy="9" r="2"/><path d="M16.2 4.8c2 2 2.26 5.11.8 7.47"/><path d="M19.1 1.9a9.96 9.96 0 0 1 0 14.1"/><path d="M9.5 18h5"/><path d="m8 22 4-11 4 11"/>',
+    phone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+    maximize: '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
+    minimize: '<path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/>',
+    'arrow-up': '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+    'arrow-down': '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
+    'arrow-left': '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+    'arrow-right': '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+    alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    'check-circle': '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+    'x-circle': '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+    trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+    edit: '<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/>',
+    refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+    upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
+    menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
+    filter: '<path d="M22 3H2l8 9.46V19l4 2v-8.54z"/>',
+    sparkle: '<path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2Z"/>',
+    bot: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+    cpu: '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
+    globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
+    help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+    'panel-left': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
+    'panel-right': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
+    home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .71-1.53l7-6a2 2 0 0 1 2.58 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    paperclip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
+    at: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
+    zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+    puzzle: '<path d="M15.39 4.39a1 1 0 0 0 1.68-.47 2.5 2.5 0 1 1 3.01 3.01 1 1 0 0 0-.47 1.68l1.68 1.68a2.4 2.4 0 0 1 0 3.42l-1.61 1.61a1 1 0 0 1-1.68-.47 2.5 2.5 0 1 0-3.01 3.01 1 1 0 0 1 .47 1.68l-1.61 1.61a2.4 2.4 0 0 1-3.42 0l-1.68-1.68a1 1 0 0 0-1.68.47 2.5 2.5 0 1 1-3.01-3.01 1 1 0 0 0 .47-1.68l-1.68-1.68a2.4 2.4 0 0 1 0-3.42l1.61-1.61a1 1 0 0 1 1.68.47 2.5 2.5 0 1 0 3.01-3.01 1 1 0 0 1-.47-1.68l1.61-1.61a2.4 2.4 0 0 1 3.42 0z"/>',
+    history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+    monitor: '<rect width="18" height="11" x="3" y="5" rx="1.5"/><path d="M8 20h8"/><path d="M12 16v4"/>',
+    repo: '<path d="M6 3h11a1 1 0 0 1 1 1v16l-3-2-3 2-3-2-3 2V4a1 1 0 0 1 1-1z"/><path d="M9 7h6"/>',
+    grip: '<circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/>'
+  };
+  const ICON_SIZES = { xs: 12, sm: 14, md: 16, lg: 20, xl: 24 };
+  function svgIcon(name, size, extra) {
+    const body = ICONS[name];
+    if (!body && name) console.warn('[orr] unknown icon "' + name + '". Known: ' + Object.keys(ICONS).join(', '));
+    const px = ICON_SIZES[size] || (parseFloat(size) || 16);
+    return '<svg class="o-icon-svg ' + (extra || '') + '" width="' + px + '" height="' + px + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (body || ICONS.square) + '</svg>';
+  }
+
+  const MARK_D = 'M85.00 50.00 L84.82 48.83 L84.30 47.71 L83.43 46.68 L82.25 45.80 L80.77 45.10 L79.03 44.62 L77.08 44.39 L74.94 44.43 L72.67 44.77 L70.33 45.42 L67.95 46.37 L65.58 47.62 L63.29 49.17 L61.12 50.98 L59.10 53.03 L57.28 55.29 L55.69 57.72 L54.37 60.27 L53.32 62.90 L52.56 65.56 L52.09 68.19 L51.92 70.75 L52.04 73.18 L52.41 75.44 L53.03 77.48 L53.85 79.28 L54.85 80.78 L55.97 81.97 L57.18 82.82 L58.42 83.33 L59.65 83.48 L60.82 83.29 L61.87 82.76 L62.78 81.91 L63.48 80.77 L63.96 79.37 L64.17 77.75 L64.09 75.95 L63.70 74.02 L63.00 72.00 L61.98 69.95 L60.64 67.91 L59.00 65.95 L57.08 64.09 L54.90 62.38 L52.51 60.87 L49.93 59.59 L47.22 58.56 L44.42 57.80 L41.58 57.33 L38.76 57.14 L35.99 57.24 L33.35 57.61 L30.86 58.24 L28.59 59.10 L26.55 60.16 L24.80 61.38 L23.35 62.71 L22.23 64.12 L21.44 65.56 L21.00 66.97 L20.91 68.31 L21.14 69.52 L21.68 70.57 L22.52 71.41 L23.60 72.01 L24.90 72.33 L26.38 72.35 L27.99 72.05 L29.67 71.42 L31.39 70.45 L33.09 69.16 L34.73 67.55 L36.25 65.65 L37.62 63.48 L38.79 61.08 L39.74 58.49 L40.43 55.74 L40.86 52.90 L41.00 50.00 L40.86 47.10 L40.43 44.26 L39.74 41.51 L38.79 38.92 L37.62 36.52 L36.25 34.35 L34.73 32.45 L33.09 30.84 L31.39 29.55 L29.67 28.58 L27.99 27.95 L26.38 27.65 L24.90 27.67 L23.60 27.99 L22.52 28.59 L21.68 29.43 L21.14 30.48 L20.91 31.69 L21.00 33.03 L21.44 34.44 L22.23 35.88 L23.35 37.29 L24.80 38.62 L26.55 39.84 L28.59 40.90 L30.86 41.76 L33.35 42.39 L35.99 42.76 L38.76 42.86 L41.58 42.67 L44.42 42.20 L47.22 41.44 L49.93 40.41 L52.51 39.13 L54.90 37.62 L57.08 35.91 L59.00 34.05 L60.64 32.09 L61.98 30.05 L63.00 28.00 L63.70 25.98 L64.09 24.05 L64.17 22.25 L63.96 20.63 L63.48 19.23 L62.78 18.09 L61.87 17.24 L60.82 16.71 L59.65 16.52 L58.42 16.67 L57.18 17.18 L55.97 18.03 L54.85 19.22 L53.85 20.72 L53.03 22.52 L52.41 24.56 L52.04 26.82 L51.92 29.25 L52.09 31.81 L52.56 34.44 L53.32 37.10 L54.37 39.73 L55.69 42.28 L57.28 44.71 L59.10 46.97 L61.12 49.02 L63.29 50.83 L65.58 52.38 L67.95 53.63 L70.33 54.58 L72.67 55.23 L74.94 55.57 L77.08 55.61 L79.03 55.38 L80.77 54.90 L82.25 54.20 L83.43 53.32 L84.30 52.29 L84.82 51.17 L85.00 50.00 Z';
+  let markSeq = 0;
+  function markSvg(px, plate) {
+    const id = 'om' + (++markSeq);
+    return '<svg width="' + px + '" height="' + px + '" viewBox="0 0 100 100" fill="none" role="img" aria-label="Orrery">' +
+      (plate ? '<rect width="100" height="100" rx="22" fill="var(--brand-plate)"/>' : '') +
+      '<defs><linearGradient id="' + id + 'r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--brand-1)"/><stop offset="0.5" stop-color="var(--brand-2)"/><stop offset="1" stop-color="var(--brand-3)"/></linearGradient>' +
+      '<radialGradient id="' + id + 'c" cx="50%" cy="50%"><stop offset="0" stop-color="var(--brand-core)" stop-opacity="0.95"/><stop offset="0.4" stop-color="var(--brand-2)"/><stop offset="1" stop-color="var(--brand-2)" stop-opacity="0.2"/></radialGradient></defs>' +
+      '<path d="' + MARK_D + '" fill="none" stroke="url(#' + id + 'r)" stroke-width="4.6" stroke-linejoin="round"/>' +
+      '<circle cx="50" cy="50" r="12" fill="url(#' + id + 'c)"/></svg>';
+  }
+
+
+  /* ═══ OrrSyntax ═══ tiny, light highlighter for js/ts/rust/json/toml/css/md. Token kinds: kw str num com fn type punc
+     (colours: --syn-*). Public API on window.OrrSyntax:
+       tokenize(text, lang) → lines: [[{text, kind}], …]   (kind null = plain; never HTML — safe for templates)
+       highlight(text, lang) → HTML string of <span class="tk-…"> (for innerHTML users only)
+       lang(fileNameOrExt) → normalized language id ('ts' | 'rust' | 'json' | 'toml' | 'css' | 'md' | null)
+       color(kind) → 'var(--syn-…)' for inline styling. */
+  const OrrSyntax = (() => {
+    const ALIAS = { js: 'ts', jsx: 'ts', mjs: 'ts', cjs: 'ts', ts: 'ts', tsx: 'ts', mts: 'ts', cts: 'ts', javascript: 'ts', typescript: 'ts',
+      rs: 'rust', rust: 'rust', json: 'json', jsonc: 'json', json5: 'json', toml: 'toml', css: 'css', scss: 'css', less: 'css',
+      md: 'md', markdown: 'md', mdx: 'md' };
+    const lang = (s) => { if (!s) return null; const e = String(s).toLowerCase().split('/').pop().split('.').pop(); return ALIAS[e] || null; };
+    const words = (s) => '\\b(?:' + s.trim().split(/\s+/).join('|') + ')\\b';
+    const TS_KW = words('break case catch class const continue debugger default delete do else enum export extends false finally for from function get if implements import in instanceof interface let new null of package private protected public readonly return set static super switch this throw true try type typeof undefined var void while with yield async await as declare namespace abstract keyof satisfies');
+    const TS_TYPE = words('string number boolean any unknown never object symbol bigint void Promise Array Record Map Set Partial Readonly Error');
+    const RS_KW = words('as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while');
+    const RS_TYPE = words('i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 bool char str String Vec Option Result Box Rc Arc HashMap HashSet');
+    const NUM = '\\b(?:0x[0-9a-fA-F_]+|\\d[\\d_]*(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?:[a-z]\\w*)?\\b';
+    const RULES = {
+      ts: [['com', '//[^\\n]*|/\\*[\\s\\S]*?\\*/'], ['str', '`(?:\\\\[\\s\\S]|[^`\\\\])*`|"(?:\\\\.|[^"\\\\\\n])*"|\'(?:\\\\.|[^\'\\\\\\n])*\''],
+        ['kw', TS_KW], ['type', TS_TYPE + '|\\b[A-Z][A-Za-z0-9_]*\\b'], ['num', NUM], ['fn', '\\b[A-Za-z_$][\\w$]*(?=\\s*\\()'], ['punc', '[{}()\\[\\];,.:<>=+\\-*/%!&|?^~@]']],
+      rust: [['com', '//[^\\n]*|/\\*[\\s\\S]*?\\*/'], ['str', 'r#*"[\\s\\S]*?"#*|b?"(?:\\\\.|[^"\\\\])*"|b?\'(?:\\\\.|[^\'\\\\])\''],
+        ['kw', RS_KW + "|'[a-z_]\\w*"], ['type', RS_TYPE + '|\\b[A-Z][A-Za-z0-9_]*\\b'], ['num', NUM], ['fn', '\\b[a-z_]\\w*!?(?=\\s*[(!])'], ['punc', '[{}()\\[\\];,.:<>=+\\-*/%!&|?^~#@]']],
+      json: [['com', '//[^\\n]*'], ['type', '"(?:\\\\.|[^"\\\\])*"(?=\\s*:)'], ['str', '"(?:\\\\.|[^"\\\\])*"'], ['kw', words('true false null')], ['num', '-?' + NUM], ['punc', '[{}\\[\\],:]']],
+      toml: [['com', '#[^\\n]*'], ['type', '^\\s*\\[\\[?[^\\]\\n]*\\]\\]?'], ['str', '"""[\\s\\S]*?"""|\'\'\'[\\s\\S]*?\'\'\'|"(?:\\\\.|[^"\\\\\\n])*"|\'[^\'\\n]*\''],
+        ['kw', words('true false')], ['fn', '^\\s*[A-Za-z0-9_.\\-"]+(?=\\s*=)'], ['num', '\\d{4}-\\d{2}-\\d{2}(?:[T ][\\d:.]+Z?)?|[+-]?' + NUM], ['punc', '[=\\[\\],{}.]']],
+      css: [['com', '/\\*[\\s\\S]*?\\*/'], ['str', '"(?:\\\\.|[^"\\\\\\n])*"|\'(?:\\\\.|[^\'\\\\\\n])*\''], ['kw', '@[\\w-]+|!important'],
+        ['fn', '[\\w-]+(?=\\()'], ['type', '--[\\w-]+|[\\w-]+(?=\\s*:(?![^{]*\\{))'], ['num', '#[0-9a-fA-F]{3,8}\\b|-?\\d*\\.?\\d+(?:%|[a-z]+)?'], ['punc', '[{}();:,>+~*]']],
+      md: [['com', '<!--[\\s\\S]*?-->'], ['kw', '^#{1,6} [^\\n]*'], ['str', '```[\\s\\S]*?```|`[^`\\n]+`'], ['type', '\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__'],
+        ['fn', '\\[[^\\]\\n]+\\]\\([^)\\n]+\\)'], ['punc', '^\\s*(?:[-*+]|\\d+\\.)\\s|^>\\s?']]
+    };
+    const RX = {};
+    const compile = (l) => RX[l] || (RX[l] = { re: new RegExp(RULES[l].map(([, r]) => '(' + r + ')').join('|'), 'gm'), kinds: RULES[l].map(([k]) => k) });
+    function flat(text, l) {
+      const src = String(text == null ? '' : text);
+      const id = ALIAS[l] || (RULES[l] ? l : lang(l));
+      if (!id) return [{ text: src, kind: null }];
+      const { re, kinds } = compile(id);
+      const out = []; let last = 0, m;
+      re.lastIndex = 0;
+      while ((m = re.exec(src))) {
+        if (m[0] === '') { re.lastIndex++; continue; }
+        if (m.index > last) out.push({ text: src.slice(last, m.index), kind: null });
+        let k = null; for (let i = 1; i < m.length; i++) if (m[i] !== undefined) { k = kinds[i - 1]; break; }
+        out.push({ text: m[0], kind: k });
+        last = m.index + m[0].length;
+      }
+      if (last < src.length) out.push({ text: src.slice(last), kind: null });
+      return out;
+    }
+    function tokenize(text, l) {
+      const lines = [[]];
+      flat(text, l).forEach((t) => {
+        const parts = t.text.split('\n');
+        parts.forEach((p, i) => { if (i) lines.push([]); if (p) lines[lines.length - 1].push({ text: p, kind: t.kind }); });
+      });
+      return lines;
+    }
+    const e = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const lineHtml = (toks) => toks.map((t) => t.kind ? '<span class="tk-' + t.kind + '">' + e(t.text) + '</span>' : e(t.text)).join('');
+    function highlight(text, l) { return tokenize(text, l).map(lineHtml).join('\n'); }
+    const color = (k) => k ? 'var(--syn-' + k + ')' : 'inherit';
+    return { tokenize, highlight, lang, color, lineHtml, kinds: ['kw', 'str', 'num', 'com', 'fn', 'type', 'punc'] };
+  })();
+  window.OrrSyntax = OrrSyntax;
+
+  /* ── base element ───────────────────────────────────────────────────── */
+  const HOST_CSS = ':host{box-sizing:border-box;-webkit-text-fill-color:currentColor}*{-webkit-text-fill-color:currentColor}:host([hidden]){display:none!important}*,*::before,*::after{box-sizing:border-box}' +
+    'button{font:inherit;color:inherit;letter-spacing:inherit;margin:0}button:not([class]){background:none;border:0;padding:0;cursor:pointer}' +
+    '.o-icon-svg{display:block;flex-shrink:0}[hidden]{display:none!important}.r{display:contents}';
+
+  // one shared sheet for all shadow roots + one small sheet per element class; <style> fallback where
+  // constructed sheets are unsupported
+  const CAN_ADOPT = (() => { try { return 'adoptedStyleSheets' in Document.prototype && typeof new CSSStyleSheet().replaceSync === 'function'; } catch (e) { return false; } })();
+  let SHARED = null;
+  const PER = new Map();
+  function sheetFor(text) { const s = new CSSStyleSheet(); s.replaceSync(text); return s; }
+  function adopt(root, cls) {
+    const own = HOST_CSS + (cls.css || '');
+    if (CAN_ADOPT) {
+      if (!SHARED) SHARED = sheetFor(COMPONENT_CSS);
+      if (!PER.has(cls)) PER.set(cls, sheetFor(own));
+      root.adoptedStyleSheets = [SHARED, PER.get(cls)];
+      return '';
+    }
+    return '<style>' + COMPONENT_CSS + own + '</style>';
+  }
+
+  class OrrElement extends HTMLElement {
+    static get observedAttributes() { return this.attrs || []; }
+    constructor() {
+      super();
+      const root = this.attachShadow({ mode: 'open', delegatesFocus: !!this.constructor.focus });
+      root.innerHTML = adopt(root, this.constructor) + '<div class="r"></div>';
+      this._r = root.lastChild;
+      this._ready = false;
+    }
+    connectedCallback() {
+      this._ready = true;
+      this.render();
+      if (this.constructor.watchChildren && !this._mo) {
+        this._mo = new MutationObserver(() => this.childrenChanged ? this.childrenChanged() : this.render());
+        this._mo.observe(this, { childList: true, subtree: true, characterData: true });
+      }
+      if (this.mounted) this.mounted();
+    }
+    disconnectedCallback() { if (this._mo) { this._mo.disconnect(); this._mo = null; } if (this.unmounted) this.unmounted(); }
+    attributeChangedCallback(name, oldV, newV) {
+      if (!this._ready || oldV === newV) return;
+      if (this.attrChanged && this.attrChanged(name, newV)) return;
+      this.render();
+    }
+    a(n, d) { const v = this.getAttribute(n); return v == null ? (d === undefined ? '' : d) : v; }
+    has(n) { return this.hasAttribute(n); }
+    $(sel) { return this.shadowRoot.querySelector(sel); }
+    $$(sel) { return Array.from(this.shadowRoot.querySelectorAll(sel)); }
+    html(s) { this._r.innerHTML = s; }
+    render() {}
+  }
+  const def = (name, cls) => { if (!customElements.get(name)) customElements.define(name, cls); };
+
+  /* selection inside a group is derived, never written onto the children: the canvas runtime (React) owns
+     light-DOM attributes and drops ones it did not set. A child is selected when it has `selected` itself, or when
+     its group's `value` equals its `value`; with no value anywhere, `firstDefault` groups select their first child. */
+  function groupSelected(child, groupTag, childTag, firstDefault) {
+    if (child.hasAttribute('selected')) return true;
+    const g = child.parentElement && child.parentElement.closest(groupTag);
+    if (!g) return false;
+    if (g.hasAttribute('value')) return g.getAttribute('value') === child.getAttribute('value');
+    if (!firstDefault) return false;
+    const kids = Array.from(g.querySelectorAll(childTag));
+    return !kids.some((k) => k.hasAttribute('selected')) && kids[0] === child;
+  }
+  function refreshKids(group, childTag) {
+    group.querySelectorAll(childTag).forEach((k) => { if (k._ready) k.render(); });
+  }
+
+  /* shared: roving selection for groups of child elements (tabs, seg, list) */
+  function groupKeys(host, childSel, e, horizontal) {
+    const items = Array.from(host.querySelectorAll(childSel)).filter((c) => !c.hasAttribute('disabled') && !c.hidden);
+    if (!items.length) return;
+    const cur = items.findIndex((c) => c === document.activeElement || c.contains(document.activeElement) || c.matches(':focus-within'));
+    const next = horizontal ? ['ArrowRight', 'ArrowLeft'] : ['ArrowDown', 'ArrowUp'];
+    let i = cur;
+    if (e.key === next[0]) i = cur < 0 ? 0 : (cur + 1) % items.length;
+    else if (e.key === next[1]) i = cur <= 0 ? items.length - 1 : cur - 1;
+    else if (e.key === 'Home') i = 0;
+    else if (e.key === 'End') i = items.length - 1;
+    else return null;
+    e.preventDefault();
+    items[i].focus();
+    return items[i];
+  }
+
+  /* ═══ orr-icon ═══ */
+  def('orr-icon', class extends OrrElement {
+    static attrs = ['name', 'size', 'label'];
+    static css = ':host{display:inline-flex;vertical-align:middle;line-height:0;color:inherit}';
+    render() {
+      const lab = this.a('label');
+      this.html('<span class="o-icon o-icon--' + esc(this.a('size', 'md')) + '"' + (lab ? ' role="img" aria-label="' + esc(lab) + '"' : '') + ' style="width:auto;height:auto;display:inline-flex">' + svgIcon(this.a('name'), this.a('size', 'md')) + '</span>');
+    }
+  });
+
+  /* ═══ orr-button ═══ */
+  def('orr-button', class extends OrrElement {
+    static attrs = ['variant', 'size', 'icon', 'icon-end', 'disabled', 'loading', 'pressed', 'type', 'label', 'block'];
+    static focus = true;
+    static watchChildren = true;
+    static css = ':host{display:inline-flex;vertical-align:middle}:host([block]){display:flex}:host([block]) .o-btn{width:100%}';
+    childrenChanged() { this.render(); }
+    render() {
+      const v = this.a('variant', 'default'), s = this.a('size', 'md');
+      const text = this.textContent.trim();
+      const iconOnly = this.has('icon') && !text;
+      const isz = s === 'sm' ? 'sm' : s === 'lg' ? 'lg' : 'sm';
+      const cls = ['o-btn', 'o-btn--' + v, s !== 'md' ? 'o-btn--' + s : '', iconOnly ? 'o-btn--icon' : ''].join(' ');
+      const busy = this.has('loading');
+      const lead = busy ? '<span class="o-spin o-spin--sm"></span>' : (this.has('icon') ? svgIcon(this.a('icon'), isz) : '');
+      const trail = this.has('icon-end') ? svgIcon(this.a('icon-end'), isz) : '';
+      const lab = this.a('label') || (iconOnly ? this.a('icon') : '');
+      this.html('<button part="button" class="' + cls + '" type="button"' + (this.has('disabled') ? ' disabled' : '') + (busy ? ' aria-busy="true"' : '') +
+        (this.has('pressed') ? ' aria-pressed="' + (this.a('pressed') !== 'false') + '"' : '') + (lab ? ' aria-label="' + esc(lab) + '"' : '') + '>' + lead + '<slot></slot>' + trail + '</button>');
+    }
+  });
+
+  /* ═══ orr-button-group ═══ bordered strip of buttons (usually ghost icon buttons), hairline dividers */
+  def('orr-button-group', class extends OrrElement {
+    static attrs = ['label'];
+    static css = ':host{display:inline-flex;vertical-align:middle}::slotted(:not(:first-child)){box-shadow:-1px 0 0 var(--hair)}';
+    render() { this.html('<div class="o-btn-group" role="group"' + (this.has('label') ? ' aria-label="' + esc(this.a('label')) + '"' : '') + '><slot></slot></div>'); }
+  });
+
+  /* ═══ orr-dot ═══ */
+  def('orr-dot', class extends OrrElement {
+    static attrs = ['state', 'pulse', 'size'];
+    static css = ':host{display:inline-flex;vertical-align:middle;align-items:center}';
+    render() {
+      const st = this.a('state', 'idle');
+      this.html('<span class="o-dot o-dot--' + esc(st) + (this.has('pulse') ? ' o-dot--pulse' : '') + (this.a('size') === 'sm' ? ' o-dot--sm' : '') + '" role="img" aria-label="' + esc(st) + '"></span>');
+    }
+  });
+
+  /* ═══ orr-pill ═══ */
+  def('orr-pill', class extends OrrElement {
+    static attrs = ['state', 'nodot'];
+    static css = ':host{display:inline-flex;vertical-align:middle}';
+    render() {
+      const st = this.a('state', 'idle');
+      this.html('<span class="o-pill o-pill--' + esc(st) + (this.has('nodot') ? ' o-pill--nodot' : '') + '"><slot>' + esc(st) + '</slot></span>');
+    }
+  });
+
+  /* ═══ orr-chip ═══ */
+  def('orr-chip', class extends OrrElement {
+    static attrs = ['removable', 'selected', 'icon'];
+    static css = ':host{display:inline-flex;vertical-align:middle}';
+    render() {
+      this.html('<span class="o-chip"' + (this.has('selected') ? ' aria-selected="true"' : '') + '>' + (this.has('icon') ? svgIcon(this.a('icon'), 'xs') : '') + '<slot></slot>' +
+        (this.has('removable') ? '<button class="o-chip__x" type="button" aria-label="Remove">' + svgIcon('x', 'xs') + '</button>' : '') + '</span>');
+      const x = this.$('.o-chip__x');
+      if (x) x.addEventListener('click', (e) => { e.stopPropagation(); emit(this, 'orr-close', { value: this.textContent.trim() }); });
+    }
+  });
+
+  /* ═══ orr-kbd ═══ "Ctrl K" or "Ctrl+K" → one cap per key */
+  def('orr-kbd', class extends OrrElement {
+    static attrs = ['size', 'inline'];
+    static watchChildren = true;
+    static css = ':host{display:inline-flex;vertical-align:middle}';
+    render() {
+      const keys = this.textContent.trim().split(/\s+|\+(?=.)/).filter(Boolean);
+      const inline = this.has('inline') || !!this.closest('button, a, orr-button, orr-menu-item, orr-cmd-item, orr-chip, orr-pill, orr-tab, orr-seg-opt, orr-item, .o-btn, .o-search-trigger, .o-menu__item, .o-palette__item, .o-input-wrap, .o-chip, .o-pill');
+      this.html('<span class="o-kbd' + (inline ? ' o-kbd--inline' : this.a('size') === 'md' ? ' o-kbd--md' : '') + '">' + keys.map((k) => '<kbd class="o-kbd__key">' + esc(k) + '</kbd>').join('') + '</span>');
+    }
+  });
+
+  /* ═══ orr-badge ═══ */
+  def('orr-badge', class extends OrrElement {
+    static attrs = ['tone', 'solid'];
+    static css = ':host{display:inline-flex;vertical-align:middle}';
+    render() {
+      this.html('<span class="o-badge o-badge--' + esc(this.a('tone', 'neutral')) + (this.has('solid') ? ' o-badge--solid' : '') + '"><slot></slot></span>');
+    }
+  });
+
+  /* ═══ overlay base: orr-dialog, orr-sheet ═══ */
+  class Overlay extends OrrElement {
+    static focus = true;
+    static css = ':host{display:contents}.o-scrim--local{position:absolute}';
+    get local() { return !!(this.has('inline') || this.closest('.o-sheet-host')); }
+    close(reason) {
+      if (emit(this, 'orr-close', { reason })) this.removeAttribute('open');
+    }
+    wire() {
+      const scrim = this.$('.o-scrim');
+      if (!scrim) return;
+      scrim.addEventListener('mousedown', (e) => { if (e.target === scrim && !this.has('persistent')) this.close('scrim'); });
+      this.$$('[data-close]').forEach((b) => b.addEventListener('click', () => this.close('button')));
+      const panel = this.$('[role="dialog"]');
+      panel.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !this.has('persistent')) { e.stopPropagation(); this.close('escape'); }
+        if (e.key === 'Tab') this.trap(e, panel);
+      });
+      this.$$('slot').forEach((s) => {
+        const sync = () => { const box = s.closest('[data-slotbox]'); if (box) box.hidden = !s.assignedNodes({ flatten: true }).some((n) => n.nodeType === 1 || n.textContent.trim()); };
+        s.addEventListener('slotchange', sync); sync();
+      });
+      if (!this.has('nofocus')) requestAnimationFrame(() => { const f = this.focusables(panel)[0]; (f || panel).focus({ preventScroll: true }); });
+    }
+    focusables(panel) {
+      const sel = 'button:not([disabled]),[href],input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"]),orr-button:not([disabled]),orr-input,orr-textarea,orr-select,orr-switch,orr-checkbox';
+      const inner = Array.from(panel.querySelectorAll('[data-close]'));
+      const light = Array.from(this.querySelectorAll(sel)).filter((el) => !el.closest('[hidden]'));
+      return light.concat(inner);
+    }
+    trap(e, panel) {
+      const f = this.focusables(panel); if (!f.length) return;
+      const act = this.shadowRoot.activeElement || document.activeElement;
+      const i = f.findIndex((el) => el === act || el.contains(act));
+      if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+    }
+  }
+
+  def('orr-dialog', class extends Overlay {
+    static attrs = ['open', 'heading', 'size', 'sub', 'icon', 'tone', 'inline'];
+    render() {
+      if (!this.has('open')) { this.html(''); return; }
+      const h = this.a('heading');
+      const ico = this.has('icon') ? '<span class="o-dialog__ico' + (this.a('tone') === 'danger' ? ' o-dialog__ico--danger' : '') + '">' + svgIcon(this.a('icon'), 'sm') + '</span>' : '';
+      this.html('<div class="o-scrim' + (this.local ? ' o-scrim--local' : '') + '" part="scrim"><div class="o-dialog o-dialog--' + esc(this.a('size', 'md')) + '" role="dialog" aria-modal="true" aria-label="' + esc(h) + '" tabindex="-1" part="dialog">' +
+        '<div class="o-dialog__head">' + ico + '<slot name="head"><span style="flex:1;min-width:0;display:flex;flex-direction:column"><span class="o-dialog__title">' + esc(h) + '</span>' + (this.has('sub') ? '<span class="o-dialog__sub">' + esc(this.a('sub')) + '</span>' : '') + '</span></slot>' +
+        '<button class="o-btn o-btn--ghost o-btn--icon o-btn--sm o-dialog__close" type="button" data-close aria-label="Close">' + svgIcon('x', 'sm') + '</button></div>' +
+        '<div class="o-dialog__body"><slot></slot></div>' +
+        '<div class="o-dialog__foot" data-slotbox><slot name="foot"></slot></div></div></div>');
+      this.wire();
+    }
+  });
+
+  def('orr-sheet', class extends Overlay {
+    static attrs = ['open', 'heading', 'inline'];
+    render() {
+      if (!this.has('open')) { this.html(''); return; }
+      const h = this.a('heading');
+      this.html('<div class="o-scrim o-scrim--sheet' + (this.local ? ' o-scrim--local' : '') + '" part="scrim"><div class="o-sheet" role="dialog" aria-modal="true" aria-label="' + esc(h) + '" tabindex="-1" part="sheet">' +
+        '<div class="o-sheet__head"><slot name="head"><span class="o-sheet__title">' + esc(h) + '</span></slot>' +
+        '<button class="o-btn o-btn--ghost o-btn--icon" style="width:var(--tap);height:var(--tap)" type="button" data-close aria-label="Close">' + svgIcon('x', 'md') + '</button></div>' +
+        '<div class="o-sheet__body"><slot></slot></div><div class="o-sheet__foot" data-slotbox><slot name="foot"></slot></div></div></div>');
+      this.wire();
+    }
+  });
+
+  /* ═══ selectable groups: orr-tabs/orr-tab, orr-seg/orr-seg-opt ═══ */
+  function makeGroup(tag, childTag, wrapCls, role, childRole, selAttr) {
+    def(tag, class extends OrrElement {
+      static attrs = ['value', 'block', 'size', 'label'];
+      static css = ':host{display:block}:host([inline]){display:inline-block}' + (wrapCls === 'o-seg' ? ':host{display:inline-block}:host([block]){display:block}' : '');
+      mounted() {
+        this.addEventListener('click', (e) => {
+          const c = e.target.closest(childTag);
+          if (!c || !this.contains(c) || c.hasAttribute('disabled')) return;
+          this.select(c.getAttribute('value'), true);
+        });
+        this.addEventListener('keydown', (e) => {
+          const c = groupKeys(this, childTag, e, true);
+          if (c && wrapCls === 'o-seg') this.select(c.getAttribute('value'), true);
+          if (c && wrapCls === 'o-tabs') this.select(c.getAttribute('value'), true);
+        });
+        this._mo2 = new MutationObserver(() => this.sync());
+        this._mo2.observe(this, { childList: true });
+      }
+      unmounted() { if (this._mo2) this._mo2.disconnect(); }
+      get value() { return this.getAttribute('value'); }
+      set value(v) { this.setAttribute('value', v); }
+      select(v, user) {
+        if (v == null) return;
+        const changed = v !== this.getAttribute('value');
+        this.setAttribute('value', v);
+        if (user && changed) emit(this, 'orr-change', { value: v });
+      }
+      sync() { refreshKids(this, childTag); }
+      render() {
+        const s = this.a('size');
+        this.html('<div class="' + wrapCls + (this.has('block') ? ' ' + wrapCls + '--block' : '') + (s === 'tap' ? ' ' + wrapCls + '--tap' : '') + '" role="' + role + '"' + (this.has('label') ? ' aria-label="' + esc(this.a('label')) + '"' : '') + '><slot></slot></div>');
+        this.sync();
+      }
+    });
+    def(childTag, class extends OrrElement {
+      static attrs = ['selected', 'disabled', 'icon', 'value', 'count'];
+      static focus = true;
+      static css = ':host{display:flex;flex:var(--seg-flex,0 0 auto)}:host([block]){flex:1}';
+      render() {
+        const on = groupSelected(this, tag, childTag, true);
+        this.html('<button type="button" class="' + (wrapCls === 'o-tabs' ? 'o-tab' : 'o-seg__opt') + '" style="width:100%" role="' + childRole + '" ' + selAttr + '="' + on + '" tabindex="' + (on ? '0' : '-1') + '"' + (this.has('disabled') ? ' disabled' : '') + '>' +
+          (this.has('icon') ? svgIcon(this.a('icon'), 'sm') : '') + '<slot></slot>' + (this.has('count') ? '<span class="o-badge o-badge--neutral">' + esc(this.a('count')) + '</span>' : '') + '</button>');
+      }
+    });
+  }
+  makeGroup('orr-tabs', 'orr-tab', 'o-tabs', 'tablist', 'tab', 'aria-selected');
+  makeGroup('orr-seg', 'orr-seg-opt', 'o-seg', 'radiogroup', 'radio', 'aria-checked');
+
+  /* ═══ form fields: orr-input, orr-textarea, orr-select ═══ */
+  class Field extends OrrElement {
+    static focus = true;
+    static css = ':host{display:block;min-width:0}:host([inline]){display:inline-block}';
+    get value() { const c = this.$('.ctl'); return c ? c.value : this.a('value'); }
+    set value(v) { this.setAttribute('value', v); }
+    attrChanged(name, v) {
+      if (name === 'value') { const c = this.$('.ctl'); if (c && c.value !== (v || '')) c.value = v || ''; return true; }
+      return false;
+    }
+    shell(control) {
+      const id = 'f', err = this.a('error'), hint = this.a('hint');
+      return '<label class="o-field' + (err ? ' o-field--error' : '') + '" for="' + id + '">' +
+        (this.has('label') ? '<span class="o-label">' + esc(this.a('label')) + '</span>' : '') + control +
+        (err ? '<span class="o-error" id="m">' + svgIcon('alert', 'xs') + esc(err) + '</span>' : hint ? '<span class="o-hint" id="m">' + esc(hint) + '</span>' : '') + '</label>';
+    }
+    common() {
+      return ' id="f" class="ctl ' + this.ctlClass() + '"' + (this.has('placeholder') ? ' placeholder="' + esc(this.a('placeholder')) + '"' : '') +
+        (this.has('disabled') ? ' disabled' : '') + (this.has('readonly') ? ' readonly' : '') + (this.has('required') ? ' required' : '') +
+        (this.has('name') ? ' name="' + esc(this.a('name')) + '"' : '') + (this.a('error') ? ' aria-invalid="true"' : '') +
+        ((this.a('error') || this.a('hint')) ? ' aria-describedby="m"' : '') + (!this.has('label') && this.has('aria-label') ? ' aria-label="' + esc(this.a('aria-label')) + '"' : '');
+    }
+    wire() {
+      const c = this.$('.ctl');
+      c.addEventListener('input', () => emit(this, 'orr-change', { value: c.value }));
+    }
+  }
+  def('orr-input', class extends Field {
+    static attrs = ['label', 'placeholder', 'value', 'error', 'hint', 'mono', 'type', 'disabled', 'readonly', 'size', 'icon', 'name', 'required'];
+    ctlClass() { return 'o-input' + (this.has('mono') ? ' o-input--mono' : '') + (this.a('size') === 'lg' ? ' o-input--lg' : this.a('size') === 'tap' ? ' o-input--tap' : ''); }
+    render() {
+      const input = '<input type="' + esc(this.a('type', 'text')) + '" value="' + esc(this.a('value')) + '"' + this.common() + '>';
+      this.html(this.shell(this.has('icon') ? '<span class="o-input-wrap"><span class="o-icon" style="width:auto;height:auto">' + svgIcon(this.a('icon'), 'sm') + '</span>' + input + '</span>' : input));
+      this.wire();
+      this.$('.ctl').addEventListener('keydown', (e) => { if (e.key === 'Enter') emit(this, 'orr-submit', { value: e.target.value }); });
+    }
+  });
+  def('orr-textarea', class extends Field {
+    static attrs = ['label', 'placeholder', 'value', 'error', 'hint', 'mono', 'rows', 'disabled', 'readonly', 'name', 'required'];
+    ctlClass() { return 'o-textarea' + (this.has('mono') ? ' o-textarea--mono' : ''); }
+    render() {
+      this.html(this.shell('<textarea rows="' + esc(this.a('rows', '3')) + '"' + this.common() + '>' + esc(this.a('value')) + '</textarea>'));
+      this.wire();
+    }
+  });
+  def('orr-select', class extends Field {
+    static attrs = ['label', 'value', 'error', 'hint', 'disabled', 'name'];
+    static watchChildren = true;
+    ctlClass() { return 'o-select'; }
+    render() {
+      const v = this.a('value');
+      const opts = Array.from(this.querySelectorAll('option')).map((o) => {
+        const val = o.hasAttribute('value') ? o.getAttribute('value') : o.textContent;
+        return '<option value="' + esc(val) + '"' + ((v ? val === v : o.hasAttribute('selected')) ? ' selected' : '') + (o.disabled ? ' disabled' : '') + '>' + esc(o.textContent) + '</option>';
+      }).join('');
+      this.html(this.shell('<select' + this.common() + '>' + opts + '</select>'));
+      const c = this.$('.ctl');
+      c.addEventListener('change', () => { this.setAttribute('value', c.value); emit(this, 'orr-change', { value: c.value }); });
+    }
+  });
+
+  /* ═══ orr-switch / orr-checkbox ═══ */
+  function makeToggle(tag, kind) {
+    def(tag, class extends OrrElement {
+      static attrs = ['checked', 'disabled', 'label', 'indeterminate'];
+      static focus = true;
+      static css = ':host{display:inline-flex;vertical-align:middle}';
+      get checked() { return this.has('checked'); }
+      set checked(v) { this.toggleAttribute('checked', !!v); }
+      render() {
+        const on = this.has('checked'), mixed = kind === 'check' && this.has('indeterminate');
+        const box = kind === 'switch' ? '<span class="o-switch__track"></span>' :
+          '<span class="o-check__box">' + (mixed ? '<svg viewBox="0 0 24 24" style="opacity:1"><path d="M6 12h12"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>') + '</span>';
+        this.html('<button type="button" class="o-' + kind + '" role="' + (kind === 'switch' ? 'switch' : 'checkbox') + '" aria-checked="' + (mixed ? 'mixed' : on) + '"' +
+          (this.has('disabled') ? ' disabled aria-disabled="true"' : '') + ' style="background:none;border:0;padding:0;text-align:left">' + box +
+          '<span><slot>' + esc(this.a('label')) + '</slot></span></button>');
+        this.$('button').addEventListener('click', () => {
+          if (this.has('disabled')) return;
+          this.removeAttribute('indeterminate');
+          this.toggleAttribute('checked', !on);
+          emit(this, 'orr-change', { value: !on });
+        });
+      }
+    });
+  }
+  makeToggle('orr-switch', 'switch');
+  makeToggle('orr-checkbox', 'check');
+
+  /* ═══ orr-menu ═══ */
+  def('orr-menu', class extends OrrElement {
+    static attrs = ['label'];
+    static css = ':host{display:inline-block}';
+    mounted() {
+      this.addEventListener('keydown', (e) => groupKeys(this, 'orr-menu-item', e, false));
+    }
+    render() { this.html('<div class="o-menu" role="menu"' + (this.has('label') ? ' aria-label="' + esc(this.a('label')) + '"' : '') + '><slot></slot></div>'); }
+  });
+  def('orr-menu-item', class extends OrrElement {
+    static attrs = ['icon', 'shortcut', 'danger', 'disabled', 'checked', 'value'];
+    static focus = true;
+    static css = ':host{display:block}';
+    render() {
+      this.html('<button type="button" class="o-menu__item' + (this.has('danger') ? ' o-menu__item--danger' : '') + '" role="menuitem" style="width:100%"' + (this.has('disabled') ? ' disabled' : '') + (this.has('checked') ? ' aria-checked="true"' : '') + '>' +
+        '<span class="o-icon" style="width:auto;height:auto;display:inline-flex">' + svgIcon(this.a('icon', 'chevron-right'), 'sm') + '</span><span style="flex:1;min-width:0"><slot></slot></span>' +
+        (this.has('shortcut') ? '<span class="o-menu__key">' + esc(this.a('shortcut')) + '</span>' : '') + '</button>');
+      if (!this.has('icon')) console.warn('[orr] orr-menu-item needs an icon (house rule: icon then text)', this);
+      this.$('button').addEventListener('click', () => emit(this, 'orr-select', { value: this.a('value') || this.textContent.trim() }));
+    }
+  });
+  def('orr-menu-sep', class extends OrrElement {
+    static css = ':host{display:block}';
+    render() { this.html('<div class="o-menu__sep" role="separator"></div>'); }
+  });
+  def('orr-menu-label', class extends OrrElement {
+    static css = ':host{display:block}';
+    render() { this.html('<div class="o-menu__label"><slot></slot></div>'); }
+  });
+
+  /* ═══ orr-tooltip ═══ wraps its trigger; shows on hover/focus (or always with `open`) */
+  def('orr-tooltip', class extends OrrElement {
+    static attrs = ['text', 'open', 'placement'];
+    static css = ':host{display:inline-flex;position:relative;vertical-align:middle}.o-tip{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}' +
+      '.o-tip[data-p="top"]{bottom:calc(100% + 6px)}.o-tip[data-p="bottom"]{top:calc(100% + 6px)}';
+    mounted() {
+      const show = (v) => { const t = this.$('.o-tip'); if (t && !this.has('open')) t.hidden = !v; };
+      this.addEventListener('mouseenter', () => show(true));
+      this.addEventListener('mouseleave', () => show(false));
+      this.addEventListener('focusin', () => show(true));
+      this.addEventListener('focusout', () => show(false));
+      this.addEventListener('keydown', (e) => { if (e.key === 'Escape') show(false); });
+    }
+    render() {
+      this.html('<slot></slot><span class="o-tip" role="tooltip" data-p="' + esc(this.a('placement', 'top')) + '"' + (this.has('open') ? '' : ' hidden') + '>' + esc(this.a('text')) + '</span>');
+    }
+  });
+
+  /* ═══ orr-toast / orr-banner ═══ */
+  const TONE_ICON = { info: 'info', ok: 'check-circle', warn: 'alert', attn: 'alert', error: 'x-circle', accent: 'sparkle' };
+  def('orr-toast', class extends OrrElement {
+    static attrs = ['tone', 'heading', 'icon', 'persistent'];
+    static css = ':host{display:block}';
+    render() {
+      const t = this.a('tone', 'info');
+      this.html('<div class="o-toast o-toast--' + esc(t) + '" role="' + (t === 'error' ? 'alert' : 'status') + '"><span class="o-toast__ico">' + svgIcon(this.a('icon') || TONE_ICON[t] || 'info', 'md') + '</span>' +
+        '<div class="o-toast__body">' + (this.has('heading') ? '<span class="o-toast__title">' + esc(this.a('heading')) + '</span>' : '') + '<span><slot></slot></span></div>' +
+        '<div class="o-toast__actions"><slot name="action"></slot>' + (this.has('persistent') ? '' : '<button class="o-btn o-btn--ghost o-btn--icon o-btn--sm" type="button" aria-label="Dismiss">' + svgIcon('x', 'sm') + '</button>') + '</div></div>');
+      const x = this.$('.o-toast__actions > button');
+      if (x) x.addEventListener('click', () => { if (emit(this, 'orr-close', {})) this.hidden = true; });
+    }
+  });
+  def('orr-banner', class extends OrrElement {
+    static attrs = ['tone', 'icon', 'flat', 'dismissible'];
+    static css = ':host{display:block}';
+    render() {
+      const t = this.a('tone', 'info');
+      this.html('<div class="o-banner o-banner--' + esc(t) + (this.has('flat') ? ' o-banner--flat' : '') + '" role="' + (t === 'error' ? 'alert' : 'status') + '">' + svgIcon(this.a('icon') || TONE_ICON[t] || 'info', 'md') +
+        '<div class="o-banner__body"><slot></slot></div><slot name="action"></slot>' +
+        (this.has('dismissible') ? '<button class="o-btn o-btn--ghost o-btn--icon o-btn--sm" type="button" aria-label="Dismiss">' + svgIcon('x', 'sm') + '</button>' : '') + '</div>');
+      const x = this.$('.o-banner > button');
+      if (x) x.addEventListener('click', () => { if (emit(this, 'orr-close', {})) this.hidden = true; });
+    }
+  });
+
+  /* ═══ orr-skeleton / orr-spinner ═══ */
+  def('orr-skeleton', class extends OrrElement {
+    static attrs = ['lines', 'w', 'h', 'circle'];
+    static css = ':host{display:block}';
+    render() {
+      const n = Math.max(1, parseInt(this.a('lines', '1'), 10) || 1);
+      const w = this.a('w'), h = this.a('h');
+      const st = (w ? 'width:' + esc(w) + ';' : '') + (h ? 'height:' + esc(h) + ';' : '');
+      let s = '<div role="status" aria-label="Loading">';
+      for (let i = 0; i < n; i++) s += '<span class="o-skel o-skel--line' + (this.has('circle') ? ' o-skel--circle' : '') + '" style="' + st + '"></span>';
+      this.html(s + '</div>');
+    }
+  });
+  def('orr-spinner', class extends OrrElement {
+    static attrs = ['size', 'label'];
+    static css = ':host{display:inline-flex;vertical-align:middle;color:var(--ink-3)}';
+    render() {
+      const s = this.a('size', 'md');
+      this.html('<span class="o-spin' + (s !== 'md' ? ' o-spin--' + esc(s) : '') + '" role="status" aria-label="' + esc(this.a('label', 'Loading')) + '"></span>');
+    }
+  });
+
+  /* ═══ orr-empty ═══ */
+  def('orr-empty', class extends OrrElement {
+    static attrs = ['icon', 'heading', 'line'];
+    static css = ':host{display:block}';
+    render() {
+      if (this.has('line')) { this.html('<div class="o-empty o-empty--line"><slot></slot><slot name="action"></slot></div>'); return; }
+      this.html('<div class="o-empty">' + (this.has('icon') ? '<span class="o-empty__ico">' + svgIcon(this.a('icon'), 'lg') + '</span>' : '') +
+        (this.has('heading') ? '<span class="o-empty__title">' + esc(this.a('heading')) + '</span>' : '') +
+        '<span class="o-empty__body"><slot></slot></span><span class="o-empty__action" data-slotbox><slot name="action"></slot></span></div>');
+      const s = this.$('slot[name="action"]'), box = this.$('[data-slotbox]');
+      const sync = () => { box.hidden = !s.assignedNodes().length; };
+      s.addEventListener('slotchange', sync); sync();
+    }
+  });
+
+  /* ═══ orr-card ═══ */
+  def('orr-card', class extends OrrElement {
+    static attrs = ['heading', 'icon', 'selected', 'hover'];
+    static css = ':host{display:block;min-width:0}';
+    render() {
+      this.html('<section class="o-card' + (this.has('hover') ? ' o-card--hover' : '') + '"' + (this.has('selected') ? ' aria-selected="true"' : '') + '>' +
+        '<header class="o-card__head" data-head>' + (this.has('icon') ? svgIcon(this.a('icon'), 'sm') : '') + '<slot name="head"><span class="o-card__title">' + esc(this.a('heading')) + '</span></slot><slot name="actions"></slot></header>' +
+        '<div class="o-card__body"><slot></slot></div><footer class="o-card__foot" data-foot><slot name="foot"></slot></footer></section>');
+      const head = this.$('[data-head]'), foot = this.$('[data-foot]');
+      const sync = () => {
+        head.hidden = !this.has('heading') && !this.querySelector('[slot="head"],[slot="actions"]');
+        foot.hidden = !this.querySelector('[slot="foot"]');
+      };
+      this.$$('slot').forEach((s) => s.addEventListener('slotchange', sync)); sync();
+    }
+  });
+
+  /* ═══ orr-row (setting row) ═══ */
+  def('orr-row', class extends OrrElement {
+    static attrs = ['label', 'hint', 'config', 'wide', 'disabled'];
+    static css = ':host{display:block}';
+    render() {
+      this.html('<div class="o-set-row' + (this.has('wide') ? ' o-set-row--wide' : '') + (this.has('disabled') ? ' o-set-row--dis' : '') + '"><div class="o-set-row__text">' +
+        '<span class="o-set-row__label">' + esc(this.a('label')) + (this.has('config') ? '<span class="o-set-row__key">' + esc(this.a('config')) + '</span>' : '') + '</span>' +
+        (this.has('hint') ? '<span class="o-set-row__hint">' + esc(this.a('hint')) + '</span>' : '') + '<slot name="hint"></slot></div><div class="o-set-row__ctl"><slot></slot></div></div>');
+    }
+  });
+
+  /* ═══ orr-set-group ═══ settings section: micro-caps head + rows */
+  def('orr-set-group', class extends OrrElement {
+    static attrs = ['heading'];
+    static css = ':host{display:block}:host(:last-child) .o-set-group{border-bottom:0}';
+    render() {
+      this.html('<section class="o-set-group">' + (this.has('heading') ? '<h3 class="o-set-group__head">' + esc(this.a('heading')) + '</h3>' : '') + '<slot></slot></section>');
+    }
+  });
+
+  /* ═══ orr-list / orr-item ═══ */
+  def('orr-list', class extends OrrElement {
+    static attrs = ['boxed', 'rows', 'label', 'static'];
+    static css = ':host{display:block;min-width:0}';
+    mounted() {
+      this.addEventListener('keydown', (e) => groupKeys(this, 'orr-item', e, false));
+      this.addEventListener('click', (e) => {
+        const it = e.target.closest('orr-item');
+        if (!it || !this.contains(it) || it.hasAttribute('disabled')) return;
+        if (!this.has('static')) this.querySelectorAll('orr-item').forEach((x) => x.toggleAttribute('selected', x === it));
+        emit(this, 'orr-select', { value: it.getAttribute('value') || it.textContent.trim() });
+      });
+    }
+    render() {
+      this.html('<div class="o-list' + (this.has('boxed') ? ' o-list--boxed' : '') + (this.has('rows') ? ' o-list--rows' : '') + '" role="listbox"' + (this.has('label') ? ' aria-label="' + esc(this.a('label')) + '"' : '') + '><slot></slot></div>');
+    }
+  });
+  def('orr-item', class extends OrrElement {
+    static attrs = ['selected', 'icon', 'meta', 'sub', 'disabled', 'value', 'size', 'bar'];
+    static focus = true;
+    static css = ':host{display:block;min-width:0}';
+    render() {
+      this.html('<button type="button" class="o-item' + (this.a('size') === 'tap' ? ' o-item--tap' : '') + (this.has('bar') || (this.parentElement && this.parentElement.closest('orr-list[bar]')) ? ' o-item--bar' : '') + '" role="option" aria-selected="' + this.has('selected') + '"' + (this.has('disabled') ? ' aria-disabled="true"' : '') + '>' +
+        '<slot name="start">' + (this.has('icon') ? svgIcon(this.a('icon'), 'sm') : '') + '</slot>' +
+        '<span class="o-item__text"><span class="o-item__title"><slot></slot></span>' + (this.has('sub') ? '<span class="o-item__sub">' + esc(this.a('sub')) + '</span>' : '') + '</span>' +
+        (this.has('meta') ? '<span class="o-item__meta">' + esc(this.a('meta')) + '</span>' : '') + '<slot name="end"></slot></button>');
+    }
+  });
+
+  /* ═══ orr-avatar ═══ */
+  def('orr-avatar', class extends OrrElement {
+    static attrs = ['name', 'tone', 'size', 'square'];
+    static css = ':host{display:inline-flex;vertical-align:middle}';
+    render() {
+      const n = this.a('name', '?');
+      const ini = n.split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('') || '?';
+      let tone = parseInt(this.a('tone'), 10);
+      if (!(tone >= 1 && tone <= 7)) { let h = 0; for (const ch of n) h = (h * 31 + ch.charCodeAt(0)) >>> 0; tone = (h % 7) + 1; }
+      const s = this.a('size');
+      this.html('<span class="o-avatar o-avatar--' + tone + (s === 'sm' || s === 'lg' ? ' o-avatar--' + s : '') + (this.has('square') ? ' o-avatar--sq' : '') + '" role="img" aria-label="' + esc(n) + '">' + esc(ini) + '</span>');
+    }
+  });
+
+  /* ═══ orr-mark ═══ */
+  def('orr-mark', class extends OrrElement {
+    static attrs = ['size', 'wordmark', 'plate'];
+    static css = ':host{display:inline-flex;align-items:center;gap:8px;vertical-align:middle}';
+    render() {
+      const px = parseFloat(this.a('size', '24')) || 24;
+      this.html('<span class="o-mark' + (this.has('plate') ? ' o-mark--plate' : '') + '" style="width:' + px + 'px;height:' + px + 'px">' + markSvg(px, this.has('plate')) + '</span>' + (this.has('wordmark') ? '<span class="o-wordmark">Orrery</span>' : ''));
+    }
+  });
+
+  /* ═══ orr-meter ═══ */
+  def('orr-meter', class extends OrrElement {
+    static attrs = ['value', 'max', 'tone', 'label', 'size'];
+    static css = ':host{display:block;min-width:0}';
+    render() {
+      const v = parseFloat(this.a('value', '0')) || 0, m = parseFloat(this.a('max', '100')) || 100;
+      const pct = Math.max(0, Math.min(100, (v / m) * 100));
+      let tone = this.a('tone');
+      if (!tone && pct >= 90) tone = 'danger'; else if (!tone && pct >= 75) tone = 'attn';
+      this.html('<div class="o-meter' + (tone ? ' o-meter--' + esc(tone) : '') + (this.a('size') === 'lg' ? ' o-meter--lg' : '') + '" role="meter" aria-valuemin="0" aria-valuemax="' + m + '" aria-valuenow="' + v + '"' +
+        (this.has('label') ? ' aria-label="' + esc(this.a('label')) + '"' : '') + ' style="--v:' + pct.toFixed(2) + '%"></div>');
+    }
+  });
+
+  /* ═══ orr-filetree ═══
+     files='[{"path":"src/a.ts","status":"M","add":3,"del":1}]'  selected="src/a.ts"  flat
+     mode="tree|flat" = the ADE changes list (diff-file-list): header "<heading> . N", totals, Tree|Flat pills
+     (orr-change {mode}), state badges, folder aggregates, inline dir in flat rows. Without `mode`: the quiet tree.
+     Keys (focus inside the tree): ↑ ↓ move · ← collapse / parent · → expand · Enter/Space open · Home/End. */
+  def('orr-filetree', class extends OrrElement {
+    static attrs = ['files', 'selected', 'flat', 'label', 'mode', 'heading'];
+    static css = ':host{display:block;min-width:0}';
+    constructor() { super(); this._collapsed = new Set(); this._focus = null; }
+    rows() {
+      const files = parseJSON(this.a('files'), []);
+      if (this.has('flat') || this.a('mode') === 'flat') return files.map((f) => ({ kind: 'file', path: f.path, name: f.path, depth: 0, f }));
+      const root = { dirs: new Map(), files: [] };
+      files.forEach((f) => {
+        const parts = String(f.path).split('/'); let node = root;
+        parts.slice(0, -1).forEach((p, i) => {
+          if (!node.dirs.has(p)) node.dirs.set(p, { name: p, path: parts.slice(0, i + 1).join('/'), dirs: new Map(), files: [] });
+          node = node.dirs.get(p);
+        });
+        node.files.push({ name: parts[parts.length - 1], f });
+      });
+      const out = [];
+      const walk = (node, depth) => {
+        Array.from(node.dirs.values()).sort((a, b) => a.name.localeCompare(b.name)).forEach((d) => {
+          // collapse single-child chains: a/b/c
+          let dd = d, name = d.name;
+          while (dd.files.length === 0 && dd.dirs.size === 1) { dd = dd.dirs.values().next().value; name += '/' + dd.name; }
+          const all = []; (function col(n) { all.push(...n.files.map((x) => x.f)); n.dirs.forEach(col); })(dd);
+          const sts = new Set(all.map((x) => x.status || 'M'));
+          out.push({ kind: 'dir', path: dd.path, name, depth, add: all.reduce((t, x) => t + (+x.add || 0), 0), del: all.reduce((t, x) => t + (+x.del || 0), 0), state: sts.size === 1 ? [...sts][0] : '' });
+          if (!this._collapsed.has(dd.path)) walk(dd, depth + 1);
+        });
+        node.files.sort((a, b) => a.name.localeCompare(b.name)).forEach((x) => out.push({ kind: 'file', path: x.f.path, name: x.name, depth, f: x.f }));
+      };
+      walk(root, 0);
+      return out;
+    }
+    render() {
+      const rows = this.rows(); this._rows = rows;
+      const sel = this.a('selected');
+      if (this._focus == null || !rows.some((r) => r.path === this._focus)) this._focus = sel || (rows[0] && rows[0].path);
+      if (this.has('mode')) return this.renderChanges(rows, sel);
+      if (!rows.length) { this.html('<div class="o-tree"><div class="o-tree__empty"><slot name="empty">No changed files</slot></div></div>'); return; }
+      const h = rows.map((r) => {
+        const isDir = r.kind === 'dir', f = r.f || {};
+        const st = f.status || '';
+        return '<div class="o-tree__row' + (isDir ? ' o-tree__dir' : '') + '" role="treeitem" data-path="' + esc(r.path) + '" style="--indent:' + r.depth + '"' +
+          (isDir ? ' aria-expanded="' + !this._collapsed.has(r.path) + '"' : ' aria-selected="' + (r.path === sel) + '" data-status="' + esc(st) + '"') +
+          (r.path === this._focus ? ' data-focus' : '') + ' aria-level="' + (r.depth + 1) + '">' +
+          (isDir ? svgIcon('chevron-down', 'xs', 'o-tree__chev') + svgIcon('folder', 'sm', 'o-tree__ico') : '<span style="width:12px;flex-shrink:0"></span>' + svgIcon('file', 'sm', 'o-tree__ico')) +
+          '<span class="o-tree__name" title="' + esc(r.path) + '">' + esc(f.from ? f.from + ' → ' + r.name : r.name) + '</span>' +
+          (isDir ? '' : (f.add != null ? '<span class="o-tree__add">+' + esc(f.add) + '</span>' : '') + (f.del != null ? '<span class="o-tree__del">−' + esc(f.del) + '</span>' : '') +
+            '<span class="o-tree__status" data-status="' + esc(st) + '">' + esc(st) + '</span>') + '</div>';
+      }).join('');
+      const hadFocus = this.shadowRoot.activeElement && this.shadowRoot.activeElement.classList.contains('o-tree');
+      this.html('<div class="o-tree" data-tree role="tree" tabindex="0" aria-label="' + esc(this.a('label', 'Changed files')) + '">' + h + '</div>');
+      const tree = this.$('.o-tree');
+      tree.addEventListener('click', (e) => {
+        const row = e.target.closest('.o-tree__row'); if (!row) return;
+        this._focus = row.dataset.path;
+        this.activate(row.dataset.path, true);
+      });
+      tree.addEventListener('keydown', (e) => this.key(e));
+      if (hadFocus) tree.focus();
+    }
+    renderChanges(rows, sel) {
+      const files = parseJSON(this.a('files'), []);
+      const flat = this.a('mode') === 'flat';
+      const addDel = (a, d) => '<span class="o-addel">' + (a > 0 ? '<span class="o-addel__add">+' + a + '</span>' : '') + (d > 0 ? '<span class="o-addel__del">−' + d + '</span>' : '') + '</span>';
+      const badge = (st) => st ? '<span class="o-state" data-state="' + esc(st) + '" title="' + esc({ A: 'Added', M: 'Modified', D: 'Deleted', R: 'Renamed' }[st] || st) + '">' + esc(st) + '</span>' : '';
+      const totA = files.reduce((t, f) => t + (+f.add || 0), 0), totD = files.reduce((t, f) => t + (+f.del || 0), 0);
+      const body = !files.length ? '<div class="o-changes__empty"><slot name="empty">No changes</slot></div>' : rows.map((r) => {
+        const f = r.f || {};
+        const common = ' data-path="' + esc(r.path) + '"' + (r.path === this._focus ? ' data-focus' : '');
+        if (r.kind === 'dir') {
+          const open = !this._collapsed.has(r.path);
+          return '<div class="o-changes__row o-changes__row--dir' + (r.state === 'D' ? ' o-changes__row--gone' : '') + '" role="treeitem" aria-expanded="' + open + '" aria-level="' + (r.depth + 1) + '"' + common + ' style="padding-left:' + (8 + r.depth * 13) + 'px">' +
+            svgIcon(open ? 'chevron-down' : 'chevron-right', 'sm', 'o-changes__ico') + svgIcon(open ? 'folder-open' : 'folder', 'sm', 'o-changes__ico') +
+            '<span class="o-changes__dname">' + esc(r.name) + '</span>' + badge(r.state) + '<span class="o-changes__counts">' + addDel(r.add, r.del) + '</span></div>';
+        }
+        const st = f.status || 'M';
+        const slash = String(f.path).lastIndexOf('/');
+        const name = flat ? String(f.path).slice(slash + 1) : r.name, dir = slash > 0 ? String(f.path).slice(0, slash) : '';
+        return '<div class="o-changes__row" role="treeitem" aria-selected="' + (r.path === sel) + '" aria-level="' + (r.depth + 1) + '"' + common + (flat ? '' : ' style="padding-left:' + (12 + r.depth * 13) + 'px"') + '>' +
+          badge(st) + '<span class="o-changes__name" title="' + esc(f.path) + '">' + esc(name) + '</span>' +
+          (flat ? (st === 'R' && f.from ? '<span class="o-changes__dir o-changes__dir--from">← ' + esc(f.from) + '</span>' : dir ? '<span class="o-changes__dir">' + esc(dir) + '</span>' : '') : '') +
+          '<span class="o-changes__counts">' + addDel(+f.add || 0, +f.del || 0) + '</span></div>';
+      }).join('');
+      const hadFocus = this.shadowRoot.activeElement && this.shadowRoot.activeElement.hasAttribute('data-tree');
+      this.html('<div class="o-changes"><div class="o-changes__head"><span class="o-changes__title">' + esc(this.a('heading', 'Changed')) + ' · ' + files.length + '</span>' + addDel(totA, totD) +
+        '<div class="o-seg o-seg--xs" role="tablist" aria-label="File list layout" style="margin-left:auto">' +
+        '<button type="button" class="o-seg__opt" role="tab" data-mode="tree" title="Tree view" aria-selected="' + !flat + '">' + svgIcon('git-branch', 'sm') + 'Tree</button>' +
+        '<button type="button" class="o-seg__opt" role="tab" data-mode="flat" title="Flat view" aria-selected="' + flat + '">' + svgIcon('menu', 'sm') + 'Flat</button></div></div>' +
+        '<div class="o-changes__list" data-tree role="tree" tabindex="0" aria-label="' + esc(this.a('label', 'Changed files')) + '">' + body + '</div></div>');
+      this.$$('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+        const m = b.dataset.mode; if (m === this.a('mode')) return;
+        if (emit(this, 'orr-change', { mode: m, value: m })) this.setAttribute('mode', m);
+      }));
+      const list = this.$('[data-tree]');
+      list.addEventListener('click', (e) => { const row = e.target.closest('[data-path]'); if (!row) return; this._focus = row.dataset.path; this.activate(row.dataset.path, true); });
+      list.addEventListener('keydown', (e) => this.key(e));
+      if (hadFocus) list.focus();
+    }
+    focusList() { const t = this.$('[data-tree]'); if (t) t.focus(); }
+    activate(path, viaClick) {
+      const r = this._rows.find((x) => x.path === path); if (!r) return;
+      if (r.kind === 'dir') { this._collapsed.has(path) ? this._collapsed.delete(path) : this._collapsed.add(path); this.render(); this.focusList(); return; }
+      if (emit(this, 'orr-select', { path, value: path })) this.setAttribute('selected', path);
+      if (viaClick) this.focusList();
+    }
+    key(e) {
+      const rows = this._rows; let i = rows.findIndex((r) => r.path === this._focus); const r = rows[i];
+      const go = (j) => { if (j < 0 || j >= rows.length) return; this._focus = rows[j].path; this.render(); this.focusList(); const el = this.$('[data-focus]'); if (el) el.scrollIntoView({ block: 'nearest' }); };
+      switch (e.key) {
+        case 'ArrowDown': e.preventDefault(); go(i + 1); break;
+        case 'ArrowUp': e.preventDefault(); go(i - 1); break;
+        case 'Home': e.preventDefault(); go(0); break;
+        case 'End': e.preventDefault(); go(rows.length - 1); break;
+        case 'ArrowRight': e.preventDefault(); if (r && r.kind === 'dir' && this._collapsed.has(r.path)) this.activate(r.path); else go(i + 1); break;
+        case 'ArrowLeft': e.preventDefault();
+          if (r && r.kind === 'dir' && !this._collapsed.has(r.path)) this.activate(r.path);
+          else { for (let j = i - 1; j >= 0; j--) if (rows[j].kind === 'dir' && rows[j].depth < r.depth) { go(j); break; } }
+          break;
+        case 'Enter': case ' ': e.preventDefault(); if (r) this.activate(r.path); break;
+      }
+    }
+  });
+
+  /* ═══ orr-diff ═══
+     lines='[{"t":"hunk","text":"@@ -1,4 +1,5 @@"},{"t":"ctx","a":1,"b":1,"text":"…"},{"t":"del","a":2,"text":"…"},{"t":"add","b":2,"text":"…"}]'
+     or a slotted <pre> holding unified diff text.  mode="unified|split"  whole (no folding)  file="path"
+     Keys (focus inside): n / j next change · p / k previous change · Enter on a fold expands it. Click a line → orr-select {line}. */
+  function parseUnified(txt) {
+    const out = []; let a = 0, b = 0, file = '';
+    txt.replace(/\r/g, '').split('\n').forEach((l) => {
+      if (l.startsWith('+++ ')) { file = l.slice(4).replace(/^b\//, ''); return; }
+      if (l.startsWith('--- ') || l.startsWith('diff ') || l.startsWith('index ')) return;
+      const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(l);
+      if (m) { a = +m[1]; b = +m[2]; out.push({ t: 'hunk', text: l }); return; }
+      if (l.startsWith('+')) out.push({ t: 'add', b: b++, text: l.slice(1) });
+      else if (l.startsWith('-')) out.push({ t: 'del', a: a++, text: l.slice(1) });
+      else if (l.startsWith('\\')) return;
+      else if (out.length || l) out.push({ t: 'ctx', a: a++, b: b++, text: l.startsWith(' ') ? l.slice(1) : l });
+    });
+    while (out.length && out[out.length - 1].t === 'ctx' && !out[out.length - 1].text) out.pop();
+    return { lines: out, file };
+  }
+  def('orr-diff', class extends OrrElement {
+    static attrs = ['lines', 'mode', 'whole', 'file', 'context', 'lang'];
+    static watchChildren = true;
+    static css = ':host{display:block;min-width:0}::slotted(pre){display:none}.o-diff{max-height:inherit;height:100%}';
+    constructor() { super(); this._open = new Set(); this._cur = -1; }
+    data() {
+      if (this.has('lines')) return { lines: parseJSON(this.a('lines'), []), file: this.a('file') };
+      const pre = this.querySelector('pre');
+      const p = parseUnified(pre ? pre.textContent : this.textContent);
+      return { lines: p.lines, file: this.a('file') || p.file };
+    }
+    blocks(lines) {
+      // fold long ctx runs unless `whole`
+      const ctxN = parseInt(this.a('context', '3'), 10);
+      if (this.has('whole')) return lines.map((l, i) => ({ l, i }));
+      const out = []; let i = 0;
+      while (i < lines.length) {
+        if (lines[i].t !== 'ctx') { out.push({ l: lines[i], i }); i++; continue; }
+        let j = i; while (j < lines.length && lines[j].t === 'ctx') j++;
+        const run = j - i, startEdge = i === 0 || lines[i - 1].t === 'hunk', endEdge = j === lines.length;
+        const keepHead = startEdge ? 0 : ctxN, keepTail = endEdge ? 0 : ctxN;
+        if (run > keepHead + keepTail + 2 && !this._open.has(i)) {
+          for (let k = i; k < i + keepHead; k++) out.push({ l: lines[k], i: k });
+          out.push({ fold: i, n: run - keepHead - keepTail });
+          for (let k = j - keepTail; k < j; k++) out.push({ l: lines[k], i: k });
+        } else for (let k = i; k < j; k++) out.push({ l: lines[k], i: k });
+        i = j;
+      }
+      return out;
+    }
+    render() {
+      const { lines, file } = this.data();
+      this._lines = lines;
+      const lg = OrrSyntax.lang(this.a('lang') || file);
+      const T = (t) => lg ? OrrSyntax.lineHtml(OrrSyntax.tokenize(t, lg)[0] || []) : esc(t);
+      const split = this.a('mode') === 'split';
+      const sign = { add: '+', del: '−', ctx: ' ', hunk: '' };
+      const cur = this._cur;
+      let body = '';
+      const fold = (b) => '<button type="button" class="o-diff__fold" data-fold="' + b.fold + '">' + svgIcon('chevron-down', 'xs') + ' ' + b.n + ' unchanged lines</button>';
+      const blocks = this.blocks(lines);
+      if (!split) {
+        body = blocks.map((b) => {
+          if (b.fold != null) return fold(b);
+          const l = b.l;
+          if (l.t === 'hunk') return '<div class="o-diff__line o-diff__line--hunk" data-i="' + b.i + '"><span class="o-diff__num"></span><span class="o-diff__num"></span><span class="o-diff__sign"></span><span class="o-diff__text">' + esc(l.text) + '</span></div>';
+          return '<div class="o-diff__line o-diff__line--' + l.t + '" data-i="' + b.i + '"' + (b.i === cur ? ' data-current="1"' : '') + '><span class="o-diff__num">' + (l.a != null && l.t !== 'add' ? l.a : '') + '</span><span class="o-diff__num">' + (l.b != null && l.t !== 'del' ? l.b : '') + '</span><span class="o-diff__sign">' + sign[l.t] + '</span><span class="o-diff__text">' + T(l.text) + '</span></div>';
+        }).join('');
+      } else {
+        let k = 0;
+        while (k < blocks.length) {
+          const b = blocks[k];
+          if (b.fold != null) { body += fold(b); k++; continue; }
+          if (b.l.t === 'hunk') { body += '<div class="o-diff__line o-diff__line--hunk" style="grid-template-columns:1fr"><span class="o-diff__text" style="padding-left:12px">' + esc(b.l.text) + '</span></div>'; k++; continue; }
+          if (b.l.t === 'ctx') {
+            const l = b.l;
+            body += '<div class="o-diff__line o-diff__line--ctx" data-i="' + b.i + '"><span class="o-diff__num">' + l.a + '</span><span class="o-diff__sign"></span><span class="o-diff__text">' + T(l.text) + '</span><span class="o-diff__num">' + l.b + '</span><span class="o-diff__sign"></span><span class="o-diff__text">' + T(l.text) + '</span></div>';
+            k++; continue;
+          }
+          const dels = [], adds = [];
+          while (k < blocks.length && blocks[k].l && blocks[k].l.t === 'del') dels.push(blocks[k++]);
+          while (k < blocks.length && blocks[k].l && blocks[k].l.t === 'add') adds.push(blocks[k++]);
+          for (let r = 0; r < Math.max(dels.length, adds.length); r++) {
+            const d = dels[r], a = adds[r];
+            const idx = (d || a).i;
+            const side = (x, t) => x ? '<span class="o-diff__num o-diff__cell--' + t + '">' + (t === 'del' ? x.l.a : x.l.b) + '</span><span class="o-diff__sign o-diff__cell--' + t + '">' + sign[t] + '</span><span class="o-diff__text o-diff__cell--' + t + '">' + T(x.l.text) + '</span>'
+              : '<span class="o-diff__num o-diff__cell--empty"></span><span class="o-diff__sign o-diff__cell--empty"></span><span class="o-diff__text o-diff__cell--empty"></span>';
+            body += '<div class="o-diff__line" data-i="' + idx + '"' + ((d && d.i === cur) || (a && a.i === cur) ? ' data-current="1"' : '') + '>' + side(d, 'del') + side(a, 'add') + '</div>';
+          }
+        }
+      }
+      const hadFocus = this.shadowRoot.activeElement && this.shadowRoot.activeElement.classList.contains('o-diff');
+      const nAdd = lines.filter((l) => l.t === 'add').length, nDel = lines.filter((l) => l.t === 'del').length;
+      this.html('<slot></slot><div class="o-diff' + (split ? ' o-diff--split' : '') + (lg ? ' o-diff--syn' : '') + '" tabindex="0" role="region" aria-label="' + esc('Diff ' + (file || '')) + '">' +
+        (file ? '<div class="o-diff__file">' + svgIcon('file', 'sm') + '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">' + esc(file) + '</span><span class="o-tree__add">+' + nAdd + '</span><span class="o-tree__del">−' + nDel + '</span></div>' : '') +
+        (lines.length ? body : '<div class="o-diff__fold" style="cursor:default">No changes</div>') + '</div>');
+      const box = this.$('.o-diff');
+      box.addEventListener('click', (e) => {
+        const f = e.target.closest('[data-fold]');
+        if (f) { this._open.add(+f.dataset.fold); this.render(); this.$('.o-diff').focus(); return; }
+        const row = e.target.closest('.o-diff__line[data-i]');
+        if (row) { const l = this._lines[+row.dataset.i]; emit(this, 'orr-select', { line: l, index: +row.dataset.i, value: l && (l.b != null ? l.b : l.a) }); }
+      });
+      box.addEventListener('keydown', (e) => this.key(e));
+      if (hadFocus) box.focus();
+    }
+    key(e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key;
+      if (k === 'Enter') { const f = this.shadowRoot.activeElement; if (f && f.dataset && f.dataset.fold != null) { e.preventDefault(); f.click(); } return; }
+      const next = k === 'n' || k === 'j', prev = k === 'p' || k === 'k';
+      if (!next && !prev) return;
+      e.preventDefault();
+      const starts = [];
+      this._lines.forEach((l, i) => { if ((l.t === 'add' || l.t === 'del') && !(i > 0 && (this._lines[i - 1].t === 'add' || this._lines[i - 1].t === 'del'))) starts.push(i); });
+      if (!starts.length) return;
+      let target;
+      if (next) target = starts.find((s) => s > this._cur); else target = [...starts].reverse().find((s) => s < this._cur);
+      if (target == null) target = next ? starts[0] : starts[starts.length - 1];
+      this._cur = target;
+      this.render(); this.$('.o-diff').focus();
+      const el = this.$('[data-current="1"]'); if (el) el.scrollIntoView({ block: 'center' });
+      emit(this, 'orr-change', { value: target });
+    }
+  });
+
+  /* ═══ orr-code ═══ read-only file view. Text child; `start` first line number; `highlight="3,5-7"`; `nonum`. */
+  def('orr-code', class extends OrrElement {
+    static attrs = ['lang', 'start', 'highlight', 'nonum', 'flat'];
+    static watchChildren = true;
+    static css = ':host{display:block;min-width:0}';
+    render() {
+      const pre = this.querySelector('pre, code');
+      const txt = (pre ? pre.textContent : this.textContent).replace(/\r/g, '').replace(/^\n/, '').replace(/\n\s*$/, '');
+      const start = parseInt(this.a('start', '1'), 10) || 1;
+      const hl = new Set();
+      this.a('highlight').split(',').forEach((p) => { const m = /^(\d+)(?:-(\d+))?$/.exec(p.trim()); if (m) for (let i = +m[1]; i <= +(m[2] || m[1]); i++) hl.add(i); });
+      const nonum = this.has('nonum');
+      const lg = OrrSyntax.lang(this.a('lang'));
+      const synLines = lg ? OrrSyntax.tokenize(txt, lg).map(OrrSyntax.lineHtml) : txt.split('\n').map((l) => esc(l));
+      const rows = txt.split('\n').map((l, i) => '<div class="o-code__line"' + (hl.has(start + i) ? ' data-current="1"' : '') + '>' + (nonum ? '' : '<span class="o-code__num">' + (start + i) + '</span>') + '<span style="padding-left:12px">' + (synLines[i] || ' ') + '</span></div>').join('');
+      this.html('<div class="o-code' + (this.has('flat') ? ' o-code--flat' : '') + '" role="region" tabindex="0" aria-label="' + esc((this.a('lang') || 'code') + ' file') + '" data-lang="' + esc(this.a('lang')) + '">' + rows + '</div>');
+    }
+  });
+
+  /* ═══ orr-terminal ═══ slotted lines (block children; .o-term__line--err/warn/sys/ok); `prompt` + `cursor` add a live input line */
+  def('orr-terminal', class extends OrrElement {
+    static attrs = ['prompt', 'cursor', 'flat', 'label'];
+    static css = ':host{display:block;min-width:0}';
+    render() {
+      this.html('<div class="o-term' + (this.has('flat') ? ' o-term--flat' : '') + '" role="log" aria-label="' + esc(this.a('label', 'Terminal')) + '"><slot></slot>' +
+        (this.has('prompt') || this.has('cursor') ? '<div class="o-term__input"><span class="o-term__prompt">' + esc(this.a('prompt', '$')) + '</span><slot name="input"></slot>' + (this.has('cursor') ? '<span class="o-term__cursor"></span>' : '') + '</div>' : '') + '</div>');
+    }
+  });
+
+  /* ═══ orr-composer ═══ Enter sends (orr-submit {value}), Shift+Enter = newline; `busy` swaps Send for Stop (orr-stop). Slots: tools, meta. */
+  def('orr-composer', class extends OrrElement {
+    static attrs = ['busy', 'placeholder', 'value', 'disabled'];
+    static focus = true;
+    static css = ':host{display:block;min-width:0}';
+    get value() { const t = this.$('textarea'); return t ? t.value : this.a('value'); }
+    set value(v) { this.setAttribute('value', v); }
+    attrChanged(n, v) {
+      if (n === 'value') { const t = this.$('textarea'); if (t && t.value !== (v || '')) t.value = v || ''; return true; }
+      if (n === 'busy') { this.paintBusy(); return true; }
+      return false;
+    }
+    paintBusy() {
+      const busy = this.has('busy');
+      const box = this.$('.o-composer'); if (!box) return;
+      box.setAttribute('aria-busy', String(busy));
+      this.$('[data-send]').hidden = busy; this.$('[data-stop]').hidden = !busy;
+    }
+    render() {
+      this.html('<div class="o-composer"><textarea class="o-composer__input" rows="2" aria-label="Message" placeholder="' + esc(this.a('placeholder', 'Ask, or type / for commands')) + '"' + (this.has('disabled') ? ' disabled' : '') + '>' + esc(this.a('value')) + '</textarea>' +
+        '<div class="o-composer__bar"><slot name="tools"></slot><span class="o-composer__spacer"></span><slot name="meta"></slot>' +
+        '<button class="o-btn o-btn--sm" type="button" data-send aria-label="Send">' + svgIcon('send', 'sm') + 'Send</button>' +
+        '<button class="o-btn o-btn--outline o-btn--sm" type="button" data-stop aria-label="Stop">' + svgIcon('stop', 'sm') + 'Stop</button></div></div>');
+      const t = this.$('textarea');
+      const send = () => { const v = t.value; if (!v.trim() || this.has('busy')) return; if (emit(this, 'orr-submit', { value: v })) { t.value = ''; emit(this, 'orr-change', { value: '' }); } };
+      t.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+        if (e.key === 'Escape' && this.has('busy')) { e.preventDefault(); emit(this, 'orr-stop', {}); }
+      });
+      t.addEventListener('input', () => { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 240) + 'px'; emit(this, 'orr-change', { value: t.value }); });
+      this.$('[data-send]').addEventListener('click', send);
+      this.$('[data-stop]').addEventListener('click', () => emit(this, 'orr-stop', {}));
+      this.paintBusy();
+    }
+  });
+
+  /* ═══ orr-message ═══ kind = user | agent | tool | system */
+  def('orr-message', class extends OrrElement {
+    static attrs = ['kind', 'author', 'time', 'tone'];
+    static css = ':host{display:flex;flex-direction:column;min-width:0}:host([kind="user"]){align-items:flex-end}:host([kind="system"]){align-items:center}';
+    render() {
+      const k = this.a('kind', 'agent');
+      const head = (this.has('author') || this.has('time')) && k !== 'system';
+      const who = this.a('author');
+      this.html('<article class="o-msg o-msg--' + esc(k) + '">' +
+        (head ? '<header class="o-msg__head">' + (k === 'agent' && who ? '<span class="o-avatar o-avatar--sm o-avatar--sq o-avatar--1" aria-hidden="true">' + esc(who[0]) + '</span>' : '') +
+          (who ? '<span class="o-msg__author">' + esc(who) + '</span>' : '') + (this.has('time') ? '<span class="o-msg__time">' + esc(this.a('time')) + '</span>' : '') + '</header>' : '') +
+        '<div class="o-msg__body">' + (k === 'system' ? svgIcon('info', 'xs') : '') + '<slot></slot></div></article>');
+    }
+  });
+
+  /* ═══ orr-tool-call ═══ name, state (running|ok|error), arg, time, open; default slot = output */
+  def('orr-tool-call', class extends OrrElement {
+    static attrs = ['name', 'state', 'arg', 'time', 'open', 'compact', 'meta'];
+    static focus = true;
+    static css = ':host{display:block;min-width:0}';
+    render() {
+      const st = this.a('state', 'running'), open = this.has('open');
+      if (this.has('compact')) {
+        const dot = st === 'running' ? 'running' : st === 'error' ? 'blocked' : 'done';
+        this.html('<div class="o-tool o-tool--row" data-state="' + esc(st) + '"' + (open ? ' data-open' : '') + '>' +
+          '<button type="button" class="o-tool__head" aria-expanded="' + open + '"><span class="o-dot o-dot--sm o-dot--' + dot + (st === 'running' ? ' o-dot--pulse' : '') + '" aria-label="' + esc(st) + '"></span>' +
+          '<span class="o-tool__name">' + esc(this.a('name')) + '</span><span class="o-tool__arg">' + esc(this.a('arg')) + '</span>' +
+          (this.has('meta') ? '<span class="o-tool__meta">' + esc(this.a('meta')) + '</span>' : '') +
+          (this.has('time') ? '<span class="o-tool__meta">' + esc(this.a('time')) + '</span>' : '') + svgIcon('chevron-right', 'xs', 'o-tool__chev') + '</button>' +
+          '<div class="o-tool__body"' + (open ? '' : ' hidden') + '><slot></slot></div></div>');
+        this.$('.o-tool__head').addEventListener('click', () => { this.toggleAttribute('open'); emit(this, 'orr-change', { value: this.has('open') }); });
+        return;
+      }
+      const ico = st === 'running' ? '<span class="o-spin o-spin--sm"></span>' : svgIcon(st === 'error' ? 'x-circle' : 'check-circle', 'sm');
+      this.html('<div class="o-tool" data-state="' + esc(st) + '"' + (open ? ' data-open' : '') + '>' +
+        '<button type="button" class="o-tool__head" aria-expanded="' + open + '">' + svgIcon('chevron-right', 'xs', 'o-tool__chev') + '<span class="o-tool__state" aria-label="' + esc(st) + '">' + ico + '</span>' +
+        '<span class="o-tool__name">' + esc(this.a('name')) + '</span><span class="o-tool__arg">' + esc(this.a('arg')) + '</span>' +
+        (this.has('time') ? '<span class="meta" style="color:var(--ink-4);font-variant-numeric:tabular-nums">' + esc(this.a('time')) + '</span>' : '') + '</button>' +
+        '<div class="o-tool__body"' + (open ? '' : ' hidden') + '><slot></slot></div></div>');
+      this.$('.o-tool__head').addEventListener('click', () => { this.toggleAttribute('open'); emit(this, 'orr-change', { value: this.has('open') }); });
+    }
+  });
+
+  /* ═══ orr-consent ═══ command, rule, age, heading. Buttons Allow once / Always / Deny; keys y / a / n (Esc = deny) while focus is inside.
+     orr-select {value: "once" | "always" | "deny"}; sets `decided`. */
+  def('orr-consent', class extends OrrElement {
+    static attrs = ['command', 'rule', 'age', 'heading', 'decided', 'tool'];
+    static focus = true;
+    static css = ':host{display:block;min-width:0}';
+    mounted() {
+      this.addEventListener('keydown', (e) => {
+        if (this.has('decided') || e.ctrlKey || e.metaKey || e.altKey) return;
+        const k = e.key.toLowerCase();
+        const v = k === 'y' ? 'once' : k === 'a' ? 'always' : (k === 'n' || k === 'escape') ? 'deny' : null;
+        if (v) { e.preventDefault(); this.decide(v); }
+      });
+    }
+    decide(v) { if (emit(this, 'orr-select', { value: v })) this.setAttribute('decided', v); }
+    render() {
+      const d = this.a('decided');
+      const lab = { once: 'Allowed once', always: 'Always allowed', deny: 'Denied' };
+      this.html('<section class="o-consent" role="group" aria-label="Permission request">' +
+        '<div class="o-consent__head">' + svgIcon('shield', 'md') + '<span>' + esc(this.a('heading', 'Run this command?')) + '</span>' +
+        (this.has('tool') ? '<span class="o-badge o-badge--neutral">' + esc(this.a('tool')) + '</span>' : '') +
+        (this.has('age') ? '<span class="o-consent__age">' + esc(this.a('age')) + '</span>' : '') + '</div>' +
+        '<div class="o-consent__cmd">' + esc(this.a('command')) + '</div>' +
+        (this.has('rule') ? '<div class="o-consent__rule">Always adds the rule <code>' + esc(this.a('rule')) + '</code></div>' : '') +
+        '<slot></slot>' +
+        (d ? '<div class="o-consent__actions"><span class="o-pill o-pill--' + (d === 'deny' ? 'blocked' : 'done') + '">' + esc(lab[d] || d) + '</span></div>' :
+          '<div class="o-consent__actions">' +
+          '<button class="o-btn" type="button" data-v="once">Allow once<span class="o-kbd"><kbd class="o-kbd__key">Y</kbd></span></button>' +
+          '<button class="o-btn o-btn--outline" type="button" data-v="always">Always<span class="o-kbd"><kbd class="o-kbd__key">A</kbd></span></button>' +
+          '<button class="o-btn o-btn--ghost" type="button" data-v="deny">Deny<span class="o-kbd"><kbd class="o-kbd__key">N</kbd></span></button></div>') + '</section>');
+      this.$$('[data-v]').forEach((b) => b.addEventListener('click', () => this.decide(b.dataset.v)));
+    }
+  });
+
+  /* ═══ orr-statusbar ═══ default slot left, `right` slot right */
+  def('orr-statusbar', class extends OrrElement {
+    static css = ':host{display:block}';
+    render() { this.html('<footer class="o-status" role="status"><slot></slot><span class="o-status__spacer"></span><slot name="right"></slot></footer>'); }
+  });
+
+  /* ═══ orr-cmd-palette / orr-cmd-item ═══ open, placeholder, inline (no scrim). Type to filter, ↑↓ move, Enter run, Esc close. */
+  def('orr-cmd-palette', class extends OrrElement {
+    static attrs = ['open', 'placeholder', 'inline'];
+    static focus = true;
+    static watchChildren = true;
+    static css = ':host{display:contents}.o-scrim--local{position:absolute}:host([inline]) .o-palette{animation:none}';
+    childrenChanged() { const i = this.$('input'); if (i) this.filter(i.value); }
+    items() { return Array.from(this.querySelectorAll('orr-cmd-item')); }
+    visible() { return this.items().filter((i) => !i.hidden); }
+    setActive(it) { this._activeEl = it || null; refreshKids(this, 'orr-cmd-item'); if (it) { const list = this.$('.o-palette__list'); if (list) { const r = it.getBoundingClientRect(), lr = list.getBoundingClientRect(); if (r.top < lr.top) list.scrollTop -= lr.top - r.top; else if (r.bottom > lr.bottom) list.scrollTop += r.bottom - lr.bottom; } } }
+    close() { if (emit(this, 'orr-close', {})) this.removeAttribute('open'); }
+    run(it) { if (!it) return; if (emit(this, 'orr-select', { value: it.getAttribute('value') || it.textContent.trim() }) && !this.has('inline')) this.close(); }
+    filter(q) {
+      q = q.trim().toLowerCase();
+      this.items().forEach((i) => { i.hidden = !!q && !(i.textContent + ' ' + (i.getAttribute('group') || '') + ' ' + (i.getAttribute('sub') || '')).toLowerCase().includes(q); });
+      const v = this.visible(); this.setActive(v[0]);
+      this.$('.o-palette__empty').hidden = v.length > 0;
+    }
+    render() {
+      if (!this.has('open')) { this.html(''); return; }
+      const local = this.has('inline') || this.closest('.o-sheet-host');
+      const pal = '<div class="o-palette" role="dialog" aria-modal="' + !this.has('inline') + '" aria-label="Command palette">' +
+        '<div class="o-palette__input">' + svgIcon('search', 'sm') + '<input type="text" role="combobox" aria-expanded="true" aria-label="Search commands" placeholder="' + esc(this.a('placeholder', 'Type a command or search')) + '"></div>' +
+        '<div class="o-palette__list" role="listbox"><slot></slot><div class="o-palette__empty" hidden>No matching commands</div></div>' +
+        '<div class="o-palette__foot"><span><span class="o-kbd"><kbd class="o-kbd__key">↑</kbd><kbd class="o-kbd__key">↓</kbd></span> move</span><span><span class="o-kbd"><kbd class="o-kbd__key">Enter</kbd></span> run</span><span><span class="o-kbd"><kbd class="o-kbd__key">Esc</kbd></span> close</span></div></div>';
+      this.html(this.has('inline') ? pal : '<div class="o-scrim o-scrim--palette' + (local ? ' o-scrim--local' : '') + '">' + pal + '</div>');
+      const input = this.$('input');
+      input.addEventListener('input', () => this.filter(input.value));
+      input.addEventListener('keydown', (e) => {
+        const v = this.visible(); const i = v.indexOf(this._activeEl);
+        if (e.key === 'ArrowDown') { e.preventDefault(); this.setActive(v[(i + 1) % v.length]); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); this.setActive(v[(i - 1 + v.length) % v.length]); }
+        else if (e.key === 'Enter') { e.preventDefault(); this.run(v[i]); }
+        else if (e.key === 'Escape') { e.preventDefault(); this.close(); }
+      });
+      const scrim = this.$('.o-scrim');
+      if (scrim) scrim.addEventListener('mousedown', (e) => { if (e.target === scrim) this.close(); });
+      this.addEventListener('click', this._click || (this._click = (e) => { const it = e.target.closest('orr-cmd-item'); if (it && this.contains(it)) this.run(it); }));
+      this.filter('');
+      if (!this.has('inline')) requestAnimationFrame(() => input.focus({ preventScroll: true }));
+    }
+  });
+  def('orr-cmd-item', class extends OrrElement {
+    static attrs = ['icon', 'group', 'sub', 'shortcut', 'active', 'value'];
+    static css = ':host{display:block}';
+    render() {
+      const pal = this.parentElement && this.parentElement.closest('orr-cmd-palette');
+      const on = this.has('active') || !!(pal && pal._activeEl === this);
+      this.html('<button type="button" tabindex="-1" class="o-palette__item" role="option" aria-selected="' + on + '"' + (on ? ' data-active' : '') + '>' +
+        (this.has('group') ? '<span class="o-palette__group">' + esc(this.a('group')) + '</span>' : '') + svgIcon(this.a('icon', 'chevron-right'), 'sm') +
+        '<span class="o-palette__label"><slot></slot></span>' + (this.has('sub') ? '<span class="o-palette__sub">' + esc(this.a('sub')) + '</span>' : '') +
+        (this.has('shortcut') ? '<span class="o-menu__key" style="padding-left:8px">' + esc(this.a('shortcut')) + '</span>' : '') + '</button>');
+    }
+  });
+
+  /* ═══ orr-tabbar / orr-tabbar-item ═══ phone bottom tab bar (PhoneApp). `value` on the bar selects by value and the bar
+     keeps it in step on click (orr-change {value}); without `value`, each item's own `selected` attribute rules (drive it
+     from a hole; onClick on items works as on any element). ← → move between items. */
+  def('orr-tabbar', class extends OrrElement {
+    static attrs = ['value', 'label'];
+    static css = ':host{display:block}';
+    mounted() {
+      this.addEventListener('click', (e) => {
+        const it = e.target.closest('orr-tabbar-item');
+        if (!it || !this.contains(it) || it.hasAttribute('disabled')) return;
+        const v = it.getAttribute('value');
+        if (this.has('value') && v != null && v !== this.a('value')) { this.setAttribute('value', v); emit(this, 'orr-change', { value: v }); }
+      });
+      this.addEventListener('keydown', (e) => groupKeys(this, 'orr-tabbar-item', e, true));
+      this._mo2 = new MutationObserver(() => this.sync());
+      this._mo2.observe(this, { childList: true });
+    }
+    unmounted() { if (this._mo2) this._mo2.disconnect(); }
+    sync() {
+      const kids = Array.from(this.querySelectorAll('orr-tabbar-item'));
+      const box = this.$('.o-tabbar'); if (box) box.style.setProperty('--n', Math.max(1, kids.length));
+      refreshKids(this, 'orr-tabbar-item');
+    }
+    render() {
+      this.html('<nav class="o-tabbar" aria-label="' + esc(this.a('label', 'Sections')) + '"><slot></slot></nav>');
+      this.sync();
+    }
+  });
+  def('orr-tabbar-item', class extends OrrElement {
+    static attrs = ['selected', 'icon', 'value', 'disabled', 'badge'];
+    static focus = true;
+    static css = ':host{display:block;min-width:0}';
+    render() {
+      const on = groupSelected(this, 'orr-tabbar', 'orr-tabbar-item', false);
+      this.html('<button type="button" class="o-tabbar__item" style="width:100%"' + (on ? ' aria-selected="true" aria-current="page"' : ' aria-selected="false"') + (this.has('disabled') ? ' disabled' : '') + '>' +
+        '<span class="o-tabbar__ico">' + svgIcon(this.a('icon', 'square'), 'lg') + (this.has('badge') ? '<span class="o-tabbar__badge">' + esc(this.a('badge')) + '</span>' : '') + '</span>' +
+        '<span class="o-tabbar__label"><slot></slot></span></button>');
+    }
+  });
+
+  window.OrrerySystem = { icons: Object.keys(ICONS), version: '1.0.0' };
+})();
