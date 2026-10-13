@@ -1,16 +1,30 @@
 //! Task 5: consent is the client's chrome; a question is the extension's.
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 use crossterm::event::{KeyCode, KeyEvent};
 use orrery_agui::Frame;
 use orrery_client::conformance::{fixtures_dir, load};
 use orrery_client_ratatui::app::App;
 use orrery_client_ratatui::event::Outgoing;
+use orrery_client_ratatui::marks;
 use orrery_client_ratatui::scrollback::lines_of;
 use orrery_client_ratatui::testing::{as_surface, frames_of};
 use orrery_client_ratatui::theme::Theme;
 use orrery_client_ratatui::widgets;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+
+/// The mark's phase lives in process-global state (one terminal), keyed by
+/// when its state was first drawn. Tests that draw take turns and start from a
+/// clean slate, so each snapshot sees the mark at its own app clock.
+static TURN: Mutex<()> = Mutex::new(());
+
+fn turn() -> MutexGuard<'static, ()> {
+    let g = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    marks::reset();
+    g
+}
 
 fn frame(value: serde_json::Value) -> Frame {
     serde_json::from_value(value).expect("a frame")
@@ -40,6 +54,7 @@ fn screen(app: &mut App, width: u16, height: u16) -> String {
 
 #[test]
 fn consent_is_distinct_from_question() {
+    let _turn = turn();
     let mut app = app_awaiting_consent();
     let consent = screen(&mut app, 60, 16);
 
@@ -76,6 +91,7 @@ fn consent_is_distinct_from_question() {
 
 #[test]
 fn deadline_counts_down_and_locks() {
+    let _turn = turn();
     let mut app = app_awaiting_consent();
     let prompt = app.prompt().cloned().expect("a prompt");
     assert_eq!(prompt.deadline_ms, 30_000);
