@@ -29,9 +29,10 @@ RUN --mount=type=cache,id=cargo-registry,target=/usr/local/cargo/registry \
 
 # ---------------------------------------------------------------- runtime
 FROM debian:bookworm-slim
-# sqlite3: online backups (`.backup`); ca-certificates: Stripe, Hetzner, SMTP, push services.
+# sqlite3: online backups (`.backup`); ca-certificates: Stripe, Hetzner, SMTP, push services;
+# curl: `/metrics` from loopback inside the container (`docker compose exec cloud curl …`).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates sqlite3 tzdata \
+ && apt-get install -y --no-install-recommends ca-certificates curl sqlite3 tzdata \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 --home /data --shell /usr/sbin/nologin orrery \
  && mkdir -p /data /backups && chown orrery:orrery /data /backups

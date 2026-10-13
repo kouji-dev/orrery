@@ -19,3 +19,11 @@ landing
 **/.env
 **/.env.*
 cloud/image
+# Local dev stacks (scripts/stack) and tool state: binaries, databases, workspaces.
+.stack
+.stack-*
+.orrery
+rtk
+.rtk
+ade/src-tauri/binaries
+ade/out-tsc

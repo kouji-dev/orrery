@@ -19,6 +19,8 @@ services:
     environment:
       CLOUD_URL: ${CLOUD_URL:?set CLOUD_URL in .env}
       RELAY_TOKEN: ${RELAY_TOKEN:?set RELAY_TOKEN in .env}
+      # Behind Caddy: count sockets per client address, not per proxy.
+      RELAY_TRUST_FORWARDED: "1"
       RELAY_LISTEN: 0.0.0.0:8790
       RUST_LOG: ${RUST_LOG:-orrery_relay=info}
     expose: ["8790"]

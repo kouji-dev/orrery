@@ -56,15 +56,51 @@ it, and ports 80 and 443 open. Instances need a Hetzner Cloud project; billing n
      The server refuses to start with `HETZNER_TOKEN` and no Stripe (instances would run unbilled).
 3. **Start.** `docker compose -f cloud/docker-compose.yml up -d`. Caddy gets the certificate on the
    first request.
-4. **Check.** `curl https://<CLOUD_DOMAIN>/readyz` → `{"ok":true,"database":"ok"}`;
-   `docker compose -f cloud/docker-compose.yml ps` shows `cloud` healthy. Open the domain, sign
-   in, pair a machine with `orrery node join https://<CLOUD_DOMAIN>`.
+4. **Check.** `curl https://<CLOUD_DOMAIN>/readyz` → `{"ok":true,"database":"ok"}` and
+   `curl https://<CLOUD_DOMAIN>/relay/info` → `{"cloud_url":"https://<CLOUD_DOMAIN>",…}`;
+   `docker compose -f cloud/docker-compose.yml ps` shows `cloud` and `relay` healthy and one
+   `backup: /backups/orrery-cloud-….db` line in `docker compose … logs backup` (it backs up at start).
+   Open the domain, sign in, then on a machine `orrery node join https://<CLOUD_DOMAIN>/relay` and,
+   on a terminal, `orrery login https://<CLOUD_DOMAIN>/relay`. The relay lives under `/relay`:
+   `https://<CLOUD_DOMAIN>` alone is the web app and cannot answer `/info`.
+
+### A test deployment (no public name)
+
+The same compose file, run end to end on one machine on 2026-10-13 (docs/release-readiness.md
+§3): Caddy's own CA instead of Let's Encrypt, other ports, a mail catcher for sign-in. `cloud/.env`:
+
+```bash
+CLOUD_DOMAIN=orrery.localtest.me          # resolves to 127.0.0.1 / ::1
+CLOUD_TLS=internal                        # Caddy's local CA
+CLOUD_HTTP_PORT=8080
+CLOUD_HTTPS_PORT=8443
+CLOUD_BASE_URL=https://orrery.localtest.me:8443        # the port is part of every public URL
+CLOUD_RELAY_URL=wss://orrery.localtest.me:8443/relay
+SMTP_URL=smtp://mailpit:1025                           # a mailpit service added by an override file
+# + CLOUD_MASTER_KEY, RELAY_TOKEN as above
+```
+
+```bash
+docker compose -f cloud/docker-compose.yml up -d --build --wait
+docker compose -f cloud/docker-compose.yml cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-root.crt
+```
+
+Clients trust that root with the configuration key `[cloud] tls_ca = "<path>/caddy-root.crt"` in
+`~/.orrery/config.toml` (or `ORRERY_TLS_CA` for one process); `curl --cacert caddy-root.crt`
+(on Windows also `--ssl-no-revoke`). Then `orrery node join https://orrery.localtest.me:8443/relay`,
+`orrery login https://orrery.localtest.me:8443/relay`, `orrery machines`, `orrery attach
+<machine>/<session>` all go through Caddy over https/wss. The root changes when the `caddy-data`
+volume is removed. Port 80's redirect drops a non-default port: use the https URL directly.
 
 ### Environment
 
 | Variable | Default | What |
 |---|---|---|
 | `CLOUD_DOMAIN` | — (compose) | Public host name; Caddy's certificate; compose derives `CLOUD_BASE_URL` and `CLOUD_RELAY_URL` from it |
+| `CLOUD_TLS` | `acme` (compose) | Caddy's certificate: `acme` (Let's Encrypt) or `internal` (Caddy's own CA, a test deployment) |
+| `CLOUD_HTTP_PORT`, `CLOUD_HTTPS_PORT` | `80`, `443` (compose) | Host ports Caddy is published on; anything but 443 also needs `CLOUD_BASE_URL` and `CLOUD_RELAY_URL` with the port |
+| `CLOUD_BACKUP_DIR`, `CLOUD_BACKUP_EVERY` | `./backups` (= `cloud/backups`), `86400` (compose) | Where the `backup` service writes, and the seconds between backups (one is taken at start) |
+| `RELAY_PUBLIC_CLOUD_URL` | compose: `CLOUD_BASE_URL` | The relay's: the cloud URL `/relay/info` tells clients (it reaches the cloud itself at `http://cloud:8787`) |
 | `CLOUD_BASE_URL` | `http://localhost:8787` | Public URL: links, redirects; `https` turns on `Secure` cookies and HSTS |
 | `CLOUD_BIND` | `127.0.0.1:8787` (image: `0.0.0.0:8787`) | Listen address |
 | `CLOUD_DATABASE_URL` | `sqlite://orrery-cloud.db` (image: `/data/orrery-cloud.db`) | SQLite file |
@@ -87,8 +123,9 @@ it, and ports 80 and 443 open. Instances need a Hetzner Cloud project; billing n
 | `STRIPE_PRICES`, `STRIPE_PRODUCT` | unset | Price per size, or a product for inline prices |
 | `STRIPE_API_BASE` | `https://api.stripe.com` | Tests only |
 | `RELAY_TOKEN` | unset | Shared with the relay: its `/relay/*` hooks here, our `/hint` there |
-| `CLOUD_RELAY_URL` | base URL (compose: `wss://<domain>/relay`) | Where nodes and instances reach the relay |
+| `CLOUD_RELAY_URL` | base URL (compose: `wss://<domain>/relay`, overridable in `cloud/.env`) | Where nodes and instances reach the relay |
 | `CLOUD_RELAY_HTTP_URL` | from `CLOUD_RELAY_URL` (compose: `http://relay:8790`) | Where this server calls the relay's `/hint` |
+| `CLOUD_TLS_CA` | unset | A PEM CA file this server trusts when it calls the relay, on top of the platform's roots: a relay serving a dev or private CA's certificate (`orrery-relay gen-dev-cert` writes `ca.pem`; `stack.py --tls` sets it). The CLI's counterpart is `[cloud] tls_ca`. A file that does not read or holds no certificate stops the server with the fix |
 | `CLOUD_IMAGE`, `CLOUD_INSTALL_URL` | see `server/README.md` | What cloud-init installs on an instance |
 
 ### Routes through Caddy
@@ -104,25 +141,36 @@ Caddy's access log drops the query string's `token`, cookies and `Authorization`
 
 ## Backups
 
-The `backup` service runs SQLite's online `.backup` once a day into `cloud/backups/` (14 days kept).
-It is safe while the server writes. To run one now:
+The `backup` service runs SQLite's online `.backup` at start and then once a day into
+`cloud/backups/` (`CLOUD_BACKUP_DIR`; 14 days kept). It is safe while the server writes. The files
+are written by root, mode 644. To take one now, restart the service (it backs up first):
 
 ```bash
-docker compose -f cloud/docker-compose.yml exec cloud \
-  sqlite3 /data/orrery-cloud.db ".backup '/data/manual-$(date +%F).db'"
-```
-
-Or from the host's cron instead of the service (`crontab -e`):
-
-```cron
-15 3 * * * cd /srv/orrery && docker compose -f cloud/docker-compose.yml exec -T cloud sqlite3 /data/orrery-cloud.db ".backup '/data/nightly.db'" && docker compose -f cloud/docker-compose.yml cp cloud:/data/nightly.db ./cloud/backups/orrery-cloud-$(date +\%F).db
+docker compose -f cloud/docker-compose.yml restart backup
+docker compose -f cloud/docker-compose.yml logs --tail 1 backup   # backup: /backups/orrery-cloud-<UTC time>.db
+docker compose -f cloud/docker-compose.yml exec -T backup   sqlite3 /backups/orrery-cloud-<UTC time>.db "pragma integrity_check"   # ok
 ```
 
 Copy backups off the machine. A backup holds secrets encrypted under `CLOUD_MASTER_KEY`; restore
 needs the key that was current when it was taken.
 
-**Restore:** `docker compose -f cloud/docker-compose.yml stop cloud`, copy the backup over
-`/data/orrery-cloud.db` in the `cloud-data` volume (remove `-wal`/`-shm` next to it), start again.
+**Restore** (drilled 2026-10-13: volume wiped, restored, account, machine, client token and vault
+secrets back; the node never re-joined). `backup` has root, the data volume and the backups, so the
+copy runs in it:
+
+```bash
+C="docker compose -f cloud/docker-compose.yml"
+$C stop cloud backup
+# only when the volume itself is lost or replaced:  $C rm -f cloud backup && docker volume rm orrery-cloud_cloud-data
+$C run --rm --no-deps backup "cp /backups/orrery-cloud-<UTC time>.db /data/orrery-cloud.db   && rm -f /data/orrery-cloud.db-wal /data/orrery-cloud.db-shm   && chown orrery:orrery /data/orrery-cloud.db"
+$C up -d --wait
+curl https://<CLOUD_DOMAIN>/readyz
+```
+
+The `chown` matters: the server runs as `orrery` (uid 10001) and the backup is root's. From Git Bash
+on Windows, `export MSYS_NO_PATHCONV=1` first, or `/data/…` becomes a Windows path. Nodes stay
+connected to the relay through the restore and their heartbeats resume; `orrery machines` and
+attaching work at once.
 
 ## Upgrade
 
@@ -196,7 +244,7 @@ else: `401` naming both ways.
 
 ```bash
 curl -s -H "Authorization: Bearer $CLOUD_METRICS_TOKEN" https://<domain>/metrics | head
-docker compose exec cloud wget -qO- http://127.0.0.1:8787/metrics   # loopback, no token
+docker compose exec cloud curl -s http://127.0.0.1:8787/metrics       # loopback, no token
 ```
 
 Per-session metrics and logs are for the person, in the web app (session view → Activity) and under

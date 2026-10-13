@@ -25,7 +25,10 @@ manifest); `…/releases/download/harness-vX.Y.Z/harness-latest.json` (one versi
 **Orrery Cloud (one image).** Follow `cloud/README.md` "On a server": a VPS with Docker, DNS for
 `CLOUD_DOMAIN`, ports 80 + 443, `cloud/.env` from `.env.example` (`CLOUD_MASTER_KEY` and
 `RELAY_TOKEN` from `openssl rand -base64 32` each), `docker compose -f cloud/docker-compose.yml up -d`,
-then `curl https://<domain>/readyz`. Set `CLOUD_INSTALL_URL=https://orrery.kouji.dev/install.sh`
+then `curl https://<domain>/readyz` and `curl https://<domain>/relay/info`. The relay is under
+`/relay`: machines join and terminals sign in with `https://<domain>/relay`. A test deployment
+without a public name (`CLOUD_TLS=internal`, other ports, clients trusting Caddy's root through
+`[cloud] tls_ca`) is in the README, "A test deployment"; it was run end to end on 2026-10-13. Set `CLOUD_INSTALL_URL=https://orrery.kouji.dev/install.sh`
 (the default, `<base>/install.sh`, is the cloud's own origin, which serves the web app there).
 
 **A relay of its own.** Follow `cloud/deploy/relay/README.md`: DNS for the relay, only 443 open,
@@ -103,12 +106,17 @@ subscribe again).
 Only the cloud holds state: one SQLite file (`/data/orrery-cloud.db` in the `cloud-data` volume).
 Relays hold nothing. Machines hold their own sessions (`~/.orrery/`), which are theirs to back up.
 
-- The compose `backup` service runs an online `.backup` daily into `cloud/backups/`, 14 days kept.
+- The compose `backup` service runs an online `.backup` at start and daily into `cloud/backups/`
+  (`CLOUD_BACKUP_DIR`), 14 days kept. One now: `docker compose -f cloud/docker-compose.yml restart backup`.
 - Copy `cloud/backups/` off the host (e.g. `restic`/`rclone` from cron). Keep `CLOUD_MASTER_KEY`
   in a different place (a password manager), never beside the backups.
-- **Restore:** stop `cloud`, copy the backup over `/data/orrery-cloud.db` in the volume, delete
-  `-wal`/`-shm` beside it, start, `curl /readyz`. Test a restore every quarter into a scratch
-  compose project.
+- **Restore:** `cloud/README.md` "Backups" has the commands: stop `cloud` and `backup`, copy the
+  backup over `/data/orrery-cloud.db` from inside the `backup` service (`docker compose run --rm
+  --no-deps backup "cp … && rm -f …-wal …-shm && chown orrery:orrery /data/orrery-cloud.db"`),
+  `up -d --wait`, `curl /readyz`. The `chown` is required (backups are root's, the server is
+  uid 10001). Drilled 2026-10-13 on a wiped volume: account, machine, the terminal's token and
+  vault secrets came back, the node never re-joined and got its decrypted config on the next hint.
+  Repeat the drill every quarter in a scratch compose project (`-p <name>`, other ports).
 
 ## 6 · Upgrades
 
@@ -132,7 +140,7 @@ it is restarted.
 | `GET https://<cloud>/readyz` | `{"ok":true,"database":"ok"}` | readiness, external uptime check |
 | `GET https://<relay>/health` | `{"ok":true}` | relay liveness |
 | `GET https://<relay>/info` | `{cloud_url, version}` | which cloud and version a relay runs |
-| `GET https://<cloud>/metrics` | Prometheus text: requests by route template and status, machines by presence, sessions by state, instances, pending node commands, pushes and relay hints sent/failed | scrape with `Authorization: Bearer $CLOUD_METRICS_TOKEN`; from the host itself, loopback needs no token (`docker compose exec cloud wget -qO- http://127.0.0.1:8787/metrics`) |
+| `GET https://<cloud>/metrics` | Prometheus text: requests by route template and status, machines by presence, sessions by state, instances, pending node commands, pushes and relay hints sent/failed | scrape with `Authorization: Bearer $CLOUD_METRICS_TOKEN`; from the host itself, loopback needs no token (`docker compose exec cloud curl -s http://127.0.0.1:8787/metrics`) |
 | web app → a session → **Activity** | turns, tokens, cost, how long, idle, the container's CPU and memory, last error; the log tail | what one session is doing (also `GET /api/v1/sessions/:machine/:session/{metrics,logs}`) |
 | `orrery node status --json` | `running`, sessions | on a machine |
 | `orrery machines --json` | presence of every machine | from any signed-in client |

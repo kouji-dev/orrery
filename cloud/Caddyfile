@@ -1,11 +1,22 @@
 # TLS in front of Orrery Cloud and the relay (Let's Encrypt, automatic).
-# CLOUD_DOMAIN comes from cloud/.env through docker compose.
+# CLOUD_DOMAIN and CLOUD_TLS come from cloud/.env through docker compose.
+
+# CLOUD_TLS=acme (default): a public certificate. CLOUD_TLS=internal: Caddy's
+# own CA, for a deployment without a public name (clients trust its root).
+(tls-acme) {
+}
+(tls-internal) {
+	tls internal
+}
+
 {$CLOUD_DOMAIN} {
+	import tls-{$CLOUD_TLS:acme}
 	encode zstd gzip
 
 	# The control plane's wake-up hook on the relay is internal only.
-	@relay_hint path /relay/hint
-	respond @relay_hint 404
+	handle /relay/hint {
+		respond 404
+	}
 
 	# The web app and the phone attach to a session: /relay/attach/<machine>/<session>
 	# → the relay's /client/<machine>/<session> (WebSocket).

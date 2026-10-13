@@ -24,12 +24,34 @@ by `.github/workflows/relay.yml` on every `harness-v*` tag from the same commit 
 | `RELAY_DOMAIN` | yes (compose) | Public host name; Caddy's certificate |
 | `CLOUD_URL` | yes | The Orrery Cloud origin the relay asks about tokens and tells about presence (`/api/v1` is added) |
 | `RELAY_TOKEN` | yes | The control plane's `RELAY_TOKEN`, exactly. Guards the cloud's `/relay/*` hooks and the relay's `/hint` |
+| `RELAY_PUBLIC_CLOUD_URL` | no | The cloud URL `GET /info` tells clients, when `CLOUD_URL` is a private address (the one-image compose sets it to the public origin); default `CLOUD_URL` |
 | `RELAY_LISTEN` | no | `0.0.0.0:8790` in the image, `127.0.0.1:8790` for the bare binary |
 | `RELAY_TLS_CERT`, `RELAY_TLS_KEY` | no | PEM files: the relay serves TLS itself (no Caddy) |
-| `RELAY_CONFIG` | no | A TOML file with the same keys (`listen`, `cloud_url`, `relay_token`, `tls_cert`, `tls_key`); flags and variables win |
+| `RELAY_CONFIG` | no | A TOML file with the same keys (`listen`, `cloud_url`, `relay_token`, `tls_cert`, `tls_key`, and a `[limits]` table, below); flags and variables win |
 | `ACME_EMAIL` | yes (compose) | Let's Encrypt contact |
 | `ORRERY_RELAY_TAG` | no | Image tag; pin a version in production |
 | `RUST_LOG` | no | `orrery_relay=info` (default), `debug` to trace routing |
+
+### Limits
+
+Every limit is a flag, a variable, and a key under `[limits]` in `RELAY_CONFIG`; `0` turns a count
+or a rate off. `GET /info` shows the ones in force (`limits`). A socket closed for breaking one gets a
+close frame whose reason names the limit and the variable that moves it.
+
+| Variable | Default | Broken: |
+|---|---|---|
+| `RELAY_MAX_MESSAGE_BYTES` | `16777216` (16 MiB) | close `1009`; over twice that the connection is cut |
+| `RELAY_MAX_CLIENT_RATE` | `100` messages/s per client socket (bursts of 200) | close `4429` |
+| `RELAY_MAX_NODE_RATE` | `2000` messages/s per node socket | close `4429` |
+| `RELAY_MAX_CLIENTS_PER_SESSION` | `32` per (machine, session) | the attach is refused, saying so |
+| `RELAY_MAX_SESSIONS_PER_NODE` | `64` sessions open on one node | the attach is refused, saying so |
+| `RELAY_MAX_CONNECTIONS_PER_IP` | `64` open sockets per address | `429` before the upgrade |
+| `RELAY_HELLO_TIMEOUT_SECS` | `10`: a client's `Hello`, a node's answer to the challenge | close `4408` |
+| `RELAY_IDLE_TIMEOUT_SECS` | `90`: nothing heard, not even a pong (the relay pings every 25 s) | close `4408` |
+| `RELAY_TRUST_FORWARDED` | off | — set to `1` behind a proxy that writes `X-Forwarded-For` (both compose files do): addresses are then the last hop, not the proxy |
+
+Token checks are cached for 60 s, refusals included: a junk token costs the cloud one call a minute.
+`/hint` compares `RELAY_TOKEN` in constant time.
 
 ## Deploy (Docker)
 
@@ -86,7 +108,7 @@ systemctl daemon-reload && systemctl enable --now orrery-relay
 ```
 
 Put a TLS proxy on 443 in front of `127.0.0.1:8790` (the `Caddyfile` here works with
-`reverse_proxy 127.0.0.1:8790`), or use built-in TLS: uncomment the five lines in the unit, set
+`reverse_proxy 127.0.0.1:8790`; add `RELAY_TRUST_FORWARDED=1` to `relay.env`), or use built-in TLS: uncomment the five lines in the unit, set
 `RELAY_LISTEN=0.0.0.0:443`, and renew the certificate with your ACME client (then
 `systemctl restart orrery-relay`). Built-in TLS is not yet exercised by a test.
 
