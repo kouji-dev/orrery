@@ -380,6 +380,42 @@ Not covered: a real VM kernel (the machine shares WSL's 6.6 kernel), Hetzner's o
 metadata service and network, a real Stripe account (stripe-mock keeps no state), the real
 universal image (the stand-in), the compose drills (rotation, upgrade: they need Docker Compose).
 
+## Upgrade and RELAY_TOKEN drill on host binaries (2026-10-13, no Docker)
+
+The compose drills could not run (Docker hung, readiness entry 158), so these run the binaries
+themselves, the way a systemd self-host does: one database file, one set of variables, binaries
+swapped in place.
+
+```powershell
+git worktree add <scratch>/old 50b8694          # before migrations 0004-0007
+cd <scratch>/old; $env:CARGO_TARGET_DIR = "<short path>"; cargo build -p orrery-cli -p orrery-relay -p orrery-cloud
+cd <repo>; cargo build -p orrery-cli -p orrery-relay -p orrery-cloud
+python scripts/stack/drill.py --old-bin <short path>/debug --dir .stack-drill
+python scripts/stack/stack.py down --dir .stack-drill; git worktree remove <scratch>/old
+```
+
+Keep both the target and the stack directory short: a deep scratchpad path broke `blake3`'s MASM
+build (`line too long`) and the node's `git worktree add` (`'$GIT_DIR' too big`; HEAD's node names
+the long path in its error). 45 / 45 pass.
+
+| Step | What was seen |
+|---|---|
+| Old stack | cloud, relay, node from `50b8694`; `_migrations` 0001–0003; a session's fixture turn `done`; a vault secret delivered decrypted to the node |
+| Cloud + relay to HEAD | both stopped by PID, the node left running; HEAD's binaries on the same database and variables: 0004–0007 applied at start, `/readyz` 200, the old web session still good (`/me` 200) |
+| Old node | back online 1.2 s after the start with the same pid and token: no join, one machine, one live node token (0004 revoked nothing); no pre-nonce sign-in happened (it never signs in again while its token works) |
+| Old session | listed by `GET /sessions` and the old terminal's `orrery sessions`; `orrery attach stack-node/<id> --json` replays it (12 events) from the old CLI and from HEAD's CLI on the same login |
+| After the cloud upgrade | a key set in the web app reached the node by the hint, the delivery listing the secret, the decrypted value in its `config.toml`; a new session's turn ran on the old node |
+| Node to HEAD | `orrery node down` (old binary), swap, `orrery node up` (HEAD): online in 0.7 s, no join, still one node token; the hint and a new session's turn work. The old session **ended** with `node down` and left the cloud's list: a node restart does not restore host sessions (HEAD → HEAD does the same) |
+| `RELAY_TOKEN` | a new token in both, both restarted: the node back in 1.1 s (presence through the new token), the hint delivers; the old token is `401` on the relay's `/hint` and `/revoke` and on the cloud's `/api/v1/relay/verify`; the new one sends a hint |
+| Backup → restore | SQLite's online backup of the live database while the server runs: `integrity_check` ok; copied into a fresh directory, HEAD's cloud started on it: `/readyz` 200, `/me` 200, the machine online, the terminal's `orrery machines` works, the secret decrypts and is delivered on the next hint, a session's turn runs |
+| Logs | the secret is in none of `cloud.log`, `relay.log`, `node.log` |
+
+Runbook changes (`docs/operations.md`): the relay restart in a rotation drops sockets (it said
+nodes stay connected) and a step checks the old token is refused; host-install backup and restore
+commands; a machine's upgrade ends its host sessions. Not covered: the compose form of these drills,
+a breaking wire change, a rollback to the old binaries over a migrated database (migrations only add;
+the runbook's rollback is the backup).
+
 ## Not covered here
 
 - The real universal image (10–15 GB), a real Hetzner server, TLS: see

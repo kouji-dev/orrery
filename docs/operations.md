@@ -77,11 +77,18 @@ not hold it.
 1. `openssl rand -base64 32` → the new token.
 2. Set it on every relay (`.env` or `/etc/orrery/relay.env`) and on the cloud (`cloud/.env`).
 3. Restart them together: `docker compose -f cloud/docker-compose.yml up -d cloud relay` (one image),
-   `docker compose up -d relay` / `systemctl restart orrery-relay` (separate relays).
-4. Check: `orrery machines` lists machines online; attaching a session works.
+   `docker compose up -d relay` / `systemctl restart orrery-relay` (separate relays); on a host
+   install, `systemctl restart orrery-cloud orrery-relay`.
+4. Check: `orrery machines` lists machines online; attaching a session works; a config key changed in
+   the web app reaches a machine (the cloud's `/hint` to the relay uses the new token).
+5. Check the old token is dead: `curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization:
+   Bearer <old>" -H 'Content-Type: application/json' -d '{"machine_id":"x"}' https://<relay>/hint`
+   → `401` (the same on `/revoke`, and on the cloud's `/api/v1/relay/verify`).
 
-During the gap, a relay with the old token cannot verify new clients or report presence; nodes and
-attached clients stay connected. Keep the gap under a minute.
+Restarting a relay drops every socket on it: nodes reconnect with backoff (back in about a second
+in the drill) and attached clients re-attach. Between the two restarts, the side still on the old
+token cannot verify new clients or report presence. Keep the gap under a minute. Drilled 2026-10-13
+on host binaries (`scripts/stack/drill.py`, docs/stack-walkthrough.md).
 
 ### `CLOUD_MASTER_KEY`
 
@@ -130,6 +137,17 @@ Relays hold nothing. Machines hold their own sessions (`~/.orrery/`), which are 
   uid 10001). Drilled 2026-10-13 on a wiped volume: account, machine, the terminal's token and
   vault secrets came back, the node never re-joined and got its decrypted config on the next hint.
   Repeat the drill every quarter in a scratch compose project (`-p <name>`, other ports).
+- **A host install** (systemd units, no compose) has no `backup` service. The same online backup,
+  safe while the server writes, from a timer or cron (paths are examples: the database is
+  `CLOUD_DATABASE_URL`; no cloud unit file ships yet, only `cloud/deploy/relay/orrery-relay.service`):
+  ```bash
+  sqlite3 /var/lib/orrery-cloud/orrery-cloud.db ".backup '/var/backups/orrery-cloud/orrery-cloud-$(date -u +%Y%m%dT%H%M%SZ).db'"
+  sqlite3 /var/backups/orrery-cloud/orrery-cloud-<UTC time>.db "pragma integrity_check"   # ok
+  ```
+  Restore: `systemctl stop orrery-cloud`, copy the backup over `CLOUD_DATABASE_URL`'s file, delete
+  its `-wal` and `-shm`, `chown` it to the server's user, `systemctl start orrery-cloud`, `curl /readyz`.
+  Drilled 2026-10-13 on host binaries after an upgrade (restored into a fresh directory): account,
+  machine, the terminal's token and the vault secret were there, the node came back without a join.
 
 ## 6 · Upgrades
 
@@ -137,13 +155,27 @@ Relays hold nothing. Machines hold their own sessions (`~/.orrery/`), which are 
 |---|---|---|
 | Cloud | `git pull && docker compose -f cloud/docker-compose.yml pull && … up -d` (migrations run at start; backup first) | restore the backup, pin the previous `ORRERY_CLOUD_TAG` |
 | Relay | pin `ORRERY_RELAY_TAG`, `docker compose pull relay && docker compose up -d relay` | pin the previous tag |
-| A machine | `curl -fsSL https://orrery.kouji.dev/install.sh \| sh`, then `orrery node down && orrery node up` | `ORRERY_VERSION=<previous>` |
+| Cloud on a host | backup (§5), `systemctl stop orrery-cloud`, replace the binary, `systemctl start orrery-cloud` (migrations run at start) | restore the backup, the previous binary |
+| A machine | `curl -fsSL https://orrery.kouji.dev/install.sh \| sh`, then `orrery node down && orrery node up` (**ends the machine's host sessions**, see below) | `ORRERY_VERSION=<previous>` |
 | An instance | same as a machine, over SSH (when the owner set keys); otherwise recreate | — |
 
 A relay restart drops every socket; nodes reconnect with backoff and clients re-attach with `since`.
 Order for a breaking wire change: relay and cloud first, nodes after (the wire is additive so far).
 The installer moves a running binary aside instead of overwriting it, so a node keeps running until
 it is restarted.
+
+What a person sees, drilled 2026-10-13 on host binaries from `50b8694` (before migrations 0004–0007)
+to HEAD (`scripts/stack/drill.py`, docs/stack-walkthrough.md):
+
+- **Cloud and relay first.** Sessions survive it: the old node reconnects in about a second with
+  the token it holds (no join; still one node token for the machine), its sessions stay listed and
+  attachable from old and new CLIs, vault secrets decrypt and deliver, web sign-ins stay valid.
+- **Then each machine.** `node down` ends the node's **host** sessions (their runs close; the cloud
+  drops their rows) and `node up` starts with none: a restart does not restore them (container
+  sessions are restored). Upgrade a machine when its host sessions are done. It comes back online
+  without a join.
+- A node whose token was lost or revoked signs in again; the pre-nonce sign-in of an older node is
+  accepted with a warning until the next release (readiness entry 122).
 
 ### Graceful stop (drain)
 
