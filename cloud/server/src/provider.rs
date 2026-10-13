@@ -478,7 +478,12 @@ pub struct CloudInitParams {
 
 /// cloud-init user data: lock inbound traffic (decision 0008), install Docker
 /// and `orrery`, pre-pull the universal image (decision 0006), then join with
-/// the one-time token. The token lives in a root-only file, never on a command line.
+/// the one-time token. The node's `config.toml` says sessions run in
+/// containers from that image (harness decision 0046 §1). The install
+/// script does the rest (`ORRERY_JOIN_ENV`): installs `orrery`, runs
+/// `orrery node join --env-file`, shreds the file and makes sure the node
+/// runs as a system unit. `runcmd` is one script and has no `HOME` of its
+/// own, so it exports `HOME=/root` first: the node lives under `/root/.orrery`. The token lives in a root-only file, never on a command line.
 /// With owner SSH keys, port 22 opens (keys only, no passwords); without, it stays shut.
 pub fn cloud_init(p: &CloudInitParams) -> String {
     let (ssh_keys, ssh_files, ssh_allow) = if p.ssh_keys.is_empty() {
@@ -513,15 +518,21 @@ write_files:
       ORRERY_RELAY_URL={relay}
       ORRERY_INSTANCE_ID={id}
       ORRERY_JOIN_TOKEN={token}
+  - path: /root/.orrery/config.toml
+    owner: root:root
+    permissions: '0600'
+    content: |
+      [node]
+      sessions = "container"
+      image = "{image}"
 {ssh_files}runcmd:
+  - export HOME=/root
   - ufw default deny incoming
   - ufw default allow outgoing
 {ssh_allow}  - ufw --force enable
   - systemctl enable --now docker
-  - curl -fsSL {install} | sh
   - docker pull {image}
-  - orrery node join --env-file /etc/orrery/join.env
-  - shred -u /etc/orrery/join.env
+  - curl -fsSL {install} | ORRERY_JOIN_ENV=/etc/orrery/join.env sh
 "#,
         id = p.instance_id,
         cloud = p.cloud_url,

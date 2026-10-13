@@ -43,6 +43,24 @@ use clap::Parser;
 use args::{Cli, Command};
 
 fn main() {
+    // `orrery --version --json`: clap answers `--version` before `--json` is
+    // read, so it is looked for first. One JSON object on stdout.
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if args.iter().any(|a| a == "--version" || a == "-V") && args.iter().any(|a| a == "--json") {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "name": "orrery",
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "os": std::env::consts::OS,
+                    "arch": std::env::consts::ARCH,
+                    "providers": orrery_harness::features::compiled_providers(),
+                })
+            );
+            return;
+        }
+    }
     let cli = Cli::parse();
     logging::install(cli.verbose);
     // Every child this process ever starts is held by one job and ends with

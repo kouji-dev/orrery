@@ -45,6 +45,10 @@ use crate::style::Report;
 /// How often a joined node heartbeats.
 pub const HEARTBEAT: Duration = Duration::from_secs(30);
 
+/// How often a joined node looks for a session whose state changed, to
+/// heartbeat at once.
+pub const CHANGE_TICK: Duration = Duration::from_secs(1);
+
 /// How often a joined node fetches its configuration without a hint.
 pub const CONFIG_REFRESH: Duration = Duration::from_secs(300);
 
@@ -673,26 +677,53 @@ pub fn start(
         let (cloud, token, renew) = (cloud.clone(), Arc::clone(&token), renew.clone());
         let commands_now = Arc::clone(&commands_now);
         tokio::spawn(async move {
+            // Every HEARTBEAT, and at once when a session's state changes
+            // (a consent opens: the machine shows `needs` now, not in 30 s).
+            let mut sent: Option<(Vec<SessionReport>, std::time::Instant)> = None;
+            let mut seen: Option<std::collections::HashMap<String, (String, bool)>> = None;
             loop {
-                let reports = session_reports(&sessions.list());
+                let list = sessions.list();
+                let reports = session_reports(&list);
                 let held = token.lock().expect("token").clone();
-                let answered = cloud.heartbeat(&held, &reports, &extensions).await;
-                // A node that missed a hint learns from the heartbeat's answer.
-                if let Ok(answer) = &answered
-                    && pending(&answer["pending_commands"])
-                {
-                    commands_now.notify_one();
-                }
-                if let Err(e) = answered {
-                    if e.is_unauthorized() {
-                        if let Some(fresh) = renew().await {
-                            *token.lock().expect("token") = fresh;
+                if let Some(before) = &seen {
+                    for (info, report) in list.iter().zip(&reports) {
+                        if let Some(kind) = notice(before.get(&report.id), report, info.clients)
+                            && let Err(e) = cloud.notify(&held, &report.id, kind).await
+                        {
+                            tracing::debug!(error = %e, "notify failed");
                         }
-                    } else {
-                        tracing::debug!(error = %e, "heartbeat failed");
                     }
                 }
-                tokio::time::sleep(HEARTBEAT).await;
+                seen = Some(
+                    reports
+                        .iter()
+                        .map(|r| (r.id.clone(), (r.state.clone(), r.needs_you)))
+                        .collect(),
+                );
+                let due = sent
+                    .as_ref()
+                    .is_none_or(|(last, at)| *last != reports || at.elapsed() >= HEARTBEAT);
+                if due {
+                    let answered = cloud.heartbeat(&held, &reports, &extensions).await;
+                    // A node that missed a hint learns from the heartbeat's answer.
+                    if let Ok(answer) = &answered
+                        && pending(&answer["pending_commands"])
+                    {
+                        commands_now.notify_one();
+                    }
+                    if let Err(e) = &answered {
+                        if e.is_unauthorized() {
+                            if let Some(fresh) = renew().await {
+                                *token.lock().expect("token") = fresh;
+                            }
+                        } else {
+                            tracing::debug!(error = %e, "heartbeat failed");
+                        }
+                    }
+                    // A failed one is tried again at the next beat, not every tick.
+                    sent = Some((reports, std::time::Instant::now()));
+                }
+                tokio::time::sleep(CHANGE_TICK).await;
             }
         })
     };
@@ -762,8 +793,18 @@ pub async fn run_commands(cloud: &Cloud, token: &str, sessions: &Arc<Sessions>) 
                 Some(s) => sessions.end(&s).err(),
                 None => Some("stop_session names no session".to_owned()),
             },
+            Some("restart") => {
+                // Acknowledged first: the node is gone a moment later.
+                if let Err(e) = cloud.node_ack(token, id, None).await {
+                    tracing::warn!(command = id, error = %e, "could not acknowledge the restart");
+                }
+                if !crate::cmd::node::request_restart(sessions) {
+                    tracing::warn!("asked to restart, but this node cannot be stopped over the wire");
+                }
+                return;
+            }
             Some(other) => Some(format!(
-                "`{other}` is not something this node does yet; restart the node on the machine (`orrery node down && orrery node up`)"
+                "`{other}` is not something this node does; update it (`orrery update`) or restart it on the machine (`orrery node down && orrery node up`)"
             )),
             None => Some("a command with no kind".to_owned()),
         };
@@ -786,6 +827,8 @@ pub fn session_reports(list: &[orrery_transport::node::SessionInfo]) -> Vec<Sess
                 .as_ref()
                 .map(|r| format!("{} · {}", r.repo, r.branch))
                 .or_else(|| s.label.clone()),
+            repo: s.repo.as_ref().map(|r| r.repo.clone()),
+            branch: s.repo.as_ref().map(|r| r.branch.clone()),
             state: if s.state.is_empty() {
                 "idle".to_owned()
             } else {
@@ -794,6 +837,30 @@ pub fn session_reports(list: &[orrery_transport::node::SessionInfo]) -> Vec<Sess
             needs_you: s.needs_you,
         })
         .collect()
+}
+
+/// Whether a session's change is worth a push to the person's devices, when
+/// nobody is attached to it: it started to wait for them (`needs`), or a run
+/// ended (`done`, `failed`). `before` is what the last look saw (none: a new
+/// session, seen idle).
+#[must_use]
+pub fn notice(
+    before: Option<&(String, bool)>,
+    now: &SessionReport,
+    clients: usize,
+) -> Option<&'static str> {
+    if clients > 0 {
+        return None;
+    }
+    let (state, needs) = before.map_or(("idle", false), |(s, n)| (s.as_str(), *n));
+    if now.needs_you && !needs {
+        return Some("needs");
+    }
+    match (state, now.state.as_str()) {
+        ("running" | "waiting", "done") => Some("done"),
+        (s, "failed") if s != "failed" => Some("failed"),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -828,6 +895,50 @@ mod tests {
                 "extensions": [{ "id": "git", "version": "0.1.0", "source": "builtin" }],
             })
         );
+    }
+
+    #[test]
+    fn a_session_on_a_repo_reports_it() {
+        let info = orrery_transport::node::SessionInfo {
+            id: "s2".into(),
+            label: None,
+            clients: 1,
+            last_seq: None,
+            started_ms: 1,
+            state: String::new(),
+            needs_you: false,
+            repo: Some(orrery_transport::node::RepoInfo {
+                repo: "https://github.com/k/o".into(),
+                branch: "agent/s2".into(),
+                workspace: "/w/s2".into(),
+            }),
+        };
+        let body = serde_json::to_value(&session_reports(&[info])[0]).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({ "id": "s2", "title": "https://github.com/k/o · agent/s2",
+                "repo": "https://github.com/k/o", "branch": "agent/s2", "state": "idle", "needs_you": false })
+        );
+    }
+
+    #[test]
+    fn nobody_watching_a_prompt_or_an_end_is_pushed() {
+        let r = |state: &str, needs: bool| SessionReport {
+            id: "s".into(),
+            title: None,
+            repo: None,
+            branch: None,
+            state: state.into(),
+            needs_you: needs,
+        };
+        let was = |s: &str, n: bool| (s.to_owned(), n);
+        assert_eq!(notice(Some(&was("running", false)), &r("waiting", true), 0), Some("needs"));
+        assert_eq!(notice(Some(&was("running", false)), &r("waiting", true), 1), None, "someone is attached");
+        assert_eq!(notice(Some(&was("waiting", true)), &r("waiting", true), 0), None, "once");
+        assert_eq!(notice(Some(&was("running", false)), &r("done", false), 0), Some("done"));
+        assert_eq!(notice(Some(&was("idle", false)), &r("done", false), 0), None);
+        assert_eq!(notice(Some(&was("running", false)), &r("failed", false), 0), Some("failed"));
+        assert_eq!(notice(None, &r("waiting", true), 0), Some("needs"), "a new session that waits");
     }
 
     #[test]

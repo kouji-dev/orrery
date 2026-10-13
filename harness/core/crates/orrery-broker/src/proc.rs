@@ -176,7 +176,13 @@ impl Child {
             command.env_clear().envs(&spec.env);
         }
 
-        let prepared = contain(&mut command, Containment { memory_bytes })?;
+        let prepared = contain(
+            &mut command,
+            Containment {
+                memory_bytes,
+                allow_breakaway: false,
+            },
+        )?;
         let mut inner = command
             .spawn()
             .map_err(|e| BrokerError::io(&spec.program, e))?;

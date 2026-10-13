@@ -70,12 +70,43 @@ pub struct Verified {
     pub account_id: String,
     /// `web`, `client` or `node`.
     pub scope: String,
-    /// For a node token: its machine.
+    /// For a node token: its machine. For a client token, a relay ticket
+    /// (`POST /relay/ticket`): the one machine it opens.
     #[serde(default)]
     pub machine_id: Option<String>,
     /// For a node token: the machine's paired Ed25519 key, base64.
     #[serde(default)]
     pub public_key: Option<String>,
+    /// For a relay ticket: the one session it opens (absent: any on its machine).
+    #[serde(default)]
+    pub session_id: Option<String>,
+}
+
+impl Verified {
+    /// Why this client token may not open `machine` / `session`: a relay
+    /// ticket is bound to one machine (and maybe one session).
+    #[must_use]
+    pub fn bound_elsewhere(&self, machine: &str, session: Option<&str>) -> Option<String> {
+        if self.scope != "client" {
+            return None;
+        }
+        if let Some(m) = &self.machine_id
+            && m != machine
+        {
+            return Some(format!(
+                "this ticket opens machine `{m}`, not `{machine}`: ask the web app for a new one"
+            ));
+        }
+        match (&self.session_id, session) {
+            (Some(s), Some(asked)) if s != asked => Some(format!(
+                "this ticket opens session `{s}`, not `{asked}`: ask the web app for a new one"
+            )),
+            (Some(s), None) => Some(format!(
+                "this ticket opens session `{s}` only: attach to `/client/{machine}/{s}`"
+            )),
+            _ => None,
+        }
+    }
 }
 
 /// The start of a device-code pairing (`POST /pair/start`).
@@ -127,6 +158,12 @@ pub struct SessionReport {
     /// What to call it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The repository it works on, when it was started on one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    /// Its branch (`agent/<id>`), when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
     /// `running`, `waiting`, `done`, `failed` or `idle`.
     pub state: String,
     /// Whether it waits for the person.
@@ -382,6 +419,22 @@ impl Cloud {
             .text()
             .await
             .map_err(|e| CloudError::Decode(e.to_string()))
+    }
+
+    /// `POST /node/notify`: a session wants the person (`needs`), or
+    /// finished (`done`) or failed (`failed`) with nobody watching; the
+    /// control plane pushes to the account's devices (ids only).
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn notify(&self, node_token: &str, session: &str, kind: &str) -> Result<Value, CloudError> {
+        self.post(
+            "/node/notify",
+            Some(node_token),
+            &json!({ "session_id": session, "kind": kind }),
+        )
+        .await
     }
 
     /// `GET /node/commands`: what the control plane queued for this node

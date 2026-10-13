@@ -20,9 +20,13 @@ plus the relay (plan [02](../docs/plans/02-relay.md)). This page is the operator
 
 ```bash
 CLOUD_DEV=1 cargo run -p orrery-cloud            # http://127.0.0.1:8787; mails and pushes go to the log
-pnpm -C cloud/web dev                            # http://localhost:4200, /api and /relay proxied to :8787
+pnpm -C cloud/web dev                            # http://localhost:4310, /api and /relay/attach proxied to :8787 / :8790
 cargo test -p orrery-cloud --test production csrf  # one area; every outside service is mocked
 ```
+
+The whole platform at once (server, relay, a node joined by device code, the CLI signed in) is
+`python scripts/stack/stack.py up` (`up.ps1` / `up.sh`); the web app on top of it is
+`pnpm -C cloud/web dev:stack`. Walkthrough and results: [`docs/stack-walkthrough.md`](../docs/stack-walkthrough.md).
 
 `CLOUD_DEV=1` allows a missing master key (a fixed dev key), the log mailer and the mock billing.
 Never set it on a server people use.

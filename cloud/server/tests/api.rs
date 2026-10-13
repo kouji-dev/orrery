@@ -884,7 +884,7 @@ async fn instance_create_to_ready_with_mock_provider_and_billing() {
     assert!(user_data.starts_with("#cloud-config"));
     assert!(user_data.contains("ufw default deny incoming"));
     assert!(user_data.contains("docker pull ghcr.io/kouji-dev/orrery-universal:latest"));
-    assert!(user_data.contains("orrery node join --env-file /etc/orrery/join.env"));
+    assert!(user_data.contains("| ORRERY_JOIN_ENV=/etc/orrery/join.env sh"), "the install script joins");
     let join_token = user_data
         .split("ORRERY_JOIN_TOKEN=")
         .nth(1)

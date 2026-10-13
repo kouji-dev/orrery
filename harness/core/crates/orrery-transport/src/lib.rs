@@ -198,7 +198,13 @@ struct Inner {
     run: Mutex<RunState>,
     /// When a frame was last published, on [`Inner::clock`].
     last_activity: AtomicU64,
+    /// Observers of every published event ([`Hub::tap`]). Not clients: they
+    /// count for nothing (presence, idleness, consent).
+    taps: Mutex<Vec<Tap>>,
 }
+
+/// A [`Hub::tap`] observer.
+pub type Tap = Arc<dyn Fn(&AguiEvent) + Send + Sync>;
 
 /// What a session is doing, read off the frames it publishes.
 ///
@@ -266,6 +272,7 @@ impl Hub {
                 publishing: Mutex::new(()),
                 run: Mutex::new(RunState::Idle),
                 last_activity: AtomicU64::new(0),
+                taps: Mutex::new(Vec::new()),
             }),
         }
     }
@@ -304,6 +311,7 @@ impl Hub {
             }
         }
         self.fan_out(&frames);
+        self.run_taps(&frames);
         frames
     }
 
@@ -327,7 +335,28 @@ impl Hub {
             }
         }
         self.fan_out(&frames);
+        self.run_taps(&frames);
         frames
+    }
+
+    /// Observe every event this hub publishes, after it is numbered and fanned
+    /// out, on the publisher's thread (so the observer may publish itself).
+    /// What a node uses to see a session's own tool results (a `git.push`
+    /// that succeeded) without attaching as a client.
+    pub fn tap(&self, tap: Tap) {
+        self.inner.taps.lock().expect("taps").push(tap);
+    }
+
+    fn run_taps(&self, frames: &[Frame]) {
+        let taps: Vec<Tap> = self.inner.taps.lock().expect("taps").clone();
+        if taps.is_empty() {
+            return;
+        }
+        for frame in frames {
+            for tap in &taps {
+                tap(&frame.event);
+            }
+        }
     }
 
     /// What the session is doing now: the frames' run state, `waiting` when

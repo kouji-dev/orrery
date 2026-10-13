@@ -355,8 +355,12 @@ impl Sessions {
         let selector = selector.map(str::trim).filter(|s| !s.is_empty());
         let found = match selector {
             None => table.values().next().cloned(),
+            // A single-session listener (`serve`, no factory) answers any id
+            // on its one session, as it always did. A node starts sessions
+            // and names them: an id it does not hold is refused, never
+            // answered by whichever session happens to be alone.
             Some(id) => table.get(id).cloned().or_else(|| {
-                (table.len() == 1)
+                (table.len() == 1 && self.factory.is_none())
                     .then(|| table.values().next().cloned())
                     .flatten()
             }),
@@ -631,6 +635,19 @@ mod tests {
             table.find(Some(&SessionId::new().to_string())).unwrap().id,
             only
         );
+    }
+
+    /// Found running the web app against the stack: a node holding one
+    /// session answered a Hello for an unknown id with that session.
+    #[test]
+    fn a_node_refuses_an_unknown_id_even_with_one_session() {
+        let table = Sessions::new().with_factory(Arc::new(Factory));
+        let only = SessionId::new().to_string();
+        table.insert(session(&only, "a"));
+        let why = table.find(Some(&SessionId::new().to_string())).unwrap_err();
+        assert!(why.contains("sessions.list"), "{why}");
+        assert_eq!(table.find(Some(&only)).unwrap().id, only);
+        assert_eq!(table.find(None).unwrap().id, only, "naming none still picks it");
     }
 
     #[tokio::test]

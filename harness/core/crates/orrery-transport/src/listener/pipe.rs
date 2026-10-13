@@ -47,6 +47,11 @@ pub struct HelloAck {
     /// or the one `new` started (platform plan 01).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// The machine the session runs on: the node's id on the account once
+    /// joined, its host name before (harness decision 0046), so a client can
+    /// say where it is streaming from. Absent on a bare `serve`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
     /// Why the connection was refused, in words that say what to do. Nothing
     /// follows a refused acknowledgement; the connection closes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -147,6 +152,7 @@ async fn refuse<W: AsyncWrite + Unpin>(
         last_seq: None,
         replay_too_old: None,
         session: None,
+        machine: None,
         refused: Some(why),
     };
     write_body(writer, &Codec::new(WireFormat::Json).encode(&ack)?).await
@@ -210,6 +216,7 @@ where
         last_seq: join.last,
         replay_too_old,
         session: Some(session.id.clone()).filter(|id| !id.is_empty()),
+        machine: sessions.machine(),
         refused: None,
     };
     write_body(&mut writer, &json.encode(&ack)?).await?;

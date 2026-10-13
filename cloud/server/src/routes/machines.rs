@@ -113,6 +113,7 @@ fn sessions_of(
     conn: &Connection,
     account_id: &str,
     machine_id: Option<&str>,
+    attach_base: &str,
 ) -> rusqlite::Result<Vec<Value>> {
     let mut st = conn.prepare(
         "SELECT s.machine_id, s.session_id, s.title, s.repo, s.agent, s.state, s.needs_you, s.updated_at,
@@ -127,6 +128,7 @@ fn sessions_of(
         let open_in: String = r.get(13)?;
         Ok(json!({
             "attach_url": attach_url(&machine, &id),
+            "attach_ws_url": format!("{attach_base}/{machine}/{id}"),
             "machine_id": machine,
             "id": id,
             "title": r.get::<_, Option<String>>(2)?,
@@ -145,11 +147,15 @@ fn sessions_of(
     .collect()
 }
 
-/// Where a client attaches to a session: the relay, through this server's origin.
+/// Where a client attaches to a session: the relay, through this server's
+/// origin. `attach_ws_url` beside it is absolute (`Config::attach_base_url`).
 pub fn attach_url(machine_id: &str, session_id: &str) -> String {
     format!("/relay/attach/{machine_id}/{session_id}")
 }
 
+/// One extension in a node's inventory. The node sends `{id, version,
+/// source}` (harness decision 0046 §8: `source` is `builtin` or the layer
+/// that installed it); `enabled` and `kind` are optional extras.
 #[derive(Deserialize, serde::Serialize)]
 pub struct ExtensionReport {
     id: String,
@@ -157,6 +163,8 @@ pub struct ExtensionReport {
     #[serde(default = "yes")]
     enabled: bool,
     kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source: Option<String>,
 }
 
 fn yes() -> bool {
@@ -190,6 +198,7 @@ fn extensions_json(ext: &Option<Vec<ExtensionReport>>) -> ApiResult<Option<Strin
         short("extensions[].id", &Some(e.id.clone()), 128)?;
         short("extensions[].version", &e.version, 64)?;
         short("extensions[].kind", &e.kind, 32)?;
+        short("extensions[].source", &e.source, 32)?;
     }
     Ok(Some(serde_json::to_string(ext)?))
 }
@@ -209,22 +218,24 @@ pub async fn get_one(
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let now = state.now();
+    let base = state.cfg.attach_base_url.clone();
     state
         .db
         .call(move |c| {
             let mut m = machine_query(c, now, &p.account_id, Some(&id))?
                 .pop()
                 .ok_or_else(|| ApiError::not_found("machine"))?;
-            m["sessions"] = Value::Array(sessions_of(c, &p.account_id, Some(&id))?);
+            m["sessions"] = Value::Array(sessions_of(c, &p.account_id, Some(&id), &base)?);
             Ok(Json(m))
         })
         .await
 }
 
 pub async fn sessions(State(state): State<AppState>, User(p): User) -> ApiResult<Json<Value>> {
+    let base = state.cfg.attach_base_url.clone();
     let rows = state
         .db
-        .call(move |c| Ok(sessions_of(c, &p.account_id, None)?))
+        .call(move |c| Ok(sessions_of(c, &p.account_id, None, &base)?))
         .await?;
     Ok(Json(json!({ "sessions": rows })))
 }
@@ -420,19 +431,33 @@ pub async fn heartbeat(
             )?;
             // Starts the node has not picked up in time fail, with their placeholder row.
             super::commands::expire(&tx, &node.machine_id, now)?;
-            // Sessions started from the web keep their row until the node reports them.
+            // `sessions` replaces the summary: a row the node no longer
+            // reports goes, except a web start it has not picked up yet.
+            let reported = serde_json::to_string(&b.sessions.iter().map(|s| s.id.as_str()).collect::<Vec<_>>())?;
             tx.execute(
-                "DELETE FROM machine_sessions WHERE machine_id = ?1 AND session_id NOT IN
+                "DELETE FROM machine_sessions WHERE machine_id = ?1
+                   AND session_id NOT IN (SELECT value FROM json_each(?2))
+                   AND session_id NOT IN
                    (SELECT session_id FROM node_commands WHERE machine_id = ?1 AND kind = 'start_session'
                     AND state = 'pending' AND session_id IS NOT NULL)",
-                [&node.machine_id],
+                params![node.machine_id, reported],
             )?;
+            // What the node does not say (a web start's repo, agent, branch,
+            // model) stays as the start wrote it.
             for s in &b.sessions {
                 let open_in = serde_json::to_string(&s.open_in)?;
                 tx.execute(
-                    "INSERT OR REPLACE INTO machine_sessions (machine_id, session_id, title, repo, agent, state, needs_you, updated_at,
+                    "INSERT INTO machine_sessions (machine_id, session_id, title, repo, agent, state, needs_you, updated_at,
                        branch, model, tokens_in, tokens_out, cost_usd, open_in)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                     ON CONFLICT (machine_id, session_id) DO UPDATE SET
+                       title = COALESCE(excluded.title, title), repo = COALESCE(excluded.repo, repo),
+                       agent = COALESCE(excluded.agent, agent), state = excluded.state,
+                       needs_you = excluded.needs_you, updated_at = excluded.updated_at,
+                       branch = COALESCE(excluded.branch, branch), model = COALESCE(excluded.model, model),
+                       tokens_in = COALESCE(excluded.tokens_in, tokens_in),
+                       tokens_out = COALESCE(excluded.tokens_out, tokens_out),
+                       cost_usd = COALESCE(excluded.cost_usd, cost_usd), open_in = excluded.open_in",
                     params![node.machine_id, s.id, s.title, s.repo, s.agent, s.state, s.needs_you, now,
                             s.branch, s.model, s.tokens.input, s.tokens.output, s.cost_usd, open_in],
                 )?;

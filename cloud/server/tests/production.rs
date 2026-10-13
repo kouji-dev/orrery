@@ -1602,3 +1602,145 @@ async fn hetzner_request_shapes() {
     let e = h.power_on("99").await.unwrap_err();
     assert!(e.contains("423") && e.contains("server is locked"), "{e}");
 }
+
+/// The node's side of the wire, as `orrery node` sends it (harness decision
+/// 0046 §8), found running the stack (`scripts/stack`, docs/stack-walkthrough.md):
+/// a web start keeps its repo/agent/branch when the node's report omits
+/// them, the inventory keeps `source`, a waiting session makes the machine
+/// `needs`, and a config edit wakes the node.
+#[tokio::test]
+async fn node_reports_keep_the_web_start_and_config_edits_hint_the_node() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "n@example.com").await;
+    let (node, mid) = pair_node(&app, &web, "box").await;
+    heartbeat(&app, &node, json!({ "sessions": [] })).await;
+    let r = post(
+        &app,
+        "/api/v1/sessions",
+        Some(&web),
+        json!({ "machine_id": mid, "repo": "kouji/orrery", "agent": "main", "branch": "main", "prompt": "hi" }),
+    )
+    .await;
+    let sid = r.body["id"].as_str().unwrap().to_string();
+    let cid = get(&app, "/api/v1/node/commands", Some(&node)).await.body["commands"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    post(&app, &format!("/api/v1/node/commands/{cid}/ack"), Some(&node), json!({ "ok": true, "error": null })).await;
+
+    // Exactly what `orrery node` heartbeats: no repo/agent, a title, `source`.
+    let r = heartbeat(
+        &app,
+        &node,
+        json!({
+            "sessions": [{ "id": sid, "title": "kouji/orrery · agent/x", "state": "waiting", "needs_you": true }],
+            "extensions": [{ "id": "git", "version": "0.1.0", "source": "builtin" }],
+        }),
+    )
+    .await;
+    assert_eq!(r.body["presence"], "needs", "{}", r.text);
+    let s = &get(&app, "/api/v1/sessions", Some(&web)).await.body["sessions"][0];
+    assert_eq!(s["state"], "waiting");
+    assert_eq!(s["needs_you"], true);
+    assert_eq!(s["repo"], "kouji/orrery", "the web start's repo stays: {s}");
+    assert_eq!(s["agent"], "main");
+    assert_eq!(s["branch"], "main");
+    assert_eq!(s["title"], "kouji/orrery · agent/x");
+    // An absolute attach address, for a relay on another domain.
+    assert_eq!(s["attach_ws_url"], format!("wss://relay.test/client/{mid}/{sid}"));
+    let me = get(&app, "/api/v1/me", Some(&web)).await.body;
+    assert_eq!(me["relay"]["attach_base_url"], "wss://relay.test/client", "{me}");
+    let m = get(&app, &format!("/api/v1/machines/{mid}"), Some(&web)).await.body;
+    assert_eq!(m["extensions"][0]["source"], "builtin", "{m}");
+    // A session the node stops reporting goes.
+    heartbeat(&app, &node, json!({ "sessions": [] })).await;
+    assert!(get(&app, "/api/v1/sessions", Some(&web)).await.body["sessions"].as_array().unwrap().is_empty());
+
+    // Every config write tells the node to fetch now.
+    let hints = |app: &TestApp| app.hint.sent.lock().unwrap().iter().filter(|(_, w)| w == "config").count();
+    let before = hints(&app);
+    let r = put(&app, "/api/v1/config", Some(&web), json!({ "key": "permissions.ask", "value": ["tool(git.push)"] })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(hints(&app), before + 1, "user layer → every machine");
+    put(&app, &format!("/api/v1/machines/{mid}/config"), Some(&web), json!({ "key": "extensions.git.enabled", "value": true })).await;
+    assert_eq!(hints(&app), before + 2, "machine layer → that machine");
+    let r = call(&app, Method::DELETE, "/api/v1/config/keys/permissions.ask", Some(&web), None).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.text);
+    assert_eq!(hints(&app), before + 3, "a delete too");
+    assert!(app.hint.sent.lock().unwrap().iter().all(|(m, _)| m == &mid));
+}
+
+#[test]
+fn cloud_init_runs_the_node_agents_contract() {
+    let ud = orrery_cloud::provider::cloud_init(&orrery_cloud::provider::CloudInitParams {
+        instance_id: "i1".into(),
+        cloud_url: "https://cloud.test".into(),
+        relay_url: "wss://relay.test".into(),
+        join_token: "ocj_x".into(),
+        install_url: "https://cloud.test/install.sh".into(),
+        image: "ghcr.io/kouji-dev/orrery-universal:2026.10".into(),
+        ssh_keys: vec![],
+    });
+    assert!(
+        ud.contains("  - path: /root/.orrery/config.toml\n    owner: root:root\n    permissions: '0600'\n    content: |\n      [node]\n      sessions = \"container\"\n      image = \"ghcr.io/kouji-dev/orrery-universal:2026.10\"\n"),
+        "{ud}"
+    );
+    let runcmd = ud.split("runcmd:\n").nth(1).unwrap();
+    let pull = runcmd.find("  - docker pull ghcr.io/kouji-dev/orrery-universal:2026.10\n").expect("pull");
+    // The install script joins, shreds the file and starts the node.
+    let join = runcmd
+        .find("  - curl -fsSL https://cloud.test/install.sh | ORRERY_JOIN_ENV=/etc/orrery/join.env sh\n")
+        .expect("install + join");
+    let home = runcmd.find("  - export HOME=/root\n").expect("HOME for the node");
+    assert!(home < pull && pull < join, "{runcmd}");
+    assert!(!runcmd.contains("orrery node"), "no direct orrery call: {runcmd}");
+    assert_eq!(orrery_cloud::config::DEFAULT_INSTALL_URL, "https://orrery.kouji.dev/install.sh");
+}
+
+/// `POST /relay/ticket`: a 60-second client token bound to one machine and
+/// session, which the relay's verify reports and no API route accepts.
+#[tokio::test]
+async fn relay_ticket_is_short_bound_and_reaches_no_api() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "t@example.com").await;
+    let (_node, mid) = pair_node(&app, &web, "box").await;
+    let r = post(&app, "/api/v1/relay/ticket", Some(&web), json!({ "machine_id": mid, "session_id": "s-1" })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.body["expires_in"], 60);
+    assert_eq!(r.body["attach_ws_url"], format!("wss://relay.test/client/{mid}/s-1"));
+    let ticket = r.body["ticket"].as_str().unwrap().to_string();
+    let v = post(&app, "/api/v1/relay/verify", Some("relay-secret"), json!({ "token": ticket })).await;
+    assert_eq!(v.status, StatusCode::OK, "{}", v.text);
+    assert_eq!(v.body["scope"], "client");
+    assert_eq!(v.body["machine_id"], mid.as_str());
+    assert_eq!(v.body["session_id"], "s-1");
+    let r = get(&app, "/api/v1/machines", Some(&ticket)).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "a ticket is not an API token: {}", r.text);
+    let r = post(&app, "/api/v1/relay/ticket", Some(&web), json!({ "machine_id": "not-mine" })).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+/// The web app writes the per-action form (`permissions.shell = "ask"`),
+/// which the harness now reads; anything else under it is refused saying
+/// what is accepted.
+#[tokio::test]
+async fn permission_keys_take_the_per_action_form_or_the_lists() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "p@example.com").await;
+    for (k, v) in [
+        ("permissions.shell", json!("ask")),
+        ("permissions.network", json!("deny")),
+        ("permissions.pr", json!("allow")),
+        ("permissions.ask", json!(["tool(git.push)"])),
+    ] {
+        let r = put(&app, "/api/v1/config", Some(&web), json!({ "key": k, "value": v })).await;
+        assert_eq!(r.status, StatusCode::OK, "{k}: {}", r.text);
+    }
+    let r = put(&app, "/api/v1/config", Some(&web), json!({ "key": "permissions.shell", "value": "sometimes" })).await;
+    assert_eq!(r.body["error"], "bad_value", "{}", r.text);
+    let r = put(&app, "/api/v1/config", Some(&web), json!({ "key": "permissions.docker", "value": "ask" })).await;
+    assert_eq!(r.body["error"], "bad_key", "{}", r.text);
+    assert!(r.text.contains("permissions.shell"), "{}", r.text);
+    let r = put(&app, "/api/v1/config", Some(&web), json!({ "key": "permissions.allow", "value": "tool(*)" })).await;
+    assert_eq!(r.body["error"], "bad_value", "{}", r.text);
+}

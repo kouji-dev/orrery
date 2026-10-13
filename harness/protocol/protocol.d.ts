@@ -2075,6 +2075,10 @@ export interface SessionChanges {
    */
   files: FileChange[];
   /**
+   * The branch pushed (and its pull request), once a push succeeded. Absent before; additive: a client that does not know it ignores it.
+   */
+  pushed?: Pushed | null;
+  /**
    * Totals of the whole set.
    */
   totals: ChangeTotals;
@@ -2104,6 +2108,20 @@ export interface FileChange {
    * Path relative to the workspace root, `/`-separated.
    */
   path: string;
+  [k: string]: unknown;
+}
+/**
+ * What the session pushed: set once a `git.push` (or `git.pr`) succeeded, and carried by every later `orrery.session.changes`.
+ */
+export interface Pushed {
+  /**
+   * The branch that was pushed (`agent/<session>`).
+   */
+  branch: string;
+  /**
+   * The pull request `git.pr` opened, when it did.
+   */
+  pr_url?: string | null;
   [k: string]: unknown;
 }
 /**

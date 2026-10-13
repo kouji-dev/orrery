@@ -167,6 +167,7 @@ pub async fn start_session(
             "id": session_id,
             "state": "starting",
             "attach_url": attach_url(&b.machine_id, &session_id),
+            "attach_ws_url": format!("{}/{}/{}", state.cfg.attach_base_url, b.machine_id, session_id),
             // false: the relay could not reach the node now; it starts at the next heartbeat.
             "woken": woken,
         })),

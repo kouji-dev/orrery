@@ -23,7 +23,8 @@ cargo test -p orrery-cloud --test api pairing    # one area; never the whole wor
 | `RELAY_TOKEN` | unset | Bearer for `/relay/*`; unset → `503 relay_hook_disabled` |
 | `CLOUD_RELAY_URL` | base URL | Written into the instance's join file |
 | `CLOUD_IMAGE` | `ghcr.io/kouji-dev/orrery-universal:latest` | Universal image pre-pulled by cloud-init |
-| `CLOUD_INSTALL_URL` | `$CLOUD_BASE_URL/install.sh` | Script cloud-init pipes to `sh` to install `orrery` |
+| `CLOUD_INSTALL_URL` | `https://orrery.kouji.dev/install.sh` | Script cloud-init pipes to `sh` with `ORRERY_JOIN_ENV`: installs `orrery`, joins, starts the node |
+| `CLOUD_RELAY_ATTACH_URL` | `<CLOUD_RELAY_URL>/client`, else `<base, ws>/relay/attach` | Absolute WebSocket base clients attach to (`attach_ws_url`, `/me` `relay.attach_base_url`) |
 | `SMTP_URL` | unset | Recognised, not wired yet: mail goes to the log |
 
 ## Auth
@@ -56,7 +57,7 @@ Tokens are 256-bit random; only their SHA-256 is stored. Every error is
 | POST | `/pair/poll` `{device_code}` | — | RFC 8628 errors (`authorization_pending`, `slow_down`, `access_denied`, `expired_token`, `invalid_grant`); once approved: client token, or node token + new `machine_id` |
 | POST | `/node/auth` `{machine_id, timestamp, signature}` | — | fresh node token for a signature of `orrery-node-auth:<machine_id>:<timestamp>` by the paired key (±5 min) |
 | POST | `/node/register` `{name?, os?, size?, node_version?, repos?}` | node | describe the machine (`kind` is fixed by how it joined) |
-| POST | `/node/heartbeat` `{sessions:[{id, title?, repo?, agent?, state, needs_you?}]}` | node | presence + session summary; first one makes a joining instance `ready` |
+| POST | `/node/heartbeat` `{sessions:[{id, title?, repo?, branch?, agent?, state, needs_you?}], extensions?:[{id, version, source}]}` | node | presence + session summary (fields the node omits keep what a web start wrote); `pending_commands` in the answer; first one makes a joining instance `ready` |
 | GET | `/node/config` | node | merged `config.toml` (user layer, then machine layer), secrets decrypted, `no-store`; audited |
 | POST | `/node/notify` `{session_id, kind?}` | node | push `needs`/`done`/`failed` to the account's subscriptions (ids only) |
 | GET | `/machines`, `/machines/:id` | person | presence `online`/`offline`/`needs`, OS, size, repos, sessions, instance price |
@@ -77,6 +78,7 @@ Tokens are 256-bit random; only their SHA-256 is stored. Every error is
 | POST | `/relay/presence` `{machine_id, online}` | relay | presence change |
 | POST | `/relay/verify` `{token}` | relay | `{account_id, scope, machine_id, public_key}` of a node or client token (`public_key`: a node's paired key, for the relay's challenge) |
 | POST | `/relay/notify` `{machine_id, session_id, kind?}` | relay | push, for when nobody is watching |
+| POST | `/relay/ticket` `{machine_id, session_id?}` | person | a client token for the relay, 60 s, that opens that machine (and session) only and reaches no API route: `{ticket, expires_in, attach_ws_url}` |
 | GET / POST | `/push/subscriptions` `{endpoint, keys:{p256dh, auth}}` | person | Web Push subscriptions |
 | DELETE | `/push/subscriptions/:id` | person | |
 
@@ -87,14 +89,18 @@ Tokens are 256-bit random; only their SHA-256 is stored. Every error is
 heartbeat). Provider error or no start within `provision_max_polls` → `failed`: the server is deleted
 and billing stops. `DELETE` → `destroyed` from any state.
 
-cloud-init: `ufw` denies all inbound (decision 0008), writes `/etc/orrery/join.env` (root, 0600),
-installs `orrery`, `docker pull`s the image, runs `orrery node join --env-file /etc/orrery/join.env`,
-then shreds the file.
+cloud-init: `ufw` denies all inbound (decision 0008), writes `/etc/orrery/join.env` (root, 0600) and
+`/root/.orrery/config.toml` (`[node] sessions = "container"`, `image = <CLOUD_IMAGE>`), `docker pull`s
+the image, then `curl -fsSL $CLOUD_INSTALL_URL | ORRERY_JOIN_ENV=/etc/orrery/join.env sh`: the script
+installs `orrery`, runs `orrery node join --env-file`, shreds the file and starts the node as a system
+unit (`HOME=/root` exported first: `runcmd` has none).
 
 ## Config sync and the vault (decision 0007)
 
 Keys are dotted `config.toml` paths under `providers`, `extensions`, `agents`, `permissions`
-(`providers.anthropic.apiKey`, `extensions.git.enabled`, `permissions.push`). Values are any JSON
+(`providers.anthropic.apiKey`, `extensions.git.enabled`, `permissions.push`). `permissions.shell|network|commit|push|pr`
+take `"allow"`, `"ask"` or `"deny"` (the harness reads them, decision 0047 §10); `permissions.allow|ask|deny` take a
+list of rules. Values are any JSON
 that maps to TOML. A key is secret when `secret: true` or its last segment is `apiKey`, `token`,
 `secret`, `password`, … ; `"$VAR"` values stay plain references (harness decision 0003).
 

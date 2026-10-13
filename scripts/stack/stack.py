@@ -1,0 +1,537 @@
+"""The whole Orrery platform on this machine, for development.
+
+    python scripts/stack/stack.py up [--container] [--no-build]
+    python scripts/stack/stack.py status
+    python scripts/stack/stack.py down
+
+`up` starts, each as its own process with its own copy of the binary:
+
+  orrery-cloud   CLOUD_DEV=1, a file database under <dir>/data
+  orrery-relay   on localhost, RELAY_TOKEN shared with the cloud
+  orrery node    a host node, HOME=<dir>/home (never yours), joined to the
+                 cloud with a device code that this script approves through
+                 the API, run with the fixture provider (no paid call)
+
+then signs you in: it prints a fresh magic link (open it, you are signed in to
+the API; the web app is `pnpm -C cloud/web dev:stack`), and signs the stack's
+own terminal in (`orrery login`, approved the same way), so
+
+    $env:HOME = "<dir>/home"; $env:USERPROFILE = "<dir>/home"
+    <dir>/bin/orrery-stack machines | sessions | attach <machine>/<session>
+
+work at once. `--container` also writes `[node] sessions = "container"` with
+the glibc stand-in image (harness/core/crates/orrery-cli/tests/docker-node)
+and a Linux `orrery` (`--linux-bin`, or built in Docker into the volume
+`orrery-stack-target`).
+
+Every PID is written to <dir>/state.json; `down` stops those PIDs only, after
+checking each one still runs one of <dir>/bin's copies (never by name: the
+CLI's image name is the installed Orrery app's too), and removes the Docker
+containers the node labelled `orrery.stack=<dir name>`.
+
+Standard library only. Ports: --cloud-port 8787, --relay-port 8790 (a busy
+one is replaced by a free one, and said).
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+STREAMS = os.path.join(REPO, "harness", "clients", "conformance", "streams")
+STANDIN_DIR = os.path.join(REPO, "harness", "core", "crates", "orrery-cli", "tests", "docker-node")
+STANDIN = "orrery-stack:standin"
+EXE = ".exe" if os.name == "nt" else ""
+RELAY_TOKEN = "dev-relay-token"
+EMAIL = "dev@orrery.local"
+MAGIC = re.compile(r"(https?://[^\s\"']+/api/v1/auth/magic/verify\?token=[A-Za-z0-9_\-]+)")
+LABEL = "orrery.stack"
+
+
+# ------------------------------------------------------------------ helpers
+
+def say(msg):
+    print(msg, flush=True)
+
+
+def die(msg):
+    print(f"stack: {msg}", file=sys.stderr, flush=True)
+    sys.exit(1)
+
+
+def target_dir():
+    if os.environ.get("CARGO_TARGET_DIR"):
+        return os.environ["CARGO_TARGET_DIR"]
+    r = subprocess.run(["cargo", "metadata", "--format-version", "1", "--no-deps"], cwd=REPO,
+                       capture_output=True, text=True, check=False)
+    if r.returncode != 0:
+        die(f"cargo metadata failed: {r.stderr[-400:]}")
+    return json.loads(r.stdout)["target_directory"]
+
+
+def port_free(port):
+    s = socket.socket()
+    try:
+        s.bind(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def free_port(preferred):
+    if port_free(preferred):
+        return preferred
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    say(f"  port {preferred} is busy; using {p}")
+    return p
+
+
+def http(method, url, body=None, token=None, follow=True):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method)
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    opener = urllib.request.build_opener() if follow else urllib.request.build_opener(NoRedirect)
+    try:
+        with opener.open(req, timeout=15) as r:
+            raw = r.read()
+            return r.status, (json.loads(raw) if raw and raw[:1] in b"[{" else raw.decode()), r.headers
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw), e.headers
+        except ValueError:
+            return e.code, raw.decode(errors="replace"), e.headers
+
+
+def rmtree(path):
+    """Remove a tree, read-only files too (git's objects on Windows); a
+    half-removed `.git` would make git find the repository above it."""
+    def writable(func, p, _exc):
+        os.chmod(p, 0o700)
+        func(p)
+    if os.path.exists(path):
+        shutil.rmtree(path, onexc=writable) if sys.version_info >= (3, 12) else shutil.rmtree(path, onerror=writable)
+    if os.path.exists(path):
+        die(f"could not remove {path}; is something still using it?")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def wait_http(url, seconds=60):
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            with urllib.request.urlopen(url, timeout=2) as r:
+                if r.status < 300:
+                    return
+        except Exception:
+            pass
+        time.sleep(0.25)
+    die(f"{url} did not come up in {seconds}s")
+
+
+def spawn(args, env, log_path, cwd=REPO):
+    """A process of its own, outliving this script; its output to `log_path`."""
+    log = open(log_path, "ab")
+    kw = {}
+    if os.name == "nt":
+        kw["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    else:
+        kw["start_new_session"] = True
+    return subprocess.Popen(args, env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=log,
+                            stderr=subprocess.STDOUT, **kw)
+
+
+def exe_of(pid):
+    """The executable path of a running PID, or None."""
+    if os.name == "nt":
+        r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                            f"(Get-Process -Id {int(pid)} -ErrorAction SilentlyContinue).Path"],
+                           capture_output=True, text=True, check=False)
+        return r.stdout.strip() or None
+    try:
+        return os.readlink(f"/proc/{int(pid)}/exe")
+    except OSError:
+        r = subprocess.run(["ps", "-o", "comm=", "-p", str(pid)], capture_output=True, text=True, check=False)
+        return r.stdout.strip() or None
+
+
+def stop_pid(pid, bin_dir):
+    path = exe_of(pid)
+    if not path:
+        return "gone"
+    if os.path.normcase(os.path.dirname(os.path.abspath(path))) != os.path.normcase(os.path.abspath(bin_dir)):
+        return f"left alone (pid {pid} now runs {path})"
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"], capture_output=True, check=False)
+    else:
+        try:
+            os.kill(int(pid), 15)
+        except OSError:
+            pass
+    return "stopped"
+
+
+# ------------------------------------------------------------------ the stack
+
+class Stack:
+    def __init__(self, d):
+        self.dir = os.path.abspath(d)
+        self.bin = os.path.join(self.dir, "bin")
+        self.home = os.path.join(self.dir, "home")
+        self.logs = os.path.join(self.dir, "logs")
+        self.ws = os.path.join(self.dir, "ws")
+        self.state_file = os.path.join(self.dir, "state.json")
+        self.state = {}
+        if os.path.isfile(self.state_file):
+            with open(self.state_file, encoding="utf-8") as f:
+                self.state = json.load(f)
+
+    def save(self):
+        os.makedirs(self.dir, exist_ok=True)
+        with open(self.state_file, "w", encoding="utf-8") as f:
+            json.dump(self.state, f, indent=2)
+        try:
+            os.chmod(self.state_file, 0o600)
+        except OSError:
+            pass
+
+    @property
+    def orrery(self):
+        return os.path.join(self.bin, "orrery-stack" + EXE)
+
+    def env(self, **extra):
+        e = dict(os.environ, HOME=self.home, USERPROFILE=self.home,
+                 ProgramData=os.path.join(self.home, "ProgramData"), COMPUTERNAME="stack-node",
+                 HOSTNAME="stack-node", NO_COLOR="1")
+        for k in ("ORRERY_ENDPOINT", "ORRERY_NODE_TOKEN", "ORRERY_TOKEN", "ORRERY_CLOUD_TOKEN"):
+            e.pop(k, None)
+        e.update(extra)
+        return e
+
+    def cli(self, *args, check=True, **kw):
+        r = subprocess.run([self.orrery, "--workspace", self.ws, *args], env=self.env(), capture_output=True,
+                           text=True, check=False, **kw)
+        if check and r.returncode != 0:
+            die(f"orrery {' '.join(args)} failed ({r.returncode}):\n{r.stderr[-800:]}")
+        return r
+
+    def api(self, method, path, body=None, token=None):
+        return http(method, f"{self.state['cloud_url']}/api/v1{path}", body, token or self.state.get("web_token"))
+
+    def log_text(self, name):
+        p = os.path.join(self.logs, name)
+        if not os.path.isfile(p):
+            return ""
+        with open(p, encoding="utf-8", errors="replace") as f:
+            return f.read()
+
+    def magic_link(self, seen=0):
+        """Ask for a sign-in mail; the dev mailer logs the link."""
+        before = len(MAGIC.findall(self.log_text("cloud.log")))
+        st, _, _ = self.api("POST", "/auth/magic/start", {"email": EMAIL}, token="-")
+        if st != 202:
+            die(f"magic link: HTTP {st}")
+        end = time.time() + 15
+        while time.time() < end:
+            links = MAGIC.findall(self.log_text("cloud.log"))
+            if len(links) > before:
+                return links[-1]
+            time.sleep(0.2)
+        die("the cloud did not log a sign-in link (is CLOUD_DEV=1?)")
+
+    def sign_in(self):
+        """A web session for this script: a magic link, verified, its cookie kept as a bearer."""
+        link = self.magic_link()
+        st, _, headers = http("GET", link, follow=False)
+        cookie = " ".join(headers.get_all("Set-Cookie") or [])
+        m = re.search(r"orrery_session=([^;]+)", cookie)
+        if not m:
+            die(f"magic link verify gave {st} and no session cookie")
+        self.state["web_token"] = m.group(1)
+        self.save()
+
+    def approve_pairing(self, args, what):
+        """Run `orrery <args> --json`, read its user code, approve it through the API, wait."""
+        p = subprocess.Popen([self.orrery, "--workspace", self.ws, "--json", *args], env=self.env(),
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        first = p.stdout.readline()
+        try:
+            code = json.loads(first)["user_code"]
+        except (ValueError, KeyError):
+            p.kill()
+            die(f"{what}: no device code ({first!r}; {p.stderr.read()[-400:]})")
+        st, body, _ = self.api("GET", f"/pair/code/{code}")
+        if st != 200:
+            p.kill()
+            die(f"{what}: /pair/code answered {st} {body}")
+        st, body, _ = self.api("POST", "/pair/approve", {"user_code": code})
+        if st >= 300:
+            p.kill()
+            die(f"{what}: approve answered {st} {body}")
+        try:
+            out, err = p.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            die(f"{what}: still waiting a minute after approval")
+        if p.returncode != 0:
+            die(f"{what} failed ({p.returncode}): {err[-600:]}")
+        rest = [json.loads(l) for l in out.splitlines() if l.strip().startswith("{")]
+        return code, (rest[-1] if rest else {})
+
+    # -------------------------------------------------------------- up
+
+    def up(self, a):
+        if self.state.get("pids"):
+            alive = [p for p in self.state["pids"].values() if exe_of(p)]
+            if alive:
+                die(f"the stack in {self.dir} is up (pids {alive}); `down` first")
+        if not a.keep:
+            # A fresh stack: a machine joined twice would be two `stack-node`s.
+            for d in ("data", "home", "ws", "origin.git", "logs", "state", "workspaces"):
+                rmtree(os.path.join(self.dir, d))
+        for d in (self.bin, self.logs, os.path.join(self.dir, "data"), os.path.join(self.home, ".orrery"),
+                  os.path.join(self.home, "ProgramData")):
+            os.makedirs(d, exist_ok=True)
+        target = target_dir()
+        if not a.no_build:
+            say("building orrery, orrery-relay, orrery-cloud ...")
+            r = subprocess.run(["cargo", "build", "-p", "orrery-cli", "-p", "orrery-relay", "-p", "orrery-cloud"],
+                               cwd=REPO, check=False)
+            if r.returncode != 0:
+                die("cargo build failed")
+        for src, dst in (("orrery", "orrery-stack"), ("orrery-relay", "orrery-relay-stack"),
+                         ("orrery-cloud", "orrery-cloud-stack")):
+            shutil.copy2(os.path.join(target, "debug", src + EXE), os.path.join(self.bin, dst + EXE))
+
+        cloud_port = free_port(a.cloud_port)
+        relay_port = free_port(a.relay_port)
+        cloud_url = f"http://127.0.0.1:{cloud_port}"
+        relay_url = f"http://127.0.0.1:{relay_port}"
+        self.state = {"dir": self.dir, "cloud_url": cloud_url, "relay_url": relay_url, "pids": {},
+                      "container": a.container,
+                      "streams": [os.path.abspath(x) for x in a.stream] if a.stream else None}
+        self.save()
+
+        say(f"orrery-cloud  {cloud_url}")
+        cloud_env = dict(os.environ, CLOUD_DEV="1", CLOUD_BIND=f"127.0.0.1:{cloud_port}",
+                         CLOUD_BASE_URL=a.web_url or cloud_url,
+                         CLOUD_DATABASE_URL=os.path.join(self.dir, "data", "orrery-cloud.db"),
+                         RELAY_TOKEN=RELAY_TOKEN, CLOUD_RELAY_URL=f"ws://127.0.0.1:{relay_port}",
+                         CLOUD_RELAY_HTTP_URL=relay_url, CLOUD_RATE_LIMIT="1000",
+                         RUST_LOG="orrery_cloud=info,info", NO_COLOR="1")
+        cloud = spawn([os.path.join(self.bin, "orrery-cloud-stack" + EXE)], cloud_env,
+                      os.path.join(self.logs, "cloud.log"))
+        self.state["pids"]["cloud"] = cloud.pid
+        self.save()
+        wait_http(f"{cloud_url}/healthz")
+
+        say(f"orrery-relay  {relay_url}")
+        relay = spawn([os.path.join(self.bin, "orrery-relay-stack" + EXE), "--listen", f"127.0.0.1:{relay_port}",
+                       "--cloud", cloud_url, "--relay-token", RELAY_TOKEN],
+                      dict(os.environ, RUST_LOG="orrery_relay=debug,info", NO_COLOR="1"),
+                      os.path.join(self.logs, "relay.log"))
+        self.state["pids"]["relay"] = relay.pid
+        self.save()
+        wait_http(f"{relay_url}/info")
+
+        self.sign_in()
+        say(f"signed in as {EMAIL} (the script's own web session)")
+
+        # The node's home and repository.
+        self.repo()
+        self.cli("install", "ratatui", check=False)
+        self.cli("trust", "grant", self.ws, check=False)
+        if a.container:
+            self.container_config(a)
+        code, joined = self.approve_pairing(["node", "join", relay_url, "--cloud", cloud_url, "--name", "stack-node"],
+                                            "node join")
+        self.state["machine_id"] = joined.get("machine_id")
+        say(f"node joined: code {code} approved through the API, machine {self.state['machine_id']}")
+        code, _ = self.approve_pairing(["login", relay_url, "--cloud", cloud_url, "--name", "stack terminal"], "login")
+        say(f"terminal signed in: code {code} approved through the API")
+
+        self.start_node(a)
+        end = time.time() + 40
+        presence = None
+        while time.time() < end:
+            st, body, _ = self.api("GET", f"/machines/{self.state['machine_id']}")
+            presence = body.get("presence") if isinstance(body, dict) else None
+            if presence in ("online", "needs"):
+                break
+            time.sleep(0.5)
+        say(f"machine presence: {presence}")
+        link = self.magic_link()
+        say("")
+        say(f"  SIGN IN -> {link}")
+        say("")
+        say(f"  orrery    {self.orrery}   (HOME={self.home})")
+        say(f"  logs      {self.logs}")
+        say(f"  down      python scripts/stack/stack.py down --dir {self.dir}")
+
+    def repo(self):
+        """The node's workspace: a git repository with a bare `origin`."""
+        if os.path.isfile(os.path.join(self.ws, ".git", "HEAD")):
+            return
+        rmtree(self.ws)
+        origin = os.path.join(self.dir, "origin.git")
+        os.makedirs(self.ws, exist_ok=True)
+        git = lambda *args, cwd=self.ws: subprocess.run(["git", *args], cwd=cwd, capture_output=True,  # noqa: E731
+                                                         text=True, check=True)
+        git("init", "-q", "--bare", "-b", "main", origin, cwd=self.dir)
+        git("init", "-q", "-b", "main")
+        git("config", "user.email", "stack@orrery.local")
+        git("config", "user.name", "Stack")
+        with open(os.path.join(self.ws, "README.md"), "w") as f:
+            f.write("# stack workspace\n")
+        git("add", ".")
+        git("commit", "-q", "-m", "first")
+        git("remote", "add", "origin", origin)
+        git("push", "-q", "origin", "main")
+
+    def linux_bin(self, a):
+        if a.linux_bin:
+            return os.path.abspath(a.linux_bin)
+        out = os.path.join(self.dir, "linux")
+        os.makedirs(out, exist_ok=True)
+        say("building a Linux orrery in Docker (rust:1.95-bookworm, volume orrery-stack-target) ...")
+        r = subprocess.run(["docker", "run", "--rm", "-v", f"{REPO}:/src:ro", "-v", "orrery-stack-cargo:/usr/local/cargo/registry",
+                            "-v", "orrery-stack-target:/target", "-v", f"{out}:/out", "-e", "CARGO_TARGET_DIR=/target",
+                            "-w", "/src", "rust:1.95-bookworm", "sh", "-c",
+                            "cargo build -p orrery-cli --bin orrery && cp /target/debug/orrery /out/orrery"],
+                           check=False, env=dict(os.environ, MSYS_NO_PATHCONV="1"))
+        if r.returncode != 0:
+            die("the Linux build failed")
+        return os.path.join(out, "orrery")
+
+    def container_config(self, a):
+        r = subprocess.run(["docker", "build", "-q", "-t", STANDIN, STANDIN_DIR], capture_output=True, text=True, check=False)
+        if r.returncode != 0:
+            die(f"building the stand-in image failed: {r.stderr[-400:]}")
+        toml = lambda p: p.replace("\\", "/")  # noqa: E731
+        cfg = os.path.join(self.home, ".orrery", "config.toml")
+        with open(cfg, "a", encoding="utf-8") as f:
+            f.write(f'\n[node]\nsessions = "container"\nimage = "{STANDIN}"\n'
+                    f'orrery_binary = "{toml(self.linux_bin(a))}"\nidle_minutes = {a.idle_minutes}\n'
+                    f'workspaces = "{toml(os.path.join(self.dir, "workspaces"))}"\n')
+        say(f"container node: image {STANDIN}, idle_minutes {a.idle_minutes}")
+
+    def node_args(self):
+        streams = self.state.get("streams") or [os.path.join(STREAMS, "text-turn.jsonl")]
+        args = [self.orrery, "--workspace", self.ws, "--state-dir", os.path.join(self.dir, "state")]
+        for s in streams:
+            args += ["--provider", "fixture:" + s]
+        return args + ["node", "run"]
+
+    def start_node(self, a=None):
+        extra = {"ORRERY_NODE_LABEL": f"{LABEL}={os.path.basename(self.dir)}",
+                 "RUST_LOG": "orrery=info,orrery_cli=info,orrery_relay=info"}
+        if a is not None and getattr(a, "idle_secs", None):
+            extra["ORRERY_NODE_IDLE_SECS"] = str(a.idle_secs)
+            self.state["idle_secs"] = a.idle_secs
+        elif self.state.get("idle_secs"):
+            extra["ORRERY_NODE_IDLE_SECS"] = str(self.state["idle_secs"])
+        node = spawn(self.node_args(), self.env(**extra), os.path.join(self.logs, "node.log"), cwd=self.ws)
+        self.state["pids"]["node"] = node.pid
+        self.save()
+        end = time.time() + 30
+        node_file = os.path.join(self.home, ".orrery", "node", "node.json")
+        while time.time() < end:
+            if os.path.isfile(node_file):
+                with open(node_file) as f:
+                    try:
+                        if json.load(f).get("pid") == node.pid:
+                            say(f"orrery node   pid {node.pid}")
+                            return
+                    except ValueError:
+                        pass
+            if node.poll() is not None:
+                die(f"the node exited ({node.returncode}); see {self.logs}/node.log")
+            time.sleep(0.2)
+        die("the node did not write its node.json in 30s")
+
+    # -------------------------------------------------------------- down
+
+    def down(self):
+        for name, pid in (self.state.get("pids") or {}).items():
+            say(f"{name:<6} pid {pid}: {stop_pid(pid, self.bin)}")
+        tag = f"label={LABEL}={os.path.basename(self.dir)}"
+        ids = subprocess.run(["docker", "ps", "-aq", "--filter", tag], capture_output=True, text=True, check=False).stdout.split()
+        for i in ids:
+            subprocess.run(["docker", "rm", "-f", "-v", i], capture_output=True, check=False)
+        nets = subprocess.run(["docker", "network", "ls", "-q", "--filter", tag], capture_output=True, text=True,
+                              check=False).stdout.split()
+        for n in nets:
+            subprocess.run(["docker", "network", "rm", n], capture_output=True, check=False)
+        if ids or nets:
+            say(f"docker: removed {len(ids)} container(s), {len(nets)} network(s)")
+        self.state["pids"] = {}
+        self.save()
+
+    def status(self):
+        for name, pid in (self.state.get("pids") or {}).items():
+            say(f"{name:<6} pid {pid}: {'running' if exe_of(pid) else 'gone'}")
+        if self.state.get("cloud_url") and self.state.get("web_token"):
+            try:
+                st, body, _ = self.api("GET", "/machines")
+            except OSError:
+                say(f"cloud {self.state['cloud_url']}: not answering")
+                return
+            for m in (body or {}).get("machines", []) if isinstance(body, dict) else []:
+                say(f"machine {m['name']} {m['id']} {m['presence']}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("cmd", choices=["up", "down", "status", "restart-node"])
+    ap.add_argument("--dir", default=os.path.join(REPO, ".stack"))
+    ap.add_argument("--cloud-port", type=int, default=8787)
+    ap.add_argument("--relay-port", type=int, default=8790)
+    ap.add_argument("--web-url", default=None, help="CLOUD_BASE_URL when the web app proxies the API")
+    ap.add_argument("--no-build", action="store_true")
+    ap.add_argument("--keep", action="store_true", help="keep the database, home and repository of the last run")
+    ap.add_argument("--container", action="store_true")
+    ap.add_argument("--linux-bin", default=None)
+    ap.add_argument("--idle-minutes", type=int, default=1)
+    ap.add_argument("--idle-secs", type=int, default=None, help="ORRERY_NODE_IDLE_SECS (tests' knob)")
+    ap.add_argument("--stream", action="append", default=None,
+                    help="fixture streams for the node, one per pass (default: text-turn)")
+    a = ap.parse_args()
+    s = Stack(a.dir)
+    if a.cmd == "up":
+        s.up(a)
+    elif a.cmd == "down":
+        s.down()
+    elif a.cmd == "restart-node":
+        pid = (s.state.get("pids") or {}).get("node")
+        if pid:
+            say(f"node pid {pid}: {stop_pid(pid, s.bin)}")
+            time.sleep(1)
+        if a.stream:
+            s.state["streams"] = [os.path.abspath(x) for x in a.stream]
+        s.start_node(a)
+    else:
+        s.status()
+
+
+if __name__ == "__main__":
+    main()

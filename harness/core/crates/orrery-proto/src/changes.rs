@@ -53,6 +53,17 @@ pub struct ChangeTotals {
     pub del: u64,
 }
 
+/// What the session pushed: set once a `git.push` (or `git.pr`) succeeded,
+/// and carried by every later `orrery.session.changes`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Pushed {
+    /// The branch that was pushed (`agent/<session>`).
+    pub branch: String,
+    /// The pull request `git.pr` opened, when it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr_url: Option<String>,
+}
+
 /// The body of `orrery.session.changes`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SessionChanges {
@@ -62,6 +73,10 @@ pub struct SessionChanges {
     pub files: Vec<FileChange>,
     /// Totals of the whole set.
     pub totals: ChangeTotals,
+    /// The branch pushed (and its pull request), once a push succeeded.
+    /// Absent before; additive: a client that does not know it ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pushed: Option<Pushed>,
 }
 
 #[cfg(test)]
@@ -74,10 +89,18 @@ mod tests {
             changed: vec![FileChange { path: "a.rs".into(), kind: ChangeKind::Modified, add: 2, del: 1, binary: false }],
             files: vec![FileChange { path: "b.png".into(), kind: ChangeKind::Added, add: 0, del: 0, binary: true }],
             totals: ChangeTotals { files: 1, add: 0, del: 0 },
+            pushed: None,
         };
         let v = serde_json::to_value(&c).unwrap();
+        assert!(v.get("pushed").is_none(), "absent until a push");
         assert_eq!(v["changed"][0], serde_json::json!({"path":"a.rs","kind":"modified","add":2,"del":1}));
         assert_eq!(v["files"][0]["binary"], true);
         assert_eq!(serde_json::from_value::<SessionChanges>(v).unwrap(), c);
+        let pushed = SessionChanges {
+            pushed: Some(Pushed { branch: "agent/s".into(), pr_url: Some("https://github.com/o/r/pull/1".into()) }),
+            ..c
+        };
+        let v = serde_json::to_value(&pushed).unwrap();
+        assert_eq!(v["pushed"], serde_json::json!({ "branch": "agent/s", "pr_url": "https://github.com/o/r/pull/1" }));
     }
 }

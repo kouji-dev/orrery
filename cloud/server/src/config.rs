@@ -23,9 +23,15 @@ pub struct Config {
     /// Bearer the relay presents to the presence hook. Unset disables the hook.
     pub relay_token: Option<String>,
     pub relay_url: String,
+    /// Where a client opens a session's WebSocket, absolute, without
+    /// `/<machine>/<session>`: `CLOUD_RELAY_ATTACH_URL`, else the relay's own
+    /// `/client` when `CLOUD_RELAY_URL` names it, else this server's origin's
+    /// `/relay/attach` (Caddy forwards it to the relay).
+    pub attach_base_url: String,
     /// Universal image pre-pulled on every instance (decision 0006).
     pub image: String,
-    /// Script cloud-init runs to install `orrery`.
+    /// Script cloud-init runs to install `orrery`, join and start the node
+    /// (the landing site's `install.sh`, `ORRERY_JOIN_ENV`).
     pub install_url: String,
     pub smtp_url: Option<String>,
     /// `From:` of every mail, e.g. `Orrery <login@orrery.dev>`.
@@ -90,6 +96,12 @@ impl Config {
         let bind = bind
             .parse()
             .map_err(|e| format!("CLOUD_BIND `{bind}`: {e}"))?;
+        let attach_base_url = var("CLOUD_RELAY_ATTACH_URL")
+            .map(|u| u.trim_end_matches('/').to_string())
+            .unwrap_or_else(|| match var("CLOUD_RELAY_URL") {
+                Some(r) => format!("{}/client", ws_url(&r)),
+                None => format!("{}/relay/attach", ws_url(&base_url)),
+            });
         let relay_url = var("CLOUD_RELAY_URL").unwrap_or_else(|| base_url.clone());
         let rate_limit_per_minute = match var("CLOUD_RATE_LIMIT") {
             Some(v) => v
@@ -102,8 +114,8 @@ impl Config {
                 .unwrap_or_else(|| "sqlite://orrery-cloud.db".into()),
             relay_http_url: var("CLOUD_RELAY_HTTP_URL").or_else(|| relay_http(&relay_url)),
             relay_url,
-            install_url: var("CLOUD_INSTALL_URL")
-                .unwrap_or_else(|| format!("{base_url}/install.sh")),
+            install_url: var("CLOUD_INSTALL_URL").unwrap_or_else(|| DEFAULT_INSTALL_URL.into()),
+            attach_base_url,
             base_url,
             master_key,
             github_client_id: var("GITHUB_CLIENT_ID"),
@@ -153,6 +165,7 @@ impl Config {
             hetzner_firewall_id: None,
             relay_token: Some("relay-secret".into()),
             relay_url: "wss://relay.test".into(),
+            attach_base_url: "wss://relay.test/client".into(),
             image: "ghcr.io/kouji-dev/orrery-universal:latest".into(),
             install_url: "http://cloud.test/install.sh".into(),
             smtp_url: None,
@@ -182,6 +195,21 @@ impl Config {
 }
 
 /// `wss://relay.example` → `https://relay.example` (the relay's `/hint` is plain HTTP).
+/// The install script on the landing site (`landing/install.sh`).
+pub const DEFAULT_INSTALL_URL: &str = "https://orrery.kouji.dev/install.sh";
+
+/// `https://x` → `wss://x`, `http://x` → `ws://x`; `ws(s)://` unchanged.
+fn ws_url(url: &str) -> String {
+    let url = url.trim_end_matches('/');
+    if let Some(rest) = url.strip_prefix("https://") {
+        format!("wss://{rest}")
+    } else if let Some(rest) = url.strip_prefix("http://") {
+        format!("ws://{rest}")
+    } else {
+        url.to_string()
+    }
+}
+
 fn relay_http(url: &str) -> Option<String> {
     let url = url.trim_end_matches('/');
     if let Some(rest) = url.strip_prefix("wss://") {

@@ -42,6 +42,13 @@ was a bullet of plan [03](03-cloud.md) and moves here.
 - [ ] Per-session logs and metrics, visible in the web app
 - [ ] Limits research: defaults for CPU, memory, disk, time, cost; what is diagnosed automatically; isolation level
 
+Integration pass 2026-10-13 (harness decision 0047, [`docs/stack-walkthrough.md`](../stack-walkthrough.md)):
+cloud-init now writes `/root/.orrery/config.toml` (`[node] sessions = "container"`, `image`), pulls the
+image and pipes the install script with `ORRERY_JOIN_ENV` (the script joins and starts the node); a
+container session ran end to end through the real cloud and relay on the glibc stand-in (setup, turn,
+changes drawn in ratatui, hibernate, resume, stop). Not yet on the universal image or a real server: see
+`release-readiness.md` "Blockers for a real instance".
+
 ## Depends on
 
 [01 · Node](01-node.md), [02 · Relay](02-relay.md), [03 · Orrery Cloud](03-cloud.md) (accounts, config

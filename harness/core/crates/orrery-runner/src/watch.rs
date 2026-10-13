@@ -144,6 +144,7 @@ impl Batch {
             binary: f.binary,
         };
         orrery_proto::SessionChanges {
+            pushed: None,
             changed: self.changed.iter().map(conv).collect(),
             files: self.files.iter().map(conv).collect(),
             totals: orrery_proto::ChangeTotals {

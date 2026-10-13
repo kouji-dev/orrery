@@ -81,6 +81,7 @@ pub fn refusal(why: impl Into<String>) -> String {
         last_seq: None,
         replay_too_old: None,
         session: None,
+        machine: None,
         refused: Some(why.into()),
     };
     serde_json::to_string(&ack).unwrap_or_default()
@@ -169,6 +170,7 @@ where
         last_seq: join.last,
         replay_too_old,
         session: Some(session.id.clone()).filter(|id| !id.is_empty()),
+        machine: sessions.machine(),
         refused: None,
     };
     out.send(json(&ack)?)

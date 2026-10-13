@@ -196,6 +196,30 @@ fn explain_and_the_offered_set_answer_from_one_floor() {
     );
 }
 
+/// The per-action keys the web app writes (`[permissions] shell = "ask"`,
+/// `push = "deny"`) are exceptions over the floor, not a tool list: found
+/// running the stack, `shell = "ask"` read as "offer bash only" and every
+/// other tool, git's included, was denied.
+#[test]
+fn per_action_keys_ask_without_narrowing_the_floor() {
+    let home = home_with("[permissions]
+shell = \"ask\"
+push = \"deny\"
+");
+    let ws = workspace();
+    let explain = |call: &str| {
+        let out = orrery_in(home.path(), &args(&quiet(ws.path()), &["permissions", "explain", call]));
+        String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or_default().to_owned()
+    };
+    assert!(explain("tool(builtin.bash)").contains("Ask"), "{}", explain("tool(builtin.bash)"));
+    assert!(explain("tool(builtin.read)").contains("Allow"), "{}", explain("tool(builtin.read)"));
+    assert!(explain("tool(git.commit)").contains("Ask"), "the git floor stays: {}", explain("tool(git.commit)"));
+    assert!(explain("tool(git.push)").contains("Deny"), "{}", explain("tool(git.push)"));
+    assert!(explain("spawn(cmd: git)").contains("Allow"), "{}", explain("spawn(cmd: git)"));
+    let line = context_line(home.path(), ws.path());
+    assert!(offered(&line).contains("read"), "every tool is still offered: {line}");
+}
+
 /// Drop every ANSI escape sequence, so an assertion is about the words.
 fn strip_ansi(text: &str) -> String {
     let mut out = String::with_capacity(text.len());

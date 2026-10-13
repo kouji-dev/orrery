@@ -105,6 +105,7 @@ pub fn router(state: AppState) -> Router {
         .route("/relay/presence", post(relay::presence))
         .route("/relay/verify", post(relay::verify))
         .route("/relay/notify", post(push::relay_notify))
+        .route("/relay/ticket", post(relay::ticket))
         // push
         .route("/push/subscriptions", get(push::list).post(push::subscribe))
         .route("/push/subscriptions/:id", delete(push::unsubscribe))

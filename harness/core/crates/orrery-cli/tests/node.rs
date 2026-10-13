@@ -206,6 +206,12 @@ async fn node_status_json_lists_sessions() {
     .await
     .expect("a new session");
     let made_id = made.ack().session.clone().expect("named");
+    // Where it streams from: the node's machine (its host name before a join).
+    assert!(
+        made.ack().machine.as_deref().is_some_and(|m| !m.is_empty()),
+        "{:?}",
+        made.ack()
+    );
     let now = status(dir.path(), home.path());
     let ids: Vec<&str> = now["sessions"]
         .as_array()
@@ -227,6 +233,25 @@ async fn node_status_json_lists_sessions() {
         matches!(node.child.try_wait(), Ok(Some(_)))
     });
     assert_eq!(status(dir.path(), home.path())["running"], false);
+}
+
+/// For scripts and the install script: a stopped node is exit 1 without
+/// `--json` (`orrery node status || orrery node up`), 0 with it (its readers
+/// look at `running`); `orrery --version --json` is one JSON object.
+#[test]
+fn node_status_exit_code_and_version_json() {
+    let (dir, home) = (workspace(), home_with(""));
+    let plain = orrery(dir.path(), home.path(), &["node", "status"]);
+    assert_eq!(plain.status.code(), Some(1), "{}", String::from_utf8_lossy(&plain.stderr));
+    assert!(String::from_utf8_lossy(&plain.stderr).contains("orrery node up"));
+    let json = orrery(dir.path(), home.path(), &["node", "status", "--json"]);
+    assert!(json.status.success());
+    let version = orrery(dir.path(), home.path(), &["--version", "--json"]);
+    assert!(version.status.success());
+    let v: serde_json::Value = serde_json::from_slice(&version.stdout).expect("one JSON object");
+    assert_eq!(v["name"], "orrery");
+    assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
+    assert!(v["os"].is_string() && v["providers"].is_array(), "{v}");
 }
 
 /// Two `orrery attach` on one session: one watches, the other submits, and

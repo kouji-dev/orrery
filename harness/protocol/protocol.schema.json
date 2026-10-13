@@ -3122,6 +3122,26 @@
       "type": "string",
       "format": "uuid"
     },
+    "Pushed": {
+      "description": "What the session pushed: set once a `git.push` (or `git.pr`) succeeded, and carried by every later `orrery.session.changes`.",
+      "type": "object",
+      "required": [
+        "branch"
+      ],
+      "properties": {
+        "branch": {
+          "description": "The branch that was pushed (`agent/<session>`).",
+          "type": "string"
+        },
+        "pr_url": {
+          "description": "The pull request `git.pr` opened, when it did.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
     "QueryOf": {
       "description": "What a [`Request::Query`] is asking about.",
       "oneOf": [
@@ -3790,6 +3810,17 @@
           "items": {
             "$ref": "#/definitions/FileChange"
           }
+        },
+        "pushed": {
+          "description": "The branch pushed (and its pull request), once a push succeeded. Absent before; additive: a client that does not know it ignores it.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Pushed"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "totals": {
           "description": "Totals of the whole set.",

@@ -263,3 +263,39 @@ fn run_json_never_carries_live_changes() {
     assert!(repo.path().join("docs/notes.md").is_file(), "the turn wrote the file");
     assert!(!stdout.contains("orrery.session.changes"), "{stdout}");
 }
+
+/// Found running the stack: a permission key the cloud wrote while the node
+/// ran (`permissions.shell = "ask"`, the per-action form) did not reach the
+/// next session, which kept the rules the node read at start; and a node
+/// with nobody attached denied the ask at once. Now a new session reads the
+/// layers as they are, and its prompt is held (`waiting`, `needs_you`).
+#[test]
+fn a_new_session_reads_the_rules_written_since_the_node_started_and_holds_the_ask() {
+    let (dir, home) = (workspace(), home_with(""));
+    let repo = a_repo();
+    let node = node(dir.path(), home.path(), &["tool-call-consent.jsonl", "text-turn.jsonl"]);
+    // What `/node/config` merges into the user layer, after the node started.
+    std::fs::write(home.path().join(".orrery").join("config.toml"), "[permissions]\nshell = \"ask\"\n").unwrap();
+    let (status, made) = post(
+        &node.http,
+        &serde_json::json!({ "t": "sessions.new", "repo": repo.path().display().to_string(), "prompt": "clean" }),
+    )
+    .unwrap();
+    assert_eq!(status, 200, "{made}");
+    let id = serde_json::from_str::<serde_json::Value>(&made).unwrap()["id"].as_str().unwrap().to_owned();
+    let started = Instant::now();
+    loop {
+        let (_, listed) = post(&node.http, &serde_json::json!({ "t": "sessions.list" })).unwrap();
+        let listed: serde_json::Value = serde_json::from_str(&listed).unwrap();
+        let row = listed["sessions"].as_array().unwrap().iter().find(|s| s["id"] == id.as_str()).cloned();
+        if let Some(row) = row
+            && row["needs_you"] == true
+        {
+            assert_eq!(row["state"], "waiting", "{row}");
+            assert_eq!(row["clients"], 0, "nobody is attached: {row}");
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "the ask never opened: {listed}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}

@@ -216,8 +216,19 @@ pub fn prepare_as(
                 "`{repo}` is neither a git URL nor a directory on this machine"
             ));
         }
-        git(Some(&dir), &["rev-parse", "--git-dir"])
+        let top = git(Some(&dir), &["rev-parse", "--show-toplevel"])
             .map_err(|_| format!("`{repo}` is not a git repository: `git init` it, or name a URL"))?;
+        // git looks upward: a directory inside another repository (or one
+        // whose own `.git` is broken) would give a worktree of the one above.
+        let same = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        };
+        if !same(&dir, Path::new(&top)) {
+            return Err(format!(
+                "`{repo}` is not the top of a git repository: git finds `{top}` above it. Name that, or `git init` `{repo}`"
+            ));
+        }
         (dir, spec.branch.clone().unwrap_or_else(|| "HEAD".to_owned()))
     };
     if clone {
@@ -338,14 +349,24 @@ impl Prepared {
 /// Watch `workspace` and publish its change set on `hub` as
 /// `orrery.session.changes` (decision 0046 §2). `None` when it is not a git
 /// repository (counts are against the index) or cannot be watched.
+///
+/// Once the session's own `git.push` (or `git.pr`) succeeds, the event says
+/// so (`pushed: {branch, pr_url?}`): published at once with the last change
+/// set, and carried by every later one.
 #[must_use]
 pub fn watch_changes(workspace: &Path, hub: &Hub) -> Option<orrery_runner::Watch> {
     if !workspace.join(".git").exists() {
         return None;
     }
+    let pushed: Arc<Mutex<Option<orrery_proto::Pushed>>> = Arc::default();
+    let last: Arc<Mutex<orrery_proto::SessionChanges>> = Arc::default();
+    hub.tap(push_tap(workspace.to_path_buf(), hub.clone(), Arc::clone(&pushed), Arc::clone(&last)));
     let hub = hub.clone();
     match orrery_runner::watch::watch(workspace, orrery_runner::watch::DEBOUNCE, move |batch| {
-        hub.publish_agui(vec![orrery_agui::changes_event(&batch.to_changes())]);
+        let mut changes = batch.to_changes();
+        changes.pushed.clone_from(&pushed.lock().expect("pushed"));
+        last.lock().expect("last").clone_from(&changes);
+        hub.publish_agui(vec![orrery_agui::changes_event(&changes)]);
     }) {
         Ok(watch) => Some(watch),
         Err(e) => {
@@ -353,6 +374,91 @@ pub fn watch_changes(workspace: &Path, hub: &Hub) -> Option<orrery_runner::Watch
             None
         }
     }
+}
+
+/// A `git.push` or `git.pr` tool call, by its name on the wire.
+fn push_verb(tool: &str) -> Option<&'static str> {
+    let verb = tool.rsplit(['.', '_', ':', '/']).next()?;
+    let git = tool.to_ascii_lowercase().contains("git");
+    match verb {
+        "push" if git => Some("push"),
+        "pr" if git => Some("pr"),
+        _ => None,
+    }
+}
+
+/// The first `https://` URL in a tool's result: the pull request `git.pr` opened.
+fn first_url(text: &str) -> Option<String> {
+    let at = text.find("https://")?;
+    let url: String = text[at..]
+        .chars()
+        .take_while(|c| !c.is_whitespace() && !matches!(c, '"' | '\'' | ')' | '>' | ']' | ','))
+        .collect();
+    // A sentence's full stop or colon is not part of the link.
+    let url = url.trim_end_matches(['.', ':', ';', '!', '?']).to_owned();
+    (url.len() > "https://".len()).then_some(url)
+}
+
+/// Sees the session's `git.push` / `git.pr` succeed and publishes the change
+/// set again with `pushed`.
+fn push_tap(
+    workspace: PathBuf,
+    hub: Hub,
+    pushed: Arc<Mutex<Option<orrery_proto::Pushed>>>,
+    last: Arc<Mutex<orrery_proto::SessionChanges>>,
+) -> orrery_transport::Tap {
+    let calls: Mutex<std::collections::HashMap<String, &'static str>> = Mutex::default();
+    Arc::new(move |event: &orrery_agui::AguiEvent| match event {
+        orrery_agui::AguiEvent::ToolCallStart {
+            tool_call_id,
+            tool_call_name,
+            ..
+        } => {
+            if let Some(verb) = push_verb(tool_call_name) {
+                calls.lock().expect("calls").insert(tool_call_id.clone(), verb);
+            }
+        }
+        orrery_agui::AguiEvent::ToolCallResult {
+            tool_call_id,
+            content,
+            outcome,
+            ..
+        } => {
+            let Some(verb) = calls.lock().expect("calls").remove(tool_call_id) else {
+                return;
+            };
+            let ok = outcome
+                .as_ref()
+                .is_none_or(|o| o.get("t").and_then(serde_json::Value::as_str) == Some("ok"));
+            if !ok {
+                return;
+            }
+            let branch = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&workspace)
+                .args(["symbolic-ref", "--short", "HEAD"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+                .unwrap_or_default();
+            let now = {
+                let mut held = pushed.lock().expect("pushed");
+                let pr_url = if verb == "pr" {
+                    first_url(content)
+                } else {
+                    held.as_ref().and_then(|p| p.pr_url.clone())
+                };
+                let next = orrery_proto::Pushed { branch, pr_url };
+                held.replace(next.clone());
+                next
+            };
+            let mut changes = last.lock().expect("last").clone();
+            changes.pushed = Some(now);
+            hub.publish_agui(vec![orrery_agui::changes_event(&changes)]);
+        }
+        _ => {}
+    })
 }
 
 // ------------------------------------------------------------ containers
@@ -375,6 +481,12 @@ pub struct Containers {
     runner: Runner,
     rt: Arc<tokio::runtime::Runtime>,
     registry: PathBuf,
+    /// `~/.orrery/node/setup/<session>.jsonl`: every `orrery.session.setup`
+    /// event, so a client joining after setup (past the ring, or after the
+    /// node restarted) still sees how its environment was made.
+    setup_dir: PathBuf,
+    /// The copy of the user's `config.toml` mounted into every container.
+    session_config: PathBuf,
     workspaces: PathBuf,
     /// The node's own `--provider` flags, rewritten for inside the container.
     serve_args: Vec<String>,
@@ -422,37 +534,41 @@ pub fn containers(
         target: BINARY_DIR.to_owned(),
         read_only: true,
     }];
-    if let Some(user) = orrery_config::layer::user_dir() {
-        let cfg = user.join(orrery_config::CONFIG_FILE);
-        if cfg.is_file() {
-            // A directory of its own, so the agent sees the configuration
-            // and nothing else of `~/.orrery` (no node key, no tokens).
-            let dir = node_dir.join("session-config");
-            let _ = std::fs::create_dir_all(&dir);
-            let _ = std::fs::copy(&cfg, dir.join(orrery_config::CONFIG_FILE));
-            mounts.push(orrery_runner::ExtraMount {
-                source: dir,
-                target: CONFIG_DIR.to_owned(),
-                read_only: true,
-            });
-        }
+    // A directory of its own, so the agent sees the configuration and
+    // nothing else of `~/.orrery` (no node key, no tokens). Copied again
+    // before each session starts ([`Containers::refresh_config`]): the
+    // cloud's keys change while the node runs.
+    let session_config = node_dir.join("session-config");
+    if refresh_session_config(&session_config) {
+        mounts.push(orrery_runner::ExtraMount {
+            source: session_config.clone(),
+            target: CONFIG_DIR.to_owned(),
+            read_only: true,
+        });
     }
     let mut serve_args = Vec::new();
+    let mut fixture_dirs: Vec<PathBuf> = Vec::new();
     for p in providers {
         if let Some(path) = p.strip_prefix("fixture:").map(PathBuf::from)
             && let (Some(dir), Some(name)) = (path.parent(), path.file_name())
         {
-            // One directory of streams: every fixture the node was given
-            // must sit in the same one.
-            if !mounts.iter().any(|m| m.target == FIXTURE_DIR) {
-                mounts.push(orrery_runner::ExtraMount {
-                    source: dir.to_path_buf(),
-                    target: FIXTURE_DIR.to_owned(),
-                    read_only: true,
-                });
-            }
+            // Each directory of streams mounted once, as `<FIXTURE_DIR>/<n>`:
+            // a node given fixtures from two directories (found running the
+            // stack) must not lose the second.
+            let n = match fixture_dirs.iter().position(|d| d == dir) {
+                Some(n) => n,
+                None => {
+                    fixture_dirs.push(dir.to_path_buf());
+                    mounts.push(orrery_runner::ExtraMount {
+                        source: dir.to_path_buf(),
+                        target: fixture_mount(fixture_dirs.len() - 1),
+                        read_only: true,
+                    });
+                    fixture_dirs.len() - 1
+                }
+            };
             serve_args.push("--provider".to_owned());
-            serve_args.push(format!("fixture:{FIXTURE_DIR}/{}", name.to_string_lossy()));
+            serve_args.push(format!("fixture:{}/{}", fixture_mount(n), name.to_string_lossy()));
         } else {
             serve_args.push("--provider".to_owned());
             serve_args.push(p.clone());
@@ -488,6 +604,8 @@ pub fn containers(
         runner,
         rt: Arc::new(rt),
         registry: node_dir.join("sessions.json"),
+        setup_dir: node_dir.join("setup"),
+        session_config,
         workspaces,
         serve_args,
         held: Mutex::new(Vec::new()),
@@ -518,6 +636,7 @@ struct Boxed {
     first_prompt: Mutex<Option<String>>,
     waking: AtomicBool,
     watch: Mutex<Option<orrery_runner::Watch>>,
+    setup_log: PathBuf,
 }
 
 impl Containers {
@@ -530,6 +649,8 @@ impl Containers {
     /// The workspace could not be made.
     pub fn create(self: &Arc<Self>, spec: &NewSession) -> Result<NodeSession, String> {
         let id = chosen_id(spec)?.unwrap_or_else(|| SessionId::new().to_string());
+        // What the cloud set since the node started reaches this session.
+        refresh_session_config(&self.session_config);
         let prepared = prepare_as(spec, &self.workspaces, &id, None, true)?;
         // The container's user is uid 1000 (the universal image's `orrery`);
         // a node running as root hands it the workspace.
@@ -584,6 +705,12 @@ impl Containers {
         container: Option<Container>,
     ) -> Arc<Boxed> {
         let hub = Hub::new(&id);
+        let setup_log = self.setup_dir.join(format!("{id}.jsonl"));
+        // A session the node restored: what its setup said, in the ring again.
+        let kept = read_setup(&setup_log);
+        if !kept.is_empty() {
+            hub.publish_agui(kept.into_iter().map(setup_event).collect());
+        }
         let watch = watch_changes(&prepared.workspace, &hub);
         let boxed = Arc::new(Boxed {
             id,
@@ -598,6 +725,7 @@ impl Containers {
             first_prompt: Mutex::new(None),
             waking: AtomicBool::new(false),
             watch: Mutex::new(watch),
+            setup_log,
         });
         self.held.lock().expect("held").push(Arc::clone(&boxed));
         let idle = Arc::clone(&boxed);
@@ -643,6 +771,7 @@ impl Boxed {
         );
         node.label = Some(self.prepared.workspace.display().to_string());
         node.repo.clone_from(&self.prepared.repo);
+        node.cold = Some(Arc::new(SetupHistory(self.setup_log.clone())));
         let ending = Arc::clone(self);
         node.on_end = Some(Arc::new(move || ending.end()));
         node
@@ -657,10 +786,8 @@ impl Boxed {
     }
 
     fn report(&self, value: serde_json::Value) {
-        self.hub.publish_agui(vec![orrery_agui::AguiEvent::Custom {
-            name: SETUP_EVENT.to_owned(),
-            value,
-        }]);
+        keep_setup(&self.setup_log, &value);
+        self.hub.publish_agui(vec![setup_event(value)]);
     }
 
     /// Start (or resume) the container, set it up, start `serve` inside and
@@ -691,6 +818,7 @@ impl Boxed {
                 "from_cache": container.from_cache,
             }));
             let hub = self.hub.clone();
+            let log = self.setup_log.clone();
             let mut tail: Vec<String> = Vec::new();
             let report = {
                 let tail = &mut tail;
@@ -700,10 +828,9 @@ impl Boxed {
                         if tail.len() > 60 {
                             tail.remove(0);
                         }
-                        hub.publish_agui(vec![orrery_agui::AguiEvent::Custom {
-                            name: SETUP_EVENT.to_owned(),
-                            value: serde_json::json!({ "phase": "install", "line": line.text }),
-                        }]);
+                        let value = serde_json::json!({ "phase": "install", "line": line.text });
+                        keep_setup(&log, &value);
+                        hub.publish_agui(vec![setup_event(value)]);
                     })
                     .await
             };
@@ -784,19 +911,7 @@ impl Boxed {
             return Err("the session's container is gone".to_owned());
         };
         let inner = self.inner.lock().expect("inner").clone();
-        let mut line = format!(
-            "mkdir -p \"$HOME/.orrery\"; cp {CONFIG_DIR}/config.toml \"$HOME/.orrery/config.toml\" 2>/dev/null; git config --global --add safe.directory '*' 2>/dev/null; ORRERY_NO_WATCH=1 exec {BINARY_DIR}/orrery"
-        );
-        for a in &self.host.serve_args {
-            line.push(' ');
-            line.push_str(&shell_quote(a));
-        }
-        if let Some(inner) = &inner {
-            line.push_str(&format!(" --resume {}", shell_quote(inner)));
-        }
-        line.push_str(&format!(
-            " serve --listen 0.0.0.0:{SERVE_PORT} >> /tmp/orrery-serve.log 2>&1"
-        ));
+        let line = serve_line(&self.host.serve_args, inner.as_deref());
         runner
             .spawn(&c, &["sh".to_owned(), "-lc".to_owned(), line], &[])
             .await
@@ -953,12 +1068,101 @@ impl Boxed {
         if !self.host.settings.keep_workspace {
             self.prepared.remove();
         }
+        let _ = std::fs::remove_file(&self.setup_log);
         self.host
             .held
             .lock()
             .expect("held")
             .retain(|b| b.id != self.id);
         self.host.remember();
+    }
+}
+
+/// The shell line that starts `orrery serve` in a session's container. Its
+/// state (session store, audit) lives in the container's home, never in the
+/// workspace at `/work`: found running the stack, `.orrery/sessions.db` and
+/// the audit log showed up as the session's own changes. The writable layer
+/// keeps it across hibernation, so `--resume` finds it.
+fn serve_line(serve_args: &[String], inner: Option<&str>) -> String {
+    let mut line = format!(
+        "mkdir -p \"$HOME/.orrery/state\"; cp {CONFIG_DIR}/config.toml \"$HOME/.orrery/config.toml\" 2>/dev/null; git config --global --add safe.directory '*' 2>/dev/null; ORRERY_NO_WATCH=1 exec {BINARY_DIR}/orrery --state-dir \"$HOME/.orrery/state\""
+    );
+    for a in serve_args {
+        line.push(' ');
+        line.push_str(&shell_quote(a));
+    }
+    if let Some(inner) = inner {
+        line.push_str(&format!(" --resume {}", shell_quote(inner)));
+    }
+    line.push_str(&format!(
+        " serve --listen 0.0.0.0:{SERVE_PORT} >> /tmp/orrery-serve.log 2>&1"
+    ));
+    line
+}
+
+/// Where the `n`th directory of fixture streams is mounted in a container.
+fn fixture_mount(n: usize) -> String {
+    format!("{FIXTURE_DIR}/{n}")
+}
+
+/// Copy the user's `config.toml` into `dir` (what containers mount). False
+/// when there is none to copy.
+fn refresh_session_config(dir: &Path) -> bool {
+    let Some(cfg) = orrery_config::layer::user_dir().map(|u| u.join(orrery_config::CONFIG_FILE)) else {
+        return false;
+    };
+    if !cfg.is_file() {
+        return false;
+    }
+    let _ = std::fs::create_dir_all(dir);
+    std::fs::copy(&cfg, dir.join(orrery_config::CONFIG_FILE)).is_ok()
+}
+
+/// One `orrery.session.setup` event.
+fn setup_event(value: serde_json::Value) -> orrery_agui::AguiEvent {
+    orrery_agui::AguiEvent::Custom {
+        name: SETUP_EVENT.to_owned(),
+        value,
+    }
+}
+
+/// Append one setup event to the session's log. Best effort: a log that
+/// cannot be written costs a late joiner the history, not the session.
+fn keep_setup(path: &Path, value: &serde_json::Value) {
+    use std::io::Write as _;
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "{value}");
+    }
+}
+
+/// The setup events kept for a session, oldest first.
+fn read_setup(path: &Path) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
+}
+
+/// A container session's history past the ring: its setup, as frames (the
+/// turns themselves live in the `serve` inside, which replays them to the
+/// node's bridge).
+struct SetupHistory(PathBuf);
+
+impl orrery_transport::node::ColdReplay for SetupHistory {
+    fn history(&self) -> orrery_transport::node::HistoryFuture<'_> {
+        let frames = read_setup(&self.0)
+            .into_iter()
+            .map(|v| orrery_agui::Frame {
+                seq: 0,
+                merged_from: None,
+                event: setup_event(v),
+            })
+            .collect();
+        Box::pin(async move { frames })
     }
 }
 
@@ -1091,6 +1295,135 @@ pub fn self_heal_brief_text(
          2. Then write `.orrery/environment.toml` so the next session sets up with no help. Start from what was detected, below; keep only what you verified, and add the installs you needed:\n\n```toml\n{proposed}```\n\n\
          3. Say in one line what was wrong and what the file now does. The person sees the file as an edit and decides whether to commit it."
     )
+}
+
+#[cfg(test)]
+mod gap_tests {
+    use super::*;
+
+    #[test]
+    fn setup_events_are_kept_and_replayed_past_the_ring() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("setup").join("s1.jsonl");
+        keep_setup(&log, &serde_json::json!({ "phase": "resolving" }));
+        keep_setup(&log, &serde_json::json!({ "phase": "install", "line": "npm ci" }));
+        keep_setup(&log, &serde_json::json!({ "phase": "ready" }));
+        let frames = futures_util::FutureExt::now_or_never(
+            orrery_transport::node::ColdReplay::history(&SetupHistory(log.clone())),
+        )
+        .expect("ready at once");
+        let phases: Vec<String> = frames
+            .iter()
+            .filter_map(|f| match &f.event {
+                orrery_agui::AguiEvent::Custom { name, value } if name == SETUP_EVENT => {
+                    value["phase"].as_str().map(str::to_owned)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(phases, ["resolving", "install", "ready"]);
+    }
+
+    #[test]
+    fn a_successful_push_marks_the_changes_pushed() {
+        let repo = tempfile::tempdir().unwrap();
+        let ok = |args: &[&str]| {
+            assert!(
+                std::process::Command::new("git")
+                    .arg("-C")
+                    .arg(repo.path())
+                    .args(args)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        ok(&["init", "-q", "-b", "agent/s1"]);
+        let hub = Hub::new("s1");
+        let _watch = watch_changes(repo.path(), &hub);
+        let seen: Arc<Mutex<Vec<serde_json::Value>>> = Arc::default();
+        let kept = Arc::clone(&seen);
+        hub.tap(Arc::new(move |e| {
+            if let orrery_agui::AguiEvent::Custom { name, value } = e
+                && name == orrery_agui::SESSION_CHANGES
+            {
+                kept.lock().unwrap().push(value.clone());
+            }
+        }));
+        let call = |id: &str, name: &str, content: &str, t: &str| {
+            hub.publish_agui(vec![
+                orrery_agui::AguiEvent::ToolCallStart {
+                    tool_call_id: id.into(),
+                    tool_call_name: name.into(),
+                    parent_message_id: None,
+                },
+                orrery_agui::AguiEvent::ToolCallResult {
+                    message_id: format!("m-{id}"),
+                    tool_call_id: id.into(),
+                    content: content.into(),
+                    outcome: Some(serde_json::json!({ "t": t })),
+                },
+            ]);
+        };
+        call("c0", "git.push", "denied", "denied");
+        assert!(seen.lock().unwrap().is_empty(), "a refused push is not a push");
+        call("c1", "git.push", "pushed", "ok");
+        call("c2", "git.pr", "opened https://github.com/o/r/pull/7.", "ok");
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen[0]["pushed"], serde_json::json!({ "branch": "agent/s1" }));
+        assert_eq!(
+            seen[1]["pushed"],
+            serde_json::json!({ "branch": "agent/s1", "pr_url": "https://github.com/o/r/pull/7" })
+        );
+    }
+
+    /// Found running the stack: a repository path whose own `.git` was half
+    /// gone made git find the repository above it, and the session got a
+    /// worktree of that one.
+    #[test]
+    fn a_path_inside_another_repository_is_refused() {
+        let outer = tempfile::tempdir().unwrap();
+        assert!(
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(outer.path())
+                .args(["init", "-q"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let inner = outer.path().join("ws");
+        std::fs::create_dir_all(&inner).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let spec = NewSession {
+            repo: Some(inner.display().to_string()),
+            ..NewSession::default()
+        };
+        let why = prepare(&spec, root.path(), "t1", None).unwrap_err();
+        assert!(why.contains("not the top of a git repository"), "{why}");
+    }
+
+    #[test]
+    fn the_serve_inside_keeps_its_state_out_of_the_workspace() {
+        let line = serve_line(&["--provider".into(), "fixture:/opt/orrery-fixture/0/t.jsonl".into()], Some("abc"));
+        assert!(line.contains("--state-dir \"$HOME/.orrery/state\""), "{line}");
+        assert!(!line.contains("/work/.orrery"), "{line}");
+        assert!(line.contains("--resume"), "{line}");
+    }
+
+    #[test]
+    fn fixture_directories_each_get_their_own_mount() {
+        assert_eq!(fixture_mount(0), format!("{FIXTURE_DIR}/0"));
+        assert_ne!(fixture_mount(0), fixture_mount(1));
+    }
+
+    #[test]
+    fn push_and_pr_are_known_by_name() {
+        assert_eq!(push_verb("git.push"), Some("push"));
+        assert_eq!(push_verb("git__pr"), Some("pr"));
+        assert_eq!(push_verb("builtin.shell"), None);
+        assert_eq!(push_verb("npm.push"), None);
+    }
 }
 
 #[cfg(test)]

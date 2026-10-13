@@ -41,6 +41,11 @@ mock cloud, two ConPTYs): both terminals attach through the relay and draw each 
 killed goes `offline` and comes back `online`, and a new terminal runs a turn through it. Recorded in
 `harness/docs/running-locally.md` §12.
 
+Run against the real `orrery-cloud` on 2026-10-13 (`scripts/stack`, [`docs/stack-walkthrough.md`](../stack-walkthrough.md),
+harness decision 0047): presence, hints, four terminals on one session through it. Since then a named
+client token is checked before the WebSocket upgrade, tickets (`/relay/ticket`) open one machine/session,
+and `orrery-relay healthcheck` answers for a container or a unit.
+
 ## Depends on
 
 [01 · Node](01-node.md).

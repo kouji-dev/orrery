@@ -29,6 +29,8 @@ const RELAY_TOKEN: &str = "relay-secret";
 const NODE_TOKEN: &str = "ocn_node";
 const ALICE: &str = "occ_alice";
 const MALLORY: &str = "occ_mallory";
+/// A relay ticket for machine m-1, session `ticketed`.
+const TICKET: &str = "occ_ticket";
 const MACHINE: &str = "m-1";
 
 type Presence = Arc<Mutex<Vec<(String, bool)>>>;
@@ -55,6 +57,9 @@ async fn mock_cloud(public_key: String) -> (String, Presence) {
                         }),
                         Some(ALICE) => serde_json::json!({ "account_id": "a-1", "scope": "client", "machine_id": null }),
                         Some(MALLORY) => serde_json::json!({ "account_id": "a-2", "scope": "client", "machine_id": null }),
+                        Some(TICKET) => serde_json::json!({
+                            "account_id": "a-1", "scope": "client", "machine_id": MACHINE, "session_id": "ticketed",
+                        }),
                         _ => {
                             return (
                                 StatusCode::UNAUTHORIZED,
@@ -368,4 +373,74 @@ async fn relay_refuses_a_node_with_the_wrong_key() {
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert!(!impostor.is_online());
     assert!(r.online().is_empty());
+}
+
+/// A token named on the upgrade is checked before the WebSocket opens: a
+/// refused token or an offline machine is an HTTP answer saying what to do,
+/// never an open socket that closes at once (found running the stack,
+/// `docs/stack-walkthrough.md`).
+#[tokio::test]
+async fn relay_checks_a_header_token_before_the_upgrade() {
+    use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest as _};
+    let w = world().await;
+    let status_of = |url: String, token: &'static str| async move {
+        let mut req = url.into_client_request().unwrap();
+        req.headers_mut()
+            .insert("authorization", format!("Bearer {token}").parse().unwrap());
+        match tokio_tungstenite::connect_async(req).await {
+            Err(tungstenite::Error::Http(r)) => {
+                let body = String::from_utf8_lossy(r.body().as_deref().unwrap_or_default()).into_owned();
+                (r.status().as_u16(), body)
+            }
+            Err(e) => panic!("an HTTP refusal, not {e}"),
+            Ok(_) => (101, String::new()),
+        }
+    };
+    let (status, body) = status_of(client_url(&w), "occ_nobody").await;
+    assert_eq!(status, 401, "{body}");
+    assert!(body.contains("orrery login"), "{body}");
+    let (status, body) = status_of(client_url(&w), NODE_TOKEN).await;
+    assert_eq!(status, 403, "{body}");
+    let offline = format!("{}/client/nope/x", orrery_relay::cloud::ws_url(&w.relay.url()));
+    let (status, body) = status_of(offline, ALICE).await;
+    assert_eq!(status, 503, "{body}");
+    assert!(body.contains("`nope` is offline"), "{body}");
+    // Let in: the upgrade happens.
+    let (status, _) = status_of(client_url(&w), ALICE).await;
+    assert_eq!(status, 101);
+}
+
+/// A relay ticket (`POST /relay/ticket` on the control plane) opens its one
+/// machine and session, nothing else: what a browser uses instead of pairing.
+#[tokio::test]
+async fn a_relay_ticket_opens_its_session_only() {
+    let w = world().await;
+    let base = orrery_relay::cloud::ws_url(&w.relay.url());
+    let refused = |r: Result<WsClient, TransportError>| match r {
+        Err(TransportError::Refused(why)) => why,
+        Err(other) => panic!("a refusal, not {other:?}"),
+        Ok(_) => panic!("let in"),
+    };
+    // Another session on the right machine: refused before the upgrade.
+    let why = refused(ws::connect(&client_url(&w), Hello::default(), Some(TICKET)).await);
+    assert!(why.contains("opens session `ticketed`"), "{why}");
+    // In the Hello (a browser): refused after it, same words.
+    let why = refused(
+        ws::connect(
+            &client_url(&w),
+            Hello {
+                token: Some(TICKET.to_owned()),
+                ..Hello::default()
+            },
+            None,
+        )
+        .await,
+    );
+    assert!(why.contains("opens session `ticketed`"), "{why}");
+    // Its own session: past the relay, to the node.
+    match ws::connect(&format!("{base}/client/{MACHINE}/ticketed"), Hello::default(), Some(TICKET)).await {
+        Ok(_) => {}
+        Err(TransportError::Refused(why)) => assert!(!why.contains("ticket"), "the relay let it through: {why}"),
+        Err(other) => panic!("{other:?}"),
+    }
 }

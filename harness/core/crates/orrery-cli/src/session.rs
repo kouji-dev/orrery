@@ -177,7 +177,12 @@ impl HubPrompter {
                     }))
                 }
             }
-            "serve" | "node" => Some(
+            // A node with nobody attached holds the prompt: the session is
+            // `waiting`, the control plane pushes "needs you" to the person's
+            // devices, and whoever attaches next answers it (the replay
+            // carries the open prompt). The policy's deadline still decides.
+            "node" => None,
+            "serve" => Some(
                 "denied: no attached client can answer consent (nothing is attached to this kernel; `orrery attach`, or start with --consent always)"
                     .to_owned(),
             ),
@@ -2648,6 +2653,21 @@ mod agents_panel {
             Asked::TimedOut,
             "with nobody registered the interactive holder asks as before"
         );
+    }
+
+    /// A node with nobody attached waits for someone (found running the web
+    /// app against the stack: the tool failed at once): the prompt is open,
+    /// the session reads `waiting`, and the deadline ends it.
+    #[tokio::test]
+    async fn a_node_with_nobody_attached_holds_the_prompt_until_its_deadline() {
+        use orrery_policy::{Asked, Prompter};
+        let publisher = Arc::new(Publisher::new(Hub::new("t")));
+        let prompter = HubPrompter::new(publisher.clone(), "node");
+        let hub = publisher.hub().clone();
+        let asking = tokio::spawn(async move { prompter.ask(&prompt(), 300).await });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert!(hub.needs_you(), "the prompt is open while nobody is attached");
+        assert_eq!(asking.await.unwrap(), Asked::TimedOut);
     }
 
     /// Decision 0041 §3: a `run` and an empty `serve` have nobody to answer.

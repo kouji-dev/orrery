@@ -232,18 +232,9 @@ impl GitPolicy {
     /// value of the layers, or one file).
     #[must_use]
     pub fn from_config(config: &toml::Value) -> Self {
-        let list = |key: &str| -> Vec<String> {
-            config
-                .get("permissions")
-                .and_then(|p| p.get(key))
-                .and_then(|v| v.as_array())
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|x| x.as_str().map(str::to_owned))
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
+        // The lists, and the per-action keys (`commit = "allow"`).
+        let list =
+            |key: &str| crate::actions::list_with_actions(config.get("permissions"), key);
         Self::from_lists(&list("allow"), &list("ask"), &list("deny"))
     }
 

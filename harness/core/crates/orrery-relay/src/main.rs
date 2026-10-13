@@ -44,6 +44,41 @@ struct Args {
     /// A TOML file with the same keys.
     #[arg(long, env = "RELAY_CONFIG")]
     config: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Debug, clap::Subcommand)]
+enum Command {
+    /// Exit 0 when the relay on `--listen` (or `--url`) answers `GET /info`,
+    /// 1 otherwise: a container's or a unit's health check.
+    Healthcheck {
+        /// The relay's base URL; default: `--listen`, on loopback.
+        #[arg(long)]
+        url: Option<String>,
+    },
+}
+
+/// `orrery-relay healthcheck`.
+async fn healthcheck(url: &str) -> ! {
+    let info = format!("{}/info", url.trim_end_matches('/'));
+    let ok = match reqwest::Client::new()
+        .get(&info)
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() => true,
+        Ok(r) => {
+            eprintln!("orrery-relay: {info} answered {}", r.status());
+            false
+        }
+        Err(e) => {
+            eprintln!("orrery-relay: {info}: {e}");
+            false
+        }
+    };
+    std::process::exit(i32::from(!ok))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -83,6 +118,14 @@ async fn main() {
         .listen
         .or(file.listen)
         .unwrap_or_else(|| "127.0.0.1:8790".to_owned());
+    if let Some(Command::Healthcheck { url }) = &args.command {
+        let tls = args.tls_cert.is_some() || file.tls_cert.is_some();
+        let local = listen.replace("0.0.0.0", "127.0.0.1").replace("[::]", "[::1]");
+        let url = url.clone().unwrap_or_else(|| {
+            format!("{}://{local}", if tls { "https" } else { "http" })
+        });
+        healthcheck(&url).await;
+    }
     let addr: SocketAddr = listen
         .parse()
         .unwrap_or_else(|_| die(format!("`{listen}` is not an address (try 0.0.0.0:8790)")));

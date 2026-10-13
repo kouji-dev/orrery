@@ -256,6 +256,7 @@ fn sandboxed<'a>(cmd: &'a mut Command, home: &Path) -> &'a mut Command {
         .env_remove("ORRERY_ENDPOINT")
         .env_remove("ORRERY_TOKEN")
         .env_remove("ORRERY_NODE_TOKEN")
+        .env_remove("INVOCATION_ID")
 }
 
 async fn orrery(dir: &Path, home: &Path, args: &[&str]) -> Output {
@@ -399,7 +400,17 @@ async fn join_env_file_enrols_and_starts_the_node() {
         .args(["node", "join", "--env-file"])
         .arg(&env)
         .stdin(Stdio::null());
-    let out = tokio::task::spawn_blocking(move || cmd.output().unwrap()).await.unwrap();
+    // Files, not pipes: the node it starts outlives it (out of its job) and
+    // inherits its handles, so a pipe would never reach end of file.
+    let (out_path, err_path) = (dir.path().join("join.out"), dir.path().join("join.err"));
+    cmd.stdout(std::fs::File::create(&out_path).unwrap())
+        .stderr(std::fs::File::create(&err_path).unwrap());
+    let status = tokio::task::spawn_blocking(move || cmd.status().unwrap()).await.unwrap();
+    let out = Output {
+        status,
+        stdout: std::fs::read(&out_path).unwrap_or_default(),
+        stderr: std::fs::read(&err_path).unwrap_or_default(),
+    };
     assert!(out.status.success(), "{}", said(&out));
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("joined as machine m-box"), "{}", said(&out));
@@ -570,4 +581,95 @@ async fn attach_runs_a_turn_through_the_relay() {
     assert!(out.status.success(), "{}", said(&out));
     assert!(seen.contains("RUN_FINISHED"), "{}", said(&out));
     assert!(seen.contains(FINAL_TAIL), "{}", said(&out));
+}
+
+/// The control plane's `restart` (`POST /machines/:id/restart`): the node
+/// acknowledges it, stops, and comes back as a new process with the same
+/// arguments, which dials the relay again (found running the stack: the node
+/// answered "not something this node does yet").
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_node_restarts_when_the_cloud_asks() {
+    let (_cloud, relay, shared) = cloud_and_relay().await;
+    let (dir, home) = (workspace(), home_with(""));
+    let out = orrery(dir.path(), home.path(), &["node", "join", &relay]).await;
+    assert!(out.status.success(), "{}", said(&out));
+    let mut args = base(dir.path(), &["text-turn.jsonl"]);
+    args.extend(["node".to_owned(), "run".to_owned()]);
+    let mut child = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home.path())
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the node runs");
+    let first_pid = child.id();
+    let mut first = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut first)
+        .unwrap();
+    let started = Instant::now();
+    while !shared.lock().unwrap().online || shared.lock().unwrap().heartbeats == 0 {
+        assert!(started.elapsed() < Duration::from_secs(30), "it never heartbeat");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    shared.lock().unwrap().commands.push(json!({ "id": "r-1", "kind": "restart", "session_id": null, "args": {} }));
+    let hinted = reqwest_post(
+        &format!("{relay}/hint"),
+        RELAY_TOKEN,
+        &json!({ "machine_id": MACHINE, "what": "commands" }),
+    )
+    .await;
+    assert!(hinted.starts_with("HTTP/1.1 2"), "{hinted}");
+    let started = Instant::now();
+    while shared.lock().unwrap().acks.is_empty() {
+        assert!(started.elapsed() < Duration::from_secs(20), "the restart was never acknowledged");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let (acked, body) = shared.lock().unwrap().acks[0].clone();
+    assert_eq!((acked.as_str(), body["ok"].clone()), ("r-1", json!(true)), "{body}");
+    // Whatever happens next, the node this test caused is stopped the way a
+    // person would (it outlives the test binary otherwise).
+    struct Down(std::path::PathBuf, std::path::PathBuf);
+    impl Drop for Down {
+        fn drop(&mut self) {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_orrery"));
+            let _ = sandboxed(&mut cmd, &self.1)
+                .arg("--workspace")
+                .arg(&self.0)
+                .args(["node", "down"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
+    let _down = Down(dir.path().to_path_buf(), home.path().to_path_buf());
+    let beats = shared.lock().unwrap().heartbeats;
+
+    // The first process ends by itself; another takes its place.
+    let started = Instant::now();
+    let status = loop {
+        if let Ok(Some(status)) = child.try_wait() {
+            break status;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "the node never stopped to restart");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert!(status.success(), "{status:?}");
+    let started = Instant::now();
+    let next: Value = loop {
+        let out = orrery(dir.path(), home.path(), &["node", "status", "--json"]).await;
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
+        if v["running"] == true && v["pid"] != json!(first_pid) {
+            break v;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "no node came back: {v}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    let started = Instant::now();
+    while shared.lock().unwrap().heartbeats <= beats {
+        assert!(started.elapsed() < Duration::from_secs(30), "the new node never heartbeat: {next}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }

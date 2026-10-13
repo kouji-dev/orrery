@@ -64,6 +64,9 @@ importers:
       '@lexical/utils':
         specifier: ^0.45.0
         version: 0.45.0
+      '@orrery/cells':
+        specifier: workspace:*
+        version: link:../harness/clients/cells-ts
       '@orrery/chat':
         specifier: workspace:*
         version: link:../harness/clients/chat-angular

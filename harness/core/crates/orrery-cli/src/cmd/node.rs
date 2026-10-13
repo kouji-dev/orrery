@@ -14,6 +14,15 @@
 //! orrery node run              the node in the foreground: what `up` starts
 //! ```
 //!
+//! # Restarting itself
+//!
+//! The control plane's `restart` command (`POST /machines/:id/restart`) stops
+//! the node as `down` would and starts it again: under systemd (a system or
+//! user unit) it exits with [`RESTART_EXIT`] and the unit's
+//! `Restart=on-failure` brings it back; anywhere else it starts a detached
+//! copy of itself with the same arguments, which waits for this process to
+//! go before it opens the node's pipe.
+//!
 //! # Where it keeps things
 //!
 //! `~/.orrery/node/`: `node.key` and `node.pub` (its Ed25519 key pair),
@@ -57,6 +66,61 @@ const STOP_WAIT: Duration = Duration::from_secs(10);
 
 /// The scheduled task's, unit's and agent's name.
 pub const SERVICE: &str = "orrery-node";
+
+/// The exit code of a node restarting under systemd (`EX_TEMPFAIL`): not 0,
+/// so the unit's `Restart=on-failure` starts it again.
+pub const RESTART_EXIT: i32 = 75;
+
+/// Set when the control plane asked this node to restart.
+static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `ORRERY_NODE_AFTER=<pid>`: a restarted node waits for its predecessor.
+const AFTER_ENV: &str = "ORRERY_NODE_AFTER";
+
+/// Restart this node (the control plane's `restart` command): stop it as
+/// `node.stop` does, then start it again ([`restart_self`]). False when the
+/// node cannot be stopped this way.
+pub fn request_restart(sessions: &Sessions) -> bool {
+    RESTART.store(true, std::sync::atomic::Ordering::SeqCst);
+    sessions.stop()
+}
+
+/// After a stop the control plane asked to be a restart: come back.
+fn restart_self(dir: &Path) -> ! {
+    // A systemd unit restarts what exits non-zero (`Restart=on-failure`).
+    if std::env::var_os("INVOCATION_ID").is_some() {
+        Report::success("restarting: systemd starts the node again").eprint();
+        std::process::exit(RESTART_EXIT);
+    }
+    let started = std::env::current_exe().and_then(|exe| {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let cwd = std::env::current_dir().unwrap_or_else(|_| dir.to_path_buf());
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_file(dir))?;
+        spawn_detached_env(&exe, &args, &cwd, &log, &[(AFTER_ENV, &std::process::id().to_string())])
+    });
+    match started {
+        Ok(child) => {
+            Report::success(format!("restarting: the node starts again as pid {}", child.id())).eprint();
+            Exit::Ok.exit()
+        }
+        Err(e) => fail(Exit::Kernel, format!("the node stopped to restart but could not start again: {e}")),
+    }
+}
+
+/// A restarted node: wait (up to 15 s) for the one it replaces to exit, so
+/// its pipe and its `node.json` are free.
+fn wait_for_predecessor() {
+    let Some(pid) = std::env::var(AFTER_ENV).ok().and_then(|p| p.parse::<u32>().ok()) else {
+        return;
+    };
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while alive(pid) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
 
 /// `orrery node …`.
 pub fn dispatch(cli: &Cli, command: &NodeCommand) -> ! {
@@ -198,6 +262,8 @@ pub(crate) struct Hosting {
     containers: std::sync::OnceLock<Arc<crate::cmd::node_sessions::Containers>>,
     /// Each host session's live-changes watch, by session id.
     watches: Mutex<Vec<(String, orrery_runner::Watch)>>,
+    /// `--profile`, so a new session's rules are read the way the node's were.
+    profile: Option<String>,
 }
 
 impl Hosting {
@@ -231,6 +297,36 @@ impl Hosting {
             refused: crate::ui::managed_refused_grants(&resolved),
             known: crate::ui::known_elements(&resolved),
             kept: Mutex::new(Vec::new()),
+            profile: cli.profile.clone(),
+        }
+    }
+
+    /// The permission rules as the layers on disk say **now**, for a session
+    /// starting in `workspace`: the cloud's configuration (`/node/config`,
+    /// merged into the user layer) changes while the node runs, and "new
+    /// sessions use it" (decision 0045 §5) is only true if each one reads it.
+    /// `None` (the node's own, read at start) when the layers do not resolve;
+    /// a node keeps running on a bad file and says why.
+    pub(crate) fn fresh_policy(&self, workspace: &Path) -> Option<Arc<orrery_policy::ResolvedRules>> {
+        let mut ctx =
+            orrery_config::StartupCtx::new(orrery_config::ConfigPaths::for_workspace(workspace));
+        if let Some(p) = &self.profile {
+            ctx = ctx.with_profile(p.clone());
+        }
+        let rules = orrery_config::resolve(&ctx).map_err(|e| e.to_string()).and_then(|r| {
+            if self.profile.is_some() {
+                r.rules_in_force()
+            } else {
+                r.policy()
+            }
+            .map_err(|e| e.to_string())
+        });
+        match rules {
+            Ok(rules) => Some(Arc::new(rules)),
+            Err(why) => {
+                tracing::warn!(%why, "the configuration does not resolve; the new session keeps the node's rules");
+                None
+            }
         }
     }
 
@@ -352,6 +448,9 @@ impl SessionFactory for NewSessions {
         let mut setup = self.0.setup.clone();
         setup.session = orrery_harness::resume::SessionChoice::New;
         setup.workspace.clone_from(&prepared.workspace);
+        if let Some(policy) = self.0.fresh_policy(&prepared.workspace) {
+            setup.policy = policy;
+        }
         if let Some(agent) = spec.agent.as_deref().filter(|a| !a.trim().is_empty()) {
             setup.profile = agent.to_owned();
         }
@@ -415,6 +514,7 @@ impl ColdReplay for StoreHistory {
 /// `orrery node run`: the node, in the foreground.
 fn run(cli: &Cli, listen: Option<&str>) -> ! {
     let dir = node_dir();
+    wait_for_predecessor();
     if let Some(file) = running(&dir) {
         fail_with(
             Exit::Usage,
@@ -609,6 +709,9 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
     if read_node_file(&dir).is_some_and(|f| f.pid == std::process::id()) {
         let _ = std::fs::remove_file(node_file(&dir));
         let _ = std::fs::remove_file(pid_file(&dir));
+    }
+    if RESTART.load(std::sync::atomic::Ordering::SeqCst) {
+        restart_self(&dir);
     }
     Exit::Ok.exit()
 }
@@ -838,8 +941,20 @@ fn spawn_detached(
     cwd: &Path,
     log: &std::fs::File,
 ) -> std::io::Result<std::process::Child> {
+    spawn_detached_env(exe, args, cwd, log, &[])
+}
+
+/// [`spawn_detached`], with variables set for the child.
+fn spawn_detached_env(
+    exe: &Path,
+    args: &[String],
+    cwd: &Path,
+    log: &std::fs::File,
+    vars: &[(&str, &str)],
+) -> std::io::Result<std::process::Child> {
     let command = |breakaway: bool| -> std::io::Result<std::process::Child> {
         let mut cmd = std::process::Command::new(exe);
+        cmd.envs(vars.iter().copied());
         cmd.args(args)
             .current_dir(cwd)
             .stdin(std::process::Stdio::null())
@@ -994,6 +1109,9 @@ fn status(cli: &Cli) -> ! {
         sessions,
         unreachable,
     };
+    // `--json` exits 0 either way: its readers (the ADE's probe, the install
+    // script) look at `running`. Without it, a stopped node is exit 1, so a
+    // script can write `orrery node status || orrery node up`.
     if cli.json {
         println!("{}", serde_json::to_string(&report).unwrap_or_default());
         Exit::Ok.exit()
@@ -1002,7 +1120,7 @@ fn status(cli: &Cli) -> ! {
         Report::success("no node is running on this machine")
             .step("start one", "orrery node up")
             .eprint();
-        Exit::Ok.exit()
+        Exit::TaskFailed.exit()
     };
     println!(
         "node     {} · pid {} · v{}",

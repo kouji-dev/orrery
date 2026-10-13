@@ -225,13 +225,14 @@ pub struct PermissionsDoc {
     /// The agent's own deny list.
     #[serde(default)]
     pub deny: Vec<String>,
-    /// One table per subject: `"ext:buildgraph"`, `"agent:critic"`.
+    /// One table per subject (`"ext:buildgraph"`, `"agent:critic"`), and
+    /// the per-action keys (`shell = "ask"`, [`crate::actions`]).
     #[serde(flatten)]
-    pub subjects: indexmap::IndexMap<String, RuleLists>,
+    pub subjects: indexmap::IndexMap<String, toml::Value>,
 }
 
 /// The three lists for one subject.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Clone)]
 pub struct RuleLists {
     /// Allowed without asking.
     #[serde(default)]
@@ -283,11 +284,32 @@ pub fn load_toml(
         warnings: Vec::new(),
     };
 
-    let own = RuleLists {
+    let mut own = RuleLists {
         allow: doc.permissions.allow,
         ask: doc.permissions.ask,
         deny: doc.permissions.deny,
     };
+    // `shell = "ask"` and the other action keys: rules in the agent's lists.
+    let mut subjects: Vec<(String, RuleLists)> = Vec::new();
+    for (key, value) in &doc.permissions.subjects {
+        match value {
+            toml::Value::String(v) => {
+                let (list, rule) = crate::actions::expand_one(key, v)
+                    .map_err(|why| ParseError::at(&file, line_of(text, key), why, key))?;
+                match list {
+                    "allow" => own.allow.push(rule.to_owned()),
+                    "ask" => own.ask.push(rule.to_owned()),
+                    _ => own.deny.push(rule.to_owned()),
+                }
+            }
+            other => {
+                let lists: RuleLists = other.clone().try_into().map_err(|e: toml::de::Error| {
+                    ParseError::at(&file, line_of(text, key), format!("`permissions.{key}`: {e}"), key)
+                })?;
+                subjects.push((key.clone(), lists));
+            }
+        }
+    }
     push_subject(
         &mut out,
         text,
@@ -298,7 +320,7 @@ pub fn load_toml(
         regex_allowed,
     )?;
 
-    for (key, lists) in &doc.permissions.subjects {
+    for (key, lists) in &subjects {
         let subject: Subject = key.parse().map_err(|_| {
             ParseError::at(
                 &file,

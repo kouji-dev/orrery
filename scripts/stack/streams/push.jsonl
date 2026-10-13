@@ -1,0 +1,6 @@
+{"t":"started","id":"msg_stack_push"}
+{"delay_ms":5,"t":"text-delta","text":"I will push the branch."}
+{"t":"tool-use-start","call":"0192f3a0-0000-7000-8000-0000000000d2","name":"git.push"}
+{"t":"tool-use-delta","call":"0192f3a0-0000-7000-8000-0000000000d2","json_fragment":"{\"remote\":\"origin\"}"}
+{"t":"tool-use-end","call":"0192f3a0-0000-7000-8000-0000000000d2"}
+{"t":"done","stop":"tool-use"}

@@ -69,6 +69,54 @@ pub fn validate_key(key: &str) -> ApiResult<()> {
 }
 
 /// `notify.*` keys have fixed names and types (the web app's toggles).
+/// The per-action permission keys a node reads (`permissions.shell = "ask"`;
+/// `orrery_policy::actions` in the harness): each takes one word.
+pub const PERMISSION_ACTIONS: &[&str] = &["shell", "network", "commit", "push", "pr"];
+
+/// `permissions.<action>` takes `"allow"`, `"ask"` or `"deny"`; the lists
+/// (`permissions.allow|ask|deny`) take an array of rule strings; anything
+/// deeper is a subject's table (`permissions."agent:critic".deny`).
+fn validate_permission(key: &str, value: &Value) -> ApiResult<()> {
+    let Some(rest) = key.strip_prefix("permissions.") else {
+        return Ok(());
+    };
+    if rest.contains('.') {
+        return Ok(());
+    }
+    let words = || {
+        ApiError::bad_request(
+            "bad_value",
+            format!("`{key}` takes \"allow\", \"ask\" or \"deny\""),
+        )
+    };
+    match rest {
+        "allow" | "ask" | "deny" => {
+            let ok = value
+                .as_array()
+                .is_some_and(|a| a.iter().all(Value::is_string));
+            if ok {
+                Ok(())
+            } else {
+                Err(ApiError::bad_request(
+                    "bad_value",
+                    format!("`{key}` takes a list of rules, like [\"tool(git.push)\"]"),
+                ))
+            }
+        }
+        a if PERMISSION_ACTIONS.contains(&a) => match value.as_str() {
+            Some("allow" | "ask" | "deny") => Ok(()),
+            _ => Err(words()),
+        },
+        _ => Err(ApiError::bad_request(
+            "bad_key",
+            format!(
+                "`{key}` is not a permission: use permissions.{} (\"allow\" | \"ask\" | \"deny\"), or the lists permissions.allow, .ask, .deny",
+                PERMISSION_ACTIONS.join(", permissions.")
+            ),
+        )),
+    }
+}
+
 fn validate_notify(key: &str, value: &Value) -> ApiResult<()> {
     let Some(name) = key.strip_prefix("notify.") else {
         return Ok(());
@@ -409,6 +457,7 @@ fn put_one(
 ) -> ApiResult<()> {
     validate_key(&b.key)?;
     validate_notify(&b.key, &b.value)?;
+    validate_permission(&b.key, &b.value)?;
     if machine_layer_refuses(layer, &b.key) {
         return Err(ApiError::bad_request(
             "user_layer_only",
@@ -477,6 +526,33 @@ fn machine_layer_refuses(layer: &str, key: &str) -> bool {
     layer != USER_LAYER && CLOUD_ONLY.iter().any(|s| key.split('.').next() == Some(*s))
 }
 
+/// Tell the nodes a layer reaches to fetch their configuration now (the
+/// relay's `/hint {what: "config"}`), instead of at their next 5-minute
+/// refresh: every machine of the account for the user layer, the one
+/// machine for its own. Best effort: a node the hint misses still fetches
+/// on its own.
+async fn hint_config(state: &AppState, account_id: String, machine: Option<String>) {
+    let machines = match machine {
+        Some(m) => vec![m],
+        None => state
+            .db
+            .call(move |c| {
+                let mut st = c.prepare("SELECT id FROM machines WHERE account_id = ?1")?;
+                let ids = st
+                    .query_map([&account_id], |r| r.get::<_, String>(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(ids)
+            })
+            .await
+            .unwrap_or_default(),
+    };
+    for m in machines {
+        if let Err(e) = state.svc.relay.hint(&m, "config").await {
+            tracing::debug!(machine = %m, error = %e, "config hint not delivered");
+        }
+    }
+}
+
 pub async fn user_put(
     State(state): State<AppState>,
     User(p): User,
@@ -484,6 +560,7 @@ pub async fn user_put(
 ) -> ApiResult<Json<Value>> {
     let acct = p.account_id.clone();
     put_keys(state.clone(), p.account_id, None, b).await?;
+    hint_config(&state, acct.clone(), None).await;
     get_layer(state, acct, None).await
 }
 
@@ -495,6 +572,7 @@ pub async fn machine_put(
 ) -> ApiResult<Json<Value>> {
     let acct = p.account_id.clone();
     put_keys(state.clone(), p.account_id, Some(id.clone()), b).await?;
+    hint_config(&state, acct.clone(), Some(id.clone())).await;
     get_layer(state, acct, Some(id)).await
 }
 
@@ -504,20 +582,21 @@ async fn delete_key(
     layer: String,
     key: String,
 ) -> ApiResult<StatusCode> {
+    let (acct, lay) = (account_id.clone(), layer.clone());
     let n = state
         .db
         .call(move |c| {
             Ok(c.execute(
                 "DELETE FROM config_keys WHERE account_id = ?1 AND layer = ?2 AND key = ?3",
-                params![account_id, layer, key],
+                params![acct, lay, key],
             )?)
         })
         .await?;
     if n == 0 {
-        Err(ApiError::not_found("config key"))
-    } else {
-        Ok(StatusCode::NO_CONTENT)
+        return Err(ApiError::not_found("config key"));
     }
+    hint_config(&state, account_id, (layer != USER_LAYER).then_some(layer)).await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn user_delete(

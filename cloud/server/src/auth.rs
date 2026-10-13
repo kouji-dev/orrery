@@ -191,6 +191,11 @@ impl FromRequestParts<AppState> for User {
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> ApiResult<Self> {
         let p = resolve(parts, state).await?;
         match p.scope {
+            // A relay ticket (a client token bound to one machine) opens one
+            // socket at the relay and reaches nothing here.
+            Scope::Client if p.machine_id.is_some() => Err(ApiError::forbidden(
+                "this is a relay ticket: it only opens a session at the relay",
+            )),
             Scope::Web | Scope::Client => Ok(User(p)),
             Scope::Node => Err(ApiError::forbidden(
                 "this is a node token: it only reaches /api/v1/node/*. Use a web session or a client token",

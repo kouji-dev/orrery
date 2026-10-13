@@ -38,6 +38,11 @@ pub enum MemoryEnforcement {
 pub struct Containment {
     /// The per-process memory ceiling, when one was granted.
     pub memory_bytes: Option<u64>,
+    /// A child started with `CREATE_BREAKAWAY_FROM_JOB` may leave the job
+    /// (`JOB_OBJECT_LIMIT_BREAKAWAY_OK`). Only [`contain_self`] sets it: a
+    /// node that restarts itself starts its successor that way, which must
+    /// outlive it. Anything started without the flag stays held.
+    pub allow_breakaway: bool,
 }
 
 /// The platform's grip on one spawned process tree.
@@ -208,7 +213,8 @@ fn prepare_unix(
 mod imp {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         JOB_OBJECT_LIMIT_PROCESS_MEMORY, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
         JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
     };
@@ -295,7 +301,10 @@ mod imp {
         if SELF_JOB.get().is_some() {
             return Ok(());
         }
-        let prepared = prepare(super::Containment::default())?;
+        let prepared = prepare(super::Containment {
+            allow_breakaway: true,
+            ..super::Containment::default()
+        })?;
         let Some(job) = prepared.job else { return Ok(()) };
         // SAFETY: the pseudo-handle of the current process needs no closing,
         // and `job` is a valid job handle we own.
@@ -326,6 +335,9 @@ mod imp {
 
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if limits.allow_breakaway {
+            info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+        }
         if let Some(bytes) = limits.memory_bytes {
             info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
             info.ProcessMemoryLimit = usize::try_from(bytes).unwrap_or(usize::MAX);

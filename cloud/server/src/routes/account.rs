@@ -302,7 +302,13 @@ pub async fn me(State(state): State<AppState>, User(p): User) -> ApiResult<Json<
         "scope": scope,
         // Where clients reach sessions: the relay itself, and the attach path
         // this server's origin forwards to it (`/relay/attach/<machine>/<session>`).
-        "relay": { "url": state.cfg.relay_url, "attach_base": "/relay/attach" },
+        // `attach_base_url` is absolute, so a relay on another domain works;
+        // `attach_base` is the same-origin path the web app's proxy forwards.
+        "relay": {
+            "url": state.cfg.relay_url,
+            "attach_base": "/relay/attach",
+            "attach_base_url": state.cfg.attach_base_url,
+        },
         "push": { "vapid_public_key": state.svc.push.public_key() },
         "billing": { "provider": state.svc.billing.name(), "card_required": state.svc.billing.needs_card() },
         "currencies": crate::currency::supported(),

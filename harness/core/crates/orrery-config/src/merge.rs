@@ -299,6 +299,17 @@ fn unnamed_git_actions(files: &[LayerFile]) -> Vec<orrery_policy::git::GitAction
                 }
             }
         }
+        // The per-action keys (`push = "deny"`) name a git verb, and offer
+        // nothing: `shell = "ask"` is an exception over the floor, not a
+        // tool list.
+        if let Some(p) = value.get("permissions") {
+            named.extend(
+                orrery_policy::actions::expand(p)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(_, rule)| rule.to_owned()),
+            );
+        }
     }
     orrery_policy::git::GitAction::ALL
         .into_iter()
@@ -333,13 +344,43 @@ fn permitted_aspects(files: &[LayerFile]) -> Result<BTreeSet<Aspect>, ConfigErro
     for file in files {
         let loaded = orrery_policy::parse::load_toml(&file.text, &file.path, file.layer, true)
             .map_err(orrery_policy::PolicyError::from)?;
+        let from_actions = action_only_rules(&file.text);
         for rule in loaded.rules {
+            // A per-action key (`shell = "ask"`) is an exception over the
+            // floor: it does not speak for its aspect, so `tool(*)` stays.
+            if from_actions.contains(&rule.text) {
+                continue;
+            }
             if rule.subject == Subject::Agent && rule.list != RuleList::Deny {
                 out.insert(rule.aspect);
             }
         }
     }
     Ok(out)
+}
+
+/// The rules a file's per-action keys add that its own lists do not also
+/// write ([`orrery_policy::actions`]).
+fn action_only_rules(text: &str) -> Vec<String> {
+    let Ok(value) = text.parse::<toml::Value>() else {
+        return Vec::new();
+    };
+    let Some(p) = value.get("permissions") else {
+        return Vec::new();
+    };
+    let listed = |rule: &str| {
+        ["allow", "ask", "deny"].iter().any(|k| {
+            p.get(*k)
+                .and_then(toml::Value::as_array)
+                .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(rule)))
+        })
+    };
+    orrery_policy::actions::expand(p)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(_, rule)| !listed(rule))
+        .map(|(_, rule)| rule.to_owned())
+        .collect()
 }
 
 /// [`DEFAULT_PERMISSIONS`], parsed, so the floor's aspects come from the text

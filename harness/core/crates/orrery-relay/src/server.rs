@@ -541,6 +541,59 @@ struct ClientQuery {
     token: Option<String>,
 }
 
+/// A client that names its token on the upgrade (`Authorization: Bearer`, or
+/// `?token=`) is checked before the WebSocket opens: a refused token or an
+/// offline machine is an HTTP error with what to do, not an open socket
+/// that closes at once. A token only in the `Hello` (a browser that can set
+/// neither) is checked after the upgrade, as before.
+async fn precheck(
+    relay: &Relay,
+    token: Option<&str>,
+    machine: &str,
+    session: Option<&str>,
+) -> Option<Response> {
+    let token = token?;
+    let who = match relay.verify(token).await {
+        Ok(v) if v.scope == "client" || v.scope == "web" => v,
+        Ok(_) => {
+            return Some(refuse(
+                StatusCode::FORBIDDEN,
+                "a node token cannot attach as a client: use `orrery login <relay>`",
+            ));
+        }
+        Err(e) if e.is_unauthorized() => {
+            return Some(refuse(
+                StatusCode::UNAUTHORIZED,
+                "your client token was not accepted (revoked or expired): sign in again with `orrery login <relay>`",
+            ));
+        }
+        Err(e) => {
+            return Some(refuse(
+                StatusCode::BAD_GATEWAY,
+                format!("the relay could not check your token: {e}"),
+            ));
+        }
+    };
+    if let Some(why) = who.bound_elsewhere(machine, session) {
+        return Some(refuse(StatusCode::FORBIDDEN, why));
+    }
+    let online = relay
+        .0
+        .nodes
+        .lock()
+        .expect("nodes")
+        .get(machine)
+        .is_some_and(|n| n.account_id == who.account_id);
+    (!online).then(|| {
+        refuse(
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!(
+                "machine `{machine}` is offline (no node of yours is connected to this relay as it): start it there with `orrery node up`; `orrery machines` lists yours"
+            ),
+        )
+    })
+}
+
 async fn client_default(
     State(relay): State<Relay>,
     Path(machine): Path<String>,
@@ -549,6 +602,9 @@ async fn client_default(
     ws: WebSocketUpgrade,
 ) -> Response {
     let token = bearer(&headers).or(query.token);
+    if let Some(refused) = precheck(&relay, token.as_deref(), &machine, None).await {
+        return refused;
+    }
     ws.on_upgrade(move |socket| client_socket(relay, socket, machine, None, token))
 }
 
@@ -561,6 +617,9 @@ async fn client_upgrade(
 ) -> Response {
     let token = bearer(&headers).or(query.token);
     let session = Some(session).filter(|s| !s.trim().is_empty());
+    if let Some(refused) = precheck(&relay, token.as_deref(), &machine, session.as_deref()).await {
+        return refused;
+    }
     ws.on_upgrade(move |socket| client_socket(relay, socket, machine, session, token))
 }
 
@@ -613,6 +672,9 @@ async fn client_socket(
         }
         Err(e) => return say_no(&mut sink, format!("the relay could not check your token: {e}")).await,
     };
+    if let Some(why) = who.bound_elsewhere(&machine, session.as_deref()) {
+        return say_no(&mut sink, why).await;
+    }
     let node = relay
         .0
         .nodes
