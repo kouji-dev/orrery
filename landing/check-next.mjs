@@ -23,7 +23,7 @@ const { chromium } = createRequire(path.join(repo, 'ade', 'package.json'))('@pla
 const PENDING = ['https://cloud.orrery.kouji.dev/'];
 const MAX_IMG = 300 * 1024;
 
-const TYPES = { '.html': 'text/html', '.svg': 'image/svg+xml', '.png': 'image/png', '.js': 'text/javascript', '.sh': 'text/plain', '.ps1': 'text/plain', '.txt': 'text/plain', '.xml': 'application/xml' };
+const TYPES = { '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.js': 'text/javascript', '.sh': 'text/plain', '.ps1': 'text/plain', '.txt': 'text/plain', '.xml': 'application/xml' };
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (p.endsWith('/')) p += 'index.html';
@@ -77,7 +77,7 @@ for (const width of [360, 1440]) {
     const before = await page.evaluate(() => [...document.querySelectorAll('#ade .frame img')].find((i) => i.offsetParent)?.getAttribute('src'));
     await page.click('#themeBtn');
     const after = await page.evaluate(() => ({ t: document.documentElement.dataset.theme, src: [...document.querySelectorAll('#ade .frame img')].find((i) => i.offsetParent)?.getAttribute('src'), bg: getComputedStyle(document.body).backgroundColor }));
-    if (after.t !== (scheme === 'dark' ? 'light' : 'dark')) fail(where, `toggle set data-theme=${after.t}`);
+    if (after.t !== (scheme === 'dark' ? 'paper' : 'graphite')) fail(where, `toggle set data-theme=${after.t}`);
     if (after.src === before) fail(where, `toggle left the screenshot at ${before}`);
     if (after.bg === theme) fail(where, 'toggle did not change the background');
 

@@ -96,12 +96,12 @@
     const m = STATUS_META[ag.status], proj = projOf(ag.projectId);
     const totAdd = tot(ag.files, "add"), totDel = tot(ag.files, "del");
     const action = ag.status === "done"
-      ? `<button class="btn primary" style="flex:1;justify-content:center">${icon("merge", 13)}Merge</button>`
+      ? `<button class="o-btn o-btn--default o-btn--sm" style="flex:1;justify-content:center">${icon("merge", 13)}Merge</button>`
       : ag.status === "blocked"
-      ? `<button class="btn primary" style="flex:1;justify-content:center">${icon("chat", 13)}Answer</button>`
+      ? `<button class="o-btn o-btn--default o-btn--sm" style="flex:1;justify-content:center">${icon("chat", 13)}Answer</button>`
       : ag.status === "queued"
-      ? `<button class="btn ghost-hair" style="flex:1;justify-content:center">${icon("play", 13)}Start now</button>`
-      : `<button class="btn ghost-hair" style="flex:1;justify-content:center">${icon(ag.status === "running" ? "pause" : "play", 13)}${ag.status === "running" ? "Pause" : "Resume"}</button>`;
+      ? `<button class="o-btn o-btn--outline o-btn--sm" style="flex:1;justify-content:center">${icon("play", 13)}Start now</button>`
+      : `<button class="o-btn o-btn--outline o-btn--sm" style="flex:1;justify-content:center">${icon(ag.status === "running" ? "pause" : "play", 13)}${ag.status === "running" ? "Pause" : "Resume"}</button>`;
     return `<div class="surface oc-card">
       <div style="display:flex;align-items:flex-start;gap:10px">
         <div style="position:relative;flex:none">${ring(ag.progress, 36, 3, m.color)}<span class="tnum" style="position:absolute;inset:0;display:grid;place-items:center;font-size:9px;color:var(--ink-2)">${Math.round(ag.progress * 100)}</span></div>
@@ -127,7 +127,7 @@
         <span style="display:flex;gap:4px">${icon("commit", 11)}${ag.commits}</span>
         <span style="margin-left:auto;display:flex;gap:4px;color:var(--ink-4)">${icon("clock", 11)}${ag.elapsed ? fmtDur(ag.elapsed) : "—"}</span>
       </div>
-      <div style="display:flex;gap:6px">${action}<button class="btn ghost-hair" style="padding:5px 9px">${icon("terminal", 13)}Open</button></div>
+      <div style="display:flex;gap:6px">${action}<button class="o-btn o-btn--outline o-btn--sm" style="padding:5px 9px">${icon("terminal", 13)}Open</button></div>
     </div>`;
   }
 
@@ -180,7 +180,7 @@
       </div>
       <div style="display:flex;align-items:stretch;flex:1;min-width:0;overflow:hidden">${tabs.map(tab).join("")}</div>
       <div style="display:flex;align-items:center;gap:8px;padding:0 12px;flex:none;border-left:1px solid var(--hair)">
-        <button class="btn ghost-hair" title="Notifications" style="padding:5px 8px;position:relative">${icon("bell", 13)}<span class="tnum" style="position:absolute;top:-3px;right:-3px;min-width:16px;height:16px;padding:0 2px;display:grid;place-items:center;font-size:9.5px;font-weight:600;color:#fff;background:var(--st-blocked);border-radius:8px">2</span></button>
+        <button class="o-btn o-btn--outline o-btn--sm" title="Notifications" style="padding:5px 8px;position:relative">${icon("bell", 13)}<span class="tnum" style="position:absolute;top:-3px;right:-3px;min-width:16px;height:16px;padding:0 2px;display:grid;place-items:center;font-size:9.5px;font-weight:600;color:#fff;background:var(--st-blocked);border-radius:8px">2</span></button>
         <div class="action-pill" role="group" aria-label="Workspace controls">
           <button class="pill-seg run" title="Run all agents">${icon("play", 13)}</button>
           <span class="pill-div"></span>
@@ -202,7 +202,7 @@
         <div style="display:flex;align-items:center;gap:7px;padding:5px 8px;background:var(--panel-2);border:1px solid var(--hair);border-radius:var(--r-sm)">${icon("search", 13, "color:var(--ink-4)")}<span style="flex:1;color:var(--ink-4);font-size:11.5px">filter agents…</span></div>
       </div>
       <div class="scroll-y oc-side-scroll" style="flex:1;padding:6px 0">${PROJECTS.map(projectGroup).join("")}</div>
-      <div style="padding:10px;border-top:1px solid var(--hair);display:flex;gap:8px"><button class="btn ghost-hair" style="flex:1;justify-content:center">${icon("folder", 13)}Add project</button><button class="btn primary" style="padding:5px 11px">${icon("bolt", 13)}Spawn</button></div>
+      <div style="padding:10px;border-top:1px solid var(--hair);display:flex;gap:8px"><button class="o-btn o-btn--outline o-btn--sm" style="flex:1;justify-content:center">${icon("folder", 13)}Add project</button><button class="o-btn o-btn--default o-btn--sm" style="padding:5px 11px">${icon("bolt", 13)}Spawn</button></div>
     </aside>`;
   }
 
@@ -213,12 +213,12 @@
     const count = (s) => AGENTS.filter((a) => a.status === s).length;
     const stat = (n, label, color, pulse) => `<div style="display:flex;flex-direction:column;gap:2px;padding-right:20px"><div style="display:flex;align-items:baseline;gap:6px"><span class="disp tnum" style="font-size:24px;font-weight:600;color:${color};line-height:1">${n}</span>${pulse ? `<span class="dot running" style="background:${color}"></span>` : ""}</div><span class="up" style="font-size:9px;color:var(--ink-3)">${label}</span></div>`;
     const VIZ = [["grid", "Grid", true], ["columns", "Board"], ["graph", "Graph"], ["timeline", "Timeline"]];
-    const vizBtn = (v) => `<button class="btn" style="padding:4px 9px;border-radius:var(--r-sm);background:${v[2] ? "var(--panel-3)" : "transparent"};color:${v[2] ? "var(--ink)" : "var(--ink-3)"};box-shadow:${v[2] ? "0 0 0 1px var(--hair-2)" : "none"}">${icon(v[0], 13, v[2] ? "color:var(--accent)" : "")}${v[1]}</button>`;
+    const vizBtn = (v) => `<button class="o-seg__opt" role="radio" aria-checked="${v[2] ? "true" : "false"}">${icon(v[0], 13, v[2] ? "color:var(--accent)" : "")}${v[1]}</button>`;
     return `<div style="display:flex;flex-direction:column;min-height:0;background:var(--panel-2);flex:1">
       <div style="display:flex;align-items:center;padding:14px 18px;border-bottom:1px solid var(--hair);background:var(--panel)">
         <div style="margin-right:24px"><div class="disp" style="font-size:16px;font-weight:600;letter-spacing:-.02em;margin:0">Orchestrator</div><span style="font-size:10.5px;color:var(--ink-3)">${AGENTS.length} agents across ${PROJECTS.length} projects · ${ORG}</span></div>
         ${stat(count("running"), "Running", "var(--st-running)", true)}${stat(count("blocked"), "Need you", "var(--st-blocked)")}${stat(count("waiting") + count("queued"), "Waiting", "var(--st-waiting)")}${stat(count("done"), "Done", "var(--st-done)")}
-        <div style="margin-left:auto;display:flex;align-items:center;gap:8px"><div style="display:flex;gap:2px;padding:3px;background:var(--panel-2);border-radius:var(--r-md);border:1px solid var(--hair)">${VIZ.map(vizBtn).join("")}</div><button class="btn primary">${icon("bolt", 13)}Spawn</button></div>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:8px"><div class="o-seg o-seg--xs" role="radiogroup">${VIZ.map(vizBtn).join("")}</div><button class="o-btn o-btn--default o-btn--sm">${icon("bolt", 13)}Spawn</button></div>
       </div>
       <div class="scroll-y oc-grid-scroll" style="flex:1"><div style="display:grid;gap:14px;padding:18px;grid-template-columns:repeat(auto-fill, minmax(320px, 1fr));align-content:start">${AGENTS.map(agentCard).join("")}</div></div>
     </div>`;

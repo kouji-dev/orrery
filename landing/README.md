@@ -21,6 +21,20 @@ is what ships.
 | `install.ps1` | The same for Windows (`irm https://orrery.kouji.dev/install.ps1 \| iex`), into `~\.orrery\bin`. Tested by `harness/install/test/fake-release.ps1`. |
 | `og.png` | Generated — `node scripts/landing/gen-og.mjs`. 1200x630 Open Graph card, same tokens and epicycle mark as the site. |
 
+## Design system
+
+Every page links `css/tokens.css`, `css/base.css` and `css/components.css`: committed copies of
+`ui/styles/` (`@orrery/styles`, decision 0010), each headed with its source. Pages define no tokens and
+no buttons/chips/cards of their own, only page layout; use the `.o-*` classes.
+
+```bash
+node scripts/landing-styles.mjs           # refresh landing/css from ui/styles
+node scripts/landing-styles.mjs --check   # exit 1 when a copy is stale
+```
+
+Run it after any change under `ui/styles/`. The site deploys the folder as-is (no build step), so the
+copy has to be committed.
+
 Brand: Space Grotesk + JetBrains Mono, on the app's own purple `#a855f7` /
 cyan `#22d3ee` tokens. The mark is the epicycle (rosette) shared with the app splash.
 
