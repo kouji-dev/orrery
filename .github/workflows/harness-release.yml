@@ -198,6 +198,14 @@ jobs:
           if [[ "$TARGET" == *linux* ]]; then
             file "target/$TARGET/release/orrery" | grep -q 'statically linked'
           fi
+      - name: Smoke the binaries (aarch64 under qemu)
+        if: matrix.target == 'aarch64-unknown-linux-musl'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged tonistiigi/binfmt:latest --install arm64 >/dev/null
+          docker run --rm --platform linux/arm64             -v "$PWD/target/$TARGET/release:/b:ro" alpine:3.20             sh -c '/b/orrery --version --json && /b/orrery-relay --version'
+          file "target/$TARGET/release/orrery" | grep -q 'statically linked'
       - uses: actions/upload-artifact@v7
         with:
           name: harness-${{ matrix.target }}
