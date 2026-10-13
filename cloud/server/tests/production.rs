@@ -57,6 +57,10 @@ async fn send(
         None => req.body(Body::empty()),
     }
     .unwrap();
+    send_req(app, req).await
+}
+
+async fn send_req(app: &TestApp, req: Request<Body>) -> Resp {
     let resp = app.router().oneshot(req).await.unwrap();
     let status = resp.status();
     let headers = resp.headers().clone();
@@ -122,7 +126,8 @@ async fn sign_in_resp(app: &TestApp, email: &str) -> (Resp, String) {
         let sent = app.mailer.sent.lock().unwrap();
         magic_token_from(&sent.last().expect("a mail").2)
     };
-    let r = send(
+    // The link opens a confirm page and spends nothing (review I2)...
+    let page = send(
         app,
         Method::GET,
         &format!("/api/v1/auth/magic/verify?token={t}"),
@@ -130,6 +135,22 @@ async fn sign_in_resp(app: &TestApp, email: &str) -> (Resp, String) {
         None,
     )
     .await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+    assert!(
+        page.text
+            .contains(r#"<form method="post" action="/api/v1/auth/magic/verify">"#),
+        "{}",
+        page.text
+    );
+    // ...and its "Sign in" button POSTs the token, which signs in.
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/magic/verify")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header(header::COOKIE, browser.as_str())
+        .body(Body::from(format!("token={t}")))
+        .unwrap();
+    let r = send_req(app, req).await;
     assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.text);
     let s = r.cookie("orrery_session").unwrap();
     (r, s)
@@ -1898,9 +1919,35 @@ fn cloud_init_runs_the_node_agents_contract() {
 ",
         "      top INPUT ORRERY-IN
 ",
+        // The same in IPv6 (security review I5): Docker IPv6 opens nothing.
+        "        ip6 -N ORRERY-FWD 2>/dev/null || ip6 -F ORRERY-FWD
+",
+        "        ip6 -A ORRERY-FWD -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+",
+        "        ip6 -A ORRERY-FWD -d fe80::/10 -j DROP
+",
+        "        ip6 -A ORRERY-FWD -o \"$B\" -j DROP
+",
+        "        top6 DOCKER-USER ORRERY-FWD
+",
+        "        top6 FORWARD ORRERY-FWD
+",
+        "        ip6 -A ORRERY-IN -j DROP
+",
+        "        top6 INPUT ORRERY-IN
+",
     ] {
         assert!(ud.contains(line), "missing {line:?}");
     }
+    // Idempotent: every chain is flushed when it exists, every jump removed
+    // before it is put first again.
+    let sh_body = orrery_cloud::provider::DOCKER_USER_SH;
+    for chain in ["ORRERY-FWD", "ORRERY-IN"] {
+        assert!(sh_body.contains(&format!("ipt -N {chain} 2>/dev/null || ipt -F {chain}")));
+        assert!(sh_body.contains(&format!("ip6 -N {chain} 2>/dev/null || ip6 -F {chain}")));
+    }
+    assert!(sh_body.contains("while ip6 -D \"$1\" -i \"$B\" -j \"$2\" 2>/dev/null; do :; done"));
+    assert!(!sh_body.contains("ip6 -A INPUT") && !sh_body.contains("ip6 -A FORWARD"));
     assert!(!ud.contains("LOG"), "no LOG rule");
     assert!(
         ud.contains(
@@ -2194,7 +2241,9 @@ async fn stripe_mock_full_flow_customer_checkout_webhook_subscription_cancel() {
         .await
         .expect("subscription (price_data)");
     assert!(sub2.starts_with("sub_"), "{sub2}");
-    s.end_item(&sub).await.expect("cancel, prorated, invoiced now");
+    s.end_item(&sub)
+        .await
+        .expect("cancel, prorated, invoiced now");
     assert!(
         stripe(None).add_item(&customer, &line).await.is_err(),
         "no price and no product: refused before any call"
@@ -2234,7 +2283,10 @@ async fn stripe_mock_full_flow_customer_checkout_webhook_subscription_cancel() {
         r.text
     );
     let cust = one_string(&app, "SELECT customer_id FROM billing_customers").await;
-    assert!(cust.starts_with("cus_"), "the customer is stripe-mock's: {cust}");
+    assert!(
+        cust.starts_with("cus_"),
+        "the customer is stripe-mock's: {cust}"
+    );
 
     let pm = stripe_fixture(&base, "/v1/payment_methods/pm_card_visa").await;
     assert_eq!(pm["object"], "payment_method", "{pm}");
@@ -2256,7 +2308,10 @@ async fn stripe_mock_full_flow_customer_checkout_webhook_subscription_cancel() {
     let r = get(&app, "/api/v1/billing", Some(&web)).await;
     assert_eq!(r.body["items"].as_array().unwrap().len(), 1, "{}", r.text);
     let ext = one_string(&app, "SELECT external_id FROM billing_items").await;
-    assert!(ext.starts_with("sub_"), "the subscription is stripe-mock's: {ext}");
+    assert!(
+        ext.starts_with("sub_"),
+        "the subscription is stripe-mock's: {ext}"
+    );
     let r = call(
         &app,
         Method::DELETE,
@@ -2272,7 +2327,14 @@ async fn stripe_mock_full_flow_customer_checkout_webhook_subscription_cancel() {
     // 3. Failed invoice → past due; paid → ok; a subscription deleted in Stripe ends its line.
     let inv = stripe_fixture(&base, "/v1/invoices/in_1").await;
     assert_eq!(inv["object"], "invoice", "{inv}");
-    let (_, b) = stripe_hook(&app, &base, "invoice.payment_failed", inv.clone(), "evt_failed").await;
+    let (_, b) = stripe_hook(
+        &app,
+        &base,
+        "invoice.payment_failed",
+        inv.clone(),
+        "evt_failed",
+    )
+    .await;
     assert_eq!(b["handled"], true, "{b}");
     let r = get(&app, "/api/v1/billing", Some(&web)).await;
     assert_eq!(r.body["status"], "past_due", "{}", r.text);
@@ -2359,7 +2421,10 @@ async fn stripe_hook(
     let b = axum::body::to_bytes(resp.into_body(), 1 << 20)
         .await
         .unwrap();
-    (st, serde_json::from_slice::<Value>(&b).unwrap_or(Value::Null))
+    (
+        st,
+        serde_json::from_slice::<Value>(&b).unwrap_or(Value::Null),
+    )
 }
 
 /// The real Hetzner client and the real provisioner against the fake
@@ -2385,7 +2450,10 @@ async fn fake_hetzner_answers_the_real_client_and_the_provisioner() {
         .server_status("1")
         .await
         .expect_err("a wrong token is refused");
-    assert!(e.contains("401") && e.contains("unable to authenticate"), "{e}");
+    assert!(
+        e.contains("401") && e.contains("unable to authenticate"),
+        "{e}"
+    );
 
     let h = Hetzner::with_base("htok".into(), base.clone(), http());
     let fw = h
@@ -2421,7 +2489,10 @@ async fn fake_hetzner_answers_the_real_client_and_the_provisioner() {
         .await
         .unwrap();
     assert!(info.ipv4.is_some());
-    assert_eq!(h.server_status(&info.id).await.unwrap(), ServerStatus::Running);
+    assert_eq!(
+        h.server_status(&info.id).await.unwrap(),
+        ServerStatus::Running
+    );
     h.power_off(&info.id).await.unwrap();
     assert_eq!(h.server_status(&info.id).await.unwrap(), ServerStatus::Off);
     h.power_on(&info.id).await.unwrap();
@@ -2429,10 +2500,16 @@ async fn fake_hetzner_answers_the_real_client_and_the_provisioner() {
     let e = h.delete_firewall(&fw).await.expect_err("still attached");
     assert!(e.contains("409") && e.contains("in use"), "{e}");
     h.destroy(&info.id).await.unwrap();
-    h.destroy(&info.id).await.expect("already gone counts as deleted");
+    h.destroy(&info.id)
+        .await
+        .expect("already gone counts as deleted");
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    h.delete_firewall(&fw).await.expect("detached after the delete");
-    h.delete_firewall(&fw).await.expect("already gone counts as deleted");
+    h.delete_firewall(&fw)
+        .await
+        .expect("detached after the delete");
+    h.delete_firewall(&fw)
+        .await
+        .expect("already gone counts as deleted");
 
     // The provisioner: POST /instances → firewall + server on the fake → installing;
     // DELETE → the server and then its firewall deleted on the fake.
@@ -2453,7 +2530,9 @@ async fn fake_hetzner_answers_the_real_client_and_the_provisioner() {
     let iid = r.body["id"].as_str().unwrap().to_string();
     let mut st = String::new();
     for _ in 0..100 {
-        st = get(&app, &format!("/api/v1/instances/{iid}"), Some(&web)).await.body["state"]
+        st = get(&app, &format!("/api/v1/instances/{iid}"), Some(&web))
+            .await
+            .body["state"]
             .as_str()
             .unwrap_or_default()
             .to_string();
@@ -2474,7 +2553,11 @@ async fn fake_hetzner_answers_the_real_client_and_the_provisioner() {
     let server = &world["servers"][0];
     assert_eq!(server["server_type"]["name"], "cx23", "{world}");
     assert_eq!(server["labels"]["orrery-instance"], iid.as_str(), "{world}");
-    assert_eq!(world["firewalls"][0]["rules"], json!([]), "no inbound rule: {world}");
+    assert_eq!(
+        world["firewalls"][0]["rules"],
+        json!([]),
+        "no inbound rule: {world}"
+    );
     let r = call(
         &app,
         Method::DELETE,
@@ -2508,14 +2591,23 @@ async fn fake_hetzner_answers_the_real_client_and_the_provisioner() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|c| format!("{} {} {}", c["method"].as_str().unwrap(), c["path"].as_str().unwrap(), c["status"]))
+        .map(|c| {
+            format!(
+                "{} {} {}",
+                c["method"].as_str().unwrap(),
+                c["path"].as_str().unwrap(),
+                c["status"]
+            )
+        })
         .collect();
     assert!(
-        seen.iter().any(|c| c.starts_with("DELETE /servers/") && c.ends_with(" 200")),
+        seen.iter()
+            .any(|c| c.starts_with("DELETE /servers/") && c.ends_with(" 200")),
         "{seen:?}"
     );
     assert!(
-        seen.iter().any(|c| c.starts_with("DELETE /firewalls/") && c.ends_with(" 204")),
+        seen.iter()
+            .any(|c| c.starts_with("DELETE /firewalls/") && c.ends_with(" 204")),
         "the firewall goes once Hetzner lets go of it: {seen:?}"
     );
 }

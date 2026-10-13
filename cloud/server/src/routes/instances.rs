@@ -286,6 +286,11 @@ pub async fn create(
         .db
         .call(move |c| {
             let tx = c.transaction()?;
+            // Security review M5: in the same transaction as the insert, so a
+            // closure either sees this instance (and waits) or refuses it.
+            if crate::db::is_closing(&tx, &account_id)? {
+                return Err(account_closing());
+            }
             super::ssh::check_key_ids(&tx, &account_id, &ssh_keys)?;
             let taken: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM instances WHERE account_id = ?1 AND name = ?2 AND state != 'destroyed')",
@@ -486,6 +491,29 @@ async fn drop_firewall(state: &AppState, instance_id: &str) {
     });
 }
 
+/// Why a provision stopped for an account being closed.
+const CLOSING_ABORT: &str =
+    "the account is being closed: nothing was left running and billing stopped";
+
+/// 409 `account_closing` (security review M5).
+fn account_closing() -> ApiError {
+    ApiError::conflict(
+        "account_closing",
+        "this account is being closed: no instance can be created; nothing changed",
+    )
+}
+
+/// Whether the account is being closed (or gone). A database error counts as
+/// closing: the provisioner then stops rather than make a server it may miss.
+async fn closing(state: &AppState, account_id: &str) -> bool {
+    let acct = account_id.to_string();
+    state
+        .db
+        .call(move |c| Ok(crate::db::is_closing(c, &acct)?))
+        .await
+        .unwrap_or(true)
+}
+
 /// creating → installing, in the background.
 pub async fn provision(state: AppState, instance_id: String, join_token: String) {
     let Ok(prov) = provider(&state) else { return };
@@ -509,6 +537,9 @@ pub async fn provision(state: AppState, instance_id: String, join_token: String)
     let Ok((account_id, size, region)) = row else {
         return;
     };
+    if closing(&state, &account_id).await {
+        return fail(&state, &instance_id, CLOSING_ABORT).await;
+    }
     // The VPS is created as the size's provider server type, which the
     // catalogue may have moved since the instance was ordered (`CLOUD_SIZES`).
     let Some(server_type) = find_size(&size).map(|s| s.server_type.clone()) else {
@@ -575,10 +606,14 @@ pub async fn provision(state: AppState, instance_id: String, join_token: String)
         user_data,
         labels: BTreeMap::from([
             ("orrery-instance".into(), instance_id.clone()),
-            ("orrery-account".into(), account_id),
+            ("orrery-account".into(), account_id.clone()),
         ]),
         firewall_ids,
     };
+    // The last moment before a server exists: an account being closed gets none.
+    if closing(&state, &account_id).await {
+        return fail(&state, &instance_id, CLOSING_ABORT).await;
+    }
     let info = match prov.create_server(req).await {
         Ok(i) => i,
         Err(e) => {
@@ -592,28 +627,45 @@ pub async fn provision(state: AppState, instance_id: String, join_token: String)
     };
     let now = state.now();
     let (iid, sid, ip) = (instance_id.clone(), info.id.clone(), info.ipv4.clone());
-    let current: Option<String> = state
+    let acct = account_id.clone();
+    let current: Option<(String, bool)> = state
         .db
         .call(move |c| {
             c.execute(
                 "UPDATE instances SET provider_server_id = ?1, ipv4 = ?2 WHERE id = ?3",
                 params![sid, ip, iid],
             )?;
-            let st: String =
-                c.query_row("SELECT state FROM instances WHERE id = ?1", [&iid], |r| {
+            let st: Option<String> = c
+                .query_row("SELECT state FROM instances WHERE id = ?1", [&iid], |r| {
                     r.get(0)
-                })?;
-            if st == "creating" {
+                })
+                .optional()?;
+            let Some(st) = st else { return Ok(None) };
+            let closing = crate::db::is_closing(c, &acct)?;
+            if st == "creating" && !closing {
                 add_step(c, &iid, "creating", &format!("server {sid} created"), now)?;
             }
-            Ok(Some(st))
+            Ok(Some((st, closing)))
         })
         .await
         .unwrap_or(None);
-    if current.as_deref() == Some("destroyed") {
-        // Destroyed while we waited for the provider.
-        let _ = prov.destroy(&info.id).await;
-        return;
+    match current {
+        // Destroyed while we waited for the provider, or the account (and
+        // the row with it) is gone: nothing may keep this server.
+        Some((st, _)) if st == "destroyed" => {
+            let _ = prov.destroy(&info.id).await;
+            return;
+        }
+        None => {
+            if let Err(e) = prov.destroy(&info.id).await {
+                tracing::error!(server = %info.id, instance = %instance_id, error = %e,
+                    "the instance's row is gone; could not delete its server, delete it by hand");
+            }
+            return;
+        }
+        // The account began closing while the server was made (M5).
+        Some((_, true)) => return fail(&state, &instance_id, CLOSING_ABORT).await,
+        Some(_) => {}
     }
     for _ in 0..state.cfg.provision_max_polls {
         match prov.server_status(&info.id).await {

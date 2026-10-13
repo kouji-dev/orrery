@@ -258,8 +258,19 @@ control plane, or uses the instance to attack others.
 - `POST /sessions` refuses a `repo` starting with `-` and a `branch` that `git check-ref-format
   --branch` would refuse or that starts with `-`, so neither reaches `git` as an option (review L3,
   server half, fixed 2026-10-13; `server/routes/commands.rs:83`, `:96`). Test:
-  `routes::commands::tests::repo_and_branch_are_never_git_options`. The node side (`--` before
-  positionals) is tracked separately.
+  `routes::commands::tests::repo_and_branch_are_never_git_options`. Node half (review L3, fixed
+  2026-10-13): `prepare_as` checks both before git runs (`cli/node_sessions.rs` `check_repo`,
+  `check_branch`) — `repo` is an `https://`/`ssh://` URL, `git@host:path` or an absolute path, never
+  a leading `-`, a control character, `<transport>::`, `file://`, `http://` or `git://`; `branch`
+  follows `check-ref-format --branch` — and every git call puts `--` before its positionals.
+  Local paths are not confined to the workspace root: a personal node is asked for the person's
+  own repositories wherever they are. Test:
+  `node_sessions::tests::repo_and_branch_from_the_cloud_are_checked_before_git_sees_them`.
+- The retention sweep reads a session's git state as root with `-c safe.directory=<that
+  workspace>` (exact path, never `*`), `core.fsmonitor=false` and `core.hooksPath=/dev/null`
+  (`cli/node_limits.rs` `host_git`), and a state git cannot read counts as unpushed work, so the
+  session is kept and flagged, never removed (review L9, fixed 2026-10-13). Test:
+  `node_limits::tests::unpushed_reads_another_owners_workspace_and_unknown_counts_as_work`.
 - Hardened (2026-10-13, `runner/runner.rs:1268-1318`, README "Hardening"): uid 1000 whatever the
   image says (`:660`), `CapDrop ALL` with nothing added (`:1302`), `no-new-privileges` (`:1304`,
   so the image's passwordless `sudo` no longer works), Docker's default seccomp, not privileged
@@ -276,7 +287,17 @@ control plane, or uses the instance to attack others.
   instance — public, private, every Docker gateway — is dropped (`:515`), so an open port 22
   is not open to a session; replies to what the host opened (the node's published port) pass.
   No LOG rule. Verified on Ubuntu 24.04 + Docker 29.1.3 under cloud-init
-  (`docs/stack-walkthrough.md` "Session bridges walled off").
+  (`docs/stack-walkthrough.md` "Session bridges walled off"). The same two chains are written in
+  `ip6tables` (review I5, fixed 2026-10-13): `ORRERY-FWD` drops `fe80::/10` and `-o orr+`, jumped
+  from `DOCKER-USER` and `FORWARD`; `ORRERY-IN` from `INPUT` — so turning on Docker IPv6 opens
+  nothing. Test: `production::cloud_init_runs_the_node_agents_contract`.
+- Account closure cannot race instance creation (review M5, fixed 2026-10-13): migration
+  `0006_account_closing` adds `accounts.closing_at`; `db::mark_closing` sets it atomically with the
+  "no instance still being created" check, `POST /instances` refuses a closing account with
+  `409 account_closing` in the insert's own transaction, and the provisioner checks before the
+  firewall, before the server and after it (a gone row or a closing account → the server is
+  deleted, the instance failed, billing stopped). Test:
+  `api::instance_creation_refused_while_the_account_is_closing`.
 - Users are isolated by instance: two accounts never share a VPS (decision 0005 §5).
 
 **Open.** Egress is unrestricted by design for now (decision 0008 §2) except the instance and its

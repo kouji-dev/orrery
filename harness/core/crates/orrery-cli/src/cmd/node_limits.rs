@@ -207,27 +207,90 @@ pub fn removal_soon(retain_days: u64) -> Diagnosis {
 
 /// What in `workspace` is not pushed: uncommitted changes, or commits no
 /// remote has. `None` when everything is pushed (or it is not a git
-/// repository: nothing of git's to lose).
+/// repository: nothing of git's to lose). When git cannot read the state
+/// (security review L9: a root node reading a workspace owned by uid 1000),
+/// the answer is "unknown", which counts as work: a session whose state could
+/// not be read is never removed.
 #[must_use]
 pub fn unpushed(workspace: &Path) -> Option<String> {
-    let git = |args: &[&str]| -> Option<String> {
-        let out = std::process::Command::new("git")
-            .arg("-C")
-            .arg(workspace)
-            .args(args)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .output()
-            .ok()?;
-        out.status
-            .success()
-            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    read_unpushed(workspace, false)
+}
+
+/// `-c safe.directory=<this>`: the workspace's real path, as git compares it
+/// (forward slashes, no `\\?\` prefix on Windows). Exact, never `*`.
+#[must_use]
+pub fn safe_directory(workspace: &Path) -> String {
+    let real = workspace
+        .canonicalize()
+        .unwrap_or_else(|_| workspace.to_path_buf());
+    let text = real.display().to_string();
+    if cfg!(windows) {
+        text.trim_start_matches(r"\\?\").replace('\\', "/")
+    } else {
+        text
+    }
+}
+
+/// A host-side git command on a session's workspace: trusted for this one
+/// directory only, with no fsmonitor or hooks of the repository's own.
+#[must_use]
+pub fn host_git(workspace: &Path) -> std::process::Command {
+    let mut cmd = std::process::Command::new("git");
+    cmd.arg("-c")
+        .arg(format!("safe.directory={}", safe_directory(workspace)))
+        .args([
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ])
+        .arg("-C")
+        .arg(workspace)
+        .env("GIT_TERMINAL_PROMPT", "0");
+    cmd
+}
+
+fn read_unpushed(workspace: &Path, other_owner: bool) -> Option<String> {
+    if !workspace.join(".git").exists() {
+        return None;
+    }
+    let git = |args: &[&str]| -> Result<String, String> {
+        let mut cmd = host_git(workspace);
+        if other_owner {
+            cmd.env("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1");
+        }
+        let out = cmd.args(args).output().map_err(|e| e.to_string())?;
+        if out.status.success() {
+            Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .next()
+                .unwrap_or("git failed")
+                .trim()
+                .to_owned())
+        }
     };
-    git(&["rev-parse", "--git-dir"])?;
-    let dirty = git(&["status", "--porcelain"]).unwrap_or_default();
+    let unknown = |why: String| Some(format!("its git state could not be read: {why}"));
+    if let Err(why) = git(&["rev-parse", "--git-dir"]) {
+        return unknown(why);
+    }
+    let dirty = match git(&["status", "--porcelain"]) {
+        Ok(d) => d,
+        Err(why) => return unknown(why),
+    };
     let files = dirty.lines().filter(|l| !l.trim().is_empty()).count();
-    let ahead = git(&["rev-list", "--count", "HEAD", "--not", "--remotes"])
-        .and_then(|n| n.parse::<u64>().ok())
-        .unwrap_or(0);
+    // No commit yet (an unborn branch): nothing ahead of anything.
+    let ahead = if git(&["rev-parse", "-q", "--verify", "HEAD"]).is_err() {
+        0
+    } else {
+        match git(&["rev-list", "--count", "HEAD", "--not", "--remotes"])
+            .and_then(|n| n.parse::<u64>().map_err(|e| e.to_string()))
+        {
+            Ok(n) => n,
+            Err(why) => return unknown(why),
+        }
+    };
     match (files, ahead) {
         (0, 0) => None,
         (0, n) => Some(format!(
@@ -754,6 +817,39 @@ mod tests {
         git(&["commit", "-q", "-m", "a"]);
         assert_eq!(unpushed(ws).as_deref(), Some("1 commit not pushed"));
         assert_eq!(unpushed(&ws.join("nowhere")), None);
+    }
+
+    /// Security review L9: a root node reads a workspace owned by uid 1000.
+    /// git's ownership check is passed for that one directory, and a state
+    /// git cannot read counts as work, never as "nothing to lose".
+    #[test]
+    fn unpushed_reads_another_owners_workspace_and_unknown_counts_as_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+        let git = |args: &[&str]| {
+            assert!(
+                std::process::Command::new("git")
+                    .arg("-C")
+                    .arg(ws)
+                    .args(args)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(ws.join("a.txt"), "a").unwrap();
+        // Owned by someone else: still read, thanks to the exact safe.directory.
+        assert_eq!(read_unpushed(ws, true).as_deref(), Some("1 file changed"));
+        let safe = safe_directory(ws);
+        assert_ne!(safe, "*");
+        assert!(!safe.contains('\\'), "{safe}");
+        // A repository git cannot read: unknown, which keeps the session.
+        let broken = tempfile::tempdir().unwrap();
+        std::fs::write(broken.path().join(".git"), "gitdir: /nowhere/at/all\n").unwrap();
+        let said = unpushed(broken.path()).expect("unknown is work");
+        assert!(said.contains("could not be read"), "{said}");
+        assert_eq!(sweep(30 * DAY, 14, Some(&said)), Sweep::Flag(said.clone()));
     }
 
     #[test]

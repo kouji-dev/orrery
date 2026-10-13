@@ -123,6 +123,98 @@ pub fn is_url(repo: &str) -> bool {
     repo.contains("://") || (repo.starts_with("git@") && repo.contains(':'))
 }
 
+/// `repo` from `sessions.new`, checked before git sees it (security review
+/// L3): an `https://` or `ssh://` URL, `git@host:path`, or an absolute path
+/// on this machine. Never an option (a leading `-`), a control character, or
+/// another transport (`file://`, `ext::`, `http://`, `git://`).
+///
+/// # Errors
+///
+/// What is wrong with it, naming the field.
+pub fn check_repo(repo: &str) -> Result<(), String> {
+    let refuse = |why: &str| {
+        Err(format!(
+            "`repo` refused: {why} (got `{}`); name an https:// or ssh:// URL, git@host:path, or an absolute path on the machine",
+            repo.escape_default()
+        ))
+    };
+    if repo.starts_with('-') {
+        return refuse("it starts with `-`, which git would read as an option");
+    }
+    if repo.chars().any(char::is_control) {
+        return refuse("it holds a control character");
+    }
+    if repo.contains("::") {
+        return refuse("a git remote helper (`<transport>::`) is not allowed");
+    }
+    if let Some((scheme, rest)) = repo.split_once("://") {
+        if !matches!(scheme.to_ascii_lowercase().as_str(), "https" | "ssh") {
+            return refuse(&format!("the scheme `{scheme}://` is not allowed"));
+        }
+        if rest.is_empty() || rest.starts_with('-') || rest.starts_with('/') {
+            return refuse("the URL names no host");
+        }
+        return Ok(());
+    }
+    if let Some(rest) = repo.strip_prefix("git@") {
+        let host = rest.split(':').next().unwrap_or("");
+        if host.is_empty() || host.starts_with('-') || host.contains('/') || !rest.contains(':') {
+            return refuse("`git@host:path` needs a host and a path");
+        }
+        return Ok(());
+    }
+    if !Path::new(repo).is_absolute() {
+        return refuse("a path must be absolute");
+    }
+    Ok(())
+}
+
+/// `branch` from `sessions.new`, checked as `git check-ref-format --branch`
+/// would (security review L3), so it can never be read as an option.
+///
+/// # Errors
+///
+/// What is wrong with it, naming the field.
+pub fn check_branch(branch: &str) -> Result<(), String> {
+    let refuse = |why: &str| {
+        Err(format!(
+            "`branch` refused: {why} (got `{}`); name a branch such as `main` or `feature/x`",
+            branch.escape_default()
+        ))
+    };
+    if branch.is_empty() {
+        return refuse("it is empty");
+    }
+    if branch.len() > 255 {
+        return refuse("it is longer than 255 bytes");
+    }
+    if branch.starts_with('-') {
+        return refuse("it starts with `-`, which git would read as an option");
+    }
+    if branch == "@" {
+        return refuse("it names no branch");
+    }
+    if branch
+        .chars()
+        .any(|c| c.is_control() || matches!(c, ' ' | '~' | '^' | ':' | '?' | '*' | '[' | '\\'))
+    {
+        return refuse("it holds a space, a control character or one of `~ ^ : ? * [ \\`");
+    }
+    if branch.contains("..") || branch.contains("@{") || branch.contains("//") {
+        return refuse("it holds `..`, `@{` or `//`");
+    }
+    if branch.starts_with('/') || branch.ends_with('/') || branch.ends_with('.') {
+        return refuse("it starts or ends with `/`, or ends with `.`");
+    }
+    if branch
+        .split('/')
+        .any(|part| part.starts_with('.') || part.ends_with(".lock"))
+    {
+        return refuse("a part starts with `.` or ends with `.lock`");
+    }
+    Ok(())
+}
+
 /// `https://github.com/o/r.git` → `r-<hash>`: one clone per URL.
 #[must_use]
 pub fn clone_dir_name(url: &str) -> String {
@@ -232,6 +324,10 @@ pub fn prepare_as(
             ..Prepared::default()
         });
     };
+    check_repo(repo)?;
+    if let Some(branch) = spec.branch.as_deref() {
+        check_branch(branch)?;
+    }
     let (source, base) = if is_url(repo) {
         let dir = root.join("repos").join(clone_dir_name(repo));
         if dir.join(".git").exists() {
@@ -239,7 +335,7 @@ pub fn prepare_as(
         } else {
             std::fs::create_dir_all(root.join("repos"))
                 .map_err(|e| format!("{}: {e}", root.display()))?;
-            git(None, &["clone", "-q", repo, &dir.display().to_string()]).map_err(|e| {
+            git(None, &["clone", "-q", "--", repo, &dir.display().to_string()]).map_err(|e| {
                 format!("{e}\n  is the URL right, and can this machine reach it? A private repository needs the machine's git credentials")
             })?;
         }
@@ -291,6 +387,7 @@ pub fn prepare_as(
             "-q",
             "-b",
             &branch,
+            "--",
             &workspace.display().to_string(),
             &base,
         ],
@@ -331,12 +428,12 @@ fn has_branch(source: &Path, branch: &str) -> bool {
 fn undo_worktree(source: &Path, workspace: &Path, branch: &str, had_branch: bool, had_dir: bool) {
     if !had_dir {
         let ws = workspace.display().to_string();
-        let _ = git(Some(source), &["worktree", "remove", "--force", &ws]);
+        let _ = git(Some(source), &["worktree", "remove", "--force", "--", &ws]);
         let _ = std::fs::remove_dir_all(workspace);
         let _ = git(Some(source), &["worktree", "prune"]);
     }
     if !had_branch && has_branch(source, branch) {
-        let _ = git(Some(source), &["branch", "-D", branch]);
+        let _ = git(Some(source), &["branch", "-D", "--", branch]);
     }
 }
 
@@ -374,7 +471,14 @@ fn clone_for(
     let ws = workspace.display().to_string();
     git(
         None,
-        &["clone", "-q", "--local", &source.display().to_string(), &ws],
+        &[
+            "clone",
+            "-q",
+            "--local",
+            "--",
+            &source.display().to_string(),
+            &ws,
+        ],
     )
     .map_err(|e| why_not_made(&e, "HEAD", &workspace))?;
     if is_url(repo) {
@@ -385,15 +489,22 @@ fn clone_for(
             &[
                 "fetch",
                 "-q",
+                "--",
                 &source.display().to_string(),
                 "+refs/remotes/origin/*:refs/remotes/origin/*",
             ],
         )?;
-        git(Some(&workspace), &["remote", "set-url", "origin", repo])?;
+        git(
+            Some(&workspace),
+            &["remote", "set-url", "--", "origin", repo],
+        )?;
     }
     let base = branch.map_or_else(|| "origin/HEAD".to_owned(), |b| format!("origin/{b}"));
     let name = branch_for(tag);
-    if let Err(e) = git(Some(&workspace), &["checkout", "-q", "-b", &name, &base]) {
+    if let Err(e) = git(
+        Some(&workspace),
+        &["checkout", "-q", "-b", &name, &base, "--"],
+    ) {
         let _ = std::fs::remove_dir_all(&workspace);
         return Err(why_not_made(&e, &base, &workspace));
     }
@@ -421,7 +532,7 @@ impl Prepared {
         let to = branch_for(id);
         if git(
             Some(&self.workspace),
-            &["branch", "-m", &branch_for(tag), &to],
+            &["branch", "-m", "--", &branch_for(tag), &to],
         )
         .is_ok()
         {
@@ -443,10 +554,11 @@ impl Prepared {
                         "worktree",
                         "remove",
                         "--force",
+                        "--",
                         &self.workspace.display().to_string(),
                     ],
                 );
-                let _ = git(Some(source), &["branch", "-D", &repo.branch]);
+                let _ = git(Some(source), &["branch", "-D", "--", &repo.branch]);
             }
             _ => {
                 let _ = std::fs::remove_dir_all(&self.workspace);
@@ -2920,6 +3032,63 @@ mod gap_tests {
             seen[1]["pushed"],
             serde_json::json!({ "branch": "agent/s1", "pr_url": "https://github.com/o/r/pull/7" })
         );
+    }
+
+    /// Security review L3: `repo` and `branch` come from the cloud; neither
+    /// may reach git as an option or name another transport.
+    #[test]
+    fn repo_and_branch_from_the_cloud_are_checked_before_git_sees_them() {
+        for ok in [
+            "https://github.com/o/r.git",
+            "ssh://git@github.com/o/r.git",
+            "git@github.com:o/r.git",
+        ] {
+            assert_eq!(check_repo(ok), Ok(()), "{ok}");
+        }
+        let here = std::env::temp_dir().display().to_string();
+        assert_eq!(check_repo(&here), Ok(()));
+        for bad in [
+            "--upload-pack=touch /tmp/x",
+            "-c",
+            "ext::sh -c touch% /tmp/x",
+            "file:///etc",
+            "http://example.com/r.git",
+            "git://example.com/r.git",
+            "https://-oProxyCommand=x/r",
+            "git@-oProxyCommand=x:r",
+            "relative/path",
+            "https://example.com/r\n.git",
+        ] {
+            let why = check_repo(bad).unwrap_err();
+            assert!(why.starts_with("`repo` refused"), "{bad}: {why}");
+        }
+        for ok in ["main", "feature/x", "release-1.2", "agent/0199e0c1"] {
+            assert_eq!(check_branch(ok), Ok(()), "{ok}");
+        }
+        for bad in [
+            "-b", "--orphan", "a..b", "a@{1}", "@", "a b", "a\tb", "a:b", "a~1", "a^", "a*", "a[x",
+            "a\\b", "/a", "a/", "a.", "a//b", ".hidden", "x/.y", "x.lock", "",
+        ] {
+            let why = check_branch(bad).unwrap_err();
+            assert!(why.starts_with("`branch` refused"), "{bad:?}: {why}");
+        }
+        // Refused before git runs: nothing is cloned or made.
+        let root = tempfile::tempdir().unwrap();
+        let spec = NewSession {
+            repo: Some("--upload-pack=touch /tmp/x".into()),
+            ..NewSession::default()
+        };
+        let why = prepare(&spec, root.path(), "t1", None).unwrap_err();
+        assert!(why.contains("`repo` refused"), "{why}");
+        let spec = NewSession {
+            repo: Some(here),
+            branch: Some("--orphan".into()),
+            ..NewSession::default()
+        };
+        let why = prepare(&spec, root.path(), "t1", None).unwrap_err();
+        assert!(why.contains("`branch` refused"), "{why}");
+        assert!(!root.path().join("repos").exists());
+        assert!(!root.path().join("worktrees").exists());
     }
 
     /// Found running the stack: a repository path whose own `.git` was half

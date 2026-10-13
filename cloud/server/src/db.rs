@@ -25,6 +25,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0005_signin_binding",
         include_str!("../migrations/0005_signin_binding.sql"),
     ),
+    (
+        "0006_account_closing",
+        include_str!("../migrations/0006_account_closing.sql"),
+    ),
 ];
 
 #[derive(Clone)]
@@ -66,6 +70,63 @@ impl Db {
         .await
         .map_err(|e| ApiError::internal(format!("db task: {e}")))?
     }
+}
+
+/// Mark `account` as closing (security review M5), atomically with the check
+/// that no instance is still being created without a server: `POST
+/// /instances` and the provisioner refuse a closing account, so from here on
+/// no server can appear that the closure would miss. Idempotent (a retried
+/// closure keeps the first mark).
+///
+/// # Errors
+///
+/// 409 `instance_creating` naming the instances still being created (nothing
+/// is marked); a database error.
+pub fn mark_closing(conn: &mut Connection, account: &str, now: i64) -> ApiResult<()> {
+    let tx = conn.transaction()?;
+    let creating: Vec<String> = {
+        let mut st = tx.prepare(
+            "SELECT name FROM instances WHERE account_id = ?1 AND state = 'creating' AND provider_server_id IS NULL ORDER BY name",
+        )?;
+        let rows = st.query_map([account], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    if !creating.is_empty() {
+        return Err(ApiError::conflict(
+            "instance_creating",
+            format!(
+                "{} is still being created: wait until it is ready or failed (a minute or two), then close the account; nothing changed",
+                creating.join(", ")
+            ),
+        ));
+    }
+    tx.execute(
+        "UPDATE accounts SET closing_at = COALESCE(closing_at, ?1) WHERE id = ?2",
+        rusqlite::params![now, account],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Whether `account` is being closed (or is already gone): no instance may
+/// be created or provisioned for it.
+///
+/// # Errors
+///
+/// A database error.
+pub fn is_closing(conn: &Connection, account: &str) -> rusqlite::Result<bool> {
+    let closing: Option<Option<i64>> = conn
+        .query_row(
+            "SELECT closing_at FROM accounts WHERE id = ?1",
+            [account],
+            |r| r.get(0),
+        )
+        .map(Some)
+        .or_else(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            e => Err(e),
+        })?;
+    Ok(!matches!(closing, Some(None)))
 }
 
 fn migrate(conn: &Connection) -> rusqlite::Result<()> {

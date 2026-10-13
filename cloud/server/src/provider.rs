@@ -492,6 +492,10 @@ fn limits_toml(size: Option<&Size>) -> String {
 ///   of the host — public, private, the Docker gateways — is local, so it
 ///   lands here and is dropped. Replies to what the host opened (the node's
 ///   published-port connection to `serve`) pass.
+/// - The same two chains in `ip6tables` (security review I5), so turning on
+///   Docker IPv6 opens nothing: link-local `fe80::/10` and other session
+///   bridges dropped, jumped from `DOCKER-USER` and from `FORWARD` (Docker
+///   hooks no IPv6 `DOCKER-USER` when its own ip6tables is off).
 ///
 /// No LOG rule: nothing about a session is written to the kernel log.
 pub const DOCKER_USER_SH: &str = r#"#!/bin/sh
@@ -515,11 +519,22 @@ ipt -A ORRERY-IN -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
 ipt -A ORRERY-IN -j DROP
 top INPUT ORRERY-IN
 if command -v ip6tables >/dev/null 2>&1; then
-  ip6tables -w -N ORRERY-IN 2>/dev/null || ip6tables -w -F ORRERY-IN
-  ip6tables -w -A ORRERY-IN -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
-  ip6tables -w -A ORRERY-IN -j DROP
-  while ip6tables -w -D INPUT -i "$B" -j ORRERY-IN 2>/dev/null; do :; done
-  ip6tables -w -I INPUT 1 -i "$B" -j ORRERY-IN
+  ip6() { ip6tables -w "$@"; }
+  top6() { # as top, for IPv6
+    while ip6 -D "$1" -i "$B" -j "$2" 2>/dev/null; do :; done
+    ip6 -I "$1" 1 -i "$B" -j "$2"
+  }
+  ip6 -N ORRERY-FWD 2>/dev/null || ip6 -F ORRERY-FWD
+  ip6 -A ORRERY-FWD -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+  ip6 -A ORRERY-FWD -d fe80::/10 -j DROP
+  ip6 -A ORRERY-FWD -o "$B" -j DROP
+  ip6 -N DOCKER-USER 2>/dev/null || true
+  top6 DOCKER-USER ORRERY-FWD
+  top6 FORWARD ORRERY-FWD
+  ip6 -N ORRERY-IN 2>/dev/null || ip6 -F ORRERY-IN
+  ip6 -A ORRERY-IN -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+  ip6 -A ORRERY-IN -j DROP
+  top6 INPUT ORRERY-IN
 fi
 "#;
 
