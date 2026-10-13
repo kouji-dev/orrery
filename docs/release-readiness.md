@@ -109,7 +109,7 @@ Status legend: ✅ verified · 🟡 built, not verified end-to-end · ❌ missin
 
 ## Verdict · 2026-10-13
 
-Counted from the tables above: 43 ✅ · 17 🟡 · 3 ❌ · 1 ⏭ (`grep -c` on the state column).
+Counted from the tables above: 45 ✅ · 17 🟡 · 1 ❌ · 1 ⏭ (`grep -c` on the state column; the ❌ is the 0.25.0 rename, which waits for 0.24.10 and the user's go-ahead per their earlier instruction).
 
 **Can it be used in production today?**
 
@@ -122,8 +122,10 @@ Counted from the tables above: 43 ✅ · 17 🟡 · 3 ❌ · 1 ⏭ (`grep -c` on
   with consent settled across them. What the operator must bring: a domain and its certificate
   (`CLOUD_TLS=caddy` in `cloud/.env`), an SMTP account or a GitHub OAuth app for sign-in, the two
   secrets (`CLOUD_MASTER_KEY`, `RELAY_TOKEN`), and the runbook's backup schedule
-  (`docs/operations.md`). Known limits: GitHub sign-in has only run against mocks; macOS install and
-  the Windows startup task were not run; load was never tested.
+  (`docs/operations.md`). Known limits: GitHub sign-in ran end to end only against a stand-in GitHub (a real OAuth app is the
+  owner's step); macOS install and launchd were not run (no Mac); the relay was load-tested on one
+  machine only (`cloud/deploy/relay/README.md` "Capacity": 20 nodes × 500 clients at 10/18 ms attach,
+  8,192 clients at 151 MiB).
 - **Hosted with paid cloud instances: not yet.** The code path exists and is tested against
   recorded APIs, but every step that needs the owner's accounts is still unrun. In order:
   1. Hetzner: one manual run with a token (`POST /instances` → `ready` → session → destroy), after
@@ -136,10 +138,11 @@ Counted from the tables above: 43 ✅ · 17 🟡 · 3 ❌ · 1 ⏭ (`grep -c` on
   6. The owner's confirmation of `docs/pricing.md` and `docs/legal/*` (14 questions in entry 111),
      the landing page rework, and the ADE 0.25.0 rename after 0.24.10 ships.
 
-**Release-gate sweep (entry 140), all green after five spec fixes and one Ink fix:** cargo 765 tests /
-0 failures; vitest 1638 (web, chat, sdk, ADE) + Ink 214; ADE e2e 273 + 29; web e2e 16 + real-stack 1.
-The failures the sweep found were spec races or expectations left behind by earlier deliberate changes,
-not product bugs (commit 23a0fef).
+**Release-gate sweeps (entry 140):** first sweep green after five spec fixes and one Ink fix (commit 23a0fef). Second sweep after the security wave (commits 918655a…870031a): cargo 737 tests / 0 failures (relay 26, transport 51, runner 44, config+policy 129, tools 35, CLI platform binaries 42 + units 140, ratatui 174, cloud 96); vitest ADE 1158, chat 122, Ink 214, sdk 83, web 72; web e2e 17 + real-stack 2; ADE and web builds clean. The one failure in that sweep was a stray fake-release HTTP server an agent had left on the relay's port, stopped by PID.
+
+**Security:** a second, adversarial review (`docs/security-review-2026-10-13.md`: 2 High, 7 Medium, 9 Low, 8 Info) and every finding fixed in the same day (entries 148–163), except the live container walkthrough after the secret-scoping change, which waits for Docker (entry 158).
+
+**Since the first verdict:** the platform landing exists as a draft at `/next` (entry 143); the Windows startup task runs for real (entry 147); Stripe runs against stripe-mock and a fake Hetzner provisioner is written (entries 156–157), its rehearsal blocked only by the Docker outage; relay limits are load-tested (entry 159).
 
 ## Blockers for a real instance
 
