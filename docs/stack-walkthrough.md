@@ -289,6 +289,97 @@ Fixed on the way: a server started with the wrong master key used to run and fai
 (now refused at start, decision 166); the cloud had no bound on its drain and no Windows signal but
 Ctrl-C (decision 165). Regression tests: `cargo test -p orrery-cloud --test production -- drain rotate_key`.
 
+## Instance rehearsal on WSL (2026-10-13, no Docker Desktop)
+
+Docker Desktop's engine was hung (readiness entry 158), so the three checks it blocked ran with a
+**throwaway WSL2 distro** standing in for Hetzner: `orrery-rehearsal`, imported from Ubuntu's own
+24.04 WSL rootfs (`cloud-images.ubuntu.com/wsl/releases/24.04/current`, SHA256SUMS checked), systemd
+on, `docker.io`, `socat`, `apt-cacher-ng`, `systemd-container` from apt; unregistered afterwards.
+
+**Why the server is not the distro itself:** every WSL2 distro shares **one network namespace**
+(the user's `Ubuntu` showed the same `net:[4026531840]` and `eth0` address). cloud-init's
+`ufw default deny incoming`, Docker's rules and the bridge wall would have landed in every distro on
+the machine. So each fake Hetzner server is a **systemd-nspawn machine inside the distro**, in its own
+network namespace behind a veth: systemd as PID 1, cloud-init at boot from a NoCloud seed, from
+**Ubuntu's noble cloud image** (`ubuntu-24.04-server-cloudimg-amd64-root.tar.xz`, SHA256SUMS
+checked) — the same image family Hetzner boots. In the shared namespace only a dummy `rh0`
+(the gateway) and one `ve-fake-<id>` per running server ever existed; `iptables-save` there stayed
+empty throughout, and both links were gone at the end. The distro's own builder `dockerd` runs with
+`iptables: false, bridge: none` and builds with `--network host`.
+
+```text
+Windows host                      throwaway distro (shared netns)          nspawn machine (own netns)
+orrery-cloud 127.0.0.1:8927  <--  socat 10.77.255.1:8927 -> python.exe  <-- node, curl, docker pull
+orrery-relay 127.0.0.1:8929  <--  socat 10.77.255.1:8929   (WSL interop,     (default route via
+stripe-mock  127.0.0.1:12121      wsl_forward.py)                             its veth's .1)
+fake Hetzner 127.0.0.1:8933  -->  wsl.exe … fakehz.sh create|power|delete
+                                  registry :5055, release https :8871 (gateway CA trusted by
+                                  the image), apt cache :3142, all on 10.77.255.1 only
+```
+
+Nothing on Windows listens beyond 127.0.0.1 (no firewall rule or prompt): the distro reaches the
+cloud and the relay through `socat … EXEC:python.exe wsl_forward.py` per connection (WSL interop).
+`install.sh` takes plain http only from loopback, so the gateway serves the release over **https**
+with a dev CA the server image trusts (as the landing site would). stripe-mock is its own Windows
+build (v0.206.0, checksums checked), because Docker Desktop still held port 12111.
+
+```powershell
+wsl --import orrery-rehearsal <scratch>\wsl\orrery-rehearsal ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz --version 2
+# inside, as root: apt install docker.io socat apt-cacher-ng systemd-container (builder dockerd:
+# /etc/docker/daemon.json {"iptables": false, "ip6tables": false, "bridge": "none"} BEFORE install)
+# a static musl orrery: built inside the distro (rustup 1.95 + musl-tools, a copy of the tree, 11 min)
+python scripts/stack/stack.py up --fake-cloud --fake-boot wsl:orrery-rehearsal --dir .stack-prov `
+  --cloud-port 8927 --relay-port 8929 --stripe-port 12121
+python scripts/stack/walkthrough.py instance --dir .stack-prov --linux-bin <musl orrery> --stripe-mock <stripe-mock.exe>
+python scripts/stack/stack.py down --dir .stack-prov        # then up again: the scenario closes the account
+python scripts/stack/walkthrough.py container --on-instance --dir .stack-prov --linux-bin … --stripe-mock …
+python scripts/stack/stack.py down --dir .stack-prov; wsl --unregister orrery-rehearsal
+```
+
+`FAKE_HETZNER_BOOT=wsl:<distro>` (set by `--fake-boot`) is the new backend of `src/fake_hetzner.rs`;
+the work inside the distro is `cloud/server/src/fake_hetzner_wsl.sh` (`prepare`, `create`, `power`,
+`state`, `delete`, `exec`, `gateway`). A create copies the template, writes the seed (user data,
+meta-data, a static `network-config` — Hetzner's metadata gives the network), boots the machine
+with every capability, the keyring/bpf syscalls and no user namespace (Docker inside); power
+actions and deletes answer at once and finish after, as Hetzner's actions do.
+
+**Provisioning (`walkthrough.py instance`): 48 / 48 pass** (first run 47 / 48: the check itself, see below).
+
+| Step | Seen |
+|---|---|
+| Billing | sizes say a card is required; `POST /instances` 402 `card_required`; Checkout from stripe-mock; the signed `payment_method.attached` → card `visa 4242` |
+| Create | 202 `creating` with its stripe-mock subscription before any server; steps `creating → installing → joining → ready` in **53 s** (cloud-init's `package_update`, `docker.io` + `ufw` through the cache, the image pull, `install.sh` over https, join, shred); firewall with no inbound rule applied (decision 0008) |
+| On the server | `cloud-init status`: done; `orrery-node` and `orrery-docker-user` active; `orrery machines`: `prov-1 online` |
+| Vault | a fixture provider's `apiKey` marked secret: masked in `GET /config`, in the instance's `/root/.orrery/config.toml` (0600 root) in 0.4 s, listed by `/config/deliveries` without a value; a second provider (`spare`) with its own secret delivered too |
+| Session | `POST /sessions` on prov-1 woken through the relay; its container from the registry; `orrery attach prov-1/<id> --json` through the relay: the fixture turn, `RUN_FINISHED`; H2 below; the secret in neither `relay.log` nor `cloud.log`; stop removes the container |
+| Power | power-off: `off`, the machine stopped with its disk kept, the machine `offline`; power-on: `ready`, the node back `online` by itself (systemd at boot; cloud-init did not re-run) |
+| Destroy | `DELETE /instances/:id` → `DELETE /servers` 200 and `DELETE /firewalls` 204 once detached; the machine and its disk gone; the billing line ended, stripe-mock took the cancel |
+| Account closure | prov-2 created; `DELETE /account` while it is `creating`: **409 `instance_creating`**, nothing changed; once `ready`: closed, 1 instance destroyed, 1 subscription cancelled, no failure; the fake saw both deletes; `GET /me` 401 |
+
+**Container walkthrough on an instance node (`walkthrough.py container --on-instance`): 34 / 34 pass**
+— the 15 container checks, 5 H2 checks and 14 setup lines. The node is the instance's own
+(`ctr-1`, created through the API), given `ORRERY_NODE_IDLE_SECS=20` by a systemd drop-in (the knob
+`stack.py --idle-secs` gives a local node); sessions on the stand-in image from the registry.
+Machines, start through the relay, container up, first turn, ratatui attach, `README.md` drawn as a
+change (the session's own state not), hibernation after 20 s idle, history on attach, a message
+resumes it and the turn runs, stop removes the container.
+
+**H2 (secret scoping) on a live session, both runs:** the session's `~/.orrery/config.toml` holds
+`default = "rehearsal"` and `apiKey = "$ORRERY_KEY_…"`, no key value and no `spare` table; the key
+is in the `serve` process's environment only (`ORRERY_KEY_PROVIDERS_REHEARSAL`, one variable), not
+in `docker inspect`'s container environment, and neither secret is in any file of the container
+(`grep -r /`).
+
+Fixed on the way: the instance check read the states from 2 s polls and missed a 1 s `joining`; it
+now reads the instance's recorded steps. `stack.py down` no longer hangs on a hung Docker engine
+(each call bounded) and skips Docker when the stack never used it. Tests: `cargo test -p orrery-cloud
+--lib fake_hetzner` (backend parsing, UTF-16 `wsl.exe` errors, the script's commands and isolation,
+a failed WSL boot leaves the server `off` with its seed written), `--test production fake_hetzner`.
+
+Not covered: a real VM kernel (the machine shares WSL's 6.6 kernel), Hetzner's own image build,
+metadata service and network, a real Stripe account (stripe-mock keeps no state), the real
+universal image (the stand-in), the compose drills (rotation, upgrade: they need Docker Compose).
+
 ## Not covered here
 
 - The real universal image (10–15 GB), a real Hetzner server, TLS: see

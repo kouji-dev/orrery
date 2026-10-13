@@ -22,7 +22,7 @@ cargo test -p orrery-cloud --test api pairing    # one area; never the whole wor
 | `HETZNER_TOKEN` | unset | Cloud instances; unset → `503 instances_not_configured` |
 | `HETZNER_FIREWALL_ID` | unset | Firewall attached to every instance (no inbound rules) |
 | `HETZNER_API_BASE` | `https://api.hetzner.cloud/v1` | Hetzner's API root (a stand-in for rehearsals) |
-| `CLOUD_PROVIDER` | `hetzner` | `fake-hetzner` (needs `CLOUD_DEV=1`): instances on the in-process fake Hetzner (`src/fake_hetzner.rs`, its `FAKE_HETZNER_*` variables in the module docs), which can boot each server's user data in a systemd + cloud-init container. Rehearsals only: `stack.py up --fake-cloud` |
+| `CLOUD_PROVIDER` | `hetzner` | `fake-hetzner` (needs `CLOUD_DEV=1`): instances on the in-process fake Hetzner (`src/fake_hetzner.rs`, its `FAKE_HETZNER_*` variables in the module docs), which can boot each server's user data under real cloud-init (`FAKE_HETZNER_BOOT=docker:<image>` or `wsl:<distro>`). Rehearsals only: `stack.py up --fake-cloud` |
 | `CLOUD_SIZES` | unset → built-in table | A TOML size catalogue (`[[size]]` rows: `name`, `label`, `server_type`, `vcpu`, `ram`, `disk`, `provider_cents`, `fee_cents`, `max_sessions`, `reserve_memory`; optional `session_memory`, `fits`, `aliases`). [`../sizes.toml`](../sizes.toml) is the built-in table in that format, documented field by field. Loaded at start; a bad file stops the server naming the size and the field. The provisioner creates the VPS as the size's `server_type`; `aliases` keep older names (`cx22`) working for existing instances and scripts |
 | `RELAY_TOKEN` | unset | Bearer for `/relay/*`; unset → `503 relay_hook_disabled` |
 | `CLOUD_RELAY_URL` | base URL | Written into the instance's join file |
@@ -205,4 +205,7 @@ Two tests talk HTTP to stand-ins that answer as the real service does, rather th
   ignored, no Docker): the real `Hetzner` client and provisioner against the fake's routes (auth,
   32 KiB user data, rule shapes, firewall `resource_in_use` until a deleted server lets go).
   With Docker, `stack.py up --fake-cloud` + `walkthrough.py instance` boot the user data for real:
-  [`docs/stack-walkthrough.md`](../../docs/stack-walkthrough.md) "Instance rehearsal".
+  [`docs/stack-walkthrough.md`](../../docs/stack-walkthrough.md) "Instance rehearsal". Without Docker,
+  `stack.py up --fake-cloud --fake-boot wsl:<throwaway distro>` boots each server as a systemd-nspawn
+  machine of Ubuntu's cloud image inside that distro (`FAKE_HETZNER_BOOT=wsl:<distro>`,
+  `src/fake_hetzner_wsl.sh`): "Instance rehearsal on WSL".

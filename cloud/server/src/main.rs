@@ -139,7 +139,7 @@ async fn run() -> Result<(), String> {
                 .clone()
                 .unwrap_or_else(|| "fake-hetzner".into());
             let fake = orrery_cloud::fake_hetzner::FakeHetzner::new(
-                orrery_cloud::fake_hetzner::FakeConfig::from_env(token.clone()),
+                orrery_cloud::fake_hetzner::FakeConfig::from_env(token.clone())?,
             );
             let bind = std::env::var("FAKE_HETZNER_BIND").unwrap_or_else(|_| "127.0.0.1:0".into());
             let base = fake.serve(&bind).await?;

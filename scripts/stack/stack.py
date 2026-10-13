@@ -38,6 +38,11 @@ and has the node and the terminal trust that CA through the configuration key
 `[cloud] tls_ca` in <dir>/home/.orrery/config.toml, and the cloud through
 `CLOUD_TLS_CA` (its `/hint` calls): every relay URL is then `https://` / `wss://`.
 
+`--fake-cloud` puts instances on the in-process fake Hetzner (and billing on
+stripe-mock, `--stripe-port`); `--fake-boot wsl:<distro>` boots its servers as
+systemd-nspawn machines inside that THROWAWAY WSL distro instead of Docker
+containers (docs/stack-walkthrough.md "Instance rehearsal on WSL").
+
 `instance` (on a stack that is up) mints a cloud instance's one-time join as
 `POST /instances` would, with no provider, and renders the instance's
 cloud-init user data into <dir>/instance (`--size`, `--install-url`,
@@ -83,6 +88,33 @@ LABEL = "orrery.stack"
 # `up --fake-cloud`: where the stand-ins listen (walkthrough.py instance starts them).
 FAKE = {"hetzner": 8933, "stripe": 12111, "registry": 5055, "release": 8871,
         "boot_image": "orrery-ubu-cloudinit:24.04", "webhook_secret": "whsec_rehearsal"}
+# `--fake-boot wsl:<distro>`: the gateway address every server reaches the
+# registry, the release and (forwarded) the cloud and the relay by
+# (cloud/server/src/fake_hetzner_wsl.sh).
+WSL_GW = "10.77.255.1"
+WSL_SCRIPT = os.path.join(REPO, "cloud", "server", "src", "fake_hetzner_wsl.sh")
+WSL_SCRIPT_PATH = "/usr/local/lib/orrery-fakehz/fakehz.sh"
+
+
+def wsl_distro(boot):
+    """`wsl:<distro>` -> the distro, else None."""
+    return boot.split(":", 1)[1] if boot and boot.startswith("wsl:") else None
+
+
+def wsl_script(distro, *args, input=None, timeout=600, check=False):
+    """`fake_hetzner_wsl.sh <args>` as root in the throwaway distro (installed
+    first, as the fake Hetzner installs it; `--exec`: no shell mangles a path)."""
+    with open(WSL_SCRIPT, "rb") as f:
+        body = f.read().replace(b"\r", b"")
+    subprocess.run(["wsl.exe", "-d", distro, "-u", "root", "--exec", "sh", "-c",
+                    f"mkdir -p {os.path.dirname(WSL_SCRIPT_PATH)} && cat > {WSL_SCRIPT_PATH}"],
+                   input=body, capture_output=True, check=True, timeout=60)
+    r = subprocess.run(["wsl.exe", "-d", distro, "-u", "root", "--exec", "bash", WSL_SCRIPT_PATH, *args],
+                       input=input, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=timeout, check=False)
+    if check and r.returncode != 0:
+        die(f"wsl {distro} {' '.join(args[:2])} failed: {(r.stderr + r.stdout)[-600:]}")
+    return r
 
 
 # ------------------------------------------------------------------ helpers
@@ -411,8 +443,12 @@ class Stack:
         if ca:
             # The cloud calls the relay's `/hint` over TLS too: it trusts the dev CA the same way.
             cloud_vars["CLOUD_TLS_CA"] = ca
+        self.state["fake_boot"] = a.fake_boot if a.fake_cloud else None
         if a.fake_cloud:
-            cloud_vars.update(self.fake_cloud_env())
+            FAKE["stripe"] = a.stripe_port
+            self.state["stripe_port"] = a.stripe_port
+        if a.fake_cloud:
+            cloud_vars.update(self.fake_cloud_env(a.fake_boot))
         # `--cloud-env`: e.g. CLOUD_PROVIDER=fake-hetzner, STRIPE_API_BASE (walkthrough.py instance).
         cloud_vars.update(dict(kv.split("=", 1) for kv in (a.cloud_env or [])))
         self.state["cloud_env"] = a.cloud_env or []
@@ -529,30 +565,44 @@ class Stack:
                     f'workspaces = "{toml(os.path.join(self.dir, "workspaces"))}"\n')
         say(f"container node: image {STANDIN}, idle_minutes {a.idle_minutes}")
 
-    def fake_cloud_env(self):
+    def fake_cloud_env(self, boot="docker"):
         """`--fake-cloud`: instances on the fake Hetzner booting each server's
-        user data in a systemd + cloud-init container, billing on stripe-mock,
-        the universal image and the release from local stand-ins. The ports are
-        fixed; `walkthrough.py instance` starts what listens on them."""
+        user data under real cloud-init, billing on stripe-mock, the universal
+        image and the release from local stand-ins. The ports are fixed;
+        `walkthrough.py instance` starts what listens on them.
+
+        `--fake-boot docker` (default): each server is a systemd + cloud-init
+        container on Docker Desktop, reaching this machine as
+        host.docker.internal. `--fake-boot wsl:<distro>`: each server is a
+        systemd-nspawn machine of Ubuntu's cloud image inside that THROWAWAY
+        distro, reaching this machine through the distro's gateway
+        (fake_hetzner_wsl.sh), the release over https as the landing site."""
         fake = os.path.join(self.dir, "fake-hetzner")
         os.makedirs(fake, exist_ok=True)
+        distro = wsl_distro(boot)
+        host = WSL_GW if distro else "host.docker.internal"
         daemon = os.path.join(fake, "daemon.json")
         with open(daemon, "w", newline=chr(10)) as f:
             # The stand-in registry is plain HTTP; ghcr.io (the real image) is TLS.
-            json.dump({"insecure-registries": [f"host.docker.internal:{FAKE['registry']}"]}, f)
-        say(f"fake cloud    Hetzner 127.0.0.1:{FAKE['hetzner']} (boots {FAKE['boot_image']}), "
-            f"stripe-mock :{FAKE['stripe']}, registry :{FAKE['registry']}, release :{FAKE['release']}")
-        return {
+            json.dump({"insecure-registries": [f"{host}:{FAKE['registry']}"]}, f)
+        say(f"fake cloud    Hetzner 127.0.0.1:{FAKE['hetzner']} (boots "
+            f"{'nspawn machines in WSL ' + distro if distro else FAKE['boot_image']}), "
+            f"stripe-mock :{FAKE['stripe']}, registry {host}:{FAKE['registry']}, release {host}:{FAKE['release']}")
+        env = {
             "CLOUD_PROVIDER": "fake-hetzner", "FAKE_HETZNER_BIND": f"127.0.0.1:{FAKE['hetzner']}",
-            "FAKE_HETZNER_BOOT_IMAGE": FAKE["boot_image"], "FAKE_HETZNER_DIR": fake,
-            "FAKE_HETZNER_HOST_ALIAS": "host.docker.internal", "FAKE_HETZNER_DOCKER_CONFIG": daemon,
-            "FAKE_HETZNER_LABEL": f"{LABEL}={os.path.basename(self.dir)}",
+            "FAKE_HETZNER_BOOT": boot if distro else f"docker:{FAKE['boot_image']}", "FAKE_HETZNER_DIR": fake,
+            "FAKE_HETZNER_HOST_ALIAS": host, "FAKE_HETZNER_DOCKER_CONFIG": daemon,
             "FAKE_HETZNER_CREATE_DELAY_MS": "8000",
-            "CLOUD_INSTALL_URL": f"http://host.docker.internal:{FAKE['release']}/install.sh",
-            "CLOUD_IMAGE": f"host.docker.internal:{FAKE['registry']}/orrery-standin:1",
+            # install.sh takes plain http only from loopback: the WSL gateway serves https.
+            "CLOUD_INSTALL_URL": (f"https://{host}:{FAKE['release']}/install.sh" if distro
+                                  else f"http://{host}:{FAKE['release']}/install.sh"),
+            "CLOUD_IMAGE": f"{host}:{FAKE['registry']}/orrery-standin:1",
             "STRIPE_SECRET_KEY": "sk_test_123", "STRIPE_API_BASE": f"http://127.0.0.1:{FAKE['stripe']}",
             "STRIPE_WEBHOOK_SECRET": FAKE["webhook_secret"], "STRIPE_PRICES": "cx23=price_1,cx33=price_2,cx43=price_3",
         }
+        if not distro:
+            env["FAKE_HETZNER_LABEL"] = f"{LABEL}={os.path.basename(self.dir)}"
+        return env
 
     SET_MARK = "# --- stack.py --set (rewritten on each call) ---"
 
@@ -623,23 +673,41 @@ class Stack:
     def down(self):
         for name, pid in (self.state.get("pids") or {}).items():
             say(f"{name:<6} pid {pid}: {stop_pid(pid, self.bin)}")
-        tag = f"label={LABEL}={os.path.basename(self.dir)}"
-        ids = subprocess.run(["docker", "ps", "-aq", "--filter", tag], capture_output=True, text=True, check=False).stdout.split()
-        # A fake Hetzner server's disk is two named volumes (`<name>-docker`, `<name>-containerd`).
-        disks = subprocess.run(["docker", "ps", "-a", "--filter", tag, "--filter", "label=orrery.fake-hetzner.server",
-                                "--format", "{{.Names}}"], capture_output=True, text=True, check=False).stdout.split()
-        for i in ids:
-            subprocess.run(["docker", "rm", "-f", "-v", i], capture_output=True, check=False)
-        for n in disks:
-            subprocess.run(["docker", "volume", "rm", f"{n}-docker", f"{n}-containerd"], capture_output=True, check=False)
-        nets = subprocess.run(["docker", "network", "ls", "-q", "--filter", tag], capture_output=True, text=True,
-                              check=False).stdout.split()
-        for n in nets:
-            subprocess.run(["docker", "network", "rm", n], capture_output=True, check=False)
-        if ids or nets:
-            say(f"docker: removed {len(ids)} container(s), {len(nets)} network(s)")
+        distro = wsl_distro(self.state.get("fake_boot"))
+        if distro:
+            r = wsl_script(distro, "delete-all", timeout=300)
+            say(f"wsl {distro}: {r.stdout.strip() or r.stderr.strip()[-300:]}")
+        if self.state.get("container") or (self.state.get("fake_boot") and not distro):
+            self.docker_down()
         self.state["pids"] = {}
         self.save()
+
+    def docker_down(self):
+        """The containers, volumes and networks this stack labelled (each call
+        bounded: a hung engine must not hang `down`)."""
+        def docker(*args):
+            try:
+                return subprocess.run(["docker", *args], capture_output=True, text=True, check=False,
+                                      timeout=30).stdout.split()
+            except subprocess.TimeoutExpired:
+                say(f"docker {args[0]}: no answer in 30 s (is the engine up?); left as is")
+                return None
+        tag = f"label={LABEL}={os.path.basename(self.dir)}"
+        ids = docker("ps", "-aq", "--filter", tag)
+        if ids is None:
+            return
+        # A fake Hetzner server's disk is two named volumes (`<name>-docker`, `<name>-containerd`).
+        disks = docker("ps", "-a", "--filter", tag, "--filter", "label=orrery.fake-hetzner.server",
+                       "--format", "{{.Names}}") or []
+        for i in ids:
+            docker("rm", "-f", "-v", i)
+        for n in disks:
+            docker("volume", "rm", f"{n}-docker", f"{n}-containerd")
+        nets = docker("network", "ls", "-q", "--filter", tag) or []
+        for n in nets:
+            docker("network", "rm", n)
+        if ids or nets:
+            say(f"docker: removed {len(ids)} container(s), {len(nets)} network(s)")
 
     # -------------------------------------------------------------- instance
 
@@ -731,6 +799,12 @@ def main():
                     help="a config.toml key for the node, e.g. session.memory=256m (repeatable)")
     ap.add_argument("--fake-cloud", action="store_true",
                     help="up: instances on a fake Hetzner that boots the user data in a container, billing on stripe-mock")
+    ap.add_argument("--stripe-port", type=int, default=FAKE["stripe"],
+                    help="up --fake-cloud: where stripe-mock listens (walkthrough.py instance starts it)")
+    ap.add_argument("--fake-boot", default="docker", metavar="docker|wsl:<distro>",
+                    help="up --fake-cloud: servers as containers on Docker (default), or as systemd-nspawn machines "
+                         "inside a THROWAWAY WSL distro (wsl:orrery-rehearsal; docs/stack-walkthrough.md "
+                         "\"Instance rehearsal on WSL\")")
     ap.add_argument("--cloud-env", action="append", default=None, metavar="NAME=VALUE",
                     help="up: an environment variable for orrery-cloud, e.g. CLOUD_PROVIDER=fake-hetzner (repeatable)")
     ap.add_argument("--node-env", action="append", default=None, metavar="NAME=VALUE",
@@ -743,6 +817,8 @@ def main():
     ap.add_argument("--image", default="ghcr.io/kouji-dev/orrery-universal:latest", help="instance: CLOUD_IMAGE")
     ap.add_argument("--out", default=None, help="instance: where join.env, params.json, user-data go")
     a = ap.parse_args()
+    if a.fake_boot != "docker" and not wsl_distro(a.fake_boot):
+        die(f"--fake-boot {a.fake_boot}: write docker or wsl:<distro> (a throwaway one, e.g. wsl:orrery-rehearsal)")
     s = Stack(a.dir)
     if a.cmd == "up":
         s.up(a)

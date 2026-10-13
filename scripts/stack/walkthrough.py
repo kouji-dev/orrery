@@ -69,10 +69,10 @@ def node_session(s, sid):
         return None
 
 
-def cli_steps(s, sessions=True):
+def cli_steps(s, sessions=True, name="stack-node"):
     r = s.cli("machines", check=False)
-    check("orrery machines: stack-node online", r.returncode == 0 and "stack-node" in r.stdout and "online" in r.stdout,
-          r.stdout + r.stderr)
+    check(f"orrery machines: {name} online", r.returncode == 0 and
+          any(name in l and "online" in l for l in r.stdout.splitlines()), r.stdout + r.stderr)
     r = s.cli("sessions", check=False)
     if sessions:
         check("orrery sessions: lists the node's session", r.returncode == 0 and "stack-node" in r.stdout,
@@ -81,8 +81,8 @@ def cli_steps(s, sessions=True):
         check("orrery sessions: a container node holds none until asked", r.returncode == 0, r.stdout + r.stderr)
 
 
-def start_session(s, prompt, repo=None):
-    st, body, _ = s.api("POST", "/sessions", {"machine_id": s.state["machine_id"], "repo": repo or s.ws,
+def start_session(s, prompt, repo=None, machine_id=None):
+    st, body, _ = s.api("POST", "/sessions", {"machine_id": machine_id or s.state["machine_id"], "repo": repo or s.ws,
                                               "agent": "main", "prompt": prompt})
     check("POST /sessions: 202, woken through the relay", st == 202 and body.get("woken") is True, body)
     return body["id"]
@@ -188,26 +188,56 @@ def host(s, cols):
     check("…and its row leaves the cloud", wait(lambda: session_row(s, sid) is None, 15), session_row(s, sid))
 
 
-def container(s, cols):
+class OnInstance:
+    """`container --on-instance`: the node under test is a fake-Hetzner
+    instance's (an nspawn machine in the WSL distro); what the walkthrough
+    reads on the node is read there."""
+
+    def __init__(self, name, machine_id, server, repo, idle_secs):
+        self.name, self.machine_id, self.server, self.repo, self.idle_secs = name, machine_id, server, repo, idle_secs
+
+    def node_session(self, sid):
+        r = in_server(self.server, "orrery", "--json", "node", "status")
+        try:
+            return next((x for x in json.loads(r.stdout.strip().splitlines()[-1])["sessions"] if x["id"] == sid), None)
+        except (ValueError, KeyError, IndexError):
+            return None
+
+    def running(self, name):
+        return in_server(self.server, "docker", "inspect", "-f", "{{.State.Running}}", name).stdout.strip()
+
+    def append(self, path, text):
+        in_server(self.server, "sh", "-c", 'cat >> "$1"', "sh", path, input=text)
+
+
+def container(s, cols, remote=None):
     log = open(os.path.join(s.logs, "screens-container.txt"), "w", encoding="utf-8")
-    cli_steps(s, sessions=False)
-    sid = start_session(s, "what is in here?")
-    made = wait(lambda: node_session(s, sid), 30)
+    machine = remote.name if remote else "stack-node"
+    cli_steps(s, sessions=False, name=machine)
+    sid = start_session(s, "what is in here?", repo=remote and remote.repo, machine_id=remote and remote.machine_id)
+    look = (lambda: remote.node_session(sid)) if remote else (lambda: node_session(s, sid))  # noqa: E731
+    made = wait(look, 30)
     check("container node took start_session", made is not None)
     name = f"orrery-{sid}"
-    running = lambda: subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", name], capture_output=True,  # noqa: E731
-                                     text=True, check=False).stdout.strip()
+    running = (lambda: remote.running(name)) if remote else (  # noqa: E731
+        lambda: subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", name], capture_output=True,
+                               text=True, check=False).stdout.strip())
     check("its container runs", wait(lambda: running() == "true", 240), running())
-    check("the first turn ran in the container", wait(lambda: (node_session(s, sid) or {}).get("state") in ("done", "idle")
-                                                      and (node_session(s, sid) or {}).get("last_seq", 0) > 5, 120),
-          node_session(s, sid))
-    a = Tui([s.orrery, "--workspace", s.ws, "attach", f"stack-node/{sid}"], s.env(COLUMNS=str(cols)), cols, 32, log)
+    check("the first turn ran in the container", wait(lambda: (look() or {}).get("state") in ("done", "idle")
+                                                      and (look() or {}).get("last_seq", 0) > 5, 120),
+          look())
+    if remote:
+        session_secrets(remote.server, name, INSTANCE_SECRET, SPARE_SECRET, "rehearsal")
+    a = Tui([s.orrery, "--workspace", s.ws, "attach", f"{machine}/{sid}"], s.env(COLUMNS=str(cols)), cols, 32, log)
     try:
         check("attach through the relay draws the container's turn", a.wait_until(lambda: TAIL in a.text(), 30),
               a.text()[-600:])
         work = (made or {}).get("repo", {}).get("workspace")
-        with open(os.path.join(work, "README.md"), "a") as f:
-            f.write("a change from the host\n")
+        if remote:
+            remote.append(f"{work}/README.md", "a change from the host\n")
+        else:
+            with open(os.path.join(work, "README.md"), "a") as f:
+                f.write("a change from the host\n")
         a.pump(4)
         check("orrery.session.changes is drawn in ratatui (README.md)", "README.md" in a.text(), a.text()[-800:])
         check("…and the session's own state is not among the changes", ".orrery/sessions.db" not in a.text(),
@@ -217,10 +247,10 @@ def container(s, cols):
             a.proc.terminate(force=True)
         except Exception:
             pass
-    idle = s.state.get("idle_secs") or 60
+    idle = (remote.idle_secs if remote else s.state.get("idle_secs")) or 60
     check(f"idle {idle}s with no client: the container hibernates",
           wait(lambda: running() == "false", idle + 90, 2), running())
-    b = Tui([s.orrery, "--workspace", s.ws, "attach", f"stack-node/{sid}"], s.env(COLUMNS=str(cols)), cols, 32, log)
+    b = Tui([s.orrery, "--workspace", s.ws, "attach", f"{machine}/{sid}"], s.env(COLUMNS=str(cols)), cols, 32, log)
     try:
         check("attaching to the hibernated session draws its history", b.wait_until(lambda: TAIL in b.text(), 30),
               b.text()[-600:])
@@ -234,9 +264,59 @@ def container(s, cols):
         except Exception:
             pass
         log.close()
-    st, body, _ = s.api("POST", f"/sessions/{s.state['machine_id']}/{sid}/stop")
+    st, body, _ = s.api("POST", f"/sessions/{remote.machine_id if remote else s.state['machine_id']}/{sid}/stop")
     check("POST …/stop ends it", st == 202, body)
     check("the container is removed", wait(lambda: running() == "", 60), running())
+
+
+def container_on_instance(s, cols, linux_bin, boot_minutes, stripe_mock):
+    """`walkthrough.py container` with the node on a fake-Hetzner instance in
+    the WSL distro (`stack.py up --fake-cloud --fake-boot wsl:<distro>`): the
+    instance is created through the API as a person would, given a 20 s idle
+    (the knob `stack.py --idle-secs` gives a local node), a provider key and a
+    second one through the vault, a repository; then the container
+    walkthrough's checks, plus security review H2 on the live session."""
+    global DISTRO
+    DISTRO = stack.wsl_distro(s.state.get("fake_boot"))
+    if not DISTRO:
+        stack.die("container --on-instance: a stack from `stack.py up --fake-cloud --fake-boot wsl:<distro>`")
+    aux = Aux(s, linux_bin, stripe_mock)
+    try:
+        print("-- setup: an instance (ctr-1) with a card, a provider and a repository", flush=True)
+        card_on_file(s, "ctr-1")
+        st, body, _ = s.api("POST", "/instances", {"name": "ctr-1", "size": "cx23"})
+        check("setup: POST /instances {ctr-1}: 202", st == 202, body)
+        iid = body.get("id")
+        seen, v = follow(s, iid, ("ready",), boot_minutes * 60)
+        check("setup: ctr-1 ready", seen[-1:] == ["ready"], (seen, v.get("failure")))
+        server = ((server_of(iid) or {}).get("fake") or {}).get("container")
+        mid = v.get("machine_id")
+        idle = 20
+        dropin = "/etc/systemd/system/orrery-node.service.d"
+        in_server(server, "sh", "-c",
+                  f'mkdir -p {dropin} && printf "[Service]\nEnvironment=ORRERY_NODE_IDLE_SECS={idle}\n" > '
+                  f"{dropin}/rehearsal.conf && systemctl daemon-reload && systemctl restart orrery-node")
+        check("setup: the node restarted with ORRERY_NODE_IDLE_SECS=20, online again",
+              wait(lambda: machine_presence(s, mid) == "online", 120, 2), machine_presence(s, mid))
+        cat = lambda: in_server(server, "cat", "/root/.orrery/config.toml").stdout  # noqa: E731
+        vault_secret(s, "rehearsal", INSTANCE_SECRET, "/work/.fixture/text-turn.jsonl", cat, mid,
+                     "the instance's ~/.orrery/config.toml")
+        st, _, _ = s.api("PUT", "/config", {"keys": [{"key": "providers.spare.kind", "value": "fixture"},
+                                                     {"key": "providers.spare.path", "value": "/nowhere.jsonl"},
+                                                     {"key": "providers.spare.apiKey", "value": SPARE_SECRET,
+                                                      "secret": True}]})
+        check("setup: a second provider's secret key delivered to the node",
+              st == 200 and wait(lambda: SPARE_SECRET in cat(), 60, 1))
+        fx = os.path.join(REPO, "harness", "clients", "conformance", "streams", "text-turn.jsonl")
+        r = in_server(server, "sh", "-c", REPO_SCRIPT, input=open(fx, encoding="utf-8").read())
+        check("setup: a repository on the instance (/root/ws)", r.returncode == 0, r.stderr[-300:])
+        print("-- the container walkthrough on ctr-1", flush=True)
+        container(s, cols, OnInstance("ctr-1", mid, server, "/root/ws", idle))
+        st, body, _ = s.api("DELETE", f"/instances/{iid}")
+        check("teardown: DELETE /instances/ctr-1: destroyed", st == 200 and body.get("state") == "destroyed", body)
+        wait(lambda: server_gone(server), 120, 2)
+    finally:
+        aux.stop()
 
 
 # ------------------------------------------------------------------ diagnosis
@@ -545,6 +625,39 @@ def diagnosis(s, only):
 # instance present. docs/stack-walkthrough.md "Instance rehearsal".
 
 INSTANCE_SECRET = "sk-rehearsal-" + "7c41d9e2b5a8f063"
+SPARE_SECRET = "sk-spare-" + "0b9e57a1c3d2f486"
+
+
+# A repository on an instance: /root/ws, the fixture stream (stdin) committed.
+REPO_SCRIPT = ("set -e; rm -rf /root/ws; git init -q -b main /root/ws; cd /root/ws; "
+               "git config user.email r@orrery.local; git config user.name R; mkdir .fixture; "
+               "cat > .fixture/text-turn.jsonl; echo '# rehearsal' > README.md; git add -A; git commit -q -m first; "
+               "git log --oneline")
+
+
+def session_secrets(container, sess, secret, other, provider):
+    """Security review H2 on a live session: its config is rendered for it
+    (the provider in use; its apiKey a `$ORRERY_KEY_…` reference), the key
+    rides only in the `serve` process's environment, and another provider's
+    key is nowhere in the session."""
+    r = in_server(container, "docker", "exec", sess, "sh", "-c", 'cat "$HOME/.orrery/config.toml"')
+    cfg = r.stdout
+    check(f"the session's config.toml is rendered for it: default = {provider!r}, apiKey a $ORRERY_KEY_ reference, "
+          "no key value in the file",
+          f'default = "{provider}"' in cfg and "$ORRERY_KEY_" in cfg and secret not in cfg and other not in cfg,
+          cfg[-500:] + r.stderr[-200:])
+    check("…and no other provider's table in it", "[providers.spare]" not in cfg and "spare" not in cfg, cfg[-500:])
+    env = in_server(container, "docker", "exec", sess, "sh", "-c",
+                    "for p in /proc/[0-9]*; do tr '\\0' '\\n' < $p/environ 2>/dev/null; done | sort -u").stdout
+    keys = sorted({l.split("=", 1)[0] for l in env.splitlines() if l.startswith("ORRERY_KEY_")})
+    check(f"the key rides in the serve's environment only ({', '.join(keys) or 'none'}), not the other one",
+          secret in env and other not in env and len(keys) == 1, keys)
+    r = in_server(container, "docker", "inspect", "-f", "{{json .Config.Env}}", sess)
+    check("…not in the container's own environment (docker inspect)", secret not in r.stdout and other not in r.stdout,
+          r.stdout[-300:])
+    r = in_server(container, "docker", "exec", sess, "sh", "-c",
+                  f"grep -rIl -e {secret} -e {other} / --exclude-dir=proc --exclude-dir=sys 2>/dev/null | head")
+    check("…and in no file anywhere in the session's container", r.stdout.strip() == "", r.stdout[-300:])
 F = stack.FAKE
 
 
@@ -570,12 +683,18 @@ def answers(url):
         return False
 
 
+DISTRO = None  # `stack.py up --fake-boot wsl:<distro>`: servers are nspawn machines in it
+
+
 class Aux:
     """What --fake-cloud's URLs point at: stripe-mock, a registry with the
     stand-in image, a release of the Linux `orrery`. Started here, stopped here."""
 
-    def __init__(self, s, linux_bin):
-        self.s, self.procs, self.containers = s, [], []
+    def __init__(self, s, linux_bin, stripe_mock=None):
+        self.s, self.procs, self.containers, self.gateway = s, [], [], None
+        if DISTRO:
+            self.wsl(linux_bin, stripe_mock)
+            return
         if stack.port_free(F["stripe"]):
             docker("run", "-d", "--rm", "--name", "orrery-stripe-mock", "--label", "orrery-stack-test=1",
                    "-p", f"{F['stripe']}:12111", "stripe/stripe-mock:latest", check=True)
@@ -594,7 +713,48 @@ class Aux:
         docker("push", "-q", tag, check=True)
         self.release(linux_bin)
 
-    def release(self, linux_bin):
+    def wsl(self, linux_bin, stripe_mock):
+        """No Docker on this host: stripe-mock's own Windows build here, and in
+        the throwaway distro the gateway (fake_hetzner_wsl.sh): the apt cache,
+        the registry, the release over https, the cloud's and the relay's ports
+        forwarded to this host's loopback. The stand-in image is built and
+        pushed by the distro's own Docker (no bridge, no rule written)."""
+        logs = self.s.logs
+        if stack.port_free(F["stripe"]):
+            if not stripe_mock or not os.path.isfile(stripe_mock):
+                stack.die("instance on WSL: --stripe-mock <stripe-mock.exe> (github.com/stripe/stripe-mock "
+                          "releases, the windows_amd64 zip): Docker is not used")
+            self.procs.append(subprocess.Popen([stripe_mock, "-http-addr", f"127.0.0.1:{F['stripe']}"],
+                                               stdout=open(os.path.join(logs, "stripe-mock.log"), "w"),
+                                               stderr=subprocess.STDOUT))
+        wait(lambda: not stack.port_free(F["stripe"]), 30)
+        have = subprocess.run(["wsl.exe", "-d", DISTRO, "-u", "root", "--exec", "test", "-d",
+                               "/var/lib/orrery-fakehz/template"], capture_output=True, check=False)
+        if have.returncode != 0:
+            print("      preparing the server template (Ubuntu's noble cloud image) ...", flush=True)
+            stack.wsl_script(DISTRO, "prepare", timeout=1800, check=True)
+        self.release(linux_bin, base=f"https://{stack.WSL_GW}:{F['release']}", serve=False)
+        stack.wsl_script(DISTRO, "tls", check=True)  # installs the script, makes the CA
+        import urllib.parse  # noqa: PLC0415
+        ports = [urllib.parse.urlsplit(self.s.state[k]).port for k in ("cloud_url", "relay_url")]
+        fwd = os.path.join(HERE, "wsl_forward.py").replace("\\", "/")
+        self.gateway = subprocess.Popen(
+            ["wsl.exe", "-d", DISTRO, "-u", "root", "--exec", "bash", stack.WSL_SCRIPT_PATH, "gateway",
+             os.path.join(self.s.dir, "release"), sys.executable, fwd, *map(str, ports)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(os.path.join(logs, "gateway.log"), "w"),
+            text=True, encoding="utf-8", errors="replace")
+        line = self.gateway.stdout.readline()
+        if "up:" not in line:
+            stack.die(f"the WSL gateway did not come up ({line!r}); see {logs}/gateway.log")
+        print(f"      {line.strip()}", flush=True)
+        tag = f"{stack.WSL_GW}:{F['registry']}/orrery-standin:1"
+        r = subprocess.run(["wsl.exe", "-d", DISTRO, "-u", "root", "--exec", "sh", "-c",
+                            'docker build -q --network host -t "$1" "$(wslpath -u "$2")" && docker push -q "$1"',
+                            "sh", tag, stack.STANDIN_DIR], capture_output=True, text=True, check=False, timeout=900)
+        if r.returncode != 0:
+            stack.die(f"the stand-in image in {DISTRO}: {(r.stderr + r.stdout)[-400:]}")
+
+    def release(self, linux_bin, base=None, serve=True):
         """A release as the landing site serves one: manifest, archive, install.sh
         whose LATEST_URL is this one (the only difference from landing/install.sh)."""
         import hashlib  # noqa: PLC0415
@@ -608,7 +768,7 @@ class Aux:
         with tarfile.open(os.path.join(rel, name), "w:gz") as t, open(linux_bin, "rb") as f:
             t.addfile(info, f)
         data = open(os.path.join(rel, name), "rb").read()
-        base = f"http://host.docker.internal:{F['release']}"
+        base = base or f"http://host.docker.internal:{F['release']}"
         with open(os.path.join(rel, "harness-latest.json"), "w") as f:
             json.dump({"version": "0.0.0-rehearsal", "tag": "harness-v0.0.0-rehearsal",
                        "pub_date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -620,6 +780,8 @@ class Aux:
         src = re.sub(r'(?m)^LATEST_URL=.*$', f'LATEST_URL="{base}/harness-latest.json"', src)
         with open(os.path.join(rel, "install.sh"), "w", newline="\n") as f:
             f.write(src)
+        if not serve:
+            return
         if not stack.port_free(F["release"]):
             stack.die(f"port {F['release']} is busy: the release server needs it")
         self.procs.append(subprocess.Popen([sys.executable, "-m", "http.server", str(F["release"]), "--bind",
@@ -628,6 +790,13 @@ class Aux:
         wait(lambda: answers(f"http://127.0.0.1:{F['release']}/harness-latest.json"), 15)
 
     def stop(self):
+        if self.gateway:
+            # Its stdin closing is what ends it: rh0, the cache, the registry and the forwards go.
+            self.gateway.stdin.close()
+            try:
+                self.gateway.wait(60)
+            except subprocess.TimeoutExpired:
+                self.gateway.terminate()
         for p in self.procs:
             p.terminate()
         for c in self.containers:
@@ -707,7 +876,26 @@ def server_of(iid):
 
 
 def in_server(container, *cmd, input=None):
+    """A command as root on a server: `docker exec` into its container, or
+    into its nspawn machine in the WSL distro."""
+    if DISTRO:
+        return stack.wsl_script(DISTRO, "exec", container.removeprefix("fake-"), *cmd, input=input)
     return docker("exec", *(["-i"] if input is not None else []), "-e", "HOME=/root", container, *cmd, input=input)
+
+
+def server_running(container):
+    """"true" / "false" (stopped, disk kept) / "" (gone), as `docker inspect` says it."""
+    if DISTRO:
+        st = stack.wsl_script(DISTRO, "state", container.removeprefix("fake-")).stdout.strip()
+        return {"running": "true", "off": "false"}.get(st, "")
+    return docker("inspect", "-f", "{{.State.Running}}", container).stdout.strip()
+
+
+def server_gone(container):
+    if DISTRO:
+        return server_running(container) == ""
+    return (docker("ps", "-aq", "--filter", f"name=^{container}$").stdout.strip() == "" and
+            docker("volume", "ls", "-q", "--filter", f"name={container}").stdout.strip() == "")
 
 
 def machine_presence(s, mid):
@@ -764,23 +952,22 @@ def vault_secret(s, provider, secret, fixture, read_config, mid, where):
           f"providers.{provider}.apiKey" in d.get("secret_keys", []) and secret not in json.dumps(body), d)
 
 
-def instance(s, linux_bin, boot_minutes):
+def instance(s, linux_bin, boot_minutes, stripe_mock=None):
+    global DISTRO
+    DISTRO = stack.wsl_distro(s.state.get("fake_boot"))
     st, sizes, _ = s.api("GET", "/instances/sizes")
     if not answers(f"http://127.0.0.1:{F['hetzner']}/_fake/servers"):
         stack.die("no fake Hetzner: python scripts/stack/stack.py up --fake-cloud --dir <dir> ...")
-    aux = Aux(s, linux_bin)
+    aux = Aux(s, linux_bin, stripe_mock)
     try:
         _instance(s, sizes, boot_minutes)
     finally:
         aux.stop()
 
 
-def _instance(s, sizes, boot_minutes):
-    boot = boot_minutes * 60
-    check("GET /instances/sizes: a card is required (Stripe on stripe-mock)", sizes.get("card_required") is True, sizes)
-
-    # -- billing: no card → Checkout → the card by a signed webhook
-    st, body, _ = s.api("POST", "/instances", {"name": "prov-1", "size": "cx23"})
+def card_on_file(s, name="prov-1"):
+    """No card → 402 → Checkout on stripe-mock → the card by a signed webhook."""
+    st, body, _ = s.api("POST", "/instances", {"name": name, "size": "cx23"})
     check("POST /instances without a card: 402 card_required", st == 402 and body.get("error") == "card_required", body)
     st, body, _ = s.api("POST", "/billing/card", {})
     check("POST /billing/card: a Checkout page from stripe-mock", st == 200 and
@@ -794,6 +981,12 @@ def _instance(s, sizes, boot_minutes):
     st, body, _ = s.api("GET", "/billing")
     check("GET /billing: the card on file (visa 4242)", (body.get("card") or {}).get("last4") == "4242", body)
 
+
+def _instance(s, sizes, boot_minutes):
+    boot = boot_minutes * 60
+    check("GET /instances/sizes: a card is required (Stripe on stripe-mock)", sizes.get("card_required") is True, sizes)
+    card_on_file(s)
+
     # -- create → ready on the fake Hetzner, user data booted for real
     t0 = time.time()
     st, body, _ = s.api("POST", "/instances", {"name": "prov-1", "size": "cx23"})
@@ -802,9 +995,11 @@ def _instance(s, sizes, boot_minutes):
     sub = db_one(s, f"SELECT external_id FROM billing_items WHERE instance_id = '{iid}'")
     check(f"…its stripe-mock subscription before any server ({sub})", str(sub or "").startswith("sub_"), sub)
     seen, v = follow(s, iid, ("ready",), boot)
-    check(f"creating → installing → joining → ready ({time.time() - t0:.0f} s)",
-          seen[:1] == ["creating"] and seen[-1] == "ready" and "installing" in seen and "joining" in seen,
-          (seen, v.get("failure"), v.get("steps", [])[-3:]))
+    # A state can last less than a poll (joining → ready in 1 s): the instance's steps record each one.
+    steps = [x.get("state") for x in v.get("steps") or []]
+    check(f"creating → installing → joining → ready ({time.time() - t0:.0f} s; steps {' → '.join(steps)})",
+          seen[:1] == ["creating"] and seen[-1] == "ready" and "installing" in steps and "joining" in steps
+          and steps[-1:] == ["ready"], (seen, v.get("failure"), v.get("steps", [])[-3:]))
     srv = server_of(iid) or {}
     container = (srv.get("fake") or {}).get("container")
     check(f"the fake Hetzner: server {srv.get('id')} cx23, booted as {container}",
@@ -828,14 +1023,17 @@ def _instance(s, sizes, boot_minutes):
                  "the instance's ~/.orrery/config.toml")
     r = in_server(container, "stat", "-c", "%a %U", "/root/.orrery/config.toml")
     check("…the file is 0600 root", r.stdout.strip() == "600 root", r.stdout)
+    # A second provider's key, also secret: on the node, never in a session of the first (H2).
+    st, body, _ = s.api("PUT", "/config", {"keys": [{"key": "providers.spare.kind", "value": "fixture"},
+                                                    {"key": "providers.spare.path", "value": "/nowhere.jsonl"},
+                                                    {"key": "providers.spare.apiKey", "value": SPARE_SECRET,
+                                                     "secret": True}]})
+    check("PUT /config: a second provider (spare) with its own secret apiKey, delivered to the node",
+          st == 200 and wait(lambda: SPARE_SECRET in cat(), 60, 1), body)
 
     # -- a container session on the instance, a fixture turn through the relay
     fx = os.path.join(REPO, "harness", "clients", "conformance", "streams", "text-turn.jsonl")
-    script = ("set -e; rm -rf /root/ws; git init -q -b main /root/ws; cd /root/ws; "
-              "git config user.email r@orrery.local; git config user.name R; mkdir .fixture; "
-              "cat > .fixture/text-turn.jsonl; echo '# rehearsal' > README.md; git add -A; git commit -q -m first; "
-              "git log --oneline")
-    r = in_server(container, "sh", "-c", script, input=open(fx, encoding="utf-8").read())
+    r = in_server(container, "sh", "-c", REPO_SCRIPT, input=open(fx, encoding="utf-8").read())
     check("a repository on the instance (/root/ws, the fixture stream committed)", r.returncode == 0, r.stderr[-300:])
     st, body, _ = s.api("POST", "/sessions", {"machine_id": mid, "repo": "/root/ws", "agent": "main",
                                               "prompt": "what is in here?"})
@@ -854,9 +1052,7 @@ def _instance(s, sizes, boot_minutes):
     out = wait(lambda: (lambda o: o if "RUN_FINISHED" in o and TAIL in o else None)(attach_json()), 180, 5) or ""
     check("orrery attach prov-1/<id> --json (through the relay): the fixture turn, RUN_FINISHED", bool(out),
           attach_json()[-600:])
-    r = in_server(container, "docker", "exec", sess, "sh", "-c", 'cat "$HOME/.orrery/config.toml"')
-    check("the session reads the provider from its config copy: apiKey resolved inside its container",
-          INSTANCE_SECRET in r.stdout and 'default = "rehearsal"' in r.stdout, r.stdout[-400:] + r.stderr[-200:])
+    session_secrets(container, sess, INSTANCE_SECRET, SPARE_SECRET, "rehearsal")
     leaks = [n for n in ("relay.log", "cloud.log") if INSTANCE_SECRET in s.log_text(n)]
     check("the secret is in neither relay.log nor cloud.log (invariant 2)", not leaks, leaks)
     st, body, _ = s.api("POST", f"/sessions/{mid}/{sid}/stop")
@@ -866,9 +1062,10 @@ def _instance(s, sizes, boot_minutes):
     # -- power off / on
     st, body, _ = s.api("POST", f"/instances/{iid}/power-off")
     check("POST /instances/:id/power-off: off", st == 200 and body.get("state") == "off", body)
-    check("…the fake: status off, the server's container stopped",
-          (server_of(iid) or {}).get("status") == "off" and
-          docker("inspect", "-f", "{{.State.Running}}", container).stdout.strip() == "false", server_of(iid))
+    # Hetzner's action runs on after the answer (a clean shutdown takes seconds).
+    check("…the fake: status off, the server stopped (its disk kept)",
+          wait(lambda: (server_of(iid) or {}).get("status") == "off" and server_running(container) == "false", 120, 2),
+          (server_of(iid), server_running(container)))
     check("…the machine goes offline", wait(lambda: machine_presence(s, mid) == "offline", 120, 2),
           machine_presence(s, mid))
     st, body, _ = s.api("POST", f"/instances/{iid}/power-on")
@@ -884,9 +1081,7 @@ def _instance(s, sizes, boot_minutes):
           wait(lambda: fake_calls(f"DELETE /servers/{sid_srv}") and
                any(c.endswith(" 204") for c in fake_calls(f"DELETE /firewalls/{fw_id}")), 60, 2),
           fake_calls("DELETE"))
-    check("…the server's container and disk are gone",
-          docker("ps", "-aq", "--filter", f"name=^{container}$").stdout.strip() == "" and
-          docker("volume", "ls", "-q", "--filter", f"name={container}").stdout.strip() == "")
+    check("…the server and its disk are gone", wait(lambda: server_gone(container), 120, 2), server_running(container))
     st, body, _ = s.api("GET", "/billing")
     check("…its line ends; stripe-mock took the cancel (no billing error in cloud.log)",
           body.get("items") == [] and "could not end the item" not in s.log_text("cloud.log"), body)
@@ -917,7 +1112,7 @@ def _instance(s, sizes, boot_minutes):
           wait(lambda: fake_calls(f"DELETE /servers/{srv2.get('id')}") and
                any(c.endswith(" 204") for c in fake_calls(f"DELETE /firewalls/{fw2}")), 90, 2),
           fake_calls("DELETE"))
-    check("…its container is gone", docker("ps", "-aq", "--filter", f"name=^{c2}$").stdout.strip() == "")
+    check("…its server is gone", wait(lambda: server_gone(c2), 120, 2), server_running(c2))
     st, body, _ = s.api("GET", "/me")
     check("…the session token is revoked (GET /me 401)", st == 401, (st, body))
 
@@ -1120,14 +1315,24 @@ def main():
     ap.add_argument("--rule", action="append", choices=list(RULES), help="diagnosis: only these rules")
     ap.add_argument("--linux-bin", default=None, help="instance: a static Linux (musl) orrery for the release")
     ap.add_argument("--boot-minutes", type=int, default=15, help="instance: how long a server may take to be ready")
+    ap.add_argument("--stripe-mock", default=None,
+                    help="instance on WSL: stripe-mock's own build (stripe-mock.exe), run here instead of its image")
+    ap.add_argument("--on-instance", action="store_true",
+                    help="container: the node is a fake-Hetzner instance in the WSL distro (stack.py up --fake-cloud "
+                         "--fake-boot wsl:<distro>; needs --linux-bin and --stripe-mock too)")
     a = ap.parse_args()
     s = stack.Stack(a.dir)
+    F["stripe"] = s.state.get("stripe_port") or F["stripe"]
     if not s.state.get("pids"):
         stack.die("the stack is not up: python scripts/stack/stack.py up")
     if a.mode == "instance":
         if not a.linux_bin or not os.path.isfile(a.linux_bin):
             stack.die("instance: --linux-bin <a static Linux orrery> (the release the server installs)")
-        instance(s, os.path.abspath(a.linux_bin), a.boot_minutes)
+        instance(s, os.path.abspath(a.linux_bin), a.boot_minutes, a.stripe_mock)
+    elif a.mode == "container" and a.on_instance:
+        if not a.linux_bin or not os.path.isfile(a.linux_bin):
+            stack.die("container --on-instance: --linux-bin <a static Linux orrery> (the release the server installs)")
+        container_on_instance(s, a.cols, os.path.abspath(a.linux_bin), a.boot_minutes, a.stripe_mock)
     elif a.mode == "vault":
         vault(s)
     elif a.mode == "diagnosis":

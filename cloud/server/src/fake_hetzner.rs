@@ -3,12 +3,21 @@
 //! `{"error": {"code", "message"}}`), so the real client and the real
 //! provisioner run unchanged against it.
 //!
-//! On `POST /servers` it can **boot the user data for real**: a container of
-//! an Ubuntu 24.04 systemd + cloud-init image (`FAKE_HETZNER_BOOT_IMAGE`)
-//! with the user data as a NoCloud seed, which is what a Hetzner VM does with
-//! it (`docs/stack-walkthrough.md` "Instance join on Ubuntu"). Power actions
-//! stop and start that container; a delete removes it and its disk.
-//! Without a boot image a server is `running` at once (in-process tests).
+//! On `POST /servers` it can **boot the user data for real**, which is what a
+//! Hetzner VM does with it: cloud-init reads it as a NoCloud seed at boot.
+//! Two backends (`FAKE_HETZNER_BOOT`):
+//!
+//! - `docker:<image>`: a container of an Ubuntu 24.04 systemd + cloud-init
+//!   image (`docs/stack-walkthrough.md` "Instance join on Ubuntu"); its disk is
+//!   two Docker volumes.
+//! - `wsl:<distro>`: a systemd-nspawn machine of Ubuntu's 24.04 cloud image
+//!   inside a **throwaway** WSL distro, in its own network namespace (every
+//!   WSL2 distro shares one, so cloud-init's ufw and Docker rules must not run
+//!   in the distro itself); [`WSL_SCRIPT`] does the work
+//!   (`docs/stack-walkthrough.md` "Instance rehearsal on WSL").
+//!
+//! Power actions stop and start the server; a delete removes it and its disk.
+//! Without a backend a server is `running` at once (in-process tests).
 //!
 //! Dev only: `orrery-cloud` serves it when `CLOUD_PROVIDER=fake-hetzner` and
 //! `CLOUD_DEV=1` (`main.rs`), and points its Hetzner client at it.
@@ -16,11 +25,12 @@
 //! | Variable | Meaning |
 //! |---|---|
 //! | `FAKE_HETZNER_BIND` | where it listens (default `127.0.0.1:0`, the address is logged) |
-//! | `FAKE_HETZNER_BOOT_IMAGE` | boot servers in this image (unset: no boot) |
+//! | `FAKE_HETZNER_BOOT` | `docker:<image>` or `wsl:<distro>` (unset: no boot) |
+//! | `FAKE_HETZNER_BOOT_IMAGE` | the same as `FAKE_HETZNER_BOOT=docker:<image>` (older name) |
 //! | `FAKE_HETZNER_DIR` | seeds and the call log live here (default: a temp dir) |
 //! | `FAKE_HETZNER_HOST_ALIAS` | `127.0.0.1`/`localhost` in the user data become this host (the server's view of the public network, e.g. `host.docker.internal`) |
-//! | `FAKE_HETZNER_DOCKER_CONFIG` | a `daemon.json` mounted at `/etc/docker/daemon.json` in each server (an insecure local registry) |
-//! | `FAKE_HETZNER_LABEL` | a `key=value` label on each server container (teardown) |
+//! | `FAKE_HETZNER_DOCKER_CONFIG` | a `daemon.json` placed at `/etc/docker/daemon.json` in each server (an insecure local registry) |
+//! | `FAKE_HETZNER_LABEL` | a `key=value` label on each server container (teardown; `docker` only) |
 //! | `FAKE_HETZNER_CREATE_DELAY_MS` | hold each `POST /servers` this long (a create in flight) |
 //! | `FAKE_HETZNER_DETACH_MS` | a deleted server's firewalls stay attached this long (Hetzner's `resource_in_use`) |
 //!
@@ -44,11 +54,45 @@ use serde_json::{Value, json};
 /// Hetzner refuses user data over 32 KiB.
 pub const USER_DATA_MAX: usize = 32 * 1024;
 
+/// The `wsl:` backend, run as root inside the distro (installed at [`WSL_SCRIPT_PATH`]).
+pub const WSL_SCRIPT: &str = include_str!("fake_hetzner_wsl.sh");
+/// Where [`WSL_SCRIPT`] is installed inside the distro.
+pub const WSL_SCRIPT_PATH: &str = "/usr/local/lib/orrery-fakehz/fakehz.sh";
+
+/// How a created server boots its user data.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Boot {
+    /// A container of this image (systemd + cloud-init) on the Docker the `docker` CLI reaches.
+    Docker(String),
+    /// A systemd-nspawn machine inside this throwaway WSL distro ([`WSL_SCRIPT`]).
+    Wsl(String),
+}
+
+impl Boot {
+    /// `FAKE_HETZNER_BOOT` (`docker:<image>` | `wsl:<distro>`), else
+    /// `FAKE_HETZNER_BOOT_IMAGE` (a Docker image); neither: no boot.
+    pub fn parse(boot: Option<&str>, image: Option<&str>) -> Result<Option<Boot>, String> {
+        match boot.map(str::trim).filter(|b| !b.is_empty()) {
+            Some(b) => match b.split_once(':') {
+                Some(("docker", i)) if !i.is_empty() => Ok(Some(Boot::Docker(i.into()))),
+                Some(("wsl", d)) if !d.is_empty() => Ok(Some(Boot::Wsl(d.into()))),
+                _ => Err(format!(
+                    "FAKE_HETZNER_BOOT={b}: write docker:<image> or wsl:<distro> (e.g. wsl:orrery-rehearsal)"
+                )),
+            },
+            None => Ok(image
+                .map(str::trim)
+                .filter(|i| !i.is_empty())
+                .map(|i| Boot::Docker(i.into()))),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct FakeConfig {
     /// The bearer every call must carry.
     pub token: String,
-    pub boot_image: Option<String>,
+    pub boot: Option<Boot>,
     pub dir: PathBuf,
     pub host_alias: Option<String>,
     pub docker_config: Option<PathBuf>,
@@ -58,8 +102,8 @@ pub struct FakeConfig {
 }
 
 impl FakeConfig {
-    /// From `FAKE_HETZNER_*` (see the module docs).
-    pub fn from_env(token: String) -> Self {
+    /// From `FAKE_HETZNER_*` (see the module docs); a malformed `FAKE_HETZNER_BOOT` is refused.
+    pub fn from_env(token: String) -> Result<Self, String> {
         let var = |n: &str| std::env::var(n).ok().filter(|v| !v.trim().is_empty());
         let ms = |n: &str, d: u64| {
             var(n)
@@ -67,9 +111,12 @@ impl FakeConfig {
                 .map(Duration::from_millis)
                 .unwrap_or(Duration::from_millis(d))
         };
-        Self {
+        Ok(Self {
             token,
-            boot_image: var("FAKE_HETZNER_BOOT_IMAGE"),
+            boot: Boot::parse(
+                var("FAKE_HETZNER_BOOT").as_deref(),
+                var("FAKE_HETZNER_BOOT_IMAGE").as_deref(),
+            )?,
             dir: var("FAKE_HETZNER_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| std::env::temp_dir().join("orrery-fake-hetzner")),
@@ -78,7 +125,7 @@ impl FakeConfig {
             label: var("FAKE_HETZNER_LABEL"),
             create_delay: ms("FAKE_HETZNER_CREATE_DELAY_MS", 0),
             detach_after: ms("FAKE_HETZNER_DETACH_MS", 2000),
-        }
+        })
     }
 }
 
@@ -207,7 +254,11 @@ impl FakeHetzner {
             "image": { "name": s.image, "type": "system" },
             "labels": s.labels,
             "private_net": [],
-            "fake": { "container": s.container },
+            "fake": { "container": s.container, "boot": match &self.cfg.boot {
+                Some(Boot::Docker(i)) => format!("docker:{i}"),
+                Some(Boot::Wsl(d)) => format!("wsl:{d}"),
+                None => String::new(),
+            } },
         })
     }
 
@@ -220,8 +271,9 @@ impl FakeHetzner {
         }
     }
 
-    /// The server container: systemd as PID 1, cloud-init reading the seed.
-    async fn boot(&self, id: i64, image: &str, user_data: &str) -> Result<String, String> {
+    /// Boot server `id`: the NoCloud seed under `<dir>/server-<id>/seed`, then
+    /// the backend. Returns the container's (or machine's) name.
+    async fn boot(&self, id: i64, user_data: &str) -> Result<String, String> {
         let seed = self.cfg.dir.join(format!("server-{id}")).join("seed");
         std::fs::create_dir_all(&seed).map_err(|e| format!("{}: {e}", seed.display()))?;
         std::fs::write(seed.join("user-data"), self.rewrite(user_data))
@@ -231,6 +283,28 @@ impl FakeHetzner {
             format!("instance-id: i-{id}\nlocal-hostname: fake-{id}\n"),
         )
         .map_err(|e| e.to_string())?;
+        match self.cfg.boot.clone() {
+            Some(Boot::Docker(image)) => self.boot_docker(id, &image, &seed).await,
+            Some(Boot::Wsl(distro)) => {
+                if let Some(d) = &self.cfg.docker_config {
+                    std::fs::copy(d, seed.join("daemon.json"))
+                        .map_err(|e| format!("{}: {e}", d.display()))?;
+                }
+                let seed = seed.display().to_string();
+                let out = wsl(&distro, &["create", &id.to_string(), &seed]).await?;
+                Ok(out.lines().last().unwrap_or_default().trim().to_string())
+            }
+            None => Err("no boot backend".into()),
+        }
+    }
+
+    /// The server container: systemd as PID 1, cloud-init reading the seed.
+    async fn boot_docker(
+        &self,
+        id: i64,
+        image: &str,
+        seed: &std::path::Path,
+    ) -> Result<String, String> {
         let name = format!("orrery-fakehz-{id}");
         let mut args: Vec<String> = [
             "run",
@@ -275,6 +349,78 @@ impl FakeHetzner {
         args.push(image.to_string());
         docker(&args).await.map(|_| name)
     }
+}
+
+/// `wsl -d <distro> -u root --exec bash <WSL_SCRIPT_PATH> <args>` (no shell
+/// between: a Windows path keeps its backslashes), the script
+/// (re)installed first; carriage returns are dropped (a Windows checkout may
+/// have them).
+async fn wsl(distro: &str, args: &[&str]) -> Result<String, String> {
+    use tokio::io::AsyncWriteExt;
+    let dir = WSL_SCRIPT_PATH.rsplit_once('/').map_or("/", |(d, _)| d);
+    let mut install = tokio::process::Command::new("wsl.exe")
+        .args(["-d", distro, "-u", "root", "--exec", "sh", "-c"])
+        .arg(format!("mkdir -p {dir} && tr -d '\\r' > {WSL_SCRIPT_PATH}"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("wsl.exe: {e}"))?;
+    if let Some(mut stdin) = install.stdin.take() {
+        stdin
+            .write_all(WSL_SCRIPT.as_bytes())
+            .await
+            .map_err(|e| format!("wsl.exe: {e}"))?;
+    }
+    let out = install
+        .wait_with_output()
+        .await
+        .map_err(|e| format!("wsl.exe: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "wsl -d {distro}: installing the boot script: {}",
+            text(&out.stderr)
+        ));
+    }
+    let out = tokio::process::Command::new("wsl.exe")
+        .args([
+            "-d",
+            distro,
+            "-u",
+            "root",
+            "--exec",
+            "bash",
+            WSL_SCRIPT_PATH,
+        ])
+        .args(args)
+        .output()
+        .await
+        .map_err(|e| format!("wsl.exe: {e}"))?;
+    if out.status.success() {
+        Ok(text(&out.stdout))
+    } else {
+        Err(format!(
+            "wsl -d {distro} {}: {} {}",
+            args.first().copied().unwrap_or(""),
+            text(&out.stderr),
+            text(&out.stdout)
+        ))
+    }
+}
+
+/// A process's output, trimmed; wsl.exe's own messages are UTF-16.
+fn text(b: &[u8]) -> String {
+    let zeros = b.iter().skip(1).step_by(2).filter(|x| **x == 0).count();
+    let s = if b.len() >= 2 && b.len() % 2 == 0 && zeros * 2 >= b.len() / 2 {
+        let units: Vec<u16> = b
+            .chunks(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        String::from_utf8_lossy(b).into_owned()
+    };
+    s.trim().to_string()
 }
 
 async fn docker(args: &[String]) -> Result<String, String> {
@@ -387,7 +533,7 @@ async fn create_server(State(f): State<FakeHetzner>, Json(b): Json<Value>) -> An
     let server = Server {
         id,
         name,
-        status: if f.cfg.boot_image.is_some() {
+        status: if f.cfg.boot.is_some() {
             "initializing"
         } else {
             "running"
@@ -411,10 +557,10 @@ async fn create_server(State(f): State<FakeHetzner>, Json(b): Json<Value>) -> An
         }
         w.servers.insert(id, server.clone());
     }
-    if let Some(img) = f.cfg.boot_image.clone() {
+    if f.cfg.boot.is_some() {
         let f2 = f.clone();
         tokio::spawn(async move {
-            let booted = f2.boot(id, &img, &user_data).await;
+            let booted = f2.boot(id, &user_data).await;
             let mut w = f2.lock();
             if let Some(s) = w.servers.get_mut(&id) {
                 match booted {
@@ -495,13 +641,52 @@ async fn server_action(
             );
         }
     };
-    if let Some(c) = container {
-        if let Err(e) = docker(&[docker_cmd.to_string(), c]).await {
-            return err(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e);
+    match (container, f.cfg.boot.clone()) {
+        // Hetzner answers with a running action and the server gets there
+        // later: a machine's clean shutdown takes seconds, a boot more.
+        (Some(_), Some(Boot::Wsl(distro))) => {
+            let step = match docker_cmd {
+                "stop" => "off",
+                "start" => "on",
+                _ => "reboot",
+            };
+            if let Some(s) = f.lock().servers.get_mut(&id) {
+                s.status = if step == "off" {
+                    "stopping"
+                } else {
+                    "starting"
+                }
+                .into();
+            }
+            let f2 = f.clone();
+            tokio::spawn(async move {
+                let done = wsl(&distro, &["power", &id.to_string(), step]).await;
+                if let Err(e) = &done {
+                    tracing::error!(server = id, error = %e, "fake hetzner: power {step} failed");
+                }
+                if let Some(s) = f2.lock().servers.get_mut(&id) {
+                    s.status = match (&done, step) {
+                        (Ok(_), "off") => "off",
+                        (Ok(_), _) => "running",
+                        (Err(_), _) => "unknown",
+                    }
+                    .into();
+                }
+            });
         }
-    }
-    if let Some(s) = f.lock().servers.get_mut(&id) {
-        s.status = status.into();
+        (Some(c), _) => {
+            if let Err(e) = docker(&[docker_cmd.to_string(), c]).await {
+                return err(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e);
+            }
+            if let Some(s) = f.lock().servers.get_mut(&id) {
+                s.status = status.into();
+            }
+        }
+        (None, _) => {
+            if let Some(s) = f.lock().servers.get_mut(&id) {
+                s.status = status.into();
+            }
+        }
     }
     (
         StatusCode::CREATED,
@@ -521,7 +706,14 @@ async fn delete_server(State(f): State<FakeHetzner>, Path(id): Path<String>) -> 
             format!("server with ID {id} not found"),
         );
     };
-    if let Some(c) = &s.container {
+    if let (Some(_), Some(Boot::Wsl(distro))) = (&s.container, f.cfg.boot.clone()) {
+        // The machine and its disk go after the answer, as Hetzner's do.
+        tokio::spawn(async move {
+            if let Err(e) = wsl(&distro, &["delete", &id.to_string()]).await {
+                tracing::error!(server = id, error = %e, "fake hetzner: delete failed");
+            }
+        });
+    } else if let Some(c) = &s.container {
         let _ = docker(&["rm".into(), "-f".into(), "-v".into(), c.clone()]).await;
         let _ = docker(&[
             "volume".into(),
@@ -653,5 +845,88 @@ async fn delete_firewall(State(f): State<FakeHetzner>, Path(id): Path<String>) -
             w.firewalls.remove(&id);
             StatusCode::NO_CONTENT.into_response()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boot_backend_from_the_environment() {
+        assert_eq!(Boot::parse(None, None), Ok(None));
+        assert_eq!(Boot::parse(Some(" "), Some("")), Ok(None));
+        assert_eq!(
+            Boot::parse(None, Some("orrery-ubu-cloudinit:24.04")),
+            Ok(Some(Boot::Docker("orrery-ubu-cloudinit:24.04".into())))
+        );
+        assert_eq!(
+            Boot::parse(Some("wsl:orrery-rehearsal"), Some("ignored:1")),
+            Ok(Some(Boot::Wsl("orrery-rehearsal".into())))
+        );
+        assert_eq!(
+            Boot::parse(Some("docker:img:1"), None),
+            Ok(Some(Boot::Docker("img:1".into())))
+        );
+        for bad in ["wsl:", "docker:", "orrery-rehearsal", "vm:x"] {
+            let e = Boot::parse(Some(bad), None).expect_err(bad);
+            assert!(e.contains("wsl:<distro>") && e.contains(bad), "{e}");
+        }
+    }
+
+    #[test]
+    fn wsl_output_is_read_as_utf16_or_utf8() {
+        let utf16: Vec<u8> = "There is no distribution with the supplied name.\r\n"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        assert_eq!(
+            text(&utf16),
+            "There is no distribution with the supplied name."
+        );
+        assert_eq!(text(b"fake-4200001\n"), "fake-4200001");
+    }
+
+    /// The `wsl:` backend's script: every command the fake calls exists, and
+    /// a server never boots in the distro's own (shared) network namespace.
+    #[test]
+    fn the_wsl_script_has_what_the_fake_calls_and_isolates_servers() {
+        for cmd in [
+            "create)",
+            "power)",
+            "delete)",
+            "delete-all)",
+            "exec)",
+            "state)",
+        ] {
+            assert!(WSL_SCRIPT.contains(cmd), "{cmd}");
+        }
+        assert!(WSL_SCRIPT.contains("VirtualEthernet=yes"));
+        assert!(WSL_SCRIPT.contains("PrivateUsers=no"));
+        assert!(!WSL_SCRIPT.contains("cloud-init init"));
+    }
+
+    /// A server whose distro cannot be reached is `off`, with the reason logged, not hung.
+    #[tokio::test]
+    async fn a_wsl_boot_that_fails_leaves_the_server_off() {
+        let dir = std::env::temp_dir().join(format!("fakehz-test-{}", std::process::id()));
+        let f = FakeHetzner::new(FakeConfig {
+            token: "t".into(),
+            boot: Some(Boot::Wsl("orrery-no-such-distro-7f3a".into())),
+            dir: dir.clone(),
+            ..FakeConfig::default()
+        });
+        let e = f
+            .boot(4_200_001, "#cloud-config\n")
+            .await
+            .expect_err("no distro");
+        assert!(e.contains("wsl"), "{e}");
+        assert!(dir.join("server-4200001/seed/user-data").is_file());
+        assert!(
+            std::fs::read_to_string(dir.join("server-4200001/seed/meta-data"))
+                .unwrap()
+                .contains("instance-id: i-4200001")
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
