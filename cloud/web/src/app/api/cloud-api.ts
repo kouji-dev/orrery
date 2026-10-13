@@ -9,8 +9,7 @@ import type {
   Machine,
   Me,
   PairInfo,
-  PairStart,
-  PairToken,
+  RelayTicket,
   SessionLogs,
   SessionMetrics,
   SessionSummary,
@@ -132,6 +131,34 @@ export class CloudApi {
   async revokeToken(id: string): Promise<void> {
     await this.call("DELETE", `/tokens/${enc(id)}`);
   }
+  /**
+   * Revoke a token this page holds the value of (a legacy relay token from
+   * `localStorage`): find its id as itself (`GET /tokens`, `current`), then
+   * `DELETE /tokens/:id`. Bearer only, no cookie: it signs out that token, not
+   * this browser's session.
+   */
+  async revokeHeldToken(token: string): Promise<void> {
+    const as = async (method: string, path: string): Promise<unknown> => {
+      const res = await this.fetchFn(`${this.base}${path}`, {
+        method,
+        credentials: "omit",
+        headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) return null; // already revoked or expired
+      if (!res.ok) throw new ApiError(res.status, `http_${res.status}`, `${method} ${path} failed (${res.status}).`);
+      const text = await res.text();
+      return text ? safeJson(text) : null;
+    };
+    const list = (await as("GET", "/tokens")) as { tokens?: Token[] } | null;
+    const id = list?.tokens?.find((t) => t.current)?.id;
+    if (id) await as("DELETE", `/tokens/${enc(id)}`);
+  }
+
+  // ── relay ────────────────────────────────────────────────────────────
+  /** A 60-second ticket that opens this machine's session on the relay, and nothing else. */
+  relayTicket(machineId: string, sessionId: string): Promise<RelayTicket> {
+    return this.call("POST", "/relay/ticket", { machine_id: machineId, session_id: sessionId });
+  }
 
   // ── pairing ──────────────────────────────────────────────────────────
   pairInfo(userCode: string): Promise<PairInfo> {
@@ -142,13 +169,6 @@ export class CloudApi {
   }
   async pairDeny(userCode: string): Promise<void> {
     await this.call("POST", "/pair/deny", { user_code: userCode });
-  }
-  /** A device code for this browser itself (its relay client token). */
-  pairStart(kind: "client", name: string): Promise<PairStart> {
-    return this.call("POST", "/pair/start", { kind, name });
-  }
-  pairPoll(deviceCode: string): Promise<PairToken> {
-    return this.call("POST", "/pair/poll", { device_code: deviceCode });
   }
 
   // ── machines and sessions ────────────────────────────────────────────

@@ -31,9 +31,11 @@ test("new session → repo first → run on → agent → first message → sess
   await expect(page.locator("orrery-chat")).toBeVisible();
   await expect(page.getByRole("log", { name: "Transcript" })).not.toBeEmpty();
   await expect(page.locator("orrery-session-rail")).toBeVisible();
-  // The chat presented the browser's client token (minted by pairing itself) in its Hello.
+  // The chat presented a relay ticket in its Hello.
   expect(st.hellos[0]).toMatchObject({ token: CLIENT_TOKEN, session: "session-4" });
-  expect(st.writes).toContainEqual({ method: "POST", path: "/pair/approve", body: { user_code: "WEBC-HATT" } });
+  // A ticket for this one session, not an account-wide paired token.
+  expect(st.writes).toContainEqual({ method: "POST", path: "/relay/ticket", body: { machine_id: "m-cloud1", session_id: "session-4" } });
+  expect(st.writes.some((w) => w.path.startsWith("/pair/"))).toBe(false);
   expect(st.csrfRefused).toBe(0);
 });
 

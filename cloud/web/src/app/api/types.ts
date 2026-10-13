@@ -321,6 +321,15 @@ export interface PairStart {
 }
 
 /** `POST /pair/poll` once approved, for a client. */
+/** `POST /relay/ticket`: a client token for one machine (and session), for 60 seconds. */
+export interface RelayTicket {
+  ticket: string;
+  expires_in: number;
+  machine_id: string;
+  session_id: string | null;
+  attach_ws_url: string;
+}
+
 export interface PairToken {
   token_type: "bearer";
   access_token: string;

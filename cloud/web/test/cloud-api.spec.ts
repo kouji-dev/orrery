@@ -33,6 +33,31 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 afterEach(() => TestBed.resetTestingModule());
 
 describe("CloudApi", () => {
+  it("asks for a relay ticket per session, and revokes a held token as itself, without the cookie", async () => {
+    const { api: a, calls } = api((c) => {
+      if (c.url.endsWith("/relay/ticket")) return json(200, { ticket: "occ_t", expires_in: 60, machine_id: "m1", session_id: "s1", attach_ws_url: "wss://r" });
+      if (c.url.endsWith("/tokens") && c.init.method === "GET") return json(200, { tokens: [{ id: "t-other" }, { id: "t-9", current: true }] });
+      return new Response(null, { status: 204 });
+    });
+    expect((await a.relayTicket("m1", "s1")).ticket).toBe("occ_t");
+    expect(calls[0]!.init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ machine_id: "m1", session_id: "s1" });
+    await a.revokeHeldToken("occ_legacy");
+    const [list, del] = calls.slice(1);
+    for (const c of [list!, del!]) {
+      expect(c.init.credentials).toBe("omit");
+      expect((c.init.headers as Record<string, string>)["Authorization"]).toBe("Bearer occ_legacy");
+    }
+    expect(del!.url).toBe("/api/v1/tokens/t-9");
+    expect(del!.init.method).toBe("DELETE");
+  });
+
+  it("treats a held token the server no longer knows as already revoked", async () => {
+    const { api: a, calls } = api(() => json(401, { error: "unauthorized", message: "unknown, revoked or expired token" }));
+    await a.revokeHeldToken("occ_gone");
+    expect(calls).toHaveLength(1);
+  });
+
   it("sends the session cookie and reads /machines", async () => {
     const { api: a, calls } = api(() => json(200, { machines: [{ id: "m1", name: "box" }] }));
     const ms = await a.machines();

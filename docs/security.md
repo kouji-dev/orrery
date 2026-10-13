@@ -9,13 +9,13 @@ next to them do not. Operating procedures (rotation, backups, incidents) are in
 
 Paths below are short: `server/` is `cloud/server/src/`, `relay/` is
 `harness/core/crates/orrery-relay/src/`, `transport/` is `harness/core/crates/orrery-transport/src/`,
-`runner/` is `harness/core/crates/orrery-runner/src/`.
+`runner/` is `harness/core/crates/orrery-runner/src/`, `cli/` is `harness/core/crates/orrery-cli/src/cmd/`.
 
 ## 1 · What is worth stealing
 
 | Asset | Where it lives | Who may hold it |
 |---|---|---|
-| Provider keys and other secrets (vault) | SQLite, sealed per account | the control plane; a node of that account, at delivery |
+| Provider keys and other secrets (vault) | SQLite, sealed per account; decrypted, the node's `~/.orrery/config.toml` (0600); in a container session, the environment of its `serve` process only (§2.6) | the control plane; a node of that account, at delivery; a container session, the keys of the provider it uses and no other |
 | `CLOUD_MASTER_KEY` | the cloud's environment | the operator only |
 | Node token + node key pair | `~/.orrery/node/` on each machine; the token's hash in the cloud | that machine |
 | Client tokens (TUI, ADE, phone) | `~/.orrery/cloud.json`, the ADE's `cloud/sign-in.json`; hash in the cloud | that device |
@@ -74,6 +74,15 @@ relay; a stolen cookie is the whole account.
   `server/routes/pair.rs:22-23,75-88,248-266`; the paired public key is validated (`:34-38`).
 - Magic links: 15 minutes, hashed, one use, same answer whether the address exists —
   `server/routes/account.rs:22,233-242,274-283,199-205`. GitHub OAuth `state` used once (`:95-98`).
+- Sign-in is bound to the browser that started it (login CSRF; review M3, fixed 2026-10-13). A
+  magic-link start sets `orrery_signin`, a random nonce (`HttpOnly; SameSite=Lax;
+  Path=/api/v1/auth/magic`, 15 min, the same nonce kept across starts in one browser), and the
+  link's row holds its hash (`server/routes/account.rs:279-306,315`,
+  `migrations/0005_signin_binding.sql`); verify requires it (`:387`): opened in another browser the
+  link lands on `/sign-in?error=link_other_browser` ("open this link in the browser you started
+  from"), creates no account and stays unused. The `202 {sent, expires_in}` answer is unchanged.
+  GitHub's `state` is bound the same way by `orrery_oauth_state` (`:37-47,137-145`). Tests: `api`
+  `magic_link_is_bound_to_the_browser_that_asked`, `magic_link_issue_and_consume_once`.
 - Rate limits, per process, token buckets holding a minute's worth — `server/web.rs:565-647`
   (`rate_limit`), `:818-895` (`RateLimiter`): sign-in, pairing codes, node auth and joins 20/min per
   address (`CLOUD_RATE_LIMIT`; magic-link start **and** verify, `:434-451` `limited`); `/pair/poll`
@@ -83,15 +92,28 @@ relay; a stolen cookie is the whole account.
   Over one: `429 rate_limited` with `Retry-After` naming the setting; counted in `/metrics`
   (`orrery_cloud_limited_total`, `server/metrics.rs:72,124-142`). The address is the peer, or the
   last `X-Forwarded-For` hop only with `CLOUD_TRUST_FORWARDED=1` / `CLOUD_TRUST_PROXY=1`
-  (`server/web.rs:413-431`). Tests: `api` `rate_limit_writes_per_token_per_address_and_forwarded`,
-  `rate_limit_pair_poll_and_relay_ticket`; `production` `rate_limiter_trips_on_magic_links_and_pairing_codes`.
+  (`server/web.rs:433`). An IPv4 address is its own bucket, an IPv6 address shares one with its
+  `/64` (`server/web.rs:419` `bucket_addr`), and the bucket map holds at most 50 000 entries, least
+  recently used evicted first (`:843-925`; review M7 server half, fixed 2026-10-13). Tests: `api`
+  `rate_limit_writes_per_token_per_address_and_forwarded`, `rate_limit_pair_poll_and_relay_ticket`;
+  `production` `rate_limiter_trips_on_magic_links_and_pairing_codes`; `web::tests`
+  `ipv6_keys_by_slash_64_and_ipv4_by_address`, `bucket_map_is_capped_least_recently_used_first`.
 - Magic links also per email address: 5 mails per 15 minutes per normalised address (lowercased,
   `+tag` dropped, keyed by its SHA-256) on top of the per-address bucket (`CLOUD_MAGIC_LINK_PER_EMAIL`,
   `0` off) — `server/routes/account.rs:186-197,211-227`, `server/web.rs:753-759,866`. An extra request
   gets the same `202` and no mail, so the answer says nothing about the address; counted as
   `orrery_cloud_limited_total{reason="dropped",limit="magic-link-email"}`. Test: `production`
   `magic_links_limited_per_email_without_enumeration`.
-- Logout and revoke set `revoked_at`, scoped to the caller's account — `server/routes/account.rs:294-310,436-456`.
+- Logout and revoke set `revoked_at`, scoped to the caller's account — `server/routes/account.rs:461`,
+  `:503-540`. A browser's logout also revokes the account's live relay tickets and the `Web chat · …`
+  client tokens older web apps minted (`:476`). Test: `api` `logout_revokes_the_web_apps_relay_tokens`.
+- The web chat holds no account-wide token (review M2, fixed 2026-10-13): each attach presents a
+  relay ticket (`POST /relay/ticket`, one machine and session, 60 s, no API route), held in memory
+  only and asked for again 10 s before it ends (`cloud/web/src/app/state/relay-token.ts:35`). The
+  client token older versions kept in `localStorage` is dropped and revoked as itself at start and
+  on sign-out (`relay-token.ts:72` `migrate`, `cloud/web/src/app/api/cloud-api.ts:140`
+  `revokeHeldToken`, `cloud/web/src/app/state/cloud.store.ts:166`). Tests: vitest
+  `relay-token.spec.ts`, `cloud-api.spec.ts`; e2e `new-session.spec.ts`.
 - Client tokens expire **30 days after their last use** (sliding: every accepted call and every relay
   verification moves `expires_at`; relay tickets keep their 60 s and never slide) —
   `server/auth.rs:36,94,116-160`. Web sessions are a fixed 30 days (`server/auth.rs:22`). An expired
@@ -99,8 +121,8 @@ relay; a stolen cookie is the whole account.
   refusal: `orrery` says "token expired … `orrery login`" (`orrery-cli/src/cmd/cloud.rs`, `person_call`),
   the ADE "sign in again from Settings → Cloud" (`ade/src-tauri/src/cloud/mod.rs`, `failure`), and the
   web app signs out, stops polling and lands on `/sign-in?expired=1` with a line saying why
-  (`cloud/web/src/app/state/cloud.store.ts`, `signedOutBy`); its relay token is re-minted when the relay
-  refuses it (`cloud/web/src/app/state/session-streams.ts`, `explainRelayError`). No migration: the
+  (`cloud/web/src/app/state/cloud.store.ts`, `signedOutBy`); its relay ticket is asked for again when the
+  relay refuses it (`cloud/web/src/app/state/session-streams.ts`, `explainRelayError`). No migration: the
   `expires_at` column existed; untimed client tokens get a deadline on their next use.
 - A client token cannot revoke a web session (`403`, "do it from the web app") —
   `server/routes/account.rs:448-470`: a stolen device token cannot lock the person out of the page
@@ -227,18 +249,44 @@ key (salt: account id) — `server/crypto.rs:1-6,93-119`; values are bound to ac
 associated data (`:121-140`). The master key comes from the environment and is required outside
 `CLOUD_DEV` — `server/config.rs:61,73-84,210-216`. Rotation re-wraps every data key in one
 transaction, all or nothing — `server/rotate.rs:18-45`, `orrery-cloud rotate-key` (`server/main.rs:75-95`).
-Secrets go only to node tokens of the account, audited (2.1).
+Secrets go only to node tokens of the account, audited (2.1). On the node they land in its own
+`~/.orrery/config.toml` (0600, `config/cloud.rs`). A container session never gets that file
+(security review H2, fixed 2026-10-13): each time its `serve` starts the node renders a
+configuration for it alone — `render_session_config`, `cli/node_sessions.rs:1983` — with the
+provider in use (`[provider]`, or `[providers] default` and the `--provider` the node runs with),
+`[permissions]`, `[budget]`, agents and extensions, and without `[cloud]`, `[node]` or any other
+provider's table. Each key it keeps rides into the `serve` process as an environment variable
+(`docker exec` env, not the container's config, not an image layer), the file saying only
+`apiKey = "$ORRERY_KEY_…"` (decision 0003's secret rule; `externalise_keys`, `:2054`); the file
+itself is written 0600 to the container user's `~/.orrery/config.toml` by `serve`'s shell line
+(`serve_line`, `:1896`; rendered at `:1337`), after the setup's cache commit, and holds no
+secret. Nothing is mounted any more; an older node's `session-config/` copy is removed at start
+(`:675`).
 
 **Open.** No KMS/HSM: the key sits in `cloud/.env`; a host compromise is a vault compromise. A
-backup is only as safe as the master key kept apart from it.
+backup is only as safe as the master key kept apart from it. Code running in a session can read
+the key of the provider that session uses (its own process environment): a node-side provider
+proxy would keep even that out; not built. A secret under another key name (an MCP server's
+`env`) is passed as written.
 
 ### 2.7 Push payloads
 
-**Threat.** Push services (Google, Apple, Mozilla) see notification payloads.
+**Threat.** Push services (Google, Apple, Mozilla) see notification payloads. A subscription's
+endpoint is a URL the browser sends, so a forged one would make the cloud call any host (SSRF).
 
 **Mitigations.** Payloads carry only `{kind, machine_id, session_id}` — `server/routes/push.rs:274-275`,
 encrypted per RFC 8291 and signed with VAPID (`server/webpush.rs`); only the endpoint's host is logged
 (`server/routes/push.rs:283-285`). No prompt, file name or model output leaves in a push.
+
+Endpoints are allow-listed (review M4, fixed 2026-10-13): `https://` on a known push service
+(`server/webpush.rs:168` `PUSH_HOSTS`: `fcm.googleapis.com`, Mozilla autopush, `*.push.apple.com`,
+`*.notify.windows.com`) or a host in `CLOUD_PUSH_ENDPOINT_ALLOW` (self-hosted; a bad entry stops the
+start, `server/main.rs:178`); never an IP literal or userinfo (`server/webpush.rs:252` `check`).
+Checked at subscribe (`server/routes/push.rs:152`) and again before each send, where a refused row
+is removed (`server/webpush.rs:412`). The push client follows no redirect, uses no proxy, and
+resolves through `PublicOnly` (`:341`), which drops private, loopback, link-local, CGNAT, ULA and
+other non-public addresses and refuses a name left with none (`:294` `is_public`, `:362`
+`push_client`). Tests: `webpush::tests` (4), `api` `push_endpoints_must_be_known_push_services`.
 
 **Open.** A subscription goes to whichever account registered it last (`server/routes/push.rs:161-166`);
 `session_id` is not length-checked.
@@ -263,9 +311,25 @@ updater does, or Sigstore) and verify in the scripts. macOS binaries are unsigne
 
 ### 2.9 Local machine
 
-Loopback clients need no token — `transport/auth.rs:72-87` (`listener/ws.rs:139`, `listener/http.rs:286`):
-any local user, or a local proxy, reaches the node. Acceptable on a single-user PC; on a shared
-host, run the node under its own user. Logs: the cloud logs route templates only, never headers,
+Loopback clients need no token — `transport/auth.rs:92` (`admit`): the TUI, `orrery attach`
+and the ADE's Rust side (`ade/src-tauri/src/harness/mod.rs`, reqwest to `http://127.0.0.1`).
+A browser page is not one of them (security review H1, fixed 2026-10-13): `Peer::classify`,
+`transport/auth.rs:127`, called by `listener/ws.rs:153` before the upgrade and by
+`listener/http.rs:288-294` on every route, refuses with `403` any request whose `Origin` is not on
+`[node] allowed_origins` (default none, `config/node.rs:64`), and counts as remote (token
+required) any request with an `Origin`, a `Sec-Fetch-Site`, or a `Host` that is not loopback or
+the bound address (`:166`, DNS rebinding). `node.stop` follows the same test
+(`listener/http.rs:482`). Any other local user, or a local proxy that strips those headers, still
+reaches the node: acceptable on a single-user PC; on a shared host, run the node under its own
+user.
+
+The host-side change watcher (security review M6, fixed 2026-10-13) reads the session's `/work`
+as the node's user without following anything the session made: `lstat` only
+(`runner/watch.rs:498`), a symlink reported by its target text (`symlink: true`), anything not a
+regular file skipped, files opened `O_NOFOLLOW | O_NONBLOCK` and checked to be the file `lstat`
+saw (`read_disk`, `:580-602`), at most 1 MiB read per file or indexed blob (`MAX_READ`, `:57`;
+larger is reported by size), and at most 10 000 tracked / 50 000 pending paths per session
+(`:60-63`, `ChangeSet::apply` `:141`). Logs: the cloud logs route templates only, never headers,
 bodies or queries (`server/web.rs:16-20,127`); SMTP credentials are never logged (`server/mail.rs:43-51`).
 
 ### 2.10 Account closure (data deletion)
@@ -295,7 +359,9 @@ behind; or a stolen device token that closes the account.
 | 4 | Egress policy per session (decision 0008 open question) | platform |
 | 5 | End-to-end encryption node ↔ client (decision 0008: "not for now") | platform |
 
-Closed 2026-10-13: relay limits (§2.4), client token TTL + clean "sign in again" in every client
+Closed 2026-10-13: the web chat's account-wide token (§2.2, relay tickets), sign-in bound to the
+browser that started it (§2.2), push endpoints allow-listed (§2.7), per-address buckets by IPv6 `/64`
+with a capped map (§2.2; the relay's are still per address), relay limits (§2.4), client token TTL + clean "sign in again" in every client
 (§2.2), client tokens may not revoke web sessions (§2.2), the web app's `X-CSRF-Token` (§2.3),
 the server's request body limit (§2.3), server rate limits beyond sign-in and pairing (§2.2), the
 relay's new-connection rate per address (§2.4), magic links per email address (§2.2), account

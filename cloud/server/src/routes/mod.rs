@@ -29,10 +29,7 @@ fn production() -> Router<AppState> {
             post(commands::stop_session),
         )
         .route("/sessions/:machine/:session/logs", get(observe::logs))
-        .route(
-            "/sessions/:machine/:session/metrics",
-            get(observe::metrics),
-        )
+        .route("/sessions/:machine/:session/metrics", get(observe::metrics))
         .route("/node/commands", get(commands::node_commands))
         .route("/node/commands/:id/ack", post(commands::node_ack))
         .route("/node/ssh-keys", get(ssh::node_keys))

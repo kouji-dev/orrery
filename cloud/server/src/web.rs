@@ -30,6 +30,10 @@
 //! write buckets: it speaks for every client. The address is the peer, or the
 //! last `X-Forwarded-For` hop with `CLOUD_TRUST_FORWARDED=1` (or the older
 //! `CLOUD_TRUST_PROXY=1`): only behind one proxy that sets it, as Caddy does.
+//! An IPv4 address is its own bucket; an IPv6 address shares one with its
+//! `/64` ([`bucket_addr`]), the block one subscriber is handed, so rotating
+//! through a prefix does not reset the limit. The bucket map holds at most
+//! [`MAX_BUCKETS`]: past that, the least recently used bucket is dropped.
 //!
 //! # CSRF (signed double submit)
 //!
@@ -47,8 +51,8 @@
 //! never the raw path or query, which can hold a magic-link token), status,
 //! milliseconds and the request id. No header, body or cookie is ever logged.
 
-use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::collections::{BTreeMap, HashMap};
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -410,6 +414,22 @@ fn session_set(resp: &Response) -> Option<String> {
         })
 }
 
+/// The rate-limit key for an address: an IPv4 address as is (an IPv4-mapped
+/// IPv6 one too), an IPv6 address by its `/64`, anything unparsable as given.
+pub fn bucket_addr(addr: &str) -> String {
+    match addr.trim().parse::<IpAddr>() {
+        Ok(IpAddr::V4(v4)) => v4.to_string(),
+        Ok(IpAddr::V6(v6)) => match v6.to_ipv4_mapped() {
+            Some(v4) => v4.to_string(),
+            None => {
+                let s = v6.segments();
+                format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+            }
+        },
+        Err(_) => addr.to_string(),
+    }
+}
+
 fn client_addr(state: &AppState, limits: &WebLimits, req: &Request) -> String {
     if state.cfg.trust_proxy || limits.trust_forwarded {
         if let Some(last) = req
@@ -421,12 +441,12 @@ fn client_addr(state: &AppState, limits: &WebLimits, req: &Request) -> String {
             .map(str::trim)
             .rfind(|v| !v.is_empty())
         {
-            return last.to_string();
+            return bucket_addr(last);
         }
     }
     req.extensions()
         .get::<ConnectInfo<SocketAddr>>()
-        .map(|c| c.0.ip().to_string())
+        .map(|c| bucket_addr(&c.0.ip().to_string()))
         .unwrap_or_else(|| "unknown".into())
 }
 
@@ -815,27 +835,63 @@ impl WebLimits {
     }
 }
 
-/// Tokens left, when last touched, and the window it refills over.
-type Bucket = (f64, Instant, Duration);
+/// Tokens left, when last touched, and its place in the use order
+/// ([`Buckets::order`]).
+type Bucket = (f64, Instant, u64);
+
+/// The most buckets held at once; past it the least recently used goes.
+pub const MAX_BUCKETS: usize = 50_000;
+
+/// The buckets and their use order: `order` maps a use counter to its key,
+/// so the least recently used bucket is the first entry.
+#[derive(Default)]
+struct Buckets {
+    map: HashMap<(String, String), Bucket>,
+    order: BTreeMap<u64, (String, String)>,
+    tick: u64,
+}
 
 /// A token bucket per `(group, key)`: `per_minute` attempts, refilled evenly,
 /// a minute's worth at most. In memory, per process: one server instance is
-/// the deployment.
+/// the deployment. At most `cap` buckets ([`MAX_BUCKETS`]), the least
+/// recently used evicted first: an evicted bucket comes back full, which an
+/// idle one is anyway, and a flood of new keys cannot grow the map.
 pub struct RateLimiter {
     per_minute: u32,
+    cap: usize,
     limits: Mutex<WebLimits>,
-    buckets: Mutex<HashMap<(String, String), Bucket>>,
+    buckets: Mutex<Buckets>,
 }
 
 impl RateLimiter {
     /// `per_minute` for the sign-in groups ([`check`](Self::check)); the rest
     /// from [`WebLimits::from_env`] (`main` has already refused a bad value).
     pub fn new(per_minute: u32) -> Self {
+        Self::with_cap(per_minute, MAX_BUCKETS)
+    }
+
+    /// As [`new`](Self::new), holding at most `cap` buckets (tests).
+    pub fn with_cap(per_minute: u32, cap: usize) -> Self {
         Self {
             per_minute: per_minute.max(1),
+            cap: cap.max(1),
             limits: Mutex::new(WebLimits::from_env().unwrap_or_default()),
-            buckets: Mutex::new(HashMap::new()),
+            buckets: Mutex::new(Buckets::default()),
         }
+    }
+
+    /// How many buckets are held.
+    pub fn len(&self) -> usize {
+        self.buckets
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .map
+            .len()
+    }
+
+    /// No bucket is held.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 
     /// The limits in force.
@@ -876,20 +932,28 @@ impl RateLimiter {
         let cap = f64::from(n);
         let per_sec = cap / window.as_secs_f64().max(1.0);
         let now = Instant::now();
-        let mut b = self.buckets.lock().unwrap_or_else(|p| p.into_inner());
-        if b.len() > 50_000 {
-            // A bucket untouched for its window has refilled: it carries no state.
-            b.retain(|_, (_, at, w)| at.elapsed() < *w);
+        let key = (group.to_string(), who.to_string());
+        let mut guard = self.buckets.lock().unwrap_or_else(|p| p.into_inner());
+        let b = &mut *guard;
+        if !b.map.contains_key(&key) {
+            while b.map.len() >= self.cap {
+                let Some((_, oldest)) = b.order.pop_first() else {
+                    break;
+                };
+                b.map.remove(&oldest);
+            }
         }
-        let entry = b
-            .entry((group.to_string(), who.to_string()))
-            .or_insert((cap, now, window));
+        b.tick += 1;
+        let tick = b.tick;
+        let entry = b.map.entry(key.clone()).or_insert((cap, now, tick));
+        b.order.remove(&entry.2);
+        b.order.insert(tick, key);
         let refilled = (entry.0 + now.duration_since(entry.1).as_secs_f64() * per_sec).min(cap);
         if refilled >= 1.0 {
-            *entry = (refilled - 1.0, now, window);
+            *entry = (refilled - 1.0, now, tick);
             Ok(())
         } else {
-            *entry = (refilled, now, window);
+            *entry = (refilled, now, tick);
             Err(Duration::from_secs_f64((1.0 - refilled) / per_sec))
         }
     }
@@ -909,6 +973,42 @@ mod tests {
         assert!(wait.as_secs() <= 20);
         assert!(l.check("magic-link", "10.0.0.2").is_ok());
         assert!(l.check("pair-start", "10.0.0.1").is_ok());
+    }
+
+    #[test]
+    fn ipv6_keys_by_slash_64_and_ipv4_by_address() {
+        assert_eq!(bucket_addr("203.0.113.7"), "203.0.113.7");
+        assert_eq!(bucket_addr("::ffff:203.0.113.7"), "203.0.113.7");
+        let a = bucket_addr("2001:db8:1:2:aaaa::1");
+        assert_eq!(a, "2001:db8:1:2::/64");
+        assert_eq!(a, bucket_addr("2001:db8:1:2:ffff:ffff:ffff:fffe"));
+        assert_ne!(a, bucket_addr("2001:db8:1:3::1"));
+        assert_eq!(bucket_addr("unknown"), "unknown");
+        // One /64 is one bucket: rotating addresses inside it does not reset the limit.
+        let l = RateLimiter::new(2);
+        assert!(l.check("magic-link", &bucket_addr("2001:db8::1")).is_ok());
+        assert!(l.check("magic-link", &bucket_addr("2001:db8::2")).is_ok());
+        assert!(l.check("magic-link", &bucket_addr("2001:db8::3")).is_err());
+    }
+
+    #[test]
+    fn bucket_map_is_capped_least_recently_used_first() {
+        let l = RateLimiter::with_cap(1, 3);
+        assert!(l.check("g", "a").is_ok());
+        assert!(l.check("g", "b").is_ok());
+        assert!(l.check("g", "c").is_ok());
+        // `a` is used again (refused: its one attempt is spent), so `b` is now the oldest.
+        assert!(l.check("g", "a").is_err());
+        assert!(l.check("g", "d").is_ok());
+        assert_eq!(l.len(), 3);
+        // `b` was evicted and comes back full; `a` was kept, still empty.
+        assert!(l.check("g", "b").is_ok());
+        assert!(l.check("g", "a").is_err());
+        // A flood of fresh keys never grows the map past its cap.
+        for i in 0..1000 {
+            let _ = l.check("g", &format!("rot-{i}"));
+        }
+        assert_eq!(l.len(), 3);
     }
 
     #[test]

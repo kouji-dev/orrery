@@ -9,7 +9,7 @@ const NEXT = "orrery.cloud.next";
 /** Keep where to go after the sign-in round trip (GitHub and the magic link land on `/`). */
 export function rememberNext(next: string | undefined): void {
   try {
-    if (next && next.startsWith("/") && !next.startsWith("//")) sessionStorage.setItem(NEXT, next);
+    if (next && next.startsWith("/") && !next.startsWith("//") && !next.includes("\\")) sessionStorage.setItem(NEXT, next);
   } catch {
     /* no storage */
   }

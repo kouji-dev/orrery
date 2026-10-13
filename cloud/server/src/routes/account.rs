@@ -3,7 +3,7 @@
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
@@ -34,7 +34,23 @@ fn github_redirect_uri(state: &AppState) -> String {
     format!("{}/api/v1/auth/github/callback", state.cfg.base_url)
 }
 
-pub async fn github_start(State(state): State<AppState>) -> ApiResult<Redirect> {
+/// The cookie that binds a GitHub sign-in's `state` to the browser that
+/// started it: a `state` that comes back in another browser is refused.
+pub const OAUTH_STATE_COOKIE: &str = "orrery_oauth_state";
+const OAUTH_COOKIE_PATH: &str = "/api/v1/auth/github";
+
+fn oauth_cookie(state: &AppState, value: &str, max_age: i64) -> String {
+    let secure = if state.cfg.secure_cookies() {
+        "; Secure"
+    } else {
+        ""
+    };
+    format!(
+        "{OAUTH_STATE_COOKIE}={value}; Path={OAUTH_COOKIE_PATH}; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
+    )
+}
+
+pub async fn github_start(State(state): State<AppState>) -> ApiResult<Response> {
     let gh = state.svc.github.clone().ok_or_else(|| {
         ApiError::unavailable(
             "github_not_configured",
@@ -55,9 +71,12 @@ pub async fn github_start(State(state): State<AppState>) -> ApiResult<Redirect> 
             Ok(())
         })
         .await?;
-    Ok(Redirect::to(
-        &gh.authorize_url(&st, &github_redirect_uri(&state)),
-    ))
+    let mut resp =
+        Redirect::to(&gh.authorize_url(&st, &github_redirect_uri(&state))).into_response();
+    if let Ok(v) = oauth_cookie(&state, &st, OAUTH_STATE_TTL).parse() {
+        resp.headers_mut().insert(header::SET_COOKIE, v);
+    }
+    Ok(resp)
 }
 
 #[derive(Deserialize)]
@@ -67,10 +86,44 @@ pub struct CallbackQuery {
     error: Option<String>,
 }
 
+/// The callback is a browser navigation: whatever goes wrong lands on the
+/// web app's `/sign-in?error=<code>` (the page says what to do), never on
+/// raw JSON. The state cookie is cleared either way.
 pub async fn github_callback(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Query(q): Query<CallbackQuery>,
-) -> ApiResult<Response> {
+) -> Response {
+    let mut resp = match github_finish(&state, &headers, q).await {
+        Ok(token) => signed_in(&state, &token),
+        Err(e) => {
+            tracing::warn!(code = e.code, message = %e.message, "GitHub sign-in refused");
+            Redirect::to(&format!("{}/sign-in?error={}", state.cfg.base_url, e.code))
+                .into_response()
+        }
+    };
+    if let Ok(v) = oauth_cookie(&state, "", 0).parse() {
+        resp.headers_mut().append(header::SET_COOKIE, v);
+    }
+    resp
+}
+
+fn request_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|s| s.split(';'))
+        .filter_map(|p| p.trim().split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v.to_string())
+}
+
+async fn github_finish(
+    state: &AppState,
+    headers: &HeaderMap,
+    q: CallbackQuery,
+) -> ApiResult<String> {
     let gh = state.svc.github.clone().ok_or_else(|| {
         ApiError::unavailable(
             "github_not_configured",
@@ -89,6 +142,15 @@ pub async fn github_callback(
             "missing `code` or `state`; start sign-in again",
         ));
     };
+    // Bound to the browser that started it: the cookie must carry this state.
+    let bound = request_cookie(headers, OAUTH_STATE_COOKIE)
+        .is_some_and(|c| crate::crypto::ct_eq(c.as_bytes(), st.as_bytes()));
+    if !bound {
+        return Err(ApiError::bad_request(
+            "bad_state",
+            "this sign-in was started in another browser or tab, or its state was changed; start again",
+        ));
+    }
     let now = state.now();
     let valid = state
         .db
@@ -106,9 +168,15 @@ pub async fn github_callback(
         ));
     }
     let user = gh
-        .exchange(&code, &github_redirect_uri(&state))
+        .exchange(&code, &github_redirect_uri(state))
         .await
-        .map_err(|e| ApiError::upstream(format!("GitHub sign-in failed: {e}")))?;
+        .map_err(|e| {
+            ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "github_failed",
+                format!("GitHub sign-in failed: {e}"),
+            )
+        })?;
     let token = state
         .db
         .call(move |c| {
@@ -160,7 +228,7 @@ pub async fn github_callback(
             Ok(token)
         })
         .await?;
-    Ok(signed_in(&state, &token))
+    Ok(token)
 }
 
 #[derive(Deserialize)]
@@ -205,11 +273,53 @@ fn magic_sent() -> (StatusCode, Json<Value>) {
     )
 }
 
+/// The cookie that binds a magic link to the browser that asked for it: a
+/// random nonce, HttpOnly, sent only to `/api/v1/auth/magic`. The link's row
+/// holds the nonce's hash; verify requires the browser to present the nonce.
+pub const SIGNIN_COOKIE: &str = "orrery_signin";
+const SIGNIN_COOKIE_PATH: &str = "/api/v1/auth/magic";
+
+fn signin_cookie(state: &AppState, value: &str, max_age: i64) -> String {
+    let secure = if state.cfg.secure_cookies() {
+        "; Secure"
+    } else {
+        ""
+    };
+    format!(
+        "{SIGNIN_COOKIE}={value}; Path={SIGNIN_COOKIE_PATH}; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
+    )
+}
+
+/// This browser's sign-in nonce: the one it already holds (so every link it
+/// asked for in the last 15 minutes works), else a fresh one.
+fn signin_nonce(headers: &HeaderMap) -> String {
+    request_cookie(headers, SIGNIN_COOKIE)
+        .filter(|v| {
+            v.starts_with("osn_")
+                && v.len() <= 128
+                && v.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        })
+        .unwrap_or_else(|| new_token("osn"))
+}
+
+/// `202 {sent, expires_in}`, plus the browser-binding cookie.
+fn magic_sent_bound(state: &AppState, nonce: &str) -> Response {
+    let mut resp = magic_sent().into_response();
+    if let Ok(v) = signin_cookie(state, nonce, MAGIC_TTL).parse() {
+        resp.headers_mut().insert(header::SET_COOKIE, v);
+    }
+    resp
+}
+
 pub async fn magic_start(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(body): Json<MagicStart>,
-) -> ApiResult<impl IntoResponse> {
+) -> ApiResult<Response> {
     let email = normalize_email(&body.email)?;
+    // Set whether or not a mail goes out: the answer stays the same either way.
+    let nonce = signin_nonce(&headers);
     // Per address on top of the per-IP bucket (`web.rs`): an extra request is
     // dropped, not refused, so the answer says nothing about the address.
     let per_email = state.limiter.limits().magic_links_per_email;
@@ -224,18 +334,19 @@ pub async fn magic_start(
         .is_err()
     {
         state.metrics.refused("dropped", "magic-link-email");
-        return Ok(magic_sent());
+        return Ok(magic_sent_bound(&state, &nonce));
     }
     let token = new_token("ocm");
     let now = state.now();
-    let (hash, em) = (sha256_hex(&token), email.clone());
+    let (hash, em, browser) = (sha256_hex(&token), email.clone(), sha256_hex(&nonce));
     state
         .db
         .call(move |c| {
             c.execute("DELETE FROM magic_links WHERE expires_at <= ?1", [now])?;
             c.execute(
-                "INSERT INTO magic_links (hash, email, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)",
-                params![hash, em, now, now + MAGIC_TTL],
+                "INSERT INTO magic_links (hash, email, created_at, expires_at, browser_hash)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![hash, em, now, now + MAGIC_TTL, browser],
             )?;
             Ok(())
         })
@@ -254,7 +365,7 @@ pub async fn magic_start(
         .send(&email, "Your Orrery sign-in link", &body)
         .await
         .map_err(|e| ApiError::upstream(format!("could not send the sign-in mail: {e}")))?;
-    Ok(magic_sent())
+    Ok(magic_sent_bound(&state, &nonce))
 }
 
 #[derive(Deserialize)]
@@ -262,45 +373,112 @@ pub struct MagicVerify {
     token: String,
 }
 
+/// What verifying a link came to.
+enum Verified {
+    Token(String),
+    /// The link is live but this browser did not ask for it.
+    OtherBrowser,
+}
+
+/// The link signs in only the browser that asked for it (its `orrery_signin`
+/// cookie): opened anywhere else it lands on `/sign-in?error=link_other_browser`
+/// ("open this link in the browser you started from"), creates no account
+/// and stays unused, so the right browser can still open it.
 pub async fn magic_verify(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Query(q): Query<MagicVerify>,
 ) -> ApiResult<Response> {
     let now = state.now();
     let hash = sha256_hex(&q.token);
-    let token = state
+    let browser = request_cookie(&headers, SIGNIN_COOKIE).map(|n| sha256_hex(&n));
+    let verified = state
         .db
         .call(move |c| {
             let tx = c.transaction()?;
-            let used = tx.execute(
-                "UPDATE magic_links SET used_at = ?1 WHERE hash = ?2 AND used_at IS NULL AND expires_at > ?1",
-                params![now, hash],
-            )?;
-            if used != 1 {
+            let row: Option<(String, Option<String>)> = tx
+                .query_row(
+                    "SELECT email, browser_hash FROM magic_links
+                     WHERE hash = ?1 AND used_at IS NULL AND expires_at > ?2",
+                    params![hash, now],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let Some((email, bound)) = row else {
                 return Err(ApiError::bad_request(
                     "link_used_or_expired",
                     "this sign-in link was already used or has expired; ask for a new one",
                 ));
+            };
+            let same_browser = match (bound, browser) {
+                (Some(want), Some(got)) => crate::crypto::ct_eq(want.as_bytes(), got.as_bytes()),
+                _ => false,
+            };
+            if !same_browser {
+                return Ok(Verified::OtherBrowser);
             }
-            let email: String = tx.query_row("SELECT email FROM magic_links WHERE hash = ?1", [&hash], |r| r.get(0))?;
+            tx.execute(
+                "UPDATE magic_links SET used_at = ?1 WHERE hash = ?2 AND used_at IS NULL",
+                params![now, hash],
+            )?;
             let account_id = account_for_email(&tx, now, &email)?;
-            let (_, token) = issue_token(&tx, now, &account_id, Scope::Web, None, Some("web"), Some(WEB_SESSION_TTL))?;
+            let (_, token) = issue_token(
+                &tx,
+                now,
+                &account_id,
+                Scope::Web,
+                None,
+                Some("web"),
+                Some(WEB_SESSION_TTL),
+            )?;
             tx.commit()?;
-            Ok(token)
+            Ok(Verified::Token(token))
         })
         .await?;
-    Ok(signed_in(&state, &token))
+    match verified {
+        Verified::Token(token) => {
+            let mut resp = signed_in(&state, &token);
+            if let Ok(v) = signin_cookie(&state, "", 0).parse() {
+                resp.headers_mut().append(header::SET_COOKIE, v);
+            }
+            Ok(resp)
+        }
+        Verified::OtherBrowser => {
+            tracing::warn!("magic link opened in a browser that did not ask for it; not signed in");
+            Ok(Redirect::to(&format!(
+                "{}/sign-in?error=link_other_browser",
+                state.cfg.base_url
+            ))
+            .into_response())
+        }
+    }
 }
 
+/// Sign out: the caller's token, and from a browser session also the web
+/// app's relay tokens: live relay tickets (`ticket:` labels, 60 s) and the
+/// account-wide client tokens the web chat used to mint and keep
+/// (`Web chat · …`, before relay tickets; security review M2).
 pub async fn logout(State(state): State<AppState>, User(p): User) -> ApiResult<Response> {
     let now = state.now();
+    let web = p.scope == Scope::Web;
     state
         .db
         .call(move |c| {
-            Ok(c.execute(
+            let tx = c.transaction()?;
+            tx.execute(
                 "UPDATE tokens SET revoked_at = ?1 WHERE id = ?2",
                 params![now, p.token_id],
-            )?)
+            )?;
+            if web {
+                tx.execute(
+                    "UPDATE tokens SET revoked_at = ?1
+                     WHERE account_id = ?2 AND scope = 'client' AND revoked_at IS NULL
+                       AND (label LIKE 'ticket:%' OR label LIKE 'Web chat · %')",
+                    params![now, p.account_id],
+                )?;
+            }
+            tx.commit()?;
+            Ok(())
         })
         .await?;
     let mut resp = StatusCode::NO_CONTENT.into_response();

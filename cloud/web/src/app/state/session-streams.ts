@@ -13,8 +13,11 @@ import {
   WebSocketTransport,
 } from "@orrery/client";
 
-import { CloudApi, errorText } from "../api/cloud-api";
+import { errorText } from "../api/cloud-api";
 import { CloudStore } from "./cloud.store";
+import { RelayToken } from "./relay-token";
+
+export { RelayToken } from "./relay-token";
 
 /**
  * The relay's client endpoint for a session, as a `ws(s)://` URL.
@@ -54,77 +57,6 @@ export const SESSION_STREAMS = new InjectionToken<SessionStreams>("SESSION_STREA
   factory: () => inject(RelayStreams),
 });
 
-const TOKEN_KEY = "orrery.cloud.relay-token";
-
-/**
- * This browser's client token for the relay.
- *
- * The web session is an HttpOnly cookie the page cannot read, and a browser
- * cannot put a header on a WebSocket, so the chat presents a **client** token
- * in its `Hello` (harness decision 0045 §5). The browser gets one the way
- * every other screen does: a device code (`POST /pair/start {kind: "client"}`)
- * that the signed-in person approves at once (`/pair/approve`) and that is
- * traded for the token (`/pair/poll`). It shows up under Settings → paired
- * screens and can be revoked there. Kept per account in `localStorage`.
- */
-@Injectable({ providedIn: "root" })
-export class RelayToken {
-  private readonly api = inject(CloudApi);
-  private readonly store = inject(CloudStore);
-  private pending: Promise<string> | null = null;
-
-  private key(): string {
-    return `${TOKEN_KEY}.${this.store.me()?.account.id ?? "anon"}`;
-  }
-
-  /** The stored token, or a fresh one. */
-  get(): Promise<string> {
-    const held = this.read();
-    if (held) return Promise.resolve(held);
-    this.pending ??= this.mint().finally(() => (this.pending = null));
-    return this.pending;
-  }
-
-  /** The relay refused it (revoked, expired): forget it so the next `get` mints one. */
-  forget(): void {
-    try {
-      localStorage.removeItem(this.key());
-    } catch {
-      /* no storage */
-    }
-  }
-
-  private read(): string | null {
-    try {
-      return localStorage.getItem(this.key());
-    } catch {
-      return null;
-    }
-  }
-
-  private async mint(): Promise<string> {
-    try {
-      const start = await this.api.pairStart("client", `Web chat · ${browserLabel()}`);
-      await this.api.pairApprove(start.user_code);
-      const got = await this.api.pairPoll(start.device_code);
-      try {
-        localStorage.setItem(this.key(), got.access_token);
-      } catch {
-        /* no storage: minted again next time */
-      }
-      return got.access_token;
-    } catch (e) {
-      throw new Error(`No relay token for this browser: ${errorText(e)} Sign out and in again, then reopen the session.`);
-    }
-  }
-}
-
-function browserLabel(): string {
-  if (typeof navigator === "undefined") return "browser";
-  const ua = navigator.userAgent;
-  const b = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "browser";
-  return /Android|iPhone|iPad/.test(ua) ? `${b} (phone)` : b;
-}
 
 /** The relay's words, turned into what to do (relay down, machine offline, no token, no session yet). */
 export function explainRelayError(raw: string, relay: string): { message: string; retry: "now" | "soon" | "never"; badToken: boolean } {
@@ -219,7 +151,7 @@ export class RelayStreams implements SessionStreams {
   }
 
   open(machine: string, session: string, onStatus?: (status: string | null) => void): ChatConnection {
-    return new RelayConnection(() => this.url(machine, session), this.token, `${machine}/${session}`, onStatus ?? (() => undefined));
+    return new RelayConnection(() => this.url(machine, session), this.token, machine, session, onStatus ?? (() => undefined));
   }
 }
 
@@ -229,12 +161,16 @@ class RelayConnection implements ChatConnection {
   private ready: Promise<ChatConnection> | null = null;
   private resolveReady: ((c: ChatConnection) => void) | null = null;
 
+  private readonly address: string;
+
   constructor(
     private readonly url: () => string,
     private readonly token: RelayToken,
-    private readonly address: string,
+    private readonly machine: string,
+    private readonly session: string,
     private readonly onStatus: (status: string | null) => void,
   ) {
+    this.address = `${machine}/${session}`;
     this.ready = new Promise((r) => (this.resolveReady = r));
   }
 
@@ -251,7 +187,7 @@ class RelayConnection implements ChatConnection {
       const url = this.url();
       let token: string;
       try {
-        token = await this.token.get();
+        token = await this.token.get(this.machine, this.session);
       } catch (e) {
         throw new Error(errorText(e));
       }
@@ -276,7 +212,7 @@ class RelayConnection implements ChatConnection {
         const why = explainRelayError(errorText(e), url.replace(/\/relay\/attach\/.*$/, ""));
         if (why.badToken && !tokenRetried) {
           tokenRetried = true;
-          this.token.forget();
+          this.token.forget(this.machine, this.session);
           continue;
         }
         if (why.retry === "never" || Date.now() - started > START_WAIT_MS) {

@@ -111,7 +111,7 @@ function shownIn(currency: string, cents: number) {
 
 /** The CSRF cookie the mock "server" set at sign-in. */
 export const CSRF = "csrf-mock-token";
-/** The relay client token the mock mints for the web chat. */
+/** The relay ticket the mock hands the web chat. */
 export const CLIENT_TOKEN = "occ_web_chat";
 
 const SIZES = {
@@ -223,6 +223,9 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
       });
     if (path === "/ssh-keys" && method === "GET") return json(200, { ssh_keys: [] });
     if (path === "/push/vapid") return err(503, "push_not_configured", "Web Push is off on this server: set VAPID_PRIVATE_KEY");
+    // The chat's relay ticket (one per attach, 60 s; security review M2).
+    if (path === "/relay/ticket" && method === "POST")
+      return json(200, { ticket: CLIENT_TOKEN, expires_in: 60, machine_id: body?.["machine_id"], session_id: body?.["session_id"] ?? null, attach_ws_url: "wss://relay.orrery.test/client" });
     if (path === "/pair/start" && body?.["kind"] === "client") return json(201, { device_code: "dev-web", user_code: "WEBC-HATT", verification_uri: "/pair", expires_in: 600, interval: 5 });
     if (path === "/pair/poll" && body?.["device_code"] === "dev-web") return json(200, { token_type: "bearer", access_token: CLIENT_TOKEN, scope: "client", account_id: "a1" });
     if (path === "/pair/approve" && body?.["user_code"] === "WEBC-HATT") return json(200, { status: "approved" });

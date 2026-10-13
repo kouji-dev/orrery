@@ -81,7 +81,21 @@ fn magic_token(app: &TestApp) -> String {
     body[at..].split_whitespace().next().unwrap().to_string()
 }
 
-/// Sign in by magic link; returns the web session token.
+/// The `orrery_signin=<nonce>` pair a magic-link start set (the browser binding).
+fn signin_cookie(resp: &Resp) -> String {
+    resp.headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .find(|c| c.starts_with("orrery_signin="))
+        .expect("an orrery_signin cookie")
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string()
+}
+
+/// Sign in by magic link, in one browser; returns the web session token.
 async fn sign_in(app: &TestApp, email: &str) -> String {
     let r = post(
         app,
@@ -91,8 +105,14 @@ async fn sign_in(app: &TestApp, email: &str) -> String {
     )
     .await;
     assert_eq!(r.status, StatusCode::ACCEPTED);
+    let browser = signin_cookie(&r);
     let t = magic_token(app);
-    let r = get(app, &format!("/api/v1/auth/magic/verify?token={t}"), None).await;
+    let r = get_with_cookie(
+        app,
+        &format!("/api/v1/auth/magic/verify?token={t}"),
+        Some(&browser),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.text);
     session_from(&r)
 }
@@ -190,9 +210,15 @@ async fn magic_link_issue_and_consume_once() {
     .await;
     assert_eq!(r.status, StatusCode::ACCEPTED);
     assert_eq!(app.mailer.sent.lock().unwrap()[0].0, "ada@example.com");
+    let browser = signin_cookie(&r);
     let t = magic_token(&app);
 
-    let first = get(&app, &format!("/api/v1/auth/magic/verify?token={t}"), None).await;
+    let first = get_with_cookie(
+        &app,
+        &format!("/api/v1/auth/magic/verify?token={t}"),
+        Some(&browser),
+    )
+    .await;
     assert_eq!(first.status, StatusCode::SEE_OTHER);
     let cookie = first.headers[header::SET_COOKIE].to_str().unwrap();
     assert!(
@@ -201,7 +227,12 @@ async fn magic_link_issue_and_consume_once() {
     );
     let web = session_from(&first);
 
-    let again = get(&app, &format!("/api/v1/auth/magic/verify?token={t}"), None).await;
+    let again = get_with_cookie(
+        &app,
+        &format!("/api/v1/auth/magic/verify?token={t}"),
+        Some(&browser),
+    )
+    .await;
     assert_eq!(again.status, StatusCode::BAD_REQUEST);
     assert_eq!(again.body["error"], "link_used_or_expired");
 
@@ -219,7 +250,12 @@ async fn magic_link_issue_and_consume_once() {
     .await;
     let t2 = magic_token(&app);
     app.state.clock.advance(16 * 60);
-    let late = get(&app, &format!("/api/v1/auth/magic/verify?token={t2}"), None).await;
+    let late = get_with_cookie(
+        &app,
+        &format!("/api/v1/auth/magic/verify?token={t2}"),
+        Some(&browser),
+    )
+    .await;
     assert_eq!(late.status, StatusCode::BAD_REQUEST);
 
     let bad = post(
@@ -230,6 +266,285 @@ async fn magic_link_issue_and_consume_once() {
     )
     .await;
     assert_eq!(bad.body["error"], "bad_email");
+}
+
+/// M3: a magic link signs in only the browser that asked for it. Opened in
+/// another browser (no `orrery_signin` cookie, or another one) it lands on
+/// `/sign-in?error=link_other_browser`, creates no account and stays usable
+/// where it was asked for. The start answer keeps its shape.
+#[tokio::test]
+async fn magic_link_is_bound_to_the_browser_that_asked() {
+    let app = TestApp::new();
+    let accounts = |app: &TestApp| {
+        let db = app.state.db.clone();
+        async move {
+            db.call(|c| {
+                Ok(c.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get::<_, i64>(0))?)
+            })
+            .await
+            .unwrap()
+        }
+    };
+    let start = post(
+        &app,
+        "/api/v1/auth/magic/start",
+        None,
+        json!({ "email": "ada@example.com" }),
+    )
+    .await;
+    assert_eq!(start.status, StatusCode::ACCEPTED);
+    assert_eq!(start.body, json!({ "sent": true, "expires_in": 900 }));
+    let set = set_cookies(&start)
+        .into_iter()
+        .find(|c| c.starts_with("orrery_signin="))
+        .unwrap();
+    for attr in [
+        "HttpOnly",
+        "SameSite=Lax",
+        "Path=/api/v1/auth/magic",
+        "Max-Age=900",
+    ] {
+        assert!(set.contains(attr), "{set}");
+    }
+    let mine = signin_cookie(&start);
+    let t = magic_token(&app);
+    let verify = format!("/api/v1/auth/magic/verify?token={t}");
+
+    // Another browser: none of its own, or one from its own sign-in.
+    let other_start = post(
+        &app,
+        "/api/v1/auth/magic/start",
+        None,
+        json!({ "email": "eve@example.com" }),
+    )
+    .await;
+    let theirs = signin_cookie(&other_start);
+    assert_ne!(theirs, mine);
+    for cookie in [
+        None,
+        Some(theirs.as_str()),
+        Some("orrery_signin=osn_forged"),
+    ] {
+        let r = get_with_cookie(&app, &verify, cookie).await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.text);
+        assert_eq!(
+            location(&r),
+            "http://cloud.test/sign-in?error=link_other_browser"
+        );
+        assert!(
+            set_cookies(&r)
+                .iter()
+                .all(|c| !c.starts_with("orrery_session=")),
+            "{:?}",
+            set_cookies(&r)
+        );
+    }
+    assert_eq!(
+        accounts(&app).await,
+        0,
+        "no account is created by a refused link"
+    );
+
+    // A second link asked for in the same browser keeps its nonce: both work there.
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/magic/start")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::COOKIE, &mine);
+    let r2 = app
+        .router()
+        .oneshot(
+            req.body(Body::from(
+                json!({ "email": "ada@example.com" }).to_string(),
+            ))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r2.status(), StatusCode::ACCEPTED);
+    let kept = r2
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .find(|c| c.starts_with("orrery_signin="))
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    assert_eq!(kept, mine);
+
+    // The browser that asked: signed in, and the binding cookie is cleared.
+    let ok = get_with_cookie(&app, &verify, Some(&mine)).await;
+    assert_eq!(ok.status, StatusCode::SEE_OTHER, "{}", ok.text);
+    assert_eq!(location(&ok), "http://cloud.test/");
+    let web = session_from(&ok);
+    assert!(
+        set_cookies(&ok)
+            .iter()
+            .any(|c| c.starts_with("orrery_signin=;") && c.contains("Max-Age=0"))
+    );
+    let me = get(&app, "/api/v1/me", Some(&web)).await;
+    assert_eq!(me.body["account"]["email"], "ada@example.com");
+    assert_eq!(accounts(&app).await, 1);
+    // Used once: the other browser now gets the ordinary answer.
+    let r = get_with_cookie(&app, &verify, None).await;
+    assert_eq!(r.body["error"], "link_used_or_expired");
+}
+
+/// M2: signing out of the web app revokes its relay tokens with it: the live
+/// tickets and the account-wide client tokens the web chat used to keep.
+/// Other paired devices stay signed in.
+#[tokio::test]
+async fn logout_revokes_the_web_apps_relay_tokens() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+    let (_, machine_id, _) = pair_node(&app, &web, "studio-pc").await;
+    let phone = pair_client(&app, &web).await;
+    // A legacy web chat token, minted as the old web app did.
+    let s = post(
+        &app,
+        "/api/v1/pair/start",
+        None,
+        json!({ "kind": "client", "name": "Web chat · Chrome" }),
+    )
+    .await;
+    post(
+        &app,
+        "/api/v1/pair/approve",
+        Some(&web),
+        json!({ "user_code": s.body["user_code"] }),
+    )
+    .await;
+    let legacy = post(
+        &app,
+        "/api/v1/pair/poll",
+        None,
+        json!({ "device_code": s.body["device_code"] }),
+    )
+    .await;
+    let legacy = legacy.body["access_token"].as_str().unwrap().to_string();
+    let t = post(
+        &app,
+        "/api/v1/relay/ticket",
+        Some(&web),
+        json!({ "machine_id": machine_id, "session_id": "s1" }),
+    )
+    .await;
+    assert_eq!(t.status, StatusCode::OK, "{}", t.text);
+    let ticket = t.body["ticket"].as_str().unwrap().to_string();
+    let verify = |tok: String| {
+        let app = &app;
+        async move {
+            post(
+                app,
+                "/api/v1/relay/verify",
+                Some("relay-secret"),
+                json!({ "token": tok }),
+            )
+            .await
+            .status
+        }
+    };
+    assert_eq!(verify(ticket.clone()).await, StatusCode::OK);
+    assert_eq!(verify(legacy.clone()).await, StatusCode::OK);
+
+    let out = post(&app, "/api/v1/auth/logout", Some(&web), json!({})).await;
+    assert_eq!(out.status, StatusCode::NO_CONTENT, "{}", out.text);
+    assert_eq!(
+        get(&app, "/api/v1/me", Some(&web)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(verify(ticket).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(verify(legacy).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        get(&app, "/api/v1/me", Some(&phone)).await.status,
+        StatusCode::OK
+    );
+}
+
+/// A GET carrying a `Cookie:` header, as the browser sends on the callback.
+async fn get_with_cookie(app: &TestApp, uri: &str, cookie: Option<&str>) -> Resp {
+    let mut req = Request::builder().method(Method::GET).uri(uri);
+    if let Some(c) = cookie {
+        req = req.header(header::COOKIE, c);
+    }
+    let resp = app
+        .router()
+        .oneshot(req.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    Resp {
+        status,
+        body: serde_json::from_str(&text).unwrap_or(Value::Null),
+        text,
+        headers,
+    }
+}
+
+fn location(r: &Resp) -> String {
+    r.headers[header::LOCATION].to_str().unwrap().to_string()
+}
+
+fn set_cookies(r: &Resp) -> Vec<String> {
+    r.headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|v| v.to_str().unwrap().to_string())
+        .collect()
+}
+
+/// Start a GitHub sign-in: (state, the cookie the browser now holds).
+async fn github_start(app: &TestApp) -> (String, String) {
+    let start = get(app, "/api/v1/auth/github/start", None).await;
+    assert_eq!(start.status, StatusCode::SEE_OTHER, "{}", start.text);
+    let loc = location(&start);
+    assert!(loc.starts_with("https://github.test/authorize?"), "{loc}");
+    let state = loc
+        .split("state=")
+        .nth(1)
+        .unwrap()
+        .split('&')
+        .next()
+        .unwrap()
+        .to_string();
+    let cookie = set_cookies(&start)
+        .into_iter()
+        .find(|c| c.starts_with("orrery_oauth_state="))
+        .expect("the state cookie");
+    assert_eq!(
+        cookie,
+        format!(
+            "orrery_oauth_state={state}; Path=/api/v1/auth/github; HttpOnly; SameSite=Lax; Max-Age=600"
+        )
+    );
+    (state.clone(), format!("orrery_oauth_state={state}"))
+}
+
+fn refused(r: &Resp, code: &str) {
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.text);
+    assert_eq!(
+        location(r),
+        format!("http://cloud.test/sign-in?error={code}")
+    );
+    let cookies = set_cookies(r);
+    assert!(
+        cookies
+            .iter()
+            .any(|c| c.starts_with("orrery_oauth_state=;") && c.contains("Max-Age=0")),
+        "the state cookie is cleared: {cookies:?}"
+    );
+    assert!(
+        !cookies.iter().any(|c| c.starts_with("orrery_session=")),
+        "no session: {cookies:?}"
+    );
 }
 
 #[tokio::test]
@@ -245,36 +560,29 @@ async fn github_oauth_with_mock_provider() {
             name: Some("Ada".into()),
         },
     );
-    let start = get(&app, "/api/v1/auth/github/start", None).await;
-    assert_eq!(start.status, StatusCode::SEE_OTHER);
-    let loc = start.headers[header::LOCATION]
-        .to_str()
-        .unwrap()
-        .to_string();
-    let state = loc
-        .split("state=")
-        .nth(1)
-        .unwrap()
-        .split('&')
-        .next()
-        .unwrap()
-        .to_string();
+    let (state, cookie) = github_start(&app).await;
 
-    let bad = get(
+    // A changed state, with the right cookie: refused; the real one stays usable.
+    let bad = get_with_cookie(
         &app,
         "/api/v1/auth/github/callback?code=good-code&state=forged",
-        None,
+        Some(&cookie),
     )
     .await;
-    assert_eq!(bad.body["error"], "bad_state");
+    refused(&bad, "bad_state");
+    // The right state from another browser: no cookie, or another sign-in's.
+    let uri = format!("/api/v1/auth/github/callback?code=good-code&state={state}");
+    refused(&get_with_cookie(&app, &uri, None).await, "bad_state");
+    let (_, other) = github_start(&app).await;
+    refused(
+        &get_with_cookie(&app, &uri, Some(&other)).await,
+        "bad_state",
+    );
 
-    let cb = get(
-        &app,
-        &format!("/api/v1/auth/github/callback?code=good-code&state={state}"),
-        None,
-    )
-    .await;
+    let cb = get_with_cookie(&app, &uri, Some(&cookie)).await;
     assert_eq!(cb.status, StatusCode::SEE_OTHER, "{}", cb.text);
+    // Always CLOUD_BASE_URL's root: nothing in the request picks where it lands.
+    assert_eq!(location(&cb), "http://cloud.test/");
     let web = session_from(&cb);
     let me = get(&app, "/api/v1/me", Some(&web)).await;
     let me_email = get(&app, "/api/v1/me", Some(&ada)).await;
@@ -284,13 +592,127 @@ async fn github_oauth_with_mock_provider() {
     );
     assert_eq!(me.body["account"]["github_login"], "ada");
 
-    let replay = get(
+    // Single use.
+    refused(
+        &get_with_cookie(&app, &uri, Some(&cookie)).await,
+        "bad_state",
+    );
+
+    // Denied at GitHub, and a code GitHub refuses.
+    let (s2, c2) = github_start(&app).await;
+    refused(
+        &get_with_cookie(
+            &app,
+            &format!("/api/v1/auth/github/callback?error=access_denied&state={s2}"),
+            Some(&c2),
+        )
+        .await,
+        "github_denied",
+    );
+    let (s3, c3) = github_start(&app).await;
+    refused(
+        &get_with_cookie(
+            &app,
+            &format!("/api/v1/auth/github/callback?code=nope&state={s3}"),
+            Some(&c3),
+        )
+        .await,
+        "github_failed",
+    );
+
+    // A second sign-in finds the account by its GitHub id; `?next=` is not followed.
+    let (s4, c4) = github_start(&app).await;
+    let cb = get_with_cookie(
         &app,
-        &format!("/api/v1/auth/github/callback?code=good-code&state={state}"),
-        None,
+        &format!("/api/v1/auth/github/callback?code=good-code&state={s4}&next=https://evil.test/"),
+        Some(&c4),
     )
     .await;
-    assert_eq!(replay.body["error"], "bad_state", "state is single use");
+    assert_eq!(location(&cb), "http://cloud.test/");
+    let again = get(&app, "/api/v1/me", Some(&session_from(&cb))).await;
+    assert_eq!(again.body["account"]["id"], me_email.body["account"]["id"]);
+}
+
+/// The real client against a stand-in GitHub: the exchange is server-side
+/// with the secret, and only a verified primary email is taken.
+#[tokio::test]
+async fn github_web_client_takes_only_a_verified_primary_email() {
+    use orrery_cloud::integrations::{GitHubOAuth, GitHubWeb};
+    use wiremock::matchers::{body_string_contains, header as hdr, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let gh = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/login/oauth/access_token"))
+        .and(body_string_contains("client_id=cid"))
+        .and(body_string_contains("client_secret=csecret"))
+        .and(body_string_contains("code=the-code"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "access_token": "gho_1", "token_type": "bearer" })),
+        )
+        .mount(&gh)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/login/oauth/access_token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "error": "bad_verification_code",
+            "error_description": "The code passed is incorrect or expired."
+        })))
+        .mount(&gh)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/user"))
+        .and(hdr("authorization", "Bearer gho_1"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "id": 7, "login": "octo", "name": "Octo" })),
+        )
+        .mount(&gh)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/user/emails"))
+        .and(hdr("authorization", "Bearer gho_1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            { "email": "Unverified@Example.com", "primary": true, "verified": false },
+            { "email": "side@example.com", "primary": false, "verified": true },
+        ])))
+        .mount(&gh)
+        .await;
+
+    let client = GitHubWeb::with_bases(
+        "cid".into(),
+        "csecret".into(),
+        format!("{}/", gh.uri()),
+        gh.uri(),
+        reqwest::Client::new(),
+    );
+    let url = client.authorize_url("st1", "http://cloud.test/api/v1/auth/github/callback");
+    assert!(
+        url.starts_with(&format!(
+            "{}/login/oauth/authorize?client_id=cid&",
+            gh.uri()
+        )),
+        "{url}"
+    );
+    assert!(url.contains("state=st1"), "{url}");
+
+    let u = client
+        .exchange("the-code", "http://cloud.test/cb")
+        .await
+        .unwrap();
+    assert_eq!((u.id, u.login.as_str()), (7, "octo"));
+    assert_eq!(
+        u.verified_email, None,
+        "an unverified primary or a verified secondary is not taken"
+    );
+
+    let err = client
+        .exchange("wrong", "http://cloud.test/cb")
+        .await
+        .unwrap_err();
+    assert!(err.contains("incorrect or expired"), "{err}");
 }
 
 // ---------------------------------------------------------------- pairing
@@ -1123,13 +1545,66 @@ async fn instance_failure_stops_billing() {
 
 // ---------------------------------------------------------------- push
 
+/// M4: an endpoint is a known push service's https URL; anything else (an
+/// internal host, an IP, a look-alike, userinfo) is refused with what to do.
+#[tokio::test]
+async fn push_endpoints_must_be_known_push_services() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+    for ok in [
+        "https://fcm.googleapis.com/fcm/send/abc",
+        "https://updates.push.services.mozilla.com/wpush/v2/abc",
+        "https://web.push.apple.com/QGx",
+        "https://wns2-par02p.notify.windows.com/w/?token=abc",
+    ] {
+        let r = post(
+            &app,
+            "/api/v1/push/subscriptions",
+            Some(&web),
+            json!({ "endpoint": ok, "keys": { "p256dh": "BPk", "auth": "xyz" } }),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{ok}: {}", r.text);
+    }
+    for bad in [
+        "https://push.example/abc",
+        "https://169.254.169.254/latest/meta-data",
+        "https://127.0.0.1:8080/x",
+        "https://[::1]/x",
+        "https://fcm.googleapis.com.attacker.test/x",
+        "https://fcm.googleapis.com@10.0.0.1/x",
+        "http://fcm.googleapis.com/fcm/send/abc",
+    ] {
+        let r = post(
+            &app,
+            "/api/v1/push/subscriptions",
+            Some(&web),
+            json!({ "endpoint": bad, "keys": { "p256dh": "BPk", "auth": "xyz" } }),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{bad}: {}", r.text);
+        assert_eq!(r.body["error"], "bad_endpoint", "{bad}");
+    }
+    let r = post(&app, "/api/v1/push/subscriptions", Some(&web), json!({ "endpoint": "https://push.example/abc", "keys": { "p256dh": "BPk", "auth": "xyz" } })).await;
+    assert!(
+        r.body["message"]
+            .as_str()
+            .unwrap()
+            .contains("CLOUD_PUSH_ENDPOINT_ALLOW"),
+        "{}",
+        r.text
+    );
+    let r = get(&app, "/api/v1/push/subscriptions", Some(&web)).await;
+    assert_eq!(r.body["subscriptions"].as_array().unwrap().len(), 4);
+}
+
 #[tokio::test]
 async fn push_subscribe_and_needs_you_notify() {
     let app = TestApp::new();
     let web = sign_in(&app, "ada@example.com").await;
     let (node, machine_id, _) = pair_node(&app, &web, "studio-pc").await;
-    let r = post(&app, "/api/v1/push/subscriptions", Some(&web), json!({ "endpoint": "https://push.example/abc", "keys": { "p256dh": "BPk", "auth": "xyz" } })).await;
-    assert_eq!(r.status, StatusCode::CREATED);
+    let r = post(&app, "/api/v1/push/subscriptions", Some(&web), json!({ "endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": { "p256dh": "BPk", "auth": "xyz" } })).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text);
     let r = post(
         &app,
         "/api/v1/push/subscriptions",
@@ -1983,7 +2458,7 @@ async fn account_close_destroys_instances_billing_tokens_and_rows() {
         &app,
         "/api/v1/push/subscriptions",
         Some(&web),
-        json!({ "endpoint": "https://push.example/abc", "keys": { "p256dh": "BPk", "auth": "xyz" } }),
+        json!({ "endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": { "p256dh": "BPk", "auth": "xyz" } }),
     )
     .await;
     assert_eq!(r.status, StatusCode::CREATED);

@@ -4,6 +4,7 @@ import { Router } from "@angular/router";
 import { ApiError, CloudApi, errorText } from "../api/cloud-api";
 import type { Billing, ConfigLayer, Instance, InstanceSize, Machine, Me, SessionSummary, Sizes, SshKey, Token } from "../api/types";
 import { byRepo, instancesLabel, machineView, newestNode, onlineLabel, sessionView } from "../lib/views";
+import { RelayToken } from "./relay-token";
 
 /** How a resource stands: never loaded, loading, loaded, or failed with the server's words. */
 export type Load = "idle" | "loading" | "ready" | "failed";
@@ -161,13 +162,14 @@ export class CloudStore {
     return true;
   }
 
-  /** Drop the kept snapshot (sign-out, or the server says nobody is signed in). */
+  /** Drop the kept snapshot and the relay tickets (sign-out, account closed, or the server says nobody is signed in). */
   forget(): void {
     try {
       localStorage.removeItem(SNAPSHOT_KEY);
     } catch {
       /* no storage */
     }
+    void this.injector.get(RelayToken, null)?.clear();
   }
 
   /** Keep what the offline shell shows: the account, machines and sessions. Never configs, keys or tokens. */

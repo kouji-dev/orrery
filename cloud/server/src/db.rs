@@ -21,6 +21,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0004_node_auth",
         include_str!("../migrations/0004_node_auth.sql"),
     ),
+    (
+        "0005_signin_binding",
+        include_str!("../migrations/0005_signin_binding.sql"),
+    ),
 ];
 
 #[derive(Clone)]

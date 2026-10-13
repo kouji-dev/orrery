@@ -119,6 +119,7 @@ volume is removed. Port 80's redirect drops a non-default port: use the https UR
 | `GITHUB_OAUTH_BASE`, `GITHUB_API_BASE` | `https://github.com`, `https://api.github.com` | Where sign-in authorizes and exchanges the code, and the REST API it reads `/user`, `/user/emails` from; leave unset unless on GitHub Enterprise (`https://<host>`, `https://<host>/api/v3`) or a test stand-in |
 | `SMTP_URL`, `SMTP_FROM` | unset | Magic-link mail (`smtps://user:pass@host`, `smtp://user:pass@host?tls=required`) |
 | `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | unset | Web Push; `orrery-cloud vapid-keys` makes a key |
+| `CLOUD_PUSH_ENDPOINT_ALLOW` | unset | Extra push service hosts for a self-hosted Web Push service, comma-separated (`push.example.com`, `*.push.example.com`). FCM, Mozilla, Apple and WNS are always allowed; anything else is refused at subscribe and send. A bad entry stops the start |
 | `HETZNER_TOKEN` | unset | Cloud instances |
 | `HETZNER_FIREWALL_ID` | unset | An extra firewall of yours on every instance (each instance also gets its own) |
 | `CLOUD_SIZES` | unset → built-in table | Path to a size catalogue in the format of [`sizes.toml`](sizes.toml) (name, label, Hetzner `server_type`, specs, `provider_cents`, `fee_cents`, `max_sessions`, `reserve_memory`): a provider rename or new price is a file edit and a restart. In compose the path is inside the container: put the file in the data volume (`/data/sizes.toml`) |

@@ -142,11 +142,15 @@ pub async fn subscribe(
     User(p): User,
     Json(b): Json<Subscribe>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    if !b.endpoint.starts_with("https://") || b.endpoint.len() > 2048 {
+    if b.endpoint.len() > 2048 {
         return Err(ApiError::bad_request(
             "bad_endpoint",
             "a push endpoint is the https URL from PushSubscription.endpoint",
         ));
+    }
+    // A known push service only (`webpush.rs`, "Where pushes go").
+    if let Err(why) = crate::webpush::PushEndpoints::global().check(&b.endpoint) {
+        return Err(ApiError::bad_request("bad_endpoint", why));
     }
     if b.keys.p256dh.is_empty() || b.keys.auth.is_empty() {
         return Err(ApiError::bad_request(
