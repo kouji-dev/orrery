@@ -1052,19 +1052,24 @@ answered `Access is denied` without elevation). At logon it runs
 `cmd.exe /d /s /c "set "HOME=<home>"&& "<this orrery.exe>" --workspace <ws> node up"`
 in the workspace: `node up` starts the node detached and ends, so a console
 flashes for a second and none stays open; a node that already runs is left
-alone. `node down` stops the node and keeps the task; `node down --uninstall`
-removes it.
+alone. `node down` stops the node and keeps the task, and says so in one
+line ("it starts again at login (scheduled task `orrery-node-<hash>`);
+`orrery node down --uninstall` stops that too"); `node down --uninstall`
+removes it. `node status` shows it: "startup  at login: scheduled task
+`orrery-node-<hash>`" or "startup  none". (On Linux and macOS the same lines
+name the systemd unit or the launchd agent.)
 
 ```powershell
-$env:HOME = "$env:TEMP
-ode-home-a"                   # a sandbox home, never your own ~/.orrery
+$env:HOME = "$env:TEMP\node-home-a"                   # a sandbox home, never your own ~/.orrery
 & $orrery node up --install                           # ... scheduled task `orrery-node-<hash>`
 schtasks /query /fo list | Select-String orrery-node  # the task
 schtasks /query /tn orrery-node-<hash> /xml           # trigger, user, cmd line, working dir
 Stop-Process -Id <node pid>                           # by pid, never by name
 schtasks /run /tn orrery-node-<hash>                  # what a logon does
 & $orrery node status --json                          # running again, same fingerprint
-& $orrery node down --uninstall                       # node stopped, task removed
+& $orrery node status                                 # startup  at login: scheduled task ...
+& $orrery node down                                   # stopped; the task stays, says --uninstall
+& $orrery node down --uninstall                       # task removed
 ```
 
 Run 2026-10-13 on Windows 11 (non-admin, the debug build): two sandbox homes
@@ -1076,9 +1081,18 @@ the node outliving it; `schtasks /run` with the node running → the same pid;
 ignored test `cargo test -p orrery-cli --test node windows_logon_task -- --ignored`;
 the task's XML and command line are unit-tested
 (`the_windows_task_is_per_home_and_runs_node_up_with_that_home`). A real
-logoff/boot was not run. Known: `orrery node up` with its output captured
-by a pipe (`$(...)`, `.output()`) waits until the node stops, because the
-detached node inherits that pipe; redirect to a file.
+logoff/boot was not run.
+
+`node up` with its output captured (`out=$(orrery node up)`, `.output()`,
+the install script, `stack.py`) returns as soon as the node listens. On
+Windows a child gets every inheritable handle its parent holds, so a node
+spawned straight from such an `up` held the caller's pipe until it stopped.
+Now an `up` whose stdout or stderr is not a terminal starts a hidden copy of
+itself through PowerShell's `Start-Process` (`ShellExecute`: no handles
+passed, about half a second), and that copy starts the node with
+`node.log` as its output. From a terminal nothing changes. Test:
+`cargo test -p orrery-cli --test node node_up_returns_when_its_output_is_captured`
+(about 2 s; before the fix it waited for the node).
 
 ## Child processes
 

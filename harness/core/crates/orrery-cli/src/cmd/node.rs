@@ -35,7 +35,18 @@
 //! for this user's logon, named after the home (two homes, two tasks), that
 //! runs `node up` with that `HOME`; a systemd user unit on Linux; a launchd
 //! agent on macOS. Without `--install`, `up` starts a detached process and
-//! nothing else: it lasts until logout or `down`.
+//! nothing else: it lasts until logout or `down`. `down` leaves the
+//! registration (the node comes back at the next login) and says so;
+//! `down --uninstall` removes it. `status` names it.
+//!
+//! # Output to a pipe
+//!
+//! `up` returns as soon as the node listens, also when a script captures its
+//! output (`$(orrery node up)`, `.output()`). The node writes to `node.log`,
+//! not to its caller's streams; on Windows, where a process passes every
+//! inheritable handle it holds to its children, an `up` whose output is not a
+//! terminal first starts a copy of itself through the shell (which passes no
+//! handle), and that copy starts the node.
 //!
 //! Implementation plan: `docs/plans/01-node.md` (platform).
 
@@ -77,6 +88,10 @@ static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 
 /// `ORRERY_NODE_AFTER=<pid>`: a restarted node waits for its predecessor.
 const AFTER_ENV: &str = "ORRERY_NODE_AFTER";
+
+/// `ORRERY_NODE_HOP=1`: this `up` was started by another one, through the
+/// shell, so it holds none of its caller's handles (Windows; see [`hop`]).
+const HOP_ENV: &str = "ORRERY_NODE_HOP";
 
 /// Restart this node (the control plane's `restart` command): stop it as
 /// `node.stop` does, then start it again ([`restart_self`]). False when the
@@ -818,6 +833,8 @@ pub(crate) fn is_root() -> bool {
 /// the program name): `join --env-file` calls it as `node up --install`.
 pub fn up_with(cli: &Cli, install: bool, argv: Vec<String>) -> ! {
     let dir = node_dir();
+    // Started by another `up` (a hop): that one registers and reports.
+    let install = install && std::env::var_os(HOP_ENV).is_none();
     let exe = std::env::current_exe()
         .unwrap_or_else(|e| fail(Exit::Kernel, format!("where is this binary? {e}")));
     let cwd = cli
@@ -854,6 +871,22 @@ pub fn up_with(cli: &Cli, install: bool, argv: Vec<String>) -> ! {
             format!("could not make {}: {e}", dir.display()),
         );
     }
+
+    if needs_hop() {
+        match hop(&exe, &argv, &cwd) {
+            Ok(launcher) => {
+                let file = wait_started(&dir, None, || {
+                    (!alive(launcher)).then(|| "the process that starts it exited".to_owned())
+                });
+                announce(&dir, &exe, &args, install, &file)
+            }
+            Err(why) => Report::warning(format!(
+                "started directly ({why}): a caller reading this command's output may wait until the node stops"
+            ))
+            .eprint(),
+        }
+    }
+
     let log = std::fs::File::create(log_file(&dir)).unwrap_or_else(|e| {
         fail(
             Exit::Kernel,
@@ -862,15 +895,40 @@ pub fn up_with(cli: &Cli, install: bool, argv: Vec<String>) -> ! {
     });
     let mut child = spawn_detached(&exe, &args, &cwd, &log)
         .unwrap_or_else(|e| fail(Exit::Kernel, format!("could not start the node: {e}")));
+    drop(log);
     let pid = child.id();
+    let file = wait_started(&dir, Some(pid), || {
+        child
+            .try_wait()
+            .ok()
+            .flatten()
+            .map(|status| status.to_string())
+    });
+    announce(&dir, &exe, &args, install, &file)
+}
 
+/// Wait for the node to write `node.json` (the one `pid` names, when known);
+/// `gone` says why the process that starts it exited, once it has.
+fn wait_started(
+    dir: &Path,
+    pid: Option<u32>,
+    mut gone: impl FnMut() -> Option<String>,
+) -> NodeFile {
+    let found = |dir: &Path| match pid {
+        Some(pid) => read_node_file(dir).filter(|f| f.pid == pid),
+        None => running(dir),
+    };
     let deadline = Instant::now() + START_WAIT;
-    let file = loop {
-        if let Some(file) = read_node_file(&dir).filter(|f| f.pid == pid) {
-            break file;
+    loop {
+        if let Some(file) = found(dir) {
+            return file;
         }
-        if let Ok(Some(status)) = child.try_wait() {
-            let said = std::fs::read_to_string(log_file(&dir)).unwrap_or_default();
+        if let Some(status) = gone() {
+            // It may have written the record just before it exited.
+            if let Some(file) = found(dir) {
+                return file;
+            }
+            let said = std::fs::read_to_string(log_file(dir)).unwrap_or_default();
             fail_with(
                 Exit::Kernel,
                 &Report::failure(format!("the node stopped as it started ({status})"))
@@ -892,15 +950,19 @@ pub fn up_with(cli: &Cli, install: bool, argv: Vec<String>) -> ! {
             fail_with(
                 Exit::Kernel,
                 &Report::failure(format!(
-                    "the node (pid {pid}) did not say where it listens within {}s",
+                    "the node did not say where it listens within {}s",
                     START_WAIT.as_secs()
                 ))
-                .step("see what it said", log_file(&dir).display().to_string()),
+                .step("see what it said", log_file(dir).display().to_string()),
             );
         }
         std::thread::sleep(Duration::from_millis(50));
-    };
-    let installed = install && install_service(&dir, &exe, &args);
+    }
+}
+
+/// The node listens: register it (`--install`), print where, report.
+fn announce(dir: &Path, exe: &Path, args: &[String], install: bool, file: &NodeFile) -> ! {
+    let installed = install && install_service(dir, exe, args);
     {
         let stdout = std::io::stdout();
         let mut out = stdout.lock();
@@ -919,6 +981,106 @@ pub fn up_with(cli: &Cli, install: bool, argv: Vec<String>) -> ! {
         })
         .eprint();
     Exit::Ok.exit()
+}
+
+/// Whether `up` starts the node through a copy of itself ([`hop`]): on
+/// Windows, when its output is not a terminal (a pipe a script reads to its
+/// end, or a file), and it is not already that copy.
+fn needs_hop() -> bool {
+    use std::io::IsTerminal as _;
+    cfg!(windows)
+        && std::env::var_os(HOP_ENV).is_none()
+        && !(std::io::stdout().is_terminal() && std::io::stderr().is_terminal())
+}
+
+/// Start `orrery <argv>` again (with [`HOP_ENV`]) through the shell, hidden,
+/// and return its pid. A process started with `CreateProcess` gets every
+/// inheritable handle its parent holds, so a node started from here would
+/// hold this process's stdout (its caller's pipe) open until it stops, and
+/// `std` cannot leave one out without `unsafe`. The shell (`ShellExecute`,
+/// which `Start-Process` uses when nothing is redirected) passes none; the
+/// copy then starts the node with only `node.log`.
+fn hop(exe: &Path, argv: &[String], cwd: &Path) -> Result<u32, String> {
+    let powershell = std::env::var_os("SystemRoot").map_or_else(
+        || PathBuf::from("powershell.exe"),
+        |root| PathBuf::from(root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
+    );
+    let script = format!(
+        "$p = Start-Process -FilePath {} -ArgumentList {} -WorkingDirectory {} -WindowStyle Hidden -PassThru; $p.Id",
+        ps_quote(&exe.display().to_string()),
+        ps_quote(&command_line(argv)),
+        ps_quote(&cwd.display().to_string()),
+    );
+    let out = std::process::Command::new(&powershell)
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            &script,
+        ])
+        .env(HOP_ENV, "1")
+        .current_dir(cwd)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("`{}` did not run: {e}", powershell.display()))?;
+    let said = String::from_utf8_lossy(&out.stdout);
+    match said.trim().parse() {
+        Ok(pid) if out.status.success() => Ok(pid),
+        _ => Err(format!(
+            "`Start-Process` said: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )),
+    }
+}
+
+/// A PowerShell single-quoted string.
+#[must_use]
+pub fn ps_quote(text: &str) -> String {
+    let mut out = String::from("'");
+    for c in text.chars() {
+        // PowerShell takes the typographic quotes as quotes too.
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+            out.push(c);
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    out
+}
+
+/// Arguments as one Windows command line, quoted as the C runtime parses it.
+#[must_use]
+pub fn command_line(args: &[String]) -> String {
+    args.iter()
+        .map(|arg| {
+            if !arg.is_empty() && !arg.contains([' ', '\t', '\n', '"']) {
+                return arg.clone();
+            }
+            let mut out = String::from('"');
+            let mut slashes = 0;
+            for c in arg.chars() {
+                match c {
+                    '\\' => slashes += 1,
+                    '"' => {
+                        out.push_str(&"\\".repeat(slashes * 2 + 1));
+                        out.push('"');
+                        slashes = 0;
+                    }
+                    _ => {
+                        out.push_str(&"\\".repeat(slashes));
+                        out.push(c);
+                        slashes = 0;
+                    }
+                }
+            }
+            out.push_str(&"\\".repeat(slashes * 2));
+            out.push('"');
+            out
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Where the system unit goes on a Linux machine where the node runs as root.
@@ -1001,7 +1163,7 @@ fn spawn_detached_env(
 ) -> std::io::Result<std::process::Child> {
     let command = |breakaway: bool| -> std::io::Result<std::process::Child> {
         let mut cmd = std::process::Command::new(exe);
-        cmd.envs(vars.iter().copied());
+        cmd.env_remove(HOP_ENV).envs(vars.iter().copied());
         cmd.args(args)
             .current_dir(cwd)
             .stdin(std::process::Stdio::null())
@@ -1039,14 +1201,25 @@ fn down(uninstall: bool) -> ! {
     if uninstall {
         uninstall_service(&dir);
     }
+    // Plain `down` keeps the registration: the node comes back at login.
+    let kept = if uninstall { None } else { registration(&dir) };
+    let said = |report: Report| {
+        match &kept {
+            Some(at) => report.note(still_starts_note(at)),
+            None => report,
+        }
+        .eprint();
+    };
     let Some(file) = read_node_file(&dir) else {
-        Report::success("no node is running on this machine").eprint();
+        said(Report::success("no node is running on this machine"));
         Exit::Ok.exit()
     };
     if !alive(file.pid) {
         let _ = std::fs::remove_file(node_file(&dir));
         let _ = std::fs::remove_file(pid_file(&dir));
-        Report::success("no node is running (a stale record was cleared)").eprint();
+        said(Report::success(
+            "no node is running (a stale record was cleared)",
+        ));
         Exit::Ok.exit()
     }
     // Asked first: it closes every session's runs as `closed`.
@@ -1070,8 +1243,39 @@ fn down(uninstall: bool) -> ! {
     }
     let _ = std::fs::remove_file(node_file(&dir));
     let _ = std::fs::remove_file(pid_file(&dir));
-    Report::success(format!("node down (was pid {})", file.pid)).eprint();
+    said(Report::success(format!("node down (was pid {})", file.pid)));
     Exit::Ok.exit()
+}
+
+/// What plain `down` adds when the node is registered to start at login.
+#[must_use]
+pub fn still_starts_note(at: &str) -> String {
+    format!("it starts again at login ({at}); `orrery node down --uninstall` stops that too")
+}
+
+/// What starts this home's node at login, if anything: the scheduled task,
+/// the system unit, the user unit or the launchd agent.
+fn registration(dir: &Path) -> Option<String> {
+    if cfg!(windows) {
+        let name = task_name(dir);
+        let found = std::process::Command::new("schtasks")
+            .args(["/Query", "/TN", &name])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        return found.then(|| format!("scheduled task `{name}`"));
+    }
+    if cfg!(target_os = "linux") && Path::new(SYSTEM_UNIT).exists() && is_root() {
+        return Some(format!("system unit {SYSTEM_UNIT}"));
+    }
+    let file = service_file().filter(|f| f.exists())?;
+    Some(if cfg!(target_os = "macos") {
+        format!("launchd agent {}", file.display())
+    } else {
+        format!("systemd user unit {}", file.display())
+    })
 }
 
 /// Kill one process by id, after checking its image is `orrery`.
@@ -1163,10 +1367,15 @@ fn status(cli: &Cli) -> ! {
         println!("{}", serde_json::to_string(&report).unwrap_or_default());
         Exit::Ok.exit()
     }
+    let startup = registration(&dir);
     let Some(file) = &report.node else {
-        Report::success("no node is running on this machine")
-            .step("start one", "orrery node up")
-            .eprint();
+        let report = Report::success("no node is running on this machine")
+            .step("start one", "orrery node up");
+        match &startup {
+            Some(at) => report.note(format!("it starts at login ({at})")),
+            None => report,
+        }
+        .eprint();
         Exit::TaskFailed.exit()
     };
     println!(
@@ -1175,6 +1384,10 @@ fn status(cli: &Cli) -> ! {
     );
     println!("pipe     {}", file.pipe);
     println!("http     {}", file.http);
+    match &startup {
+        Some(at) => println!("startup  at login: {at}"),
+        None => println!("startup  none (`orrery node up --install` starts it at login)"),
+    }
     if let Some(why) = &report.unreachable {
         println!("sessions unknown: {why}");
     } else if report.sessions.is_empty() {
@@ -1579,6 +1792,30 @@ mod tests {
             s(&["--workspace", "/x", "node", "run"]),
             "a named workspace is kept"
         );
+    }
+
+    #[test]
+    fn the_hop_quotes_what_it_passes_on() {
+        assert_eq!(ps_quote(r"C:\it's here"), r"'C:\it''s here'");
+        assert_eq!(ps_quote("a\u{2019}b"), "'a\u{2019}\u{2019}b'");
+        assert_eq!(
+            command_line(&s(&[
+                "node",
+                "up",
+                "--workspace",
+                r"C:\my dir\",
+                "",
+                r#"say "hi""#,
+            ])),
+            r#"node up --workspace "C:\my dir\\" "" "say \"hi\"""#
+        );
+    }
+
+    #[test]
+    fn plain_down_says_the_node_comes_back_at_login() {
+        let note = still_starts_note("scheduled task `orrery-node-ab12`");
+        assert!(note.contains("scheduled task `orrery-node-ab12`"), "{note}");
+        assert!(note.contains("orrery node down --uninstall"), "{note}");
     }
 
     #[test]

@@ -476,6 +476,58 @@ fn attach_names_what_it_cannot_reach() {
     );
 }
 
+/// `node up` with its output captured (`$(orrery node up)`, `.output()`,
+/// the install script): it returns once the node listens, and the node,
+/// which holds none of the caller's pipe, keeps running; plain `down` with
+/// nothing registered says nothing about login.
+#[test]
+fn node_up_returns_when_its_output_is_captured() {
+    let (dir, home) = (workspace(), home_with(""));
+    let mut args = base(dir.path(), &["text-turn.jsonl"]);
+    args.extend(["node".to_owned(), "up".to_owned()]);
+    let started = Instant::now();
+    let child = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home.path())
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the orrery binary runs");
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(child.wait_with_output());
+    });
+    let Ok(up) = rx.recv_timeout(Duration::from_secs(45)) else {
+        let _ = orrery(dir.path(), home.path(), &["node", "down"]);
+        panic!("`node up` held its caller's pipe: still open after 45s");
+    };
+    let up = up.expect("node up ran");
+    let took = started.elapsed();
+    let said = String::from_utf8_lossy(&up.stderr).into_owned();
+    let now = status(dir.path(), home.path());
+    let down = orrery(dir.path(), home.path(), &["node", "down"]);
+    assert!(up.status.success(), "{said}");
+    assert!(
+        String::from_utf8_lossy(&up.stdout).starts_with("pipe:orrery-node-"),
+        "stdout names the pipe: {}",
+        String::from_utf8_lossy(&up.stdout)
+    );
+    assert_eq!(
+        now["running"], true,
+        "still running after `up` returned: {now}"
+    );
+    assert!(took < Duration::from_secs(40), "took {took:?}");
+
+    let down_said = String::from_utf8_lossy(&down.stderr);
+    assert!(down.status.success(), "{down_said}");
+    assert!(down_said.contains("node down"), "{down_said}");
+    assert!(
+        !down_said.contains("--uninstall"),
+        "nothing registered, nothing to say: {down_said}"
+    );
+    assert_eq!(status(dir.path(), home.path())["running"], false);
+}
+
 /// `orrery` with output to files: a detached node inherits every handle it
 /// can, and a pipe it holds would keep `.output()` waiting until it stops.
 #[cfg(windows)]
@@ -579,8 +631,29 @@ fn windows_logon_task_brings_the_node_back() {
         "the same home's node"
     );
 
+    // `status` names the task; plain `down` stops the node, keeps the task
+    // and says how to remove it.
+    let (_, said) = orrery_to_files(dir.path(), home.path(), &["node", "status"]);
+    assert!(
+        said.contains(&format!("startup  at login: scheduled task `{task}`")),
+        "{said}"
+    );
+    let (ok, said) = orrery_to_files(dir.path(), home.path(), &["node", "down"]);
+    assert!(ok, "{said}");
+    assert!(said.contains("node down"), "{said}");
+    assert!(
+        said.contains(&format!("scheduled task `{task}`"))
+            && said.contains("orrery node down --uninstall"),
+        "{said}"
+    );
+    assert!(
+        schtasks(&["/Query", "/TN", &task]).status.success(),
+        "plain `down` keeps the task"
+    );
+
     let (ok, said) = orrery_to_files(dir.path(), home.path(), &["node", "down", "--uninstall"]);
     assert!(ok, "{said}");
+    assert!(said.contains("no longer starts at login"), "{said}");
     assert!(
         !schtasks(&["/Query", "/TN", &task]).status.success(),
         "the task is gone"
