@@ -64,6 +64,45 @@ export function sessionConnection(session: AguiSession, address: string, since?:
   };
 }
 
+/**
+ * The reason a host gave for not letting this client in, when `error` is a
+ * refused handshake (a `HelloAck` with `refused`, which `@orrery/client`'s
+ * transports report as `…: refused: <reason>`), else `null`.
+ */
+export function refusalOf(error: unknown): string | null {
+  const text = error instanceof Error ? error.message : typeof error === "string" ? error : null;
+  if (text === null) return null;
+  const at = text.indexOf("refused: ");
+  if (at < 0) return null;
+  const reason = text.slice(at + "refused: ".length).trim();
+  return reason === "" ? null : reason;
+}
+
+/**
+ * What to do about a refusal, by what it says. The host's reason usually
+ * names its own fix (decision 0045: refusals say what to do); this is the
+ * line the chat adds under it, never a replacement for it.
+ */
+export function refusalFix(reason: string): string {
+  const r = reason.toLowerCase();
+  if (/still being created|still starting|is starting|being set up/.test(r)) {
+    return "The session is still starting. Wait a moment, then reload to attach again.";
+  }
+  if (/max_sessions|limit|disk|no room|waiting for room/.test(r)) {
+    return "The machine is at its limit. End a session there, or raise the limit the reason names, then start again.";
+  }
+  if (/token|sign in|signed in|login|expired|unauthori[sz]ed/.test(r)) {
+    return "Sign in again (or get a new token as the reason says), then reload to attach.";
+  }
+  if (/did not start|failed/.test(r)) {
+    return "Start the session again; the machine's session list says why it failed.";
+  }
+  if (/no session|unknown session|sessions\.list|not creating/.test(r)) {
+    return "This machine does not hold that session. Pick one from the session list, or start a new one.";
+  }
+  return "Fix what the reason names, then reload to attach again.";
+}
+
 /** One request a [`FixtureConnection`] was asked to send. */
 export type SentRequest =
   | { t: "submit"; text: string }

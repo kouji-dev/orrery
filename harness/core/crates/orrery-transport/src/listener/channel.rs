@@ -11,6 +11,22 @@
 //! 4. client → server: one control [`Request`](orrery_proto::Request) per
 //!    message, each answered by one [`Reply`](crate::reply::Reply).
 //!
+//! # A client that names no session, on a node that holds none
+//!
+//! One rule, for every message channel (the node's own `/ws` and a relayed
+//! client alike): a `Hello` that names no session — no `session`, no
+//! `?session=`, nothing after the relay's `/client/<machine>/` — reaching a
+//! node that holds no session yet (a container node before its first one) is
+//! **let in on no session** rather than refused. Its `HelloAck` carries no
+//! `session` and `refused` is unset; it may ask the node-level requests the
+//! table owns — `sessions.list`, `sessions.new`, `sessions.end` — and any
+//! other request is answered with an error naming the fix (start one with
+//! `sessions.new`, then attach to its id). No frames flow: there is no
+//! session to stream. This is how the ADE, the web app and `orrery attach`
+//! start the first session on another machine. A client that names no
+//! session on a node that holds one gets that node's first session, as
+//! before; naming `new` still starts one at the handshake.
+//!
 //! The channel is a stream of incoming messages and a sender of outgoing
 //! ones, so the same code serves a socket (`listener::ws`) and one of the
 //! many clients a relay multiplexes over a node's single outbound socket
@@ -128,7 +144,16 @@ where
             return Ok(());
         }
     }
-    let selector = hello.session.as_deref().or(opts.session.as_deref());
+    let selector = hello
+        .session
+        .as_deref()
+        .or(opts.session.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if selector.is_none() && sessions.find(None).is_err() {
+        serve_node_only(&sessions, inbound, &out).await;
+        return Ok(());
+    }
     let session = match sessions.select(selector).await {
         Ok(session) => session,
         Err(why) => {
@@ -222,4 +247,52 @@ where
     reader.abort();
     drop(attached);
     result
+}
+
+/// What a client let in on no session is told when it asks a session's
+/// request (module docs).
+pub const NO_SESSION: &str = "this machine holds no session yet, so this connection is on none: start one with `sessions.new`, then attach to its id";
+
+/// Serve a client let in on no session (module docs): a `HelloAck` with no
+/// session, then node-level requests only, until it hangs up. The caller has
+/// already read the `Hello` and checked the client may in.
+pub async fn serve_node_only<I>(sessions: &Sessions, mut inbound: I, out: &mpsc::Sender<String>)
+where
+    I: Stream<Item = String> + Unpin,
+{
+    let ack = HelloAck {
+        format: WireFormat::Json,
+        protocol: orrery_agui::AGUI_PROTOCOL_VERSION.to_owned(),
+        last_seq: None,
+        replay_too_old: None,
+        session: None,
+        machine: sessions.machine(),
+        refused: None,
+    };
+    let Ok(text) = json(&ack) else {
+        return;
+    };
+    if out.send(text).await.is_err() {
+        return;
+    }
+    while let Some(text) = inbound.next().await {
+        let reply = match serde_json::from_str::<serde_json::Value>(&text) {
+            Ok(raw) => match sessions.node_request(&raw).await {
+                Some(reply) => reply,
+                None => Reply::err(
+                    raw.get("id")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned),
+                    NO_SESSION,
+                ),
+            },
+            Err(e) => Reply::err(None, format!("not JSON: {e}")),
+        };
+        let Ok(text) = serde_json::to_string(&reply) else {
+            continue;
+        };
+        if out.send(text).await.is_err() {
+            return;
+        }
+    }
 }

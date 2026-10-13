@@ -11,7 +11,7 @@ use orrery_transport::auth::NodeKey;
 use orrery_transport::frame::Hello;
 use orrery_transport::listener::pipe;
 use orrery_transport::listener::ws;
-use orrery_transport::node::{NodeSession, Sessions};
+use orrery_transport::node::{NodeSession, SessionFactory, Sessions};
 use orrery_transport::reply::Reply;
 use orrery_transport::{Hub, TransportError};
 use tokio_tungstenite::tungstenite::Message;
@@ -55,7 +55,9 @@ async fn ws_hello_ack_frames_and_a_reply_per_request() {
         .await
         .expect("listen");
 
-    let (mut socket, _) = tokio_tungstenite::connect_async(server.url()).await.expect("connect");
+    let (mut socket, _) = tokio_tungstenite::connect_async(server.url())
+        .await
+        .expect("connect");
     let hello = serde_json::to_string(&Hello::default()).unwrap();
     socket.send(Message::Text(hello)).await.unwrap();
     let ack = match socket.next().await.unwrap().unwrap() {
@@ -108,7 +110,9 @@ async fn ws_client_requests_get_their_replies() {
     let server = ws::serve_node("127.0.0.1:0".parse().unwrap(), table, Duration::ZERO)
         .await
         .expect("listen");
-    let client = ws::connect(&server.url(), Hello::default(), None).await.expect("connect");
+    let client = ws::connect(&server.url(), Hello::default(), None)
+        .await
+        .expect("connect");
     let session: SessionId = client.ack().session.as_deref().unwrap().parse().unwrap();
 
     let id = ReqId::new();
@@ -191,6 +195,103 @@ async fn ws_a_bad_token_is_refused_a_good_one_admitted() {
     server.shutdown();
 }
 
+struct Factory;
+impl SessionFactory for Factory {
+    fn create(&self) -> Result<NodeSession, String> {
+        Ok(session())
+    }
+}
+
+/// A node holding no session lets a client that names none in on no session
+/// (the relay's rule, `listener::channel` docs): `sessions.new` starts one,
+/// a session's request is refused naming the fix, and the new id attaches.
+#[tokio::test]
+async fn ws_no_session_named_on_an_empty_node_is_let_in_for_node_requests() {
+    let table = Arc::new(Sessions::new().with_factory(Arc::new(Factory)));
+    let server = ws::serve_node(
+        "127.0.0.1:0".parse().unwrap(),
+        Arc::clone(&table),
+        Duration::ZERO,
+    )
+    .await
+    .expect("listen");
+
+    let client = ws::connect(&server.url(), Hello::default(), None)
+        .await
+        .expect("let in on no session");
+    assert!(client.ack().session.is_none(), "{:?}", client.ack());
+    assert!(client.ack().refused.is_none());
+    let (_frames, requests) = client.into_split();
+
+    let listed = requests
+        .raw(serde_json::json!({ "t": "sessions.list", "id": "l1" }))
+        .await
+        .expect("listed");
+    assert_eq!(
+        listed["sessions"].as_array().map(Vec::len),
+        Some(0),
+        "{listed}"
+    );
+
+    let refused = requests
+        .request(&Request::TurnSubmit {
+            id: ReqId::new(),
+            session: SessionId::new(),
+            input: UserInput::text("hi"),
+        })
+        .await;
+    match refused {
+        Err(TransportError::Refused(why)) => assert!(why.contains("sessions.new"), "{why}"),
+        other => panic!("a session's request is refused naming the fix: {other:?}"),
+    }
+
+    let made = requests
+        .raw(serde_json::json!({ "t": "sessions.new", "id": "n1" }))
+        .await
+        .expect("started");
+    let id = made["id"].as_str().expect("an id").to_owned();
+    assert_eq!(table.len(), 1);
+
+    let attached = ws::connect(
+        &server.url(),
+        Hello {
+            session: Some(id.clone()),
+            ..Hello::default()
+        },
+        None,
+    )
+    .await
+    .expect("attach to the new id");
+    assert_eq!(attached.ack().session.as_deref(), Some(id.as_str()));
+    server.shutdown();
+}
+
+/// Naming `new` at the handshake on an empty node starts one, as before.
+#[tokio::test]
+async fn ws_new_at_the_handshake_starts_one_on_an_empty_node() {
+    let table = Arc::new(Sessions::new().with_factory(Arc::new(Factory)));
+    let server = ws::serve_node(
+        "127.0.0.1:0".parse().unwrap(),
+        Arc::clone(&table),
+        Duration::ZERO,
+    )
+    .await
+    .expect("listen");
+    let client = ws::connect(
+        &server.url(),
+        Hello {
+            session: Some("new".into()),
+            ..Hello::default()
+        },
+        None,
+    )
+    .await
+    .expect("started at the handshake");
+    assert!(client.ack().session.is_some());
+    assert_eq!(table.len(), 1);
+    server.shutdown();
+}
+
 /// The pipe answers a request with the same reply frame, and its frame
 /// reader steps over it.
 #[tokio::test]
@@ -199,7 +300,9 @@ async fn pipe_requests_get_a_reply_frame_too() {
     let table = Arc::new(Sessions::single(s.clone()));
     let name = format!("orrery-ws-test-{}", uuid::Uuid::new_v4());
     let server = pipe::serve_node(&name, table, Duration::ZERO).expect("listen");
-    let mut client = pipe::connect(&name, Hello::default()).await.expect("connect");
+    let mut client = pipe::connect(&name, Hello::default())
+        .await
+        .expect("connect");
     let id = ReqId::new();
     client
         .send(&Request::TurnSubmit {
@@ -235,6 +338,9 @@ async fn pipe_requests_get_a_reply_frame_too() {
         .await
         .unwrap()
         .expect("the frame after the reply");
-    assert!(matches!(frame.event, orrery_agui::AguiEvent::RunStarted { .. }));
+    assert!(matches!(
+        frame.event,
+        orrery_agui::AguiEvent::RunStarted { .. }
+    ));
     server.shutdown();
 }

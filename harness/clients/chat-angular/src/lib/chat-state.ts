@@ -10,7 +10,7 @@ import { type Frame, type StoreState, SurfaceStore } from "@orrery/client";
 import { session } from "@orrery/cells";
 import type { AnimDef, UiDoc } from "@orrery/protocol";
 
-import type { ChatConnection, ConsentAnswer } from "./connection";
+import { type ChatConnection, type ConsentAnswer, refusalOf } from "./connection";
 import { type RailModel, rail } from "./rail";
 import { type TranscriptItem, pendingPrompts, statusNode, steerable, transcript } from "./transcript";
 
@@ -30,6 +30,7 @@ export class ChatState {
   private readonly _queue = signal<readonly QueuedMessage[]>([]);
   private readonly _now = signal<number | null>(null);
   private readonly _error = signal<string | null>(null);
+  private readonly _refused = signal<string | null>(null);
   private readonly _ended = signal(false);
   private readonly _connected = signal(false);
   private readonly _setup = signal<session.SetupView>(session.emptySetup());
@@ -46,6 +47,13 @@ export class ChatState {
   readonly queue: Signal<readonly QueuedMessage[]> = this._queue.asReadonly();
   /** Why the stream failed, in its words, when it did. */
   readonly error: Signal<string | null> = this._error.asReadonly();
+  /**
+   * The host's reason when it refused this client at the handshake (unknown
+   * session, token expired, limit reached, still starting…). Set with
+   * `error`; it stays once set, so a later "not connected" from a send on
+   * the closed socket never hides why.
+   */
+  readonly refused: Signal<string | null> = this._refused.asReadonly();
   readonly ended: Signal<boolean> = this._ended.asReadonly();
   /** The first frame arrived. */
   readonly connected: Signal<boolean> = this._connected.asReadonly();
@@ -84,7 +92,7 @@ export class ChatState {
       }
       this._ended.set(true);
     } catch (e) {
-      this._error.set(e instanceof Error ? e.message : String(e));
+      this.fail(e);
     } finally {
       this.stopTimer();
     }
@@ -155,7 +163,7 @@ export class ChatState {
       const s = new Set(this._answering());
       s.delete(prompt);
       this._answering.set(s);
-      this._error.set(e instanceof Error ? e.message : String(e));
+      this.fail(e);
     }
   }
 
@@ -201,13 +209,23 @@ export class ChatState {
   }
 
   private async deliver(text: string): Promise<void> {
+    // Refused at the handshake: there is no socket to send on.
+    if (this._refused() !== null) return;
     this.unclaimed.push(text);
     try {
       await this.connection.submit(text);
     } catch (e) {
       this.unclaimed = this.unclaimed.filter((x) => x !== text);
-      this._error.set(e instanceof Error ? e.message : String(e));
+      this.fail(e);
     }
+  }
+
+  /** Record a failure; a refusal's reason is kept over anything after it. */
+  private fail(e: unknown): void {
+    if (this._refused() !== null) return;
+    const refused = refusalOf(e);
+    if (refused !== null) this._refused.set(refused);
+    this._error.set(refused ?? (e instanceof Error ? e.message : String(e)));
   }
 
   private flushQueue(): void {

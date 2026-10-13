@@ -36,13 +36,21 @@ import {
   untracked,
   viewChild,
 } from "@angular/core";
-import { KjBadgeComponent, KjButtonComponent, KjPasswordInputComponent, KjPromptInput } from "@kouji-ui/components";
+import {
+  KjAlertComponent,
+  KjAlertDescriptionComponent,
+  KjAlertTitleComponent,
+  KjBadgeComponent,
+  KjButtonComponent,
+  KjPasswordInputComponent,
+  KjPromptInput,
+} from "@kouji-ui/components";
 import type { KjSlashCommand } from "@kouji-ui/core";
 import { from } from "@orrery/cells";
 import type { Node, UiDoc } from "@orrery/protocol";
 
 import { ChatState } from "./chat-state";
-import type { ChatConnection, ConsentAnswer } from "./connection";
+import { type ChatConnection, type ConsentAnswer, refusalFix } from "./connection";
 import { holdsFocus } from "./focus";
 import { OrreryMarkComponent } from "./mark.component";
 import { footerNode } from "./rail";
@@ -61,6 +69,9 @@ function prefersDark(): boolean {
   selector: "orrery-chat",
   standalone: true,
   imports: [
+    KjAlertComponent,
+    KjAlertDescriptionComponent,
+    KjAlertTitleComponent,
     KjBadgeComponent,
     KjButtonComponent,
     KjPasswordInputComponent,
@@ -139,7 +150,15 @@ function prefersDark(): boolean {
                   (act)="onAct($event)"
                 />
               }
-              @if (s.error(); as err) {
+              @if (s.refused(); as why) {
+                <kj-alert class="refused" kjVariant="error" kjAlertMode="assertive" kjSize="sm">
+                  <kj-alert-title>{{ machine() || "The machine" }} refused this connection.</kj-alert-title>
+                  <kj-alert-description>
+                    <span class="why">{{ why }}</span>
+                    <span class="hint">{{ fix(why) }}</span>
+                  </kj-alert-description>
+                </kj-alert>
+              } @else if (s.error(); as err) {
                 <div class="failed" role="alert">
                   <b>The session stopped answering.</b> {{ err }}
                   <span class="hint">Check that the node is running, then reload to re-attach; nothing typed here is lost on the session.</span>
@@ -185,7 +204,7 @@ function prefersDark(): boolean {
                     [kjPlaceholder]="placeholder()"
                     kjLabel="Message"
                     [kjStreaming]="false"
-                    [kjDisabled]="inputMode() === 'disabled'"
+                    [kjDisabled]="inputMode() === 'disabled' || s.refused() !== null"
                     [kjSlashCommands]="commands()"
                     (kjSend)="onSend($event)"
                   />
@@ -245,6 +264,8 @@ function prefersDark(): boolean {
       .state-note code { font: 12px var(--oc-font-mono); }
       .failed { padding: 10px 12px; border: 1px solid color-mix(in oklch, var(--oc-del), transparent 60%); border-radius: var(--oc-r-md); background: color-mix(in oklch, var(--oc-del), transparent 90%); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
       .failed .hint { color: var(--oc-ink-3); font-size: 12px; }
+      .refused kj-alert-description { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+      .refused .hint { color: var(--oc-ink-3); font-size: 12px; }
       .overlay { position: absolute; inset: 0 0 auto 0; max-height: 70%; overflow: auto; z-index: 2; padding: 14px 40px; background: var(--oc-panel); border-bottom: 1px solid var(--oc-hair); box-shadow: 0 8px 24px -10px rgba(0, 0, 0, .65); display: flex; flex-direction: column; gap: 8px; }
       .overlay-keys { font: 12px var(--oc-font-mono); color: var(--oc-ink-4); }
       .jump { position: absolute; left: 50%; transform: translateX(-50%); bottom: 132px; padding: 3px 10px; border-radius: var(--oc-r-pill); border: 1px solid var(--oc-hair); background: var(--oc-panel-2); color: var(--oc-ink-2); font: 12px var(--oc-font-mono); cursor: pointer; }
@@ -337,6 +358,7 @@ export class OrreryChatComponent {
     if (!b) return this.address() ?? "Orrery";
     return b.harness ? `${b.harness}` : b.name;
   });
+  protected readonly fix = refusalFix;
   protected readonly bannerError = computed(() => this.banner()?.error ?? null);
   protected readonly markDef = computed(() => this._state()?.anims()["orrery"]);
   protected readonly agentState = computed(() => {
@@ -348,6 +370,7 @@ export class OrreryChatComponent {
   });
   protected readonly stateLabel = computed(() => {
     const s = this._state();
+    if (s?.refused()) return "refused";
     if (s?.error()) return "disconnected";
     if (s && !s.connected()) return "connecting";
     const st = this.agentState();

@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { Frame } from "@orrery/client";
 
-import { type ChatConnection, type ChatState, FixtureConnection, OrreryChatComponent, OrrerySessionRailComponent } from "../src/public-api";
+import { type ChatConnection, type ChatState, FixtureConnection, OrreryChatComponent, OrrerySessionRailComponent, refusalFix, refusalOf } from "../src/public-api";
 import { Script, apiRefactor, apiRefactorAfter } from "./script";
 import { MARK, frames, settle } from "./fixtures";
 
@@ -189,6 +189,56 @@ describe("orrery-chat", () => {
     expect(el.querySelector(".failed")!.textContent).toContain("closed before the HelloAck (1006)");
     expect(el.querySelector(".failed .hint")!.textContent).toContain("reload to re-attach");
     expect(el.querySelector(".banner .state")!.textContent).toBe("disconnected");
+  });
+
+  it("names a refused handshake's reason and its fix, and a later send does not hide it", async () => {
+    const reason = "the session `s-1` is still being created on this machine (cloning); attach again in a moment";
+    const sent: string[] = [];
+    const refused: ChatConnection = {
+      frames: () => ({
+        async *[Symbol.asyncIterator]() {
+          throw new Error(`ws wss://relay/client/m-1/s-1: refused: ${reason}`);
+        },
+      }),
+      submit: async (text) => {
+        sent.push(text);
+        throw new Error("ws wss://relay/client/m-1/s-1: not connected; call connect() first");
+      },
+      cancel: async () => {},
+      answer: async () => {},
+      intent: async () => {},
+      uiIntent: async () => {},
+    };
+    const { fixture, el, refresh } = await mount(refused);
+    const alert = el.querySelector("kj-alert.refused")!;
+    expect(alert).not.toBeNull();
+    expect(alert.textContent).toContain("cloud-orrery-1 refused this connection.");
+    expect(alert.querySelector(".why")!.textContent).toBe(reason);
+    expect(alert.querySelector(".hint")!.textContent).toContain("still starting");
+    expect(el.querySelector(".failed")).toBeNull();
+    expect(el.textContent).not.toContain("not connected");
+    expect(el.querySelector(".banner .state")!.textContent).toBe("refused");
+
+    const state = fixture.componentInstance.state()!;
+    await state.send("hello");
+    await refresh();
+    expect(sent).toEqual([]);
+    expect(state.refused()).toBe(reason);
+    expect(el.querySelector("kj-alert.refused .why")!.textContent).toBe(reason);
+    expect(el.textContent).not.toContain("not connected");
+  });
+
+  it("reads a refusal out of a transport error and names a fix per reason", () => {
+    expect(refusalOf(new Error("ws ws://n/ws: refused: this node has no session `x`; `sessions.list` names them"))).toBe(
+      "this node has no session `x`; `sessions.list` names them",
+    );
+    expect(refusalOf(new Error("ws ws://n/ws: closed before the HelloAck (1006)"))).toBeNull();
+    expect(refusalOf("nope")).toBeNull();
+    expect(refusalFix("this node has no session `x`; `sessions.list` (or `orrery node status`) names them")).toContain("does not hold that session");
+    expect(refusalFix("the token has expired; sign in again with `orrery login`")).toContain("Sign in again");
+    expect(refusalFix("this machine already runs 2 sessions (`node.max_sessions` = 2)")).toContain("at its limit");
+    expect(refusalFix("the session `s` did not start on this machine: docker: not running")).toContain("Start the session again");
+    expect(refusalFix("something new")).toContain("Fix what the reason names");
   });
 });
 

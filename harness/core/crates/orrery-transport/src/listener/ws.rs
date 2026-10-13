@@ -13,6 +13,10 @@
 //! serves `/run`, `/events`, `/control` and `/ws`. [`serve_node`] binds a
 //! port of its own, which is what a test wants.
 //!
+//! A client that names no session on a node holding none is let in on no
+//! session, for `sessions.list` / `sessions.new` / `sessions.end` only: the
+//! rule is [`crate::listener::channel`]'s, the same one the relay follows.
+//!
 //! [`connect`] is the client: what `orrery attach` uses to reach a session
 //! through the relay (`wss://relay/client/<machine>/<session>`), and what the
 //! relay's tests drive.
@@ -220,7 +224,9 @@ impl std::fmt::Debug for WsRequests {
 /// A rustls connector over the platform's roots and the configured extra CA
 /// ([`crate::tls`]), ring as the provider.
 fn tls() -> Result<tokio_tungstenite::Connector, TransportError> {
-    Ok(tokio_tungstenite::Connector::Rustls(Arc::new(crate::tls::client_config()?)))
+    Ok(tokio_tungstenite::Connector::Rustls(Arc::new(
+        crate::tls::client_config()?,
+    )))
 }
 
 /// Open a WebSocket to `url` (`ws://` or `wss://`), with `bearer` as an
@@ -245,9 +251,10 @@ pub async fn open(
         let value = format!("Bearer {token}")
             .parse()
             .map_err(|_| TransportError::Refused("the token is not a valid header value".into()))?;
-        request
-            .headers_mut()
-            .insert(tokio_tungstenite::tungstenite::http::header::AUTHORIZATION, value);
+        request.headers_mut().insert(
+            tokio_tungstenite::tungstenite::http::header::AUTHORIZATION,
+            value,
+        );
     }
     let connector = if url.starts_with("wss://") {
         Some(tls()?)
@@ -453,7 +460,10 @@ impl WsRequests {
     /// # Errors
     ///
     /// As [`WsRequests::request`].
-    pub async fn raw(&self, request: serde_json::Value) -> Result<serde_json::Value, TransportError> {
+    pub async fn raw(
+        &self,
+        request: serde_json::Value,
+    ) -> Result<serde_json::Value, TransportError> {
         let id = request
             .get("id")
             .and_then(serde_json::Value::as_str)
