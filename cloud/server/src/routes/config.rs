@@ -20,7 +20,12 @@ use crate::crypto::{Vault, mask_hint, value_aad};
 use crate::error::{ApiError, ApiResult};
 use crate::new_id;
 
-pub const SECTIONS: &[&str] = &["providers", "extensions", "agents", "permissions"];
+pub const SECTIONS: &[&str] = &["providers", "extensions", "agents", "permissions", "notify"];
+/// `notify.*` is the control plane's own setting (who gets which push, quiet
+/// hours): kept in the user layer, never delivered to a node.
+pub const CLOUD_ONLY: &[&str] = &["notify"];
+const NOTIFY_BOOLS: &[&str] = &["needs", "done", "failed", "digest", "quiet"];
+const NOTIFY_TIMES: &[&str] = &["quietStart", "quietEnd"];
 const SECRET_NAMES: &[&str] = &[
     "apikey",
     "api_key",
@@ -61,6 +66,48 @@ pub fn validate_key(key: &str) -> ApiResult<()> {
         ));
     }
     Ok(())
+}
+
+/// `notify.*` keys have fixed names and types (the web app's toggles).
+fn validate_notify(key: &str, value: &Value) -> ApiResult<()> {
+    let Some(name) = key.strip_prefix("notify.") else {
+        return Ok(());
+    };
+    let ok = if NOTIFY_BOOLS.contains(&name) {
+        value.is_boolean()
+    } else if NOTIFY_TIMES.contains(&name) {
+        value
+            .as_str()
+            .is_some_and(|s| super::push::parse_hhmm(s).is_some())
+    } else if name == "utcOffset" {
+        value.as_i64().is_some_and(|m| (-720..=840).contains(&m))
+    } else {
+        return Err(ApiError::bad_request(
+            "bad_key",
+            format!(
+                "`{key}` is not a notification setting: use notify.{}, notify.{} or notify.utcOffset",
+                NOTIFY_BOOLS.join(", notify."),
+                NOTIFY_TIMES.join(", notify.")
+            ),
+        ));
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(ApiError::bad_request(
+            "bad_value",
+            format!(
+                "`{key}` takes {}",
+                if NOTIFY_TIMES.contains(&name) {
+                    "a time like \"22:00\""
+                } else if name == "utcOffset" {
+                    "minutes from UTC, -720 to 840"
+                } else {
+                    "true or false"
+                }
+            ),
+        ))
+    }
 }
 
 pub fn is_secret_name(key: &str) -> bool {
@@ -186,7 +233,12 @@ fn layer_json(rows: &[Row]) -> Vec<Value> {
 }
 
 /// The account's data key, created on first use.
-fn dek(conn: &Connection, vault: &Vault, account_id: &str, now: i64) -> ApiResult<[u8; 32]> {
+pub(crate) fn dek(
+    conn: &Connection,
+    vault: &Vault,
+    account_id: &str,
+    now: i64,
+) -> ApiResult<[u8; 32]> {
     let row: Option<(Vec<u8>, Vec<u8>)> = conn
         .query_row(
             "SELECT wrapped_key, nonce FROM vault_keys WHERE account_id = ?1",
@@ -274,19 +326,48 @@ pub struct PutKey {
     secret: Option<bool>,
 }
 
-async fn put_key(
+/// `PUT /config` takes one key, or a batch saved all at once: if any key is
+/// refused, none is written.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub enum PutBody {
+    Batch {
+        keys: Vec<PutKey>,
+        #[serde(default)]
+        delete: Vec<String>,
+    },
+    One(PutKey),
+}
+
+/// Name the key in a refusal from inside a batch.
+fn about(key: &str, e: ApiError) -> ApiError {
+    if e.message.contains(&format!("`{key}`")) {
+        e
+    } else {
+        ApiError::new(e.status, e.code, format!("`{key}`: {}", e.message))
+    }
+}
+
+async fn put_keys(
     state: AppState,
     account_id: String,
     machine: Option<String>,
-    b: PutKey,
-) -> ApiResult<()> {
-    validate_key(&b.key)?;
-    let secret = b.secret.unwrap_or_else(|| is_secret_name(&b.key));
-    let as_toml = json_to_toml(&b.value)?;
-    if secret && !as_toml.is_str() {
+    body: PutBody,
+) -> ApiResult<usize> {
+    let (keys, delete) = match body {
+        PutBody::Batch { keys, delete } => (keys, delete),
+        PutBody::One(k) => (vec![k], Vec::new()),
+    };
+    if keys.is_empty() && delete.is_empty() {
         return Err(ApiError::bad_request(
-            "bad_secret",
-            format!("`{}` is a secret, so its value must be a string", b.key),
+            "empty_batch",
+            "send `keys: [{key, value}]` and/or `delete: [key]`",
+        ));
+    }
+    if keys.len() + delete.len() > 200 {
+        return Err(ApiError::bad_request(
+            "batch_too_large",
+            "save at most 200 keys at once",
         ));
     }
     let now = state.now();
@@ -302,50 +383,107 @@ async fn put_key(
                 }
                 None => USER_LAYER.to_string(),
             };
-            // A key cannot be both a value and a table in one layer.
-            let clash: Option<String> = tx
-                .query_row(
-                    "SELECT key FROM config_keys WHERE account_id = ?1 AND layer = ?2 AND key != ?3
-                     AND (substr(key, 1, length(?3) + 1) = ?3 || '.' OR substr(?3, 1, length(key) + 1) = key || '.')",
-                    params![account_id, layer, b.key],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if let Some(other) = clash {
-                return Err(ApiError::conflict(
-                    "key_clash",
-                    format!("`{}` clashes with `{other}`: a key is either a value or a table; delete `{other}` first", b.key),
-                ));
+            for k in &delete {
+                tx.execute(
+                    "DELETE FROM config_keys WHERE account_id = ?1 AND layer = ?2 AND key = ?3",
+                    params![account_id, layer, k],
+                )?;
             }
-            let (value, ct, nonce, hint) = if secret {
-                let plain = as_toml.as_str().unwrap_or_default();
-                let key = dek(&tx, &vault, &account_id, now)?;
-                let sealed = Vault::seal(&key, &value_aad(&account_id, &layer, &b.key), plain.as_bytes());
-                (None, Some(sealed.ciphertext), Some(sealed.nonce.to_vec()), Some(mask_hint(plain)))
-            } else {
-                (Some(serde_json::to_string(&b.value)?), None, None, None)
-            };
-            tx.execute(
-                "INSERT INTO config_keys (account_id, layer, key, value, secret, ciphertext, nonce, hint, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-                 ON CONFLICT (account_id, layer, key) DO UPDATE SET value = excluded.value, secret = excluded.secret,
-                   ciphertext = excluded.ciphertext, nonce = excluded.nonce, hint = excluded.hint,
-                   updated_at = excluded.updated_at",
-                params![account_id, layer, b.key, value, secret, ct, nonce, hint, now],
-            )?;
+            for b in &keys {
+                put_one(&tx, &vault, &account_id, &layer, b, now).map_err(|e| about(&b.key, e))?;
+            }
+            // Dropping `tx` on any error above rolls every key back.
             tx.commit()?;
-            Ok(())
+            Ok(keys.len() + delete.len())
         })
         .await
+}
+
+fn put_one(
+    tx: &Connection,
+    vault: &Vault,
+    account_id: &str,
+    layer: &str,
+    b: &PutKey,
+    now: i64,
+) -> ApiResult<()> {
+    validate_key(&b.key)?;
+    validate_notify(&b.key, &b.value)?;
+    if machine_layer_refuses(layer, &b.key) {
+        return Err(ApiError::bad_request(
+            "user_layer_only",
+            format!(
+                "`{}` is an account setting: set it in the user layer (PUT /config)",
+                b.key
+            ),
+        ));
+    }
+    let secret =
+        !b.key.starts_with("notify.") && b.secret.unwrap_or_else(|| is_secret_name(&b.key));
+    let as_toml = json_to_toml(&b.value)?;
+    if secret && !as_toml.is_str() {
+        return Err(ApiError::bad_request(
+            "bad_secret",
+            format!("`{}` is a secret, so its value must be a string", b.key),
+        ));
+    }
+    // A key cannot be both a value and a table in one layer.
+    let clash: Option<String> = tx
+        .query_row(
+            "SELECT key FROM config_keys WHERE account_id = ?1 AND layer = ?2 AND key != ?3
+             AND (substr(key, 1, length(?3) + 1) = ?3 || '.' OR substr(?3, 1, length(key) + 1) = key || '.')",
+            params![account_id, layer, b.key],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(other) = clash {
+        return Err(ApiError::conflict(
+            "key_clash",
+            format!(
+                "`{}` clashes with `{other}`: a key is either a value or a table; delete `{other}` first",
+                b.key
+            ),
+        ));
+    }
+    let (value, ct, nonce, hint) = if secret {
+        let plain = as_toml.as_str().unwrap_or_default();
+        let key = dek(tx, vault, account_id, now)?;
+        let sealed = Vault::seal(
+            &key,
+            &value_aad(account_id, layer, &b.key),
+            plain.as_bytes(),
+        );
+        (
+            None,
+            Some(sealed.ciphertext),
+            Some(sealed.nonce.to_vec()),
+            Some(mask_hint(plain)),
+        )
+    } else {
+        (Some(serde_json::to_string(&b.value)?), None, None, None)
+    };
+    tx.execute(
+        "INSERT INTO config_keys (account_id, layer, key, value, secret, ciphertext, nonce, hint, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT (account_id, layer, key) DO UPDATE SET value = excluded.value, secret = excluded.secret,
+           ciphertext = excluded.ciphertext, nonce = excluded.nonce, hint = excluded.hint,
+           updated_at = excluded.updated_at",
+        params![account_id, layer, b.key, value, secret, ct, nonce, hint, now],
+    )?;
+    Ok(())
+}
+
+fn machine_layer_refuses(layer: &str, key: &str) -> bool {
+    layer != USER_LAYER && CLOUD_ONLY.iter().any(|s| key.split('.').next() == Some(*s))
 }
 
 pub async fn user_put(
     State(state): State<AppState>,
     User(p): User,
-    Json(b): Json<PutKey>,
+    Json(b): Json<PutBody>,
 ) -> ApiResult<Json<Value>> {
     let acct = p.account_id.clone();
-    put_key(state.clone(), p.account_id, None, b).await?;
+    put_keys(state.clone(), p.account_id, None, b).await?;
     get_layer(state, acct, None).await
 }
 
@@ -353,10 +491,10 @@ pub async fn machine_put(
     State(state): State<AppState>,
     User(p): User,
     Path(id): Path<String>,
-    Json(b): Json<PutKey>,
+    Json(b): Json<PutBody>,
 ) -> ApiResult<Json<Value>> {
     let acct = p.account_id.clone();
-    put_key(state.clone(), p.account_id, Some(id.clone()), b).await?;
+    put_keys(state.clone(), p.account_id, Some(id.clone()), b).await?;
     get_layer(state, acct, Some(id)).await
 }
 
@@ -440,8 +578,11 @@ pub async fn node_config(
         .db
         .call(move |c| {
             let tx = c.transaction()?;
-            let user = load_layer(&tx, &node.account_id, USER_LAYER)?;
-            let machine = load_layer(&tx, &node.account_id, &node.machine_id)?;
+            let cloud_only = |r: &Row| CLOUD_ONLY.iter().any(|s| r.key.split('.').next() == Some(*s));
+            let mut user = load_layer(&tx, &node.account_id, USER_LAYER)?;
+            user.retain(|r| !cloud_only(r));
+            let mut machine = load_layer(&tx, &node.account_id, &node.machine_id)?;
+            machine.retain(|r| !cloud_only(r));
             let rows: Vec<&Row> = user.iter().chain(machine.iter()).collect();
             let key = if rows.iter().any(|r| r.secret) { Some(dek(&tx, &vault, &node.account_id, now)?) } else { None };
             let account = node.account_id.clone();

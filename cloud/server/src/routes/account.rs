@@ -282,7 +282,7 @@ pub async fn me(State(state): State<AppState>, User(p): User) -> ApiResult<Json<
         .db
         .call(move |c| {
             Ok(c.query_row(
-                "SELECT id, email, github_login, name, created_at FROM accounts WHERE id = ?1",
+                "SELECT id, email, github_login, name, created_at, display_currency FROM accounts WHERE id = ?1",
                 [id],
                 |r| {
                     Ok(json!({
@@ -291,12 +291,80 @@ pub async fn me(State(state): State<AppState>, User(p): User) -> ApiResult<Json<
                         "github_login": r.get::<_, Option<String>>(2)?,
                         "name": r.get::<_, Option<String>>(3)?,
                         "created_at": r.get::<_, i64>(4)?,
+                        "display_currency": r.get::<_, String>(5)?,
                     }))
                 },
             )?)
         })
         .await?;
-    Ok(Json(json!({ "account": acct, "scope": scope })))
+    Ok(Json(json!({
+        "account": acct,
+        "scope": scope,
+        // Where clients reach sessions: the relay itself, and the attach path
+        // this server's origin forwards to it (`/relay/attach/<machine>/<session>`).
+        "relay": { "url": state.cfg.relay_url, "attach_base": "/relay/attach" },
+        "push": { "vapid_public_key": state.svc.push.public_key() },
+        "billing": { "provider": state.svc.billing.name(), "card_required": state.svc.billing.needs_card() },
+        "currencies": crate::currency::supported(),
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateMe {
+    display_currency: Option<String>,
+    name: Option<String>,
+}
+
+/// `PATCH /me`: the display currency and the name. Prices stay billed in EUR.
+pub async fn update_me(
+    State(state): State<AppState>,
+    User(p): User,
+    Json(b): Json<UpdateMe>,
+) -> ApiResult<Json<Value>> {
+    let cur = b
+        .display_currency
+        .as_deref()
+        .map(|c| crate::currency::normalize(c).ok_or_else(|| super::instances::bad_currency(c)))
+        .transpose()?;
+    let name = b.name.as_deref().map(super::pair::clean_name).transpose()?;
+    let id = p.account_id.clone();
+    state
+        .db
+        .call(move |c| {
+            c.execute(
+                "UPDATE accounts SET display_currency = COALESCE(?1, display_currency), name = COALESCE(?2, name)
+                 WHERE id = ?3",
+                params![cur, name, id],
+            )?;
+            Ok(())
+        })
+        .await?;
+    me(State(state), User(p)).await
+}
+
+/// The CSRF token for this browser session (also in the `orrery_csrf` cookie).
+pub async fn csrf(
+    State(state): State<AppState>,
+    User(p): User,
+    headers: axum::http::HeaderMap,
+) -> ApiResult<Json<Value>> {
+    let _ = p;
+    let session = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|s| s.split(';'))
+        .filter_map(|kv| kv.trim().split_once('='))
+        .find(|(k, _)| *k == crate::auth::SESSION_COOKIE)
+        .map(|(_, v)| v.to_string());
+    match session {
+        Some(s) => Ok(Json(json!({
+            "header": "X-CSRF-Token",
+            "token": crate::web::csrf_token(&state.cfg.master_key, &s),
+        }))),
+        None => Ok(Json(json!({ "header": "X-CSRF-Token", "token": null,
+            "note": "bearer-authenticated calls need no CSRF token" }))),
+    }
 }
 
 pub async fn list_tokens(State(state): State<AppState>, User(p): User) -> ApiResult<Json<Value>> {

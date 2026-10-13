@@ -1,0 +1,1604 @@
+//! The production layer: routes the web app needed, the real integrations
+//! against mock servers (SMTP transport, Web Push, Stripe, Hetzner), and the
+//! hardening (CSRF, rate limits, CORS, JSON errors, static serving).
+//! Run one with `cargo test -p orrery-cloud --test production <filter>`.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use ed25519_dalek::SigningKey;
+use orrery_cloud::crypto::b64;
+use orrery_cloud::testing::TestApp;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+struct Resp {
+    status: StatusCode,
+    body: Value,
+    text: String,
+    headers: axum::http::HeaderMap,
+}
+
+impl Resp {
+    fn cookies(&self) -> Vec<String> {
+        self.headers
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .map(|v| v.to_str().unwrap().to_string())
+            .collect()
+    }
+    fn cookie(&self, name: &str) -> Option<String> {
+        self.cookies().iter().find_map(|c| {
+            c.split(';')
+                .next()
+                .and_then(|kv| kv.strip_prefix(&format!("{name}=")))
+                .map(str::to_string)
+        })
+    }
+}
+
+async fn send(
+    app: &TestApp,
+    method: Method,
+    uri: &str,
+    headers: &[(&str, &str)],
+    body: Option<Value>,
+) -> Resp {
+    let mut req = Request::builder().method(method).uri(uri);
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    let req = match body {
+        Some(b) => req
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(b.to_string())),
+        None => req.body(Body::empty()),
+    }
+    .unwrap();
+    let resp = app.router().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    let body = serde_json::from_str(&text).unwrap_or(Value::Null);
+    Resp {
+        status,
+        body,
+        text,
+        headers,
+    }
+}
+
+async fn call(
+    app: &TestApp,
+    method: Method,
+    uri: &str,
+    token: Option<&str>,
+    body: Option<Value>,
+) -> Resp {
+    let auth = token.map(|t| format!("Bearer {t}"));
+    let h: Vec<(&str, &str)> = auth.iter().map(|a| ("authorization", a.as_str())).collect();
+    send(app, method, uri, &h, body).await
+}
+async fn get(app: &TestApp, uri: &str, token: Option<&str>) -> Resp {
+    call(app, Method::GET, uri, token, None).await
+}
+async fn post(app: &TestApp, uri: &str, token: Option<&str>, body: Value) -> Resp {
+    call(app, Method::POST, uri, token, Some(body)).await
+}
+async fn put(app: &TestApp, uri: &str, token: Option<&str>, body: Value) -> Resp {
+    call(app, Method::PUT, uri, token, Some(body)).await
+}
+
+fn magic_token_from(body: &str) -> String {
+    let at = body.find("token=").unwrap() + 6;
+    body[at..]
+        .split(|c: char| c.is_whitespace())
+        .next()
+        .unwrap()
+        .to_string()
+}
+
+/// Sign in by magic link; returns the verify response (cookies) and the session token.
+async fn sign_in_resp(app: &TestApp, email: &str) -> (Resp, String) {
+    let r = post(
+        app,
+        "/api/v1/auth/magic/start",
+        None,
+        json!({ "email": email }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    let t = {
+        let sent = app.mailer.sent.lock().unwrap();
+        magic_token_from(&sent.last().expect("a mail").2)
+    };
+    let r = get(app, &format!("/api/v1/auth/magic/verify?token={t}"), None).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.text);
+    let s = r.cookie("orrery_session").unwrap();
+    (r, s)
+}
+
+async fn sign_in(app: &TestApp, email: &str) -> String {
+    sign_in_resp(app, email).await.1
+}
+
+async fn pair_node(app: &TestApp, web: &str, name: &str) -> (String, String) {
+    let sk = SigningKey::from_bytes(&orrery_cloud::crypto::random_bytes::<32>());
+    let pk = b64(sk.verifying_key().as_bytes());
+    let s = post(
+        app,
+        "/api/v1/pair/start",
+        None,
+        json!({ "kind": "node", "name": name, "os": "Linux", "public_key": pk }),
+    )
+    .await;
+    assert_eq!(s.status, StatusCode::CREATED, "{}", s.text);
+    let code = s.body["user_code"].as_str().unwrap().to_string();
+    let device = s.body["device_code"].as_str().unwrap().to_string();
+    let r = post(
+        app,
+        "/api/v1/pair/approve",
+        Some(web),
+        json!({ "user_code": code }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let r = post(
+        app,
+        "/api/v1/pair/poll",
+        None,
+        json!({ "device_code": device }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    (
+        r.body["access_token"].as_str().unwrap().into(),
+        r.body["machine_id"].as_str().unwrap().into(),
+    )
+}
+
+async fn heartbeat(app: &TestApp, node: &str, body: Value) -> Resp {
+    let r = post(app, "/api/v1/node/heartbeat", Some(node), body).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r
+}
+
+fn http() -> reqwest::Client {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::new()
+}
+
+// ---------------------------------------------------------------- gaps
+
+#[tokio::test]
+async fn start_session_reaches_the_node_and_its_row_waits_for_the_report() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "s@example.com").await;
+    let (node, mid) = pair_node(&app, &web, "laptop").await;
+
+    // Offline: refused with what to do.
+    let body = json!({ "machine_id": mid, "repo": "kouji/orrery", "agent": "claude", "prompt": "fix the flaky test" });
+    let r = post(&app, "/api/v1/sessions", Some(&web), body.clone()).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text);
+    assert_eq!(r.body["error"], "machine_offline");
+
+    heartbeat(&app, &node, json!({ "sessions": [] })).await;
+    let r = post(&app, "/api/v1/sessions", Some(&web), body).await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    let sid = r.body["id"].as_str().unwrap().to_string();
+    assert_eq!(r.body["attach_url"], format!("/relay/attach/{mid}/{sid}"));
+    assert_eq!(r.body["woken"], true);
+    assert_eq!(
+        app.hint.sent.lock().unwrap().last().unwrap(),
+        &(mid.clone(), "commands".to_string())
+    );
+
+    // The session shows at once.
+    let r = get(&app, "/api/v1/sessions", Some(&web)).await;
+    let s = &r.body["sessions"][0];
+    assert_eq!(s["id"], sid.as_str());
+    assert_eq!(s["repo"], "kouji/orrery");
+    assert_eq!(s["attach_url"], format!("/relay/attach/{mid}/{sid}"));
+
+    // A client token cannot fetch node commands; the node can, prompt opened.
+    let r = get(&app, "/api/v1/node/commands", Some(&web)).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    let r = get(&app, "/api/v1/node/commands", Some(&node)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let cmd = &r.body["commands"][0];
+    assert_eq!(cmd["kind"], "start_session");
+    assert_eq!(cmd["session_id"], sid.as_str());
+    assert_eq!(cmd["prompt"], "fix the flaky test");
+    assert_eq!(cmd["args"]["agent"], "claude");
+    let cid = cmd["id"].as_str().unwrap().to_string();
+
+    // The prompt is stored sealed, never in the clear.
+    let raw: Vec<u8> = app
+        .state
+        .db
+        .call(|c| Ok(c.query_row("SELECT sealed FROM node_commands", [], |r| r.get(0))?))
+        .await
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&raw).contains("flaky"));
+
+    // A heartbeat that does not list it yet keeps the row; the heartbeat says work waits.
+    let r = heartbeat(&app, &node, json!({ "sessions": [] })).await;
+    assert_eq!(r.body["pending_commands"], 1);
+    let r = get(&app, "/api/v1/sessions", Some(&web)).await;
+    assert_eq!(r.body["sessions"].as_array().unwrap().len(), 1);
+
+    // Ack erases the sealed message; then the node's report rules.
+    let r = post(
+        &app,
+        &format!("/api/v1/node/commands/{cid}/ack"),
+        Some(&node),
+        json!({ "ok": true }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let sealed: Option<Vec<u8>> = app
+        .state
+        .db
+        .call(|c| Ok(c.query_row("SELECT sealed FROM node_commands", [], |r| r.get(0))?))
+        .await
+        .unwrap();
+    assert!(sealed.is_none());
+    heartbeat(&app, &node, json!({ "sessions": [] })).await;
+    let r = get(&app, "/api/v1/sessions", Some(&web)).await;
+    assert!(r.body["sessions"].as_array().unwrap().is_empty());
+
+    // Bad input says what to do.
+    let r = post(
+        &app,
+        "/api/v1/sessions",
+        Some(&web),
+        json!({ "machine_id": mid, "repo": "", "agent": "a", "prompt": "x" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = post(
+        &app,
+        "/api/v1/sessions",
+        Some(&web),
+        json!({ "machine_id": "nope", "repo": "r", "agent": "a", "prompt": "x" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn unacknowledged_start_expires_and_fails_its_session() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "e@example.com").await;
+    let (node, mid) = pair_node(&app, &web, "pc").await;
+    heartbeat(&app, &node, json!({})).await;
+    let r = post(
+        &app,
+        "/api/v1/sessions",
+        Some(&web),
+        json!({ "machine_id": mid, "repo": "r", "agent": "a", "prompt": "hi" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED);
+    app.state.clock.advance(601);
+    let r = get(&app, "/api/v1/node/commands", Some(&node)).await;
+    assert!(r.body["commands"].as_array().unwrap().is_empty());
+    let r = get(&app, "/api/v1/sessions", Some(&web)).await;
+    assert_eq!(r.body["sessions"][0]["state"], "failed");
+}
+
+#[tokio::test]
+async fn stop_cancels_a_pending_start_or_tells_the_node() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "stop@example.com").await;
+    let (node, mid) = pair_node(&app, &web, "pc").await;
+    heartbeat(&app, &node, json!({})).await;
+    let r = post(
+        &app,
+        "/api/v1/sessions",
+        Some(&web),
+        json!({ "machine_id": mid, "repo": "r", "agent": "a", "prompt": "hi" }),
+    )
+    .await;
+    let sid = r.body["id"].as_str().unwrap().to_string();
+    let r = post(
+        &app,
+        &format!("/api/v1/sessions/{mid}/{sid}/stop"),
+        Some(&web),
+        json!({}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    assert_eq!(r.body["state"], "cancelled");
+    let r = get(&app, "/api/v1/node/commands", Some(&node)).await;
+    assert!(
+        r.body["commands"].as_array().unwrap().is_empty(),
+        "{}",
+        r.text
+    );
+
+    // A running session: the node is asked to stop it.
+    heartbeat(
+        &app,
+        &node,
+        json!({ "sessions": [{ "id": "live", "state": "running" }] }),
+    )
+    .await;
+    let r = post(
+        &app,
+        &format!("/api/v1/sessions/{mid}/live/stop"),
+        Some(&web),
+        json!({}),
+    )
+    .await;
+    assert_eq!(r.body["state"], "stopping", "{}", r.text);
+    let r = get(&app, "/api/v1/node/commands", Some(&node)).await;
+    assert_eq!(r.body["commands"][0]["kind"], "stop_session");
+    assert_eq!(r.body["commands"][0]["session_id"], "live");
+    let r = post(
+        &app,
+        &format!("/api/v1/sessions/{mid}/nope/stop"),
+        Some(&web),
+        json!({}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn restart_a_node_or_reboot_an_instance() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "r@example.com").await;
+    let (node, mid) = pair_node(&app, &web, "pc").await;
+    let r = post(
+        &app,
+        &format!("/api/v1/machines/{mid}/restart"),
+        Some(&web),
+        json!({}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "offline: {}", r.text);
+    heartbeat(&app, &node, json!({})).await;
+    let r = post(
+        &app,
+        &format!("/api/v1/machines/{mid}/restart"),
+        Some(&web),
+        json!({}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    assert_eq!(r.body["restart"], "node");
+    let r = get(&app, "/api/v1/node/commands", Some(&node)).await;
+    assert_eq!(r.body["commands"][0]["kind"], "restart");
+    let r = get(&app, &format!("/api/v1/machines/{mid}"), Some(&web)).await;
+    assert!(r.body["restart_requested_at"].is_i64());
+    let r = post(
+        &app,
+        &format!("/api/v1/machines/{mid}/restart"),
+        Some(&web),
+        json!({ "hard": true }),
+    )
+    .await;
+    assert_eq!(
+        r.status,
+        StatusCode::BAD_REQUEST,
+        "a computer cannot be rebooted: {}",
+        r.text
+    );
+    let r = post(&app, "/api/v1/machines/nope/restart", Some(&web), json!({})).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn heartbeat_metadata_extensions_and_session_fields_are_served() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "h@example.com").await;
+    let (node, mid) = pair_node(&app, &web, "pc").await;
+    heartbeat(
+        &app,
+        &node,
+        json!({
+            "uptime_s": 100, "latency_ms": 42, "location": "Paris",
+            "extensions": [{ "id": "git", "version": "1.2.0" }, { "id": "pi", "version": "0.3.1", "enabled": false, "kind": "agent" }],
+            "sessions": [{ "id": "s1", "state": "running", "repo": "r", "branch": "feat/x", "model": "claude-sonnet",
+                           "tokens": { "input": 1200, "output": 340 }, "cost_usd": 0.12, "open_in": ["tui", "web"] }]
+        }),
+    )
+    .await;
+    app.state.clock.advance(10);
+    let m = get(&app, &format!("/api/v1/machines/{mid}"), Some(&web)).await;
+    assert_eq!(m.body["extensions"][0]["id"], "git");
+    assert_eq!(m.body["extensions"][1]["enabled"], false);
+    assert_eq!(m.body["uptime_s"], 110);
+    assert_eq!(m.body["latency_ms"], 42);
+    assert_eq!(m.body["location"], "Paris");
+    let s = &m.body["sessions"][0];
+    assert_eq!(s["branch"], "feat/x");
+    assert_eq!(s["model"], "claude-sonnet");
+    assert_eq!(s["tokens"]["input"], 1200);
+    assert_eq!(s["cost_usd"], 0.12);
+    assert_eq!(s["open_in"], json!(["tui", "web"]));
+    // A heartbeat without `extensions` keeps the last inventory.
+    heartbeat(&app, &node, json!({ "sessions": [] })).await;
+    let m = get(&app, &format!("/api/v1/machines/{mid}"), Some(&web)).await;
+    assert_eq!(m.body["extensions"].as_array().unwrap().len(), 2);
+    // Offline: no uptime.
+    app.state.clock.advance(1000);
+    let m = get(&app, &format!("/api/v1/machines/{mid}"), Some(&web)).await;
+    assert!(m.body["uptime_s"].is_null());
+    let r = post(
+        &app,
+        "/api/v1/node/heartbeat",
+        Some(&node),
+        json!({ "sessions": [{ "id": "x", "state": "running", "open_in": [""] }] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn notify_keys_are_validated_kept_off_nodes_and_honoured_by_push() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "n@example.com").await;
+    let (node, mid) = pair_node(&app, &web, "pc").await;
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "key": "notify.done", "value": true }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "key": "notify.bogus", "value": true }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "key": "notify.quietStart", "value": "25:00" }),
+    )
+    .await;
+    assert_eq!(r.body["error"], "bad_value");
+    let r = put(
+        &app,
+        &format!("/api/v1/machines/{mid}/config"),
+        Some(&web),
+        json!({ "key": "notify.done", "value": true }),
+    )
+    .await;
+    assert_eq!(r.body["error"], "user_layer_only");
+
+    // Quiet hours around now: `done` is held, `needs` still comes through.
+    let now = app.state.now();
+    let mins = now.rem_euclid(86_400) / 60;
+    let hhmm = |m: i64| {
+        format!(
+            "{:02}:{:02}",
+            m.rem_euclid(1440) / 60,
+            m.rem_euclid(1440) % 60
+        )
+    };
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "keys": [
+            { "key": "notify.quiet", "value": true },
+            { "key": "notify.quietStart", "value": hhmm(mins - 60) },
+            { "key": "notify.quietEnd", "value": hhmm(mins + 60) },
+            { "key": "notify.utcOffset", "value": 0 },
+            { "key": "providers.anthropic.model", "value": "claude" }
+        ] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let r = post(
+        &app,
+        "/api/v1/push/subscriptions",
+        Some(&web),
+        json!({ "endpoint": "https://push.test/sub/1", "keys": { "p256dh": "k", "auth": "a" } }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED);
+    let r = post(
+        &app,
+        "/api/v1/node/notify",
+        Some(&node),
+        json!({ "session_id": "s", "kind": "done" }),
+    )
+    .await;
+    assert_eq!(r.body["suppressed"], "quiet hours", "{}", r.text);
+    let r = post(
+        &app,
+        "/api/v1/node/notify",
+        Some(&node),
+        json!({ "session_id": "s", "kind": "needs" }),
+    )
+    .await;
+    assert_eq!(r.body["sent"], 1, "{}", r.text);
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "key": "notify.needs", "value": false }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let r = post(
+        &app,
+        "/api/v1/node/notify",
+        Some(&node),
+        json!({ "session_id": "s", "kind": "needs" }),
+    )
+    .await;
+    assert_eq!(r.body["suppressed"], "turned off in settings");
+
+    // The node's config.toml has the provider key but no notify section.
+    let r = get(&app, "/api/v1/node/config", Some(&node)).await;
+    assert!(r.text.contains("anthropic"), "{}", r.text);
+    assert!(!r.text.contains("notify"), "{}", r.text);
+
+    // A gone subscription is dropped.
+    post(
+        &app,
+        "/api/v1/push/subscriptions",
+        Some(&web),
+        json!({ "endpoint": "https://push.test/gone/2", "keys": { "p256dh": "k", "auth": "a" } }),
+    )
+    .await;
+    put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "key": "notify.needs", "value": true }),
+    )
+    .await;
+    let r = post(
+        &app,
+        "/api/v1/node/notify",
+        Some(&node),
+        json!({ "session_id": "s", "kind": "needs" }),
+    )
+    .await;
+    assert_eq!(r.body["removed"], 1, "{}", r.text);
+    let r = get(&app, "/api/v1/push/subscriptions", Some(&web)).await;
+    assert_eq!(r.body["subscriptions"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn config_batch_is_atomic() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "b@example.com").await;
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "keys": [
+            { "key": "providers.openai.apiKey", "value": "sk-good-one-1234567890" },
+            { "key": "extensions.git.enabled", "value": true },
+            { "key": "nonsense.key", "value": 1 }
+        ] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+    assert!(
+        r.body["message"].as_str().unwrap().contains("nonsense"),
+        "{}",
+        r.text
+    );
+    let r = get(&app, "/api/v1/config", Some(&web)).await;
+    assert!(
+        r.body["keys"].as_array().unwrap().is_empty(),
+        "nothing written: {}",
+        r.text
+    );
+
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "keys": [
+            { "key": "providers.openai.apiKey", "value": "sk-good-one-1234567890" },
+            { "key": "extensions.git.enabled", "value": true }
+        ] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.body["keys"].as_array().unwrap().len(), 2);
+    assert_eq!(r.body["keys"][1]["secret"], true);
+
+    // Delete and set in one save.
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "delete": ["extensions.git.enabled"], "keys": [{ "key": "extensions.git", "value": { "enabled": false } }] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let keys: Vec<&str> = r.body["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, vec!["extensions.git", "providers.openai.apiKey"]);
+    let r = put(&app, "/api/v1/config", Some(&web), json!({ "keys": [] })).await;
+    assert_eq!(r.body["error"], "empty_batch");
+}
+
+#[tokio::test]
+async fn me_has_the_relay_display_currency_and_push_key() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "m@example.com").await;
+    let r = get(&app, "/api/v1/me", Some(&web)).await;
+    assert_eq!(r.body["relay"]["url"], "wss://relay.test");
+    assert_eq!(r.body["relay"]["attach_base"], "/relay/attach");
+    assert_eq!(r.body["account"]["display_currency"], "EUR");
+    assert_eq!(r.body["push"]["vapid_public_key"], "BTestVapidPublicKey");
+    let r = call(
+        &app,
+        Method::PATCH,
+        "/api/v1/me",
+        Some(&web),
+        Some(json!({ "display_currency": "usd" })),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.body["account"]["display_currency"], "USD");
+    let r = call(
+        &app,
+        Method::PATCH,
+        "/api/v1/me",
+        Some(&web),
+        Some(json!({ "display_currency": "XYZ" })),
+    )
+    .await;
+    assert_eq!(r.body["error"], "bad_currency");
+
+    let r = get(&app, "/api/v1/instances/sizes", Some(&web)).await;
+    assert_eq!(r.body["currency"], "EUR");
+    assert_eq!(r.body["display_currency"], "USD");
+    let small = &r.body["sizes"][0];
+    assert_eq!(small["total_cents"], 835);
+    assert_eq!(small["display"]["currency"], "USD");
+    assert_eq!(small["display"]["cents"], 902);
+    assert_eq!(small["display"]["approximate"], true);
+    let r = get(&app, "/api/v1/instances/sizes?currency=GBP", None).await;
+    assert_eq!(r.body["sizes"][0]["display"]["currency"], "GBP");
+    let r = get(&app, "/api/v1/push/vapid", None).await;
+    assert_eq!(r.body["public_key"], "BTestVapidPublicKey");
+}
+
+#[tokio::test]
+async fn ssh_keys_reach_cloud_init_and_the_firewall() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "k@example.com").await;
+    let key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl me@laptop";
+    let r = post(
+        &app,
+        "/api/v1/ssh-keys",
+        Some(&web),
+        json!({ "public_key": key }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text);
+    let kid = r.body["id"].as_str().unwrap().to_string();
+    assert_eq!(r.body["name"], "me@laptop");
+    let r = post(
+        &app,
+        "/api/v1/ssh-keys",
+        Some(&web),
+        json!({ "public_key": key }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    let r = post(
+        &app,
+        "/api/v1/ssh-keys",
+        Some(&web),
+        json!({ "public_key": "ssh-ed25519 nope" }),
+    )
+    .await;
+    assert_eq!(r.body["error"], "bad_ssh_key");
+
+    let r = post(
+        &app,
+        "/api/v1/instances",
+        Some(&web),
+        json!({ "name": "box", "size": "cx22", "ssh_keys": [kid] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    let iid = r.body["id"].as_str().unwrap().to_string();
+    assert_eq!(r.body["ssh_keys"][0]["id"], kid.as_str());
+    // Wait for provisioning to send the request.
+    for _ in 0..200 {
+        if !app.provider.created.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let req = app.provider.created.lock().unwrap()[0].clone();
+    assert!(req.user_data.contains("ssh_authorized_keys:"));
+    assert!(req.user_data.contains(key));
+    assert!(req.user_data.contains("ufw allow 22/tcp"));
+    assert!(req.user_data.contains("PasswordAuthentication no"));
+    let (fw_id, fw) = app.provider.firewalls.lock().unwrap()[0].clone();
+    assert!(fw.allow_ssh);
+    assert_eq!(req.firewall_ids, vec![fw_id.clone()]);
+
+    // Without keys, port 22 stays shut.
+    let r = put(
+        &app,
+        &format!("/api/v1/instances/{iid}/ssh-keys"),
+        Some(&web),
+        json!({ "key_ids": [] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.body["port_22"], "closed");
+    assert!(!app.provider.firewalls.lock().unwrap()[0].1.allow_ssh);
+    let r = put(
+        &app,
+        &format!("/api/v1/instances/{iid}/ssh-keys"),
+        Some(&web),
+        json!({ "key_ids": ["not-mine"] }),
+    )
+    .await;
+    assert_eq!(r.body["error"], "bad_ssh_key");
+
+    // Destroy deletes the instance's firewall too.
+    let r = call(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/instances/{iid}"),
+        Some(&web),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    for _ in 0..200 {
+        if !app.provider.firewalls_deleted.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert_eq!(app.provider.firewalls_deleted.lock().unwrap()[0], fw_id);
+
+    // A second instance without keys: no SSH anywhere.
+    let r = post(
+        &app,
+        "/api/v1/instances",
+        Some(&web),
+        json!({ "name": "quiet", "size": "cx22" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED);
+    for _ in 0..200 {
+        if app.provider.created.lock().unwrap().len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let req = app.provider.created.lock().unwrap()[1].clone();
+    assert!(!req.user_data.contains("ssh_authorized_keys"));
+    assert!(!req.user_data.contains("22/tcp"));
+}
+
+#[tokio::test]
+async fn card_setup_and_billing_summary_with_the_mock() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "c@example.com").await;
+    let r = get(&app, "/api/v1/billing", Some(&web)).await;
+    assert!(r.body["card"].is_null());
+    assert_eq!(r.body["card_required"], false);
+    assert_eq!(r.body["display"]["currency"], "EUR");
+    let r = post(&app, "/api/v1/billing/card", Some(&web), json!({})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(
+        r.body["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://billing.test/setup")
+    );
+}
+
+// ---------------------------------------------------------------- hardening
+
+#[tokio::test]
+async fn csrf_guards_cookie_writes_and_not_bearer_ones() {
+    let app = TestApp::new();
+    let (verify, session) = sign_in_resp(&app, "x@example.com").await;
+    let csrf = verify
+        .cookie("orrery_csrf")
+        .expect("csrf cookie with the session");
+    let cookie_line = verify
+        .cookies()
+        .into_iter()
+        .find(|c| c.starts_with("orrery_csrf="))
+        .unwrap();
+    assert!(!cookie_line.contains("HttpOnly"), "the page must read it");
+    assert!(cookie_line.contains("SameSite=Strict"));
+    let sess_line = verify
+        .cookies()
+        .into_iter()
+        .find(|c| c.starts_with("orrery_session="))
+        .unwrap();
+    assert!(sess_line.contains("HttpOnly") && sess_line.contains("SameSite=Lax"));
+
+    let cookie = format!("orrery_session={session}; orrery_csrf={csrf}");
+    // Reads need nothing.
+    let r = send(
+        &app,
+        Method::GET,
+        "/api/v1/me",
+        &[("cookie", &cookie)],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
+    // A cookie write without the header is refused.
+    let r = send(
+        &app,
+        Method::PUT,
+        "/api/v1/config",
+        &[("cookie", &cookie)],
+        Some(json!({ "key": "notify.done", "value": false })),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.text);
+    assert_eq!(r.body["error"], "csrf");
+    let r = send(
+        &app,
+        Method::PUT,
+        "/api/v1/config",
+        &[("cookie", &cookie), ("x-csrf-token", "wrong")],
+        Some(json!({ "key": "notify.done", "value": false })),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    let r = send(
+        &app,
+        Method::PUT,
+        "/api/v1/config",
+        &[("cookie", &cookie), ("x-csrf-token", &csrf)],
+        Some(json!({ "key": "notify.done", "value": false })),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    // GET /csrf returns the same token.
+    let r = send(
+        &app,
+        Method::GET,
+        "/api/v1/csrf",
+        &[("cookie", &cookie)],
+        None,
+    )
+    .await;
+    assert_eq!(r.body["token"], csrf.as_str());
+    // A browser that lost the csrf cookie gets it back on its next request.
+    let r = send(
+        &app,
+        Method::GET,
+        "/api/v1/me",
+        &[("cookie", &format!("orrery_session={session}"))],
+        None,
+    )
+    .await;
+    assert_eq!(r.cookie("orrery_csrf").as_deref(), Some(csrf.as_str()));
+    // Bearer clients (TUI, ADE, nodes) are not cookie-borne.
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&session),
+        json!({ "key": "notify.done", "value": true }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
+    // Logout clears both cookies.
+    let r = send(
+        &app,
+        Method::POST,
+        "/api/v1/auth/logout",
+        &[("cookie", &cookie), ("x-csrf-token", &csrf)],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.text);
+    assert_eq!(r.cookie("orrery_csrf").as_deref(), Some(""));
+}
+
+#[tokio::test]
+async fn rate_limiter_trips_on_magic_links_and_pairing_codes() {
+    let app = TestApp::with(|c| c.rate_limit_per_minute = 5, |_| {});
+    for i in 0..5 {
+        let r = post(
+            &app,
+            "/api/v1/auth/magic/start",
+            None,
+            json!({ "email": format!("u{i}@example.com") }),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    }
+    let r = post(
+        &app,
+        "/api/v1/auth/magic/start",
+        None,
+        json!({ "email": "u@example.com" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.text);
+    assert_eq!(r.body["error"], "rate_limited");
+    assert!(r.headers.get(header::RETRY_AFTER).is_some());
+    // Another group has its own bucket.
+    let r = post(
+        &app,
+        "/api/v1/pair/start",
+        None,
+        json!({ "kind": "client", "name": "tui" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn cors_allow_list_and_preflight() {
+    let app = TestApp::new();
+    let pre = |origin: &'static str| {
+        let app = &app;
+        async move {
+            send(
+                app,
+                Method::OPTIONS,
+                "/api/v1/me",
+                &[("origin", origin), ("access-control-request-method", "PUT")],
+                None,
+            )
+            .await
+        }
+    };
+    let r = pre("https://app.test").await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    assert_eq!(r.headers["access-control-allow-origin"], "https://app.test");
+    assert_eq!(r.headers["access-control-allow-credentials"], "true");
+    assert!(
+        r.headers["access-control-allow-headers"]
+            .to_str()
+            .unwrap()
+            .contains("x-csrf-token")
+    );
+    let r = pre("https://evil.test").await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    let r = send(
+        &app,
+        Method::GET,
+        "/api/v1/instances/sizes",
+        &[("origin", "https://evil.test")],
+        None,
+    )
+    .await;
+    assert!(r.headers.get("access-control-allow-origin").is_none());
+}
+
+#[tokio::test]
+async fn health_ready_request_ids_and_json_errors() {
+    let app = TestApp::new();
+    let r = get(&app, "/healthz", None).await;
+    assert_eq!(r.status, StatusCode::OK);
+    let r = get(&app, "/readyz", None).await;
+    assert_eq!(r.body["database"], "ok");
+    let r = send(
+        &app,
+        Method::GET,
+        "/api/v1/health",
+        &[("x-request-id", "req-123")],
+        None,
+    )
+    .await;
+    assert_eq!(r.headers["x-request-id"], "req-123");
+    assert_eq!(r.headers["x-content-type-options"], "nosniff");
+    let r = get(&app, "/api/v1/health", None).await;
+    assert_eq!(r.headers["x-request-id"].len(), 36);
+    // Unknown route, wrong method and bad JSON all answer {error, message}.
+    let r = get(&app, "/api/v1/nope", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert_eq!(r.body["error"], "not_found");
+    let r = call(&app, Method::PATCH, "/api/v1/instances/sizes", None, None).await;
+    assert_eq!(r.status, StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(r.body["error"], "method_not_allowed");
+    let r = send(
+        &app,
+        Method::POST,
+        "/api/v1/auth/magic/start",
+        &[("content-type", "application/json")],
+        None,
+    )
+    .await;
+    assert!(r.status.is_client_error());
+    assert!(r.body["error"].is_string(), "{}", r.text);
+    assert!(r.body["message"].is_string());
+}
+
+#[tokio::test]
+async fn static_web_app_with_index_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("index.html"),
+        "<!doctype html><title>Orrery</title>",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("main-ABCD1234.js"), "console.log(1)").unwrap();
+    let dist = dir.path().to_path_buf();
+    let app = TestApp::with(move |c| c.web_dist = Some(dist), |_| {});
+    let r = get(&app, "/", None).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.text.contains("<title>Orrery"));
+    let r = get(&app, "/machines/abc?x=1", None).await;
+    assert_eq!(r.status, StatusCode::OK, "deep link → index.html");
+    assert!(r.text.contains("<title>Orrery"));
+    assert_eq!(r.headers[header::CACHE_CONTROL], "no-cache");
+    let r = get(&app, "/main-ABCD1234.js", None).await;
+    assert_eq!(r.text, "console.log(1)");
+    assert!(
+        r.headers[header::CACHE_CONTROL]
+            .to_str()
+            .unwrap()
+            .contains("immutable")
+    );
+    // The API keeps its JSON 404s.
+    let r = get(&app, "/api/v1/nope", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert_eq!(r.body["error"], "not_found");
+}
+
+#[tokio::test]
+async fn rotate_key_rewraps_every_data_key() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "v@example.com").await;
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "key": "providers.x.apiKey", "value": "sk-very-secret-value-123" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let (old, new) = ([7u8; 32], [9u8; 32]);
+    let n = app
+        .state
+        .db
+        .call(move |c| {
+            orrery_cloud::rotate::rotate_master_key(c, old, new)
+                .map_err(orrery_cloud::error::ApiError::internal)
+        })
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    let rows: Vec<(String, Vec<u8>, Vec<u8>)> = app
+        .state
+        .db
+        .call(|c| {
+            let mut st = c.prepare("SELECT account_id, wrapped_key, nonce FROM vault_keys")?;
+            Ok(st
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<Result<_, _>>()?)
+        })
+        .await
+        .unwrap();
+    let (a, w, nn) = &rows[0];
+    assert!(
+        orrery_cloud::crypto::Vault::new(new)
+            .unwrap_dek(a, w, nn)
+            .is_ok()
+    );
+    assert!(
+        orrery_cloud::crypto::Vault::new(old)
+            .unwrap_dek(a, w, nn)
+            .is_err()
+    );
+    // A wrong old key changes nothing.
+    let err = app
+        .state
+        .db
+        .call(move |c| {
+            Ok(orrery_cloud::rotate::rotate_master_key(
+                c, [1u8; 32], [2u8; 32],
+            ))
+        })
+        .await
+        .unwrap();
+    assert!(err.is_err());
+}
+
+// ---------------------------------------------------------------- integrations
+
+#[tokio::test]
+async fn smtp_mailer_sends_the_magic_link() {
+    use orrery_cloud::mail::{RecordingTransport, SmtpMailer};
+    let transport = RecordingTransport::default();
+    let t2 = transport.clone();
+    let app = TestApp::with(
+        |_| {},
+        move |s| s.mailer = Arc::new(SmtpMailer::new(t2, "Orrery <login@cloud.test>").unwrap()),
+    );
+    let r = post(
+        &app,
+        "/api/v1/auth/magic/start",
+        None,
+        json!({ "email": "Person@Example.com" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    let sent = transport.sent.lock().unwrap();
+    let (env, raw) = &sent[0];
+    assert_eq!(env.to()[0].to_string(), "person@example.com");
+    assert_eq!(env.from().unwrap().to_string(), "login@cloud.test");
+    assert!(raw.contains("Subject: Your Orrery sign-in link"));
+    // Long lines go quoted-printable; any mail client decodes it.
+    let decoded = raw
+        .replace("=\r\n", "")
+        .replace("=\n", "")
+        .replace("=3D", "=");
+    assert!(
+        decoded.contains("http://cloud.test/api/v1/auth/magic/verify?token=ocm_"),
+        "{raw}"
+    );
+}
+
+#[tokio::test]
+async fn no_mailer_says_how_to_turn_email_on() {
+    let app = TestApp::with(
+        |_| {},
+        |s| s.mailer = Arc::new(orrery_cloud::mail::NoMailer),
+    );
+    let r = post(
+        &app,
+        "/api/v1/auth/magic/start",
+        None,
+        json!({ "email": "a@example.com" }),
+    )
+    .await;
+    assert!(
+        r.body["message"].as_str().unwrap().contains("SMTP_URL"),
+        "{}",
+        r.text
+    );
+}
+
+#[tokio::test]
+async fn web_push_encrypts_the_payload_and_signs_vapid() {
+    use aes_gcm::aead::{Aead, KeyInit, Payload};
+    use hkdf::Hkdf;
+    use orrery_cloud::crypto::{b64_decode, b64url, random_bytes};
+    use orrery_cloud::integrations::{PushError, PushSender, PushTarget};
+    use orrery_cloud::webpush::{Vapid, WebPushSender};
+    use p256::ecdsa::signature::Verifier;
+    use sha2::Sha256;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/push/abc"))
+        .respond_with(ResponseTemplate::new(201))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/push/gone"))
+        .respond_with(ResponseTemplate::new(410))
+        .mount(&server)
+        .await;
+
+    // The browser's side: a P-256 key and a 16-byte auth secret.
+    let ua = p256::SecretKey::from_slice(&random_bytes::<32>()).unwrap();
+    let ua_pub = ua.public_key().to_sec1_bytes();
+    let auth = random_bytes::<16>();
+    let (private, public) = Vapid::generate();
+    let sender = WebPushSender::new(
+        Vapid::from_base64(&private, "mailto:ops@example.com").unwrap(),
+        http(),
+    );
+    assert_eq!(sender.public_key().unwrap(), public);
+    let target = PushTarget {
+        endpoint: format!("{}/push/abc", server.uri()),
+        p256dh: b64url(&ua_pub),
+        auth: b64url(&auth),
+    };
+    let payload = r#"{"kind":"needs","machine_id":"m","session_id":"s"}"#;
+    sender.send(&target, payload).await.unwrap();
+
+    let reqs = server.received_requests().await.unwrap();
+    let req = &reqs[0];
+    let h = |n: &str| req.headers.get(n).unwrap().to_str().unwrap().to_string();
+    assert_eq!(h("content-encoding"), "aes128gcm");
+    assert_eq!(h("ttl"), "86400");
+    assert_eq!(h("content-type"), "application/octet-stream");
+    let authz = h("authorization");
+    let rest = authz.strip_prefix("vapid t=").unwrap();
+    let (jwt, k) = rest.split_once(", k=").unwrap();
+    assert_eq!(k, public);
+    let (signing_input, sig) = jwt.rsplit_once('.').unwrap();
+    let vk = p256::ecdsa::VerifyingKey::from_sec1_bytes(&b64_decode(k).unwrap()).unwrap();
+    let sig = p256::ecdsa::Signature::from_slice(&b64_decode(sig).unwrap()).unwrap();
+    vk.verify(signing_input.as_bytes(), &sig)
+        .expect("ES256 signature verifies");
+    let claims: Value =
+        serde_json::from_slice(&b64_decode(signing_input.split('.').nth(1).unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(claims["aud"], server.uri());
+    assert_eq!(claims["sub"], "mailto:ops@example.com");
+
+    // Decrypt as the browser would (RFC 8291).
+    let body = &req.body;
+    let (salt, rest) = body.split_at(16);
+    let rs = u32::from_be_bytes(rest[..4].try_into().unwrap());
+    assert_eq!(rs, 4096);
+    let idlen = rest[4] as usize;
+    let as_pub = &rest[5..5 + idlen];
+    let ct = &rest[5 + idlen..];
+    let shared = p256::ecdh::diffie_hellman(
+        ua.to_nonzero_scalar(),
+        p256::PublicKey::from_sec1_bytes(as_pub)
+            .unwrap()
+            .as_affine(),
+    );
+    let mut info = b"WebPush: info\0".to_vec();
+    info.extend_from_slice(&ua_pub);
+    info.extend_from_slice(as_pub);
+    let mut ikm = [0u8; 32];
+    Hkdf::<Sha256>::new(Some(&auth), shared.raw_secret_bytes())
+        .expand(&info, &mut ikm)
+        .unwrap();
+    let hk = Hkdf::<Sha256>::new(Some(salt), &ikm);
+    let (mut cek, mut nonce) = ([0u8; 16], [0u8; 12]);
+    hk.expand(b"Content-Encoding: aes128gcm\0", &mut cek)
+        .unwrap();
+    hk.expand(b"Content-Encoding: nonce\0", &mut nonce).unwrap();
+    let plain = aes_gcm::Aes128Gcm::new_from_slice(&cek)
+        .unwrap()
+        .decrypt(
+            aes_gcm::Nonce::from_slice(&nonce),
+            Payload { msg: ct, aad: b"" },
+        )
+        .unwrap();
+    assert_eq!(plain.last(), Some(&2u8), "last-record delimiter");
+    assert_eq!(&plain[..plain.len() - 1], payload.as_bytes());
+
+    // 410 means the subscription is gone.
+    let gone = PushTarget {
+        endpoint: format!("{}/push/gone", server.uri()),
+        ..target
+    };
+    assert!(matches!(
+        sender.send(&gone, payload).await,
+        Err(PushError::Gone)
+    ));
+}
+
+#[tokio::test]
+async fn stripe_flow_card_subscription_cancel_and_webhook() {
+    use orrery_cloud::stripe::{Stripe, sign};
+    use wiremock::matchers::{body_string_contains, header as hdr, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/customers"))
+        .and(hdr("authorization", "Bearer sk_test_1"))
+        .and(body_string_contains("metadata%5Baccount_id%5D="))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": "cus_1" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/checkout/sessions"))
+        .and(body_string_contains("mode=setup"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({ "id": "cs_1", "url": "https://checkout.stripe.test/c/cs_1" }),
+            ),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/customers/cus_1"))
+        .and(body_string_contains(
+            "invoice_settings%5Bdefault_payment_method%5D=pm_1",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": "cus_1" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/subscriptions"))
+        .and(body_string_contains("items%5B0%5D%5Bprice%5D=price_small"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": "sub_1" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/v1/subscriptions/sub_1"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "id": "sub_1", "status": "canceled" })),
+        )
+        .mount(&server)
+        .await;
+
+    let base = server.uri();
+    let app = TestApp::with(
+        |_| {},
+        move |s| {
+            s.billing = Arc::new(Stripe::new(
+                "sk_test_1".into(),
+                base,
+                http(),
+                BTreeMap::from([("cx22".to_string(), "price_small".to_string())]),
+                None,
+            ))
+        },
+    );
+    let web = sign_in(&app, "pay@example.com").await;
+
+    // No card: creating an instance is refused with what to do.
+    let r = post(
+        &app,
+        "/api/v1/instances",
+        Some(&web),
+        json!({ "name": "box", "size": "cx22" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::PAYMENT_REQUIRED, "{}", r.text);
+    assert_eq!(r.body["error"], "card_required");
+
+    let r = post(&app, "/api/v1/billing/card", Some(&web), json!({})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.body["url"], "https://checkout.stripe.test/c/cs_1");
+
+    // Stripe reports the card by webhook.
+    let event = json!({ "id": "evt_1", "type": "payment_method.attached", "data": { "object": {
+        "id": "pm_1", "customer": "cus_1", "card": { "brand": "visa", "last4": "4242", "exp_month": 12, "exp_year": 2030 } } } })
+    .to_string();
+    let bad = send(
+        &app,
+        Method::POST,
+        "/api/v1/billing/stripe/webhook",
+        &[("stripe-signature", "t=1,v1=00")],
+        None,
+    )
+    .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    let hook = |body: String| {
+        let app = &app;
+        async move {
+            let sig = sign("whsec_test", app.state.now(), body.as_bytes());
+            let req = Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/billing/stripe/webhook")
+                .header("stripe-signature", sig)
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap();
+            let resp = app.router().oneshot(req).await.unwrap();
+            let status = resp.status();
+            let b = axum::body::to_bytes(resp.into_body(), 1 << 20)
+                .await
+                .unwrap();
+            (
+                status,
+                serde_json::from_slice::<Value>(&b).unwrap_or(Value::Null),
+            )
+        }
+    };
+    let (st, b) = hook(event.clone()).await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    assert_eq!(b["handled"], true);
+    let (_, b) = hook(event).await;
+    assert_eq!(b["duplicate"], true, "an event counts once");
+    let r = get(&app, "/api/v1/billing", Some(&web)).await;
+    assert_eq!(r.body["card"]["last4"], "4242");
+    assert_eq!(r.body["provider"], "stripe");
+
+    // Create → a subscription; destroy → cancelled.
+    let r = post(
+        &app,
+        "/api/v1/instances",
+        Some(&web),
+        json!({ "name": "box", "size": "cx22" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    let iid = r.body["id"].as_str().unwrap().to_string();
+    let subs: Vec<_> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|q| q.url.path() == "/v1/subscriptions")
+        .collect();
+    assert_eq!(subs.len(), 1);
+    let sub_body = String::from_utf8_lossy(&subs[0].body).to_string();
+    assert!(
+        sub_body.contains(&format!("metadata%5Binstance_id%5D={iid}")),
+        "{sub_body}"
+    );
+    assert!(sub_body.contains("billing_cycle_anchor="));
+    assert_eq!(
+        subs[0]
+            .headers
+            .get("idempotency-key")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        format!("subscription-{iid}")
+    );
+    assert!(subs[0].headers.get("stripe-version").is_some());
+    let r = call(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/instances/{iid}"),
+        Some(&web),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let cancelled = server
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .any(|q| q.method.as_str() == "DELETE" && q.url.path() == "/v1/subscriptions/sub_1");
+    assert!(cancelled, "destroy cancels the subscription");
+    let r = get(&app, "/api/v1/billing", Some(&web)).await;
+    assert!(r.body["items"].as_array().unwrap().is_empty());
+
+    // A failed invoice marks the account past due; a paid one clears it.
+    let (_, b) = hook(json!({ "id": "evt_2", "type": "invoice.payment_failed", "data": { "object": { "customer": "cus_1" } } }).to_string()).await;
+    assert_eq!(b["handled"], true);
+    let r = get(&app, "/api/v1/billing", Some(&web)).await;
+    assert_eq!(r.body["status"], "past_due");
+}
+
+#[tokio::test]
+async fn hetzner_request_shapes() {
+    use orrery_cloud::provider::{
+        CloudProvider, CreateFirewall, CreateServer, Hetzner, ServerStatus,
+    };
+    use wiremock::matchers::{body_partial_json, header as hdr, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).and(path("/firewalls")).and(hdr("authorization", "Bearer htok"))
+        .and(body_partial_json(json!({ "name": "orrery-1", "rules": [{ "direction": "in", "protocol": "tcp", "port": "22" }] })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "firewall": { "id": 77 } })))
+        .mount(&server).await;
+    Mock::given(method("POST")).and(path("/servers"))
+        .and(body_partial_json(json!({
+            "name": "orrery-1", "server_type": "cx22", "location": "fsn1", "image": "ubuntu-24.04",
+            "start_after_create": true, "firewalls": [{ "firewall": 77 }], "labels": { "orrery-instance": "i1" }
+        })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "server": { "id": 42, "status": "initializing",
+            "public_net": { "ipv4": { "ip": "203.0.113.5" } } } })))
+        .mount(&server).await;
+    Mock::given(method("GET"))
+        .and(path("/servers/42"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "server": { "id": 42, "status": "running" } })),
+        )
+        .mount(&server)
+        .await;
+    for a in ["shutdown", "poweron", "reboot"] {
+        Mock::given(method("POST"))
+            .and(path(format!("/servers/42/actions/{a}")))
+            .respond_with(
+                ResponseTemplate::new(201)
+                    .set_body_json(json!({ "action": { "id": 1, "status": "running" } })),
+            )
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("POST"))
+        .and(path("/firewalls/77/actions/set_rules"))
+        .and(body_partial_json(json!({ "rules": [] })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "actions": [] })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/servers/42"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "action": { "id": 2 } })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/servers/43"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(
+            json!({ "error": { "code": "not_found", "message": "server not found" } }),
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/firewalls/77"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/servers/99/actions/poweron"))
+        .respond_with(
+            ResponseTemplate::new(423).set_body_json(
+                json!({ "error": { "code": "locked", "message": "server is locked" } }),
+            ),
+        )
+        .mount(&server)
+        .await;
+
+    let h = Hetzner::with_base("htok".into(), server.uri(), http());
+    let fw = h
+        .create_firewall(CreateFirewall {
+            name: "orrery-1".into(),
+            allow_ssh: true,
+            labels: BTreeMap::new(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(fw, "77");
+    let user_data = orrery_cloud::provider::cloud_init(&orrery_cloud::provider::CloudInitParams {
+        instance_id: "i1".into(),
+        cloud_url: "https://cloud.test".into(),
+        relay_url: "wss://relay.test".into(),
+        join_token: "ocj_x".into(),
+        install_url: "https://cloud.test/install.sh".into(),
+        image: "img".into(),
+        ssh_keys: vec![],
+    });
+    let info = h
+        .create_server(CreateServer {
+            name: "orrery-1".into(),
+            server_type: "cx22".into(),
+            location: "fsn1".into(),
+            image: "ubuntu-24.04".into(),
+            user_data: user_data.clone(),
+            labels: BTreeMap::from([("orrery-instance".into(), "i1".into())]),
+            firewall_ids: vec![fw.clone()],
+        })
+        .await
+        .unwrap();
+    assert_eq!(info.id, "42");
+    assert_eq!(info.ipv4.as_deref(), Some("203.0.113.5"));
+    let sent = server.received_requests().await.unwrap();
+    let create: Value = serde_json::from_slice(
+        &sent
+            .iter()
+            .find(|r| r.url.path() == "/servers")
+            .unwrap()
+            .body,
+    )
+    .unwrap();
+    assert_eq!(
+        create["user_data"],
+        user_data.as_str(),
+        "cloud-init goes in user_data, verbatim"
+    );
+    assert!(user_data.starts_with("#cloud-config\n"));
+    assert_eq!(h.server_status("42").await.unwrap(), ServerStatus::Running);
+    h.power_off("42").await.unwrap();
+    h.power_on("42").await.unwrap();
+    h.reboot("42").await.unwrap();
+    h.set_firewall_ssh("77", false).await.unwrap();
+    h.destroy("42").await.unwrap();
+    h.destroy("43")
+        .await
+        .expect("already gone counts as destroyed");
+    h.delete_firewall("77").await.unwrap();
+    let e = h.power_on("99").await.unwrap_err();
+    assert!(e.contains("423") && e.contains("server is locked"), "{e}");
+}

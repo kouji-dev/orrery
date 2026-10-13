@@ -40,7 +40,8 @@ const MACHINE_COLS: &str = "m.id, m.name, m.kind, m.os, m.size, m.node_version, 
     m.relay_at, m.created_at,
     (SELECT COUNT(*) FROM machine_sessions s WHERE s.machine_id = m.id AND s.state IN ('running','waiting')),
     (SELECT COUNT(*) FROM machine_sessions s WHERE s.machine_id = m.id AND s.needs_you = 1),
-    i.id, i.state, i.provider_cents + i.fee_cents, i.currency, i.region";
+    i.id, i.state, i.provider_cents + i.fee_cents, i.currency, i.region,
+    m.extensions, m.uptime_s, m.latency_ms, m.location, m.restart_requested_at";
 
 fn machine_json(r: &rusqlite::Row<'_>, now: i64) -> rusqlite::Result<Value> {
     let repos: String = r.get(6)?;
@@ -50,6 +51,16 @@ fn machine_json(r: &rusqlite::Row<'_>, now: i64) -> rusqlite::Result<Value> {
     let active: i64 = r.get(11)?;
     let needs: i64 = r.get(12)?;
     let instance_id: Option<String> = r.get(13)?;
+    let region: Option<String> = r.get(17)?;
+    let extensions: String = r.get(18)?;
+    let uptime_s: Option<i64> = r.get(19)?;
+    let presence = presence(now, last_seen, relay_online, relay_at, needs > 0);
+    // Uptime as of now: what the node reported plus the time since it did.
+    let uptime = match (presence, uptime_s, last_seen) {
+        ("offline", _, _) => None,
+        (_, Some(u), Some(t)) => Some(u + (now - t).max(0)),
+        _ => None,
+    };
     let instance = match instance_id {
         Some(id) => json!({
             "id": id,
@@ -68,11 +79,16 @@ fn machine_json(r: &rusqlite::Row<'_>, now: i64) -> rusqlite::Result<Value> {
         "size": r.get::<_, Option<String>>(4)?,
         "node_version": r.get::<_, Option<String>>(5)?,
         "repos": serde_json::from_str::<Value>(&repos).unwrap_or(json!([])),
-        "presence": presence(now, last_seen, relay_online, relay_at, needs > 0),
+        "presence": presence,
         "last_seen_at": last_seen,
         "active_sessions": active,
         "created_at": r.get::<_, i64>(10)?,
         "instance": instance,
+        "extensions": serde_json::from_str::<Value>(&extensions).unwrap_or(json!([])),
+        "uptime_s": uptime,
+        "latency_ms": r.get::<_, Option<i64>>(20)?,
+        "location": r.get::<_, Option<String>>(21)?.or(region),
+        "restart_requested_at": r.get::<_, Option<i64>>(22)?,
     }))
 }
 
@@ -99,24 +115,83 @@ fn sessions_of(
     machine_id: Option<&str>,
 ) -> rusqlite::Result<Vec<Value>> {
     let mut st = conn.prepare(
-        "SELECT s.machine_id, s.session_id, s.title, s.repo, s.agent, s.state, s.needs_you, s.updated_at
+        "SELECT s.machine_id, s.session_id, s.title, s.repo, s.agent, s.state, s.needs_you, s.updated_at,
+           s.branch, s.model, s.tokens_in, s.tokens_out, s.cost_usd, s.open_in
          FROM machine_sessions s JOIN machines m ON m.id = s.machine_id
          WHERE m.account_id = ?1 AND (?2 IS NULL OR s.machine_id = ?2)
          ORDER BY s.updated_at DESC",
     )?;
     st.query_map(params![account_id, machine_id], |r| {
+        let machine: String = r.get(0)?;
+        let id: String = r.get(1)?;
+        let open_in: String = r.get(13)?;
         Ok(json!({
-            "machine_id": r.get::<_, String>(0)?,
-            "id": r.get::<_, String>(1)?,
+            "attach_url": attach_url(&machine, &id),
+            "machine_id": machine,
+            "id": id,
             "title": r.get::<_, Option<String>>(2)?,
             "repo": r.get::<_, Option<String>>(3)?,
             "agent": r.get::<_, Option<String>>(4)?,
             "state": r.get::<_, String>(5)?,
             "needs_you": r.get::<_, bool>(6)?,
             "updated_at": r.get::<_, i64>(7)?,
+            "branch": r.get::<_, Option<String>>(8)?,
+            "model": r.get::<_, Option<String>>(9)?,
+            "tokens": { "input": r.get::<_, Option<i64>>(10)?, "output": r.get::<_, Option<i64>>(11)? },
+            "cost_usd": r.get::<_, Option<f64>>(12)?,
+            "open_in": serde_json::from_str::<Value>(&open_in).unwrap_or(json!([])),
         }))
     })?
     .collect()
+}
+
+/// Where a client attaches to a session: the relay, through this server's origin.
+pub fn attach_url(machine_id: &str, session_id: &str) -> String {
+    format!("/relay/attach/{machine_id}/{session_id}")
+}
+
+#[derive(Deserialize, serde::Serialize)]
+pub struct ExtensionReport {
+    id: String,
+    version: Option<String>,
+    #[serde(default = "yes")]
+    enabled: bool,
+    kind: Option<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+const MAX_EXTENSIONS: usize = 200;
+
+fn short(field: &str, v: &Option<String>, max: usize) -> ApiResult<()> {
+    match v {
+        Some(s) if s.chars().count() > max || s.chars().any(char::is_control) => {
+            Err(ApiError::bad_request(
+                "bad_field",
+                format!("`{field}` must be at most {max} printable characters"),
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The node's extension inventory, as stored: `[{id, version, enabled, kind}]`.
+fn extensions_json(ext: &Option<Vec<ExtensionReport>>) -> ApiResult<Option<String>> {
+    let Some(ext) = ext else { return Ok(None) };
+    if ext.len() > MAX_EXTENSIONS {
+        return Err(ApiError::bad_request(
+            "too_many_extensions",
+            format!("report at most {MAX_EXTENSIONS} extensions"),
+        ));
+    }
+    for e in ext {
+        short("extensions[].id", &Some(e.id.clone()), 128)?;
+        short("extensions[].version", &e.version, 64)?;
+        short("extensions[].kind", &e.kind, 32)?;
+    }
+    Ok(Some(serde_json::to_string(ext)?))
 }
 
 pub async fn list(State(state): State<AppState>, User(p): User) -> ApiResult<Json<Value>> {
@@ -213,6 +288,8 @@ pub struct Register {
     size: Option<String>,
     node_version: Option<String>,
     repos: Option<Vec<String>>,
+    location: Option<String>,
+    extensions: Option<Vec<ExtensionReport>>,
 }
 
 /// The node describes itself. `kind` is fixed by how the machine joined
@@ -225,6 +302,8 @@ pub async fn register(
     let now = state.now();
     let name = b.name.as_deref().map(super::pair::clean_name).transpose()?;
     let repos = b.repos.map(|r| serde_json::to_string(&r)).transpose()?;
+    short("location", &b.location, 64)?;
+    let extensions = extensions_json(&b.extensions)?;
     let acct = node.account_id.clone();
     let mid = node.machine_id.clone();
     state
@@ -241,9 +320,10 @@ pub async fn register(
             }
             c.execute(
                 "UPDATE machines SET name = COALESCE(?1, name), os = COALESCE(?2, os), size = COALESCE(?3, size),
-                 node_version = COALESCE(?4, node_version), repos = COALESCE(?5, repos), last_seen_at = ?6
+                 node_version = COALESCE(?4, node_version), repos = COALESCE(?5, repos), last_seen_at = ?6,
+                 location = COALESCE(?8, location), extensions = COALESCE(?9, extensions)
                  WHERE id = ?7",
-                params![name, b.os, b.size, b.node_version, repos, now, node.machine_id],
+                params![name, b.os, b.size, b.node_version, repos, now, node.machine_id, b.location, extensions],
             )?;
             Ok(())
         })
@@ -255,6 +335,12 @@ pub async fn register(
     m.map(Json).ok_or_else(|| ApiError::not_found("machine"))
 }
 
+#[derive(Deserialize, Default)]
+pub struct Tokens {
+    input: Option<i64>,
+    output: Option<i64>,
+}
+
 #[derive(Deserialize)]
 pub struct SessionReport {
     id: String,
@@ -264,13 +350,32 @@ pub struct SessionReport {
     state: String,
     #[serde(default)]
     needs_you: bool,
+    branch: Option<String>,
+    model: Option<String>,
+    #[serde(default)]
+    tokens: Tokens,
+    cost_usd: Option<f64>,
+    /// Which clients have it open right now: `tui`, `ade`, `web`, `phone`, …
+    #[serde(default)]
+    open_in: Vec<String>,
 }
 
 #[derive(Deserialize)]
 pub struct Heartbeat {
     #[serde(default)]
     sessions: Vec<SessionReport>,
+    /// Seconds since the node started.
+    uptime_s: Option<i64>,
+    /// The node's round trip to the relay, milliseconds.
+    latency_ms: Option<i64>,
+    /// Where the machine is, in words (`Paris`, `fsn1`).
+    location: Option<String>,
+    /// Installed extensions and their versions; absent leaves the last report.
+    extensions: Option<Vec<ExtensionReport>>,
 }
+
+/// A start the node has not picked up in this long fails, so a dialog never waits forever.
+pub const COMMAND_TTL: i64 = 600;
 
 /// The node is alive; `sessions` replaces its session summary. The first
 /// heartbeat of a joining instance makes it `ready`.
@@ -279,7 +384,17 @@ pub async fn heartbeat(
     node: NodeAuth,
     Json(b): Json<Heartbeat>,
 ) -> ApiResult<Json<Value>> {
+    short("location", &b.location, 64)?;
+    let extensions = extensions_json(&b.extensions)?;
     for s in &b.sessions {
+        short("sessions[].branch", &s.branch, 255)?;
+        short("sessions[].model", &s.model, 128)?;
+        if s.open_in.len() > 16 || s.open_in.iter().any(|o| o.is_empty() || o.len() > 32) {
+            return Err(ApiError::bad_request(
+                "bad_field",
+                "`sessions[].open_in` is up to 16 client names like `tui`, `ade`, `web`",
+            ));
+        }
         if !SESSION_STATES.contains(&s.state.as_str()) {
             return Err(ApiError::bad_request(
                 "bad_session_state",
@@ -296,15 +411,37 @@ pub async fn heartbeat(
         .db
         .call(move |c| {
             let tx = c.transaction()?;
-            tx.execute("UPDATE machines SET last_seen_at = ?1 WHERE id = ?2", params![now, node.machine_id])?;
-            tx.execute("DELETE FROM machine_sessions WHERE machine_id = ?1", [&node.machine_id])?;
+            tx.execute(
+                "UPDATE machines SET last_seen_at = ?1, uptime_s = COALESCE(?3, uptime_s),
+                   latency_ms = COALESCE(?4, latency_ms), location = COALESCE(?5, location),
+                   extensions = COALESCE(?6, extensions)
+                 WHERE id = ?2",
+                params![now, node.machine_id, b.uptime_s, b.latency_ms, b.location, extensions],
+            )?;
+            // Starts the node has not picked up in time fail, with their placeholder row.
+            super::commands::expire(&tx, &node.machine_id, now)?;
+            // Sessions started from the web keep their row until the node reports them.
+            tx.execute(
+                "DELETE FROM machine_sessions WHERE machine_id = ?1 AND session_id NOT IN
+                   (SELECT session_id FROM node_commands WHERE machine_id = ?1 AND kind = 'start_session'
+                    AND state = 'pending' AND session_id IS NOT NULL)",
+                [&node.machine_id],
+            )?;
             for s in &b.sessions {
+                let open_in = serde_json::to_string(&s.open_in)?;
                 tx.execute(
-                    "INSERT OR REPLACE INTO machine_sessions (machine_id, session_id, title, repo, agent, state, needs_you, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                    params![node.machine_id, s.id, s.title, s.repo, s.agent, s.state, s.needs_you, now],
+                    "INSERT OR REPLACE INTO machine_sessions (machine_id, session_id, title, repo, agent, state, needs_you, updated_at,
+                       branch, model, tokens_in, tokens_out, cost_usd, open_in)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                    params![node.machine_id, s.id, s.title, s.repo, s.agent, s.state, s.needs_you, now,
+                            s.branch, s.model, s.tokens.input, s.tokens.output, s.cost_usd, open_in],
                 )?;
             }
+            let pending: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM node_commands WHERE machine_id = ?1 AND state = 'pending'",
+                [&node.machine_id],
+                |r| r.get(0),
+            )?;
             let joining: Option<String> = tx
                 .query_row(
                     "SELECT id FROM instances WHERE machine_id = ?1 AND state = 'joining'",
@@ -319,7 +456,8 @@ pub async fn heartbeat(
             let row = machine_query(&tx, now, &node.account_id, Some(&node.machine_id))?.pop();
             tx.commit()?;
             let presence = row.as_ref().map(|m| m["presence"].clone()).unwrap_or(Value::Null);
-            Ok(Json(json!({ "presence": presence, "next_heartbeat_in": HEARTBEAT_STALE / 3 })))
+            Ok(Json(json!({ "presence": presence, "next_heartbeat_in": HEARTBEAT_STALE / 3,
+                            "pending_commands": pending })))
         })
         .await
 }

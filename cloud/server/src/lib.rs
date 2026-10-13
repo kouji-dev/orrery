@@ -11,17 +11,23 @@ use std::sync::atomic::{AtomicI64, Ordering};
 pub mod auth;
 pub mod config;
 pub mod crypto;
+pub mod currency;
 pub mod db;
 pub mod error;
 pub mod integrations;
+pub mod mail;
 pub mod provider;
+pub mod rotate;
 pub mod routes;
+pub mod stripe;
 pub mod testing;
+pub mod web;
+pub mod webpush;
 
 use config::Config;
 use crypto::Vault;
 use db::Db;
-use integrations::{BillingProvider, GitHubOAuth, Mailer, PushSender};
+use integrations::{BillingProvider, GitHubOAuth, Mailer, PushSender, RelayHint};
 use provider::CloudProvider;
 
 /// Wall clock in unix seconds, with an offset tests can move forward.
@@ -49,6 +55,8 @@ pub struct Services {
     pub push: Arc<dyn PushSender>,
     pub billing: Arc<dyn BillingProvider>,
     pub provider: Option<Arc<dyn CloudProvider>>,
+    /// Wakes a node through the relay when there is work for it.
+    pub relay: Arc<dyn RelayHint>,
 }
 
 pub struct Inner {
@@ -57,6 +65,7 @@ pub struct Inner {
     pub vault: Vault,
     pub clock: Clock,
     pub svc: Services,
+    pub limiter: web::RateLimiter,
 }
 
 #[derive(Clone)]
@@ -73,12 +82,14 @@ impl AppState {
     pub fn new(cfg: Config, svc: Services) -> Result<Self, String> {
         let db = Db::open(&cfg.database_url)?;
         let vault = Vault::new(cfg.master_key);
+        let limiter = web::RateLimiter::new(cfg.rate_limit_per_minute);
         Ok(Self(Arc::new(Inner {
             cfg,
             db,
             vault,
             clock: Clock::default(),
             svc,
+            limiter,
         })))
     }
 
@@ -87,8 +98,9 @@ impl AppState {
     }
 }
 
+/// The whole server: the API, health, the web app, and what wraps them ([`web`]).
 pub fn app(state: AppState) -> axum::Router {
-    routes::router(state)
+    web::wrap(routes::router(state.clone()), state)
 }
 
 pub fn new_id() -> String {

@@ -1,0 +1,77 @@
+name: cloud
+
+# Orrery Cloud: test the server, then build and push the image (control plane
+# + web app + relay, cloud/Dockerfile) to ghcr.io on main.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "cloud/**"
+      - "harness/core/crates/orrery-relay/**"
+      - "harness/core/crates/orrery-transport/**"
+      - "harness/clients/chat-angular/**"
+      - "harness/clients/sdk-ts/**"
+      - "Cargo.lock"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/cloud.yml"
+  pull_request:
+    paths:
+      - "cloud/**"
+      - ".github/workflows/cloud.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: rustfmt, clippy }
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('Cargo.lock') }}
+      - run: cargo fmt -p orrery-cloud --check
+      - run: cargo clippy -p orrery-cloud --tests -- -D warnings
+      # Every outside service is mocked: no network, no paid API.
+      - run: cargo test -p orrery-cloud
+
+  image:
+    needs: server
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Lint the Dockerfile
+        run: docker build --check -f cloud/Dockerfile .
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: cloud/Dockerfile
+          push: ${{ github.ref == 'refs/heads/main' }}
+          tags: |
+            ghcr.io/kouji-dev/orrery-cloud:${{ github.sha }}
+            ghcr.io/kouji-dev/orrery-cloud:latest
+          cache-from: type=gha,scope=orrery-cloud
+          cache-to: type=gha,mode=max,scope=orrery-cloud
+      - name: Smoke the image
+        if: github.ref == 'refs/heads/main'
+        run: |
+          docker run --rm ghcr.io/kouji-dev/orrery-cloud:${{ github.sha }} --version
+          docker run --rm --entrypoint orrery-relay ghcr.io/kouji-dev/orrery-cloud:${{ github.sha }} --version
+          cid=$(docker run -d -e CLOUD_DEV=1 ghcr.io/kouji-dev/orrery-cloud:${{ github.sha }})
+          for i in $(seq 1 30); do
+            docker exec "$cid" orrery-cloud healthcheck && break
+            sleep 1
+          done
+          docker exec "$cid" orrery-cloud healthcheck
+          docker rm -f "$cid"

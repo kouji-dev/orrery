@@ -7,7 +7,13 @@ use rusqlite::Connection;
 
 use crate::error::{ApiError, ApiResult};
 
-const MIGRATIONS: &[(&str, &str)] = &[("0001_init", include_str!("../migrations/0001_init.sql"))];
+const MIGRATIONS: &[(&str, &str)] = &[
+    ("0001_init", include_str!("../migrations/0001_init.sql")),
+    (
+        "0002_production",
+        include_str!("../migrations/0002_production.sql"),
+    ),
+];
 
 #[derive(Clone)]
 pub struct Db(Arc<Mutex<Connection>>);

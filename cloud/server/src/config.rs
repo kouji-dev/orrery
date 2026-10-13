@@ -1,6 +1,8 @@
 //! Server configuration, from the environment only.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use base64::Engine;
@@ -26,6 +28,29 @@ pub struct Config {
     /// Script cloud-init runs to install `orrery`.
     pub install_url: String,
     pub smtp_url: Option<String>,
+    /// `From:` of every mail, e.g. `Orrery <login@orrery.dev>`.
+    pub smtp_from: Option<String>,
+    /// VAPID private key: base64url of the raw 32-byte P-256 scalar.
+    pub vapid_private_key: Option<String>,
+    /// VAPID `sub`: a `mailto:` or `https:` contact for push services.
+    pub vapid_subject: String,
+    pub stripe_secret_key: Option<String>,
+    pub stripe_webhook_secret: Option<String>,
+    /// Size id → Stripe price id (`STRIPE_PRICES=cx22=price_1,cx32=price_2`).
+    pub stripe_prices: BTreeMap<String, String>,
+    /// Product for sizes without a price id (inline `price_data`).
+    pub stripe_product: Option<String>,
+    pub stripe_api_base: String,
+    /// Origins allowed to call the API with credentials from another origin.
+    pub cors_origins: Vec<String>,
+    /// The built web app (`cloud/web/dist/cloud-web/browser`), served at `/`.
+    pub web_dist: Option<PathBuf>,
+    /// Attempts per minute per client address on sign-in, pairing and joins.
+    pub rate_limit_per_minute: u32,
+    /// Behind one reverse proxy: the client address is the last `X-Forwarded-For` hop.
+    pub trust_proxy: bool,
+    /// The relay's HTTP base for `/hint` (from `CLOUD_RELAY_URL`, ws → http).
+    pub relay_http_url: Option<String>,
     pub bind: SocketAddr,
     pub provision_poll: Duration,
     pub provision_max_polls: u32,
@@ -65,10 +90,18 @@ impl Config {
         let bind = bind
             .parse()
             .map_err(|e| format!("CLOUD_BIND `{bind}`: {e}"))?;
+        let relay_url = var("CLOUD_RELAY_URL").unwrap_or_else(|| base_url.clone());
+        let rate_limit_per_minute = match var("CLOUD_RATE_LIMIT") {
+            Some(v) => v
+                .parse()
+                .map_err(|e| format!("CLOUD_RATE_LIMIT `{v}` is not a number: {e}"))?,
+            None => 20,
+        };
         Ok(Self {
             database_url: var("CLOUD_DATABASE_URL")
                 .unwrap_or_else(|| "sqlite://orrery-cloud.db".into()),
-            relay_url: var("CLOUD_RELAY_URL").unwrap_or_else(|| base_url.clone()),
+            relay_http_url: var("CLOUD_RELAY_HTTP_URL").or_else(|| relay_http(&relay_url)),
+            relay_url,
             install_url: var("CLOUD_INSTALL_URL")
                 .unwrap_or_else(|| format!("{base_url}/install.sh")),
             base_url,
@@ -81,6 +114,26 @@ impl Config {
             image: var("CLOUD_IMAGE")
                 .unwrap_or_else(|| "ghcr.io/kouji-dev/orrery-universal:latest".into()),
             smtp_url: var("SMTP_URL"),
+            smtp_from: var("SMTP_FROM"),
+            vapid_private_key: var("VAPID_PRIVATE_KEY"),
+            vapid_subject: var("VAPID_SUBJECT").unwrap_or_else(|| "mailto:admin@localhost".into()),
+            stripe_secret_key: var("STRIPE_SECRET_KEY"),
+            stripe_webhook_secret: var("STRIPE_WEBHOOK_SECRET"),
+            stripe_prices: parse_prices(var("STRIPE_PRICES").as_deref().unwrap_or(""))?,
+            stripe_product: var("STRIPE_PRODUCT"),
+            stripe_api_base: var("STRIPE_API_BASE")
+                .unwrap_or_else(|| "https://api.stripe.com".into()),
+            cors_origins: var("CLOUD_CORS_ORIGINS")
+                .map(|v| {
+                    v.split(',')
+                        .map(|o| o.trim().trim_end_matches('/').to_string())
+                        .filter(|o| !o.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default(),
+            web_dist: var("CLOUD_WEB_DIST").map(PathBuf::from),
+            rate_limit_per_minute,
+            trust_proxy: var("CLOUD_TRUST_PROXY").is_some_and(|v| v == "1" || v == "true"),
             bind,
             provision_poll: Duration::from_secs(5),
             provision_max_polls: 120,
@@ -103,6 +156,19 @@ impl Config {
             image: "ghcr.io/kouji-dev/orrery-universal:latest".into(),
             install_url: "http://cloud.test/install.sh".into(),
             smtp_url: None,
+            smtp_from: None,
+            vapid_private_key: None,
+            vapid_subject: "mailto:ops@cloud.test".into(),
+            stripe_secret_key: None,
+            stripe_webhook_secret: Some("whsec_test".into()),
+            stripe_prices: BTreeMap::new(),
+            stripe_product: None,
+            stripe_api_base: "http://stripe.test".into(),
+            cors_origins: vec!["https://app.test".into()],
+            web_dist: None,
+            rate_limit_per_minute: 20,
+            trust_proxy: false,
+            relay_http_url: Some("https://relay.test".into()),
             bind: "127.0.0.1:0".parse().expect("static addr"),
             provision_poll: Duration::from_millis(5),
             provision_max_polls: 20,
@@ -115,7 +181,33 @@ impl Config {
     }
 }
 
-fn parse_master_key(k: &str) -> Result<[u8; 32], String> {
+/// `wss://relay.example` → `https://relay.example` (the relay's `/hint` is plain HTTP).
+fn relay_http(url: &str) -> Option<String> {
+    let url = url.trim_end_matches('/');
+    if let Some(rest) = url.strip_prefix("wss://") {
+        Some(format!("https://{rest}"))
+    } else if let Some(rest) = url.strip_prefix("ws://") {
+        Some(format!("http://{rest}"))
+    } else if url.starts_with("https://") || url.starts_with("http://") {
+        Some(url.to_string())
+    } else {
+        None
+    }
+}
+
+/// `cx22=price_1,cx32=price_2` → map.
+fn parse_prices(v: &str) -> Result<BTreeMap<String, String>, String> {
+    let mut out = BTreeMap::new();
+    for pair in v.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let (size, price) = pair
+            .split_once('=')
+            .ok_or_else(|| format!("STRIPE_PRICES: `{pair}` is not `size=price_id`"))?;
+        out.insert(size.trim().to_string(), price.trim().to_string());
+    }
+    Ok(out)
+}
+
+pub fn parse_master_key(k: &str) -> Result<[u8; 32], String> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(k)
         .map_err(|e| format!("CLOUD_MASTER_KEY is not valid base64: {e}"))?;

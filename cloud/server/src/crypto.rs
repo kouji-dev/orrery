@@ -100,8 +100,12 @@ impl Vault {
 
     /// A fresh data key for `account_id`, returned wrapped for storage.
     pub fn new_wrapped_dek(&self, account_id: &str) -> Sealed {
-        let dek = random_bytes::<32>();
-        seal_with(&self.kek(account_id), account_id.as_bytes(), &dek)
+        self.wrap_dek(account_id, &random_bytes::<32>())
+    }
+
+    /// Wrap an existing data key (master key rotation).
+    pub fn wrap_dek(&self, account_id: &str, dek: &[u8; 32]) -> Sealed {
+        seal_with(&self.kek(account_id), account_id.as_bytes(), dek)
     }
 
     pub fn unwrap_dek(

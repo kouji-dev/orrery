@@ -103,7 +103,16 @@ pub struct CreateServer {
     pub image: String,
     pub user_data: String,
     pub labels: BTreeMap<String, String>,
-    pub firewall_id: Option<String>,
+    /// Provider firewall ids applied at creation (decision 0008: no inbound).
+    pub firewall_ids: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct CreateFirewall {
+    pub name: String,
+    /// Owner SSH (port 22) from anywhere; otherwise no inbound rule at all.
+    pub allow_ssh: bool,
+    pub labels: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug)]
@@ -127,7 +136,29 @@ pub trait CloudProvider: Send + Sync {
     async fn server_status(&self, id: &str) -> Result<ServerStatus, String>;
     async fn power_off(&self, id: &str) -> Result<(), String>;
     async fn power_on(&self, id: &str) -> Result<(), String>;
+    async fn reboot(&self, id: &str) -> Result<(), String>;
     async fn destroy(&self, id: &str) -> Result<(), String>;
+    /// A firewall with no inbound rules (or only SSH): returns its id.
+    async fn create_firewall(&self, req: CreateFirewall) -> Result<String, String>;
+    /// Already gone counts as deleted.
+    async fn delete_firewall(&self, id: &str) -> Result<(), String>;
+    /// Open (owner SSH) or shut port 22 on an existing firewall.
+    async fn set_firewall_ssh(&self, id: &str, allow_ssh: bool) -> Result<(), String>;
+}
+
+/// Hetzner firewall rules: none (all inbound refused), or owner SSH only.
+pub fn firewall_rules(allow_ssh: bool) -> serde_json::Value {
+    if allow_ssh {
+        serde_json::json!([{
+            "direction": "in",
+            "protocol": "tcp",
+            "port": "22",
+            "source_ips": ["0.0.0.0/0", "::/0"],
+            "description": "owner SSH (Orrery Cloud)",
+        }])
+    } else {
+        serde_json::json!([])
+    }
 }
 
 // ---------------------------------------------------------------- Hetzner
@@ -141,11 +172,27 @@ pub struct Hetzner {
 
 impl Hetzner {
     pub fn new(token: String, http: reqwest::Client) -> Self {
+        Self::with_base(token, "https://api.hetzner.cloud/v1".into(), http)
+    }
+
+    /// Against another base URL (a mock server in tests).
+    pub fn with_base(token: String, base: String, http: reqwest::Client) -> Self {
         Self {
             token,
-            base: "https://api.hetzner.cloud/v1".into(),
+            base: base.trim_end_matches('/').to_string(),
             http,
         }
+    }
+
+    async fn action(&self, id: &str, action: &str) -> Result<(), String> {
+        let resp = self
+            .http
+            .post(format!("{}/servers/{id}/actions/{action}", self.base))
+            .bearer_auth(&self.token)
+            .send()
+            .await
+            .map_err(|e| format!("hetzner: {e}"))?;
+        Self::check(resp).await.map(|_| ())
     }
 
     async fn check(resp: reqwest::Response) -> Result<serde_json::Value, String> {
@@ -176,9 +223,14 @@ impl CloudProvider for Hetzner {
             "labels": req.labels,
             "start_after_create": true,
         });
-        if let Some(fw) = &req.firewall_id {
-            body["firewalls"] =
-                serde_json::json!([{ "firewall": fw.parse::<i64>().unwrap_or_default() }]);
+        if !req.firewall_ids.is_empty() {
+            let fws: Vec<serde_json::Value> = req
+                .firewall_ids
+                .iter()
+                .filter_map(|f| f.parse::<i64>().ok())
+                .map(|f| serde_json::json!({ "firewall": f }))
+                .collect();
+            body["firewalls"] = serde_json::Value::Array(fws);
         }
         let resp = self
             .http
@@ -219,24 +271,57 @@ impl CloudProvider for Hetzner {
     }
 
     async fn power_off(&self, id: &str) -> Result<(), String> {
+        self.action(id, "shutdown").await
+    }
+
+    async fn power_on(&self, id: &str) -> Result<(), String> {
+        self.action(id, "poweron").await
+    }
+
+    async fn reboot(&self, id: &str) -> Result<(), String> {
+        self.action(id, "reboot").await
+    }
+
+    async fn set_firewall_ssh(&self, id: &str, allow_ssh: bool) -> Result<(), String> {
         let resp = self
             .http
-            .post(format!("{}/servers/{id}/actions/shutdown", self.base))
+            .post(format!("{}/firewalls/{id}/actions/set_rules", self.base))
             .bearer_auth(&self.token)
+            .json(&serde_json::json!({ "rules": firewall_rules(allow_ssh) }))
             .send()
             .await
             .map_err(|e| format!("hetzner: {e}"))?;
         Self::check(resp).await.map(|_| ())
     }
 
-    async fn power_on(&self, id: &str) -> Result<(), String> {
+    async fn create_firewall(&self, req: CreateFirewall) -> Result<String, String> {
+        let rules = firewall_rules(req.allow_ssh);
         let resp = self
             .http
-            .post(format!("{}/servers/{id}/actions/poweron", self.base))
+            .post(format!("{}/firewalls", self.base))
+            .bearer_auth(&self.token)
+            .json(&serde_json::json!({ "name": req.name, "labels": req.labels, "rules": rules }))
+            .send()
+            .await
+            .map_err(|e| format!("hetzner: {e}"))?;
+        let v = Self::check(resp).await?;
+        v["firewall"]["id"]
+            .as_i64()
+            .map(|i| i.to_string())
+            .ok_or_else(|| "hetzner: response had no firewall id".into())
+    }
+
+    async fn delete_firewall(&self, id: &str) -> Result<(), String> {
+        let resp = self
+            .http
+            .delete(format!("{}/firewalls/{id}", self.base))
             .bearer_auth(&self.token)
             .send()
             .await
             .map_err(|e| format!("hetzner: {e}"))?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(());
+        }
         Self::check(resp).await.map(|_| ())
     }
 
@@ -264,6 +349,9 @@ pub struct MockProvider {
     pub created: Mutex<Vec<CreateServer>>,
     pub servers: Mutex<HashMap<String, ServerStatus>>,
     pub destroyed: Mutex<Vec<String>>,
+    pub firewalls: Mutex<Vec<(String, CreateFirewall)>>,
+    pub firewalls_deleted: Mutex<Vec<String>>,
+    pub rebooted: Mutex<Vec<String>>,
     pub fail_create: AtomicBool,
     /// Servers stay `Starting` forever (to test the provisioning timeout).
     pub never_running: AtomicBool,
@@ -312,6 +400,37 @@ impl CloudProvider for MockProvider {
     async fn power_on(&self, id: &str) -> Result<(), String> {
         self.set(id, ServerStatus::Running)
     }
+    async fn reboot(&self, id: &str) -> Result<(), String> {
+        self.set(id, ServerStatus::Running)?;
+        self.rebooted
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(id.to_string());
+        Ok(())
+    }
+    async fn create_firewall(&self, req: CreateFirewall) -> Result<String, String> {
+        let mut fws = self.firewalls.lock().unwrap_or_else(|p| p.into_inner());
+        let id = (5000 + fws.len()).to_string();
+        fws.push((id.clone(), req));
+        Ok(id)
+    }
+    async fn set_firewall_ssh(&self, id: &str, allow_ssh: bool) -> Result<(), String> {
+        let mut fws = self.firewalls.lock().unwrap_or_else(|p| p.into_inner());
+        match fws.iter_mut().find(|(i, _)| i == id) {
+            Some((_, f)) => {
+                f.allow_ssh = allow_ssh;
+                Ok(())
+            }
+            None => Err("no such firewall".into()),
+        }
+    }
+    async fn delete_firewall(&self, id: &str) -> Result<(), String> {
+        self.firewalls_deleted
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(id.to_string());
+        Ok(())
+    }
     async fn destroy(&self, id: &str) -> Result<(), String> {
         self.servers
             .lock()
@@ -352,17 +471,35 @@ pub struct CloudInitParams {
     pub join_token: String,
     pub install_url: String,
     pub image: String,
+    /// The owner's SSH public keys (validated lines). Empty: no SSH at all.
+    #[serde(default)]
+    pub ssh_keys: Vec<String>,
 }
 
 /// cloud-init user data: lock inbound traffic (decision 0008), install Docker
 /// and `orrery`, pre-pull the universal image (decision 0006), then join with
 /// the one-time token. The token lives in a root-only file, never on a command line.
+/// With owner SSH keys, port 22 opens (keys only, no passwords); without, it stays shut.
 pub fn cloud_init(p: &CloudInitParams) -> String {
+    let (ssh_keys, ssh_files, ssh_allow) = if p.ssh_keys.is_empty() {
+        (String::new(), String::new(), String::new())
+    } else {
+        let keys: String = p
+            .ssh_keys
+            .iter()
+            .map(|k| format!("  - '{}'\n", k.replace('\'', "")))
+            .collect();
+        (
+            format!("ssh_authorized_keys:\n{keys}"),
+            "  - path: /etc/ssh/sshd_config.d/10-orrery.conf\n    owner: root:root\n    permissions: '0644'\n    content: |\n      PasswordAuthentication no\n      KbdInteractiveAuthentication no\n      PermitRootLogin prohibit-password\n".to_string(),
+            "  - ufw allow 22/tcp\n".to_string(),
+        )
+    };
     format!(
         r#"#cloud-config
 # Orrery Cloud instance {id}
 package_update: true
-packages:
+{ssh_keys}packages:
   - ca-certificates
   - curl
   - docker.io
@@ -376,10 +513,10 @@ write_files:
       ORRERY_RELAY_URL={relay}
       ORRERY_INSTANCE_ID={id}
       ORRERY_JOIN_TOKEN={token}
-runcmd:
+{ssh_files}runcmd:
   - ufw default deny incoming
   - ufw default allow outgoing
-  - ufw --force enable
+{ssh_allow}  - ufw --force enable
   - systemctl enable --now docker
   - curl -fsSL {install} | sh
   - docker pull {image}

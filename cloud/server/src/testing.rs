@@ -1,10 +1,10 @@
 //! A server wired entirely to mocks: in-memory SQLite, mock GitHub, mail,
-//! push, billing and cloud provider. No network.
+//! push, billing, cloud provider and relay hint. No network.
 
 use std::sync::Arc;
 
 use crate::config::Config;
-use crate::integrations::{MemoryMailer, MemoryPush, MockBilling, MockGitHub};
+use crate::integrations::{MemoryHint, MemoryMailer, MemoryPush, MockBilling, MockGitHub};
 use crate::provider::MockProvider;
 use crate::{AppState, Services};
 
@@ -15,23 +15,35 @@ pub struct TestApp {
     pub push: Arc<MemoryPush>,
     pub billing: Arc<MockBilling>,
     pub provider: Arc<MockProvider>,
+    pub hint: Arc<MemoryHint>,
 }
 
 impl TestApp {
     pub fn new() -> Self {
+        Self::with(|_| {}, |_| {})
+    }
+
+    /// Change the config, then any service (a real SMTP mailer on a recording
+    /// transport, Stripe against a mock server, …) before the state is built.
+    pub fn with(cfg: impl FnOnce(&mut Config), svc: impl FnOnce(&mut Services)) -> Self {
         let github = Arc::new(MockGitHub::default());
         let mailer = Arc::new(MemoryMailer::default());
         let push = Arc::new(MemoryPush::default());
         let billing = Arc::new(MockBilling::default());
         let provider = Arc::new(MockProvider::default());
-        let svc = Services {
+        let hint = Arc::new(MemoryHint::default());
+        let mut services = Services {
             github: Some(github.clone()),
             mailer: mailer.clone(),
             push: push.clone(),
             billing: billing.clone(),
             provider: Some(provider.clone()),
+            relay: hint.clone(),
         };
-        let state = AppState::new(Config::for_tests(), svc).expect("test state");
+        let mut config = Config::for_tests();
+        cfg(&mut config);
+        svc(&mut services);
+        let state = AppState::new(config, services).expect("test state");
         Self {
             state,
             github,
@@ -39,6 +51,7 @@ impl TestApp {
             push,
             billing,
             provider,
+            hint,
         }
     }
 

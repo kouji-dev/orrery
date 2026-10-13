@@ -42,13 +42,16 @@ Status legend: ✅ verified · 🟡 built, not verified end-to-end · ❌ missin
 | Config + vault, delivered only to node tokens, audited | 🟡 | |
 | Instances: sizes, create → ready, power, destroy (Hetzner behind a trait) | 🟡 | mock provider only |
 | Billing: line items, total, next invoice | 🟡 | Stripe mock only |
-| Real SMTP sender for magic links | ❌ | |
-| Real Hetzner calls tested against the API (one manual run with a token) | ❌ | needs HETZNER_TOKEN |
-| Real Stripe (customer, subscription per instance, webhook) | ❌ | |
-| Real Web Push (VAPID, payload encryption) | ❌ | |
-| Postgres for the hosted deployment; migrations run on deploy | ❌ | SQLite only |
-| Deploy: container image, env, TLS, backups, health endpoint | ❌ | |
-| Rate limiting, CSRF on cookie routes, secure cookie flags, CORS for the web app | ❌ | review |
+| Real SMTP sender for magic links | 🟡 | `mail.rs` (lettre, rustls); `tests/production.rs` `smtp_mailer_sends_the_magic_link` on a recording transport; no real SMTP server tried |
+| Real Hetzner calls tested against the API (one manual run with a token) | 🟡 | request shapes (server create with `user_data` + firewalls + labels, status, shutdown/poweron/reboot, delete, firewall create/set_rules/delete) checked against wiremock fixtures (`hetzner_request_shapes`); the manual run with a token is still to do |
+| Real Stripe (customer, subscription per instance, webhook) | 🟡 | `stripe.rs`; `stripe_flow_card_subscription_cancel_and_webhook` against wiremock (card required → Checkout → signed `payment_method.attached` → subscription with idempotency key → cancel on destroy → `invoice.payment_failed`); not run in Stripe test mode |
+| Real Web Push (VAPID, payload encryption) | 🟡 | `webpush.rs` (RFC 8291 + 8292, no OpenSSL); `web_push_encrypts_the_payload_and_signs_vapid` decrypts as a browser and verifies the ES256 JWT; not received on a real phone |
+| Postgres for the hosted deployment; migrations run on deploy | ⏭ | SQLite (WAL) for the first release; migrations run at start. Path written in `cloud/README.md` (Postgres): feasible without workspace pin changes via `tokio-postgres` |
+| Deploy: container image, env, TLS, backups, health endpoint | 🟡 | `cloud/Dockerfile` built locally and smoke-run (`healthcheck`, web app deep link, API 404 JSON, magic link, `orrery-relay --version`); compose config validated; Caddy TLS, the backup loop and the CI push not run yet |
+| Rate limiting, CSRF on cookie routes, secure cookie flags, CORS for the web app | 🟡 | `web.rs`; tests `csrf_guards_cookie_writes_and_not_bearer_ones`, `rate_limiter_trips_on_magic_links_and_pairing_codes`, `cors_allow_list_and_preflight`; the web app does not send `X-CSRF-Token` yet, so cookie writes from it are refused until it does |
+| Web app gaps: start/stop a session, restart, extensions + versions, machine metadata, session fields, card on file, SSH keys, relay address, batch config save, `notify.*`, static serving | 🟡 | routes in `cloud/README.md` (API additions); `tests/production.rs`; node side of commands (plan 01) and the web app's use of them not done |
+| Request ids, one log line per request (route template only), JSON errors everywhere, `/healthz` + `/readyz`, SIGTERM drain | 🟡 | `health_ready_request_ids_and_json_errors`; logs audited for secrets (push endpoints and SMTP credentials never logged) |
+| Vault master key rotation | 🟡 | `orrery-cloud rotate-key`; `rotate_key_rewraps_every_data_key` |
 
 ## 4 · Orrery Cloud web app + phone (plans 03, 06)
 
@@ -82,7 +85,7 @@ Status legend: ✅ verified · 🟡 built, not verified end-to-end · ❌ missin
 
 | Check | State | Evidence |
 |---|---|---|
-| Secrets never logged; vault master key from env/KMS; key rotation documented | ❌ | review |
+| Secrets never logged; vault master key from env/KMS; key rotation documented | 🟡 | cloud server: tracing calls audited, route templates only, Caddy log drops token/cookies; `rotate-key` + runbook in `cloud/README.md`. KMS not used (env key) |
 | Threat review: node token theft, relay abuse, instance egress | ❌ | |
 | Observability: per-session logs and metrics reach the web app; server metrics | ❌ | |
 | Docs: `docs/plans/*` boxes reflect reality; decisions written for anything that moved | 🟡 | |
@@ -121,3 +124,16 @@ Each entry: what, why, how to reverse. The user reviews this list; anything wron
 26. **2026-10-13 · Ink reaches the relay with `--endpoint wss://…/client/<machine-id>/<session>` and `--token` or `ORRERY_CLOUD_TOKEN`**; it does not resolve machine names itself. Reverse: read `~/.orrery/cloud.json` in Ink.
 27. **2026-10-13 · cloud-init was not changed to start the node after `node join --env-file`** (a root systemd unit needs plan 07's call). Reverse: add `orrery node up --install` (or a system unit) to cloud-init.
 28. **2026-10-13 · The relay's tokio-tungstenite 0.24 pin matches axum 0.7's `ws`; `wss` clients verify with `rustls-platform-verifier` 0.7** (already in the tree via reqwest). Reverse: webpki roots.
+29. **2026-10-13 · The control plane never pushes work into a machine; it queues node commands** (`start_session`, `stop_session`, `restart`) that the node fetches with its node token, woken by the relay's `/hint {what: "commands"}`; the heartbeat answer carries `pending_commands` for a node that missed the hint. A command not picked up in 10 minutes fails, and so does its session row. Reverse: a control frame over the relay socket.
+30. **2026-10-13 · A session's first message is stored only sealed by the vault** (the account's data key, bound to the command id), opened only for the node, and erased on acknowledgement or expiry. Reverse: send it over the relay once the client attaches.
+31. **2026-10-13 · `notify.*` is a config section of the control plane's own**: user layer only, never delivered to a node, fixed names (`needs`, `done`, `failed`, `digest`, `quiet`, `quietStart`, `quietEnd`, `utcOffset`). "Needs you" still comes through quiet hours (the web app's copy). Reverse: deliver it and let the node decide.
+32. **2026-10-13 · Display currency is a fixed-rate table** (EUR, USD, GBP, CHF, CAD, JPY), per account (`PATCH /me`); storage and billing stay EUR and every converted figure carries `approximate: true`. Reverse: bill in the person's currency with Stripe prices per currency.
+33. **2026-10-13 · Stripe: one subscription per instance, anchored on the 1st and prorated, cancelled (prorated, invoiced now) on destroy; a card must be on file before an instance when Stripe is on** (402 `card_required`), added through Checkout in setup mode and reported by `payment_method.attached`. Reverse: `default_incomplete` subscriptions confirmed in the browser.
+34. **2026-10-13 · Every instance gets its own Hetzner firewall** (no inbound rule; port 22 only when owner SSH keys are set), deleted with the instance; `HETZNER_FIREWALL_ID` is now an extra one. SSH keys go into cloud-init with passwords off. Reverse: one shared firewall.
+35. **2026-10-13 · CSRF is a signed double submit**: `orrery_csrf` = HMAC(session) under a key derived from the master key, sent back as `X-CSRF-Token` on cookie-authenticated writes; bearer calls are exempt. The web app must send it (not done yet). Reverse: SameSite=Strict session cookie plus an Origin check.
+36. **2026-10-13 · Rate limits are in memory, per process**: a token bucket per client address and route group (magic link, GitHub, pair start, pair decide, node auth, join), 20/min by default; behind Caddy the address is the last `X-Forwarded-For` hop. One server process is the supported deployment. Reverse: a shared store when scaling out.
+37. **2026-10-13 · Outside `CLOUD_DEV`, no SMTP means email sign-in is off** (it says how to turn it on) rather than links in the log, and `HETZNER_TOKEN` without Stripe refuses to start. Reverse: allow unbilled instances with an explicit flag.
+38. **2026-10-13 · Web Push is written against the RFCs on `p256`/`hkdf`/`aes-gcm`**, not the `web-push` crate (its `ece` dependency brings OpenSSL). Reverse: switch to the crate if it drops OpenSSL.
+39. **2026-10-13 · One image carries `orrery-cloud`, `orrery-relay` and the web app**; Caddy routes `/relay/attach/<m>/<s>` to the relay's `/client/<m>/<s>`, `/relay/*` to the relay, and refuses `/relay/hint` from outside. Reverse: two images, or the relay inside `orrery-cloud` (plan 03's "same binary").
+40. **2026-10-13 · Postgres is deferred**: SQLite (WAL) with a daily `.backup` for the first release; the path (a `Store` trait, `tokio-postgres`, no workspace pin change) is in `cloud/README.md`. Reverse: do it before the hosted deployment outgrows one machine.
+41. **2026-10-13 · A failed instance's server is deleted and its billing ended before `failed` is shown**, so a person never sees "failed" while something still runs or bills. Reverse: show failed first and clean up after.

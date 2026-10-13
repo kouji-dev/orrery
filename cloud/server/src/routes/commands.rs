@@ -1,0 +1,470 @@
+//! Work the web app asks of a node: start a session, restart `orrery node`.
+//!
+//! The control plane never reaches into a machine (decision 0008: nothing
+//! reaches an instance). It records a command, wakes the node through the
+//! relay (`POST <relay>/hint {machine_id, what: "commands"}`), and the node
+//! fetches its commands with its node token (`GET /node/commands`), then
+//! acknowledges each (`POST /node/commands/:id/ack`). A node that missed the
+//! hint sees `pending_commands` in its next heartbeat answer.
+//!
+//! A start's first message is the person's words: it is sealed by the vault
+//! (the account's data key, bound to the command id), handed only to the
+//! node, and erased when the node acknowledges or the command expires.
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::AppState;
+use crate::auth::{NodeAuth, User};
+use crate::crypto::{Vault, value_aad};
+use crate::error::{ApiError, ApiResult};
+use crate::new_id;
+
+use super::machines::{COMMAND_TTL, attach_url, presence};
+
+const MAX_PROMPT: usize = 32 * 1024;
+const COMMAND_LAYER: &str = "command";
+
+/// Pending commands past their time fail; a failed start marks its session failed.
+pub fn expire(conn: &Connection, machine_id: &str, now: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE machine_sessions SET state = 'failed', updated_at = ?2 WHERE machine_id = ?1 AND session_id IN
+           (SELECT session_id FROM node_commands WHERE machine_id = ?1 AND state = 'pending'
+            AND kind = 'start_session' AND created_at <= ?3)",
+        params![machine_id, now, now - COMMAND_TTL],
+    )?;
+    conn.execute(
+        "UPDATE node_commands SET state = 'failed', failure = 'the machine did not pick it up in time',
+           sealed = NULL, nonce = NULL, acked_at = ?2
+         WHERE machine_id = ?1 AND state = 'pending' AND created_at <= ?3",
+        params![machine_id, now, now - COMMAND_TTL],
+    )?;
+    Ok(())
+}
+
+/// The machine, if it is the account's: `(presence, kind)`.
+fn machine_state(
+    conn: &Connection,
+    account_id: &str,
+    machine_id: &str,
+    now: i64,
+) -> ApiResult<(&'static str, String)> {
+    type MachineRow = (Option<i64>, Option<bool>, Option<i64>, i64, String);
+    let row: Option<MachineRow> = conn
+        .query_row(
+            "SELECT last_seen_at, relay_online, relay_at,
+               (SELECT COUNT(*) FROM machine_sessions s WHERE s.machine_id = m.id AND s.needs_you = 1), kind
+             FROM machines m WHERE id = ?1 AND account_id = ?2",
+            params![machine_id, account_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .optional()?;
+    let (last, ro, at, needs, kind) = row.ok_or_else(|| ApiError::not_found("machine"))?;
+    Ok((presence(now, last, ro, at, needs > 0), kind))
+}
+
+fn bounded(field: &str, v: &str, max: usize) -> ApiResult<String> {
+    let t = v.trim();
+    if t.is_empty() || t.chars().count() > max || t.chars().any(char::is_control) {
+        return Err(ApiError::bad_request(
+            "bad_field",
+            format!("`{field}` must be 1 to {max} printable characters"),
+        ));
+    }
+    Ok(t.to_string())
+}
+
+#[derive(Deserialize)]
+pub struct StartSession {
+    machine_id: String,
+    repo: String,
+    agent: String,
+    /// The first message.
+    prompt: String,
+    branch: Option<String>,
+    model: Option<String>,
+}
+
+/// `POST /sessions`: start a session on a machine. 202 with its id and where
+/// to attach; the session row shows up at once and turns real when the node
+/// reports it.
+pub async fn start_session(
+    State(state): State<AppState>,
+    User(p): User,
+    Json(b): Json<StartSession>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let repo = bounded("repo", &b.repo, 512)?;
+    let agent = bounded("agent", &b.agent, 64)?;
+    if b.prompt.trim().is_empty() || b.prompt.len() > MAX_PROMPT {
+        return Err(ApiError::bad_request(
+            "bad_prompt",
+            format!("write the first message (at most {} KB)", MAX_PROMPT / 1024),
+        ));
+    }
+    let branch = b
+        .branch
+        .as_deref()
+        .map(|v| bounded("branch", v, 255))
+        .transpose()?;
+    let model = b
+        .model
+        .as_deref()
+        .map(|v| bounded("model", v, 128))
+        .transpose()?;
+    let now = state.now();
+    let vault = state.vault.clone();
+    let session_id = new_id();
+    let command_id = new_id();
+    let (mid, sid, cid, acct) = (
+        b.machine_id.clone(),
+        session_id.clone(),
+        command_id.clone(),
+        p.account_id.clone(),
+    );
+    let prompt = b.prompt;
+    state
+        .db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            let (presence, _) = machine_state(&tx, &acct, &mid, now)?;
+            if presence == "offline" {
+                return Err(ApiError::conflict(
+                    "machine_offline",
+                    "that machine is offline: start `orrery node` on it (or power the instance on), then try again",
+                ));
+            }
+            let key = super::config::dek(&tx, &vault, &acct, now)?;
+            let sealed = Vault::seal(&key, &value_aad(&acct, COMMAND_LAYER, &cid), prompt.as_bytes());
+            let args = json!({ "repo": repo, "agent": agent, "branch": branch, "model": model });
+            tx.execute(
+                "INSERT INTO node_commands (id, account_id, machine_id, kind, session_id, args, sealed, nonce, state, created_at)
+                 VALUES (?1, ?2, ?3, 'start_session', ?4, ?5, ?6, ?7, 'pending', ?8)",
+                params![cid, acct, mid, sid, args.to_string(), sealed.ciphertext, sealed.nonce.to_vec(), now],
+            )?;
+            tx.execute(
+                "INSERT INTO machine_sessions (machine_id, session_id, repo, agent, state, needs_you, updated_at, branch, model)
+                 VALUES (?1, ?2, ?3, ?4, 'running', 0, ?5, ?6, ?7)",
+                params![mid, sid, repo, agent, now, branch, model],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await?;
+    let woken = state
+        .svc
+        .relay
+        .hint(&b.machine_id, "commands")
+        .await
+        .is_ok();
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({
+            "machine_id": b.machine_id,
+            "id": session_id,
+            "state": "starting",
+            "attach_url": attach_url(&b.machine_id, &session_id),
+            // false: the relay could not reach the node now; it starts at the next heartbeat.
+            "woken": woken,
+        })),
+    ))
+}
+
+/// `POST /sessions/:machine/:session/stop`: the node stops the session (its
+/// row turns `done` when the node reports it). A start not yet picked up is
+/// simply cancelled.
+pub async fn stop_session(
+    State(state): State<AppState>,
+    User(p): User,
+    Path((machine_id, session_id)): Path<(String, String)>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let now = state.now();
+    let (acct, mid, sid) = (p.account_id.clone(), machine_id.clone(), session_id.clone());
+    let cancelled = state
+        .db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            let (presence, _) = machine_state(&tx, &acct, &mid, now)?;
+            let known: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM machine_sessions WHERE machine_id = ?1 AND session_id = ?2)",
+                params![mid, sid],
+                |r| r.get(0),
+            )?;
+            if !known {
+                return Err(ApiError::not_found("session"));
+            }
+            // Not picked up yet: cancel it here, nothing to tell the node.
+            let n = tx.execute(
+                "UPDATE node_commands SET state = 'failed', failure = 'cancelled', sealed = NULL, nonce = NULL,
+                   acked_at = ?3
+                 WHERE machine_id = ?1 AND session_id = ?2 AND kind = 'start_session' AND state = 'pending'",
+                params![mid, sid, now],
+            )?;
+            if n > 0 {
+                tx.execute(
+                    "DELETE FROM machine_sessions WHERE machine_id = ?1 AND session_id = ?2",
+                    params![mid, sid],
+                )?;
+                tx.commit()?;
+                return Ok(true);
+            }
+            if presence == "offline" {
+                return Err(ApiError::conflict(
+                    "machine_offline",
+                    "that machine is offline: the session stops when its node is back, or stop it there",
+                ));
+            }
+            tx.execute(
+                "INSERT INTO node_commands (id, account_id, machine_id, kind, session_id, state, created_at)
+                 VALUES (?1, ?2, ?3, 'stop_session', ?4, 'pending', ?5)",
+                params![new_id(), acct, mid, sid, now],
+            )?;
+            tx.commit()?;
+            Ok(false)
+        })
+        .await?;
+    let woken = !cancelled && state.svc.relay.hint(&machine_id, "commands").await.is_ok();
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({
+            "machine_id": machine_id,
+            "id": session_id,
+            "state": if cancelled { "cancelled" } else { "stopping" },
+            "woken": woken,
+        })),
+    ))
+}
+
+#[derive(Deserialize, Default)]
+pub struct Restart {
+    /// Instances only: reboot the server instead of asking the node.
+    #[serde(default)]
+    hard: bool,
+}
+
+/// `POST /machines/:id/restart`: the node restarts itself; `{hard: true}`
+/// reboots an instance's server, which also works when its node is stuck.
+pub async fn restart(
+    State(state): State<AppState>,
+    User(p): User,
+    Path(id): Path<String>,
+    body: Option<Json<Restart>>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let hard = body.map(|b| b.0.hard).unwrap_or(false);
+    let now = state.now();
+    let (acct, mid) = (p.account_id.clone(), id.clone());
+    let (presence, kind, server): (&'static str, String, Option<String>) = state
+        .db
+        .call(move |c| {
+            let (presence, kind) = machine_state(c, &acct, &mid, now)?;
+            let server: Option<String> = c
+                .query_row(
+                    "SELECT provider_server_id FROM instances WHERE machine_id = ?1 AND state != 'destroyed'",
+                    [&mid],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten();
+            Ok((presence, kind, server))
+        })
+        .await?;
+    if hard {
+        if kind != "instance" {
+            return Err(ApiError::bad_request(
+                "not_an_instance",
+                "only a cloud instance can be rebooted from here; restart `orrery node` on that computer",
+            ));
+        }
+        let prov = state.svc.provider.clone().ok_or_else(|| {
+            ApiError::unavailable(
+                "instances_not_configured",
+                "cloud instances are off on this server",
+            )
+        })?;
+        let server = server
+            .ok_or_else(|| ApiError::conflict("no_server", "the instance has no server yet"))?;
+        prov.reboot(&server)
+            .await
+            .map_err(|e| ApiError::upstream(format!("the provider refused the reboot: {e}")))?;
+    } else {
+        if presence == "offline" {
+            return Err(ApiError::conflict(
+                "machine_offline",
+                if kind == "instance" {
+                    "the node is offline, so it cannot restart itself: send `{\"hard\": true}` to reboot the server"
+                } else {
+                    "the node is offline: restart `orrery node` on that computer"
+                },
+            ));
+        }
+        let (acct, mid) = (p.account_id.clone(), id.clone());
+        state
+            .db
+            .call(move |c| {
+                c.execute(
+                    "INSERT INTO node_commands (id, account_id, machine_id, kind, state, created_at)
+                     VALUES (?1, ?2, ?3, 'restart', 'pending', ?4)",
+                    params![new_id(), acct, mid, now],
+                )?;
+                Ok(())
+            })
+            .await?;
+    }
+    let mid = id.clone();
+    state
+        .db
+        .call(move |c| {
+            Ok(c.execute(
+                "UPDATE machines SET restart_requested_at = ?1 WHERE id = ?2",
+                params![now, mid],
+            )?)
+        })
+        .await?;
+    let woken = !hard && state.svc.relay.hint(&id, "commands").await.is_ok();
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(
+            json!({ "machine_id": id, "restart": if hard { "reboot" } else { "node" }, "woken": woken }),
+        ),
+    ))
+}
+
+/// The node's pending commands, a start's first message opened for it.
+pub async fn node_commands(
+    State(state): State<AppState>,
+    node: NodeAuth,
+) -> ApiResult<Json<Value>> {
+    let now = state.now();
+    let vault = state.vault.clone();
+    let rows = state
+        .db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            expire(&tx, &node.machine_id, now)?;
+            type Row = (
+                String,
+                String,
+                Option<String>,
+                String,
+                Option<Vec<u8>>,
+                Option<Vec<u8>>,
+                i64,
+            );
+            let rows: Vec<Row> = {
+                let mut st = tx.prepare(
+                    "SELECT id, kind, session_id, args, sealed, nonce, created_at FROM node_commands
+                     WHERE machine_id = ?1 AND state = 'pending' ORDER BY created_at",
+                )?;
+                st.query_map([&node.machine_id], |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                    ))
+                })?
+                .collect::<Result<_, _>>()?
+            };
+            let mut out = Vec::new();
+            for (id, kind, session_id, args, sealed, nonce, created_at) in rows {
+                let prompt = match (sealed, nonce) {
+                    (Some(ct), Some(n)) => {
+                        let key = super::config::dek(&tx, &vault, &node.account_id, now)?;
+                        let plain = Vault::open(
+                            &key,
+                            &value_aad(&node.account_id, COMMAND_LAYER, &id),
+                            &ct,
+                            &n,
+                        )
+                        .map_err(|e| ApiError::internal(e.to_string()))?;
+                        Some(
+                            String::from_utf8(plain)
+                                .map_err(|_| ApiError::internal("prompt is not utf-8"))?,
+                        )
+                    }
+                    _ => None,
+                };
+                let mut v = json!({
+                    "id": id,
+                    "kind": kind,
+                    "session_id": session_id,
+                    "args": serde_json::from_str::<Value>(&args).unwrap_or(json!({})),
+                    "created_at": created_at,
+                });
+                if let Some(p) = prompt {
+                    v["prompt"] = json!(p);
+                }
+                out.push(v);
+            }
+            tx.commit()?;
+            Ok(out)
+        })
+        .await?;
+    Ok(Json(json!({ "commands": rows })))
+}
+
+#[derive(Deserialize)]
+pub struct Ack {
+    #[serde(default = "ok")]
+    ok: bool,
+    error: Option<String>,
+}
+
+fn ok() -> bool {
+    true
+}
+
+/// The node did (or could not do) a command. The sealed message is erased either way.
+pub async fn node_ack(
+    State(state): State<AppState>,
+    node: NodeAuth,
+    Path(id): Path<String>,
+    Json(b): Json<Ack>,
+) -> ApiResult<Json<Value>> {
+    let now = state.now();
+    let failure = (!b.ok).then(|| {
+        b.error
+            .unwrap_or_else(|| "the node could not do it".into())
+            .chars()
+            .take(500)
+            .collect::<String>()
+    });
+    state
+        .db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            let row: Option<(String, Option<String>)> = tx
+                .query_row(
+                    "SELECT kind, session_id FROM node_commands WHERE id = ?1 AND machine_id = ?2 AND state = 'pending'",
+                    params![id, node.machine_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let Some((kind, session_id)) = row else {
+                return Err(ApiError::not_found("pending command"));
+            };
+            let st = if failure.is_some() { "failed" } else { "done" };
+            tx.execute(
+                "UPDATE node_commands SET state = ?1, failure = ?2, sealed = NULL, nonce = NULL, acked_at = ?3 WHERE id = ?4",
+                params![st, failure, now, id],
+            )?;
+            if let (Some(s), true) = (&session_id, failure.is_some()) {
+                tx.execute(
+                    "UPDATE machine_sessions SET state = 'failed', updated_at = ?1 WHERE machine_id = ?2 AND session_id = ?3",
+                    params![now, node.machine_id, s],
+                )?;
+            }
+            if kind == "restart" && failure.is_none() {
+                tx.execute("UPDATE machines SET uptime_s = 0 WHERE id = ?1", [&node.machine_id])?;
+            }
+            tx.commit()?;
+            Ok(Json(json!({ "id": id, "state": st })))
+        })
+        .await
+}

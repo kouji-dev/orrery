@@ -76,7 +76,9 @@ pub async fn verify(
             // signature over its challenge (harness decision 0045).
             let public_key: Option<String> = match &p.machine_id {
                 Some(m) => c
-                    .query_row("SELECT public_key FROM machines WHERE id = ?1", [m], |r| r.get(0))
+                    .query_row("SELECT public_key FROM machines WHERE id = ?1", [m], |r| {
+                        r.get(0)
+                    })
                     .optional()?
                     .flatten(),
                 None => None,

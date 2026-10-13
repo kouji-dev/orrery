@@ -11,8 +11,119 @@ use serde_json::{Value, json};
 use crate::AppState;
 use crate::auth::{NodeAuth, RelayAuth, User};
 use crate::error::{ApiError, ApiResult};
-use crate::integrations::PushTarget;
+use crate::integrations::{PushError, PushTarget};
 use crate::new_id;
+
+/// The VAPID public key for `PushManager.subscribe({ applicationServerKey })`.
+pub async fn vapid(State(state): State<AppState>) -> ApiResult<Json<Value>> {
+    let key = state.svc.push.public_key().ok_or_else(|| {
+        ApiError::unavailable(
+            "push_not_configured",
+            "Web Push is off on this server: set VAPID_PRIVATE_KEY (`orrery-cloud vapid-keys` makes one)",
+        )
+    })?;
+    Ok(Json(json!({ "public_key": key })))
+}
+
+/// The person's notification settings: user-layer keys under `notify.`
+/// (`notify.needs`, `.done`, `.failed`, `.quiet`, `.quietStart`, `.quietEnd`,
+/// `.utcOffset`). Missing keys take the defaults the web app shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NotifyPrefs {
+    pub needs: bool,
+    pub done: bool,
+    pub failed: bool,
+    pub quiet: bool,
+    /// Minutes after local midnight.
+    pub quiet_start: u32,
+    pub quiet_end: u32,
+    /// Local time = UTC + this many minutes.
+    pub utc_offset: i64,
+}
+
+impl Default for NotifyPrefs {
+    fn default() -> Self {
+        Self {
+            needs: true,
+            done: true,
+            failed: true,
+            quiet: false,
+            quiet_start: 22 * 60,
+            quiet_end: 8 * 60,
+            utc_offset: 0,
+        }
+    }
+}
+
+/// `"22:00"` → 1320.
+pub fn parse_hhmm(s: &str) -> Option<u32> {
+    let (h, m) = s.split_once(':')?;
+    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60 && s.len() == 5).then_some(h * 60 + m)
+}
+
+impl NotifyPrefs {
+    pub fn load(conn: &rusqlite::Connection, account_id: &str) -> rusqlite::Result<Self> {
+        let mut p = Self::default();
+        let mut st = conn.prepare(
+            "SELECT key, value FROM config_keys WHERE account_id = ?1 AND layer = 'user' AND key LIKE 'notify.%'",
+        )?;
+        let rows = st
+            .query_map([account_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        for (k, v) in rows {
+            let v: Value = v
+                .as_deref()
+                .and_then(|v| serde_json::from_str(v).ok())
+                .unwrap_or(Value::Null);
+            match (k.as_str(), &v) {
+                ("notify.needs", Value::Bool(b)) => p.needs = *b,
+                ("notify.done", Value::Bool(b)) => p.done = *b,
+                ("notify.failed", Value::Bool(b)) => p.failed = *b,
+                ("notify.quiet", Value::Bool(b)) => p.quiet = *b,
+                ("notify.quietStart", Value::String(s)) => {
+                    p.quiet_start = parse_hhmm(s).unwrap_or(p.quiet_start)
+                }
+                ("notify.quietEnd", Value::String(s)) => {
+                    p.quiet_end = parse_hhmm(s).unwrap_or(p.quiet_end)
+                }
+                ("notify.utcOffset", Value::Number(n)) => p.utc_offset = n.as_i64().unwrap_or(0),
+                _ => {}
+            }
+        }
+        Ok(p)
+    }
+
+    pub fn in_quiet_hours(&self, now: i64) -> bool {
+        let local = (now + self.utc_offset * 60).rem_euclid(86_400) / 60;
+        let m = local as u32;
+        if self.quiet_start <= self.quiet_end {
+            m >= self.quiet_start && m < self.quiet_end
+        } else {
+            m >= self.quiet_start || m < self.quiet_end
+        }
+    }
+
+    /// `None` when the push goes out, else why it does not. "Needs you" still
+    /// comes through quiet hours (the web app says so); turning it off stops it.
+    pub fn suppressed(&self, kind: &str, now: i64) -> Option<&'static str> {
+        let on = match kind {
+            "needs" => self.needs,
+            "done" => self.done,
+            "failed" => self.failed,
+            _ => true,
+        };
+        if !on {
+            return Some("turned off in settings");
+        }
+        if kind != "needs" && self.quiet && self.in_quiet_hours(now) {
+            return Some("quiet hours");
+        }
+        None
+    }
+}
 
 #[derive(Deserialize)]
 pub struct Keys {
@@ -133,6 +244,15 @@ async fn notify(
         ));
     }
     let acct = account_id.clone();
+    let now = state.now();
+    let prefs_acct = account_id.clone();
+    let prefs = state
+        .db
+        .call(move |c| Ok(NotifyPrefs::load(c, &prefs_acct)?))
+        .await?;
+    if let Some(why) = prefs.suppressed(&kind, now) {
+        return Ok(Json(json!({ "sent": 0, "failed": 0, "suppressed": why })));
+    }
     let targets: Vec<PushTarget> = state
         .db
         .call(move |c| {
@@ -153,17 +273,34 @@ async fn notify(
         .await?;
     let payload =
         json!({ "kind": kind, "machine_id": machine_id, "session_id": session_id }).to_string();
-    let (mut sent, mut failed) = (0, 0);
+    let (mut sent, mut failed, mut gone) = (0, 0, Vec::new());
     for t in &targets {
         match state.svc.push.send(t, &payload).await {
             Ok(()) => sent += 1,
-            Err(e) => {
+            Err(PushError::Gone) => gone.push(t.endpoint.clone()),
+            Err(PushError::Failed(e)) => {
                 failed += 1;
-                tracing::warn!(endpoint = %t.endpoint, error = %e, "push failed");
+                // The endpoint is a capability URL: log only its host.
+                let host = crate::webpush::origin(&t.endpoint).unwrap_or_default();
+                tracing::warn!(push_service = %host, error = %e, "push failed");
             }
         }
     }
-    Ok(Json(json!({ "sent": sent, "failed": failed })))
+    let removed = gone.len();
+    if !gone.is_empty() {
+        state
+            .db
+            .call(move |c| {
+                for e in &gone {
+                    c.execute("DELETE FROM push_subscriptions WHERE endpoint = ?1", [e])?;
+                }
+                Ok(())
+            })
+            .await?;
+    }
+    Ok(Json(
+        json!({ "sent": sent, "failed": failed, "removed": removed }),
+    ))
 }
 
 /// The node says a session wants the person (or finished, or failed).

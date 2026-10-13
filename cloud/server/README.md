@@ -75,7 +75,7 @@ Tokens are 256-bit random; only their SHA-256 is stored. Every error is
 | POST | `/instances/join` `{join_token, public_key, os?, node_version?}` | one-time token | node token for the instance's node |
 | GET | `/billing` | person | live line items, `total_cents`, `next_invoice_date` (1st of next month, UTC) |
 | POST | `/relay/presence` `{machine_id, online}` | relay | presence change |
-| POST | `/relay/verify` `{token}` | relay | `{account_id, scope, machine_id}` of a node or client token |
+| POST | `/relay/verify` `{token}` | relay | `{account_id, scope, machine_id, public_key}` of a node or client token (`public_key`: a node's paired key, for the relay's challenge) |
 | POST | `/relay/notify` `{machine_id, session_id, kind?}` | relay | push, for when nobody is watching |
 | GET / POST | `/push/subscriptions` `{endpoint, keys:{p256dh, auth}}` | person | Web Push subscriptions |
 | DELETE | `/push/subscriptions/:id` | person | |

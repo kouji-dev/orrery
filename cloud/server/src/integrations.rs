@@ -1,6 +1,8 @@
-//! Everything outside the server, behind a trait: GitHub OAuth, mail, Web Push
-//! and billing. Each has a real or log implementation for running, and a mock
-//! that records calls for tests. No mock makes a network call.
+//! Everything outside the server, behind a trait: GitHub OAuth, mail, Web Push,
+//! billing and the relay's `/hint`. Each has a real implementation for running
+//! (SMTP in [`crate::mail`], Web Push in [`crate::webpush`], Stripe in
+//! [`crate::stripe`]), and a mock that records calls for tests. No mock makes
+//! a network call.
 
 use std::sync::Mutex;
 
@@ -187,7 +189,8 @@ pub struct LogMailer;
 #[async_trait]
 impl Mailer for LogMailer {
     async fn send(&self, to: &str, subject: &str, body: &str) -> Result<(), String> {
-        tracing::info!(%to, %subject, %body, "mail (log sender; set SMTP_URL for real mail once SMTP lands)");
+        // Dev only (CLOUD_DEV=1): the body holds a sign-in link.
+        tracing::info!(%to, %subject, %body, "mail (dev log sender; set SMTP_URL for real mail)");
         Ok(())
     }
 }
@@ -218,18 +221,39 @@ pub struct PushTarget {
     pub auth: String,
 }
 
-#[async_trait]
-pub trait PushSender: Send + Sync {
-    /// `payload` carries no session content: ids and a kind only.
-    async fn send(&self, target: &PushTarget, payload: &str) -> Result<(), String>;
+#[derive(Debug)]
+pub enum PushError {
+    /// The push service says the subscription no longer exists (404/410): drop it.
+    Gone,
+    Failed(String),
 }
 
+impl std::fmt::Display for PushError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PushError::Gone => f.write_str("subscription gone"),
+            PushError::Failed(e) => f.write_str(e),
+        }
+    }
+}
+
+#[async_trait]
+pub trait PushSender: Send + Sync {
+    /// The VAPID public key browsers subscribe with; `None` when push is off.
+    fn public_key(&self) -> Option<String> {
+        None
+    }
+    /// `payload` carries no session content: ids and a kind only.
+    async fn send(&self, target: &PushTarget, payload: &str) -> Result<(), PushError>;
+}
+
+/// No VAPID key: pushes go to the log (ids and a kind only, never content).
 pub struct LogPush;
 
 #[async_trait]
 impl PushSender for LogPush {
-    async fn send(&self, target: &PushTarget, payload: &str) -> Result<(), String> {
-        tracing::info!(endpoint = %target.endpoint, %payload, "push (log sender; Web Push/VAPID not wired yet)");
+    async fn send(&self, _target: &PushTarget, payload: &str) -> Result<(), PushError> {
+        tracing::info!(%payload, "push (log sender; set VAPID_PRIVATE_KEY for Web Push)");
         Ok(())
     }
 }
@@ -241,7 +265,13 @@ pub struct MemoryPush {
 
 #[async_trait]
 impl PushSender for MemoryPush {
-    async fn send(&self, target: &PushTarget, payload: &str) -> Result<(), String> {
+    fn public_key(&self) -> Option<String> {
+        Some("BTestVapidPublicKey".into())
+    }
+    async fn send(&self, target: &PushTarget, payload: &str) -> Result<(), PushError> {
+        if target.endpoint.contains("/gone/") {
+            return Err(PushError::Gone);
+        }
         self.sent
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -252,24 +282,42 @@ impl PushSender for MemoryPush {
 
 // ---------------------------------------------------------------- Billing
 
-/// Stripe-shaped billing: a customer per account, one subscription item per
-/// instance (decision 0005: provider price + our fee, monthly).
+/// One instance's monthly charge (decision 0005: provider price + our fee).
+#[derive(Clone, Debug)]
+pub struct BillingLine {
+    pub instance_id: String,
+    /// Size id (`cx22`): Stripe maps it to a price.
+    pub size: String,
+    pub description: String,
+    pub amount_cents: i64,
+    pub currency: String,
+    /// Unix seconds of the next 1st of the month: invoices fall on it.
+    pub anchor: i64,
+}
+
+/// Stripe-shaped billing: a customer per account, one subscription per
+/// instance, cancelled when the instance is destroyed.
 #[async_trait]
 pub trait BillingProvider: Send + Sync {
     fn name(&self) -> &'static str;
+    /// A card must be on file before an instance is created.
+    fn needs_card(&self) -> bool {
+        false
+    }
     async fn ensure_customer(
         &self,
         account_id: &str,
         email: Option<&str>,
     ) -> Result<String, String>;
-    async fn add_item(
-        &self,
-        customer: &str,
-        description: &str,
-        amount_cents: i64,
-        currency: &str,
-    ) -> Result<String, String>;
+    /// Start billing a line; returns the external id (a subscription).
+    async fn add_item(&self, customer: &str, line: &BillingLine) -> Result<String, String>;
     async fn end_item(&self, item_id: &str) -> Result<(), String>;
+    /// A hosted page where the person adds a card; it returns to `return_url`.
+    async fn card_setup_url(&self, customer: &str, return_url: &str) -> Result<String, String>;
+    /// Make a newly attached card the customer's default for invoices.
+    async fn set_default_card(&self, _customer: &str, _payment_method: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -281,6 +329,7 @@ pub struct MockBilling {
 pub struct MockItem {
     pub id: String,
     pub customer: String,
+    pub size: String,
     pub amount_cents: i64,
     pub ended: bool,
 }
@@ -297,22 +346,24 @@ impl BillingProvider for MockBilling {
     ) -> Result<String, String> {
         Ok(format!("cus_mock_{account_id}"))
     }
-    async fn add_item(
-        &self,
-        customer: &str,
-        _d: &str,
-        amount_cents: i64,
-        _c: &str,
-    ) -> Result<String, String> {
+    async fn add_item(&self, customer: &str, line: &BillingLine) -> Result<String, String> {
         let mut items = self.items.lock().unwrap_or_else(|p| p.into_inner());
         let id = format!("si_mock_{}", items.len() + 1);
         items.push(MockItem {
             id: id.clone(),
             customer: customer.into(),
-            amount_cents,
+            size: line.size.clone(),
+            amount_cents: line.amount_cents,
             ended: false,
         });
         Ok(id)
+    }
+    async fn card_setup_url(&self, customer: &str, return_url: &str) -> Result<String, String> {
+        Ok(format!(
+            "https://billing.test/setup?customer={}&return={}",
+            url_encode(customer),
+            url_encode(return_url)
+        ))
     }
     async fn end_item(&self, item_id: &str) -> Result<(), String> {
         let mut items = self.items.lock().unwrap_or_else(|p| p.into_inner());
@@ -323,5 +374,76 @@ impl BillingProvider for MockBilling {
             }
             None => Err(format!("no such item {item_id}")),
         }
+    }
+}
+
+// ---------------------------------------------------------------- Relay hint
+
+/// Wakes a node through the relay (`POST <relay>/hint {machine_id, what}`,
+/// `RELAY_TOKEN`) so it fetches now instead of at its next heartbeat. A hint
+/// carries a word, never data: the node fetches with its own token.
+#[async_trait]
+pub trait RelayHint: Send + Sync {
+    async fn hint(&self, machine_id: &str, what: &str) -> Result<(), String>;
+}
+
+pub struct HttpRelayHint {
+    base: String,
+    token: String,
+    http: reqwest::Client,
+}
+
+impl HttpRelayHint {
+    pub fn new(base: String, token: String, http: reqwest::Client) -> Self {
+        Self {
+            base: base.trim_end_matches('/').to_string(),
+            token,
+            http,
+        }
+    }
+}
+
+#[async_trait]
+impl RelayHint for HttpRelayHint {
+    async fn hint(&self, machine_id: &str, what: &str) -> Result<(), String> {
+        let resp = self
+            .http
+            .post(format!("{}/hint", self.base))
+            .bearer_auth(&self.token)
+            .json(&serde_json::json!({ "machine_id": machine_id, "what": what }))
+            .send()
+            .await
+            .map_err(|e| format!("relay hint: {e}"))?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            Err(format!("relay hint: HTTP {}", resp.status()))
+        }
+    }
+}
+
+/// No relay configured: nodes find their work at the next heartbeat.
+pub struct NoHint;
+
+#[async_trait]
+impl RelayHint for NoHint {
+    async fn hint(&self, _machine_id: &str, _what: &str) -> Result<(), String> {
+        Err("no relay configured".into())
+    }
+}
+
+#[derive(Default)]
+pub struct MemoryHint {
+    pub sent: Mutex<Vec<(String, String)>>,
+}
+
+#[async_trait]
+impl RelayHint for MemoryHint {
+    async fn hint(&self, machine_id: &str, what: &str) -> Result<(), String> {
+        self.sent
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push((machine_id.into(), what.into()));
+        Ok(())
     }
 }

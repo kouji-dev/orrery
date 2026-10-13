@@ -1,18 +1,45 @@
 //! `/api/v1` routes. The table in `cloud/server/README.md` lists them all.
 
 use axum::Router;
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 
 use crate::AppState;
 
 pub mod account;
 pub mod billing;
+pub mod commands;
 pub mod config;
 pub mod instances;
 pub mod machines;
 pub mod pair;
 pub mod push;
 pub mod relay;
+pub mod ssh;
+
+/// Routes added for the web app and production (sessions from the web, node
+/// commands, SSH keys, card on file, Stripe webhook, VAPID, preferences).
+fn production() -> Router<AppState> {
+    Router::new()
+        .route("/csrf", get(account::csrf))
+        .route("/machines/:id/restart", post(commands::restart))
+        .route(
+            "/sessions/:machine/:session/stop",
+            post(commands::stop_session),
+        )
+        .route("/node/commands", get(commands::node_commands))
+        .route("/node/commands/:id/ack", post(commands::node_ack))
+        .route("/node/ssh-keys", get(ssh::node_keys))
+        .route("/ssh-keys", get(ssh::list).post(ssh::add))
+        .route("/ssh-keys/:id", delete(ssh::remove))
+        .route("/instances/:id/ssh-keys", put(ssh::set_for_instance))
+        .route("/billing/card", post(billing::card_setup))
+        .route("/billing/stripe/webhook", post(billing::stripe_webhook))
+        .route("/push/vapid", get(push::vapid))
+}
+
+async fn api_not_found() -> crate::error::ApiError {
+    crate::error::ApiError::not_found("route (see cloud/server/README.md for the API)")
+}
 
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
@@ -26,7 +53,7 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/magic/start", post(account::magic_start))
         .route("/auth/magic/verify", get(account::magic_verify))
         .route("/auth/logout", post(account::logout))
-        .route("/me", get(account::me))
+        .route("/me", get(account::me).patch(account::update_me))
         .route("/tokens", get(account::list_tokens))
         .route("/tokens/:id", delete(account::revoke_token))
         // device-code pairing
@@ -49,7 +76,10 @@ pub fn router(state: AppState) -> Router {
             "/machines/:id/config/keys/:key",
             delete(config::machine_delete),
         )
-        .route("/sessions", get(machines::sessions))
+        .route(
+            "/sessions",
+            get(machines::sessions).post(commands::start_session),
+        )
         // config sync (people)
         .route("/config", get(config::user_get).put(config::user_put))
         .route("/config/keys/:key", delete(config::user_delete))
@@ -77,6 +107,8 @@ pub fn router(state: AppState) -> Router {
         .route("/relay/notify", post(push::relay_notify))
         // push
         .route("/push/subscriptions", get(push::list).post(push::subscribe))
-        .route("/push/subscriptions/:id", delete(push::unsubscribe));
+        .route("/push/subscriptions/:id", delete(push::unsubscribe))
+        .merge(production())
+        .fallback(api_not_found);
     Router::new().nest("/api/v1", api).with_state(state)
 }

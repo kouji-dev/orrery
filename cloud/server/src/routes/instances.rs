@@ -24,11 +24,13 @@ use serde_json::{Value, json};
 use crate::AppState;
 use crate::auth::{Scope, User, issue_token};
 use crate::crypto::{new_token, sha256_hex};
+use crate::currency;
 use crate::error::{ApiError, ApiResult};
+use crate::integrations::BillingLine;
 use crate::new_id;
 use crate::provider::{
-    CloudInitParams, CloudProvider, CreateServer, REGIONS, SIZES, ServerStatus, cloud_init,
-    find_size,
+    CloudInitParams, CloudProvider, CreateFirewall, CreateServer, REGIONS, SIZES, ServerStatus,
+    cloud_init, find_size,
 };
 use std::sync::Arc;
 
@@ -56,8 +58,66 @@ fn provider(state: &AppState) -> ApiResult<Arc<dyn CloudProvider>> {
     })
 }
 
-pub async fn sizes() -> Json<Value> {
-    Json(json!({ "sizes": SIZES, "regions": REGIONS, "currency": "EUR" }))
+#[derive(Deserialize)]
+pub struct SizesQuery {
+    currency: Option<String>,
+}
+
+/// Sizes in EUR (what is billed), each with its `display` price in the
+/// person's currency: `?currency=`, else the signed-in account's, else EUR.
+pub async fn sizes(
+    State(state): State<AppState>,
+    user: Option<User>,
+    Query(q): Query<SizesQuery>,
+) -> ApiResult<Json<Value>> {
+    let cur = match (q.currency, user) {
+        (Some(c), _) => currency::normalize(&c)
+            .ok_or_else(|| bad_currency(&c))?
+            .to_string(),
+        (None, Some(User(p))) => {
+            state
+                .db
+                .call(move |c| Ok(super::billing::display_currency(c, &p.account_id)?))
+                .await?
+        }
+        (None, None) => currency::BILLING.to_string(),
+    };
+    let sizes: Vec<Value> = SIZES
+        .iter()
+        .map(|s| {
+            let mut v = serde_json::to_value(s).unwrap_or(Value::Null);
+            v["display"] = currency::display(s.total_cents, &cur);
+            v
+        })
+        .collect();
+    Ok(Json(json!({
+        "sizes": sizes,
+        "regions": REGIONS,
+        "currency": currency::BILLING,
+        "display_currency": cur,
+        "display_currencies": currency::supported(),
+        "card_required": state.svc.billing.needs_card(),
+    })))
+}
+
+pub fn bad_currency(c: &str) -> ApiError {
+    ApiError::bad_request(
+        "bad_currency",
+        format!(
+            "currency `{c}` is not offered: use one of {}",
+            currency::supported().join(", ")
+        ),
+    )
+}
+
+/// Add what the row alone cannot say: the display price and the SSH keys.
+fn decorate(conn: &Connection, account_id: &str, v: &mut Value) -> ApiResult<()> {
+    let cur = super::billing::display_currency(conn, account_id)?;
+    let monthly = v["price"]["monthly_cents"].as_i64().unwrap_or(0);
+    v["price"]["display"] = currency::display(monthly, &cur);
+    let id = v["id"].as_str().unwrap_or_default().to_string();
+    v["ssh_keys"] = Value::Array(super::ssh::key_refs(conn, &id)?);
+    Ok(())
 }
 
 const INSTANCE_COLS: &str =
@@ -108,6 +168,7 @@ fn load(conn: &Connection, account_id: &str, id: &str) -> ApiResult<Value> {
         })?
         .collect::<Result<Vec<_>, _>>()?;
     v["steps"] = Value::Array(steps);
+    decorate(conn, account_id, &mut v)?;
     Ok(v)
 }
 
@@ -129,7 +190,11 @@ pub async fn list(
                 "SELECT {INSTANCE_COLS} FROM instances WHERE account_id = ?1 AND (?2 OR state != 'destroyed')
                  ORDER BY created_at DESC"
             ))?;
-            Ok(st.query_map(params![p.account_id, q.all], instance_json)?.collect::<Result<Vec<_>, _>>()?)
+            let mut rows = st.query_map(params![p.account_id, q.all], instance_json)?.collect::<Result<Vec<_>, _>>()?;
+            for r in &mut rows {
+                decorate(c, &p.account_id, r)?;
+            }
+            Ok(rows)
         })
         .await?;
     Ok(Json(json!({ "instances": rows })))
@@ -151,6 +216,9 @@ pub struct Create {
     name: String,
     size: String,
     region: Option<String>,
+    /// Ids from `/ssh-keys`. None: no SSH, port 22 stays shut.
+    #[serde(default)]
+    ssh_keys: Vec<String>,
 }
 
 fn valid_instance_name(n: &str) -> bool {
@@ -195,20 +263,29 @@ pub async fn create(
             ),
         ));
     }
+    if state.svc.billing.needs_card() && !super::billing::has_card(&state, &p.account_id).await? {
+        return Err(ApiError::new(
+            StatusCode::PAYMENT_REQUIRED,
+            "card_required",
+            "add a card first: Settings → Billing → Add a card (POST /api/v1/billing/card)",
+        ));
+    }
     let id = new_id();
     let join_token = new_token("ocj");
     let now = state.now();
     let account_id = p.account_id.clone();
+    let ssh_keys = b.ssh_keys.clone();
     let (iid, name, prov_name, jh) = (
         id.clone(),
         b.name.clone(),
         prov.name(),
         sha256_hex(&join_token),
     );
-    let email: Option<String> = state
+    state
         .db
         .call(move |c| {
             let tx = c.transaction()?;
+            super::ssh::check_key_ids(&tx, &account_id, &ssh_keys)?;
             let taken: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM instances WHERE account_id = ?1 AND name = ?2 AND state != 'destroyed')",
                 params![account_id, name],
@@ -223,16 +300,20 @@ pub async fn create(
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'creating', ?7, ?8, ?9, ?10, ?11)",
                 params![iid, account_id, name, size.id, region, prov_name, jh, size.provider_cents, size.fee_cents, size.currency, now],
             )?;
+            for k in &ssh_keys {
+                tx.execute(
+                    "INSERT OR IGNORE INTO instance_ssh_keys (instance_id, key_id) VALUES (?1, ?2)",
+                    params![iid, k],
+                )?;
+            }
             add_step(&tx, &iid, "creating", &format!("requesting a {} server in {region}", size.label), now)?;
-            let email = tx.query_row("SELECT email FROM accounts WHERE id = ?1", [&account_id], |r| r.get(0))?;
             tx.commit()?;
-            Ok(email)
+            Ok(())
         })
         .await?;
 
     // Billing first: no server is created without its line item.
-    if let Err(e) = start_billing(&state, &p.account_id, &id, &b.name, size, email.as_deref()).await
-    {
+    if let Err(e) = start_billing(&state, &p.account_id, &id, &b.name, size).await {
         fail(
             &state,
             &id,
@@ -257,50 +338,26 @@ async fn start_billing(
     instance_id: &str,
     name: &str,
     size: &crate::provider::Size,
-    email: Option<&str>,
 ) -> ApiResult<()> {
     let billing = state.svc.billing.clone();
-    let acct = account_id.to_string();
-    let existing: Option<String> = state
-        .db
-        .call(move |c| {
-            Ok(c.query_row(
-                "SELECT customer_id FROM billing_customers WHERE account_id = ?1",
-                [acct],
-                |r| r.get(0),
-            )
-            .optional()?)
-        })
-        .await?;
-    let customer = match existing {
-        Some(c) => c,
-        None => {
-            let cid = billing
-                .ensure_customer(account_id, email)
-                .await
-                .map_err(ApiError::upstream)?;
-            let (acct, c2) = (account_id.to_string(), cid.clone());
-            state
-                .db
-                .call(move |c| {
-                    Ok(c.execute(
-                        "INSERT OR IGNORE INTO billing_customers (account_id, customer_id) VALUES (?1, ?2)",
-                        params![acct, c2],
-                    )?)
-                })
-                .await?;
-            cid
-        }
-    };
+    let customer = super::billing::customer_for(state, account_id).await?;
     let description = format!(
         "Orrery Cloud instance {name} ({}, {} vCPU, {} GB)",
         size.label, size.vcpu, size.memory_gb
     );
+    let now = state.now();
+    let line = BillingLine {
+        instance_id: instance_id.to_string(),
+        size: size.id.to_string(),
+        description: description.clone(),
+        amount_cents: size.total_cents,
+        currency: size.currency.to_string(),
+        anchor: super::billing::next_invoice_ts(now),
+    };
     let external = billing
-        .add_item(&customer, &description, size.total_cents, size.currency)
+        .add_item(&customer, &line)
         .await
         .map_err(ApiError::upstream)?;
-    let now = state.now();
     let (acct, iid, amount, cur) = (
         account_id.to_string(),
         instance_id.to_string(),
@@ -353,21 +410,13 @@ async fn end_billing(state: &AppState, instance_id: &str) {
     }
 }
 
-/// Mark failed (unless already destroyed), delete any server, stop billing.
+/// Delete any server, stop billing, then mark failed (unless already
+/// destroyed): once a person sees `failed`, nothing is running or billed.
 async fn fail(state: &AppState, instance_id: &str, why: &str) {
-    let now = state.now();
-    let (iid, why2) = (instance_id.to_string(), why.to_string());
+    let iid = instance_id.to_string();
     let server: Option<String> = state
         .db
         .call(move |c| {
-            let n = c.execute(
-                "UPDATE instances SET state = 'failed', failure = ?1, join_token_hash = NULL
-                 WHERE id = ?2 AND state NOT IN ('destroyed', 'failed')",
-                params![why2, iid],
-            )?;
-            if n == 1 {
-                add_step(c, &iid, "failed", &why2, now)?;
-            }
             Ok(c.query_row(
                 "SELECT provider_server_id FROM instances WHERE id = ?1",
                 [&iid],
@@ -382,6 +431,58 @@ async fn fail(state: &AppState, instance_id: &str, why: &str) {
         }
     }
     end_billing(state, instance_id).await;
+    let now = state.now();
+    let (iid, why2) = (instance_id.to_string(), why.to_string());
+    let _ = state
+        .db
+        .call(move |c| {
+            let n = c.execute(
+                "UPDATE instances SET state = 'failed', failure = ?1, join_token_hash = NULL
+                 WHERE id = ?2 AND state NOT IN ('destroyed', 'failed')",
+                params![why2, iid],
+            )?;
+            if n == 1 {
+                add_step(c, &iid, "failed", &why2, now)?;
+            }
+            Ok(())
+        })
+        .await;
+    drop_firewall(state, instance_id).await;
+}
+
+/// Delete the instance's own firewall once its server is gone. Hetzner
+/// refuses while the firewall is still attached, so retry a few times.
+async fn drop_firewall(state: &AppState, instance_id: &str) {
+    let iid = instance_id.to_string();
+    let fw: Option<String> = state
+        .db
+        .call(move |c| {
+            Ok(c.query_row(
+                "SELECT provider_firewall_id FROM instances WHERE id = ?1",
+                [iid],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten())
+        })
+        .await
+        .unwrap_or(None);
+    let (Some(fw), Some(prov)) = (fw, state.svc.provider.clone()) else {
+        return;
+    };
+    let delay = state.cfg.provision_poll;
+    let iid = instance_id.to_string();
+    tokio::spawn(async move {
+        for attempt in 1..=6 {
+            match prov.delete_firewall(&fw).await {
+                Ok(()) => return,
+                Err(e) if attempt == 6 => {
+                    tracing::error!(firewall = %fw, instance = %iid, error = %e, "could not delete the instance's firewall; delete it by hand");
+                }
+                Err(_) => tokio::time::sleep(delay * attempt).await,
+            }
+        }
+    });
 }
 
 /// creating → installing, in the background.
@@ -407,6 +508,43 @@ pub async fn provision(state: AppState, instance_id: String, join_token: String)
     let Ok((account_id, size, region)) = row else {
         return;
     };
+    let iid = instance_id.clone();
+    let ssh_keys = state
+        .db
+        .call(move |c| Ok(super::ssh::keys_for_instance(c, &iid)?))
+        .await
+        .unwrap_or_default();
+    // Decision 0008: nothing reaches the instance; owner SSH only if keys were given.
+    let firewall = match prov
+        .create_firewall(CreateFirewall {
+            name: format!("orrery-{}", instance_id.replace('-', "")),
+            allow_ssh: !ssh_keys.is_empty(),
+            labels: BTreeMap::from([("orrery-instance".into(), instance_id.clone())]),
+        })
+        .await
+    {
+        Ok(f) => f,
+        Err(e) => {
+            return fail(
+                &state,
+                &instance_id,
+                &format!("the provider could not create the firewall: {e}"),
+            )
+            .await;
+        }
+    };
+    let (iid, fw) = (instance_id.clone(), firewall.clone());
+    let _ = state
+        .db
+        .call(move |c| {
+            Ok(c.execute(
+                "UPDATE instances SET provider_firewall_id = ?1 WHERE id = ?2",
+                params![fw, iid],
+            )?)
+        })
+        .await;
+    let mut firewall_ids = vec![firewall];
+    firewall_ids.extend(state.cfg.hetzner_firewall_id.clone());
     let user_data = cloud_init(&CloudInitParams {
         instance_id: instance_id.clone(),
         cloud_url: state.cfg.base_url.clone(),
@@ -414,6 +552,7 @@ pub async fn provision(state: AppState, instance_id: String, join_token: String)
         join_token,
         install_url: state.cfg.install_url.clone(),
         image: state.cfg.image.clone(),
+        ssh_keys,
     });
     // Provider names are global to our project, so the user's name is a label.
     let req = CreateServer {
@@ -426,7 +565,7 @@ pub async fn provision(state: AppState, instance_id: String, join_token: String)
             ("orrery-instance".into(), instance_id.clone()),
             ("orrery-account".into(), account_id),
         ]),
-        firewall_id: state.cfg.hetzner_firewall_id.clone(),
+        firewall_ids,
     };
     let info = match prov.create_server(req).await {
         Ok(i) => i,
@@ -668,6 +807,7 @@ pub async fn destroy(
             Ok(())
         })
         .await?;
+    drop_firewall(&state, &id).await;
     end_billing(&state, &id).await;
     let v = state.db.call(move |c| load(c, &acct, &id)).await?;
     Ok(Json(v))
