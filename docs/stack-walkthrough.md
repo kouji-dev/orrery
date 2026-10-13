@@ -188,7 +188,7 @@ fixture streams (`scripts/stack/streams/diag-*.jsonl`; the stall uses the confor
 `never-ends.jsonl`), knobs `ORRERY_NODE_STATS_SECS=3`, `ORRERY_NODE_DISK_SECS=5` (`--node-env`), starts a
 session from the API, provokes the rule, and looks for the line where a person sees it: `orrery attach
 stack-node/<id> --json` (live, or a later attach), the web app's Activity (`GET /sessions/<m>/<s>/logs`),
-and the push (`POST /node/notify` in `cloud.log`, `push` lines in `node.log`). **67 / 67 pass** after the
+and the push (`POST /node/notify` in `cloud.log`, `push` lines in `node.log`). **all checks pass** (67 checks in the first run; 58 check lines in the rerun after container hardening, commit 90b4b01 — the count varies with the optional lines a rule prints) after the
 fixes below (the first run: 4 of 7 rules failed).
 
 | Rule | Provoked by | Seen live | Fix it needed |
