@@ -117,3 +117,51 @@ fn a_bad_mode_names_the_choices() {
     }
     let _ = args;
 }
+
+/// `builtin.write` shows what it wrote the way an edit does: a `diff`
+/// surface on the wire (the edit card's shape), a new file as every line
+/// added from `-0,0`, and the same surface on the call's outcome.
+#[test]
+fn a_write_puts_its_diff_on_the_wire() {
+    let (h, ws) = (home(""), workspace());
+    let out = run(h.path(), ws.path(), &["--consent", "always", "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let frames = common::jsonl(&out.stdout);
+    let diffs: Vec<&serde_json::Value> = frames
+        .iter()
+        .filter(|f| f["type"] == "STATE_DELTA")
+        .flat_map(|f| f["delta"].as_array().into_iter().flatten())
+        .map(|op| &op["value"]["kind"])
+        .filter(|k| k["t"] == "diff")
+        .collect();
+    assert_eq!(diffs.len(), 1, "one diff surface: {frames:#?}");
+    assert!(
+        diffs[0]["path"].as_str().unwrap().ends_with("notes.md"),
+        "{}",
+        diffs[0]
+    );
+    assert_eq!(
+        diffs[0]["hunks"],
+        serde_json::json!([{
+            "old_start": 0, "old_lines": 0, "new_start": 1, "new_lines": 1,
+            "lines": [{ "kind": "add", "text": "hello" }]
+        }])
+    );
+    let result = frames
+        .iter()
+        .find(|f| f["type"] == "TOOL_CALL_RESULT")
+        .expect("the call settles");
+    assert_eq!(
+        result["outcome"]["surface"]["kind"]["t"], "diff",
+        "{result}"
+    );
+    assert!(
+        result["content"].as_str().unwrap().contains("(new file)"),
+        "{result}"
+    );
+}

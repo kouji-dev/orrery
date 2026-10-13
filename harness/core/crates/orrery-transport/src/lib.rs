@@ -157,7 +157,9 @@ impl ConsentLedger {
     /// Whether any prompt is still a question at `now_ms`.
     #[must_use]
     pub fn open(&self, now_ms: u64) -> bool {
-        self.entries.values().any(|e| e.resolution(now_ms).is_none())
+        self.entries
+            .values()
+            .any(|e| e.resolution(now_ms).is_none())
     }
 
     /// The run that asked was stopped while the prompt was open: it is
@@ -387,11 +389,14 @@ impl Hub {
     #[must_use]
     pub fn needs_you(&self) -> bool {
         let now = self.inner.clock.now_ms();
-        self.inner
-            .consent
-            .lock()
-            .expect("consent")
-            .open(now)
+        self.inner.consent.lock().expect("consent").open(now)
+    }
+
+    /// The session failed outside a run (a container node's session whose
+    /// container could not go on, decision 0009): its [`Self::state`] reads
+    /// [`RunState::Failed`] until a run starts again.
+    pub fn mark_failed(&self) {
+        *self.inner.run.lock().expect("run") = RunState::Failed;
     }
 
     /// How long ago, in milliseconds, the session last published a frame.
@@ -405,9 +410,7 @@ impl Hub {
     fn track_run(&self, ev: &AguiEvent, now: u64) {
         // `now` 0 would read as "never"; a frame at the clock's first
         // millisecond counts as 1.
-        self.inner
-            .last_activity
-            .store(now.max(1), Ordering::SeqCst);
+        self.inner.last_activity.store(now.max(1), Ordering::SeqCst);
         let next = match ev {
             AguiEvent::Custom { name, value } if name == orrery_agui::CONSENT_RESOLVED => {
                 if let Some(id) = value.get("prompt_id").and_then(serde_json::Value::as_str) {
@@ -440,7 +443,11 @@ impl Hub {
         let (replay, held) = {
             let ring = self.inner.ring.lock().expect("ring");
             let replay = ring.since(since);
-            let held = if replay.is_err() { ring.all() } else { Vec::new() };
+            let held = if replay.is_err() {
+                ring.all()
+            } else {
+                Vec::new()
+            };
             (replay, held)
         };
         let now = self.inner.clock.now_ms();

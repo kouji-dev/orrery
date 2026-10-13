@@ -39,11 +39,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum::extract::Query;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event as SseEvent, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::extract::Query;
 use axum::routing::{get, post};
 use futures_util::StreamExt;
 use orrery_proto::{Request, SessionId, UserInput};
@@ -367,7 +367,11 @@ impl EventsQuery {
         Declared {
             client: self.client.clone(),
             draws: self.draws.as_deref().map(|d| {
-                d.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
+                d.split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .collect()
             }),
         }
     }
@@ -423,9 +427,8 @@ async fn events(
     // The replay and the subscription overlap by however many frames landed
     // between the two calls. Numbers a client already has are dropped here
     // rather than deduplicated there.
-    let live = live_frames(client).filter(move |frame| {
-        std::future::ready(last.is_none_or(|last| frame.seq > last))
-    });
+    let live = live_frames(client)
+        .filter(move |frame| std::future::ready(last.is_none_or(|last| frame.seq > last)));
     let stream = futures_util::stream::iter(replay)
         .chain(live)
         // The guard rides the stream: the client leaves when the stream drops.
@@ -465,7 +468,11 @@ async fn control_rpc(
             return if state.sessions.stop() {
                 axum::Json(serde_json::json!({ "stopping": true })).into_response()
             } else {
-                (StatusCode::NOT_FOUND, "this listener cannot be stopped over the wire").into_response()
+                (
+                    StatusCode::NOT_FOUND,
+                    "this listener cannot be stopped over the wire",
+                )
+                    .into_response()
             };
         }
         Some(NODE_STOP) => {

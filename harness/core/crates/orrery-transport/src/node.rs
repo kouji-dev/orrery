@@ -165,7 +165,10 @@ pub trait SessionFactory: Send + Sync {
         if spec.is_bare() {
             return self.create();
         }
-        Err("this listener starts bare sessions only; `orrery node` starts one on a repository".to_owned())
+        Err(
+            "this listener starts bare sessions only; `orrery node` starts one on a repository"
+                .to_owned(),
+        )
     }
 }
 
@@ -421,7 +424,9 @@ impl Sessions {
             .lock()
             .expect("sessions")
             .shift_remove(id)
-            .ok_or_else(|| format!("this node has no session `{id}`; `sessions.list` names them"))?;
+            .ok_or_else(|| {
+                format!("this node has no session `{id}`; `sessions.list` names them")
+            })?;
         if let Some(on_end) = &gone.on_end {
             on_end();
         }
@@ -453,7 +458,10 @@ impl Sessions {
             }
             SESSIONS_END => {
                 let Some(id) = raw.get("session").and_then(serde_json::Value::as_str) else {
-                    return Some(Reply::err(req_id, "sessions.end names the `session` to end"));
+                    return Some(Reply::err(
+                        req_id,
+                        "sessions.end names the `session` to end",
+                    ));
                 };
                 Some(match self.end(id) {
                     Ok(()) => Reply::ok(req_id, serde_json::json!({ "ended": id })),
@@ -647,7 +655,11 @@ mod tests {
         let why = table.find(Some(&SessionId::new().to_string())).unwrap_err();
         assert!(why.contains("sessions.list"), "{why}");
         assert_eq!(table.find(Some(&only)).unwrap().id, only);
-        assert_eq!(table.find(None).unwrap().id, only, "naming none still picks it");
+        assert_eq!(
+            table.find(None).unwrap().id,
+            only,
+            "naming none still picks it"
+        );
     }
 
     #[tokio::test]
@@ -722,12 +734,18 @@ mod tests {
             .await
             .unwrap();
         assert!(!again.ok);
-        assert!(table.node_request(&serde_json::json!({ "t": "turn.submit" })).await.is_none());
+        assert!(
+            table
+                .node_request(&serde_json::json!({ "t": "turn.submit" }))
+                .await
+                .is_none()
+        );
     }
 
     #[tokio::test]
     async fn a_listener_with_one_session_refuses_a_repo() {
-        let table = Sessions::single(session(&SessionId::new().to_string(), "a")).with_factory(Arc::new(Factory));
+        let table = Sessions::single(session(&SessionId::new().to_string(), "a"))
+            .with_factory(Arc::new(Factory));
         let reply = table
             .node_request(&serde_json::json!({ "t": "sessions.new", "id": "r", "repo": "/x" }))
             .await
@@ -752,7 +770,39 @@ mod tests {
             result: None,
         }]);
         assert_eq!(hub.state(), crate::RunState::Done);
-        assert_eq!(hub.last_seq(), Some(2), "bridged frames are numbered by this hub");
+        assert_eq!(
+            hub.last_seq(),
+            Some(2),
+            "bridged frames are numbered by this hub"
+        );
+    }
+
+    #[test]
+    fn a_session_failed_outside_a_run_reads_failed_until_one_starts() {
+        let hub = Hub::new("s");
+        hub.publish_agui(vec![orrery_agui::AguiEvent::RunFinished {
+            thread_id: "s".into(),
+            run_id: "r".into(),
+            result: None,
+        }]);
+        hub.mark_failed();
+        assert_eq!(hub.state(), crate::RunState::Failed);
+        let table = Sessions::new();
+        table.insert(NodeSession::new(
+            "s",
+            hub.clone(),
+            Arc::new(|_: Request| Ok(serde_json::Value::Null)),
+        ));
+        assert_eq!(
+            table.list()[0].state,
+            "failed",
+            "the listing (and the heartbeat) say so"
+        );
+        hub.publish_agui(vec![orrery_agui::AguiEvent::RunStarted {
+            thread_id: "s".into(),
+            run_id: "r2".into(),
+        }]);
+        assert_eq!(hub.state(), crate::RunState::Running);
     }
 
     #[tokio::test]

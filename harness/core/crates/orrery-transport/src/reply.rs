@@ -144,9 +144,13 @@ mod tests {
 
     #[test]
     fn a_reply_and_a_frame_tell_themselves_apart() {
-        let reply = serde_json::to_string(&Reply::ok(Some("r1".into()), serde_json::json!(1))).unwrap();
+        let reply =
+            serde_json::to_string(&Reply::ok(Some("r1".into()), serde_json::json!(1))).unwrap();
         assert_eq!(reply, r#"{"t":"reply","reqId":"r1","ok":true,"value":1}"#);
-        assert!(matches!(serde_json::from_str::<Inbound>(&reply).unwrap(), Inbound::Reply(_)));
+        assert!(matches!(
+            serde_json::from_str::<Inbound>(&reply).unwrap(),
+            Inbound::Reply(_)
+        ));
         let frame = Frame::new(
             3,
             orrery_agui::AguiEvent::StateSnapshot {
@@ -154,6 +158,8 @@ mod tests {
             },
         );
         let text = serde_json::to_string(&frame).unwrap();
-        assert!(matches!(serde_json::from_str::<Inbound>(&text).unwrap(), Inbound::Frame(f) if f.seq == 3));
+        assert!(
+            matches!(serde_json::from_str::<Inbound>(&text).unwrap(), Inbound::Frame(f) if f.seq == 3)
+        );
     }
 }

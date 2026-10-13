@@ -22,10 +22,10 @@ use std::sync::Arc;
 
 use crate::error::TransportError;
 use crate::frame::{Codec, Hello, WireFormat, read_body, write_body};
-use crate::reply::Inbound;
 use crate::listener::ControlHandler;
 use crate::listener::http::Declared;
 use crate::node::{NodeSession, Sessions, with_history};
+use crate::reply::Inbound;
 use crate::{ClientStream, Hub};
 
 /// What the server says back to a [`Hello`]. Always JSON, like the `Hello`.
@@ -246,10 +246,9 @@ where
                     Some(reply) => reply,
                     None => match serde_json::from_value::<Request>(raw) {
                         Ok(request) => crate::reply::answer_request(&mine, request),
-                        Err(e) => crate::reply::Reply::err(
-                            None,
-                            format!("not a control request: {e}"),
-                        ),
+                        Err(e) => {
+                            crate::reply::Reply::err(None, format!("not a control request: {e}"))
+                        }
                     },
                 },
                 Err(e) => crate::reply::Reply::err(None, format!("not a control request: {e}")),
