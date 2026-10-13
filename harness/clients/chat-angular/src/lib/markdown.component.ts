@@ -28,10 +28,10 @@ import { renderMarkdown } from "@kouji-ui/components";
       :host { display: block; line-height: 21.7px; overflow-wrap: anywhere; }
       .prose :is(p, ul, ol) { margin: 0 0 6px; }
       .prose :is(p, ul, ol):last-child { margin-bottom: 0; }
-      .prose code { padding: 1px 5px; background: var(--oc-panel-2); border-radius: 4px; color: var(--oc-ink-2); font: 12.5px var(--oc-font-mono); }
-      .prose a { color: var(--oc-accent-ink); }
-      .code { margin: 6px 0; padding: 9px 11px; border-radius: var(--oc-r-sm); background: var(--oc-code-bg); border: 1px solid var(--oc-hair); font: 12.5px/18px var(--oc-font-mono); overflow-x: auto; white-space: pre; }
-      .caret { color: var(--oc-accent-ink); animation: oc-blink 1s steps(1) infinite; }
+      .prose code { padding: 1px 5px; background: var(--panel-2); border-radius: 4px; color: var(--ink-2); font: 12.5px var(--font-mono); }
+      .prose a { color: var(--accent-ink); }
+      .code { margin: 6px 0; padding: 9px 11px; border-radius: var(--r-sm); background: var(--well); border: 1px solid var(--hair); font: 12.5px/18px var(--font-mono); overflow-x: auto; white-space: pre; }
+      .caret { color: var(--accent-ink); animation: oc-blink 1s steps(1) infinite; }
       @keyframes oc-blink { 50% { opacity: 0 } }
     `,
   ],

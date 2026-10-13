@@ -25,6 +25,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  afterNextRender,
   ElementRef,
   booleanAttribute,
   computed,
@@ -55,7 +56,7 @@ import { holdsFocus } from "./focus";
 import { OrreryMarkComponent } from "./mark.component";
 import { chatHead } from "./head";
 import { footerNode } from "./rail";
-import { type ChatTheme, TOKENS_CSS, animTheme } from "./tokens";
+import { type ChatTheme, TOKENS_CSS, animTheme, hostTheme, pageTheme } from "./theme";
 import { OrreryTranscriptItemComponent } from "./transcript-item.component";
 import { OrreryUiNodeComponent, type UiAction } from "./ui-node.component";
 
@@ -83,7 +84,7 @@ function prefersDark(): boolean {
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    "[attr.data-orrery-theme]": "theme()",
+    "[attr.data-theme]": "hostTheme(theme())",
     "[attr.data-layout]": "layoutMode()",
     "[attr.aria-busy]": "!state()?.connected()",
   },
@@ -248,55 +249,55 @@ function prefersDark(): boolean {
   styles: [
     TOKENS_CSS,
     `
-      :host { display: flex; flex-direction: column; min-height: 0; height: 100%; background: var(--oc-bg); container-type: inline-size; }
-      .banner { display: flex; align-items: center; gap: 10px; min-height: 44px; flex-shrink: 0; padding: 0 20px; border-bottom: 1px solid var(--oc-hair); background: var(--oc-panel-2); flex-wrap: wrap; }
+      :host { display: flex; flex-direction: column; min-height: 0; height: 100%; background: var(--bg); container-type: inline-size; }
+      .banner { display: flex; align-items: center; gap: 10px; min-height: 44px; flex-shrink: 0; padding: 0 20px; border-bottom: 1px solid var(--hair); background: var(--panel-2); flex-wrap: wrap; }
       .facts { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
       .name { font-weight: 500; white-space: nowrap; }
-      .where { font: 12px var(--oc-font-mono); color: var(--oc-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .untrusted { font-size: 12px; color: var(--oc-attn); }
+      .where { font: 12px var(--font-mono); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .untrusted { font-size: 12px; color: var(--sem-attn); }
       .chips { display: flex; align-items: center; gap: 8px; }
-      .agent-chip { padding: 3px 8px; border-radius: var(--oc-r-pill); border: 1px solid color-mix(in oklch, var(--oc-accent), transparent 55%); background: color-mix(in oklch, var(--oc-accent), transparent 88%); color: var(--oc-accent-ink); font: 12px/12px var(--oc-font-mono); }
-      .state { font-size: 12px; color: var(--oc-ink-3); }
-      .state[data-state="thinking"], .state[data-state="executing"], .state[data-state="loading"] { color: var(--oc-live); }
-      .state[data-state="waiting"] { color: var(--oc-attn); }
-      .state[data-state="error"] { color: var(--oc-del); }
-      .state[data-state="done"] { color: var(--oc-add); }
-      .cost { margin-left: auto; font: 12px var(--oc-font-mono); color: var(--oc-ink-4); }
-      .banner-error { padding: 6px 20px; font-size: 13px; color: var(--oc-del); border-bottom: 1px solid var(--oc-hair); }
+      .agent-chip { padding: 3px 8px; border-radius: var(--r-pill); border: 1px solid color-mix(in oklch, var(--accent), transparent 55%); background: color-mix(in oklch, var(--accent), transparent 88%); color: var(--accent-ink); font: 12px/12px var(--font-mono); }
+      .state { font-size: 12px; color: var(--ink-3); }
+      .state[data-state="thinking"], .state[data-state="executing"], .state[data-state="loading"] { color: var(--sem-live); }
+      .state[data-state="waiting"] { color: var(--sem-attn); }
+      .state[data-state="error"] { color: var(--sem-del); }
+      .state[data-state="done"] { color: var(--sem-add); }
+      .cost { margin-left: auto; font: 12px var(--font-mono); color: var(--ink-4); }
+      .banner-error { padding: 6px 20px; font-size: 13px; color: var(--sem-del); border-bottom: 1px solid var(--hair); }
       .body { flex: 1; min-height: 0; display: flex; }
       .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
       .thread { flex: 1; overflow: auto; padding: 18px 40px 24px; overscroll-behavior: contain; }
       .column { max-width: 768px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
-      .state-note { padding: 24px 0; text-align: center; color: var(--oc-ink-3); font-size: 13px; }
-      .state-note code { font: 12px var(--oc-font-mono); }
-      .failed { padding: 10px 12px; border: 1px solid color-mix(in oklch, var(--oc-del), transparent 60%); border-radius: var(--oc-r-md); background: color-mix(in oklch, var(--oc-del), transparent 90%); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
-      .failed .hint { color: var(--oc-ink-3); font-size: 12px; }
+      .state-note { padding: 24px 0; text-align: center; color: var(--ink-3); font-size: 13px; }
+      .state-note code { font: 12px var(--font-mono); }
+      .failed { padding: 10px 12px; border: 1px solid color-mix(in oklch, var(--sem-del), transparent 60%); border-radius: var(--r-md); background: color-mix(in oklch, var(--sem-del), transparent 90%); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+      .failed .hint { color: var(--ink-3); font-size: 12px; }
       .refused kj-alert-description { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
-      .refused .hint { color: var(--oc-ink-3); font-size: 12px; }
-      .overlay { position: absolute; inset: 0 0 auto 0; max-height: 70%; overflow: auto; z-index: 2; padding: 14px 40px; background: var(--oc-panel); border-bottom: 1px solid var(--oc-hair); box-shadow: 0 8px 24px -10px rgba(0, 0, 0, .65); display: flex; flex-direction: column; gap: 8px; }
-      .overlay-keys { font: 12px var(--oc-font-mono); color: var(--oc-ink-4); }
-      .jump { position: absolute; left: 50%; transform: translateX(-50%); bottom: 132px; padding: 3px 10px; border-radius: var(--oc-r-pill); border: 1px solid var(--oc-hair); background: var(--oc-panel-2); color: var(--oc-ink-2); font: 12px var(--oc-font-mono); cursor: pointer; }
-      .dockwrap { flex-shrink: 0; padding: 10px 40px 12px; border-top: 1px solid var(--oc-hair); background: var(--oc-panel); }
+      .refused .hint { color: var(--ink-3); font-size: 12px; }
+      .overlay { position: absolute; inset: 0 0 auto 0; max-height: 70%; overflow: auto; z-index: 2; padding: 14px 40px; background: var(--panel); border-bottom: 1px solid var(--hair); box-shadow: 0 8px 24px -10px rgba(0, 0, 0, .65); display: flex; flex-direction: column; gap: 8px; }
+      .overlay-keys { font: 12px var(--font-mono); color: var(--ink-4); }
+      .jump { position: absolute; left: 50%; transform: translateX(-50%); bottom: 132px; padding: 3px 10px; border-radius: var(--r-pill); border: 1px solid var(--hair); background: var(--panel-2); color: var(--ink-2); font: 12px var(--font-mono); cursor: pointer; }
+      .dockwrap { flex-shrink: 0; padding: 10px 40px 12px; border-top: 1px solid var(--hair); background: var(--panel); }
       .dockwrap .column { gap: 8px; }
-      .queue { list-style: none; margin: 0; padding: 0; font: 12px var(--oc-font-mono); color: var(--oc-ink-2); }
-      .queue .q { color: var(--oc-ink-4); }
-      .drop { border: 0; background: transparent; color: var(--oc-ink-4); cursor: pointer; font: inherit; }
+      .queue { list-style: none; margin: 0; padding: 0; font: 12px var(--font-mono); color: var(--ink-2); }
+      .queue .q { color: var(--ink-4); }
+      .drop { border: 0; background: transparent; color: var(--ink-4); cursor: pointer; font: inherit; }
       .input { display: flex; gap: 8px; align-items: center; }
       .input kj-prompt-input, .input .secret { flex: 1; min-width: 0; }
       .secret { display: flex; gap: 8px; align-items: center; }
-      .label-chip { font: 12px var(--oc-font-mono); color: var(--oc-accent-ink); white-space: nowrap; }
-      .footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font: 12px var(--oc-font-mono); color: var(--oc-ink-4); }
-      .footer .badge { width: 14px; height: 14px; box-sizing: border-box; display: grid; place-items: center; border-radius: 4px; background: color-mix(in oklch, var(--oc-tool), transparent 84%); border: 1px solid color-mix(in oklch, var(--oc-tool), transparent 64%); color: var(--oc-tool); font-size: 8.7px; }
-      .fmodel { color: var(--oc-ink-3); }
-      .mode { color: var(--oc-attn); }
+      .label-chip { font: 12px var(--font-mono); color: var(--accent-ink); white-space: nowrap; }
+      .footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font: 12px var(--font-mono); color: var(--ink-4); }
+      .footer .badge { width: 14px; height: 14px; box-sizing: border-box; display: grid; place-items: center; border-radius: 4px; background: color-mix(in oklch, var(--tool-claude), transparent 84%); border: 1px solid color-mix(in oklch, var(--tool-claude), transparent 64%); color: var(--tool-claude); font-size: 8.7px; }
+      .fmodel { color: var(--ink-3); }
+      .mode { color: var(--sem-attn); }
       .views { display: inline-flex; gap: 4px; }
-      .views button { border: 0; background: transparent; color: var(--oc-ink-3); font: inherit; cursor: pointer; padding: 0 3px; border-radius: 3px; }
-      .views button[aria-selected="true"] { background: var(--oc-ink-2); color: var(--oc-panel); }
-      .views button[data-state="done"] { color: var(--oc-add); }
-      .views button[data-state="failed"] { color: var(--oc-del); }
-      .views button[data-state="stopped"] { color: var(--oc-ink-4); }
+      .views button { border: 0; background: transparent; color: var(--ink-3); font: inherit; cursor: pointer; padding: 0 3px; border-radius: 3px; }
+      .views button[aria-selected="true"] { background: var(--ink-2); color: var(--panel); }
+      .views button[data-state="done"] { color: var(--sem-add); }
+      .views button[data-state="failed"] { color: var(--sem-del); }
+      .views button[data-state="stopped"] { color: var(--ink-4); }
       .note { margin-left: auto; }
-      .hint-row { font: 12px var(--oc-font-mono); color: var(--oc-ink-4); }
+      .hint-row { font: 12px var(--font-mono); color: var(--ink-4); }
       /* A phone (360–430 px): no side gutters, the banner wraps, the rail is the host's to hide. */
       @container (max-width: 600px) {
         .thread { padding: 12px 16px 16px; }
@@ -409,12 +410,23 @@ export class OrreryChatComponent {
     (this.inputNode()?.commands ?? []).map((c) => ({ name: c.name, label: c.name, description: [c.args, c.summary].filter(Boolean).join(" — ") })),
   );
   protected readonly firstPending = computed(() => this._state()?.pending()[0]?.id ?? null);
-  protected readonly markTheme = computed(() => animTheme(this.theme(), prefersDark()));
+  protected readonly hostTheme = hostTheme;
+  /** The page's theme above the chat (`data-theme`), followed as it changes: what `inherit` draws the mark in. */
+  private readonly page = signal<string | null>(null);
+  protected readonly markTheme = computed(() => animTheme(this.theme(), prefersDark(), this.page()));
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   constructor() {
     const destroy = inject(DestroyRef);
+    afterNextRender(() => {
+      const read = () => this.page.set(pageTheme(this.host.nativeElement.parentElement));
+      read();
+      if (typeof MutationObserver !== "function") return;
+      const watch = new MutationObserver(read);
+      watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"], subtree: true });
+      destroy.onDestroy(() => watch.disconnect());
+    });
     destroy.onDestroy(() => this.owned?.stop());
     effect(() => {
       const shared = this.chatState();

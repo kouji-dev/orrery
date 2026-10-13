@@ -92,19 +92,19 @@ function editable(target: EventTarget | null): boolean {
   `,
   styles: [
     `
-      :host { display: block; outline: none; border: 1px solid color-mix(in oklch, var(--oc-attn), transparent 55%); border-radius: var(--oc-r-md); background: var(--oc-panel); overflow: hidden; container-type: inline-size; }
-      .head { display: flex; align-items: center; gap: 9px; padding: 8px 12px; background: color-mix(in oklch, var(--oc-attn), transparent 88%); border-bottom: 1px solid color-mix(in oklch, var(--oc-attn), transparent 70%); }
-      .pulse { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--oc-attn); animation: oc-pulse 1.1s ease-in-out infinite; }
+      :host { display: block; outline: none; border: 1px solid color-mix(in oklch, var(--sem-attn), transparent 55%); border-radius: var(--r-md); background: var(--panel); overflow: hidden; container-type: inline-size; }
+      .head { display: flex; align-items: center; gap: 9px; padding: 8px 12px; background: color-mix(in oklch, var(--sem-attn), transparent 88%); border-bottom: 1px solid color-mix(in oklch, var(--sem-attn), transparent 70%); }
+      .pulse { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--sem-attn); animation: oc-pulse 1.1s ease-in-out infinite; }
       .title { font-size: 13px; font-weight: 500; }
-      .meta { margin-left: auto; display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--oc-ink-3); min-width: 0; }
-      .left, .queued { font: 12px var(--oc-font-mono); color: var(--oc-ink-4); white-space: nowrap; }
+      .meta { margin-left: auto; display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--ink-3); min-width: 0; }
+      .left, .queued { font: 12px var(--font-mono); color: var(--ink-4); white-space: nowrap; }
       .every { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .body { padding: 12px; display: flex; flex-direction: column; gap: 12px; }
-      .cmd { padding: 9px 11px; border-radius: var(--oc-r-sm); background: var(--oc-code-bg); border: 1px solid var(--oc-hair); font: 13px/18px var(--oc-font-mono); overflow-wrap: anywhere; }
-      .detail { color: var(--oc-ink-4); font-size: 12px; }
+      .cmd { padding: 9px 11px; border-radius: var(--r-sm); background: var(--well); border: 1px solid var(--hair); font: 13px/18px var(--font-mono); overflow-wrap: anywhere; }
+      .detail { color: var(--ink-4); font-size: 12px; }
       .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
       .keys { margin-left: auto; display: flex; gap: 6px; }
-      .wait { font: 12px var(--oc-font-mono); color: var(--oc-ink-3); }
+      .wait { font: 12px var(--font-mono); color: var(--ink-3); }
       @keyframes oc-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .55 } }
       /* A phone: the answers are full-width, 48 px tall, the keys hidden (no keyboard). */
       @container (max-width: 480px) {

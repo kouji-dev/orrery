@@ -55,11 +55,11 @@ function reducedMotion(): boolean {
     `
       :host { display: inline-grid; place-items: center; flex-shrink: 0; }
       img { display: block; width: 100%; height: 100%; }
-      .glyph { font: 12px var(--oc-font-mono); color: var(--oc-accent-ink); line-height: 1; }
-      .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--oc-live); animation: oc-pulse 1.4s ease-in-out infinite; }
-      .dot[data-state="idle"], .dot[data-state="done"] { background: var(--oc-ink-4); animation: none; }
-      .dot[data-state="waiting"] { background: var(--oc-attn); }
-      .dot[data-state="error"] { background: var(--oc-del); }
+      .glyph { font: 12px var(--font-mono); color: var(--accent-ink); line-height: 1; }
+      .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sem-live); animation: oc-pulse 1.4s ease-in-out infinite; }
+      .dot[data-state="idle"], .dot[data-state="done"] { background: var(--ink-4); animation: none; }
+      .dot[data-state="waiting"] { background: var(--sem-attn); }
+      .dot[data-state="error"] { background: var(--sem-del); }
       @keyframes oc-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .55 } }
     `,
   ],

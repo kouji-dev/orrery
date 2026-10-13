@@ -11,7 +11,7 @@ import { KjProgressBarComponent } from "@kouji-ui/components";
 
 import type { ChatState } from "./chat-state";
 import { type RailModel, rail } from "./rail";
-import { type ChatTheme, TOKENS_CSS } from "./tokens";
+import { type ChatTheme, TOKENS_CSS, hostTheme } from "./theme";
 
 const EMPTY: RailModel = {
   todos: [],
@@ -35,7 +35,7 @@ const EMPTY: RailModel = {
   standalone: true,
   imports: [KjProgressBarComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { role: "complementary", "aria-label": "Session", "[attr.data-orrery-theme]": "theme()" },
+  host: { role: "complementary", "aria-label": "Session", "[attr.data-theme]": "hostTheme(theme())" },
   template: `
     @let r = model();
     @if (r.setup; as su) {
@@ -144,62 +144,62 @@ const EMPTY: RailModel = {
   styles: [
     TOKENS_CSS,
     `
-      :host { display: flex; flex-direction: column; width: 300px; flex-shrink: 0; border-left: 1px solid var(--oc-hair); background: var(--oc-panel); overflow: auto; }
-      section { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--oc-hair); }
+      :host { display: flex; flex-direction: column; width: 300px; flex-shrink: 0; border-left: 1px solid var(--hair); background: var(--panel); overflow: auto; }
+      section { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--hair); }
       section:last-child { border-bottom: 0; }
       .head { display: flex; align-items: center; gap: 6px; }
-      h2 { margin: 0; font-size: 10.5px; font-weight: 400; letter-spacing: 1.26px; text-transform: uppercase; color: var(--oc-ink-4); }
-      .count { margin-left: auto; font: 12px var(--oc-font-mono); color: var(--oc-ink-3); }
+      h2 { margin: 0; font-size: 10.5px; font-weight: 400; letter-spacing: 1.26px; text-transform: uppercase; color: var(--ink-4); }
+      .count { margin-left: auto; font: 12px var(--font-mono); color: var(--ink-3); }
       ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-      .todos li { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--oc-ink-2); }
-      .todos li[data-status="done"] { color: var(--oc-ink-3); }
-      .todos .g { width: 14px; font: 12px var(--oc-font-mono); color: var(--oc-ink-4); }
-      .todos li[data-status="done"] .g { color: var(--oc-add); }
-      .todos li[data-status="running"] .g { color: var(--oc-live); }
-      .todos li[data-status="failed"] .g { color: var(--oc-del); }
-      .empty, .note { margin: 0; font-size: 12px; color: var(--oc-ink-4); }
-      .live { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font: 11px var(--oc-font-mono); color: var(--oc-live); }
-      .live .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--oc-live); animation: oc-pulse 1.4s ease-in-out infinite; }
-      .change { display: flex; align-items: center; gap: 7px; width: 100%; padding: 1px 0; border: 0; background: transparent; color: inherit; text-align: left; font: 12px var(--oc-font-mono); cursor: pointer; border-radius: 4px; }
-      .change:hover .path, .change:focus-visible .path { color: var(--oc-ink); text-decoration: underline; }
-      .change:focus-visible { outline: 2px solid var(--oc-accent); outline-offset: 1px; }
-      .cdot { width: 5px; height: 5px; border-radius: 50%; background: var(--oc-change); flex-shrink: 0; }
-      .change[data-kind="added"] .cdot { background: var(--oc-add); }
-      .change[data-kind="deleted"] .cdot { background: var(--oc-del); }
-      .bin { margin-left: auto; color: var(--oc-ink-4); }
-      .totals { display: flex; gap: 6px; font: 12px var(--oc-font-mono); }
+      .todos li { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
+      .todos li[data-status="done"] { color: var(--ink-3); }
+      .todos .g { width: 14px; font: 12px var(--font-mono); color: var(--ink-4); }
+      .todos li[data-status="done"] .g { color: var(--sem-add); }
+      .todos li[data-status="running"] .g { color: var(--sem-live); }
+      .todos li[data-status="failed"] .g { color: var(--sem-del); }
+      .empty, .note { margin: 0; font-size: 12px; color: var(--ink-4); }
+      .live { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font: 11px var(--font-mono); color: var(--sem-live); }
+      .live .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sem-live); animation: oc-pulse 1.4s ease-in-out infinite; }
+      .change { display: flex; align-items: center; gap: 7px; width: 100%; padding: 1px 0; border: 0; background: transparent; color: inherit; text-align: left; font: 12px var(--font-mono); cursor: pointer; border-radius: 4px; }
+      .change:hover .path, .change:focus-visible .path { color: var(--ink); text-decoration: underline; }
+      .change:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+      .cdot { width: 5px; height: 5px; border-radius: 50%; background: var(--sem-change); flex-shrink: 0; }
+      .change[data-kind="added"] .cdot { background: var(--sem-add); }
+      .change[data-kind="deleted"] .cdot { background: var(--sem-del); }
+      .bin { margin-left: auto; color: var(--ink-4); }
+      .totals { display: flex; gap: 6px; font: 12px var(--font-mono); }
       .totals .add { margin-left: 0; }
       a.live { text-decoration: none; }
-      .live.ok { color: var(--oc-add); }
+      .live.ok { color: var(--sem-add); }
       .setup .sstate { font-size: 11px; }
-      .setup[data-state="err"] .sstate { color: var(--oc-del); }
-      .setup[data-state="ok"] .sstate { color: var(--oc-add); }
-      .steps li { display: flex; align-items: center; gap: 6px; font: 12px var(--oc-font-mono); color: var(--oc-ink-3); min-width: 0; }
-      .steps .g { width: 12px; color: var(--oc-add); flex-shrink: 0; }
-      .steps li.bad .g, .steps .exit { color: var(--oc-del); }
+      .setup[data-state="err"] .sstate { color: var(--sem-del); }
+      .setup[data-state="ok"] .sstate { color: var(--sem-add); }
+      .steps li { display: flex; align-items: center; gap: 6px; font: 12px var(--font-mono); color: var(--ink-3); min-width: 0; }
+      .steps .g { width: 12px; color: var(--sem-add); flex-shrink: 0; }
+      .steps li.bad .g, .steps .exit { color: var(--sem-del); }
       .steps .exit { margin-left: auto; flex-shrink: 0; }
       .steps .cmd { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .steps li.line { color: var(--oc-ink-4); }
-      .brief { margin: 0; font-size: 12px; color: var(--oc-attn); }
-      .error { margin: 0; font-size: 12px; color: var(--oc-del); }
-      .path { color: var(--oc-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .add { margin-left: auto; color: var(--oc-code-add-ink); }
-      .del { color: var(--oc-code-del-ink); }
+      .steps li.line { color: var(--ink-4); }
+      .brief { margin: 0; font-size: 12px; color: var(--sem-attn); }
+      .error { margin: 0; font-size: 12px; color: var(--sem-del); }
+      .path { color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .add { margin-left: auto; color: var(--code-add-ink); }
+      .del { color: var(--code-del-ink); }
       .agent { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-      .agent.child { padding-left: 16px; color: var(--oc-ink-3); }
-      .tree { color: var(--oc-ink-4); }
-      .state-dot { width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--oc-ink-4); flex-shrink: 0; }
-      .agent[data-state="thinking"] .state-dot, .agent[data-state="executing"] .state-dot, .agent[data-state="running"] .state-dot, .agent[data-state="loading"] .state-dot { background: var(--oc-live); border-color: var(--oc-live); animation: oc-pulse 1.4s ease-in-out infinite; }
-      .agent[data-state="waiting"] .state-dot { background: var(--oc-attn); border-color: var(--oc-attn); }
-      .agent[data-state="failed"] .state-dot, .agent[data-state="error"] .state-dot { background: var(--oc-del); border-color: var(--oc-del); }
-      .agent[data-state="done"] .state-dot { border-color: var(--oc-add); }
+      .agent.child { padding-left: 16px; color: var(--ink-3); }
+      .tree { color: var(--ink-4); }
+      .state-dot { width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--ink-4); flex-shrink: 0; }
+      .agent[data-state="thinking"] .state-dot, .agent[data-state="executing"] .state-dot, .agent[data-state="running"] .state-dot, .agent[data-state="loading"] .state-dot { background: var(--sem-live); border-color: var(--sem-live); animation: oc-pulse 1.4s ease-in-out infinite; }
+      .agent[data-state="waiting"] .state-dot { background: var(--sem-attn); border-color: var(--sem-attn); }
+      .agent[data-state="failed"] .state-dot, .agent[data-state="error"] .state-dot { background: var(--sem-del); border-color: var(--sem-del); }
+      .agent[data-state="done"] .state-dot { border-color: var(--sem-add); }
       .aname { font-weight: 500; }
       .child .aname { font-weight: 400; }
-      .astate { margin-left: auto; font: 12px var(--oc-font-mono); color: var(--oc-ink-4); }
-      .facts { display: flex; justify-content: space-between; font: 12px var(--oc-font-mono); color: var(--oc-ink-3); }
+      .astate { margin-left: auto; font: 12px var(--font-mono); color: var(--ink-4); }
+      .facts { display: flex; justify-content: space-between; font: 12px var(--font-mono); color: var(--ink-3); }
       .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-      .chip { padding: 2px 7px; border-radius: var(--oc-r-pill); border: 1px solid var(--oc-hair); background: var(--oc-panel-2); color: var(--oc-ink-2); font-size: 12px; }
-      .chip.here { border-color: color-mix(in oklch, var(--oc-accent), transparent 55%); background: color-mix(in oklch, var(--oc-accent), transparent 88%); color: var(--oc-accent-ink); }
+      .chip { padding: 2px 7px; border-radius: var(--r-pill); border: 1px solid var(--hair); background: var(--panel-2); color: var(--ink-2); font-size: 12px; }
+      .chip.here { border-color: color-mix(in oklch, var(--accent), transparent 55%); background: color-mix(in oklch, var(--accent), transparent 88%); color: var(--accent-ink); }
       @keyframes oc-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .55 } }
     `,
   ],
@@ -210,6 +210,7 @@ export class OrrerySessionRailComponent {
   /** Where else the session is open, the last being this screen: `["cloud-orrery-1 · tmux", "this browser"]`. */
   readonly openIn = input<readonly string[]>([]);
   readonly theme = input<ChatTheme>("inherit");
+  protected readonly hostTheme = hostTheme;
   /**
    * The machine the session runs on, for "streaming from …"; `null` for
    * none (a local session). Unset, it is read off `openIn` (its first entry,

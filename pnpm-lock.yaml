@@ -287,6 +287,9 @@ importers:
       '@orrery/protocol':
         specifier: workspace:*
         version: link:../../protocol
+      '@orrery/styles':
+        specifier: workspace:*
+        version: link:../../../ui/styles
       tslib:
         specifier: ^2.8.1
         version: 2.8.1
