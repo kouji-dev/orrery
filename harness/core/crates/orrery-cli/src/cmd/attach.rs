@@ -5,17 +5,27 @@
 //! handshake, the same frames and the same control RPC an external client uses.
 //! Nothing it does is unavailable to `node dist/index.js`.
 //!
-//! # Both endpoints `serve` prints
+//! # What `attach` takes
 //!
-//! AG-UI's transport used to have one way in — `POST /run` — whose SSE body
-//! carries the frames of that run and nothing else, so an `attach` over
-//! `http://…` with nothing to submit would have sat on a connection that never
-//! delivered anything, and it was refused by name. `orrery-transport` now
-//! serves `GET /events`: a passive subscribe over the same hub, the same
-//! frames, the same `since`. Both endpoints therefore work here, and below
-//! [`connect`] a renderer cannot tell a pipe from an SSE body. Only `inproc:`
-//! is refused, because that is this process's own kernel and there is nothing
-//! to connect to.
+//! | Argument | What it is |
+//! |---|---|
+//! | nothing | this machine's node, its first session |
+//! | `<session>` / `new` | that session on this machine's node (`local/<session>` too) |
+//! | `<machine>/<session>`, `<machine>/` | a session on another machine, through the relay |
+//! | `http(s)://[token@]host:port` | a node or `serve` listener: its WebSocket, `/ws` |
+//! | `ws(s)://host:port[/path]` | a WebSocket as given (`/ws` when there is no path) |
+//! | `wss://<relay>/client/<machine>/<session>` | a relayed session, by URL |
+//! | `pipe:<name>` | a node or `serve` pipe |
+//!
+//! Anything with a scheme (`x://`) is an endpoint, never a machine name, and
+//! a name with a `:` but no scheme is refused with the URL it probably
+//! meant. An `http://` URL is a listener, not a route: the HTTP listener
+//! serves `/run`, `/events`, `/control` and `/ws` on one port (decision
+//! 0045), and `attach` speaks the WebSocket there, so the URL alone gets the
+//! whole TUI, a refusal that says why, and replies to every request. A URL
+//! picks a session with `?session=<id|new>` (`ws://host:port/ws?session=new`).
+//! Only `inproc:` is refused, because that is this process's own kernel and
+//! there is nothing to connect to.
 //!
 //! # A session on this machine's node
 //!
@@ -43,11 +53,11 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use orrery_agui::Frame;
-use orrery_client::{AguiSession, Endpoint};
 use orrery_agui::AguiEvent;
+use orrery_agui::Frame;
+use orrery_client::Endpoint;
 use orrery_client_host::{Control, Frames, NoControl, RenderCtx};
-use orrery_proto::{ReqId, Request, Seq, SessionId, TurnId, UserInput};
+use orrery_proto::{ReqId, Request, SessionId, TurnId, UserInput};
 use orrery_transport::frame::Hello;
 use orrery_transport::listener::pipe::{self, PipeClient};
 use orrery_transport::listener::ws;
@@ -61,8 +71,18 @@ use crate::ui;
 /// What `attach` was pointed at.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
-    /// An endpoint, as `serve` printed it.
+    /// `pipe:<name>` or `inproc:`, as `serve` printed it.
     Endpoint(String),
+    /// A WebSocket: a node's or `serve`'s `/ws`, or a relay's
+    /// `/client/<machine>/<session>`.
+    Socket {
+        /// `ws(s)://host:port/path[?query]`, without the token.
+        url: String,
+        /// A token written into the URL (`http://<token>@host`).
+        token: Option<String>,
+        /// What the person typed, for a message that names it.
+        given: String,
+    },
     /// A session on this machine's node: `None` is its first, `new` a new one.
     Local(Option<String>),
     /// A session on another machine, through the relay.
@@ -74,11 +94,28 @@ pub enum Target {
     },
 }
 
+/// The forms `attach` takes, for a message that refuses one.
+const FORMS: [(&str, &str); 4] = [
+    (
+        "a session on this machine's node",
+        "orrery attach <session> | new",
+    ),
+    (
+        "a session on another machine",
+        "orrery attach <machine>/<session>",
+    ),
+    ("a node's listener", "orrery attach http://127.0.0.1:<port>"),
+    (
+        "a relayed session by URL",
+        "orrery attach wss://<relay>/client/<machine>/<session>",
+    ),
+];
+
 /// Read `attach`'s argument (module docs).
 ///
 /// # Errors
 ///
-/// None today; kept for the address forms still to come.
+/// A scheme `attach` does not speak, or a `host:port` without one.
 pub fn target(arg: Option<&str>) -> Result<Target, String> {
     // Nothing named is this machine's node, never `$ORRERY_ENDPOINT`: that
     // variable is the channel a host hands the client it spawned, and a
@@ -87,16 +124,30 @@ pub fn target(arg: Option<&str>) -> Result<Target, String> {
     let Some(arg) = arg.map(str::trim).filter(|a| !a.is_empty()) else {
         return Ok(Target::Local(None));
     };
-    if ["pipe:", "http://", "https://", "inproc:"]
-        .iter()
-        .any(|p| arg.starts_with(p))
-    {
+    if ["pipe:", "inproc:"].iter().any(|p| arg.starts_with(p)) || arg == "inproc" {
         return Ok(Target::Endpoint(arg.to_owned()));
+    }
+    // A scheme makes it an endpoint, whatever follows: `ws://x` is not a
+    // machine called `ws:`.
+    if arg.contains("://") {
+        let (url, token) = socket_url(arg)?;
+        return Ok(Target::Socket {
+            url,
+            token,
+            given: arg.to_owned(),
+        });
     }
     let (machine, session) = match arg.split_once('/') {
         Some((machine, session)) => (Some(machine), session),
         None => (None, arg),
     };
+    // Machine names and session ids have no `:`; `127.0.0.1:7400` is a
+    // listener without its scheme.
+    if arg.contains(':') {
+        return Err(format!(
+            "`{arg}` is neither a session nor a machine: an address needs its scheme, `http://{arg}`"
+        ));
+    }
     let session = session.trim();
     let session = (!session.is_empty()).then(|| session.to_owned());
     if let Some(machine) = machine
@@ -108,6 +159,41 @@ pub fn target(arg: Option<&str>) -> Result<Target, String> {
         });
     }
     Ok(Target::Local(session))
+}
+
+/// The WebSocket a URL means, and the token written into it.
+///
+/// `http` becomes `ws` and `https` `wss`; a URL with no path gets `/ws`, the
+/// path a node's (and `serve`'s) HTTP listener upgrades on. A path given is
+/// kept: `/ws`, a relay's `/client/<machine>/<session>`, or one a proxy maps.
+fn socket_url(arg: &str) -> Result<(String, Option<String>), String> {
+    let (scheme, rest) = arg.split_once("://").unwrap_or(("", arg));
+    let scheme = match scheme.to_ascii_lowercase().as_str() {
+        "http" | "ws" => "ws",
+        "https" | "wss" => "wss",
+        other => {
+            return Err(format!(
+                "`{other}://` is not something `attach` speaks: it takes http(s):// or ws(s):// (or pipe:<name>)"
+            ));
+        }
+    };
+    let split = rest.find(['/', '?']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(split);
+    let (token, host) = match authority.rsplit_once('@') {
+        Some((token, host)) => (Some(token.to_owned()).filter(|t| !t.is_empty()), host),
+        None => (None, authority),
+    };
+    if host.is_empty() {
+        return Err(format!("`{arg}` names no host: `http://127.0.0.1:<port>`"));
+    }
+    let tail = if tail.is_empty() || tail == "/" {
+        "/ws".to_owned()
+    } else if let Some(query) = tail.strip_prefix("/?").or_else(|| tail.strip_prefix('?')) {
+        format!("/ws?{query}")
+    } else {
+        tail.to_owned()
+    };
+    Ok((format!("{scheme}://{host}{tail}"), token))
 }
 
 /// Whether a `machine/` prefix names this machine.
@@ -134,39 +220,67 @@ pub fn dispatch(
         .map(str::to_owned)
         .or_else(|| std::env::var("ORRERY_NODE_TOKEN").ok())
         .filter(|t| !t.trim().is_empty());
-    let mut relayed = None;
-    let (endpoint, session) = match target(endpoint).unwrap_or_else(|e| fail(Exit::Usage, e)) {
-        Target::Endpoint(endpoint) => (endpoint, None),
-        Target::Remote { machine, session } => {
-            relayed = Some(relay_route(&machine, session.as_deref()));
-            // A placeholder the parser takes; the relay route is used below.
-            ("http://relay.invalid".to_owned(), session)
-        }
-        Target::Local(session) => {
-            let Some(node) = crate::cmd::node::running(&crate::cmd::node::node_dir()) else {
-                fail_with(
+    let target = target(endpoint).unwrap_or_else(|e| refuse_target(&e));
+    let (conn, session, token) =
+        match target {
+            Target::Endpoint(endpoint) => {
+                match endpoint.parse::<Endpoint>().unwrap_or_else(|e| fail(Exit::Usage, e)) {
+                Endpoint::Pipe { name } => (Conn::Pipe(name), None, token),
+                _ => fail_with(
                     Exit::Usage,
-                    &Report::failure("no node is running on this machine")
-                        .step("start one", "orrery node up")
-                        .step("or attach to an endpoint", "orrery attach pipe:<name>"),
-                );
-            };
-            (node.pipe, session)
-        }
-    };
-    let endpoint = endpoint
-        .parse::<Endpoint>()
-        .unwrap_or_else(|e| fail(Exit::Usage, e));
-    if matches!(endpoint, Endpoint::Inproc) {
-        fail_with(
-            Exit::Usage,
-            &Report::failure(
-                "`inproc:` is this process's own kernel, so there is nothing to attach to",
-            )
-            .step("run one here", "orrery")
-            .step("or attach to one somebody else started", "orrery serve"),
-        );
-    }
+                    &Report::failure(
+                        "`inproc:` is this process's own kernel, so there is nothing to attach to",
+                    )
+                    .step("run one here", "orrery")
+                    .step("or attach to one somebody else started", "orrery serve"),
+                ),
+            }
+            }
+            Target::Socket {
+                url,
+                token: in_url,
+                given,
+            } => {
+                // A relay's route wants the client token `orrery login` stored;
+                // a node's listener wants its own (or none on loopback).
+                let relayed = url.contains("/client/");
+                let token = in_url.or(token).or_else(|| {
+                    relayed
+                        .then(crate::cmd::cloud::client_login)
+                        .flatten()
+                        .map(|l| l.token)
+                });
+                let route = WsRoute {
+                    url,
+                    token,
+                    label: given,
+                    relayed,
+                };
+                (Conn::Ws(route), None, None)
+            }
+            Target::Remote { machine, session } => (
+                Conn::Ws(relay_route(&machine, session.as_deref())),
+                session,
+                None,
+            ),
+            Target::Local(session) => {
+                let Some(node) = crate::cmd::node::running(&crate::cmd::node::node_dir()) else {
+                    fail_with(
+                        Exit::Usage,
+                        &Report::failure("no node is running on this machine")
+                            .step("start one", "orrery node up")
+                            .step("or attach to an endpoint", "orrery attach pipe:<name>"),
+                    );
+                };
+                match node.pipe.parse::<Endpoint>() {
+                    Ok(Endpoint::Pipe { name }) => (Conn::Pipe(name), session, token),
+                    _ => fail(
+                        Exit::Kernel,
+                        format!("the node's pipe `{}` is not a pipe", node.pipe),
+                    ),
+                }
+            }
+        };
 
     let catalog = crate::cmd::layers::clients_for_a_person(cli);
     let def = ui::resolve(
@@ -176,7 +290,7 @@ pub fn dispatch(
         ui::stdout_is_tty(),
         &catalog,
     )
-        .unwrap_or_else(|e| fail(Exit::Usage, e));
+    .unwrap_or_else(|e| fail(Exit::Usage, e));
 
     // At a terminal with nothing to submit: the whole TUI, keys and all.
     let person = !matches!(def.role, orrery_client_host::Role::Machine)
@@ -184,12 +298,7 @@ pub fn dispatch(
         && ui::stdin_is_tty()
         && ui::stdout_is_tty();
     if person {
-        if let Some(route) = &relayed {
-            interactive(&catalog, &def, &Conn::Relay(route.clone()), session, None, since);
-        }
-        if let Endpoint::Pipe { name } = &endpoint {
-            interactive(&catalog, &def, &Conn::Pipe(name.clone()), session, token, since);
-        }
+        interactive(&catalog, &def, &conn, session, token, since);
     }
 
     // A described client attaches on its own, over the endpoint it is handed in
@@ -236,9 +345,9 @@ pub fn dispatch(
             token,
             ..Hello::default()
         };
-        let source = match &relayed {
-            Some(route) => relay_connect(route, hello, submit.as_deref()).await,
-            None => connect(&endpoint, hello, submit.as_deref()).await,
+        let source = match &conn {
+            Conn::Ws(route) => ws_watch(route, hello, submit.as_deref()).await,
+            Conn::Pipe(name) => pipe_watch(name, hello, submit.as_deref()).await,
         };
         let mut frames = Attached {
             source,
@@ -250,6 +359,15 @@ pub fn dispatch(
         }
     });
     code.exit()
+}
+
+/// Refuse an argument `attach` cannot read, listing the forms it can.
+fn refuse_target(why: &str) -> ! {
+    let mut report = Report::failure(why.to_owned());
+    for (what, how) in FORMS {
+        report = report.step(what, how);
+    }
+    fail_with(Exit::Usage, &report)
 }
 
 /// A connected session, as frames a renderer can read.
@@ -276,67 +394,22 @@ impl Frames for Attached {
     }
 }
 
-/// Connect, replay from `since`, and submit if there is something to submit.
-///
-/// One function for both byte transports, because "no privileged client" is a
-/// claim about code paths rather than about features.
-async fn connect(endpoint: &Endpoint, hello: Hello, submit: Option<&str>) -> Source {
-    let since = hello.since;
-    match endpoint {
-        Endpoint::Pipe { name } => {
-            let mut client = pipe_connect(name, hello).await;
-            if let Some(prompt) = submit {
-                let request = Request::TurnSubmit {
-                    id: ReqId::new(),
-                    // The session this connection is on; a pipe connection's
-                    // requests go to it whichever id they name.
-                    session: client
-                        .ack()
-                        .session
-                        .as_deref()
-                        .and_then(|s| s.parse().ok())
-                        .unwrap_or_else(SessionId::new),
-                    input: UserInput::text(prompt),
-                };
-                if let Err(e) = client.send(&request).await {
-                    fail(Exit::Kernel, format!("could not submit the turn: {e}"));
-                }
-            }
-            Source::Pipe(Box::new(client))
+/// Watch one run over a pipe, submitting first if asked.
+async fn pipe_watch(name: &str, hello: Hello, submit: Option<&str>) -> Source {
+    let mut client = pipe_connect(name, hello).await;
+    if let Some(prompt) = submit {
+        let request = Request::TurnSubmit {
+            id: ReqId::new(),
+            // The session this connection is on; a pipe connection's
+            // requests go to it whichever id they name.
+            session: ack_session(client.ack()),
+            input: UserInput::text(prompt),
+        };
+        if let Err(e) = client.send(&request).await {
+            fail(Exit::Kernel, format!("could not submit the turn: {e}"));
         }
-        Endpoint::Http { .. } => {
-            let mut session = match AguiSession::connect(endpoint).await {
-                Ok(session) => session,
-                Err(e) => fail_with(
-                    Exit::Kernel,
-                    &Report::failure(format!("could not reach `{endpoint}` ({e})"))
-                        .step("start one", "orrery serve")
-                        .note("a kernel that has stopped stops answering on its port"),
-                ),
-            };
-            // Subscribe *before* submitting, so a turn started here is not
-            // half-missed in the window between the two calls.
-            if let Err(e) = session.subscribe(since.map(Seq)).await {
-                fail(
-                    Exit::Kernel,
-                    format!("could not subscribe to `{endpoint}` ({e})"),
-                );
-            }
-            if let Some(prompt) = submit {
-                if let Err(e) = session.attach(SessionId::new(), since.map(Seq)).await {
-                    fail(
-                        Exit::Kernel,
-                        format!("could not attach to `{endpoint}`: {e}"),
-                    );
-                }
-                if let Err(e) = session.submit(UserInput::text(prompt)).await {
-                    fail(Exit::Kernel, format!("could not submit the turn: {e}"));
-                }
-            }
-            Source::Http(Box::new(session))
-        }
-        Endpoint::Inproc => unreachable!("refused in `dispatch`"),
     }
+    Source::Pipe(Box::new(client))
 }
 
 /// Connect over a pipe, or exit saying why not: refused (no token, a bad
@@ -378,9 +451,10 @@ fn interactive(
     // package's client says what its manifest says; one this build links
     // draws every element there is (decision 0040).
     let admitted = ui::admit(def, catalog).unwrap_or_else(|e| fail(Exit::Usage, e));
-    let draws: Vec<String> = admitted
-        .as_ref()
-        .map_or_else(|| catalog.known().iter().cloned().collect(), |a| a.draws.clone());
+    let draws: Vec<String> = admitted.as_ref().map_or_else(
+        || catalog.known().iter().cloned().collect(),
+        |a| a.draws.clone(),
+    );
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -411,7 +485,7 @@ fn interactive(
             });
             (session, LiveFrames::Pipe(frames))
         }
-        Conn::Relay(route) => {
+        Conn::Ws(route) => {
             let client = runtime.block_on(ws_connect(route, hello));
             let session = ack_session(client.ack());
             let (frames, requests) = client.into_split();
@@ -474,8 +548,8 @@ fn interactive(
 enum Conn {
     /// This machine's node, over its pipe.
     Pipe(String),
-    /// Another machine, through the relay.
-    Relay(RelayRoute),
+    /// A WebSocket: a node's listener, or another machine through the relay.
+    Ws(WsRoute),
 }
 
 /// The frames of a pipe or of a relayed WebSocket.
@@ -501,20 +575,22 @@ fn ack_session(ack: &orrery_transport::listener::pipe::HelloAck) -> SessionId {
         .unwrap_or_default()
 }
 
-/// A session on another machine, as the relay addresses it.
+/// A WebSocket to a session: a node's `/ws`, or a relay's route to one.
 #[derive(Clone, Debug)]
-pub struct RelayRoute {
-    /// `wss://<relay>/client/<machine-id>[/<session>]`.
+pub struct WsRoute {
+    /// `ws(s)://<node>/ws` or `wss://<relay>/client/<machine-id>[/<session>]`.
     pub url: String,
-    /// The client token `orrery login` stored.
-    pub token: String,
-    /// The machine, as the person named it.
-    pub machine: String,
+    /// The node's token, or the client token `orrery login` stored.
+    pub token: Option<String>,
+    /// What the person named: a machine, or the URL they typed.
+    pub label: String,
+    /// Through the relay, so "is it online?" is the useful question.
+    pub relayed: bool,
 }
 
 /// Resolve `<machine>/<session>` through Orrery Cloud, or exit saying how to
 /// sign in or which machines there are.
-fn relay_route(machine: &str, session: Option<&str>) -> RelayRoute {
+fn relay_route(machine: &str, session: Option<&str>) -> WsRoute {
     let Some(login) = crate::cmd::cloud::client_login() else {
         fail_with(
             Exit::Usage,
@@ -534,47 +610,69 @@ fn relay_route(machine: &str, session: Option<&str>) -> RelayRoute {
         .unwrap_or_else(|e| {
             fail_with(
                 Exit::Kernel,
-                &Report::failure(format!("could not list your machines ({e})"))
-                    .step("sign in again if the token was revoked", "orrery login https://<relay>"),
+                &Report::failure(format!("could not list your machines ({e})")).step(
+                    "sign in again if the token was revoked",
+                    "orrery login https://<relay>",
+                ),
             )
         });
     let found = crate::cmd::cloud::pick_machine(&machines, machine)
         .unwrap_or_else(|e| fail(Exit::Usage, e));
     let id = found["id"].as_str().unwrap_or(machine).to_owned();
     if found["presence"].as_str() == Some("offline") {
-        Report::warning(format!("`{machine}` looks offline; trying the relay anyway"))
-            .note("start its node there: `orrery node up`")
-            .eprint();
+        Report::warning(format!(
+            "`{machine}` looks offline; trying the relay anyway"
+        ))
+        .note("start its node there: `orrery node up`")
+        .eprint();
     }
     let session = session.map(|s| format!("/{s}")).unwrap_or_default();
-    RelayRoute {
+    WsRoute {
         url: format!(
             "{}/client/{id}{session}",
             orrery_relay::cloud::ws_url(&login.relay_url)
         ),
-        token: login.token,
-        machine: machine.to_owned(),
+        token: Some(login.token),
+        label: machine.to_owned(),
+        relayed: true,
     }
 }
 
-/// Connect through the relay, or exit saying why not.
-async fn ws_connect(route: &RelayRoute, hello: Hello) -> ws::WsClient {
-    match ws::connect(&route.url, hello, Some(&route.token)).await {
+/// Connect over a WebSocket, or exit saying what was tried and why not.
+async fn ws_connect(route: &WsRoute, hello: Hello) -> ws::WsClient {
+    match ws::connect(&route.url, hello, route.token.as_deref()).await {
         Ok(client) => client,
-        Err(orrery_transport::TransportError::Refused(why)) => fail(Exit::Usage, why),
-        Err(e) => fail_with(
+        Err(orrery_transport::TransportError::Refused(why)) if route.relayed => {
+            fail(Exit::Usage, why)
+        }
+        Err(e) if route.relayed => fail_with(
             Exit::Kernel,
             &Report::failure(format!(
                 "could not reach `{}` through the relay ({e})",
-                route.machine
+                route.label
             ))
             .step("is it online?", "orrery machines"),
         ),
+        Err(e) => {
+            let refused = matches!(e, orrery_transport::TransportError::Refused(_));
+            let mut report =
+                Report::failure(format!("could not attach to `{}` ({e})", route.label))
+                    .note(format!("tried the WebSocket `{}`", route.url));
+            if !refused {
+                report = report.note(
+                    "nothing answered there: is the node up? `orrery node status` prints its URL",
+                );
+            }
+            for (what, how) in FORMS {
+                report = report.step(what, how);
+            }
+            fail_with(if refused { Exit::Usage } else { Exit::Kernel }, &report)
+        }
     }
 }
 
-/// Watch one run through the relay, submitting first if asked.
-async fn relay_connect(route: &RelayRoute, hello: Hello, submit: Option<&str>) -> Source {
+/// Watch one run over a WebSocket, submitting first if asked.
+async fn ws_watch(route: &WsRoute, hello: Hello, submit: Option<&str>) -> Source {
     let client = ws_connect(route, hello).await;
     if let Some(prompt) = submit {
         let request = Request::TurnSubmit {
@@ -697,29 +795,16 @@ impl Control for Remote {
 enum Source {
     /// A named pipe or UDS.
     Pipe(Box<PipeClient<interprocess::local_socket::tokio::Stream>>),
-    /// HTTP + SSE, subscribed through `GET /events`.
-    Http(Box<AguiSession>),
-    /// A WebSocket through the relay.
+    /// A WebSocket: a node's `/ws`, or through the relay.
     Ws(Box<ws::WsClient>),
 }
 
 impl Source {
     /// The next frame, or `None` when the stream ends.
-    ///
-    /// A gap is reported and then stepped over: the frame that revealed it is
-    /// still good, and a renderer draws what arrives.
     async fn next(&mut self) -> Option<Frame> {
-        loop {
-            let next = match self {
-                Source::Pipe(client) => client.next_frame().await.map(Ok),
-                Source::Http(session) => session.next_frame().await,
-                Source::Ws(client) => client.next_frame().await.map(Ok),
-            };
-            match next? {
-                Ok(frame) => return Some(frame),
-                // A gap is narration, not an ending: the stream carries on.
-                Err(e) => Report::warning(e.to_string()).eprint(),
-            }
+        match self {
+            Source::Pipe(client) => client.next_frame().await,
+            Source::Ws(client) => client.next_frame().await,
         }
     }
 }
@@ -730,11 +815,20 @@ mod tests {
 
     #[test]
     fn attach_target_reads_sessions_endpoints_and_machines() {
-        assert_eq!(target(Some("pipe:x")), Ok(Target::Endpoint("pipe:x".into())));
-        assert_eq!(target(Some("http://127.0.0.1:1")), Ok(Target::Endpoint("http://127.0.0.1:1".into())));
+        assert_eq!(
+            target(Some("pipe:x")),
+            Ok(Target::Endpoint("pipe:x".into()))
+        );
+        assert_eq!(
+            target(Some("inproc:")),
+            Ok(Target::Endpoint("inproc:".into()))
+        );
         assert_eq!(target(Some("abc")), Ok(Target::Local(Some("abc".into()))));
         assert_eq!(target(Some("new")), Ok(Target::Local(Some("new".into()))));
-        assert_eq!(target(Some("local/abc")), Ok(Target::Local(Some("abc".into()))));
+        assert_eq!(
+            target(Some("local/abc")),
+            Ok(Target::Local(Some("abc".into())))
+        );
         assert_eq!(target(Some("localhost/")), Ok(Target::Local(None)));
         assert_eq!(
             target(Some("far-away-box/abc")),
@@ -750,5 +844,70 @@ mod tests {
                 session: None
             })
         );
+    }
+
+    fn socket(arg: &str) -> (String, Option<String>) {
+        match target(Some(arg)) {
+            Ok(Target::Socket { url, token, given }) => {
+                assert_eq!(given, arg);
+                (url, token)
+            }
+            other => panic!("`{arg}` read as {other:?}"),
+        }
+    }
+
+    #[test]
+    fn attach_target_with_a_scheme_is_an_endpoint_never_a_machine() {
+        // A node's HTTP listener: its WebSocket.
+        assert_eq!(
+            socket("http://127.0.0.1:7400"),
+            ("ws://127.0.0.1:7400/ws".into(), None)
+        );
+        assert_eq!(
+            socket("http://127.0.0.1:7400/"),
+            ("ws://127.0.0.1:7400/ws".into(), None)
+        );
+        assert_eq!(
+            socket("https://box.example"),
+            ("wss://box.example/ws".into(), None)
+        );
+        assert_eq!(
+            socket("http://tok@127.0.0.1:7400"),
+            ("ws://127.0.0.1:7400/ws".into(), Some("tok".into()))
+        );
+        assert_eq!(
+            socket("http://127.0.0.1:7400?session=new"),
+            ("ws://127.0.0.1:7400/ws?session=new".into(), None)
+        );
+        // A WebSocket as given; `/ws` only when there is no path.
+        assert_eq!(
+            socket("ws://127.0.0.1:7400"),
+            ("ws://127.0.0.1:7400/ws".into(), None)
+        );
+        assert_eq!(
+            socket("ws://127.0.0.1:7400/ws"),
+            ("ws://127.0.0.1:7400/ws".into(), None)
+        );
+        assert_eq!(
+            socket("wss://relay.example/client/box/abc"),
+            ("wss://relay.example/client/box/abc".into(), None)
+        );
+        assert_eq!(
+            socket("WSS://relay.example/client/box/abc"),
+            ("wss://relay.example/client/box/abc".into(), None)
+        );
+    }
+
+    #[test]
+    fn attach_target_refuses_what_it_cannot_read_saying_what_to_pass() {
+        let ftp = target(Some("ftp://x")).unwrap_err();
+        assert!(
+            ftp.contains("http(s)://") && ftp.contains("ws(s)://"),
+            "{ftp}"
+        );
+        let bare = target(Some("127.0.0.1:7400")).unwrap_err();
+        assert!(bare.contains("http://127.0.0.1:7400"), "{bare}");
+        let hostless = target(Some("ws:///ws")).unwrap_err();
+        assert!(hostless.contains("no host"), "{hostless}");
     }
 }

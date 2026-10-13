@@ -915,6 +915,22 @@ from elsewhere only with one.
 & $orrery node down
 ```
 
+What `attach` takes (`orrery attach --help` says the same):
+
+| Argument | Reaches |
+|---|---|
+| nothing | this machine's node, its first session |
+| `<session>`, `new`, `local/<session>` | that session on this machine's node, over its pipe |
+| `<machine>/<session>`, `<machine>/` | a session on another machine, through the relay (`orrery login` first; section 12) |
+| `http(s)://[token@]host:port` | a node's (or `serve`'s) listener: `attach` speaks its WebSocket, `/ws`; `?session=<id\|new>` picks a session |
+| `ws(s)://host:port[/path]` | a WebSocket as given (`/ws` when there is no path), e.g. `wss://<relay>/client/<machine>/<session>` |
+| `pipe:<name>` | a node's or `serve`'s pipe |
+
+Anything with `://` is an endpoint, never a machine name; `host:port`
+without a scheme is refused with the `http://` URL it probably meant. When a
+URL answers nothing or refuses, the message names the WebSocket it tried and
+the forms above.
+
 `orrery attach` at a terminal is the same TUI bare `orrery` draws: typing
 submits to the node's session, Esc cancels, and a consent prompt can be
 answered from **any** attached terminal (the first answer wins). With `-p`,
