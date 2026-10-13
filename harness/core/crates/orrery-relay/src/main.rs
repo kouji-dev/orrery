@@ -14,6 +14,9 @@
 //! | `--tls-key` | `RELAY_TLS_KEY` | `tls_key` | unset |
 //!
 //! A flag or variable wins over the file.
+//!
+//! `orrery-relay gen-dev-cert --out <dir>` writes a dev CA and a certificate
+//! for `localhost` it signed: TLS on a dev stack without a public authority.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -57,12 +60,24 @@ enum Command {
         #[arg(long)]
         url: Option<String>,
     },
+    /// Write a dev CA (`ca.pem`) and a relay certificate it signed
+    /// (`cert.pem`, `key.pem`) into `--out`, then exit. For a dev stack or a
+    /// test, never production: serve with `--tls-cert cert.pem --tls-key
+    /// key.pem`, trust with `ORRERY_TLS_CA=ca.pem` or `[cloud] tls_ca`.
+    GenDevCert {
+        /// Where the three files go.
+        #[arg(long)]
+        out: PathBuf,
+        /// The names and addresses the certificate is for.
+        #[arg(long, value_delimiter = ',', default_value = "localhost,127.0.0.1,::1")]
+        host: Vec<String>,
+    },
 }
 
 /// `orrery-relay healthcheck`.
 async fn healthcheck(url: &str) -> ! {
     let info = format!("{}/info", url.trim_end_matches('/'));
-    let ok = match reqwest::Client::new()
+    let ok = match orrery_relay::cloud::http_client()
         .get(&info)
         .timeout(std::time::Duration::from_secs(5))
         .send()
@@ -106,6 +121,15 @@ async fn main() {
         .with_writer(std::io::stderr)
         .init();
     let args = Args::parse();
+    if let Some(Command::GenDevCert { out, host }) = &args.command {
+        match orrery_relay::devcert::write(out, host) {
+            Ok(_) => {
+                println!("{}", out.join("ca.pem").display());
+                std::process::exit(0)
+            }
+            Err(e) => die(e),
+        }
+    }
     let file: File = match &args.config {
         Some(path) => {
             let text = std::fs::read_to_string(path)

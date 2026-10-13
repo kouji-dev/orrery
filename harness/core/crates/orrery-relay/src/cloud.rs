@@ -151,7 +151,7 @@ pub struct Issued {
 }
 
 /// One session in a heartbeat (`POST /node/heartbeat`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SessionReport {
     /// Its id.
     pub id: String,
@@ -169,6 +169,51 @@ pub struct SessionReport {
     /// Whether it waits for the person.
     #[serde(default)]
     pub needs_you: bool,
+    /// Tokens spent so far, summed over its turns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<TokenCounts>,
+    /// What those cost, when the provider says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+    /// Turns, times, the container's CPU and memory, the last error.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metrics: Option<SessionMetrics>,
+}
+
+/// Tokens in and out, in a heartbeat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenCounts {
+    /// Sent to the model.
+    pub input: u64,
+    /// Received from it.
+    pub output: u64,
+}
+
+/// A session's numbers in a heartbeat (platform plan 07: per-session
+/// metrics). Names and numbers only, never content.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SessionMetrics {
+    /// Turns run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<u64>,
+    /// When it started, Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<i64>,
+    /// Its last frame, Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_activity_at: Option<i64>,
+    /// Its container's CPU now, percent of one core.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_pct: Option<f64>,
+    /// Its container's memory in use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mem_bytes: Option<u64>,
+    /// Its container's memory limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mem_limit_bytes: Option<u64>,
+    /// The last error a turn or its setup ended on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
 }
 
 /// One extension the node has, in a heartbeat.
@@ -200,14 +245,21 @@ pub fn api_base(url: &str) -> String {
     }
 }
 
-/// An HTTP client on the tree's one crypto stack (ring).
+/// An HTTP client on the tree's one crypto stack (ring), trusting the extra
+/// CA `ORRERY_TLS_CA` / `cloud.tls_ca` names on top of the platform's roots.
 #[must_use]
 pub fn http_client() -> reqwest::Client {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .build()
-        .unwrap_or_default()
+    let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(20));
+    match orrery_transport::tls::extra_ca() {
+        Ok(None) => {}
+        Ok(Some((path, pem))) => match reqwest::Certificate::from_pem_bundle(&pem) {
+            Ok(certs) => builder = builder.tls_certs_merge(certs),
+            Err(e) => tracing::warn!("{}: not a PEM CA ({e}); not trusted", path.display()),
+        },
+        Err(e) => tracing::warn!("{e}"),
+    }
+    builder.build().unwrap_or_default()
 }
 
 impl Cloud {
@@ -449,6 +501,26 @@ impl Cloud {
             .json()
             .await
             .map_err(|e| CloudError::Decode(e.to_string()))
+    }
+
+    /// `POST /node/commands/<id>/ack` for a `logs` command: the lines after
+    /// its `since`, `[{seq, at, level, source, text}]`.
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn node_ack_logs(
+        &self,
+        node_token: &str,
+        command: &str,
+        lines: &Value,
+    ) -> Result<Value, CloudError> {
+        self.post(
+            &format!("/node/commands/{command}/ack"),
+            Some(node_token),
+            &json!({ "ok": true, "logs": { "lines": lines } }),
+        )
+        .await
     }
 
     /// `POST /node/commands/<id>/ack`: done, or why not.

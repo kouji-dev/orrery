@@ -128,9 +128,12 @@ export class WebSocketTransport implements Transport {
         }
         if (!acked) {
           acked = true;
-          const ack = value as Partial<HelloAck> & { error?: string };
-          if (typeof ack.error === "string" || typeof ack.protocol !== "string") {
-            reject(new Error(`ws ${this.url}: refused: ${ack.error ?? body.slice(0, 200)}`));
+          // A refusal is a `HelloAck` with `refused` (what the pipe, the
+          // node's `/ws` and the relay send), or `{error}`.
+          const ack = value as Partial<HelloAck> & { error?: string; refused?: string };
+          const no = ack.refused ?? ack.error;
+          if (typeof no === "string" || typeof ack.protocol !== "string") {
+            reject(new Error(`ws ${this.url}: refused: ${no ?? body.slice(0, 200)}`));
             socket.close(1000, "refused");
             return;
           }
@@ -153,7 +156,25 @@ export class WebSocketTransport implements Transport {
         hub.push(frame);
       });
       socket.addEventListener("error", () => {
-        // The close event follows with the code; that is where it is reported.
+        // The close event follows with the code, and is where it is reported,
+        // except before the handshake: Node's global WebSocket (undici) fires
+        // only `error` when the upgrade is refused (a 401 from the relay) or
+        // the certificate is not trusted, and never `close`. Without this the
+        // connect waits forever.
+        if (acked) return;
+        acked = true;
+        const why = new Error(
+          `ws ${this.url}: could not open the WebSocket (refused, unreachable, or a certificate this process does not trust)`,
+        );
+        reject(why);
+        if (this.socket === socket) this.socket = null;
+        this.failPending(why);
+        hub.end(why);
+        try {
+          socket.close();
+        } catch {
+          // Already closed.
+        }
       });
       socket.addEventListener("close", (event) => {
         if (this.socket === socket) this.socket = null;

@@ -173,12 +173,21 @@ struct World {
 }
 
 async fn world() -> World {
+    world_on(None).await
+}
+
+/// The same world, the relay serving TLS itself from `(cert.pem, key.pem)`.
+async fn world_on(tls: Option<(std::path::PathBuf, std::path::PathBuf)>) -> World {
     let key = Arc::new(NodeKey::generate().unwrap());
     let public = base64::engine::general_purpose::STANDARD.encode(key.public());
     let (cloud, presence) = mock_cloud(public).await;
     let mut cfg = RelayConfig::new(cloud, RELAY_TOKEN);
     cfg.ping = Duration::from_millis(200);
-    let relay = server::serve("127.0.0.1:0".parse().unwrap(), cfg).await.unwrap();
+    let addr = "127.0.0.1:0".parse().unwrap();
+    let relay = match &tls {
+        Some((cert, key)) => server::serve_tls(addr, cfg, cert, key).await.unwrap(),
+        None => server::serve(addr, cfg).await.unwrap(),
+    };
 
     let session = asking_session();
     let sessions = Arc::new(Sessions::new());
@@ -443,4 +452,56 @@ async fn a_relay_ticket_opens_its_session_only() {
         Err(TransportError::Refused(why)) => assert!(!why.contains("ticket"), "the relay let it through: {why}"),
         Err(other) => panic!("{other:?}"),
     }
+}
+
+/// The relay serving TLS itself (`RELAY_TLS_CERT` / `RELAY_TLS_KEY`) with a
+/// dev certificate: the node dials `wss://`, a client attaches over `wss://`,
+/// both trusting the dev CA through `ORRERY_TLS_CA`, and a turn with consent
+/// goes through (release-readiness §2, "built-in TLS").
+#[tokio::test]
+async fn relay_serves_tls_itself_node_and_client_over_wss() {
+    let dir = std::env::temp_dir().join(format!("orrery-relay-tls-{}", uuid::Uuid::new_v4()));
+    orrery_relay::devcert::write(&dir, &["localhost".to_owned(), "127.0.0.1".to_owned()]).expect("dev cert");
+    // SAFETY: std's environment lock serialises this with every other read in
+    // the process; no foreign code reads the environment here. Only this test
+    // dials `wss://`, and the plain-`ws` tests do not care what it names.
+    unsafe { std::env::set_var("ORRERY_TLS_CA", dir.join("ca.pem")) };
+
+    let w = world_on(Some((dir.join("cert.pem"), dir.join("key.pem")))).await;
+    assert!(w.relay.url().starts_with("https://"));
+    let link = &w.link;
+    eventually("the node joined over wss://", || link.is_online()).await;
+    let url = client_url(&w);
+    assert!(url.starts_with("wss://"), "{url}");
+
+    let mut a = ws::connect(&url, Hello::default(), Some(ALICE)).await.expect("A attaches over wss://");
+    let mut b = ws::connect(&url, Hello::default(), Some(ALICE)).await.expect("B attaches over wss://");
+    eventually("both attached on the node", || w.session.hub.client_count() == 2).await;
+    let session: SessionId = w.session.id.parse().unwrap();
+    let answer = a
+        .request(&Request::TurnSubmit {
+            id: ReqId::new(),
+            session,
+            input: UserInput::text("over tls"),
+        })
+        .await
+        .expect("the turn is taken");
+    assert_eq!(answer["submitted"], true);
+    let asked = until(&mut b, "B is asked", custom(orrery_agui::CONSENT_REQUEST)).await;
+    let AguiEvent::Custom { value, .. } = &asked.event else { unreachable!() };
+    assert_eq!(value["prompt"]["reason"], "write for: over tls");
+    b.request(&Request::ConsentAnswer {
+        id: ReqId::new(),
+        prompt: prompt_id(),
+        answer: ConsentAnswerKind::AllowOnce,
+    })
+    .await
+    .expect("B answers");
+    until(&mut a, "A sees it settled", custom(orrery_agui::CONSENT_RESOLVED)).await;
+
+    // Plain `ws://` to a TLS port is not a WebSocket: it fails, it does not hang.
+    let plain = url.replacen("wss://", "ws://", 1);
+    let r = tokio::time::timeout(Duration::from_secs(5), ws::connect(&plain, Hello::default(), Some(ALICE))).await;
+    assert!(matches!(r, Ok(Err(_))), "plain ws to a TLS relay fails fast");
+    let _ = std::fs::remove_dir_all(&dir);
 }

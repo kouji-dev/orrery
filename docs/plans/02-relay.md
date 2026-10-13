@@ -24,7 +24,7 @@ Nothing. The frames it will carry already exist (`orrery-transport`: `Hello`/`He
 - [x] Node side: dial out, reconnect with backoff, report presence (online, offline; "busy" is the cloud's `needs`, from `/node/notify`)
 - [x] Pairing: `node join` shows a device code; the control plane approves it ([`plans/03`](03-cloud.md))
 - [x] Settle E2E (platform decision); if yes, a Noise channel between the client device key and the node key — settled "not for now" by [decision 0008](../decisions/0008-sign-in-network-relay.md)
-- [ ] Self-host packaging: one binary, one config file, TLS through a reverse proxy or built in — the binary, the config file and built-in TLS are built; built-in TLS is not exercised by a test, and there is no container image or service unit yet
+- [x] Self-host packaging: one binary, one config file, TLS through a reverse proxy or built in — the binary, the config file, `cloud/deploy/relay/` (image, compose with Caddy on 443, service unit, runbook), and built-in TLS: `orrery-relay` tests/relay.rs `relay_serves_tls_itself_node_and_client_over_wss` (dev CA from `orrery-relay gen-dev-cert`, node and two clients over `wss://`, a turn with consent) and a stack run with `scripts/stack/stack.py up --tls` (node joined, `orrery machines`/`sessions`, two Ink clients over `wss://`, 2026-10-13, [`stack-walkthrough.md`](../stack-walkthrough.md) "TLS"). Clients trust a private CA with `[cloud] tls_ca` / `ORRERY_TLS_CA` (Ink: `NODE_EXTRA_CA_CERTS`). Not done: deployed behind a real certificate
 
 Landed 2026-10-13 as harness [decision 0045](../../harness/docs/decisions/0045-relay-and-the-ws-wire.md):
 `orrery-transport::listener::ws` (`/ws` on the node's HTTP listener), a `{"t":"reply"}` answer to every

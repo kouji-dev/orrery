@@ -208,6 +208,7 @@ impl Relay {
 #[derive(Debug)]
 pub struct RelayServer {
     addr: SocketAddr,
+    tls: bool,
     relay: Relay,
     task: tokio::task::JoinHandle<()>,
 }
@@ -219,10 +220,10 @@ impl RelayServer {
         self.addr
     }
 
-    /// `http://<addr>`.
+    /// `http://<addr>`, or `https://` when it serves TLS itself.
     #[must_use]
     pub fn url(&self) -> String {
-        format!("http://{}", self.addr)
+        format!("{}://{}", if self.tls { "https" } else { "http" }, self.addr)
     }
 
     /// The relay's state.
@@ -250,7 +251,7 @@ pub async fn serve(addr: SocketAddr, cfg: RelayConfig) -> std::io::Result<RelayS
     let task = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
-    Ok(RelayServer { addr, relay, task })
+    Ok(RelayServer { addr, tls: false, relay, task })
 }
 
 /// Listen on `addr` with TLS from a PEM certificate chain and key.
@@ -312,7 +313,7 @@ pub async fn serve_tls(
             });
         }
     });
-    Ok(RelayServer { addr, relay, task })
+    Ok(RelayServer { addr, tls: true, relay, task })
 }
 
 // ---------------------------------------------------------------- routes

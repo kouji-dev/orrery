@@ -217,13 +217,10 @@ impl std::fmt::Debug for WsRequests {
     }
 }
 
-/// A rustls connector over the platform's roots, ring as the provider.
+/// A rustls connector over the platform's roots and the configured extra CA
+/// ([`crate::tls`]), ring as the provider.
 fn tls() -> Result<tokio_tungstenite::Connector, TransportError> {
-    use rustls_platform_verifier::ConfigVerifierExt as _;
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let config = rustls::ClientConfig::with_platform_verifier()
-        .map_err(|e| TransportError::Io(std::io::Error::other(e.to_string())))?;
-    Ok(tokio_tungstenite::Connector::Rustls(Arc::new(config)))
+    Ok(tokio_tungstenite::Connector::Rustls(Arc::new(crate::tls::client_config()?)))
 }
 
 /// Open a WebSocket to `url` (`ws://` or `wss://`), with `bearer` as an

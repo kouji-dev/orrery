@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 import { render } from "ink";
 
 import { DRAWS } from "./draws.js";
-import { AguiSession, connectClient, type ClientChannel, type Frame } from "@orrery/client/node";
+import { AguiSession, connectClient, type ClientChannel, type Frame, type WebSocketCtor } from "@orrery/client/node";
 
 import { App, type Connection } from "./app.js";
 import { probe } from "@orrery/anim";
@@ -89,12 +89,26 @@ export interface ProcessConnection extends Connection {
  * what turns the subscription into the single stream `<App>` subscribes to
  * once. Nothing here reaches past `@orrery/client`.
  */
-export function sessionConnection(session: AguiSession): ProcessConnection {
+export function sessionConnection(session: AguiSession): ProcessConnection & { ready: Promise<void> } {
   const waiting: Frame[] = [];
   let wake: (() => void) | null = null;
   let open = true;
+  // Settled by the first frame, or by the error that ended the subscription
+  // before any: over a WebSocket the connection is only made here, so a
+  // refused token or an untrusted certificate shows up nowhere else.
+  const settle: { arrived: () => void; failed: (error: Error) => void } = {
+    arrived: () => {},
+    failed: () => {},
+  };
+  const ready = new Promise<void>((resolve, reject) => {
+    settle.arrived = resolve;
+    settle.failed = reject;
+  });
+  // A caller that never awaits `ready` must not see an unhandled rejection.
+  ready.catch(() => {});
 
   const push = (frame: Frame): void => {
+    settle.arrived();
     waiting.push(frame);
     const resume = wake;
     wake = null;
@@ -108,8 +122,10 @@ export function sessionConnection(session: AguiSession): ProcessConnection {
         if (!open) return;
         push(frame);
       }
-    } catch {
+      settle.failed(new Error("the stream ended before the first frame"));
+    } catch (error) {
       // The kernel went away: the stream ends, and so does the app.
+      settle.failed(error instanceof Error ? error : new Error(String(error)));
     }
     open = false;
     const resume = wake as (() => void) | null;
@@ -118,6 +134,7 @@ export function sessionConnection(session: AguiSession): ProcessConnection {
   })();
 
   return {
+    ready,
     async *frames(): AsyncIterable<Frame> {
       while (open) {
         while (waiting.length > 0) yield waiting.shift()!;
@@ -194,6 +211,43 @@ export function channelConnection(channel: ClientChannel): ProcessConnection {
   };
 }
 
+/**
+ * Attach over a WebSocket (the relay, or a node's `/ws`) and wait for the
+ * first frame, so a refusal is a sentence before the screen opens, never an
+ * empty screen that waits forever. The connection is only made when the
+ * frames are asked for; a browser-style socket reports neither the HTTP
+ * status nor the TLS error, so the message names every likely cause.
+ */
+export async function connectWs(
+  endpoint: string,
+  id: string,
+  token: string | undefined,
+  env: NodeJS.ProcessEnv,
+  options: { WebSocket?: WebSocketCtor } = {},
+): Promise<ProcessConnection> {
+  const session = AguiSession.connect(endpoint, { ...(token ? { token } : {}), ...options });
+  session.declare("ink", DRAWS);
+  let connection: (ProcessConnection & { ready: Promise<void> }) | null = null;
+  try {
+    await session.attach(id);
+    connection = sessionConnection(session);
+    await connection.ready;
+    return connection;
+  } catch (error) {
+    connection?.close();
+    const tls =
+      endpoint.startsWith("wss://") && !env["NODE_EXTRA_CA_CERTS"]
+        ? "If the relay's certificate is from a private CA (a dev stack's `cloud.tls_ca`), trust it: NODE_EXTRA_CA_CERTS=<ca.pem>. "
+        : "";
+    throw new Error(
+      `cannot attach through ${endpoint} (${error instanceof Error ? error.message : String(error)}). ` +
+        (token ? "The token may be wrong or expired. " : "No token: pass `--token` or set `ORRERY_CLOUD_TOKEN`. ") +
+        tls +
+        "Run `orrery login` to sign in, and `orrery machines` to see which machines are online.",
+    );
+  }
+}
+
 /** Start. */
 export async function main(argv = process.argv.slice(2), env = process.env): Promise<void> {
   checkNode();
@@ -201,20 +255,7 @@ export async function main(argv = process.argv.slice(2), env = process.env): Pro
   const id = resolveSession(argv, env);
   let connection: ProcessConnection;
   if (endpointKind(endpoint) === "ws") {
-    // The relay (or a node's WebSocket listener): the Orrery Cloud client token.
-    const token = resolveToken(argv, env);
-    const session = AguiSession.connect(endpoint, token ? { token } : {});
-    session.declare("ink", DRAWS);
-    try {
-      await session.attach(id);
-      connection = sessionConnection(session);
-    } catch (error) {
-      throw new Error(
-        `cannot reach ${endpoint} (${error instanceof Error ? error.message : String(error)}). ` +
-          (token ? "" : "No token: pass `--token` or set `ORRERY_CLOUD_TOKEN`. ") +
-          "Run `orrery login` to sign in, and `orrery machines` to see which machines are online.",
-      );
-    }
+    connection = await connectWs(endpoint, id, resolveToken(argv, env), env);
   } else if (endpointKind(endpoint) === "http") {
     // `orrery serve` by hand: the HTTP listener.
     const session = AguiSession.connect(endpoint);

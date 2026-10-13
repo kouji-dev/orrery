@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 orrery-proto = { workspace = true }
 orrery-agui = { version = "0.1.0", path = "../orrery-agui" }
+orrery-config = { path = "../orrery-config" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 ciborium = { workspace = true }

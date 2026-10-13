@@ -1,6 +1,6 @@
 # The whole platform on this machine: orrery-cloud, orrery-relay, a host node
 # joined by device code (approved through the API), the CLI signed in.
-#   scripts/stack/up.ps1 [--container] [--no-build] [--stream <fixture.jsonl>]...
+#   scripts/stack/up.ps1 [--container] [--tls] [--no-build] [--stream <fixture.jsonl>]...
 # Arguments go to stack.py (see its --help). Stop: scripts/stack/down.ps1
 $ErrorActionPreference = 'Stop'
 $py = (Get-Command python -ErrorAction SilentlyContinue) ?? (Get-Command python3)

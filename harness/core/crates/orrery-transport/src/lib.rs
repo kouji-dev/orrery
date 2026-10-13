@@ -32,6 +32,7 @@ pub mod node;
 pub mod replay;
 pub mod reply;
 pub mod seq;
+pub mod tls;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -157,6 +158,18 @@ impl ConsentLedger {
     #[must_use]
     pub fn open(&self, now_ms: u64) -> bool {
         self.entries.values().any(|e| e.resolution(now_ms).is_none())
+    }
+
+    /// The run that asked was stopped while the prompt was open: it is
+    /// denied, by `cancelled`. Returns false when it was already settled.
+    pub fn cancelled(&mut self, id: &str) -> bool {
+        match self.entries.get_mut(id) {
+            Some(e) if e.answer.is_none() => {
+                e.answer = Some((ConsentAnswerKind::Deny, "cancelled"));
+                true
+            }
+            _ => false,
+        }
     }
 
     /// A prompt settled somewhere else (a `orrery.consent.resolved` frame):
@@ -581,6 +594,22 @@ impl Hub {
         };
         self.fan_out(std::slice::from_ref(&frame));
         Some(frame)
+    }
+
+    /// The run that asked was stopped (Esc, `turn.cancel`, quit) while the
+    /// prompt was open: settle it as denied by `cancelled` and announce it,
+    /// so every client drops its bar now rather than at the deadline.
+    /// `None` when the prompt is unknown or was already settled.
+    pub fn consent_cancelled(&self, prompt: &str) -> Option<Frame> {
+        let now = self.inner.clock.now_ms();
+        let open = {
+            let mut ledger = self.inner.consent.lock().expect("consent");
+            ledger
+                .get(prompt)
+                .is_some_and(|e| e.resolution(now).is_none())
+                && ledger.cancelled(prompt)
+        };
+        if open { self.consent_resolved(prompt) } else { None }
     }
 
     /// How a prompt stands right now.

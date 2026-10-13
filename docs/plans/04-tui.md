@@ -24,7 +24,7 @@ the relay. Typing, steering and answering consent work exactly as they do in bar
 - [x] `[machine/]session` addressing; resolve machines through the control plane (by name or id; harness decision 0045)
 - [x] `orrery sessions`, `orrery machines` (plus `--json`: the control plane's body verbatim)
 - [x] `@orrery/client`: transport interface + WebSocket transport; move `channel.ts` to a Node-only entry
-- [ ] Ink attaches through the relay — built: `--endpoint wss://<relay>/client/<machine-id>/<session>` with `--token` or `ORRERY_CLOUD_TOKEN`, and the WebSocket transport resolves requests with their replies (harness decision 0045); not yet run against a live relay
+- [x] Ink attaches through the relay — `--endpoint wss://<relay>/client/<machine-id>/<session>` with `--token` or `ORRERY_CLOUD_TOKEN`, and the WebSocket transport resolves requests with their replies (harness decision 0045). Run 2026-10-13 against the real `orrery-relay` serving TLS (`stack.py up --tls`): two Ink clients in ConPTYs on one session, a fixture turn typed in A, `builtin.bash` consent drawn in B and answered there (`y`), the turn finished in both. Fixed on the way: a refused upgrade (401) or an untrusted certificate left Ink on an empty screen forever (Node's global WebSocket fires `error`, never `close`), and a relay refusal (`HelloAck.refused`) was taken for a welcome; now both exit 1 with what to do (`sdk-ts` test/transport.test.ts, `ink` test/smoke.test.tsx)
 
 ## Depends on
 

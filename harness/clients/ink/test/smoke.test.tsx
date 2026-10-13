@@ -22,7 +22,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { AguiSession, type Frame } from "@orrery/client";
 
 import { App } from "../src/app.js";
-import { sessionConnection } from "../src/index.js";
+import { connectWs, sessionConnection } from "../src/index.js";
 import { frames, offset, settle } from "./fake.js";
 
 let server: Server | null = null;
@@ -91,5 +91,31 @@ describe("a standalone run against a listening kernel", () => {
   it("says something useful when the endpoint is not listening", async () => {
     const session = AguiSession.connect("http://127.0.0.1:1");
     await expect(session.attach("sess-1")).rejects.toThrow();
+  });
+
+  // Found running Ink through a live relay (platform plan 04): a refused
+  // token or an untrusted certificate left an empty screen waiting forever,
+  // because a WebSocket connects only when the frames are asked for.
+  it("refuses with a sentence when the relay turns the WebSocket away", async () => {
+    server = createServer((_request, response) => {
+      response.writeHead(404);
+      response.end();
+    });
+    server.on("upgrade", (_request, socket) => {
+      socket.end("HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\n\r\n");
+    });
+    await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+    const { port } = server!.address() as AddressInfo;
+    const endpoint = `ws://127.0.0.1:${port}/client/m-1/sess-1`;
+    await expect(connectWs(endpoint, "sess-1", "occ_wrong", {})).rejects.toThrow(
+      /cannot attach through ws:\/\/.*token may be wrong.*orrery login/,
+    );
+    await expect(connectWs(endpoint, "sess-1", undefined, {})).rejects.toThrow(/No token: pass `--token`/);
+  });
+
+  it("names the private-CA fix for a wss:// endpoint it cannot verify", async () => {
+    // Nothing listens on port 1: the socket fails before any frame, as an
+    // untrusted certificate does.
+    await expect(connectWs("wss://127.0.0.1:1/client/m-1/s", "s", "occ_x", {})).rejects.toThrow(/NODE_EXTRA_CA_CERTS/);
   });
 });

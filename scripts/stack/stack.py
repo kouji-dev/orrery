@@ -1,6 +1,6 @@
 """The whole Orrery platform on this machine, for development.
 
-    python scripts/stack/stack.py up [--container] [--no-build]
+    python scripts/stack/stack.py up [--container] [--tls] [--no-build]
     python scripts/stack/stack.py status
     python scripts/stack/stack.py down
 
@@ -24,6 +24,12 @@ the glibc stand-in image (harness/core/crates/orrery-cli/tests/docker-node)
 and a Linux `orrery` (`--linux-bin`, or built in Docker into the volume
 `orrery-stack-target`).
 
+`--tls` has the relay serve TLS itself (`RELAY_TLS_CERT` / `RELAY_TLS_KEY`)
+with a dev CA and certificate from `orrery-relay gen-dev-cert` (<dir>/tls),
+and has the node and the terminal trust that CA through the configuration key
+`[cloud] tls_ca` in <dir>/home/.orrery/config.toml: every relay URL is then
+`https://` / `wss://`.
+
 Every PID is written to <dir>/state.json; `down` stops those PIDs only, after
 checking each one still runs one of <dir>/bin's copies (never by name: the
 CLI's image name is the installed Orrery app's too), and removes the Docker
@@ -38,6 +44,7 @@ import os
 import re
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import time
@@ -136,11 +143,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def wait_http(url, seconds=60):
+def wait_http(url, seconds=60, cafile=None):
     end = time.time() + seconds
+    ctx = ssl.create_default_context(cafile=cafile) if cafile else None
     while time.time() < end:
         try:
-            with urllib.request.urlopen(url, timeout=2) as r:
+            with urllib.request.urlopen(url, timeout=2, context=ctx) as r:
                 if r.status < 300:
                     return
         except Exception:
@@ -326,9 +334,23 @@ class Stack:
         cloud_port = free_port(a.cloud_port)
         relay_port = free_port(a.relay_port)
         cloud_url = f"http://127.0.0.1:{cloud_port}"
-        relay_url = f"http://127.0.0.1:{relay_port}"
+        scheme = "https" if a.tls else "http"
+        relay_url = f"{scheme}://127.0.0.1:{relay_port}"
+        tls_dir = os.path.join(self.dir, "tls")
+        tls_args, ca = [], None
+        if a.tls:
+            r = subprocess.run([os.path.join(self.bin, "orrery-relay-stack" + EXE), "gen-dev-cert", "--out", tls_dir],
+                               capture_output=True, text=True, check=False)
+            if r.returncode != 0:
+                die(f"orrery-relay gen-dev-cert failed: {r.stderr[-400:]}")
+            ca = os.path.join(tls_dir, "ca.pem")
+            tls_args = ["--tls-cert", os.path.join(tls_dir, "cert.pem"), "--tls-key", os.path.join(tls_dir, "key.pem")]
+            # The node and the terminal trust the dev CA through the key, not a variable (decision 0003).
+            with open(os.path.join(self.home, ".orrery", "config.toml"), "a", encoding="utf-8") as f:
+                f.write(f'\n[cloud]\ntls_ca = "{ca.replace(chr(92), "/")}"\n')
+            say(f"tls           dev CA {ca} (cloud.tls_ca in {self.home}/.orrery/config.toml)")
         self.state = {"dir": self.dir, "cloud_url": cloud_url, "relay_url": relay_url, "pids": {},
-                      "container": a.container,
+                      "container": a.container, "tls_ca": ca,
                       "streams": [os.path.abspath(x) for x in a.stream] if a.stream else None}
         self.save()
 
@@ -336,7 +358,7 @@ class Stack:
         cloud_env = dict(os.environ, CLOUD_DEV="1", CLOUD_BIND=f"127.0.0.1:{cloud_port}",
                          CLOUD_BASE_URL=a.web_url or cloud_url,
                          CLOUD_DATABASE_URL=os.path.join(self.dir, "data", "orrery-cloud.db"),
-                         RELAY_TOKEN=RELAY_TOKEN, CLOUD_RELAY_URL=f"ws://127.0.0.1:{relay_port}",
+                         RELAY_TOKEN=RELAY_TOKEN, CLOUD_RELAY_URL=f"{'wss' if a.tls else 'ws'}://127.0.0.1:{relay_port}",
                          CLOUD_RELAY_HTTP_URL=relay_url, CLOUD_RATE_LIMIT="1000",
                          RUST_LOG="orrery_cloud=info,info", NO_COLOR="1")
         cloud = spawn([os.path.join(self.bin, "orrery-cloud-stack" + EXE)], cloud_env,
@@ -347,12 +369,12 @@ class Stack:
 
         say(f"orrery-relay  {relay_url}")
         relay = spawn([os.path.join(self.bin, "orrery-relay-stack" + EXE), "--listen", f"127.0.0.1:{relay_port}",
-                       "--cloud", cloud_url, "--relay-token", RELAY_TOKEN],
+                       "--cloud", cloud_url, "--relay-token", RELAY_TOKEN, *tls_args],
                       dict(os.environ, RUST_LOG="orrery_relay=debug,info", NO_COLOR="1"),
                       os.path.join(self.logs, "relay.log"))
         self.state["pids"]["relay"] = relay.pid
         self.save()
-        wait_http(f"{relay_url}/info")
+        wait_http(f"{relay_url}/info", cafile=ca)
 
         self.sign_in()
         say(f"signed in as {EMAIL} (the script's own web session)")
@@ -510,6 +532,8 @@ def main():
     ap.add_argument("--no-build", action="store_true")
     ap.add_argument("--keep", action="store_true", help="keep the database, home and repository of the last run")
     ap.add_argument("--container", action="store_true")
+    ap.add_argument("--tls", action="store_true",
+                    help="the relay serves TLS itself with a dev CA (orrery-relay gen-dev-cert); node and CLI trust it via cloud.tls_ca")
     ap.add_argument("--linux-bin", default=None)
     ap.add_argument("--idle-minutes", type=int, default=1)
     ap.add_argument("--idle-secs", type=int, default=None, help="ORRERY_NODE_IDLE_SECS (tests' knob)")

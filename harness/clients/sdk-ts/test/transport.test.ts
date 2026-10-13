@@ -293,3 +293,59 @@ describe("AguiSession over a WebSocket", () => {
     expect(fake.requests.map((r) => r["t"])).toEqual(["session.attach", "turn.submit"]);
   });
 });
+
+// Found attaching Ink through a live relay (platform plan 04): Node's global
+// WebSocket (undici) fires `error` and never `close` when the upgrade is
+// refused, so `connect` waited forever and Ink sat on an empty screen.
+describe("a refused WebSocket upgrade, on Node's global WebSocket", () => {
+  it("rejects connect at once instead of waiting for a close that never comes", async () => {
+    const server = createServer((_q, r) => {
+      r.writeHead(404);
+      r.end();
+    });
+    server.on("upgrade", (_q, socket) => socket.end("HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\n\r\n"));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const transport = new WebSocketTransport({ url: `ws://127.0.0.1:${port}/client/m/s`, token: "occ_wrong" });
+      await expect(transport.connect({ format: "json", protocol: "1.0" })).rejects.toThrow(
+        /could not open the WebSocket \(refused, unreachable, or a certificate/,
+      );
+      await expect(transport.send({ t: "turn.cancel", id: "r1" })).rejects.toThrow(/not connected/);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+// The relay, the node's `/ws` and the pipe refuse with a `HelloAck` carrying
+// `refused` (`orrery-transport` `channel::refusal`), not `{error}`: it was
+// taken for a welcome, and the client sat on a stream that had already ended.
+describe("a HelloAck that says `refused`", () => {
+  it("rejects connect with the server's words", async () => {
+    const wss = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+    await new Promise<void>((resolve) => wss.once("listening", () => resolve()));
+    wss.on("connection", (socket) => {
+      socket.once("message", () => {
+        socket.send(
+          JSON.stringify({
+            format: "json",
+            protocol: "1.0",
+            refused: "your client token was not accepted (revoked or expired): sign in again with `orrery login <relay>`",
+          }),
+        );
+        socket.close();
+      });
+    });
+    try {
+      const { port } = wss.address() as AddressInfo;
+      const transport = new WebSocketTransport({ url: `ws://127.0.0.1:${port}/client/m/s`, token: "occ_wrong", WebSocket: WsWebSocket as unknown as WebSocketCtor });
+      await expect(transport.connect({ format: "json", protocol: "1.0" })).rejects.toThrow(
+        /refused: your client token was not accepted .*orrery login/,
+      );
+    } finally {
+      await new Promise<void>((resolve) => wss.close(() => resolve()));
+    }
+  });
+});

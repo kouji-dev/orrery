@@ -98,6 +98,30 @@ Script lessons, fixed in `scripts/stack`: a reused `.stack/` joined a second `st
 `--keep`); Python's `rmtree` left git's read-only objects, and the half-removed `.git` let git find the
 repository above (now removed for real, or `up` stops).
 
+## TLS: the relay serving `wss://` itself (2026-10-13)
+
+```powershell
+$S = "harness/clients/conformance/streams"
+python scripts/stack/stack.py up --tls --dir .stack-tls --cloud-port 8807 --relay-port 8809 `
+  --stream $S/tool-call-consent.jsonl --stream $S/text-turn.jsonl
+python scripts/stack/stack.py down --dir .stack-tls
+```
+
+`--tls` runs `orrery-relay gen-dev-cert --out <dir>/tls` (a dev CA, and a certificate for `localhost`,
+`127.0.0.1`, `::1` it signed; rcgen on ring), starts the relay with `--tls-cert` / `--tls-key`, and writes
+`[cloud] tls_ca = "<dir>/tls/ca.pem"` into the stack's `home/.orrery/config.toml`: the node and the CLI
+trust the CA through the key (decision 0003), not a variable. Every relay URL is `https://` / `wss://`.
+
+| Check | Result |
+|---|---|
+| `orrery node join https://127.0.0.1:8809` (device code approved through the API), node dials `wss://…/node` | pass: machine `online` |
+| `orrery login https://…`, `orrery machines`, `orrery sessions` | pass: `attach_ws_url` is `wss://127.0.0.1:8809/client/…` |
+| Two Ink clients (`NODE_EXTRA_CA_CERTS=<ca.pem>`) on one session over `wss://`; a fixture turn typed in A; `builtin.bash` consent in B, answered `y` | pass: the turn finished in both |
+| Ink with the CA not trusted / with a wrong token | exits 1 with what to do (was: an empty screen, forever; fixed in `sdk-ts` and `ink`) |
+| `PUT /config permissions.shell = "ask"` → hint | **fails over TLS**: `orrery-cloud`'s client does not trust the dev CA (`UnknownIssuer` in `cloud.log`); the node got the key on its next config fetch (restart). Not an issue with a public certificate |
+
+In-process: `cargo test -p orrery-relay --test relay relay_serves_tls_itself_node_and_client_over_wss`.
+
 ## Not covered here
 
 - The real universal image (10–15 GB), a real Hetzner server, TLS: see

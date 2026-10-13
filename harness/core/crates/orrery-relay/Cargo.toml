@@ -41,6 +41,8 @@ hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio", "server-auto", "service"] }
 rustls-pki-types = { version = "1", features = ["std"] }
 tower-service = "0.3"
+# `gen-dev-cert`: a dev CA and relay certificate (ring, no second crypto stack).
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
 
 [dev-dependencies]
 uuid = { workspace = true }

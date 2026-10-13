@@ -22,6 +22,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cloud;
+pub mod devcert;
 pub mod link;
 pub mod protocol;
 pub mod server;
