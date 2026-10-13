@@ -26,6 +26,7 @@ import { NodeIpcTransport } from "./node-transport";
 import { HarnessSessionPickerComponent } from "./session-picker.component";
 import { CloudMachinesComponent } from "../cloud/cloud-machines.component";
 import { CloudSignInComponent } from "../cloud/cloud-sign-in.component";
+import { DeckService } from "../deck/deck.service";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = join(here, "../../../../harness/clients/conformance");
@@ -189,6 +190,9 @@ class DotStub {
 describe("chat panel", () => {
   let backend: FixtureHarnessBackend;
   let ui: UiStore;
+  /** Where "Open changes" went: the deck's diff jump, stubbed (the real one needs the agents' bridge). */
+  let opened: unknown[][];
+  let home: { kind: "agent" | "project"; id: string } | null;
 
   function mount(fixture: HarnessFixture) {
     backend = new FixtureHarnessBackend(fixture);
@@ -198,6 +202,13 @@ describe("chat panel", () => {
         provideZonelessChangeDetection(),
         { provide: HARNESS_BACKEND, useValue: backend },
         { provide: ProjectsStore, useValue: { all: signal([{ id: "p1", name: "orrery", path: "/code/orrery" }]) } },
+        {
+          provide: DeckService,
+          useValue: {
+            changesHome: (t: { via: string } | undefined) => (t?.via === "local" ? home : null),
+            openChanges: (...a: unknown[]) => (opened.push(a), home !== null),
+          },
+        },
       ],
     });
     TestBed.overrideComponent(HarnessChatPanelComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
@@ -224,6 +235,8 @@ describe("chat panel", () => {
   }
 
   beforeEach(() => {
+    opened = [];
+    home = null;
     try {
       localStorage.clear();
     } catch {
@@ -314,5 +327,30 @@ describe("chat panel", () => {
     await render(f);
     expect(el.querySelector("app-harness-session-picker")).not.toBeNull();
     expect(backend.clients("docs-pass")).toBe(0);
+  });
+
+  it("shows a session's setup and live changes; a local one opens its changes in the ADE's diff", async () => {
+    const setup = (seq: number, value: Record<string, unknown>): Frame => ({ seq, type: "CUSTOM", name: "orrery.session.setup", value }) as unknown as Frame;
+    const changes = frames("ui-changes").filter((x) => (x as { name?: string }).name === "orrery.session.changes")[0]!;
+    home = { kind: "project", id: "p1" };
+    const { f, el, tabId } = mount({
+      sessions: SESSIONS,
+      history: { "api-refactor": [setup(1, { phase: "resolving" }), setup(2, { phase: "install", line: "npm ci" }), { ...changes, seq: 3 }] },
+    });
+    ui.setChatTarget(tabId, { via: "local", address: "api-refactor" });
+    await render(f);
+    expect(el.querySelector("[data-testid=hc-setup]")?.textContent).toBe("setting up");
+    const rail = el.querySelector("orrery-session-rail")!;
+    expect(rail.querySelector('[aria-label="Setting up"]')).not.toBeNull();
+    expect([...rail.querySelectorAll(".change .path")].map((x) => x.textContent)).toEqual(["src/a.rs", "new.rs"]);
+    // local: no machine to stream from
+    expect(rail.querySelector('[aria-label="Live changes"] .live')?.textContent ?? "").not.toContain("streaming from");
+    expect(el.querySelector("[data-testid=hc-open-changes]")?.textContent).toContain("2");
+
+    (rail.querySelector(".change") as HTMLButtonElement).click();
+    expect(opened.at(-1)).toEqual([{ via: "local", address: "api-refactor" }, "src/a.rs"]);
+    const btn = el.querySelector("[data-testid=hc-open-changes] button") ?? el.querySelector("[data-testid=hc-open-changes]");
+    (btn as HTMLButtonElement).click();
+    expect(opened.at(-1)).toEqual([{ via: "local", address: "api-refactor" }, undefined]);
   });
 });

@@ -35,6 +35,7 @@ pub mod el;
 pub mod from;
 pub mod golden;
 pub mod screen;
+pub mod session;
 
 /// One run of cells.
 #[derive(Clone, Debug, PartialEq, Eq)]

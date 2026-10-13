@@ -24,6 +24,7 @@ import {
   pad,
   plain,
   rule,
+  session,
   sp,
   soft,
   t,
@@ -263,6 +264,14 @@ export class Screen {
   private uiAt: number | null = null;
   /** False once the person asked to leave. */
   running = true;
+  /**
+   * A container session's setup, folded from its `orrery.session.setup`
+   * events (decision 0046 §3): the store does not keep them, so `<App>`
+   * folds them (and hides the block when a turn starts) and sets this.
+   */
+  setup: session.SetupView = session.emptySetup();
+  /** The machine the session runs on, when known: `streaming from …`. */
+  machine: string | null = null;
 
   constructor(
     readonly store: SurfaceStore,
@@ -275,6 +284,24 @@ export class Screen {
 
   private get now(): number {
     return this.clock();
+  }
+
+  /**
+   * The session's own rows above the dock: its setup while it comes up, and
+   * its live changes once the session streams them (a local session without
+   * a watcher shows neither). At most a third of the screen.
+   */
+  sessionRows(w: number, h: number): Line[] {
+    const m = this.mono();
+    const st = this.store.state();
+    const rows = session.setupLines(this.setup, w, m);
+    if (st.changes) {
+      const ch = session.changesLines({ changes: st.changes, machine: this.machine, git: session.gitOutcome(st.turns) }, w, m);
+      rows.push(...ch);
+    }
+    const cap = Math.max(Math.floor(h / 3), 2);
+    if (rows.length <= cap) return rows;
+    return [...rows.slice(0, cap - 1), [sp(2), t(`… ${rows.length - cap + 1} more`, "d")]];
   }
 
   private doc(): UiDoc | undefined {
@@ -1966,11 +1993,12 @@ export class Screen {
     else inputRows = el.chrome.inputLines(this.inputView(consent), w, m);
     const footer = el.chrome.footerLines(this.footerView(doc, consent, docked), w, m);
     const overlay = this.overlayRows(doc, w);
+    const own = this.sessionRows(w, h);
 
     // An agent's view pins its header over the thread (decision 0031 §4): the thread's rows start under it.
     const av = this.agentView();
     const head = av !== null ? el.agent.agentViewHead(av, w, m).slice(0, Math.max(h - 1, 0)) : [];
-    const below = dock.length + consentRows.length + inputRows.length + footer.length + head.length;
+    const below = own.length + dock.length + consentRows.length + inputRows.length + footer.length + head.length;
     const th = Math.min(Math.max(h - below, 1), h);
     this.threadRows = th;
 
@@ -2070,6 +2098,7 @@ export class Screen {
       for (let i = 0; i < oh; i += 1) out[th - oh + i] = overlay[i]!;
     }
     out.unshift(...head);
+    out.push(...own);
     // Where each running task's `✕` lands, for a click on it.
     this.stopRows = [];
     dock.forEach((l, i) => {

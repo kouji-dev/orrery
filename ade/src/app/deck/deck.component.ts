@@ -63,8 +63,14 @@ import { DeckService } from "./deck.service";
                 <span class="deck-meta">
                   <span class="trunc">{{ c.model }}</span>
                   <span class="deck-fill"></span>
+                  @if (c.setup) {
+                    <span class="chip deck-setup" data-testid="deck-setup" [attr.data-failed]="c.setup === 'setup failed' ? '' : null">{{ c.setup }}</span>
+                  }
                   @if (deck.totals(c); as t) {
                     @if (t.files > 0) {
+                      @if (c.source === 'harness') {
+                        <span class="chip tnum deck-files" data-testid="deck-files" [title]="t.files + (t.files === 1 ? ' file changed' : ' files changed')">{{ t.files }}</span>
+                      }
                       <span class="add tnum">+{{ t.add }}</span><span class="del tnum">−{{ t.del }}</span>
                     }
                   }
@@ -95,10 +101,16 @@ import { DeckService } from "./deck.service";
           <span class="trunc deck-where">{{ c.group }}@if (c.branch) { · {{ c.branch }} }</span>
           <span class="tnum deck-el">{{ elapsed(c) }}</span>
           <span class="chip">{{ c.machine === 'local' ? 'local' : c.machine }}</span>
+          @if (c.setup) { <span class="chip deck-setup" [attr.data-failed]="c.setup === 'setup failed' ? '' : null">{{ c.setup }}</span> }
           @if (c.agentId) {
             @let t = deck.totals(c);
             <kj-button kjVariant="ghost" kjSize="sm" (click)="deck.openInIde(c, 'diff')" title="Review the changes in the Full IDE">
               Changes @if (t) { <span class="chip tnum">{{ t.files }}</span> }
+            </kj-button>
+          } @else if (c.chat && deck.changesHome(c.chat)) {
+            @let t = deck.totals(c);
+            <kj-button kjVariant="ghost" kjSize="sm" data-testid="deck-open-changes" (click)="deck.openChanges(c.chat)" title="Open this session's worktree diff in the Full IDE">
+              Open changes @if (t) { <span class="chip tnum">{{ t.files }}</span> }
             </kj-button>
           }
           <kj-button kjVariant="outline" kjSize="sm" class="deck-ide" data-testid="deck-open-ide" (click)="deck.openInIde(c)">
@@ -134,6 +146,9 @@ import { DeckService } from "./deck.service";
       .deck-group i { flex: 1 1 8px; min-width: var(--sp-2); height: 1px; background: var(--hair); }
       .deck-card { all: unset; box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-3); align-items: center; width: 100%; min-height: round(calc(42px * var(--density)), 1px); padding: var(--sp-2) var(--sp-5) var(--sp-2) var(--sp-4); border-left: 2px solid transparent; border-bottom: 1px solid var(--hair); cursor: pointer; color: var(--ink-2); }
       .deck-card:hover { background: var(--panel-2); }
+      .deck-files { padding: 0 5px; font-size: 10.5px; }
+      .deck-setup { font-size: 10.5px; color: var(--st-running); }
+      .deck-setup[data-failed] { color: var(--err, #e5484d); }
       .deck-card.sel { background: var(--panel-3); }
       .deck-card:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
       .deck-card[data-status="blocked"] { border-left-color: var(--st-blocked); }

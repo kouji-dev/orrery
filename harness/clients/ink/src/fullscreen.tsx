@@ -12,6 +12,7 @@ import { Box, useApp, useInput, useStdin, useStdout } from "ink";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 
 import { DETACHED_TURN, type StoreState, type SurfaceStore } from "@orrery/client";
+import type { session } from "@orrery/cells";
 import { Row, type ThemeKind, followPalette, frameKey, paint } from "./paint.js";
 import { type Key, type Out, Screen } from "./screen.js";
 import { ImageLayer } from "@orrery/anim";
@@ -54,6 +55,8 @@ export interface FullscreenProps {
   extTheme?: string | null;
   /** Whether `theme` was named by the person (`ORRERY_THEME`, decision 0017). */
   themeNamed?: boolean;
+  /** A container session's setup, as `<App>` folded it (decision 0046 §3). */
+  setup?: session.SetupView;
 }
 
 /** Ink's key, as the screen reads it. */
@@ -147,6 +150,7 @@ export function Fullscreen({
   onLeave,
   extTheme,
   themeNamed = false,
+  setup,
 }: FullscreenProps): ReactElement {
   const ref = useRef<Screen | null>(null);
   if (ref.current === null) {
@@ -155,6 +159,7 @@ export function Fullscreen({
   }
   const screen = ref.current;
   screen.setExtTheme(extTheme ?? null);
+  if (setup) screen.setup = setup;
   const [, bump] = useState(0);
   const { write } = useStdout();
   useApp();

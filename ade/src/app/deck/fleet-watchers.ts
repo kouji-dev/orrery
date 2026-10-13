@@ -1,9 +1,12 @@
 import type { Injector } from "@angular/core";
-import { CONSENT_REQUEST, CONSENT_RESOLVED, type Frame } from "@orrery/client";
+import { session } from "@orrery/cells";
+import { CONSENT_REQUEST, CONSENT_RESOLVED, type Frame, SESSION_CHANGES } from "@orrery/client";
 
 import { HarnessChatService, type OpenedChat, message } from "../harness-chat/harness-chat.service";
 import type { ChatTabTarget } from "../models";
 import type { HarnessPrompt, WatchState } from "./harness-fleet.service";
+
+type SessionChanges = NonNullable<Parameters<typeof session.changedFiles>[0]>;
 
 /** What the fleet hands its watchers back. */
 export interface FleetSink {
@@ -28,8 +31,11 @@ const RETRY_MS = 15_000;
 export function fold(state: WatchState, f: Frame, now = Date.now()): WatchState {
   const t = (f as { type?: string }).type;
   switch (t) {
-    case "RUN_STARTED":
-      return { ...state, running: true, finished: false, error: undefined };
+    case "RUN_STARTED": {
+      const next: WatchState = { ...state, running: true, finished: false, error: undefined };
+      if (state.setup) next.setup = session.setupTurnStarted(state.setup);
+      return next;
+    }
     case "RUN_FINISHED":
       return { ...state, running: false, finished: true };
     case "RUN_ERROR":
@@ -38,6 +44,16 @@ export function fold(state: WatchState, f: Frame, now = Date.now()): WatchState 
       return { ...state, lastTool: String((f as { toolCallName?: unknown }).toolCallName ?? "") || state.lastTool };
     case "CUSTOM": {
       const c = f as { name?: string; value?: { prompt?: { id?: string; reason?: string }; prompt_id?: string } };
+      if (c.name === SESSION_CHANGES) {
+        const v = c.value as unknown as Partial<SessionChanges> | undefined;
+        if (!v || !Array.isArray(v.files)) return state;
+        const files = session.changedFiles(v as SessionChanges).length;
+        return { ...state, changes: { files, add: v.totals?.add ?? 0, del: v.totals?.del ?? 0 } };
+      }
+      if (c.name === session.SETUP_EVENT) {
+        const next = session.applySetup(state.setup ?? session.emptySetup(), c.value);
+        return next === state.setup ? state : { ...state, setup: next };
+      }
       if (c.name === CONSENT_REQUEST && c.value?.prompt?.id) {
         const id = c.value.prompt.id;
         if (state.prompts.some((p) => p.id === id)) return state;

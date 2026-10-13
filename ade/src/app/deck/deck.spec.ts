@@ -17,9 +17,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FixtureHarnessBackend, type HarnessFixture } from "../harness-chat/fixture-backend";
 import { HARNESS_BACKEND } from "../harness-chat/harness-backend";
 import { ProjectsStore } from "../stores/projects.store";
-import { type DeckCard, harnessStatus, nextBlocked, orderDeck, walk } from "./deck-model";
+import { AgentRuntimeService } from "../agents/agent-runtime.service";
+import { AgentWorkStore } from "../agents/agent-work.store";
+import { NotificationService } from "../notifications/notification.service";
+import { UiStore } from "../ui/ui.store";
+import { type DeckCard, harnessStatus, nextBlocked, orderDeck, setupLabel, walk } from "./deck-model";
+import { DeckService } from "./deck.service";
 import { fold } from "./fleet-watchers";
-import { HarnessFleetService, projectFor } from "./harness-fleet.service";
+import { type FleetSession, HarnessFleetService, type WatchState, projectFor } from "./harness-fleet.service";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = join(here, "../../../../harness/clients/conformance");
@@ -179,5 +184,97 @@ describe("HarnessFleetService", () => {
     expect(s).toMatchObject({ machine: "gpu-box", group: "api", target: { via: "relay", address: "m-1/r1", machineName: "gpu-box" } });
     await until(() => svc.prompts().length === 1);
     svc.stop();
+  });
+});
+
+describe("live changes and setup on the deck", () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  const setupFrame = (seq: number, value: Record<string, unknown>): Frame =>
+    ({ seq, type: "CUSTOM", name: "orrery.session.setup", value }) as unknown as Frame;
+
+  it("fold: the live changes' count and totals, then none once clean", () => {
+    let s: WatchState = { running: false, finished: false, prompts: [] };
+    const all = frames("ui-changes");
+    for (const f of all.slice(0, 3)) s = fold(s, f);
+    expect(s.changes).toEqual({ files: 2, add: 14, del: 1 });
+    s = fold(s, all[3]!);
+    expect(s.changes).toEqual({ files: 1, add: 12, del: 0 });
+    for (const f of all.slice(4)) s = fold(s, f);
+    expect(s.changes).toEqual({ files: 0, add: 0, del: 0 });
+  });
+
+  it("fold: the setup, until the first turn; a failure stays", () => {
+    let s: WatchState = { running: false, finished: false, prompts: [] };
+    s = fold(s, setupFrame(1, { phase: "resolving" }));
+    s = fold(s, setupFrame(2, { phase: "install", line: "npm ci" }));
+    expect(setupLabel(s.setup, true)).toBe("setting up");
+    s = fold(s, { seq: 3, type: "RUN_STARTED", threadId: "s", runId: "t" } as Frame);
+    expect(setupLabel(s.setup, false)).toBeUndefined();
+    s = fold(s, setupFrame(4, { phase: "failed", error: "docker: not running" }));
+    s = fold(s, { seq: 5, type: "RUN_STARTED", threadId: "s", runId: "t2" } as Frame);
+    expect(setupLabel(s.setup, false)).toBe("setup failed");
+  });
+
+  function deck(sessions: Partial<FleetSession>[], agents: { id: string; branch: string; tool: string }[] = []) {
+    const calls: unknown[][] = [];
+    const ui = {
+      openAgent: (...a: unknown[]) => calls.push(["openAgent", ...a]),
+      openProject: (...a: unknown[]) => calls.push(["openProject", ...a]),
+      setDiffSelection: (...a: unknown[]) => calls.push(["setDiffSelection", ...a]),
+      openChat: () => {},
+      openSpawn: () => {},
+    };
+    const full = sessions.map((x, i) => ({
+      running: false,
+      finished: false,
+      prompts: [],
+      key: `local:s${i}`,
+      target: { via: "local" as const, address: `s${i}`, repo: "/code/orrery" },
+      name: `s${i}`,
+      group: "orrery",
+      groupKey: "project:p1",
+      machine: "local",
+      ...x,
+    }));
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: ProjectsStore, useValue: { all: signal([{ id: "p1", name: "orrery", path: "/code/orrery" }]) } },
+        { provide: AgentRuntimeService, useValue: { agents: signal(agents), elapsedFor: () => 0 } },
+        { provide: AgentWorkStore, useValue: { totalsFor: () => null } },
+        { provide: NotificationService, useValue: { pending: signal([]) } },
+        { provide: HarnessFleetService, useValue: { sessions: signal(full) } },
+        { provide: UiStore, useValue: ui },
+      ],
+    });
+    return { svc: TestBed.inject(DeckService), calls };
+  }
+
+  it("a harness card carries its live changes and setup", () => {
+    const { svc } = deck([
+      { changes: { files: 3, add: 40, del: 2 } },
+      { setup: { phase: "install", image: null, fromCache: false, lines: [], steps: [], ok: null, brief: null, error: null, visible: true } },
+      { changes: { files: 0, add: 0, del: 0 } },
+    ]);
+    const [a, b, c] = svc.cards();
+    expect(a!.changes).toEqual({ files: 3, add: 40, del: 2 });
+    expect(svc.totals(a!)).toEqual({ files: 3, add: 40, del: 2 });
+    expect(a!.setup).toBeUndefined();
+    expect(b!.setup).toBe("setting up");
+    expect(b!.changes).toBeUndefined();
+    expect(svc.totals(c!)).toEqual({ files: 0, add: 0, del: 0 });
+  });
+
+  it("Open changes: a local session on an ADE agent's branch, else the project's checkout; never a relayed one", () => {
+    const { svc, calls } = deck([], [{ id: "ag1", branch: "agent/s7", tool: "claude" }]);
+    expect(svc.openChanges({ via: "local", address: "s7", branch: "agent/s7" }, "src/a.rs")).toBe(true);
+    expect(calls).toEqual([["openAgent", "ag1", "diff"], ["setDiffSelection", "ag1", "src/a.rs"]]);
+    expect(svc.face()).toBe("ide");
+    calls.length = 0;
+    expect(svc.openChanges({ via: "local", address: "s8", repo: "/code/orrery" })).toBe(true);
+    expect(calls).toEqual([["openProject", "p1", "diff"]]);
+    expect(svc.changesHome({ via: "local", address: "s9", branch: "agent/s9" })).toBeNull();
+    expect(svc.changesHome({ via: "relay", address: "m/s7", branch: "agent/s7" })).toBeNull();
   });
 });

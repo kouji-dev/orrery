@@ -41,6 +41,7 @@
     "@lexical/rich-text": "^0.45.0",
     "@lexical/selection": "^0.45.0",
     "@lexical/utils": "^0.45.0",
+    "@orrery/cells": "workspace:*",
     "@orrery/chat": "workspace:*",
     "@orrery/client": "workspace:*",
     "@tauri-apps/api": "^2",

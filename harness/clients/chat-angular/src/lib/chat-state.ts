@@ -7,6 +7,7 @@
 
 import { type Signal, computed, signal } from "@angular/core";
 import { type Frame, type StoreState, SurfaceStore } from "@orrery/client";
+import { session } from "@orrery/cells";
 import type { AnimDef, UiDoc } from "@orrery/protocol";
 
 import type { ChatConnection, ConsentAnswer } from "./connection";
@@ -31,6 +32,8 @@ export class ChatState {
   private readonly _error = signal<string | null>(null);
   private readonly _ended = signal(false);
   private readonly _connected = signal(false);
+  private readonly _setup = signal<session.SetupView>(session.emptySetup());
+  private readonly _focus = signal<{ key: string; n: number } | null>(null);
   /** Texts sent with no turn yet to show them under. */
   private unclaimed: string[] = [];
   private clock: { host: number; local: number } | null = null;
@@ -55,7 +58,15 @@ export class ChatState {
       ...(this._now() !== null ? { nowMs: this._now()! } : {}),
     }),
   );
-  readonly rail: Signal<RailModel> = computed(() => rail(this._state()));
+  readonly rail: Signal<RailModel> = computed(() => rail(this._state(), { setup: this._setup() }));
+  /**
+   * A container session's setup (decision 0046 §3), folded from its
+   * `orrery.session.setup` events: the store does not keep them. Visible from
+   * the first event until the first turn starts; a failure stays.
+   */
+  readonly setup: Signal<session.SetupView> = this._setup.asReadonly();
+  /** The transcript item [`revealFile`] opened (its key; `n` counts asks), for the chat to scroll to. */
+  readonly focus: Signal<{ key: string; n: number } | null> = this._focus.asReadonly();
   readonly live: Signal<string | null> = computed(() => this._state().live);
   readonly pending = computed(() => pendingPrompts(this._state()));
   readonly status = computed(() => statusNode(this._state().ui));
@@ -81,11 +92,17 @@ export class ChatState {
 
   /** Apply one frame. Public for a host that feeds frames itself. */
   apply(frame: Frame): void {
+    if (frame.type === "CUSTOM" && (frame as { name?: string }).name === session.SETUP_EVENT) {
+      const next = session.applySetup(this._setup(), (frame as { value?: unknown }).value);
+      if (next !== this._setup()) this._setup.set(next);
+    }
     const changes = this.store.apply(frame);
     this._connected.set(true);
     this._state.set(structuredClone(this.store.state()));
     for (const c of changes) {
       if (c.kind === "turn-started") {
+        const shown = session.setupTurnStarted(this._setup());
+        if (shown !== this._setup()) this._setup.set(shown);
         const text = this.unclaimed.shift();
         if (text !== undefined) {
           const m = new Map(this._echoes());
@@ -162,6 +179,19 @@ export class ChatState {
     if (s.has(key)) s.delete(key);
     else s.add(key);
     this._toggled.set(s);
+  }
+
+  /**
+   * Open the newest edit of `path` in the transcript (the `edits` item, its
+   * diff unfolded) and ask the chat to scroll to it. False when the
+   * transcript holds no diff of it (a change made by a command, say).
+   */
+  revealFile(path: string): boolean {
+    const hit = [...this.items()].reverse().find((i) => i.kind === "edits" && i.files.some((f) => f.name === path));
+    if (!hit || hit.kind !== "edits") return false;
+    if (!hit.open) this.toggle(hit.key);
+    this._focus.set({ key: hit.key, n: (this._focus()?.n ?? 0) + 1 });
+    return true;
   }
 
   /** Stop reading and stop the clock. */

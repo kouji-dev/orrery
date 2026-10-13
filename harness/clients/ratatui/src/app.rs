@@ -35,6 +35,7 @@ use crate::widgets::pixel::AgentState;
 mod fullscreen;
 mod keys;
 mod screen;
+mod session;
 
 pub use keys::Effect;
 
@@ -224,6 +225,9 @@ pub struct App {
     tool_clock: HashMap<String, (u64, Option<u64>)>,
     /// A big paste shown as a chip: the text and how many lines.
     paste_chip: Option<(String, usize)>,
+    /// A container session's setup, folded from its `orrery.session.setup`
+    /// events (decision 0046 §3): the store does not keep it.
+    setup: orrery_cells::session::SetupView,
 }
 
 /// The largest paste the input takes (element L1·8).
@@ -336,6 +340,7 @@ impl App {
             toasts: Vec::new(),
             tool_clock: HashMap::new(),
             paste_chip: None,
+            setup: orrery_cells::session::SetupView::default(),
         }
     }
 
@@ -449,6 +454,7 @@ impl App {
             || self.footer.in_turn
             || self.intro.is_some()
             || self.ended.is_some()
+            || self.setup_moving()
         {
             self.dirty = true;
         }
@@ -787,6 +793,7 @@ impl App {
     /// Apply one frame and say what the kernel should hear about it.
     pub fn apply(&mut self, frame: &Frame) -> Vec<Outgoing> {
         let mut out = Vec::new();
+        self.note_setup(frame);
         for change in self.store.apply(frame) {
             match change {
                 StoreChange::GapDetected { expected, .. } => {
@@ -808,6 +815,8 @@ impl App {
                     clock.1 = if complete { clock.1.or(Some(now)) } else { None };
                 }
                 StoreChange::TurnStarted { turn } => {
+                    // The setup block has said what it had to (a failure stays).
+                    self.setup.turn_started();
                     self.footer.in_turn = true;
                     self.started_ms = self.now_ms;
                     self.ended = None;
@@ -855,6 +864,8 @@ impl App {
                         self.dirty = true;
                     }
                 }
+                // The change list redraws: `dirty` is set below, for every frame.
+                StoreChange::ChangesUpdated => {}
                 StoreChange::PromptRaised { prompt } => {
                     self.raised.insert(prompt, self.now_ms);
                 }
@@ -1186,7 +1197,11 @@ impl App {
             .saturating_add(consent_h)
             .saturating_add(hint_h)
             .saturating_add(queued_h);
-        let live_h = area.height.saturating_sub(chrome);
+        let free = area.height.saturating_sub(chrome);
+        // A cloud session's setup and changes, between the turn and the input.
+        let session = self.session_rows(usize::from(area.width), Self::session_cap(usize::from(free)));
+        let session_h = u16::try_from(session.len()).unwrap_or(0);
+        let live_h = free.saturating_sub(session_h);
 
         // The banner, while its mark traces itself, above whatever is live.
         let mut live_top = area.y;
@@ -1243,6 +1258,11 @@ impl App {
             height: h,
         };
         let mut y = area.y.saturating_add(live_h);
+        let paint = crate::paint::Paint::new(self.kind(), self.now_ms);
+        for line in &session {
+            paint.row(line, area.x, y, area.width, buf);
+            y = y.saturating_add(1);
+        }
         for line in &waiting {
             widgets::put(
                 buf,

@@ -32,6 +32,10 @@ export interface DeckCard {
   projectId?: string;
   /** A harness session: when it started (ms), for the elapsed clock. */
   startedMs?: number;
+  /** A harness session's live changes (platform plan 07), once it streams them. */
+  changes?: { files: number; add: number; del: number };
+  /** A harness session's container setup (decision 0046 §3): shown while it comes up, and when it failed. */
+  setup?: "setting up" | "setup failed";
 }
 
 export interface DeckGroup {
@@ -103,6 +107,13 @@ export function nextBlocked(flat: readonly DeckCard[], current: string | null): 
     if (blocked(c)) return c.id;
   }
   return null;
+}
+
+/** What a card says of a session's setup: nothing once it is up (or never had one). */
+export function setupLabel(v: { visible: boolean; phase: string; ok: boolean | null } | undefined, busy: boolean): DeckCard["setup"] | undefined {
+  if (!v || !v.visible) return undefined;
+  if (v.phase === "failed" || (v.phase === "setup" && v.ok === false)) return "setup failed";
+  return busy ? "setting up" : undefined;
 }
 
 /** A harness session's state → the deck's status. A prompt waiting outranks everything. */

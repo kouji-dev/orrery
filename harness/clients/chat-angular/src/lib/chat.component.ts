@@ -124,6 +124,7 @@ function prefersDark(): boolean {
               }
               @for (it of s.items(); track it.key) {
                 <orrery-transcript-item
+                  [attr.data-key]="it.key"
                   [item]="it"
                   [doc]="s.ui()"
                   [markDef]="markDef()"
@@ -404,6 +405,17 @@ export class OrreryChatComponent {
       this._state()?.items();
       if (!untracked(this.following)) return;
       queueMicrotask(() => this.toBottom());
+    });
+    // The rail asked for a file's diff: bring its edits into view.
+    effect(() => {
+      const f = this._state()?.focus();
+      if (!f) return;
+      this.following.set(false);
+      queueMicrotask(() => {
+        const items = this.threadEl()?.nativeElement.querySelectorAll<HTMLElement>("orrery-transcript-item") ?? [];
+        const el = [...items].find((x) => x.dataset["key"] === f.key);
+        if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "start", behavior: "smooth" });
+      });
     });
     // Tell the host app about each notify element once.
     effect(() => {

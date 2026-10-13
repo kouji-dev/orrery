@@ -5,6 +5,9 @@ import { HARNESS_BACKEND, type NodeSessionRow } from "../harness-chat/harness-ba
 import type { ChatTabTarget, Project } from "../models";
 import { ProjectsStore } from "../stores/projects.store";
 import type { FleetWatchers } from "./fleet-watchers";
+import type { session } from "@orrery/cells";
+
+type SetupView = session.SetupView;
 
 /** A consent prompt waiting on a harness session. */
 export interface HarnessPrompt {
@@ -21,6 +24,10 @@ export interface WatchState {
   prompts: HarnessPrompt[];
   lastTool?: string;
   error?: string;
+  /** The live changes (`orrery.session.changes`, platform plan 07): absent until the session streams them. */
+  changes?: { files: number; add: number; del: number };
+  /** A container session's setup (decision 0046 §3), as its `orrery.session.setup` events fold. */
+  setup?: SetupView;
 }
 
 /** One harness session, as the deck and Needs you see it. */

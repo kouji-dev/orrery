@@ -2,12 +2,19 @@ import { Injectable, computed, effect, inject, signal } from "@angular/core";
 
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { AgentWorkStore } from "../agents/agent-work.store";
-import type { AgentStatus } from "../models";
+import type { AgentStatus, ChatTabTarget } from "../models";
 import { NotificationService } from "../notifications/notification.service";
 import { ProjectsStore } from "../stores/projects.store";
 import { UiStore } from "../ui/ui.store";
-import { type DeckCard, harnessStatus, nextBlocked, orderDeck, walk } from "./deck-model";
-import { HarnessFleetService } from "./harness-fleet.service";
+import { session } from "@orrery/cells";
+
+import { type DeckCard, harnessStatus, nextBlocked, orderDeck, setupLabel, walk } from "./deck-model";
+import { HarnessFleetService, projectFor } from "./harness-fleet.service";
+
+/** A card's setup word, off the folded setup. */
+function setupOf(v: session.SetupView | undefined): DeckCard["setup"] | undefined {
+  return setupLabel(v, !!v && session.setupBusy(v));
+}
 
 export type Face = "deck" | "ide";
 
@@ -93,6 +100,8 @@ export class DeckService {
         needs: s.prompts.length || (s.needsYou ? 1 : 0),
         title: s.repo ? `${s.name} · ${s.repo}` : s.name,
         ...(s.startedMs ? { startedMs: s.startedMs } : {}),
+        ...(s.changes ? { changes: s.changes } : {}),
+        ...(setupOf(s.setup) ? { setup: setupOf(s.setup)! } : {}),
       });
     }
     return out;
@@ -164,8 +173,35 @@ export class DeckService {
     this.ui.openSpawn(p);
   }
 
-  /** Change counts for an external agent's card. */
+  /** Change counts: an external agent's worktree, or a harness session's live changes. */
   totals(card: DeckCard): { add: number; del: number; files: number } | null {
-    return card.agentId ? this.work.totalsFor(card.agentId) : null;
+    return card.agentId ? this.work.totalsFor(card.agentId) : (card.changes ?? null);
+  }
+
+  /**
+   * Where a local harness session's changes live in the ADE: the ADE agent on
+   * its branch, or — a session in the project's own checkout (no branch of its
+   * own) — the project's workspace. `null` for a relayed session, or a
+   * worktree the ADE does not hold: its diffs are in the chat.
+   */
+  changesHome(t: ChatTabTarget | undefined): { kind: "agent" | "project"; id: string } | null {
+    if (!t || t.via !== "local") return null;
+    const branches = [t.branch, `agent/${t.address}`].filter((b): b is string => !!b);
+    const ag = this.runtime.agents().find((a) => branches.includes(a.branch));
+    if (ag) return { kind: "agent", id: ag.id };
+    if (t.branch) return null;
+    const p = projectFor(this.projects.all(), t.repo);
+    return p ? { kind: "project", id: p.id } : null;
+  }
+
+  /** "Open changes": the ADE's diff view of a local session's worktree, on `path` when given. False when there is none. */
+  openChanges(t: ChatTabTarget | undefined, path?: string): boolean {
+    const home = this.changesHome(t);
+    if (!home) return false;
+    this.face.set("ide");
+    if (home.kind === "agent") this.ui.openAgent(home.id, "diff");
+    else this.ui.openProject(home.id, "diff");
+    if (path) this.ui.setDiffSelection(home.id, path);
+    return true;
   }
 }

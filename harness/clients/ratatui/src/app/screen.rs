@@ -980,7 +980,10 @@ impl App {
             self.paint_row(&paint, l, full.x, full.y + u16::try_from(i).unwrap_or(0), full.width, buf);
         }
         let area = Rect { y: full.y + hh, height: full.height - hh, ..full };
-        let below = dock.len() + consent_rows.len() + input_rows.len() + footer.len();
+        let chrome_h = dock.len() + consent_rows.len() + input_rows.len() + footer.len();
+        // A cloud session's setup and changes, between the thread and the dock.
+        let session = self.session_rows(w, Self::session_cap(usize::from(area.height).saturating_sub(chrome_h)));
+        let below = chrome_h + session.len();
         let th = usize::from(area.height).saturating_sub(below).max(1);
         let th = th.min(usize::from(area.height));
         self.thread_rows = u16::try_from(th).unwrap_or(u16::MAX);
@@ -1164,6 +1167,10 @@ impl App {
         let mut caret = None;
         // Where each running task's `✕` lands, for a click on it.
         self.stop_rows.clear();
+        for l in &session {
+            self.paint_row(&paint, l, area.x, y, area.width, buf);
+            y += 1;
+        }
         for l in &dock {
             if let Some((col, id)) = orrery_cells::el::agent::stop_mark(l) {
                 self.stop_rows.push((y, area.x + u16::try_from(col).unwrap_or(0), id.to_owned()));

@@ -1,7 +1,10 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from "@angular/core";
 import { KjButtonComponent, KjSpinnerComponent } from "@kouji-ui/components";
+import { session } from "@orrery/cells";
 import { type ChatState, OrreryChatComponent, OrrerySessionRailComponent } from "@orrery/chat";
 
+import { DeckService } from "../deck/deck.service";
+import { setupLabel } from "../deck/deck-model";
 import type { ChatTabTarget } from "../models";
 import { IconComponent } from "../shared/icon.component";
 import { UiStore } from "../ui/ui.store";
@@ -33,6 +36,12 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
         <span class="chip">{{ t.via === "local" ? "local node" : (t.machineName ?? "relay") }}</span>
         @if (t.repo) { <span class="hc-repo" [title]="t.repo">{{ repoName(t.repo) }}</span> }
         @if (t.branch) { <span class="chip tnum">{{ t.branch }}</span> }
+        @if (setupWord(); as w) { <span class="chip hc-setup" data-testid="hc-setup" [attr.data-failed]="w === 'setup failed' ? '' : null">{{ w }}</span> }
+        @if (changesHome()) {
+          <kj-button kjVariant="ghost" kjSize="sm" data-testid="hc-open-changes" (click)="openChanges()" title="Open this session's worktree diff in the Full IDE">
+            Open changes @if (changeCount() > 0) { <span class="chip tnum">{{ changeCount() }}</span> }
+          </kj-button>
+        }
         @if (!session()) {
           <kj-button kjVariant="ghost" kjSize="sm" class="hc-switch" data-testid="hc-switch" (click)="switchSession()">
             <app-icon name="swap" size="sm" /> Switch session
@@ -48,7 +57,7 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
         </div>
       } @else if (opened(); as o) {
         <orrery-chat class="hc-chat" [connection]="o.connection" [address]="o.address" [machine]="o.machine" (ready)="onReady($event)">
-          <orrery-session-rail [state]="chat()" [openIn]="openIn()" />
+          <orrery-session-rail [state]="chat()" [openIn]="openIn()" [machine]="machine()" (openChange)="openChanges($event)" />
         </orrery-chat>
       } @else {
         <p class="hc-wait" aria-live="polite"><kj-spinner kjSize="sm" /> Connecting to {{ t.address }}…</p>
@@ -64,6 +73,8 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
       .hc-addr { font-family: var(--mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .hc-repo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .hc-switch { margin-left: auto; }
+      .hc-setup { color: var(--st-running); }
+      .hc-setup[data-failed] { color: var(--err, #e5484d); }
       .hc-chat { flex: 1; min-height: 0; }
       .hc-wait, .hc-fail { display: flex; gap: var(--sp-4); align-items: center; padding: var(--sp-10); color: var(--ink-3); margin: 0; flex-wrap: wrap; }
       .hc-fail p { flex-basis: 100%; margin: 0; color: var(--err, #e5484d); overflow-wrap: anywhere; }
@@ -78,6 +89,7 @@ export class HarnessChatPanelComponent {
 
   private readonly ui = inject(UiStore);
   private readonly harness = inject(HarnessChatService);
+  private readonly deck = inject(DeckService);
 
   protected readonly target = computed<ChatTabTarget | null>(() => this.session() ?? this.ui.tabs().find((t) => t.id === this.tabId())?.chat ?? null, {
     equal: (a, b) => a === b || (!!a && !!b && a.via === b.via && a.address === b.address),
@@ -89,6 +101,20 @@ export class HarnessChatPanelComponent {
     const t = this.target();
     return t?.via === "relay" ? [t.machineName ?? t.address.split("/")[0]!, "this ADE"] : ["this machine", "this ADE"];
   });
+
+  /** The machine a relayed session runs on: the rail's "streaming from …". */
+  protected readonly machine = computed(() => {
+    const t = this.target();
+    return t?.via === "relay" ? (t.machineName ?? t.address.split("/")[0] ?? null) : null;
+  });
+  /** Setting up / setup failed, while a container session comes up (decision 0046 §3). */
+  protected readonly setupWord = computed(() => {
+    const v = this.chat()?.setup();
+    return setupLabel(v, !!v && session.setupBusy(v)) ?? null;
+  });
+  protected readonly changeCount = computed(() => this.chat()?.rail().changesTotal.files ?? 0);
+  /** Where the ADE holds this session's worktree diff, when it is local and the ADE knows it. */
+  protected readonly changesHome = computed(() => this.deck.changesHome(this.target() ?? undefined));
 
   /** A first message waiting for its new session's chat. */
   private pendingFirst: { address: string; text: string } | null = null;
@@ -127,6 +153,15 @@ export class HarnessChatPanelComponent {
       this.pendingFirst = null;
       void state.send(first.text);
     }
+  }
+
+  /**
+   * "Open changes", or a file clicked in the rail: a local session jumps to
+   * the ADE's diff view of its worktree; anywhere else the rail has already
+   * opened the file's diff in the chat.
+   */
+  protected openChanges(path?: string): void {
+    this.deck.openChanges(this.target() ?? undefined, path);
   }
 
   protected repoName(path: string): string {

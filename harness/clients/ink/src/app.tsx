@@ -15,6 +15,7 @@
 import { Box, Static, Text, useApp, useInput, useStdout } from "ink";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
+import { session as sessionCells } from "@orrery/cells";
 import { DETACHED_TURN, SurfaceStore, type Frame } from "@orrery/client";
 
 import { Composer } from "./composer.js";
@@ -22,7 +23,7 @@ import { ConsentBar } from "./consent.js";
 import { focusOf, pendingPrompt, type Focus } from "./focus.js";
 import { Footer, type Usage } from "./footer.js";
 import { Fullscreen, anyRunning, declaresFullscreen } from "./fullscreen.js";
-import { type ThemeKind, detectTheme } from "./paint.js";
+import { Row, type ThemeKind, detectTheme } from "./paint.js";
 import { Turn } from "./turn.js";
 
 /**
@@ -90,6 +91,9 @@ export function App({
   const store = storeRef.current;
 
   const [, bump] = useState(0);
+  // A container session's setup (decision 0046 §3): the store does not keep
+  // it, so it is folded here, from the first event until a turn starts.
+  const setupRef = useRef<sessionCells.SetupView>(sessionCells.emptySetup());
   const [usage, setUsage] = useState<Usage | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // The theme extension's `current`, watched like any extension's state
@@ -122,8 +126,15 @@ export function App({
         for await (const frame of connection.frames()) {
           if (!alive) return;
           const before = store.state().last_seq;
+          const custom = frame as { type: string; name?: string; value?: unknown };
+          if (custom.type === "CUSTOM" && custom.name === sessionCells.SETUP_EVENT) {
+            setupRef.current = sessionCells.applySetup(setupRef.current, custom.value);
+          }
           const changes = store.apply(frame);
           for (const change of changes) {
+            if (change.kind === "turn-started" && change.turn !== DETACHED_TURN) {
+              setupRef.current = sessionCells.setupTurnStarted(setupRef.current);
+            }
             if (change.kind !== "gap-detected") continue;
             setNotice(`lost frames ${change.expected}…${change.got - 1}; re-attaching`);
             // `since` is the last seq this client actually saw, never the one
@@ -243,11 +254,20 @@ export function App({
         theme={theme ?? detectTheme()}
         themeNamed={theme !== undefined || Boolean(process.env["ORRERY_THEME"])}
         extTheme={extTheme}
+        setup={setupRef.current}
       />
     );
   }
 
   const focus: Focus = focusOf(prompt, live);
+  // The session's own rows: its setup while it comes up, its live changes
+  // once it streams them (decision 0046 §3, §6).
+  const kind = theme ?? detectTheme();
+  const mono = kind === "mono";
+  const sessionRows = [
+    ...sessionCells.setupLines(setupRef.current, columns, mono),
+    ...(state.changes ? sessionCells.changesLines({ changes: state.changes, machine: null, git: sessionCells.gitOutcome(state.turns) }, columns, mono) : []),
+  ];
 
   return (
     <Box flexDirection="column">
@@ -264,6 +284,9 @@ export function App({
         />
       ) : null}
       {notice ? <Text color="yellow">{notice}</Text> : null}
+      {sessionRows.map((line, i) => (
+        <Row key={`session-${i}`} line={line} w={columns} kind={kind} now={0} />
+      ))}
       {prompt ? (
         <ConsentBar
           prompt={prompt}

@@ -6,7 +6,7 @@
  */
 
 import type { StoreState } from "@orrery/client";
-import { from } from "@orrery/cells";
+import { from, session } from "@orrery/cells";
 
 import { statusNode } from "./transcript";
 
@@ -21,6 +21,40 @@ export interface ChangeRow {
   path: string;
   add: number;
   del: number;
+  /** `added`, `modified`, `deleted` (from the live stream); `modified` for a diff surface. */
+  kind: "added" | "modified" | "deleted";
+  binary: boolean;
+}
+
+/** The right side of the live changes head: where it streams from, or what git did. */
+export interface ChangesNote {
+  text: string;
+  /** `ok` once pushed; `live` while it streams. */
+  tone: "ok" | "live";
+}
+
+/** A container session coming up (decision 0046 §3), while it is shown. */
+export interface SetupModel {
+  phase: string;
+  /** The head's words: `installing`, `ready · from cache`, `failed`. */
+  label: string;
+  /** `run`, `ok`, `err`, `wait`, `dim`. */
+  state: string;
+  /** The last install lines. */
+  lines: string[];
+  steps: Array<{ cmd: string; ok: boolean; exitCode: number }>;
+  /** The self-heal brief's first line. */
+  brief: string | null;
+  error: string | null;
+  /** No turn can run yet. */
+  busy: boolean;
+}
+
+export interface RailOptions {
+  /** The machine the session runs on, for `streaming from …`. */
+  machine?: string | null;
+  /** The folded `orrery.session.setup` events. */
+  setup?: session.SetupView | null;
 }
 
 export interface AgentRow {
@@ -34,6 +68,15 @@ export interface RailModel {
   todos: TodoRow[];
   done: number;
   changes: ChangeRow[];
+  /** Totals of `changes`. */
+  changesTotal: { files: number; add: number; del: number };
+  /** `streaming from <machine>`, `pushed`, `pushed · PR #n`; null when neither is known. */
+  changesNote: ChangesNote | null;
+  /** The PR a `git.pr` opened. */
+  pr: { n: number; url: string | null } | null;
+  /** Live changes come from the session's stream (`orrery.session.changes`), not the transcript's diffs. */
+  streamed: boolean;
+  setup: SetupModel | null;
   agents: AgentRow[];
   context: { used: number; limit: number; pct: number } | null;
   tokens: string | null;
@@ -60,7 +103,23 @@ export function footerNode(state: StoreState): FooterLike | null {
   return null;
 }
 
-export function rail(state: StoreState): RailModel {
+/** The setup block's model, or null when it is not shown. */
+export function setupModel(v: session.SetupView | null | undefined): SetupModel | null {
+  if (!v || !v.visible || v.phase === "") return null;
+  const [label, st] = session.setupHead(v);
+  return {
+    phase: v.phase,
+    label,
+    state: st,
+    lines: v.steps.length === 0 && (v.phase === "install" || v.phase === "setup") ? [...v.lines] : [],
+    steps: v.steps.map((x) => ({ cmd: x.cmd, ok: x.exitCode === 0, exitCode: x.exitCode })),
+    brief: v.phase === "self-heal" && v.brief ? (v.brief.split(/\r?\n/)[0] ?? null) : null,
+    error: v.phase === "failed" ? (v.error ?? "setup failed") : null,
+    busy: session.setupBusy(v),
+  };
+}
+
+export function rail(state: StoreState, opts: RailOptions = {}): RailModel {
   // The plan: the newest task surface in the session.
   let todos: TodoRow[] = [];
   const changes = new Map<string, ChangeRow>();
@@ -70,12 +129,29 @@ export function rail(state: StoreState): RailModel {
       if (k.t === "task") {
         todos = (k.items ?? []).map((i) => ({ label: i.label, status: i.status, glyph: GLYPH[i.status] ?? "○" }));
       } else if (k.t === "diff") {
-        const row = changes.get(k.path) ?? { path: k.path, add: 0, del: 0 };
+        const row = changes.get(k.path) ?? { path: k.path, add: 0, del: 0, kind: "modified" as const, binary: false };
         for (const h of k.hunks ?? []) for (const l of h.lines ?? []) if (l.kind === "add") row.add += 1; else if (l.kind === "remove") row.del += 1;
         changes.set(k.path, row);
       }
     }
   }
+  // The live stream, when the session has one, is the whole set: it wins over the transcript's diffs.
+  const streamed = state.changes != null;
+  const rows: ChangeRow[] = streamed
+    ? session.changedFiles(state.changes).map((c) => ({
+        path: c.path,
+        add: c.add,
+        del: c.del,
+        kind: c.kind === "added" || c.kind === "deleted" ? c.kind : "modified",
+        binary: c.binary === true,
+      }))
+    : [...changes.values()];
+  const totals = streamed
+    ? { files: rows.length, add: state.changes!.totals.add, del: state.changes!.totals.del }
+    : { files: rows.length, add: rows.reduce((n, r) => n + r.add, 0), del: rows.reduce((n, r) => n + r.del, 0) };
+  const git = session.gitOutcome(state.turns);
+  // "streaming from" only once the session streams; before that the transcript's diffs are all there is.
+  const note = session.changesNote({ changes: state.changes ?? null, machine: streamed ? (opts.machine ?? null) : null, git });
   const f = footerNode(state);
   const st = statusNode(state.ui);
   const agents: AgentRow[] = [{ name: "main", state: state.live ? (st?.state ?? "running") : (st?.state ?? "idle"), child: false }];
@@ -87,7 +163,12 @@ export function rail(state: StoreState): RailModel {
   return {
     todos,
     done: todos.filter((t) => t.status === "done").length,
-    changes: [...changes.values()],
+    changes: rows,
+    changesTotal: totals,
+    changesNote: note ? { text: note[0], tone: note[1] === "ok" ? "ok" : "live" } : null,
+    pr: git?.pr != null ? { n: git.pr, url: git.url } : null,
+    streamed,
+    setup: setupModel(opts.setup),
     agents,
     context: ctx,
     tokens: f?.tokens != null ? from.kilo(f.tokens) : null,

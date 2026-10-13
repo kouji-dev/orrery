@@ -196,6 +196,19 @@ exports[`the conformance fixtures > ui-anim: the store agrees at every checkpoin
 "
 `;
 
+exports[`the conformance fixtures > ui-changes: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-1
+
+── turn-2
+✓ git.push
+  {"branch":"agent/sess-1"}
+  git push: done
+✓ git.pr
+  {"title":"add new.rs"}
+  https://github.com/o/r/pull/12
+"
+`;
+
 exports[`the conformance fixtures > ui-consent: the store agrees at every checkpoint, then draws 1`] = `
 "── turn-9
 ✓ builtin.write

@@ -6,14 +6,29 @@
  * is projected beside the transcript) or anywhere else.
  */
 
-import { ChangeDetectionStrategy, Component, computed, input } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, input, output } from "@angular/core";
 import { KjProgressBarComponent } from "@kouji-ui/components";
 
 import type { ChatState } from "./chat-state";
-import type { RailModel } from "./rail";
+import { type RailModel, rail } from "./rail";
 import { type ChatTheme, TOKENS_CSS } from "./tokens";
 
-const EMPTY: RailModel = { todos: [], done: 0, changes: [], agents: [], context: null, tokens: null, cost: null, model: null, live: false };
+const EMPTY: RailModel = {
+  todos: [],
+  done: 0,
+  changes: [],
+  changesTotal: { files: 0, add: 0, del: 0 },
+  changesNote: null,
+  pr: null,
+  streamed: false,
+  setup: null,
+  agents: [],
+  context: null,
+  tokens: null,
+  cost: null,
+  model: null,
+  live: false,
+};
 
 @Component({
   selector: "orrery-session-rail",
@@ -23,6 +38,36 @@ const EMPTY: RailModel = { todos: [], done: 0, changes: [], agents: [], context:
   host: { role: "complementary", "aria-label": "Session", "[attr.data-orrery-theme]": "theme()" },
   template: `
     @let r = model();
+    @if (r.setup; as su) {
+      <section aria-label="Setting up" class="setup" [attr.data-state]="su.state" [attr.data-phase]="su.phase">
+        <div class="head"><h2>Setting up</h2>
+          @if (su.busy) {
+            <span class="live"><span class="dot"></span>{{ su.label }}</span>
+          } @else {
+            <span class="count sstate">{{ su.label }}</span>
+          }
+        </div>
+        @if (su.busy) {
+          <kj-progress-bar kjSize="xs" kjAriaLabel="Setting up the session" />
+        }
+        @if (su.steps.length > 0 || su.lines.length > 0) {
+          <ul class="steps">
+            @for (st of su.steps; track $index) {
+              <li [class.bad]="!st.ok"><span class="g">{{ st.ok ? "✓" : "✗" }}</span><span class="cmd">{{ st.cmd }}</span>@if (!st.ok) {<span class="exit">exit {{ st.exitCode }}</span>}</li>
+            }
+            @for (l of su.lines; track $index) {
+              <li class="line"><span class="cmd">{{ l }}</span></li>
+            }
+          </ul>
+        }
+        @if (su.brief) {
+          <p class="brief">{{ su.brief }}</p>
+        }
+        @if (su.error) {
+          <p class="error" role="alert">{{ su.error }}</p>
+        }
+      </section>
+    }
     <section aria-label="Plan">
       <div class="head"><h2>Plan</h2><span class="count">{{ r.todos.length > 0 ? r.done + " of " + r.todos.length : "" }}</span></div>
       @if (r.todos.length > 0) {
@@ -38,14 +83,34 @@ const EMPTY: RailModel = { todos: [], done: 0, changes: [], agents: [], context:
     </section>
     <section aria-label="Live changes">
       <div class="head"><h2>Live changes · {{ r.changes.length }} file{{ r.changes.length === 1 ? "" : "s" }}</h2>
-        @if (r.live) {
+        @if (r.changesNote; as n) {
+          @if (n.tone === "ok") {
+            @if (r.pr?.url; as url) {
+              <a class="live ok" [href]="url" target="_blank" rel="noopener">{{ n.text }}</a>
+            } @else {
+              <span class="live ok">{{ n.text }}</span>
+            }
+          } @else {
+            <span class="live"><span class="dot"></span>{{ n.text }}</span>
+          }
+        } @else if (r.live) {
           <span class="live"><span class="dot"></span>live</span>
         }
       </div>
+      @if (r.changes.length > 0) {
+        <div class="totals"><span class="add">+{{ r.changesTotal.add }}</span>@if (r.changesTotal.del > 0) {<span class="del">−{{ r.changesTotal.del }}</span>}</div>
+      }
       @for (c of r.changes; track c.path) {
-        <div class="change"><span class="cdot"></span><span class="path" [title]="c.path">{{ c.path }}</span><span class="add">+{{ c.add }}</span><span class="del">@if (c.del > 0) {−{{ c.del }}}</span></div>
+        <button type="button" class="change" [attr.data-kind]="c.kind" [attr.aria-label]="'Open the diff of ' + c.path" (click)="open(c.path)">
+          <span class="cdot" aria-hidden="true"></span><span class="path" [title]="c.path">{{ c.path }}</span>
+          @if (c.binary) {
+            <span class="bin">binary</span>
+          } @else {
+            <span class="add">+{{ c.add }}</span><span class="del">@if (c.del > 0) {−{{ c.del }}}</span>
+          }
+        </button>
       } @empty {
-        <p class="empty">Nothing changed yet.</p>
+        <p class="empty">No changes yet.</p>
       }
       <p class="note">Streamed from the session's worktree as the agent edits. Leaves by git, per the permissions.</p>
     </section>
@@ -95,8 +160,28 @@ const EMPTY: RailModel = { todos: [], done: 0, changes: [], agents: [], context:
       .empty, .note { margin: 0; font-size: 12px; color: var(--oc-ink-4); }
       .live { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font: 11px var(--oc-font-mono); color: var(--oc-live); }
       .live .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--oc-live); animation: oc-pulse 1.4s ease-in-out infinite; }
-      .change { display: flex; align-items: center; gap: 7px; font: 12px var(--oc-font-mono); }
+      .change { display: flex; align-items: center; gap: 7px; width: 100%; padding: 1px 0; border: 0; background: transparent; color: inherit; text-align: left; font: 12px var(--oc-font-mono); cursor: pointer; border-radius: 4px; }
+      .change:hover .path, .change:focus-visible .path { color: var(--oc-ink); text-decoration: underline; }
+      .change:focus-visible { outline: 2px solid var(--oc-accent); outline-offset: 1px; }
       .cdot { width: 5px; height: 5px; border-radius: 50%; background: var(--oc-change); flex-shrink: 0; }
+      .change[data-kind="added"] .cdot { background: var(--oc-add); }
+      .change[data-kind="deleted"] .cdot { background: var(--oc-del); }
+      .bin { margin-left: auto; color: var(--oc-ink-4); }
+      .totals { display: flex; gap: 6px; font: 12px var(--oc-font-mono); }
+      .totals .add { margin-left: 0; }
+      a.live { text-decoration: none; }
+      .live.ok { color: var(--oc-add); }
+      .setup .sstate { font-size: 11px; }
+      .setup[data-state="err"] .sstate { color: var(--oc-del); }
+      .setup[data-state="ok"] .sstate { color: var(--oc-add); }
+      .steps li { display: flex; align-items: center; gap: 6px; font: 12px var(--oc-font-mono); color: var(--oc-ink-3); min-width: 0; }
+      .steps .g { width: 12px; color: var(--oc-add); flex-shrink: 0; }
+      .steps li.bad .g, .steps .exit { color: var(--oc-del); }
+      .steps .exit { margin-left: auto; flex-shrink: 0; }
+      .steps .cmd { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .steps li.line { color: var(--oc-ink-4); }
+      .brief { margin: 0; font-size: 12px; color: var(--oc-attn); }
+      .error { margin: 0; font-size: 12px; color: var(--oc-del); }
       .path { color: var(--oc-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .add { margin-left: auto; color: var(--oc-code-add-ink); }
       .del { color: var(--oc-code-del-ink); }
@@ -125,9 +210,29 @@ export class OrrerySessionRailComponent {
   /** Where else the session is open, the last being this screen: `["cloud-orrery-1 · tmux", "this browser"]`. */
   readonly openIn = input<readonly string[]>([]);
   readonly theme = input<ChatTheme>("inherit");
+  /**
+   * The machine the session runs on, for "streaming from …"; `null` for
+   * none (a local session). Unset, it is read off `openIn` (its first entry,
+   * before ` · `) when that names somewhere besides this screen.
+   */
+  readonly machine = input<string | null | undefined>(undefined);
+  /** A file in "Live changes" was clicked: its path. The rail has already asked the chat to open its diff. */
+  readonly openChange = output<string>();
+
+  protected readonly machineName = computed((): string | null => {
+    const m = this.machine();
+    if (m !== undefined) return m;
+    const o = this.openIn();
+    return o.length >= 2 ? (o[0]!.split(" · ")[0] ?? null) : null;
+  });
 
   protected readonly model = computed((): RailModel => {
     const s = this.state();
-    return s ? s.rail() : EMPTY;
+    return s ? rail(s.state(), { machine: this.machineName(), setup: s.setup() }) : EMPTY;
   });
+
+  protected open(path: string): void {
+    this.state()?.revealFile(path);
+    this.openChange.emit(path);
+  }
 }
