@@ -242,7 +242,12 @@ async fn node_status_json_lists_sessions() {
 fn node_status_exit_code_and_version_json() {
     let (dir, home) = (workspace(), home_with(""));
     let plain = orrery(dir.path(), home.path(), &["node", "status"]);
-    assert_eq!(plain.status.code(), Some(1), "{}", String::from_utf8_lossy(&plain.stderr));
+    assert_eq!(
+        plain.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&plain.stderr)
+    );
     assert!(String::from_utf8_lossy(&plain.stderr).contains("orrery node up"));
     let json = orrery(dir.path(), home.path(), &["node", "status", "--json"]);
     assert!(json.status.success());

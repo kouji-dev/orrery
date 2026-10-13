@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::AppState;
-use crate::auth::{NodeAuth, Scope, User, issue_token};
+use crate::auth::{NodeAuth, User};
 use crate::crypto::b64_decode;
 use crate::error::{ApiError, ApiResult};
 
@@ -519,25 +519,75 @@ pub async fn heartbeat(
         .await
 }
 
+/// How long a sign-in challenge (`GET /node/auth/challenge`) stays usable.
+pub const NODE_AUTH_NONCE_TTL: i64 = 60;
+/// How far a signing node's clock may be from the server's.
+const NODE_AUTH_SKEW: i64 = 300;
+/// What a node that signs without a challenge is told (the pre-nonce wire,
+/// accepted for one release: cloud/server/README.md).
+const NODE_AUTH_DEPRECATED: &str = "signed without a challenge: this form goes away in the next release; update the node (`orrery update`), which asks GET /api/v1/node/auth/challenge first";
+
+/// The message a node signs to sign in: `orrery-node-auth:v2:<nonce>:<machine_id>:<timestamp>`.
+pub fn node_auth_message(nonce: &str, machine_id: &str, timestamp: i64) -> String {
+    format!("orrery-node-auth:v2:{nonce}:{machine_id}:{timestamp}")
+}
+
+/// A single-use challenge for `/node/auth`, good for [`NODE_AUTH_NONCE_TTL`]
+/// seconds. Unauthenticated (the node has lost its token), rate-limited with
+/// `/node/auth`.
+pub async fn node_auth_challenge(State(state): State<AppState>) -> ApiResult<Json<Value>> {
+    let now = state.now();
+    let nonce = crate::crypto::new_token("ona");
+    let stored = nonce.clone();
+    state
+        .db
+        .call(move |c| {
+            c.execute("DELETE FROM node_auth_nonces WHERE expires_at <= ?1", [now])?;
+            c.execute("DELETE FROM node_auth_seen WHERE expires_at <= ?1", [now])?;
+            c.execute(
+                "INSERT INTO node_auth_nonces (nonce, expires_at) VALUES (?1, ?2)",
+                params![stored, now + NODE_AUTH_NONCE_TTL],
+            )?;
+            Ok(())
+        })
+        .await?;
+    Ok(Json(
+        json!({ "nonce": nonce, "expires_in": NODE_AUTH_NONCE_TTL }),
+    ))
+}
+
 #[derive(Deserialize)]
 pub struct NodeSignIn {
     machine_id: String,
     timestamp: i64,
-    /// base64 ed25519 signature of `orrery-node-auth:<machine_id>:<timestamp>`.
+    /// From `GET /node/auth/challenge`. Absent: the pre-nonce form, accepted
+    /// for one release, each signature once.
+    #[serde(default)]
+    nonce: Option<String>,
+    /// base64 ed25519 signature of [`node_auth_message`] (with a nonce), or
+    /// of `orrery-node-auth:<machine_id>:<timestamp>` (without).
     signature: String,
 }
 
-/// A node proves its identity with the key it paired with and gets a fresh
-/// node token (after losing its token, or to rotate it).
+/// A node proves its identity with the key it paired with, over a fresh
+/// challenge. It gets back the node token it presented as a bearer when that
+/// one is still valid for this machine; otherwise a new one that replaces
+/// every other node token of the machine (one live node token per machine).
 pub async fn node_auth(
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
     Json(b): Json<NodeSignIn>,
 ) -> ApiResult<Json<Value>> {
     let now = state.now();
-    if (now - b.timestamp).abs() > 300 {
+    let skew = now - b.timestamp;
+    if skew.abs() > NODE_AUTH_SKEW {
         return Err(ApiError::bad_request(
             "clock_skew",
-            "timestamp is more than 5 minutes off; check the machine's clock",
+            format!(
+                "the node's timestamp is {} s {} the server's clock (more than {NODE_AUTH_SKEW} s): check the machine clock (turn on time sync), then sign in again",
+                skew.abs(),
+                if skew > 0 { "behind" } else { "ahead of" },
+            ),
         ));
     }
     let mid = b.machine_id.clone();
@@ -563,26 +613,59 @@ pub async fn node_auth(
         .and_then(|v| v.try_into().ok())
         .ok_or_else(deny)?;
     let vk = ed25519_dalek::VerifyingKey::from_bytes(&pk).map_err(|_| deny())?;
-    let msg = format!("orrery-node-auth:{}:{}", b.machine_id, b.timestamp);
+    let msg = match &b.nonce {
+        Some(nonce) => node_auth_message(nonce, &b.machine_id, b.timestamp),
+        None => format!("orrery-node-auth:{}:{}", b.machine_id, b.timestamp),
+    };
     vk.verify_strict(msg.as_bytes(), &ed25519_dalek::Signature::from_bytes(&sig))
         .map_err(|_| deny())?;
-    let mid = b.machine_id.clone();
-    let token = state
+    let presented = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::to_owned);
+    let (mid, nonce, sig_hash) = (
+        b.machine_id.clone(),
+        b.nonce.clone(),
+        crate::crypto::sha256_hex(&b.signature),
+    );
+    let (token, kept) = state
         .db
         .call(move |c| {
-            Ok(issue_token(
-                c,
-                now,
-                &account_id,
-                Scope::Node,
-                Some(&mid),
-                Some("node-auth"),
-                None,
-            )?
-            .1)
+            let tx = c.transaction()?;
+            // A challenge is spent here, whether or not the rest succeeds.
+            let fresh = match &nonce {
+                Some(n) => {
+                    tx.execute(
+                        "DELETE FROM node_auth_nonces WHERE nonce = ?1 AND expires_at > ?2",
+                        params![n, now],
+                    )? == 1
+                }
+                None => {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO node_auth_seen (signature_hash, expires_at) VALUES (?1, ?2)",
+                        params![sig_hash, now + 2 * NODE_AUTH_SKEW],
+                    )? == 1
+                }
+            };
+            if !fresh {
+                tx.commit()?;
+                return Err(ApiError::unauthorized(if nonce.is_some() {
+                    "the sign-in challenge is unknown, already used or older than 60 s: ask for a new one (GET /api/v1/node/auth/challenge) and sign it at once"
+                } else {
+                    "this signature was already used: sign a fresh challenge (GET /api/v1/node/auth/challenge); update the node (`orrery update`) if it signs without one"
+                }));
+            }
+            let out = crate::auth::node_sign_in_token(&tx, now, &account_id, &mid, presented.as_deref())?;
+            tx.commit()?;
+            Ok(out)
         })
         .await?;
-    Ok(Json(
-        json!({ "token_type": "bearer", "access_token": token, "scope": "node", "machine_id": b.machine_id }),
-    ))
+    let mut body = json!({ "token_type": "bearer", "access_token": token, "scope": "node",
+                           "machine_id": b.machine_id, "rotated": !kept });
+    if b.nonce.is_none() {
+        tracing::warn!(machine_id = %b.machine_id, "a node signed in without a challenge (deprecated)");
+        body["warning"] = json!(NODE_AUTH_DEPRECATED);
+    }
+    Ok(Json(body))
 }

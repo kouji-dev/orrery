@@ -76,7 +76,11 @@ pub async fn verify(
             // signature over its challenge (harness decision 0045).
             // A relay ticket names the session it may open (`ticket:<id>`).
             let label: Option<String> = c
-                .query_row("SELECT label FROM tokens WHERE id = ?1", [&p.token_id], |r| r.get(0))
+                .query_row(
+                    "SELECT label FROM tokens WHERE id = ?1",
+                    [&p.token_id],
+                    |r| r.get(0),
+                )
                 .optional()?
                 .flatten();
             let session_id = label

@@ -99,21 +99,37 @@ fn restart_self(dir: &Path) -> ! {
             .create(true)
             .append(true)
             .open(log_file(dir))?;
-        spawn_detached_env(&exe, &args, &cwd, &log, &[(AFTER_ENV, &std::process::id().to_string())])
+        spawn_detached_env(
+            &exe,
+            &args,
+            &cwd,
+            &log,
+            &[(AFTER_ENV, &std::process::id().to_string())],
+        )
     });
     match started {
         Ok(child) => {
-            Report::success(format!("restarting: the node starts again as pid {}", child.id())).eprint();
+            Report::success(format!(
+                "restarting: the node starts again as pid {}",
+                child.id()
+            ))
+            .eprint();
             Exit::Ok.exit()
         }
-        Err(e) => fail(Exit::Kernel, format!("the node stopped to restart but could not start again: {e}")),
+        Err(e) => fail(
+            Exit::Kernel,
+            format!("the node stopped to restart but could not start again: {e}"),
+        ),
     }
 }
 
 /// A restarted node: wait (up to 15 s) for the one it replaces to exit, so
 /// its pipe and its `node.json` are free.
 fn wait_for_predecessor() {
-    let Some(pid) = std::env::var(AFTER_ENV).ok().and_then(|p| p.parse::<u32>().ok()) else {
+    let Some(pid) = std::env::var(AFTER_ENV)
+        .ok()
+        .and_then(|p| p.parse::<u32>().ok())
+    else {
         return;
     };
     let deadline = Instant::now() + Duration::from_secs(15);
@@ -280,10 +296,10 @@ impl Hosting {
     pub(crate) fn from_setup(cli: &Cli, setup: Setup) -> Self {
         let resolved = crate::cmd::layers::resolve_quietly(cli, cli.profile.as_deref());
         let effective = resolved.values.effective();
-        let (node, node_error) = match effective
-            .as_table()
-            .map_or_else(|| Ok(Default::default()), orrery_config::node::NodeSettings::from_config)
-        {
+        let (node, node_error) = match effective.as_table().map_or_else(
+            || Ok(Default::default()),
+            orrery_config::node::NodeSettings::from_config,
+        ) {
             Ok(node) => (node, None),
             Err(why) => (Default::default(), Some(why)),
         };
@@ -317,20 +333,25 @@ impl Hosting {
     /// sessions use it" (decision 0045 §5) is only true if each one reads it.
     /// `None` (the node's own, read at start) when the layers do not resolve;
     /// a node keeps running on a bad file and says why.
-    pub(crate) fn fresh_policy(&self, workspace: &Path) -> Option<Arc<orrery_policy::ResolvedRules>> {
+    pub(crate) fn fresh_policy(
+        &self,
+        workspace: &Path,
+    ) -> Option<Arc<orrery_policy::ResolvedRules>> {
         let mut ctx =
             orrery_config::StartupCtx::new(orrery_config::ConfigPaths::for_workspace(workspace));
         if let Some(p) = &self.profile {
             ctx = ctx.with_profile(p.clone());
         }
-        let rules = orrery_config::resolve(&ctx).map_err(|e| e.to_string()).and_then(|r| {
-            if self.profile.is_some() {
-                r.rules_in_force()
-            } else {
-                r.policy()
-            }
+        let rules = orrery_config::resolve(&ctx)
             .map_err(|e| e.to_string())
-        });
+            .and_then(|r| {
+                if self.profile.is_some() {
+                    r.rules_in_force()
+                } else {
+                    r.policy()
+                }
+                .map_err(|e| e.to_string())
+            });
         match rules {
             Ok(rules) => Some(Arc::new(rules)),
             Err(why) => {
@@ -377,8 +398,7 @@ impl Hosting {
     /// `serve` inside a session container).
     pub(crate) fn host_in(&self, session: Session, workspace: &Path) -> NodeSession {
         if std::env::var_os("ORRERY_NO_WATCH").is_none()
-            && let Some(watch) =
-                crate::cmd::node_sessions::watch_changes(workspace, &session.hub())
+            && let Some(watch) = crate::cmd::node_sessions::watch_changes(workspace, &session.hub())
         {
             self.watches
                 .lock()
@@ -444,7 +464,10 @@ impl SessionFactory for NewSessions {
 
     /// `sessions.new` (harness decision 0046): on a repository when one is
     /// named, in a container on a container node.
-    fn create_with(&self, spec: &orrery_transport::node::NewSession) -> Result<NodeSession, String> {
+    fn create_with(
+        &self,
+        spec: &orrery_transport::node::NewSession,
+    ) -> Result<NodeSession, String> {
         if let Some(containers) = self.0.containers.get() {
             return containers.create(spec);
         }
@@ -549,8 +572,7 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
             &Report::failure(why.clone()).step("see the keys", "orrery config get node"),
         );
     }
-    let containerised =
-        hosting.node.sessions == orrery_config::node::SessionsWhere::Container;
+    let containerised = hosting.node.sessions == orrery_config::node::SessionsWhere::Container;
     let stop = Arc::new(tokio::sync::Notify::new());
     let table = Arc::new(
         Sessions::new()
@@ -582,8 +604,10 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
         .unwrap_or_else(|why| {
             fail_with(
                 Exit::Kernel,
-                &Report::failure(why)
-                    .step("run sessions on this machine instead", "orrery config set node.sessions host"),
+                &Report::failure(why).step(
+                    "run sessions on this machine instead",
+                    "orrery config set node.sessions host",
+                ),
             )
         });
         for restored in containers.restore() {
@@ -918,7 +942,11 @@ fn system_unit_up(dir: &Path, exe: &Path, args: &[String]) -> ! {
         .and_then(|()| {
             system(
                 "systemctl",
-                &["enable".into(), "--now".into(), format!("{SERVICE}.service")],
+                &[
+                    "enable".into(),
+                    "--now".into(),
+                    format!("{SERVICE}.service"),
+                ],
             )
         });
     if let Err(why) = written {
@@ -945,7 +973,9 @@ fn system_unit_up(dir: &Path, exe: &Path, args: &[String]) -> ! {
         std::thread::sleep(Duration::from_millis(200));
     };
     Report::success(format!("node up · pid {} · {}", file.pid, file.fingerprint))
-        .note(format!("a system unit, {SYSTEM_UNIT}: it starts at every boot"))
+        .note(format!(
+            "a system unit, {SYSTEM_UNIT}: it starts at every boot"
+        ))
         .eprint();
     Exit::Ok.exit()
 }
@@ -1279,7 +1309,8 @@ fn system(tool: &str, args: &[String]) -> Result<(), String> {
 fn install_service(exe: &Path, args: &[String]) {
     // A test's knob: the node starts, nothing is registered on the machine.
     if std::env::var_os("ORRERY_NODE_NO_SERVICE").is_some() {
-        Report::warning("not registered to start at login (ORRERY_NODE_NO_SERVICE is set)").eprint();
+        Report::warning("not registered to start at login (ORRERY_NODE_NO_SERVICE is set)")
+            .eprint();
         return;
     }
     let result = if cfg!(windows) {

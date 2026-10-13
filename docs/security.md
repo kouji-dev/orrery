@@ -39,7 +39,15 @@ and secrets (`/node/config`), reports fake presence, and could be offered to the
 - The relay requires the token **and** an Ed25519 signature over a fresh 32-byte challenge with the
   key paired at join — `relay/server.rs:345-371` (token), `relay/server.rs:374-437` (challenge).
   A token alone does not get a node socket.
-- Node sign-in to the cloud is signed over `machine_id:timestamp`, ±300 s — `server/routes/machines.rs:475-511`.
+- Node sign-in to the cloud signs a single-use, 60 s nonce from `GET /node/auth/challenge` with the
+  machine id and timestamp (`orrery-node-auth:v2:<nonce>:<machine_id>:<timestamp>`) —
+  `server/routes/machines.rs:523-557` (challenge), `:576-671` (sign-in); the nonce is deleted on use
+  (`:640`), so a captured signature does not replay; a clock off by more than 300 s is told to
+  "check the machine clock" (`:583`). The pre-nonce form is accepted for one release only, and each
+  of its signatures once (`node_auth_seen`, `:646`). Client: `orrery-cli/src/cmd/cloud.rs:589`.
+- One live node token per machine: a sign-in answers the token the node presents while it is
+  valid, else a new one that revokes the machine's others — `server/auth.rs:110`; migration
+  `0004_node_auth.sql` revoked the duplicates earlier sign-ins left.
 - The key file is created `create_new`, mode 0600 — `transport/auth.rs:242-258`; on Windows it relies
   on the profile ACL.
 - Removing a machine revokes all its tokens — `server/routes/machines.rs:273-279`.
@@ -48,10 +56,9 @@ and secrets (`/node/config`), reports fake presence, and could be offered to the
 - Node tokens are long-lived by decision (a machine must not sign itself out), and revoked with
   their machine (above); an expired or revoked one is refused at `/node/*` and at the relay.
 
-**Open.** Node tokens have no TTL and are not rotated (by choice, see above); `/node/auth` mints
-a new untimed node token per signed sign-in (`server/routes/machines.rs:565`), so old ones pile up
-until the machine is removed; node sign-in has no nonce, so a captured signature replays within the
-300 s window; node-issued (local) tokens never expire (`transport/auth.rs:23-26`).
+**Open.** Node tokens have no TTL and are not rotated (by choice, see above); node-issued (local)
+tokens never expire (`transport/auth.rs:23-26`). Closed 2026-10-13: sign-in nonce and one token per
+machine (above).
 
 ### 2.2 Client tokens and web sessions
 
@@ -264,15 +271,14 @@ behind; or a stolen device token that closes the account.
 | # | Item | Where |
 |---|---|---|
 | 1 | Sign release checksums; verify in install.sh/ps1 | release, landing |
-| 2 | Nonce on node sign-in; `/node/auth` tokens timed (or one per machine) | `cloud/server` |
-| 3 | Container hardening: `cap_drop`, `no-new-privileges`, non-root user, sidecar limits, metadata IP blocked | `orrery-runner` |
-| 4 | KMS for the master key | operations |
-| 5 | Egress policy per session (decision 0008 open question) | platform |
-| 6 | End-to-end encryption node ↔ client (decision 0008: "not for now") | platform |
+| 2 | Container hardening: `cap_drop`, `no-new-privileges`, non-root user, sidecar limits, metadata IP blocked | `orrery-runner` |
+| 3 | KMS for the master key | operations |
+| 4 | Egress policy per session (decision 0008 open question) | platform |
+| 5 | End-to-end encryption node ↔ client (decision 0008: "not for now") | platform |
 
 Closed 2026-10-13: relay limits (§2.4), client token TTL + clean "sign in again" in every client
 (§2.2), client tokens may not revoke web sessions (§2.2), the web app's `X-CSRF-Token` (§2.3),
 the server's request body limit (§2.3), server rate limits beyond sign-in and pairing (§2.2), the
 relay's new-connection rate per address (§2.4), magic links per email address (§2.2), account
-closure with data deletion (§2.10).
+closure with data deletion (§2.10), the node sign-in nonce and one node token per machine (§2.1).
 Node tokens stay untimed by decision (§2.1, release-readiness "Decisions taken without asking").

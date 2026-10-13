@@ -56,7 +56,7 @@ evenly and hold a minute's worth; `0` turns a rate off. In memory, per process
 |---|---|---|---|
 | **web** session | GitHub or magic link | `orrery_session` cookie (HttpOnly, SameSite=Lax, 30 days) or bearer | everything a person does; the only one that approves pairings |
 | **client** token | pairing, `kind: "client"` | `Authorization: Bearer occ_…`; expires 30 days after its last use (sliding) | person endpoints (masked config only); may not revoke a web session |
-| **node** token | pairing, `kind: "node"`, or instance join | `Authorization: Bearer ocn_…`; no expiry, revoked with its machine | `/node/*` only, bound to one machine; the only route to decrypted secrets |
+| **node** token | pairing, `kind: "node"`, instance join, or a signed `/node/auth` | `Authorization: Bearer ocn_…`; no expiry, revoked with its machine; one live per machine | `/node/*` only, bound to one machine; the only route to decrypted secrets |
 | relay | `RELAY_TOKEN` | bearer | `/relay/*` |
 
 Tokens are 256-bit random; only their SHA-256 is stored. An expired one is
@@ -81,7 +81,8 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | GET | `/pair/code/:user_code` | web | what is being paired (kind, name, os) |
 | POST | `/pair/approve`, `/pair/deny` `{user_code}` | web | |
 | POST | `/pair/poll` `{device_code}` | — | RFC 8628 errors (`authorization_pending`, `slow_down`, `access_denied`, `expired_token`, `invalid_grant`); once approved: client token, or node token + new `machine_id` |
-| POST | `/node/auth` `{machine_id, timestamp, signature}` | — | fresh node token for a signature of `orrery-node-auth:<machine_id>:<timestamp>` by the paired key (±5 min) |
+| GET | `/node/auth/challenge` | — | `{nonce, expires_in: 60}`: a single-use sign-in challenge (rate-limited with `/node/auth`) |
+| POST | `/node/auth` `{machine_id, timestamp, nonce, signature}` (+ optional bearer: the node token it holds) | — | signature by the paired key over `orrery-node-auth:v2:<nonce>:<machine_id>:<timestamp>`; the nonce is spent once and lives 60 s (else 401 "challenge is unknown, already used or older than 60 s"); timestamp ±5 min (else 400 `clock_skew` "check the machine clock"). Answers `{access_token, rotated}`: the presented token while it is valid for this machine (`rotated: false`), else a new one that revokes every other node token of the machine. **Deprecated, accepted until the next release:** no `nonce`, signing `orrery-node-auth:<machine_id>:<timestamp>`; each such signature works once, the answer carries a `warning` |
 | POST | `/node/register` `{name?, os?, size?, node_version?, repos?}` | node | describe the machine (`kind` is fixed by how it joined) |
 | POST | `/node/heartbeat` `{sessions:[{id, title?, repo?, branch?, agent?, state, needs_you?}], extensions?:[{id, version, source}]}` | node | presence + session summary (fields the node omits keep what a web start wrote); `pending_commands` in the answer; first one makes a joining instance `ready` |
 | GET | `/node/config` | node | merged `config.toml` (user layer, then machine layer), secrets decrypted, `no-store`; audited |
@@ -158,7 +159,8 @@ sealed with the data key, the account, layer and key name bound as associated da
 ## Storage
 
 SQLite through the workspace's `rusqlite` pin (WAL), migrations in `migrations/` applied at start
-and recorded in `_migrations`. `sqlx` cannot join this workspace: its `libsqlite3-sys` range
+and recorded in `_migrations`. `0004_node_auth` adds the sign-in challenges and revokes duplicate
+node tokens (each machine keeps the one it used last). `sqlx` cannot join this workspace: its `libsqlite3-sys` range
 conflicts with `rusqlite` 0.40's (`links = "sqlite3"`).
 
 ## Outside services

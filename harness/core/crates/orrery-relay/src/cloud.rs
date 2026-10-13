@@ -150,6 +150,16 @@ pub struct Issued {
     pub machine_id: Option<String>,
 }
 
+/// A sign-in challenge (`GET /node/auth/challenge`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeChallenge {
+    /// What the node signs, once.
+    pub nonce: String,
+    /// Seconds it stays usable.
+    #[serde(default)]
+    pub expires_in: u64,
+}
+
 /// One session in a heartbeat (`POST /node/heartbeat`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SessionReport {
@@ -414,8 +424,33 @@ impl Cloud {
 
     // ------------------------------------------------------------ node
 
-    /// A fresh node token for a signature of
-    /// `orrery-node-auth:<machine_id>:<timestamp>`.
+    /// A single-use sign-in challenge (`GET /node/auth/challenge`), good for
+    /// `expires_in` seconds. `None` when the control plane predates it (404):
+    /// sign without one.
+    ///
+    /// # Errors
+    ///
+    /// As any call, except a 404.
+    pub async fn node_auth_challenge(&self) -> Result<Option<NodeChallenge>, CloudError> {
+        let path = "/node/auth/challenge";
+        let builder = self.http.get(format!("{}{path}", self.api));
+        match self.send(builder, path).await {
+            Ok(resp) => resp
+                .json()
+                .await
+                .map(Some)
+                .map_err(|e| CloudError::Decode(e.to_string())),
+            Err(CloudError::Api { status: 404, .. }) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Sign in as a node: `signature` is over
+    /// [`node_auth_message`](crate::node_auth_message) with `nonce` from
+    /// [`Self::node_auth_challenge`], or over the pre-nonce
+    /// `orrery-node-auth:<machine_id>:<timestamp>` when `nonce` is `None`.
+    /// `current` is the node token it holds: the control plane hands it back
+    /// while it is valid, and otherwise a new one that replaces it.
     ///
     /// # Errors
     ///
@@ -424,14 +459,16 @@ impl Cloud {
         &self,
         machine_id: &str,
         timestamp: i64,
+        nonce: Option<&str>,
         signature: &str,
+        current: Option<&str>,
     ) -> Result<Issued, CloudError> {
-        self.post(
-            "/node/auth",
-            None,
-            &json!({ "machine_id": machine_id, "timestamp": timestamp, "signature": signature }),
-        )
-        .await
+        let mut body =
+            json!({ "machine_id": machine_id, "timestamp": timestamp, "signature": signature });
+        if let Some(nonce) = nonce {
+            body["nonce"] = json!(nonce);
+        }
+        self.post("/node/auth", current, &body).await
     }
 
     /// Presence, the session summary and the extension inventory:

@@ -15,7 +15,10 @@
 //!   use never signs out and a forgotten one stops working a month later.
 //!   Relay tickets (client tokens bound to a machine) keep their own short TTL
 //!   and never slide;
-//! - `node`: no expiry; revoked when the machine is removed.
+//! - `node`: no expiry; revoked when the machine is removed. One live node
+//!   token per machine: a signed sign-in (`/node/auth`) hands back the token
+//!   the node presented while it is valid, and otherwise replaces every node
+//!   token of the machine with a new one ([`node_sign_in_token`]).
 //!
 //! An expired token is refused with `401 token_expired` and a message that
 //! says how to sign in again; an unknown or revoked one with `401 unauthorized`.
@@ -98,6 +101,42 @@ pub fn issue_token(
         params![id, sha256_hex(&plain), account_id, scope.as_str(), machine_id, label, now, ttl.map(|t| now + t)],
     )?;
     Ok((id, plain))
+}
+
+/// The node token a signed sign-in (`/node/auth`) answers with: `presented`,
+/// when it is a live node token of this machine and account (`kept` = true);
+/// else a new untimed one, after revoking every other node token of the
+/// machine, so tokens never pile up. Run it inside the sign-in's transaction.
+pub fn node_sign_in_token(
+    conn: &Connection,
+    now: i64,
+    account_id: &str,
+    machine_id: &str,
+    presented: Option<&str>,
+) -> rusqlite::Result<(String, bool)> {
+    if let Some(plain) = presented
+        && let Lookup::Found(p) = find_token(conn, now, plain)?
+        && p.scope == Scope::Node
+        && p.account_id == account_id
+        && p.machine_id.as_deref() == Some(machine_id)
+    {
+        return Ok((plain.to_owned(), true));
+    }
+    conn.execute(
+        "UPDATE tokens SET revoked_at = ?1
+         WHERE scope = 'node' AND machine_id = ?2 AND revoked_at IS NULL",
+        params![now, machine_id],
+    )?;
+    let (_, plain) = issue_token(
+        conn,
+        now,
+        account_id,
+        Scope::Node,
+        Some(machine_id),
+        Some("node-auth"),
+        None,
+    )?;
+    Ok((plain, false))
 }
 
 /// What a presented token turned out to be.

@@ -2217,16 +2217,25 @@ async fn account_close_legal_pages_render_with_the_draft_banner() {
 }
 
 /// Sign `/node/auth` over a fresh challenge.
-async fn node_auth_signed(app: &TestApp, sk: &SigningKey, machine_id: &str, bearer: Option<&str>) -> (Resp, Value) {
+async fn node_auth_signed(
+    app: &TestApp,
+    sk: &SigningKey,
+    machine_id: &str,
+    bearer: Option<&str>,
+) -> (Resp, Value) {
     let c = get(app, "/api/v1/node/auth/challenge", None).await;
     assert_eq!(c.status, StatusCode::OK, "{}", c.text);
     assert_eq!(c.body["expires_in"], 60);
     let nonce = c.body["nonce"].as_str().unwrap().to_string();
     let ts = app.state.now();
-    let sig = sk.sign(orrery_cloud::routes::machines::node_auth_message(&nonce, machine_id, ts).as_bytes());
+    let sig = sk
+        .sign(orrery_cloud::routes::machines::node_auth_message(&nonce, machine_id, ts).as_bytes());
     let body = json!({ "machine_id": machine_id, "timestamp": ts, "nonce": nonce,
                        "signature": b64(&sig.to_bytes()) });
-    (post(app, "/api/v1/node/auth", bearer, body.clone()).await, body)
+    (
+        post(app, "/api/v1/node/auth", bearer, body.clone()).await,
+        body,
+    )
 }
 
 /// docs/security.md §2.1: a sign-in challenge is single-use and 60 s, bound
@@ -2253,7 +2262,9 @@ async fn node_auth_nonce_is_single_use_and_fresh() {
     let nonce = c.body["nonce"].as_str().unwrap().to_string();
     app.state.clock.advance(61);
     let ts = app.state.now();
-    let sig = sk.sign(orrery_cloud::routes::machines::node_auth_message(&nonce, &machine_id, ts).as_bytes());
+    let sig = sk.sign(
+        orrery_cloud::routes::machines::node_auth_message(&nonce, &machine_id, ts).as_bytes(),
+    );
     let late = post(&app, "/api/v1/node/auth", None,
         json!({ "machine_id": machine_id, "timestamp": ts, "nonce": nonce, "signature": b64(&sig.to_bytes()) })).await;
     assert_eq!(late.status, StatusCode::UNAUTHORIZED, "{}", late.text);
@@ -2263,21 +2274,28 @@ async fn node_auth_nonce_is_single_use_and_fresh() {
     let c = get(&app, "/api/v1/node/auth/challenge", None).await;
     let nonce = c.body["nonce"].as_str().unwrap().to_string();
     let ts = app.state.now() - 600;
-    let sig = sk.sign(orrery_cloud::routes::machines::node_auth_message(&nonce, &machine_id, ts).as_bytes());
+    let sig = sk.sign(
+        orrery_cloud::routes::machines::node_auth_message(&nonce, &machine_id, ts).as_bytes(),
+    );
     let skew = post(&app, "/api/v1/node/auth", None,
         json!({ "machine_id": machine_id, "timestamp": ts, "nonce": nonce, "signature": b64(&sig.to_bytes()) })).await;
     assert_eq!(skew.status, StatusCode::BAD_REQUEST, "{}", skew.text);
     assert_eq!(skew.body["error"], "clock_skew", "{}", skew.text);
-    assert!(skew.text.contains("check the machine clock"), "{}", skew.text);
+    assert!(
+        skew.text.contains("check the machine clock"),
+        "{}",
+        skew.text
+    );
 
     // A signature over another nonce is refused.
     let c = get(&app, "/api/v1/node/auth/challenge", None).await;
     let ts = app.state.now();
-    let sig = sk.sign(orrery_cloud::routes::machines::node_auth_message("ona_other", &machine_id, ts).as_bytes());
+    let sig = sk.sign(
+        orrery_cloud::routes::machines::node_auth_message("ona_other", &machine_id, ts).as_bytes(),
+    );
     let forged = post(&app, "/api/v1/node/auth", None,
         json!({ "machine_id": machine_id, "timestamp": ts, "nonce": c.body["nonce"], "signature": b64(&sig.to_bytes()) })).await;
     assert_eq!(forged.status, StatusCode::UNAUTHORIZED, "{}", forged.text);
-
 }
 
 /// docs/security.md §2.1: one live node token per machine; the pre-nonce
@@ -2295,8 +2313,14 @@ async fn node_auth_keeps_one_token_per_machine_and_legacy_once() {
     assert_eq!(r.body["rotated"], true);
     let fresh = r.body["access_token"].as_str().unwrap().to_string();
     assert_ne!(fresh, paired);
-    assert_eq!(heartbeat(&app, &paired, json!([])).await.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(heartbeat(&app, &fresh, json!([])).await.status, StatusCode::OK);
+    assert_eq!(
+        heartbeat(&app, &paired, json!([])).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        heartbeat(&app, &fresh, json!([])).await.status,
+        StatusCode::OK
+    );
     // A revoked token presented again does not come back.
     let (r, _) = node_auth_signed(&app, &sk, &machine_id, Some(&paired)).await;
     assert_ne!(r.body["access_token"], paired.as_str());
@@ -2324,10 +2348,18 @@ async fn node_auth_keeps_one_token_per_machine_and_legacy_once() {
     // The pre-nonce form (one release): accepted with a warning, once.
     let ts = app.state.now();
     let sig = sk.sign(format!("orrery-node-auth:{machine_id}:{ts}").as_bytes());
-    let legacy = json!({ "machine_id": machine_id, "timestamp": ts, "signature": b64(&sig.to_bytes()) });
+    let legacy =
+        json!({ "machine_id": machine_id, "timestamp": ts, "signature": b64(&sig.to_bytes()) });
     let r = post(&app, "/api/v1/node/auth", Some(&fresh), legacy.clone()).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert!(r.body["warning"].as_str().unwrap().contains("orrery update"), "{}", r.text);
+    assert!(
+        r.body["warning"]
+            .as_str()
+            .unwrap()
+            .contains("orrery update"),
+        "{}",
+        r.text
+    );
     let replay = post(&app, "/api/v1/node/auth", None, legacy).await;
     assert_eq!(replay.status, StatusCode::UNAUTHORIZED, "{}", replay.text);
     assert!(replay.text.contains("already used"), "{}", replay.text);
@@ -2360,7 +2392,10 @@ async fn node_auth_migration_revokes_duplicate_node_tokens() {
         })
         .await
         .unwrap();
-    assert_eq!(heartbeat(&app, &paired, json!([])).await.status, StatusCode::OK);
+    assert_eq!(
+        heartbeat(&app, &paired, json!([])).await.status,
+        StatusCode::OK
+    );
     let mid = machine_id.clone();
     let live: i64 = app
         .state

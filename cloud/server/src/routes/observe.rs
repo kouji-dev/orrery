@@ -116,7 +116,12 @@ struct Row {
 }
 
 /// The session, if it is the account's.
-fn session_row(conn: &Connection, account_id: &str, machine: &str, session: &str) -> ApiResult<Row> {
+fn session_row(
+    conn: &Connection,
+    account_id: &str,
+    machine: &str,
+    session: &str,
+) -> ApiResult<Row> {
     conn.query_row(
         "SELECT s.state, s.metrics, s.tokens_in, s.tokens_out, s.cost_usd, s.updated_at, s.logs_requested_at
          FROM machine_sessions s JOIN machines m ON m.id = s.machine_id
