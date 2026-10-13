@@ -6,9 +6,57 @@
  */
 
 import type { Status, TextStyle } from "@orrery/protocol";
+import { GRAPHITE, type Palette } from "./palette.js";
 
 /** Ink colour names. `undefined` means "the terminal's own foreground". */
 export type Colour = string | undefined;
+
+/** The meanings a surface colours: each is a design-system token in truecolor, a named colour below that. */
+export type Role = "live" | "add" | "del" | "attn" | "change" | "muted" | "code" | "accent";
+
+const NAMED: Record<Role, string | undefined> = {
+  live: "cyan",
+  add: "green",
+  del: "red",
+  attn: "yellow",
+  change: "blue",
+  muted: "gray",
+  code: "cyan",
+  accent: "magenta",
+};
+
+const TOKEN: Record<Role, keyof Palette> = {
+  live: "stRunning",
+  add: "stDone",
+  del: "stBlocked",
+  attn: "stWaiting",
+  change: "vcsModified",
+  muted: "stIdle",
+  code: "ac",
+  accent: "accent",
+};
+
+/**
+ * Whether this terminal shows 24-bit colour: the same test as the ratatui
+ * client's `detect_theme`, plus the stream's own colour depth. `NO_COLOR` and
+ * `TERM=dumb` never; `ORRERY_THEME=ansi-16` forces the named colours.
+ */
+export function truecolor(
+  env: NodeJS.ProcessEnv = process.env,
+  depth: number | undefined = process.stdout?.getColorDepth?.(),
+): boolean {
+  if (env["NO_COLOR"] !== undefined || env["TERM"] === "dumb") return false;
+  const theme = env["ORRERY_THEME"]?.toLowerCase();
+  if (theme === "ansi-16" || theme === "ansi16") return false;
+  if (env["COLORTERM"] === "truecolor" || env["COLORTERM"] === "24bit") return true;
+  if (env["WT_SESSION"] || env["TERM_PROGRAM"] || process.platform === "win32") return true;
+  return (depth ?? 0) >= 24;
+}
+
+/** The colour for a role: the Graphite token in truecolor, else the named colour. */
+export function roleColour(role: Role, tc: boolean = truecolor()): string | undefined {
+  return tc ? `#${GRAPHITE[TOKEN[role]].toString(16).padStart(6, "0")}` : NAMED[role];
+}
 
 /** How a status reads at a glance. */
 export function statusGlyph(status: Status | null | undefined): string {
@@ -32,15 +80,15 @@ export function statusGlyph(status: Status | null | undefined): string {
 export function statusColour(status: Status | null | undefined): Colour {
   switch (status) {
     case "running":
-      return "cyan";
+      return roleColour("live");
     case "done":
-      return "green";
+      return roleColour("add");
     case "failed":
-      return "red";
+      return roleColour("del");
     case "cancelled":
-      return "yellow";
+      return roleColour("attn");
     default:
-      return "gray";
+      return roleColour("muted");
   }
 }
 
@@ -60,13 +108,13 @@ export function styleProps(style: TextStyle | null | undefined): TextProps {
     case "emphasis":
       return { bold: true };
     case "code":
-      return { color: "cyan" };
+      return { color: roleColour("code") };
     case "error":
-      return { color: "red" };
+      return { color: roleColour("del") };
     case "success":
-      return { color: "green" };
+      return { color: roleColour("add") };
     case "warning":
-      return { color: "yellow" };
+      return { color: roleColour("attn") };
     default:
       return {};
   }

@@ -67,75 +67,7 @@ impl ThemeKind {
     }
 }
 
-/// A truecolor palette.
-struct Rgb {
-    bg: u32,
-    ink: u32,
-    ink2: u32,
-    ink3: u32,
-    ink4: u32,
-    ok: u32,
-    er: u32,
-    at: u32,
-    lv: u32,
-    ch: u32,
-    ac: u32,
-    panel2: u32,
-    panel3: u32,
-    accent: u32,
-    fill: u32,
-    on: u32,
-    add_bg: u32,
-    add_ink: u32,
-    del_bg: u32,
-    del_ink: u32,
-}
-
-const GRAPHITE: Rgb = Rgb {
-    bg: 0x0d0e10,
-    ink: 0xdee0e2,
-    ink2: 0xb0b1b3,
-    ink3: 0x8a8b8c,
-    ink4: 0x68696b,
-    ok: 0x57c98a,
-    er: 0xe06c7a,
-    at: 0xd9a441,
-    lv: 0x3fb6c4,
-    ch: 0x5e9cf5,
-    ac: 0xc39afc,
-    panel2: 0x1d1e20,
-    panel3: 0x232427,
-    accent: 0xa855f7,
-    fill: 0xb082f7,
-    on: 0x0d0d0f,
-    add_bg: 0,
-    add_ink: 0x7fd7a5,
-    del_bg: 0,
-    del_ink: 0xef8a95,
-};
-
-const PAPER: Rgb = Rgb {
-    bg: 0xf2f2f2,
-    ink: 0x3b3b3b,
-    ink2: 0x515151,
-    ink3: 0x636363,
-    ink4: 0x7c7c7c,
-    ok: 0x0f6e4a,
-    er: 0xb42e4d,
-    at: 0x875a00,
-    lv: 0x006e82,
-    ch: 0x1d63b8,
-    ac: 0x7d3fc0,
-    panel2: 0xe8e8e8,
-    panel3: 0xe4e4e4,
-    accent: 0x8d4dcc,
-    fill: 0x752cb3,
-    on: 0xffffff,
-    add_bg: 0xd7ebdf,
-    add_ink: 0x0f5f36,
-    del_bg: 0xf5dcdf,
-    del_ink: 0x9e2b3e,
-};
+use crate::theme::{GRAPHITE, PAPER, Rgb};
 
 fn rgb(c: u32) -> Color {
     Color::Rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)

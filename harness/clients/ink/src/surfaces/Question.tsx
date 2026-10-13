@@ -10,7 +10,7 @@ import { Box, Text, useInput } from "ink";
 import { useState, type ReactElement } from "react";
 
 import type { SurfaceProps } from "./kinds.js";
-import { clip } from "../theme.js";
+import { clip, roleColour } from "../theme.js";
 
 /** Draw a question surface. */
 export function QuestionSurface({
@@ -56,7 +56,7 @@ export function QuestionSurface({
         const on = multi ? picked.includes(choice.value) : i === at;
         const mark = multi ? (picked.includes(choice.value) ? "[x]" : "[ ]") : i === at ? "❯" : " ";
         return (
-          <Text key={choice.value} color={active && on ? "cyan" : undefined}>
+          <Text key={choice.value} color={active && on ? roleColour("live") : undefined}>
             {`${mark} `}
             {clip(choice.label, Math.max(1, width - mark.length - 1))}
           </Text>

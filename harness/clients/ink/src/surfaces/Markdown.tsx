@@ -13,6 +13,7 @@
  * the answer into code styling and then flip it back, which reads as a bug.
  */
 
+import { roleColour } from "../theme.js";
 import { Box, Text } from "ink";
 import type { ReactElement } from "react";
 
@@ -134,7 +135,7 @@ export function MarkdownSurface({ node, width }: SurfaceProps<"markdown">): Reac
           wrap="wrap"
           bold={line.heading === true}
           dimColor={line.quote === true}
-          color={line.code === true ? "cyan" : undefined}
+          color={line.code === true ? roleColour("code") : undefined}
         >
           {line.code === true
             ? `  ${line.spans[0]?.text ?? ""}`
@@ -143,7 +144,7 @@ export function MarkdownSurface({ node, width }: SurfaceProps<"markdown">): Reac
                   key={j}
                   bold={span.bold === true}
                   italic={span.italic === true}
-                  color={span.code === true ? "cyan" : undefined}
+                  color={span.code === true ? roleColour("code") : undefined}
                 >
                   {span.text}
                 </Text>

@@ -7,6 +7,7 @@
  * same tags, so a new variant also fails as a missing key.
  */
 
+import { roleColour } from "../theme.js";
 import { Text } from "ink";
 import type { ComponentType, ReactElement } from "react";
 
@@ -103,7 +104,7 @@ export function SurfaceNode(props: SurfaceProps): ReactElement {
     default: {
       // Adding a variant to `SurfaceKind` fails to compile right here.
       const unreachable: never = kind;
-      return <Text color="red">[unknown surface {JSON.stringify(unreachable)}]</Text>;
+      return <Text color={roleColour("del")}>[unknown surface {JSON.stringify(unreachable)}]</Text>;
     }
   }
 }

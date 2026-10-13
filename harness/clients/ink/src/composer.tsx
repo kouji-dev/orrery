@@ -6,6 +6,7 @@
  * nothing running exits, and `exitOnCtrlC` is off so Ink does not do it first.
  */
 
+import { roleColour } from "./theme.js";
 import { Box, Text, useApp, useInput } from "ink";
 import { useState, type ReactElement } from "react";
 
@@ -117,7 +118,7 @@ export function Composer({
   return (
     <Box flexDirection="column">
       <Box>
-        <Text color={active ? "cyan" : "gray"}>{lead}</Text>
+        <Text color={active ? roleColour("live") : roleColour("muted")}>{lead}</Text>
         {value ? <Text>{masked ? "•".repeat(value.length) : value}</Text> : null}
         {/* The caret: where typing goes, only while typing goes here. On an
             empty box it sits on the placeholder's first cell. */}

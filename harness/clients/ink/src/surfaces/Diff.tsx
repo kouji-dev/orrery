@@ -12,15 +12,15 @@ import type { ReactElement } from "react";
 import type { DiffLineKind } from "@orrery/protocol";
 
 import type { SurfaceProps } from "./kinds.js";
-import { clip } from "../theme.js";
+import { clip, roleColour } from "../theme.js";
 
 /** The marker and colour for a line kind. */
 export function marker(kind: DiffLineKind): { sign: string; colour: string | undefined } {
   switch (kind) {
     case "add":
-      return { sign: "+", colour: "green" };
+      return { sign: "+", colour: roleColour("add") };
     case "remove":
-      return { sign: "-", colour: "red" };
+      return { sign: "-", colour: roleColour("del") };
     default:
       return { sign: " ", colour: undefined };
   }
@@ -34,8 +34,8 @@ export function DiffSurface({ node, width }: SurfaceProps<"diff">): ReactElement
   return (
     <Box width={width} flexDirection="column">
       <Text bold>
-        {clip(path, Math.max(1, width - 10))} <Text color="green">+{added}</Text>{" "}
-        <Text color="red">-{removed}</Text>
+        {clip(path, Math.max(1, width - 10))} <Text color={roleColour("add")}>+{added}</Text>{" "}
+        <Text color={roleColour("del")}>-{removed}</Text>
       </Text>
       {hunks.map((hunk, i) => (
         <Box key={i} flexDirection="column">

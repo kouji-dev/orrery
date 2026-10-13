@@ -12,6 +12,7 @@
  * footer and the composer are redrawn.
  */
 
+import { roleColour } from "./theme.js";
 import { Box, Static, Text, useApp, useInput, useStdout } from "ink";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
@@ -286,7 +287,7 @@ export function App({
           onIntent={onIntent}
         />
       ) : null}
-      {notice ? <Text color="yellow">{notice}</Text> : null}
+      {notice ? <Text color={roleColour("attn")}>{notice}</Text> : null}
       {sessionRows.map((line, i) => (
         <Row key={`session-${i}`} line={line} w={columns} kind={kind} now={0} />
       ))}

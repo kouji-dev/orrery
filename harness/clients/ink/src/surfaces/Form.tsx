@@ -16,7 +16,7 @@ import { useState, type ReactElement } from "react";
 import type { Field } from "@orrery/protocol";
 
 import type { SurfaceProps } from "./kinds.js";
-import { clip } from "../theme.js";
+import { clip, roleColour } from "../theme.js";
 
 /** What a field shows before anyone types into it. */
 export function initial(fields: Field[]): Record<string, string> {
@@ -79,7 +79,7 @@ export function FormSurface({
   return (
     <Box width={width} flexDirection="column">
       {fields.map((f, i) => (
-        <Text key={f.name} color={active && i === at ? "cyan" : undefined}>
+        <Text key={f.name} color={active && i === at ? roleColour("live") : undefined}>
           <Text dimColor>{active && i === at ? "❯ " : "  "}</Text>
           {clip(f.label, label).padEnd(label, " ")}
           <Text dimColor>{f.required ? " * " : "   "}</Text>

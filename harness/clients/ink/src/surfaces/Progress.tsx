@@ -9,7 +9,7 @@ import { Box, Text } from "ink";
 import type { ReactElement } from "react";
 
 import type { SurfaceProps } from "./kinds.js";
-import { clip } from "../theme.js";
+import { clip, roleColour } from "../theme.js";
 
 /** A bar `cells` wide showing `done` of `total`. */
 export function bar(done: number, total: number, cells: number): string {
@@ -49,7 +49,7 @@ export function ProgressSurface({ node, width }: SurfaceProps<"progress">): Reac
   return (
     <Box width={width}>
       <Text>
-        <Text color="cyan">{bar(done ?? 0, total ?? 0, cells)}</Text>
+        <Text color={roleColour("live")}>{bar(done ?? 0, total ?? 0, cells)}</Text>
         <Text> {count} </Text>
         <Text dimColor>{clip(label, Math.max(0, width - cells - count.length - 2))}</Text>
       </Text>

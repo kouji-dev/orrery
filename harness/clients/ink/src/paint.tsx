@@ -15,6 +15,7 @@
  * forces it.
  */
 
+import { GRAPHITE, PAPER, type Palette } from "./palette.js";
 import { Text } from "ink";
 import type { ReactElement } from "react";
 
@@ -90,74 +91,7 @@ export function detectTheme(env: NodeJS.ProcessEnv = process.env): ThemeKind {
   return "graphite";
 }
 
-interface Rgb {
-  bg: number;
-  ink: number;
-  ink2: number;
-  ink3: number;
-  ink4: number;
-  ok: number;
-  er: number;
-  at: number;
-  lv: number;
-  ch: number;
-  ac: number;
-  panel2: number;
-  panel3: number;
-  accent: number;
-  fill: number;
-  on: number;
-  addBg: number;
-  addInk: number;
-  delBg: number;
-  delInk: number;
-}
-
-const GRAPHITE: Rgb = {
-  bg: 0x0d0e10,
-  ink: 0xdee0e2,
-  ink2: 0xb0b1b3,
-  ink3: 0x8a8b8c,
-  ink4: 0x68696b,
-  ok: 0x57c98a,
-  er: 0xe06c7a,
-  at: 0xd9a441,
-  lv: 0x3fb6c4,
-  ch: 0x5e9cf5,
-  ac: 0xc39afc,
-  panel2: 0x1d1e20,
-  panel3: 0x232427,
-  accent: 0xa855f7,
-  fill: 0xb082f7,
-  on: 0x0d0d0f,
-  addBg: 0,
-  addInk: 0x7fd7a5,
-  delBg: 0,
-  delInk: 0xef8a95,
-};
-
-const PAPER: Rgb = {
-  bg: 0xf2f2f2,
-  ink: 0x3b3b3b,
-  ink2: 0x515151,
-  ink3: 0x636363,
-  ink4: 0x7c7c7c,
-  ok: 0x0f6e4a,
-  er: 0xb42e4d,
-  at: 0x875a00,
-  lv: 0x006e82,
-  ch: 0x1d63b8,
-  ac: 0x7d3fc0,
-  panel2: 0xe8e8e8,
-  panel3: 0xe4e4e4,
-  accent: 0x8d4dcc,
-  fill: 0x752cb3,
-  on: 0xffffff,
-  addBg: 0xd7ebdf,
-  addInk: 0x0f5f36,
-  delBg: 0xf5dcdf,
-  delInk: 0x9e2b3e,
-};
+type Rgb = Palette;
 
 function hex(c: number): string {
   return `#${c.toString(16).padStart(6, "0")}`;
