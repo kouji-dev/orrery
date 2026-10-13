@@ -1,0 +1,9 @@
+/* @orrery/styles — the whole design system, one import per app.
+   Order is load-bearing: tokens, then base, layout and the .o-* components, then kouji-ui's theme + overrides.
+   Load it AFTER @kouji-ui/themes base.css / density.css and the kouji overlay sheets, BEFORE the app's own
+   (layout-only) stylesheet. Fonts (Inter, JetBrains Mono, Space Grotesk) come from the app's index.html. */
+@import "./tokens.css";
+@import "./base.css";
+@import "./layout.css";
+@import "./components.css";
+@import "./kouji.css";

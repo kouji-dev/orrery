@@ -1,4 +1,5 @@
-/* Orrery design system — tokens (v1, 2026-10-13).
+/* Orrery design system — tokens (v1, 2026-10-13). Package: @orrery/styles (ui/styles/tokens.css);
+   design/system/tokens.css is the canvas mirror (ui/styles/scripts/sync-design.mjs keeps them identical).
    Values = the ADE's (ade/src/styles.css) + Cloud's additions (cloud/web/src/tokens.css + styles.css :root).
    Themes: data-theme="graphite" (default, also :root) and data-theme="paper".
    The legacy names "orrery" / "orrery-light" are accepted as aliases.
@@ -28,6 +29,8 @@
 @property --fs-2xs { syntax: "<length>"; inherits: true; initial-value: 13px; }
 @property --fs-xs  { syntax: "<length>"; inherits: true; initial-value: 14px; }
 @property --fs-sm  { syntax: "<length>"; inherits: true; initial-value: 16px; }
+@property --fs-ui  { syntax: "<length>"; inherits: true; initial-value: 16px; }
+@property --fs-tree { syntax: "<length>"; inherits: true; initial-value: 16px; }
 @property --fs-md  { syntax: "<length>"; inherits: true; initial-value: 18px; }
 @property --fs-lg  { syntax: "<length>"; inherits: true; initial-value: 20px; }
 @property --fs-xl  { syntax: "<length>"; inherits: true; initial-value: 28px; }
@@ -49,6 +52,9 @@
   --brand-1: #ff5d9e;
   --brand-2: #a855f7;
   --brand-3: #22d3ee;
+  --accent-2: #22d3ee;      /* legacy alias of brand-3 (ADE), brand surfaces only */
+  --accent-3: #ff5d9e;      /* legacy alias of brand-1 (ADE) */
+  --accent-2-rgb: 34, 211, 238;
   --brand-core: #ffffff;
   --brand-plate: #090a0f;
   --boot-bg: #07080d;
@@ -367,10 +373,15 @@
   --fs-2xs: round(calc(13px * var(--fs-scale)), 0.5px);
   --fs-xs:  round(calc(14px * var(--fs-scale)), 0.5px);
   --fs-sm:  round(calc(16px * var(--fs-scale)), 0.5px);
+  --fs-ui:   var(--fs-xs);
+  --fs-tree: var(--fs-xs);
   --fs-md:  round(calc(18px * var(--fs-scale)), 0.5px);
   --fs-lg:  round(calc(20px * var(--fs-scale)), 0.5px);
   --fs-xl:  round(calc(28px * var(--fs-scale)), 0.5px);
   --fs-2xl: round(calc(32px * var(--fs-scale)), 0.5px);
+  --fs-display: round(calc(48px * var(--fs-scale)), 0.5px);
+  --sidebar-w: round(calc(252px * var(--density)), 1px);
+  --right-w:   round(calc(312px * var(--density)), 1px);
   --fs-tag: round(calc(11px * var(--fs-scale)), 0.5px);
   --fs-phone: round(calc(15px * var(--fs-scale)), 0.5px);
   --fs-phone-title: round(calc(17px * var(--fs-scale)), 0.5px);

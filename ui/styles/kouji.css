@@ -1,0 +1,947 @@
+/* @orrery/styles — kouji-ui, dressed as the Orrery design system.
+
+   Two parts:
+   1. The kouji-ui THEME (the --kj-* palette) for Graphite and Paper, mapped onto tokens.css so a kj component and
+      an .o-* component read the same colours. Selectors cover both naming schemes: data-theme="graphite" | "paper"
+      (canvas) and data-theme="orrery" | "orrery-light" (ADE, Cloud). :root is Graphite, as in tokens.css.
+   2. The OVERRIDES: every kj component that has an .o-* twin in components.css looks identical to it (button,
+      kbd, badge, input, textarea, select, switch, checkbox, tabs, menu, popover, tooltip, dialog, sheet, command
+      palette, toast, skeleton). Merged from ade/src/styles.css and cloud/web/src/styles.css; where the two
+      disagreed, design/system won.
+
+   kouji ships its component CSS in `@layer kj.component`; everything below the theme is UNLAYERED on purpose, so
+   it wins over kouji's defaults without !important. base.css resets `button, input, select, textarea { font:
+   inherit }` unlayered too, which would beat kouji's layered font rules, so each control restates its type here.
+
+   Rule: apps define no token and override no kj selector. A missing look goes here (or upstream into kouji-ui). */
+
+/* Keep kouji's layer order even when this file loads before @kouji-ui/themes/src/base.css. */
+@layer kj.reset, kj.base, kj.shared, kj.component;
+
+/* ═══ 1. theme ═══════════════════════════════════════════════════════════════════════════════════════════════ */
+@layer kj.shared {
+  :root, :host,
+  [data-theme="graphite"], [data-theme="orrery"],
+  [data-theme="paper"], [data-theme="orrery-light"] {
+    /* shape */
+    --kj-radius-box:      0.5rem;
+    --kj-radius-box-lg:   0.75rem;
+    --kj-radius-field:    0.3125rem;
+    --kj-radius-selector: 0.3125rem;
+    --kj-border:          var(--kj-base-border-1, 1px);
+    --kj-depth:           1;
+
+    /* type: Inter for chrome, JetBrains Mono for code, paths, shas and figures; display is sans */
+    --kj-font-sans:      var(--font-ui);
+    --kj-font-mono:      var(--font-mono);
+    --kj-font-display:   var(--font-ui);
+    --kj-display-weight: 600;
+    --kj-letter-spacing: -0.01em;
+
+    /* motion */
+    --kj-transition: var(--kj-base-transition-fast, 130ms cubic-bezier(0.2, 0.7, 0.2, 1));
+    --kj-hover-translate: 0;
+
+    /* neutral surfaces */
+    --kj-bg-body:     var(--bg);
+    --kj-bg-surface:  var(--panel);
+    --kj-bg-field:    var(--panel-3);
+    --kj-bg-elevated: var(--elev);
+    --kj-bg-overlay:  var(--scrim);
+    --kj-bg-disabled: var(--panel-3);
+    --kj-backdrop-bg: var(--scrim);
+
+    /* intent surfaces: accent aliases primary (one-hue system) */
+    --kj-bg-primary: var(--accent-fill);
+    --kj-bg-accent:  var(--accent-fill);
+    --kj-bg-info:    var(--sem-change);
+    --kj-bg-success: var(--sem-add);
+    --kj-bg-warning: var(--sem-attn);
+    --kj-bg-danger:  var(--sem-del);
+
+    /* fg A: the ink ramp */
+    --kj-fg-default:  var(--ink);
+    --kj-fg-muted:    var(--ink-2);
+    --kj-fg-subtle:   var(--ink-3);
+    --kj-fg-disabled: var(--ink-4);
+
+    /* fg B: ink on a solid intent fill (near-black on Graphite's pastels, white on Paper's darks = --accent-on) */
+    --kj-fg-on-primary: var(--accent-on);
+    --kj-fg-on-accent:  var(--accent-on);
+    --kj-fg-on-info:    var(--accent-on);
+    --kj-fg-on-success: var(--accent-on);
+    --kj-fg-on-warning: var(--accent-on);
+    --kj-fg-on-danger:  var(--accent-on);
+
+    /* fg C: intent as text */
+    --kj-fg-primary: var(--accent-ink);
+    --kj-fg-accent:  var(--accent-ink);
+    --kj-fg-info:    var(--sem-change);
+    --kj-fg-success: var(--sem-add);
+    --kj-fg-warning: var(--sem-attn);
+    --kj-fg-danger:  var(--sem-del);
+
+    /* borders: hairlines, not boxes */
+    --kj-border-default:  var(--hair);
+    --kj-border-muted:    var(--panel-3);
+    --kj-border-strong:   var(--hair-2);
+    --kj-border-focus:    var(--accent);
+    --kj-border-disabled: var(--hair);
+    --kj-border-primary:  var(--accent);
+    --kj-border-danger:   var(--sem-del);
+
+    --kj-shadow-md: var(--shadow);
+  }
+
+  /* Graphite */
+  :root, :host, [data-theme="graphite"], [data-theme="orrery"] {
+    --kj-bg-inverse: #f2f2f2;
+    --kj-fg-on-inverse: #3b3b3b;
+    --kj-bg-primary-subtle: color-mix(in oklch, var(--accent-fill) 14%, var(--bg));
+    --kj-bg-accent-subtle:  color-mix(in oklch, var(--accent-fill) 14%, var(--bg));
+    --kj-bg-info-subtle:    color-mix(in oklch, var(--sem-change) 14%, var(--bg));
+    --kj-bg-success-subtle: color-mix(in oklch, var(--sem-add) 14%, var(--bg));
+    --kj-bg-warning-subtle: color-mix(in oklch, var(--sem-attn) 14%, var(--bg));
+    --kj-bg-danger-subtle:  color-mix(in oklch, var(--sem-del) 14%, var(--bg));
+    --kj-shadow-sm:    0 1px 2px rgba(0, 0, 0, 0.5);
+    --kj-shadow-lg:    0 16px 40px -12px rgba(0, 0, 0, 0.72);
+    --kj-shadow-focus: 0 0 0 3px color-mix(in oklch, var(--accent), transparent 84%);
+    /* chart: the lane identity colours */
+    --kj-chart-1: #8f7bd6; --kj-chart-2: #5e8fb8; --kj-chart-3: #67a888;
+    --kj-chart-4: #c09a54; --kj-chart-5: #b8798f; --kj-chart-6: #6f8fc4;
+  }
+
+  /* Paper */
+  [data-theme="paper"], [data-theme="orrery-light"] {
+    --kj-bg-inverse: #1d1e20;
+    --kj-fg-on-inverse: #dee0e2;
+    --kj-bg-primary-subtle: color-mix(in oklch, var(--accent-fill) 12%, var(--bg));
+    --kj-bg-accent-subtle:  color-mix(in oklch, var(--accent-fill) 12%, var(--bg));
+    --kj-bg-info-subtle:    color-mix(in oklch, var(--sem-change) 12%, var(--bg));
+    --kj-bg-success-subtle: color-mix(in oklch, var(--sem-add) 12%, var(--bg));
+    --kj-bg-warning-subtle: color-mix(in oklch, var(--sem-attn) 12%, var(--bg));
+    --kj-bg-danger-subtle:  color-mix(in oklch, var(--sem-del) 12%, var(--bg));
+    --kj-shadow-sm:    0 1px 2px rgba(0, 0, 0, 0.12);
+    --kj-shadow-lg:    0 14px 32px -12px rgba(0, 0, 0, 0.34);
+    --kj-shadow-focus: 0 0 0 3px color-mix(in oklch, var(--accent), transparent 80%);
+    /* chart: lane identity, darkened for the paper ground */
+    --kj-chart-1: #6b53b8; --kj-chart-2: #3f6d96; --kj-chart-3: #3f8664;
+    --kj-chart-4: #9a7530; --kj-chart-5: #96566c; --kj-chart-6: #4d6da2;
+  }
+}
+
+/* ═══ 2. overrides ═══════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ─── overlay chrome ───────────────────────────────────────────────────────────────────────────────────────────
+   @kouji-ui/core mounts dialogs into a body-level .kj-overlay-container with a bare <kj-backdrop>; the scrim,
+   centring and stacking are ours. The container is transparent to the pointer; each panel re-enables its own hit
+   area. The wrapper is display:contents so the panel itself is the centred grid item. */
+.kj-overlay-container {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  padding: var(--sp-9);
+}
+.kj-overlay-wrapper { display: contents; }
+/* each panel at its own stack level (KjOverlayStack writes --kj-overlay-z on the wrapper) */
+.kj-overlay-wrapper > *:not(kj-backdrop) {
+  pointer-events: auto;
+  position: relative;
+  z-index: var(--kj-overlay-z, 1);
+}
+/* only a modal panel (an app host, no kj-* class) gets the viewport cap; popup panels keep kouji's own max-height */
+.kj-overlay-wrapper > *:not(kj-backdrop):not([class*="kj-"]) {
+  max-height: 100%;
+  min-height: 0;
+}
+kj-backdrop, .kj-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: auto;
+  background: var(--scrim);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+/* ─── button = .o-btn ──────────────────────────────────────────────────────────────────────────────────────────
+   Old ADE type: Inter 14, weight 400 (primary 600), line-height and letter-spacing normal. The geometry knobs live
+   on :root (not .kj-button) so an ancestor or a per-instance `style="--kj-button-…"` still reaches the button. */
+:root, :host {
+  --kj-button-height: var(--ctl-h);
+  --kj-button-padding-y: 0;
+  --kj-button-padding-x: var(--sp-5);
+  --kj-button-font: var(--font-ui);
+  --kj-button-font-size: var(--fs-body);
+  --kj-button-font-weight: var(--fw-normal);
+  --kj-button-letter-spacing: normal;
+  --kj-button-gap: var(--sp-3);
+  --kj-button-radius: var(--r-sm);
+  --kj-button-hover-translate: 0;
+  --kj-button-shadow: none;
+  --kj-button-shadow-hover: none;
+}
+.kj-button {
+  color: var(--kj-button-fg, var(--kj-fg-on-primary));
+  font: var(--kj-button-font-weight) var(--kj-button-font-size) / normal var(--kj-button-font);
+  letter-spacing: var(--kj-button-letter-spacing);
+  white-space: nowrap;
+  -webkit-font-smoothing: antialiased;
+  /* obey the row's align-items like the old .btn (kouji pins align-self:center) */
+  align-self: auto;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
+              color var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease);
+}
+.kj-button:focus-visible { outline: none; box-shadow: var(--ui-ring); }
+
+/* size steps: xs = .o-btn--sm, sm/md = .o-btn (the default control), lg = .o-btn--lg */
+.kj-button[data-size="sm"],
+.kj-button[data-size="md"] {
+  --kj-button-height: var(--ctl-h);
+  --kj-button-padding-y: 0;
+  --kj-button-padding-x: var(--sp-5);
+  --kj-button-font-size: var(--fs-body);
+  --kj-button-gap: var(--sp-3);
+}
+.kj-button[data-size="xs"] {
+  --kj-button-height: var(--ctl-h-sm);
+  --kj-button-padding-y: 0;
+  --kj-button-padding-x: var(--sp-4);
+  --kj-button-font-size: var(--fs-badge);
+  --kj-button-gap: var(--sp-2);
+}
+.kj-button[data-size="lg"] {
+  --kj-button-height: var(--ctl-h-lg);
+  --kj-button-padding-y: 0;
+  --kj-button-padding-x: var(--sp-7);
+  --kj-button-font-size: var(--fs-sm);
+}
+/* icon-only: a square glyph box that rides the dense step (kouji's icon size is a 44px touch target) */
+.kj-button[data-size="icon"] {
+  --kj-button-height: auto;
+  --kj-button-padding-x: var(--sp-1);
+  --kj-button-padding-y: var(--sp-1);
+  --kj-button-font-size: var(--fs-badge);
+  min-width: 0;
+  min-height: 0;
+}
+
+/* primary (default) = .o-btn--default: accent fill, weight 600, hover brightness 1.06, press 0.96 */
+.kj-button[data-variant="default"] {
+  --kj-button-bg: var(--ui-fill);
+  --kj-button-fg: var(--ui-on-fill);
+  --kj-button-border-color: transparent;
+  --kj-button-font-weight: var(--fw-strong);
+}
+.kj-button[data-variant="default"]:hover:not([aria-disabled="true"]) {
+  --kj-button-bg: var(--ui-fill);
+  --kj-button-fg: var(--ui-on-fill);
+  filter: brightness(1.06);
+}
+.kj-button[data-variant="default"]:active:not([aria-disabled="true"]) { filter: brightness(0.96); }
+
+/* outline = .o-btn--outline: transparent, hairline, ink-2; hover = stronger hairline only */
+.kj-button[data-variant="outline"] {
+  --kj-button-bg: transparent;
+  --kj-button-fg: var(--ink-2);
+  --kj-button-border-color: var(--hair);
+}
+.kj-button[data-variant="outline"]:hover:not([aria-disabled="true"]) {
+  --kj-button-bg: transparent;
+  --kj-button-fg: var(--ink-2);
+  --kj-button-border-color: var(--hair-2);
+}
+
+/* ghost = .o-btn--ghost: no ground, ink-2; hover = panel-3 + full ink */
+.kj-button[data-variant="ghost"] {
+  --kj-button-bg: transparent;
+  --kj-button-fg: var(--ink-2);
+  --kj-button-border-color: transparent;
+}
+.kj-button[data-variant="ghost"]:hover:not([aria-disabled="true"]) {
+  --kj-button-bg: var(--panel-3);
+  --kj-button-fg: var(--ink);
+}
+
+/* destructive / danger = .o-btn--destructive: red ink on a transparent ground, hover a quiet red tint.
+   (`danger` is the ADE's name for it, `destructive` kouji's and Cloud's; both draw the same button.) */
+.kj-button[data-variant="destructive"],
+.kj-button[data-variant="danger"] {
+  --kj-button-bg: transparent;
+  --kj-button-fg: var(--st-blocked);
+  --kj-button-border-color: transparent;
+}
+.kj-button[data-variant="destructive"]:hover:not([aria-disabled="true"]),
+.kj-button[data-variant="danger"]:hover:not([aria-disabled="true"]) {
+  --kj-button-bg: color-mix(in oklch, var(--sem-del), transparent 88%);
+  --kj-button-fg: var(--st-blocked);
+}
+/* danger-soft: the tinted red confirm (Cloud) */
+.kj-button[data-variant="danger-soft"] {
+  --kj-button-bg: var(--del-fill);
+  --kj-button-fg: var(--sem-del);
+  --kj-button-border-color: var(--del-line);
+}
+.kj-button[data-variant="danger-soft"]:hover:not([aria-disabled="true"]) {
+  --kj-button-bg: color-mix(in oklch, var(--sem-del), transparent 74%);
+  --kj-button-fg: var(--sem-del);
+}
+/* warning: attention ink on its tint (@orrery/chat's consent "Always") */
+.kj-button[data-variant="warning"] {
+  --kj-button-bg: var(--attn-fill);
+  --kj-button-fg: var(--sem-attn);
+  --kj-button-border-color: var(--attn-line);
+}
+.kj-button[data-variant="warning"]:hover:not([aria-disabled="true"]) {
+  --kj-button-bg: color-mix(in oklch, var(--sem-attn), transparent 80%);
+  --kj-button-fg: var(--sem-attn);
+}
+/* attn: the Needs-you pill (Cloud top bar) */
+.kj-button[data-variant="attn"] {
+  --kj-button-height: 26px;
+  --kj-button-radius: var(--r-pill);
+  --kj-button-bg: var(--attn-fill);
+  --kj-button-fg: var(--sem-attn);
+  --kj-button-border-color: var(--attn-line);
+}
+.kj-button[data-variant="attn"]:hover:not([aria-disabled="true"]) {
+  --kj-button-bg: color-mix(in oklch, var(--sem-attn), transparent 80%);
+  --kj-button-fg: var(--sem-attn);
+}
+/* field: a button that reads as an input (Cloud's pickers) */
+.kj-button[data-variant="field"] {
+  --kj-button-gap: var(--sp-4);
+  --kj-button-bg: var(--panel-2);
+  --kj-button-fg: var(--ink-3);
+  --kj-button-border-color: var(--hair);
+}
+.kj-button[data-variant="field"]:hover:not([aria-disabled="true"]) {
+  --kj-button-bg: var(--panel-3);
+  --kj-button-fg: var(--ink-2);
+  --kj-button-border-color: var(--hair-2);
+}
+/* toolbar: the compact muted control in pane headers */
+.kj-button[data-variant="toolbar"] {
+  --kj-button-bg: transparent;
+  --kj-button-fg: var(--ink-3);
+  --kj-button-border-color: transparent;
+  --kj-button-padding-y: var(--sp-1);
+  --kj-button-padding-x: var(--sp-3);
+  --kj-button-font-size: var(--fs-meta);
+}
+.kj-button[data-variant="toolbar"]:hover:not([aria-disabled="true"]) {
+  --kj-button-bg: var(--panel-3);
+  --kj-button-fg: var(--ink);
+}
+/* pill: a segment of a bordered action pill (the pill draws the border) */
+.kj-button[data-variant="pill"] {
+  --kj-button-radius: 0;
+  --kj-button-gap: var(--sp-3);
+  --kj-button-bg: transparent;
+  --kj-button-fg: var(--ink-2);
+  --kj-button-border-color: transparent;
+}
+.kj-button[data-variant="pill"]:hover:not([aria-disabled="true"]) {
+  --kj-button-bg: var(--panel-3);
+  --kj-button-fg: var(--ink);
+}
+/* link = .o-btn--link */
+.kj-button[data-variant="link"] {
+  --kj-button-bg: transparent;
+  --kj-button-fg: var(--ui-link);
+  --kj-button-border-color: transparent;
+  --kj-button-padding-x: 0;
+  --kj-button-padding-y: 0;
+  --kj-button-height: auto;
+  text-decoration: none;
+}
+.kj-button[data-variant="link"]:hover:not([aria-disabled="true"]) {
+  --kj-button-bg: transparent;
+  --kj-button-fg: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* segmented = .o-seg__opt (the group, .kj-button-group / .o-seg, draws the tray) */
+.kj-button[data-variant="segmented"] {
+  --kj-button-height: var(--ctl-h-sm);
+  --kj-button-padding-x: var(--sp-5);
+  --kj-button-radius: var(--r-sm);
+  --kj-button-font-size: var(--fs-badge);
+  --kj-button-border-width: 0;
+  --kj-button-bg: transparent;
+  --kj-button-fg: var(--ink-3);
+  --kj-button-border-color: transparent;
+}
+.kj-button[data-variant="segmented"]:hover:not([aria-disabled="true"]) {
+  --kj-button-bg: var(--panel-3);
+  --kj-button-fg: var(--ink);
+}
+.kj-button[data-variant="segmented"][aria-pressed="true"],
+.kj-button[data-variant="segmented"][aria-pressed="true"]:hover {
+  --kj-button-bg: var(--panel-3);
+  --kj-button-fg: var(--ink);
+  box-shadow: 0 0 0 1px var(--hair-2);
+}
+/* quiet: only its label (no ground, border, padding or height) */
+.kj-button[data-variant="quiet"] {
+  --kj-button-bg: transparent;
+  --kj-button-fg: var(--ink-3);
+  --kj-button-border-color: transparent;
+  --kj-button-padding-y: 0;
+  --kj-button-padding-x: 0;
+  --kj-button-height: auto;
+  box-shadow: none;
+}
+.kj-button[data-variant="quiet"]:hover:not([aria-disabled="true"]) {
+  --kj-button-bg: transparent;
+  --kj-button-fg: var(--ink);
+}
+/* pressed toggles = .o-btn[aria-pressed]: raised panel-3 + hairline ring + full ink; accent only on the icon */
+.kj-button[aria-pressed="true"]:not([data-variant="default"]) {
+  --kj-button-bg: var(--panel-3);
+  --kj-button-fg: var(--ink);
+  --kj-button-border-color: var(--hair-2);
+  box-shadow: none; /* kouji paints a dented inset shadow; the design's pressed state is the hair-2 edge */
+}
+.kj-button[aria-pressed="true"]:not([data-variant="default"]) svg { color: var(--ui-ink); }
+.kj-button[data-variant="default"][aria-pressed="true"] { box-shadow: var(--glow); }
+/* disabled reads the same for every variant */
+.kj-button[aria-disabled="true"], .kj-button:disabled { opacity: 0.4; cursor: default; filter: none; }
+.kj-button[aria-busy="true"] { cursor: progress; }
+
+/* the button group = .o-btn-group / .o-seg: one bordered panel-2 strip */
+.kj-button-group {
+  --kj-segmented-bg-on: var(--panel-3);
+  --kj-segmented-fg-on: var(--ink);
+}
+
+/* layout helpers. The <kj-*> hosts are display:contents, so the flex item is kouji's inner element. */
+.kj-push, .kj-push > .kj-button, .kj-push > .kj-badge { margin-left: auto; }
+.kj-center .kj-button { --kj-button-justify: center; }
+/* icon-only button that keeps the size step's height (lines up with labelled siblings) */
+kj-button.kj-icon .kj-button { --kj-button-justify: center; --kj-button-padding-x: var(--sp-3); flex: none; }
+.kj-button.kj-full, .kj-full > .kj-button { width: 100%; }
+
+/* ─── kbd = .o-kbd ─────────────────────────────────────────────────────────────────────────────────────────────
+   Standalone (help sheets, palette footers): the boxed key. Inside a control (button, search pill, menu or palette
+   item, select option, tab, input group, chip) it is a quiet hint: no border, no ground, mono 11, ink-3. */
+.kj-kbd {
+  --kj-kbd-bg: var(--panel-2);
+  --kj-kbd-fg: var(--ink-2);
+  --kj-kbd-border-color: var(--hair-2);
+  --kj-kbd-radius: 4px;
+  --kj-kbd-padding-x: 5px;
+  --kj-kbd-padding-y: 0;
+  --kj-kbd-font: var(--font-mono);
+  --kj-kbd-font-size: var(--fs-tag);
+  /* restated: base.css styles the bare <kbd> unlayered, which beats kouji's layered rule */
+  min-width: 18px;
+  height: 18px;
+  padding: var(--kj-kbd-padding-y) var(--kj-kbd-padding-x);
+  background: var(--kj-kbd-bg);
+  color: var(--kj-kbd-fg);
+  border: 1px solid var(--kj-kbd-border-color);
+  border-bottom-width: 2px;
+  border-radius: var(--kj-kbd-radius);
+  font: var(--fw-medium) var(--kj-kbd-font-size) / 1 var(--kj-kbd-font);
+  -webkit-text-fill-color: currentColor;
+}
+.kj-kbd[data-size] { --kj-kbd-font-size: var(--fs-tag); --kj-kbd-padding-x: 5px; --kj-kbd-padding-y: 0; --kj-kbd-border-color: var(--hair-2); }
+.kj-button .kj-kbd, .kj-dropdown-menu-item .kj-kbd, .kj-command-item .kj-kbd, .kj-option .kj-kbd,
+.kj-tab .kj-kbd, .kj-input-group .kj-kbd, .kj-select-trigger .kj-kbd, .kj-kbd.kj-kbd--inline {
+  --kj-kbd-bg: transparent;
+  --kj-kbd-border-color: transparent;
+  --kj-kbd-fg: var(--ink-3);
+  --kj-kbd-padding-x: 0;
+  --kj-kbd-padding-y: 0;
+  min-width: 0;
+  height: auto;
+  margin-left: var(--sp-2);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  font-weight: var(--fw-normal);
+  letter-spacing: normal;
+}
+.kj-button[data-variant="default"] .kj-kbd { --kj-kbd-fg: currentColor; opacity: 0.7; }
+
+/* ─── badge = .o-badge--neutral ────────────────────────────────────────────────────────────────────────────────
+   Quiet: panel-2 + hairline + ink-2, UI type 12 medium, pill. Per-instance colour still comes through the bg/fg
+   inputs (inline --kj-badge-*). */
+.kj-badge {
+  --kj-badge-radius: var(--r-pill);
+  --kj-badge-padding-x: 6px;
+  --kj-badge-padding-y: 0;
+  --kj-badge-font-size: var(--fs-badge);
+  --kj-badge-bg: var(--panel-2);
+  --kj-badge-fg: var(--ink-2);
+  --kj-badge-border-color: var(--hair);
+  min-height: 18px;
+  gap: 3px;
+  font-family: var(--font-ui);
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+.kj-badge[data-size="xs"] { --kj-badge-font-size: var(--fs-badge); --kj-badge-padding-x: var(--sp-2); --kj-badge-padding-y: 0; }
+.kj-badge[data-size="sm"], .kj-badge[data-size="md"] { --kj-badge-font-size: var(--fs-badge); --kj-badge-padding-x: 6px; --kj-badge-padding-y: 0; }
+.kj-overlay-badge { --kj-badge-font-size: var(--fs-badge); }
+
+/* ─── input = .o-input ─────────────────────────────────────────────────────────────────────────────────────── */
+.kj-input {
+  --kj-input-height: var(--ctl-h);
+  --kj-input-bg: var(--panel-2);
+  --kj-input-fg: var(--ink);
+  --kj-input-border-color: var(--hair);
+  --kj-input-radius: var(--r-sm);
+  --kj-input-padding-x: var(--sp-5);
+  --kj-input-padding-y: 0;
+  --kj-input-font: var(--font-ui);
+  --kj-input-font-size: var(--fs-body);
+  --kj-input-placeholder-fg: var(--ink-4);
+  color: var(--kj-input-fg);
+  font: var(--fw-normal) var(--kj-input-font-size) / 1.4 var(--kj-input-font);
+  letter-spacing: inherit;
+  outline: none;
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.kj-input[data-size="xs"] { --kj-input-height: var(--ctl-h-sm); --kj-input-font-size: var(--fs-badge); --kj-input-padding-x: var(--sp-4); }
+.kj-input[data-size="sm"], .kj-input[data-size="md"] { --kj-input-height: var(--ctl-h); --kj-input-font-size: var(--fs-body); --kj-input-padding-y: 0; }
+.kj-input[data-size="lg"] { --kj-input-height: var(--ctl-h-lg); --kj-input-padding-y: 0; }
+.kj-input:hover { --kj-input-border-color: var(--hair-2); }
+.kj-input:focus, .kj-input:focus-visible { --kj-input-border-color: var(--ui-focus); outline: none; box-shadow: var(--ui-ring); }
+.kj-input[aria-invalid="true"] { --kj-input-border-color: var(--sem-del); box-shadow: 0 0 0 3px var(--del-fill); }
+.kj-input:disabled, .kj-input[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.kj-input::placeholder { color: var(--ink-4); }
+
+/* input group = .o-input-wrap: ONE bordered box with the icon inline (kouji borders addon and field separately) */
+.kj-input-group {
+  --kj-input-group-addon-size: var(--ctl-h);
+  --kj-input-group-addon-font: var(--fs-badge);
+  --kj-input-group-addon-bg: transparent;
+  --kj-input-group-padding-y: 0;
+  background: var(--panel-2);
+  border: 1px solid var(--hair);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.kj-input-group:hover { border-color: var(--hair-2); }
+.kj-input-group:focus-within { border-color: var(--ui-focus); box-shadow: var(--ui-ring); }
+.kj-input-group .kj-input-group__addon { border-color: transparent; color: var(--ink-3); }
+.kj-input-group .kj-input { --kj-input-bg: transparent; --kj-input-border-color: transparent; box-shadow: none; }
+.kj-input-group[data-size="xs"] .kj-input { --kj-input-font-size: var(--fs-badge); --kj-input-height: var(--ctl-h); --kj-input-padding-y: 0; }
+.kj-input-group[data-size="sm"] .kj-input,
+.kj-input-group[data-size="md"] .kj-input { --kj-input-font-size: var(--fs-body); --kj-input-height: var(--ctl-h); --kj-input-padding-y: 0; }
+
+/* an input whose surrounding box already draws border, ground and focus */
+.bare-input .kj-input {
+  flex: 1; min-width: 0; width: 100%;
+  background: transparent; border: none; outline: none; box-shadow: none;
+  padding: var(--sp-5) 0; color: var(--ink);
+  font-family: var(--font-mono); font-size: var(--fs-ui);
+}
+
+/* password input (Cloud's key fields): an .o-input--mono */
+.kj-password-input, kj-password-input {
+  --kj-password-input-bg: var(--panel-2);
+  --kj-password-input-border-color: var(--hair);
+  --kj-password-input-radius: var(--r-sm);
+  --kj-password-input-height: var(--ctl-h-lg);
+  --kj-password-input-font: var(--font-mono);
+  --kj-password-input-font-size: var(--fs-meta);
+  --kj-password-input-fg: var(--ink);
+  --kj-password-input-placeholder-fg: var(--ink-4);
+}
+
+/* ─── textarea = .o-textarea ───────────────────────────────────────────────────────────────────────────────── */
+.kj-textarea, kj-textarea .kj-textarea {
+  --kj-textarea-bg: var(--panel-2);
+  --kj-textarea-fg: var(--ink);
+  --kj-textarea-border-color: var(--hair);
+  --kj-textarea-radius: var(--r-sm);
+  --kj-textarea-font: var(--font-ui);
+  --kj-textarea-font-size: var(--fs-body);
+  --kj-textarea-line-height: 1.5;
+  --kj-textarea-padding-x: var(--sp-5);
+  --kj-textarea-padding-y: var(--sp-4);
+  --kj-textarea-placeholder-fg: var(--ink-4);
+  --kj-textarea-min-height: 72px;
+  color: var(--kj-textarea-fg);
+  font: var(--fw-normal) var(--kj-textarea-font-size) / var(--kj-textarea-line-height) var(--kj-textarea-font);
+  letter-spacing: inherit;
+  outline: none;
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.kj-textarea:hover { --kj-textarea-border-color: var(--hair-2); }
+.kj-textarea:focus, .kj-textarea:focus-visible { --kj-textarea-border-color: var(--ui-focus); outline: none; box-shadow: var(--ui-ring); }
+.kj-textarea[aria-invalid="true"] { --kj-textarea-border-color: var(--sem-del); box-shadow: 0 0 0 3px var(--del-fill); }
+.kj-textarea::placeholder { color: var(--ink-4); }
+
+/* ─── select = .o-select; its listbox = .o-menu ────────────────────────────────────────────────────────────── */
+kj-select { display: block; min-width: 0; }
+.kj-select-trigger {
+  --kj-select-trigger-height: var(--ctl-h);
+  padding: 0 var(--sp-4) 0 var(--sp-5);
+  background: var(--panel-2);
+  border: 1px solid var(--hair);
+  border-radius: var(--r-sm);
+  color: var(--ink);
+  font: var(--fw-normal) var(--fs-body) / 1.4 var(--font-ui);
+  letter-spacing: normal;
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.kj-select-trigger:hover { border-color: var(--hair-2); }
+.kj-select-trigger:focus-visible, .kj-select-trigger[aria-expanded="true"] { outline: none; border-color: var(--ui-focus); box-shadow: var(--ui-ring); border-radius: var(--r-sm); }
+.kj-select[data-size="xs"] .kj-select-trigger { --kj-select-trigger-height: var(--ctl-h-sm); font-size: var(--fs-badge); padding-inline: var(--sp-4) var(--sp-3); }
+.kj-select[data-size="sm"] .kj-select-trigger,
+.kj-select[data-size="md"] .kj-select-trigger { --kj-select-trigger-height: var(--ctl-h); font-size: var(--fs-body); }
+.kj-select[data-size="lg"] .kj-select-trigger { --kj-select-trigger-height: var(--ctl-h-lg); }
+.kj-select-trigger-caret { color: var(--ink-3); }
+.kj-select[aria-invalid="true"] .kj-select-trigger { border-color: var(--sem-del); box-shadow: 0 0 0 3px var(--del-fill); }
+.kj-select[data-disabled] .kj-select-trigger { opacity: 0.5; }
+.mono-select .kj-select-trigger { font-family: var(--font-mono); font-size: var(--fs-meta); }
+.kj-select-content {
+  min-width: 200px;
+  padding: var(--sp-2);
+  background: var(--elev);
+  border: 1px solid var(--hair-2);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+}
+.kj-option {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  height: 28px;
+  padding: 0 var(--sp-4);
+  border-radius: var(--r-sm);
+  color: var(--ink);
+  font: var(--fw-normal) var(--fs-body) / 28px var(--font-ui);
+}
+.kj-option:hover, .kj-option[data-active], .kj-option[data-highlighted] { background: var(--elev-hover); }
+.kj-option[aria-selected="true"], .kj-option[aria-selected="true"]:hover { background: var(--ui-sel); color: var(--ink); font-weight: var(--fw-medium); }
+.kj-option[aria-disabled="true"], .kj-option[data-disabled] { opacity: 0.45; cursor: not-allowed; background: transparent; }
+
+/* ─── switch = .o-switch: 34 × 19 track, 15 px knob ────────────────────────────────────────────────────────── */
+.kj-toggle--switch {
+  --kj-switch-w: 34px;
+  --kj-switch-h: 19px;
+  --kj-switch-thumb: 15px;
+  --kj-switch-pad: 1px;
+  --kj-switch-track-radius: var(--r-pill);
+  --kj-switch-thumb-radius: 50%;
+  gap: var(--sp-4);
+  color: var(--ink);
+  font: var(--fw-normal) var(--fs-body) / 1.4 var(--font-ui);
+}
+/* kouji's generic `.kj-toggle[data-pressed]` (higher specificity) paints the whole pressed switch with the primary
+   fill; a switch is only its track */
+.kj-toggle--switch, .kj-toggle--switch[data-pressed], .kj-toggle--switch[aria-pressed="true"], .kj-toggle--switch:hover {
+  background: transparent;
+  color: var(--ink);
+  border: 0;
+  padding: 0;
+}
+.kj-toggle--switch .kj-toggle__track {
+  box-sizing: border-box;
+  background-color: var(--panel-3);
+  border: 1px solid var(--hair-2);
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.kj-toggle--switch .kj-toggle__thumb {
+  background-color: var(--ink-3);
+  box-shadow: var(--shadow-knob);
+  transition: transform var(--dur) var(--ease), background-color var(--dur) var(--ease);
+}
+.kj-toggle--switch[data-pressed] .kj-toggle__track { background-color: var(--ui-fill); border-color: var(--ui-fill); }
+.kj-toggle--switch[data-pressed] .kj-toggle__thumb { background-color: var(--ui-on-fill); }
+.kj-toggle--switch:focus-visible { outline: none; box-shadow: none; }
+.kj-toggle--switch:focus-visible .kj-toggle__track { outline: none; box-shadow: var(--ui-ring); }
+.kj-toggle--switch[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+
+/* ─── checkbox = .o-check ──────────────────────────────────────────────────────────────────────────────────── */
+.kj-checkbox { gap: var(--sp-4); color: var(--ink); font: var(--fw-normal) var(--fs-body) / 1.4 var(--font-ui); }
+.kj-checkbox-box {
+  --kj-checkbox-size: 16px;
+  --kj-checkbox-bg: var(--panel-2);
+  --kj-checkbox-bg-checked: var(--ui-fill);
+  --kj-checkbox-fg-checked: var(--ui-on-fill);
+  --kj-checkbox-border: var(--hair-2);
+  --kj-checkbox-radius: 4px;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.kj-checkbox-box:hover { --kj-checkbox-border: var(--ink-4); }
+.kj-checkbox-box[data-checked], .kj-checkbox-box[data-indeterminate] { border-color: var(--ui-fill); }
+.kj-checkbox-box:focus-visible { outline: none; box-shadow: var(--ui-ring); }
+.kj-checkbox[data-disabled] { opacity: 0.45; }
+
+/* ─── tabs = .o-tabs / .o-tab (underline), pills = .o-seg ──────────────────────────────────────────────────── */
+.kj-tabs {
+  --kj-tab-fg: var(--ink-3);
+  --kj-tab-fg-active: var(--ink);
+  --kj-tab-font-size: var(--fs-body);
+  --kj-tab-font-weight: var(--fw-normal);
+  --kj-tab-padding-x: var(--sp-5);
+  --kj-tab-padding-y: 0;
+  --kj-tab-gap: var(--sp-1);
+  --kj-tab-indicator-color: var(--ui-ind);
+  --kj-tab-indicator-size: 2px;
+  --kj-tab-indicator-inset: var(--sp-4);
+  --kj-tab-list-border-color: var(--hair);
+  --kj-tab-list-gap: 0;
+  --kj-tab-tray-bg: var(--panel-2);
+  --kj-tab-tray-border-color: var(--hair);
+  --kj-tab-tray-radius: var(--r-md);
+  --kj-tab-tray-padding: var(--sp-1);
+  --kj-tab-tray-gap: var(--sp-1);
+  --kj-tab-chip-radius: var(--r-sm);
+  --kj-tab-chip-bg-active: var(--panel-3);
+  --kj-tab-chip-ring-active: var(--hair-2);
+}
+.kj-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 34px;
+  color: var(--kj-tab-fg);
+  font: var(--kj-tab-font-weight) var(--kj-tab-font-size) / 1 var(--font-ui);
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+.kj-tab:hover { color: var(--ink); }
+.kj-tab[aria-selected="true"] { color: var(--kj-tab-fg-active); font-weight: var(--fw-medium); }
+.kj-tab:focus-visible { outline: none; box-shadow: inset var(--ui-ring); border-radius: var(--r-sm); }
+.kj-tab[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+/* pills: the segmented tray; the chip matches .o-seg__opt */
+.kj-tabs[data-variant="pills"] {
+  --kj-tab-font-size: var(--fs-badge);
+  --kj-tab-padding-x: var(--sp-5);
+}
+.kj-tabs[data-variant="pills"] .kj-tab { min-height: var(--ctl-h-sm); font-weight: var(--fw-normal); }
+.kj-tabs[data-variant="pills"] .kj-tab:hover { background: var(--panel-3); }
+/* the in-pane switcher step */
+.kj-tabs[data-variant="pills"].tabs-xs { --kj-tab-font-size: var(--fs-badge); --kj-tab-padding-x: var(--sp-3); --kj-tab-tray-padding: 2px; --kj-tab-tray-gap: 1px; }
+
+/* ─── menu = .o-menu ───────────────────────────────────────────────────────────────────────────────────────── */
+.kj-dropdown-menu {
+  --kj-dropdown-menu-bg: var(--elev);
+  --kj-dropdown-menu-fg: var(--ink);
+  --kj-dropdown-menu-border-color: var(--hair-2);
+  --kj-dropdown-menu-radius: var(--r-md);
+  --kj-dropdown-menu-padding: var(--sp-2);
+  --kj-dropdown-menu-shadow: var(--shadow);
+  min-width: 200px;
+  font: var(--fw-normal) var(--fs-body) / 1.4 var(--font-ui);
+}
+.kj-dropdown-menu-item {
+  --kj-dropdown-menu-item-padding-x: var(--sp-4);
+  --kj-dropdown-menu-item-padding-y: 0;
+  --kj-dropdown-menu-item-min-height: 28px;
+  --kj-dropdown-menu-item-radius: var(--r-sm);
+  --kj-dropdown-menu-item-hover-bg: var(--elev-hover);
+  --kj-dropdown-menu-item-active-bg: var(--elev-hover);
+  gap: var(--sp-4);
+  height: 28px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.kj-dropdown-menu-item > svg, .kj-dropdown-menu-item > .o-icon, .kj-dropdown-menu-item > orr-icon { color: var(--ink-3); }
+.kj-dropdown-menu-item:hover:not([data-disabled]) > svg { color: var(--ink); }
+.kj-dropdown-menu-item:focus-visible { outline: none; background: var(--elev-hover); }
+.kj-dropdown-menu-item[aria-current="true"] { background: var(--elev-hover); color: var(--ink); }
+.kj-dropdown-menu-item[data-disabled] { opacity: 0.45; }
+.kj-dropdown-menu-item.danger, .kj-dropdown-menu-item[data-variant="danger"],
+.kj-dropdown-menu-item.danger > svg, .kj-dropdown-menu-item[data-variant="danger"] > svg { color: var(--sem-del); }
+.kj-dropdown-menu-separator { height: 1px; margin: var(--sp-2) var(--sp-2); background: var(--hair); }
+.kj-dropdown-menu-label {
+  padding: var(--sp-3) var(--sp-4) var(--sp-2);
+  font-size: var(--fs-micro);
+  font-weight: var(--fw-normal);
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--ink-4);
+  opacity: 1;
+}
+
+/* ─── popover = .o-popover; confirm popup = the same card ──────────────────────────────────────────────────── */
+.kj-popover-content {
+  --kj-popover-bg: var(--elev);
+  --kj-popover-fg: var(--ink);
+  --kj-popover-border-color: var(--hair-2);
+  --kj-popover-radius: var(--r-lg);
+  --kj-popover-shadow: var(--shadow);
+  --kj-popover-padding-x: var(--sp-6);
+  --kj-popover-padding-y: var(--sp-5);
+  font-family: var(--font-ui);
+  font-size: var(--fs-meta);
+}
+.kj-confirm-popup-content {
+  --kj-confirm-popup-bg: var(--elev);
+  --kj-confirm-popup-fg: var(--ink);
+  --kj-confirm-popup-border-color: var(--hair-2);
+  --kj-confirm-popup-radius: var(--r-lg);
+  --kj-confirm-popup-shadow: var(--shadow);
+  --kj-confirm-popup-padding-x: var(--sp-6);
+  --kj-confirm-popup-padding-y: var(--sp-6);
+  font-family: var(--font-ui);
+  font-size: var(--fs-meta);
+}
+
+/* ─── tooltip = .o-tip: elev card, not kouji's inverted chip ───────────────────────────────────────────────── */
+.kj-tooltip-content {
+  --kj-tooltip-bg: var(--elev);
+  --kj-tooltip-fg: var(--ink);
+  --kj-tooltip-border-color: var(--hair-2);
+  --kj-tooltip-radius: var(--r-sm);
+  --kj-tooltip-padding-x: var(--sp-4);
+  --kj-tooltip-padding-y: var(--sp-2);
+  --kj-tooltip-font-size: var(--fs-badge);
+  --kj-tooltip-shadow: var(--shadow);
+  max-width: 280px;
+  border-width: 1px;
+  font-family: var(--font-ui);
+  line-height: 1.4;
+}
+.kj-tooltip-content .kj-kbd { --kj-kbd-bg: transparent; --kj-kbd-border-color: transparent; --kj-kbd-fg: var(--ink-3); border: 0; min-width: 0; height: auto; }
+
+/* ─── dialog = .o-dialog: panel, hair-2, r-xl ──────────────────────────────────────────────────────────────── */
+.kj-dialog, .kj-overlay-wrapper .kj-dialog {
+  min-width: 0;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--hair-2);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow);
+  font-family: var(--font-ui);
+  animation: o-rise var(--dur-enter) var(--ease);
+}
+.kj-dialog-header { gap: 9px; padding: var(--sp-7) 18px 0; border-bottom: 0; }
+.kj-dialog-title { font: var(--fw-strong) var(--fs-sm) / 1.3 var(--font-ui); color: var(--ink); }
+.kj-dialog-body { padding: 14px 18px; font: var(--fw-normal) var(--fs-body) / 1.5 var(--font-ui); color: var(--ink-2); }
+.kj-dialog-footer { justify-content: flex-end; gap: var(--sp-4); padding: var(--sp-6) 18px 18px; border-top: 0; }
+
+/* ─── sheet = .o-sheet (phone bottom sheet) ────────────────────────────────────────────────────────────────── */
+.kj-sheet, kj-sheet-shell .kj-sheet {
+  --kj-sheet-bg: var(--panel);
+  --kj-sheet-fg: var(--ink);
+  --kj-sheet-radius: var(--r-xl);
+  --kj-sheet-grip-color: var(--hair-2);
+  --kj-sheet-shadow: var(--shadow);
+  --kj-sheet-max-height: 86%;
+  border: 1px solid var(--hair-2);
+  border-bottom: 0;
+  font-family: var(--font-ui);
+}
+.kj-sheet__title { font: var(--fw-strong) var(--fs-phone-title) / 1.3 var(--font-ui); color: var(--ink); }
+.kj-sheet__description { font-size: var(--fs-meta); color: var(--ink-3); }
+
+/* ─── command palette = .o-palette ─────────────────────────────────────────────────────────────────────────────
+   kouji's palette CSS is unlayered, hence the __shell prefix for specificity. */
+.kj-command-palette__shell .kj-command-palette__backdrop {
+  background: var(--scrim);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.kj-command-palette__shell .kj-command-palette__dialog {
+  top: 90px;
+  width: 620px;
+  max-width: calc(100% - 32px);
+  max-height: 460px;
+  background: var(--panel);
+  border: 1px solid var(--hair-2);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font-family: var(--font-ui);
+}
+.kj-command-palette__shell .kj-command-palette__input-wrapper { gap: var(--sp-5); padding: var(--sp-5) 14px; border-bottom: 1px solid var(--hair); color: var(--ink-3); }
+.kj-command-palette__shell .kj-command-palette__search-icon { width: 15px; height: 15px; color: var(--ink-3); }
+.kj-command-palette__shell .kj-command-palette__input {
+  height: 30px;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--ink);
+  font: var(--fw-normal) var(--fs-phone) var(--font-ui);
+}
+.kj-command-palette__input::placeholder { color: var(--ink-4); }
+.kj-command-palette__shell .kj-command-palette__esc-kbd { background: transparent; border: 0; padding: 0; color: var(--ink-3); font: var(--fs-tag) / 1 var(--font-mono); }
+.kj-command-palette__shell .kj-command-palette__list { flex: 1; max-height: none; padding: var(--sp-3) 0; }
+.kj-command-palette__shell .kj-command-palette__empty { padding: 14px; text-align: left; color: var(--ink-3); font: var(--fs-meta) var(--font-ui); }
+.kj-command-palette__shell .kj-command-group { display: block; padding-block: 0; }
+.kj-command-palette__shell .kj-command-group__label {
+  padding: var(--sp-4) 14px var(--sp-2);
+  font: var(--fw-normal) var(--fs-badge) var(--font-ui);
+  color: var(--ink-4);
+}
+.kj-command-palette__shell .kj-command-item {
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  padding: 7px 14px;
+  border-left: 2px solid transparent;
+  color: var(--ink);
+  font: var(--fw-normal) var(--fs-body) var(--font-ui);
+}
+.kj-command-palette__shell .kj-command-item > svg { color: var(--ink-3); }
+.kj-command-palette__shell .kj-command-item:hover,
+.kj-command-palette__shell .kj-command-item[data-active] { background: var(--panel-3); border-inline-start-color: var(--accent); color: var(--ink); }
+.kj-command-palette__shell .kj-command-item.danger { color: var(--st-blocked); }
+.kj-command-palette__shell .kj-command-item[aria-disabled="true"] { opacity: 0.42; }
+.kj-command-palette__shell .kj-command-palette__footer {
+  gap: 14px;
+  padding: var(--sp-4) 14px;
+  border-top: 1px solid var(--hair);
+  background: transparent;
+  color: var(--ink-4);
+  font: var(--fs-badge) var(--font-ui);
+}
+.kj-command-palette__shell .kj-command-palette__footer span { font: var(--fs-badge) var(--font-ui); color: var(--ink-4); }
+
+/* ─── toast = .o-toast ─────────────────────────────────────────────────────────────────────────────────────── */
+.kj-toast-viewport { bottom: 40px; right: 18px; width: auto; max-width: min(560px, calc(100vw - 32px)); }
+.kj-toast {
+  --kj-toast-gap: var(--sp-5);
+  width: 380px;
+  min-width: 0;
+  max-width: calc(100vw - 32px);
+  padding: var(--sp-6) 14px;
+  gap: var(--sp-5);
+  background: var(--elev);
+  border: 1px solid var(--hair-2);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font: var(--fs-meta) / 1.4 var(--font-ui);
+  animation: o-rise var(--dur-enter) var(--ease);
+}
+.kj-toast[data-variant] { background: var(--elev); color: var(--ink); }
+.kj-toast[data-variant="destructive"] { border-color: var(--del-line); }
+.kj-toast-close { color: var(--ink-3); border-radius: var(--r-sm); }
+.kj-toast-close:hover { background: var(--elev-hover); color: var(--ink); }
+.kj-toast-close:focus-visible { outline: none; box-shadow: var(--ui-ring); }
+
+/* ─── loading, empty, alert, progress, avatar ──────────────────────────────────────────────────────────────── */
+.kj-skeleton { --kj-skeleton-bg: var(--panel-3); --kj-skeleton-highlight: var(--panel-2); --kj-skeleton-radius: var(--r-sm); }
+.kj-empty-state { --kj-empty-state-title-size: var(--fs-sm); --kj-empty-state-desc-size: var(--fs-body); color: var(--ink-3); }
+.kj-alert {
+  --kj-alert-bg: var(--panel);
+  --kj-alert-fg: var(--ink-2);
+  --kj-alert-radius: var(--r-lg);
+  --kj-alert-font-size: var(--fs-meta);
+  font-family: var(--font-ui);
+}
+.kj-alert__title { color: var(--ink); font-weight: var(--fw-medium); }
+.kj-progress-bar { --kj-progress-bar-track: var(--panel-3); --kj-progress-bar-fill: var(--ui-meter); --kj-progress-bar-radius: var(--r-pill); }
+.kj-avatar { --kj-avatar-bg: var(--panel-3); --kj-avatar-fg: var(--ink); font-family: var(--font-ui); font-weight: var(--fw-medium); }
