@@ -85,10 +85,23 @@ attached clients stay connected. Keep the gap under a minute.
 
 ### `CLOUD_MASTER_KEY`
 
-`cloud/README.md` "Rotate the master key": stop `cloud`, run
-`orrery-cloud rotate-key` with `CLOUD_NEW_MASTER_KEY`, set the new key in `cloud/.env`, start. Every
-data key is re-wrapped in one transaction; nothing changes if any key does not open. **Keep the old
-key** with the backups taken under it — a backup restores only with the key current when it was taken.
+1. Take a backup (§5) and keep the **old** key with it: a backup restores only with the key current
+   when it was taken.
+2. `docker compose -f cloud/docker-compose.yml stop cloud` (a clean stop drains, see §6 "Graceful stop").
+3. `docker compose -f cloud/docker-compose.yml run --rm -e CLOUD_NEW_MASTER_KEY=<new> cloud rotate-key`
+   → `re-wrapped <n> data keys. Restart the server with CLOUD_MASTER_KEY set to the new key.` Every
+   account's data key is re-wrapped in one transaction; the sealed values are not rewritten. If any
+   data key does not open under the old key, it exits 1 naming the account and **nothing** changes.
+4. Set `CLOUD_MASTER_KEY=<new>` in `cloud/.env`, `up -d cloud`, `curl /readyz`.
+5. Check: change any config key in the web app; the machines get their config on the next hint
+   (`GET /api/v1/config/deliveries` gains a row listing the secret keys).
+
+A server started with the wrong key — the old one after a rotation, or a typo — **refuses to start**:
+`orrery-cloud: CLOUD_MASTER_KEY does not open <n> of the vault's <m> data keys (account <id> first).
+After orrery-cloud rotate-key, start with the key that was CLOUD_NEW_MASTER_KEY; a restored backup
+needs the key current when it was taken. Nothing was changed.` (exit 1, before it binds; no row is
+written). A second `rotate-key` from the old key is refused the same way. Drilled 2026-10-13 on the host
+stack (`walkthrough.py vault`, docs/stack-walkthrough.md).
 
 ### Tokens of a person or a machine
 
@@ -132,12 +145,36 @@ Order for a breaking wire change: relay and cloud first, nodes after (the wire i
 The installer moves a running binary aside instead of overwriting it, so a node keeps running until
 it is restarted.
 
+### Graceful stop (drain)
+
+On SIGTERM (what `docker stop` and Kubernetes send) or Ctrl-C — on Windows also Ctrl-Break, console
+close and system shutdown — `orrery-cloud`:
+
+1. turns `/readyz` to `503 {"error":"draining"}` while it **still accepts** connections, for
+   `CLOUD_DRAIN_GRACE_SECS` (default 2): the load balancer's readiness probe takes it out;
+2. closes the listener: new connections are refused; requests in flight finish (a keep-alive
+   connection gets `Connection: close`);
+3. exits 0 when the last one is done (`orrery-cloud stopped: drained` in the log), or exits 1 once
+   `CLOUD_DRAIN_TIMEOUT_SECS` (default 25) have passed after the listener closed, naming the timeout.
+
+The orchestrator must send SIGTERM and wait at least grace + timeout + a margin before SIGKILL: the
+compose file's `stop_grace_period: 30s` covers the defaults (2 + 25). Raise both together. Set the
+grace to at least your load balancer's probe interval × failure threshold.
+
+For a drill, or an orchestrator that cannot signal the process: `POST /admin/drain` with
+`Authorization: Bearer $CLOUD_METRICS_TOKEN`, from loopback and not through a proxy
+(`docker compose exec cloud curl -s -X POST -H "Authorization: Bearer $CLOUD_METRICS_TOKEN"
+http://127.0.0.1:8787/admin/drain` → `202 {"draining":true,"grace_secs":2,"timeout_secs":25}`).
+Without the token set, the route answers 403 saying so. Drilled 2026-10-13 on the host stack with a
+6 s request in flight (`walkthrough.py vault`): `/readyz` 503 during the grace, a new connection refused
+after it, the request answered 200, the process gone 6 s after the drain on the clean path.
+
 ## 7 · Monitoring
 
 | Endpoint | Answers | Use |
 |---|---|---|
 | `GET https://<cloud>/healthz` | the process is up | liveness, Docker `HEALTHCHECK` (`orrery-cloud healthcheck`) |
-| `GET https://<cloud>/readyz` | `{"ok":true,"database":"ok"}` | readiness, external uptime check |
+| `GET https://<cloud>/readyz` | `{"ok":true,"database":"ok"}`; `503 draining` while stopping (§6) | readiness, external uptime check |
 | `GET https://<relay>/health` | `{"ok":true}` | relay liveness |
 | `GET https://<relay>/info` | `{cloud_url, version}` | which cloud and version a relay runs |
 | `GET https://<cloud>/metrics` | Prometheus text: requests by route template and status, machines by presence, sessions by state, instances, pending node commands, pushes and relay hints sent/failed | scrape with `Authorization: Bearer $CLOUD_METRICS_TOKEN`; from the host itself, loopback needs no token (`docker compose exec cloud curl -s http://127.0.0.1:8787/metrics`) |

@@ -113,7 +113,9 @@ volume is removed. Port 80's redirect drops a non-default port: use the https UR
 | `CLOUD_RATE_LIMIT` | `20` | Attempts per minute per address on sign-in, pairing codes, node auth and joins |
 | `CLOUD_TRUST_PROXY` | off (image: on) | Client address = last `X-Forwarded-For` hop (only behind one proxy, like Caddy here) |
 | `CLOUD_LOG_FORMAT` | text | `json` for one JSON object per line |
-| `CLOUD_METRICS_TOKEN` | unset | Bearer for `GET /metrics`; unset → loopback only (see [Monitoring](#monitoring)) |
+| `CLOUD_METRICS_TOKEN` | unset | Bearer for `GET /metrics` (unset → loopback that no proxy forwarded) and for `POST /admin/drain` (which also needs that loopback; unset → off) |
+| `CLOUD_DRAIN_GRACE_SECS` | `2` | After SIGTERM / Ctrl-C: `/readyz` 503 while connections are still taken (`docs/operations.md` §6) |
+| `CLOUD_DRAIN_TIMEOUT_SECS` | `25` | Then how long in-flight requests may take; past it the process exits 1 |
 | `RUST_LOG` | `orrery_cloud=info,info` | Log filter |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | unset | GitHub sign-in |
 | `GITHUB_OAUTH_BASE`, `GITHUB_API_BASE` | `https://github.com`, `https://api.github.com` | Where sign-in authorizes and exchanges the code, and the REST API it reads `/user`, `/user/emails` from; leave unset unless on GitHub Enterprise (`https://<host>`, `https://<host>/api/v3`) or a test stand-in |
@@ -207,6 +209,8 @@ docker compose -f cloud/docker-compose.yml up -d cloud
 
 Every account's data key is re-wrapped in one transaction; values sealed with the data keys are
 untouched. If any key does not open under the old master key, nothing changes.
+Started with the old key afterwards, the server refuses to start and names the key to use (exit 1,
+nothing written). Full runbook and the 2026-10-13 drill: `docs/operations.md` §4.
 
 ## Security notes
 
@@ -279,6 +283,7 @@ All under `/api/v1`; every error is `{error, message}`.
 | GET | `/sessions/:machine/:session/metrics` | person | `{state, turns, tokens, cost_usd, started_at, duration_s, last_activity_at, idle_s, cpu_pct, mem_bytes, mem_limit_bytes, last_error, reported_at}` |
 | GET | `/sessions/:machine/:session/logs?since=<seq>` | person | `{lines, next, refreshing, note}`: the stored tail after `since`; queues a `logs` command for the node (at most every 2 s, none while one is pending, none for 60 s after the node refused one) |
 | GET | `/metrics` (root) | `CLOUD_METRICS_TOKEN` or loopback | Prometheus text ([Monitoring](#monitoring)) |
+| POST | `/admin/drain` (root) | `CLOUD_METRICS_TOKEN` **and** loopback | start the graceful stop, as SIGTERM does (`docs/operations.md` §6) |
 | POST | `/node/heartbeat` (extended) | node | adds `uptime_s`, `latency_ms`, `location`, `extensions: [{id, version, enabled?, kind?}]`, and per session `branch`, `model`, `tokens {input, output}`, `cost_usd`, `open_in []`, `metrics {turns, started_at, last_activity_at, cpu_pct, mem_bytes, mem_limit_bytes, last_error}` (unknown keys dropped; absent keeps the last); answers `pending_commands` |
 | POST | `/node/register` (extended) | node | adds `location`, `extensions` |
 | GET | `/machines`, `/machines/:id` (extended) | person | adds `extensions`, `uptime_s` (live), `latency_ms`, `location` (or the instance's region), `restart_requested_at` |

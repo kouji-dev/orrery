@@ -13,6 +13,7 @@ pub mod config;
 pub mod crypto;
 pub mod currency;
 pub mod db;
+pub mod drain;
 pub mod error;
 pub mod fake_hetzner;
 pub mod integrations;
@@ -71,6 +72,8 @@ pub struct Inner {
     pub limiter: web::RateLimiter,
     /// Counters behind `GET /metrics` ([`metrics`]).
     pub metrics: Arc<metrics::Metrics>,
+    /// Set by a shutdown signal or `POST /admin/drain` ([`drain`]).
+    pub drain: Arc<drain::Drain>,
 }
 
 #[derive(Clone)]
@@ -106,6 +109,7 @@ impl AppState {
             svc,
             limiter,
             metrics,
+            drain: Arc::new(drain::Drain::default()),
         })))
     }
 

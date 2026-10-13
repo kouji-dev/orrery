@@ -79,6 +79,13 @@ pub struct Config {
     pub bind: SocketAddr,
     pub provision_poll: Duration,
     pub provision_max_polls: u32,
+    /// After a shutdown signal, how long `/readyz` answers 503 while new
+    /// connections are still taken, so a load balancer stops sending them
+    /// (`CLOUD_DRAIN_GRACE_SECS`, default 2).
+    pub drain_grace: Duration,
+    /// Then how long in-flight requests may take before the process gives up
+    /// on them and exits 1 (`CLOUD_DRAIN_TIMEOUT_SECS`, default 25).
+    pub drain_timeout: Duration,
     pub dev: bool,
 }
 
@@ -128,6 +135,17 @@ impl Config {
                 .map_err(|e| format!("CLOUD_RATE_LIMIT `{v}` is not a number: {e}"))?,
             None => 20,
         };
+        let secs = |name: &str, default: u64| -> Result<Duration, String> {
+            match var(name) {
+                Some(v) => v
+                    .parse()
+                    .map(Duration::from_secs)
+                    .map_err(|e| format!("{name} `{v}` is not a whole number of seconds: {e}")),
+                None => Ok(Duration::from_secs(default)),
+            }
+        };
+        let drain_grace = secs("CLOUD_DRAIN_GRACE_SECS", 2)?;
+        let drain_timeout = secs("CLOUD_DRAIN_TIMEOUT_SECS", 25)?;
         Ok(Self {
             database_url: var("CLOUD_DATABASE_URL")
                 .unwrap_or_else(|| "sqlite://orrery-cloud.db".into()),
@@ -195,6 +213,8 @@ impl Config {
             bind,
             provision_poll: Duration::from_secs(5),
             provision_max_polls: 120,
+            drain_grace,
+            drain_timeout,
             dev,
         })
     }
@@ -238,6 +258,8 @@ impl Config {
             bind: "127.0.0.1:0".parse().expect("static addr"),
             provision_poll: Duration::from_millis(5),
             provision_max_polls: 20,
+            drain_grace: Duration::ZERO,
+            drain_timeout: Duration::from_secs(5),
             dev: true,
         }
     }

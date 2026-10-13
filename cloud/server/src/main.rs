@@ -241,45 +241,135 @@ async fn run() -> Result<(), String> {
         provider,
         relay,
     };
+    let master_key = cfg.master_key;
     let state = AppState::new(cfg, svc)?;
+    // The wrong master key stops the start, before anything is served or written.
+    let keys = state
+        .db
+        .call(move |c| Ok(orrery_cloud::rotate::check_master_key(c, master_key)))
+        .await
+        .map_err(|e| e.message)??;
+    tracing::info!(data_keys = keys, "the master key opens the vault");
+    let (grace, timeout) = (state.cfg.drain_grace, state.cfg.drain_timeout);
+    let drain = state.drain.clone();
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .map_err(|e| format!("bind {bind}: {e}"))?;
     tracing::info!(%bind, "orrery-cloud listening");
-    axum::serve(
+    let server = axum::serve(
         listener,
         orrery_cloud::app(state).into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown())
-    .await
-    .map_err(|e| e.to_string())?;
-    tracing::info!("orrery-cloud stopped");
+    .with_graceful_shutdown({
+        let drain = drain.clone();
+        async move {
+            tokio::select! {
+                why = signal() => {
+                    drain.begin();
+                    tracing::info!(signal = why, "shutdown signal");
+                }
+                _ = drain.requested() => {}
+            }
+            tracing::info!(
+                grace_secs = grace.as_secs(),
+                "draining: /readyz answers 503, new connections still taken for the grace"
+            );
+            tokio::time::sleep(grace).await;
+            tracing::info!(
+                timeout_secs = timeout.as_secs(),
+                "draining: listener closed, finishing in-flight requests"
+            );
+        }
+    });
+    // The server ends when the last in-flight request is done; a drain that
+    // outlives grace + timeout is cut, and says so.
+    let deadline = async {
+        drain.requested().await;
+        tokio::time::sleep(grace + timeout).await;
+    };
+    tokio::select! {
+        r = server => r.map_err(|e| e.to_string())?,
+        _ = deadline => {
+            return Err(format!(
+                "drain timeout: requests still in flight {} s after the listener closed (CLOUD_DRAIN_TIMEOUT_SECS)",
+                timeout.as_secs()
+            ));
+        }
+    }
+    tracing::info!("orrery-cloud stopped: drained");
     Ok(())
 }
 
-/// Ctrl-C, or SIGTERM (what `docker stop` sends): stop taking connections and
-/// let in-flight requests finish.
-async fn shutdown() {
-    let ctrl_c = async {
-        let _ = tokio::signal::ctrl_c().await;
-    };
+/// What stops the server: SIGTERM (what `docker stop` sends) or Ctrl-C on
+/// Unix; Ctrl-C, Ctrl-Break, console close or system shutdown on Windows.
+async fn signal() -> &'static str {
     #[cfg(unix)]
-    let term = async {
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(mut s) => {
-                s.recv().await;
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let term = async {
+            match signal(SignalKind::terminate()) {
+                Ok(mut s) => {
+                    s.recv().await;
+                }
+                Err(_) => std::future::pending::<()>().await,
             }
-            Err(_) => std::future::pending::<()>().await,
+        };
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => "ctrl-c",
+            _ = term => "sigterm",
         }
-    };
-    #[cfg(not(unix))]
-    let term = std::future::pending::<()>();
-    tokio::select! {
-        _ = ctrl_c => {},
-        _ = term => {},
     }
-    tracing::info!("shutting down: finishing in-flight requests");
+    #[cfg(windows)]
+    {
+        use tokio::signal::windows;
+        async fn on<F, S>(make: F)
+        where
+            F: FnOnce() -> std::io::Result<S>,
+            S: WinSignal,
+        {
+            match make() {
+                Ok(mut s) => s.next().await,
+                Err(_) => std::future::pending::<()>().await,
+            }
+        }
+        tokio::select! {
+            _ = on(windows::ctrl_c) => "ctrl-c",
+            _ = on(windows::ctrl_break) => "ctrl-break",
+            _ = on(windows::ctrl_close) => "ctrl-close",
+            _ = on(windows::ctrl_shutdown) => "ctrl-shutdown",
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+        "ctrl-c"
+    }
 }
+
+/// The Windows console signals share no trait in tokio; this one is ours.
+#[cfg(windows)]
+trait WinSignal {
+    async fn next(&mut self);
+}
+
+#[cfg(windows)]
+macro_rules! win_signal {
+    ($($t:ty),*) => {$(
+        impl WinSignal for $t {
+            async fn next(&mut self) {
+                self.recv().await;
+            }
+        }
+    )*};
+}
+
+#[cfg(windows)]
+win_signal!(
+    tokio::signal::windows::CtrlC,
+    tokio::signal::windows::CtrlBreak,
+    tokio::signal::windows::CtrlClose,
+    tokio::signal::windows::CtrlShutdown
+);
 
 /// `GET /readyz` on the local listener, without curl in the image.
 fn healthcheck() -> Result<(), String> {

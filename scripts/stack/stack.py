@@ -7,7 +7,8 @@
 
 `up` starts, each as its own process with its own copy of the binary:
 
-  orrery-cloud   CLOUD_DEV=1, a file database under <dir>/data
+  orrery-cloud   CLOUD_DEV=1, a file database under <dir>/data, a random
+                 CLOUD_MASTER_KEY and CLOUD_METRICS_TOKEN (in <dir>/state.json)
   orrery-relay   on localhost, RELAY_TOKEN shared with the cloud
   orrery node    a host node, HOME=<dir>/home (never yours), joined to the
                  cloud with a device code that this script approves through
@@ -396,25 +397,27 @@ class Stack:
         self.save()
 
         say(f"orrery-cloud  {cloud_url}")
-        cloud_env = dict(os.environ, CLOUD_DEV="1", CLOUD_BIND=f"127.0.0.1:{cloud_port}",
-                         CLOUD_BASE_URL=a.web_url or cloud_url,
-                         CLOUD_DATABASE_URL=os.path.join(self.dir, "data", "orrery-cloud.db"),
-                         RELAY_TOKEN=RELAY_TOKEN, CLOUD_RELAY_URL=f"{'wss' if a.tls else 'ws'}://127.0.0.1:{relay_port}",
-                         CLOUD_RELAY_HTTP_URL=relay_url, CLOUD_RATE_LIMIT="1000",
-                         RUST_LOG="orrery_cloud=info,info", NO_COLOR="1")
+        # A real master key (not the dev one) and a metrics token: the vault
+        # walkthrough rotates the key and drains the server (walkthrough.py vault).
+        cloud_vars = dict(CLOUD_DEV="1", CLOUD_BIND=f"127.0.0.1:{cloud_port}",
+                          CLOUD_BASE_URL=a.web_url or cloud_url,
+                          CLOUD_DATABASE_URL=os.path.join(self.dir, "data", "orrery-cloud.db"),
+                          CLOUD_MASTER_KEY=base64.b64encode(secrets.token_bytes(32)).decode(),
+                          CLOUD_METRICS_TOKEN="stack-" + secrets.token_hex(12),
+                          RELAY_TOKEN=RELAY_TOKEN,
+                          CLOUD_RELAY_URL=f"{'wss' if a.tls else 'ws'}://127.0.0.1:{relay_port}",
+                          CLOUD_RELAY_HTTP_URL=relay_url, CLOUD_RATE_LIMIT="1000",
+                          RUST_LOG="orrery_cloud=info,info", NO_COLOR="1")
         if ca:
             # The cloud calls the relay's `/hint` over TLS too: it trusts the dev CA the same way.
-            cloud_env["CLOUD_TLS_CA"] = ca
+            cloud_vars["CLOUD_TLS_CA"] = ca
         if a.fake_cloud:
-            cloud_env.update(self.fake_cloud_env())
+            cloud_vars.update(self.fake_cloud_env())
         # `--cloud-env`: e.g. CLOUD_PROVIDER=fake-hetzner, STRIPE_API_BASE (walkthrough.py instance).
-        cloud_env.update(dict(kv.split("=", 1) for kv in (a.cloud_env or [])))
+        cloud_vars.update(dict(kv.split("=", 1) for kv in (a.cloud_env or [])))
         self.state["cloud_env"] = a.cloud_env or []
-        cloud = spawn([os.path.join(self.bin, "orrery-cloud-stack" + EXE)], cloud_env,
-                      os.path.join(self.logs, "cloud.log"))
-        self.state["pids"]["cloud"] = cloud.pid
-        self.save()
-        wait_http(f"{cloud_url}/healthz")
+        self.state["cloud_vars"] = cloud_vars
+        self.start_cloud()
 
         say(f"orrery-relay  {relay_url}")
         relay = spawn([os.path.join(self.bin, "orrery-relay-stack" + EXE), "--listen", f"127.0.0.1:{relay_port}",
@@ -462,6 +465,22 @@ class Stack:
         say(f"  orrery    {self.orrery}   (HOME={self.home})")
         say(f"  logs      {self.logs}")
         say(f"  down      python scripts/stack/stack.py down --dir {self.dir}")
+
+    def cloud_cmd(self, *args, **overrides):
+        """`orrery-cloud-stack <args>` with the stack's environment (and overrides)."""
+        env = dict(os.environ, **(self.state.get("cloud_vars") or {}))
+        env.update(overrides)
+        return [os.path.join(self.bin, "orrery-cloud-stack" + EXE), *args], env
+
+    def start_cloud(self, **overrides):
+        """Start orrery-cloud (again) with the stack's environment; `overrides`
+        replace variables for this start only (e.g. CLOUD_MASTER_KEY)."""
+        args, env = self.cloud_cmd(**overrides)
+        cloud = spawn(args, env, os.path.join(self.logs, "cloud.log"))
+        self.state["pids"]["cloud"] = cloud.pid
+        self.save()
+        wait_http(f"{self.state['cloud_url']}/healthz")
+        return cloud
 
     def repo(self):
         """The node's workspace: a git repository with a bare `origin`."""

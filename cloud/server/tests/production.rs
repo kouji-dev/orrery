@@ -1194,6 +1194,26 @@ async fn rotate_key_rewraps_every_data_key() {
             .unwrap_dek(a, w, nn)
             .is_err()
     );
+    // The start-up check: the new key opens every data key, the old one is refused by name.
+    let checked = app
+        .state
+        .db
+        .call(move |c| Ok(orrery_cloud::rotate::check_master_key(c, new)))
+        .await
+        .unwrap();
+    assert_eq!(checked, Ok(1));
+    let refused = app
+        .state
+        .db
+        .call(move |c| Ok(orrery_cloud::rotate::check_master_key(c, old)))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(
+        refused.contains("CLOUD_MASTER_KEY does not open 1 of the vault's 1")
+            && refused.contains("CLOUD_NEW_MASTER_KEY"),
+        "{refused}"
+    );
     // A wrong old key changes nothing.
     let err = app
         .state
@@ -2610,4 +2630,128 @@ async fn fake_hetzner_answers_the_real_client_and_the_provisioner() {
             .any(|c| c.starts_with("DELETE /firewalls/") && c.ends_with(" 204")),
         "the firewall goes once Hetzner lets go of it: {seen:?}"
     );
+}
+
+// ---------------------------------------------------------------- drain
+
+/// The real binary: a slow request in flight, `POST /admin/drain` (what a
+/// signal does, reachable on every OS) → `/readyz` 503 during the grace →
+/// the listener closes (a new connection is refused) while the slow request
+/// still runs → it completes 200 → the process exits 0 within the timeout.
+#[tokio::test]
+async fn drain_finishes_in_flight_refuses_new_and_exits_zero() {
+    let dir = tempfile::tempdir().unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let base = format!("http://127.0.0.1:{port}");
+    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_orrery-cloud"))
+        .env("CLOUD_DEV", "1")
+        .env("CLOUD_BIND", format!("127.0.0.1:{port}"))
+        .env("CLOUD_BASE_URL", &base)
+        .env("CLOUD_DATABASE_URL", dir.path().join("cloud.db"))
+        .env("CLOUD_METRICS_TOKEN", "drill-token")
+        .env("CLOUD_DRAIN_GRACE_SECS", "1")
+        .env("CLOUD_DRAIN_TIMEOUT_SECS", "15")
+        .env_remove("HETZNER_TOKEN")
+        .env_remove("STRIPE_SECRET_KEY")
+        .env_remove("CLOUD_PROVIDER")
+        .env_remove("CLOUD_MASTER_KEY")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let client = http();
+    let up = async {
+        loop {
+            if let Ok(r) = client.get(format!("{base}/readyz")).send().await
+                && r.status().is_success()
+            {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(30), up)
+        .await
+        .expect("the server answers /readyz");
+
+    // The in-flight request, on its own connection.
+    let slow = tokio::spawn({
+        let url = format!("{base}/dev/slow?ms=6000");
+        async move {
+            let r = reqwest::Client::new().get(url).send().await.unwrap();
+            (r.status(), r.text().await.unwrap())
+        }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+    let r = client
+        .post(format!("{base}/admin/drain"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::FORBIDDEN, "no token, no drain");
+    let r = client
+        .post(format!("{base}/admin/drain"))
+        .bearer_auth("drill-token")
+        .header("x-forwarded-for", "203.0.113.9")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        r.status(),
+        StatusCode::FORBIDDEN,
+        "a forwarded request, no drain"
+    );
+    let started = std::time::Instant::now();
+    let r = client
+        .post(format!("{base}/admin/drain"))
+        .bearer_auth("drill-token")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::ACCEPTED);
+    let body: Value = r.json().await.unwrap();
+    assert_eq!(body["draining"], true);
+    assert_eq!(body["timeout_secs"], 15);
+
+    // During the grace: still taking connections, not ready.
+    let r = reqwest::Client::new()
+        .get(format!("{base}/readyz"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body: Value = r.json().await.unwrap();
+    assert_eq!(body["error"], "draining");
+
+    // After the grace: a new connection is refused, the slow one still runs.
+    tokio::time::sleep(std::time::Duration::from_millis(1800)).await;
+    assert!(!slow.is_finished(), "the slow request is still in flight");
+    let refused = tokio::net::TcpStream::connect(("127.0.0.1", port)).await;
+    assert!(
+        refused.is_err(),
+        "a new connection after the grace is refused"
+    );
+    assert!(!slow.is_finished());
+
+    let (status, text) = slow.await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert!(text.contains("\"slept_ms\":6000"), "{text}");
+
+    let exit = loop {
+        if let Some(st) = child.try_wait().unwrap() {
+            break st;
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(16),
+            "the process exits within grace + timeout"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    };
+    assert!(exit.success(), "exit 0 after a clean drain: {exit:?}");
 }

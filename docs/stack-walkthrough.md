@@ -32,7 +32,7 @@ Docker volumes `orrery-stack-cargo` and `orrery-stack-target` (remove them with 
 done).
 
 What `up` does: free ports (8787 / 8790, or the next free one); `orrery-cloud` with `CLOUD_DEV=1`, a
-file database and `RELAY_TOKEN`; `orrery-relay --cloud … --relay-token …`; signs itself in with a magic
+file database, `RELAY_TOKEN` and a random master key and metrics token; `orrery-relay --cloud … --relay-token …`; signs itself in with a magic
 link read off the cloud's log (the session cookie kept as a bearer); `orrery node join <relay> --json`,
 reads the device code, approves it with `POST /pair/approve`; `orrery login <relay>`, approved the same
 way; `orrery node run` with the fixture streams; waits for the machine to be `online`.
@@ -260,6 +260,34 @@ ended the watch. With a turn submitted, replayed ends no longer count, and a run
 (`cmd::attach::the_run_watched_is_past_the_history`; `serve`'s "re-attach replays the turn" kept).
 
 Regression tests: `cargo test -p orrery-cli --bin orrery cmd::node_limits` (`a_full_process_table_is_said_from_dockers_count_once`, the provider code in `provider_refusals_…`), `one_push_per_session_and_none_per_prompt_after_an_expiry`, `cmd::attach`; `cargo test -p orrery-runner --lib a_session_container_reaps_orphans_under_its_limits a_container_at_its_process_limit_is_read_from_the_stats`; `cargo test -p orrery-transport --lib a_session_failed_outside_a_run_reads_failed_until_one_starts`. The baseline and the deadlock live in the node's async loop; `walkthrough.py diagnosis` is their test. Not covered: the instance-disk steps (15 / 10 / 5 %), three failed runs (429/5xx), setup failed twice, the OOM of `serve` itself (restart once); the web app's screen (checked through its API).
+
+## Vault, key rotation and drain (2026-10-13, host only)
+
+No Docker needed: the host stack, then one scenario.
+
+```powershell
+python scripts/stack/stack.py up --dir .stack-vault --cloud-port 8947 --relay-port 8949
+python scripts/stack/walkthrough.py vault --dir .stack-vault
+python scripts/stack/stack.py down --dir .stack-vault
+```
+
+`up` now gives the cloud a random `CLOUD_MASTER_KEY` and `CLOUD_METRICS_TOKEN` (in `state.json`);
+the scenario restarts the cloud with them (`Stack.start_cloud()`, `cloud_cmd()`). 26 / 26 pass
+(the first run's one failure was the check itself: `config explain` redacts, as it should).
+
+| Step | What was seen |
+|---|---|
+| Secret through the vault | `PUT /config` a fixture provider with `apiKey` marked secret → masked in `GET /config` → the hint → `apiKey = "<value>"` in the node's `~/.orrery/config.toml` in 0.1 s → `/config/deliveries` lists the key, no value |
+| At rest | the row: `secret=1`, `value NULL`, 41 bytes ciphertext; the plaintext in none of `orrery-cloud.db`, `-wal` (raw bytes), nor `cloud.log` / `relay.log` / `node.log` |
+| On the node | `orrery --json config explain providers.vault.apiKey`: in force from the user layer's file, value `••••`; a session ran its fixture turn |
+| Drain | a 6 s `/dev/slow` in flight; `POST /admin/drain` 403 without the token, 202 with it → `/readyz` 503 `draining` → after the 2 s grace a new connection is refused, the slow request still running → it answers 200 → the process gone 6 s after the drain, `orrery-cloud stopped: drained` |
+| Rotate | `rotate-key` (cloud stopped): `re-wrapped 1 data keys`; data keys changed, sealed values identical |
+| Old key | start with it: exit 1, `CLOUD_MASTER_KEY does not open 1 of the vault's 1 data keys …`, no row changed; `rotate-key` from the old key again: refused, nothing changed |
+| New key | `/readyz` 200; a plain-key change → the node's next delivery opened the old sealed value; a new secret value delivered in 1.1 s |
+
+Fixed on the way: a server started with the wrong master key used to run and fail every vault read
+(now refused at start, decision 166); the cloud had no bound on its drain and no Windows signal but
+Ctrl-C (decision 165). Regression tests: `cargo test -p orrery-cloud --test production -- drain rotate_key`.
 
 ## Not covered here
 

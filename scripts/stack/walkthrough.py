@@ -739,6 +739,31 @@ def browser_call(s, method, path, body=None):
             return e.code, raw.decode(errors="replace")
 
 
+def vault_secret(s, provider, secret, fixture, read_config, mid, where):
+    """A provider (fixture kind) whose apiKey is marked secret, set as the web
+    app sets it; the relay's hint brings it to the node, which writes the
+    resolved value into `where` (read by `read_config`). Shared by `vault`
+    and `instance`."""
+    keys = [{"key": "providers.default", "value": provider},
+            {"key": f"providers.{provider}.kind", "value": "fixture"},
+            {"key": f"providers.{provider}.path", "value": fixture},
+            {"key": f"providers.{provider}.apiKey", "value": secret, "secret": True}]
+    t1 = time.time()
+    st, body, _ = s.api("PUT", "/config", {"keys": keys})
+    check("PUT /config: a provider (fixture kind) with apiKey marked secret", st == 200, body)
+    st, body, _ = s.api("GET", "/config")
+    shown = json.dumps(body)
+    check("GET /config: the secret is masked, never shown back", secret not in shown and "apiKey" in shown,
+          shown[-300:])
+    got = wait(lambda: f'apiKey = "{secret}"' in read_config(), 60, 1)
+    check(f"…the relay's hint: in {where} as the resolved value ({time.time() - t1:.1f} s)",
+          got, read_config()[-500:])
+    st, body, _ = s.api("GET", "/config/deliveries")
+    d = next((x for x in body.get("deliveries", []) if x.get("machine_id") == mid), {}) if st == 200 else {}
+    check("GET /config/deliveries: the node's delivery lists the secret key (audited, no value)",
+          f"providers.{provider}.apiKey" in d.get("secret_keys", []) and secret not in json.dumps(body), d)
+
+
 def instance(s, linux_bin, boot_minutes):
     st, sizes, _ = s.api("GET", "/instances/sizes")
     if not answers(f"http://127.0.0.1:{F['hetzner']}/_fake/servers"):
@@ -798,27 +823,11 @@ def _instance(s, sizes, boot_minutes):
           any("prov-1" in l and "online" in l for l in r.stdout.splitlines()), r.stdout)
 
     # -- vault: a provider key marked secret, set in the web app, lands on the instance
-    keys = [{"key": "providers.default", "value": "rehearsal"},
-            {"key": "providers.rehearsal.kind", "value": "fixture"},
-            {"key": "providers.rehearsal.path", "value": "/work/.fixture/text-turn.jsonl"},
-            {"key": "providers.rehearsal.apiKey", "value": INSTANCE_SECRET, "secret": True}]
-    t1 = time.time()
-    st, body, _ = s.api("PUT", "/config", {"keys": keys})
-    check("PUT /config: a provider (fixture kind) with apiKey marked secret", st == 200, body)
-    st, body, _ = s.api("GET", "/config")
-    shown = json.dumps(body)
-    check("GET /config: the secret is masked, never shown back", INSTANCE_SECRET not in shown and "apiKey" in shown,
-          shown[-300:])
     cat = lambda: in_server(container, "cat", "/root/.orrery/config.toml").stdout  # noqa: E731
-    got = wait(lambda: f'apiKey = "{INSTANCE_SECRET}"' in cat(), 60, 1)
-    check(f"…the relay's hint: in the instance's ~/.orrery/config.toml as the resolved value ({time.time() - t1:.1f} s)",
-          got, cat()[-500:])
+    vault_secret(s, "rehearsal", INSTANCE_SECRET, "/work/.fixture/text-turn.jsonl", cat, mid,
+                 "the instance's ~/.orrery/config.toml")
     r = in_server(container, "stat", "-c", "%a %U", "/root/.orrery/config.toml")
     check("…the file is 0600 root", r.stdout.strip() == "600 root", r.stdout)
-    st, body, _ = s.api("GET", "/config/deliveries")
-    d = next((x for x in body.get("deliveries", []) if x.get("machine_id") == mid), {}) if st == 200 else {}
-    check("GET /config/deliveries: the instance's delivery lists the secret key (audited, no value)",
-          "providers.rehearsal.apiKey" in d.get("secret_keys", []) and INSTANCE_SECRET not in json.dumps(body), d)
 
     # -- a container session on the instance, a fixture turn through the relay
     fx = os.path.join(REPO, "harness", "clients", "conformance", "streams", "text-turn.jsonl")
@@ -913,9 +922,199 @@ def _instance(s, sizes, boot_minutes):
     check("…the session token is revoked (GET /me 401)", st == 401, (st, body))
 
 
+# ---------------------------------------------------------------- vault
+# On the host stack (no Docker): a provider key marked secret goes through the
+# vault to the host node; the cloud is drained with a request in flight; the
+# master key is rotated with `orrery-cloud rotate-key`, the old key is refused
+# at start, and the node's next hint still decrypts.
+# docs/stack-walkthrough.md "Vault, key rotation and drain".
+
+VAULT_SECRET = "sk-vault-" + "e3a95b1c7d204f68"
+VAULT_SECRET2 = "sk-vault-rotated-" + "5b7c0e92d1a4f836"
+
+
+def db_files(s):
+    base = os.path.join(s.dir, "data", "orrery-cloud.db")
+    return [p for p in (base, base + "-wal", base + "-journal") if os.path.isfile(p)]
+
+
+def on_disk(s, needle):
+    """The database's files, raw: the names of those holding `needle`."""
+    hit = []
+    for p in db_files(s):
+        with open(p, "rb") as f:
+            if needle.encode() in f.read():
+                hit.append(os.path.basename(p))
+    return hit
+
+
+def vault_rows(s):
+    """Digests of the vault's rows: (data keys, sealed config values, how many data keys)."""
+    import hashlib  # noqa: PLC0415
+    import sqlite3  # noqa: PLC0415
+    db = sqlite3.connect(os.path.join(s.dir, "data", "orrery-cloud.db"), timeout=10)
+    try:
+        wrapped = db.execute("SELECT account_id, wrapped_key, nonce FROM vault_keys ORDER BY account_id").fetchall()
+        sealed = db.execute("SELECT key, ciphertext, nonce FROM config_keys WHERE secret = 1 ORDER BY key").fetchall()
+    finally:
+        db.close()
+    h = lambda rows: hashlib.sha256(repr(rows).encode()).hexdigest()[:16]  # noqa: E731
+    return h(wrapped), h(sealed), len(wrapped)
+
+
+def deliveries(s):
+    return db_one(s, "SELECT COUNT(*) FROM config_deliveries") or 0
+
+
+def cloud_call(s, method, path, token=None):
+    """A request on the cloud outside /api/v1, on a fresh connection: (status, json)."""
+    import urllib.error  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+    req = urllib.request.Request(f"{s.state['cloud_url']}{path}", method=method,
+                                 data=b"" if method == "POST" else None)
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read())
+        except ValueError:
+            return e.code, None
+
+
+def vault(s):
+    import base64  # noqa: PLC0415
+    import secrets as rnd  # noqa: PLC0415
+    import socket  # noqa: PLC0415
+    import threading  # noqa: PLC0415
+    mid = s.state["machine_id"]
+    cfg = os.path.join(s.home, ".orrery", "config.toml")
+    read = lambda: open(cfg, encoding="utf-8").read() if os.path.isfile(cfg) else ""  # noqa: E731
+    fx = os.path.join(stack.STREAMS, "text-turn.jsonl").replace("\\", "/")
+
+    # -- 1. a secret through the vault to the host node
+    vault_secret(s, "vault", VAULT_SECRET, fx, read, mid, "the node's ~/.orrery/config.toml (user layer)")
+    row = db_one(s, "SELECT secret || ':' || (value IS NULL) || ':' || length(ciphertext) FROM config_keys "
+                    "WHERE key = 'providers.vault.apiKey'")
+    check(f"the database row: secret, no value, ciphertext only (secret:no-value:bytes = {row})",
+          str(row).startswith("1:1:") and int(str(row).split(":")[2]) >= len(VAULT_SECRET) + 16, row)
+    hits = on_disk(s, VAULT_SECRET)
+    check("…the plaintext is in none of the database's files (db, -wal)", not hits, hits)
+    r = s.cli("--json", "config", "explain", "providers.vault.apiKey", check=False, encoding="utf-8",
+              errors="replace")
+    try:
+        win = json.loads(r.stdout.strip().splitlines()[-1]).get("winner") or {}
+    except (ValueError, IndexError):
+        win = {}
+    check("orrery config explain providers.vault.apiKey: in force from the user layer's config.toml, "
+          f"the value redacted ({win.get('value')!r})",
+          win.get("layer") == "user" and win.get("in_force") is True and win.get("value") not in (None, "") and
+          VAULT_SECRET not in r.stdout + r.stderr and
+          os.path.normcase(os.path.abspath(win.get("file", ""))) == os.path.normcase(os.path.abspath(cfg)),
+          (r.stdout[-400:], r.stderr[-300:]))
+    sid = start_session(s, "what is in here?")
+    check("a session on the node with that config: its fixture turn ran",
+          in_activity(s, sid, "turn 1 finished", 120), activity(s, sid)[-5:])
+    s.api("POST", f"/sessions/{mid}/{sid}/stop")
+
+    # -- 2. drain: a slow request in flight, then POST /admin/drain
+    token = s.state["cloud_vars"]["CLOUD_METRICS_TOKEN"]
+    pid = s.state["pids"]["cloud"]
+    port = int(s.state["cloud_url"].rsplit(":", 1)[1])
+    slow = {}
+
+    def slow_call():
+        t = time.time()
+        slow["status"], slow["body"] = cloud_call(s, "GET", "/dev/slow?ms=6000")
+        slow["took"] = time.time() - t
+    th = threading.Thread(target=slow_call, daemon=True)
+    th.start()
+    time.sleep(0.5)
+    st, body = cloud_call(s, "POST", "/admin/drain")
+    check("POST /admin/drain without the token: 403", st == 403, (st, body))
+    t0 = time.time()
+    st, body = cloud_call(s, "POST", "/admin/drain", token)
+    body = body or {}
+    check(f"POST /admin/drain (loopback + CLOUD_METRICS_TOKEN): 202, grace {body.get('grace_secs')} s, "
+          f"timeout {body.get('timeout_secs')} s", st == 202 and body.get("draining") is True, (st, body))
+    st, body = cloud_call(s, "GET", "/readyz")
+    check("GET /readyz during the grace: 503 draining", st == 503 and (body or {}).get("error") == "draining",
+          (st, body))
+    time.sleep(max(0.0, t0 + 2.5 - time.time()))
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=5).close()
+        refused = False
+    except OSError:
+        refused = True
+    in_flight = th.is_alive()
+    check("after the grace: a new connection is refused, the slow request still in flight",
+          refused and in_flight, (refused, in_flight))
+    th.join(30)
+    check(f"…the in-flight request completed: 200 after {slow.get('took', 0):.1f} s",
+          slow.get("status") == 200 and (slow.get("body") or {}).get("slept_ms") == 6000, slow)
+    gone = wait(lambda: stack.exe_of(pid) is None, 30, 0.5)
+    check(f"…the process exited {time.time() - t0:.1f} s after the drain (2 s grace + 25 s timeout), "
+          "on the clean path (exit 0)",
+          gone and "orrery-cloud stopped: drained" in s.log_text("cloud.log"), s.log_text("cloud.log")[-600:])
+
+    # -- 3. rotate the master key (the cloud is stopped)
+    old_key = s.state["cloud_vars"]["CLOUD_MASTER_KEY"]
+    new_key = base64.b64encode(rnd.token_bytes(32)).decode()
+    w0, c0, n = vault_rows(s)
+    args, env = s.cloud_cmd("rotate-key", CLOUD_NEW_MASTER_KEY=new_key)
+    r = subprocess.run(args, env=env, capture_output=True, text=True, timeout=60, check=False)
+    check(f"orrery-cloud rotate-key: exit 0, re-wrapped {n} data key(s)",
+          r.returncode == 0 and f"re-wrapped {n} data keys" in r.stdout, r.stdout + r.stderr)
+    w1, c1, _ = vault_rows(s)
+    check("…every data key re-wrapped, the sealed values untouched", w1 != w0 and c1 == c0, (w0, w1, c0, c1))
+    args, env = s.cloud_cmd()
+    try:
+        r = subprocess.run(args, env=env, capture_output=True, text=True, timeout=60, check=False)
+        out, code = r.stdout + r.stderr, r.returncode
+    except subprocess.TimeoutExpired:
+        out, code = "still running after 60 s", None
+    check("starting with the OLD key: exit 1, \"CLOUD_MASTER_KEY does not open …\", names the new key",
+          code == 1 and "does not open" in out and "CLOUD_NEW_MASTER_KEY" in out, (code, out[-500:]))
+    check("…and changed no row", vault_rows(s)[:2] == (w1, c1), vault_rows(s))
+    args, env = s.cloud_cmd("rotate-key", CLOUD_NEW_MASTER_KEY=base64.b64encode(rnd.token_bytes(32)).decode())
+    r = subprocess.run(args, env=env, capture_output=True, text=True, timeout=60, check=False)
+    check("rotate-key again from the OLD key: refused, nothing changed",
+          r.returncode != 0 and "nothing was changed" in (r.stdout + r.stderr) and vault_rows(s)[:2] == (w1, c1),
+          r.stdout + r.stderr)
+    s.state["cloud_vars"]["CLOUD_MASTER_KEY"] = new_key
+    s.state["previous_master_key"] = old_key
+    s.save()
+    s.start_cloud()
+    st, body = cloud_call(s, "GET", "/readyz")
+    check("started with the new key: /readyz 200", st == 200, (st, body))
+
+    # -- 4. the node's next hint still decrypts and delivers
+    wait(lambda: (s.api("GET", f"/machines/{mid}")[1] or {}).get("presence") in ("online", "needs"), 60, 1)
+    before = deliveries(s)
+    st, body, _ = s.api("PUT", "/config", {"keys": [{"key": "providers.vault.path", "value": fx}]})
+    check("PUT /config (a plain key) after the rotation: 200", st == 200, body)
+    got = wait(lambda: deliveries(s) > before, 60, 1)
+    sk = db_one(s, "SELECT secret_keys FROM config_deliveries ORDER BY delivered_at DESC, rowid DESC LIMIT 1")
+    check("…the node's next delivery opened the old sealed value under the re-wrapped data key",
+          bool(got) and "providers.vault.apiKey" in str(sk) and f'apiKey = "{VAULT_SECRET}"' in read(), (got, sk))
+    t1 = time.time()
+    st, body, _ = s.api("PUT", "/config", {"keys": [{"key": "providers.vault.apiKey", "value": VAULT_SECRET2,
+                                                     "secret": True}]})
+    got = wait(lambda: f'apiKey = "{VAULT_SECRET2}"' in read(), 60, 1)
+    check(f"a new secret value sealed and delivered under the new key ({time.time() - t1:.1f} s)",
+          st == 200 and got, read()[-400:])
+    hits = on_disk(s, VAULT_SECRET2) + on_disk(s, VAULT_SECRET)
+    check("…no plaintext in the database's files", not hits, hits)
+    leaks = [f"{n}:{v[:12]}" for n in ("relay.log", "cloud.log", "node.log") for v in (VAULT_SECRET, VAULT_SECRET2)
+             if v in s.log_text(n)]
+    check("neither secret is in relay.log, cloud.log or node.log (invariant 2)", not leaks, leaks)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["host", "container", "diagnosis", "instance"])
+    ap.add_argument("mode", choices=["host", "container", "diagnosis", "instance", "vault"])
     ap.add_argument("--dir", default=os.path.join(REPO, ".stack"))
     ap.add_argument("--cols", type=int, default=110)
     ap.add_argument("--rule", action="append", choices=list(RULES), help="diagnosis: only these rules")
@@ -929,6 +1128,8 @@ def main():
         if not a.linux_bin or not os.path.isfile(a.linux_bin):
             stack.die("instance: --linux-bin <a static Linux orrery> (the release the server installs)")
         instance(s, os.path.abspath(a.linux_bin), a.boot_minutes)
+    elif a.mode == "vault":
+        vault(s)
     elif a.mode == "diagnosis":
         if not s.state.get("container"):
             stack.die("the diagnosis rules are a container node's: stack.py up --container")

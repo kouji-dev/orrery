@@ -50,3 +50,34 @@ pub fn rotate_master_key(
     tx.commit().map_err(|e| e.to_string())?;
     Ok(rows.len())
 }
+
+/// At start: every data key must open under `CLOUD_MASTER_KEY`. A server
+/// started with the wrong key (the old one after a rotation, or a typo) would
+/// answer every vault read with an error; it refuses to start instead, and
+/// writes nothing. Returns how many keys were checked.
+pub fn check_master_key(conn: &Connection, key: [u8; 32]) -> Result<usize, String> {
+    let vault = Vault::new(key);
+    let mut st = conn
+        .prepare("SELECT account_id, wrapped_key, nonce FROM vault_keys")
+        .map_err(|e| e.to_string())?;
+    let rows: Vec<(String, Vec<u8>, Vec<u8>)> = st
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    let bad: Vec<&str> = rows
+        .iter()
+        .filter(|(a, w, n)| vault.unwrap_dek(a, w, n).is_err())
+        .map(|(a, _, _)| a.as_str())
+        .collect();
+    if let Some(first) = bad.first() {
+        return Err(format!(
+            "CLOUD_MASTER_KEY does not open {} of the vault's {} data keys (account {first} first). \
+             After `orrery-cloud rotate-key`, start with the key that was CLOUD_NEW_MASTER_KEY; \
+             a restored backup needs the key current when it was taken. Nothing was changed.",
+            bad.len(),
+            rows.len()
+        ));
+    }
+    Ok(rows.len())
+}

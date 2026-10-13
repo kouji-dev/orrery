@@ -30,7 +30,9 @@ cargo test -p orrery-cloud --test api pairing    # one area; never the whole wor
 | `CLOUD_INSTALL_URL` | `https://orrery.kouji.dev/install.sh` | Script cloud-init pipes to `sh` with `ORRERY_JOIN_ENV`: installs `orrery`, joins, starts the node |
 | `CLOUD_RELAY_ATTACH_URL` | `<CLOUD_RELAY_URL>/client`, else `<base, ws>/relay/attach` | Absolute WebSocket base clients attach to (`attach_ws_url`, `/me` `relay.attach_base_url`) |
 | `SMTP_URL` | unset | Recognised, not wired yet: mail goes to the log |
-| `CLOUD_METRICS_TOKEN` | unset | Bearer for `GET /metrics`; unset → loopback (not forwarded) only |
+| `CLOUD_METRICS_TOKEN` | unset | Bearer for `GET /metrics` (unset → loopback that no proxy forwarded) and for `POST /admin/drain` (which also needs that loopback; unset → off) |
+| `CLOUD_DRAIN_GRACE_SECS` | `2` | After SIGTERM / Ctrl-C: `/readyz` 503 while connections are still taken (`docs/operations.md` §6) |
+| `CLOUD_DRAIN_TIMEOUT_SECS` | `25` | Then how long in-flight requests may take; past it the process exits 1 |
 | `CLOUD_TLS_CA` | unset | PEM CA trusted for calls to the relay (`/hint`, `/revoke`), on top of the platform's roots (`../README.md`) |
 
 ### Limits

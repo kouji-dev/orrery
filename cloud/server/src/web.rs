@@ -84,8 +84,13 @@ pub fn wrap(api: Router, state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/metrics", get(metrics))
-        .with_state(state.clone())
-        .merge(api);
+        .route("/admin/drain", axum::routing::post(admin_drain));
+    if state.cfg.dev {
+        // A request that takes as long as it is told: the drain drill's
+        // in-flight request (docs/operations.md §6 "Graceful stop"). CLOUD_DEV=1 only.
+        app = app.route("/dev/slow", get(dev_slow));
+    }
+    let mut app = app.with_state(state.clone()).merge(api);
     if let Some(dist) = state.cfg.web_dist.clone() {
         app = app.fallback_service(spa(dist));
     }
@@ -109,8 +114,15 @@ async fn healthz() -> impl IntoResponse {
     axum::Json(serde_json::json!({ "ok": true }))
 }
 
-/// Ready when the database answers.
+/// Ready when the database answers and the server is not draining.
 async fn readyz(State(state): State<AppState>) -> Response {
+    if state.drain.is_draining() {
+        return ApiError::unavailable(
+            "draining",
+            "the server is shutting down: send new requests to another instance",
+        )
+        .into_response();
+    }
     match state
         .db
         .call(|c| Ok(c.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))?))
@@ -123,11 +135,10 @@ async fn readyz(State(state): State<AppState>) -> Response {
     }
 }
 
-/// `GET /metrics`: Prometheus text ([`crate::metrics`]). A bearer equal to
-/// `CLOUD_METRICS_TOKEN`, or loopback that no proxy forwarded. Behind a
-/// proxy (`CLOUD_TRUST_PROXY`) loopback is the proxy itself, so only the
-/// token opens it (security review I7).
-async fn metrics(State(state): State<AppState>, req: Request) -> Response {
+/// Who is asking, for the operator routes: (the bearer equals
+/// `CLOUD_METRICS_TOKEN`, the peer is loopback that no proxy forwarded).
+/// Behind a proxy (`CLOUD_TRUST_PROXY`) loopback is the proxy itself.
+fn operator(state: &AppState, req: &Request) -> (bool, bool) {
     let bearer = req
         .headers()
         .get(header::AUTHORIZATION)
@@ -144,7 +155,61 @@ async fn metrics(State(state): State<AppState>, req: Request) -> Response {
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .is_some_and(|c| c.0.ip().is_loopback());
-    let direct = loopback && !forwarded && !state.cfg.trust_proxy;
+    (token_ok, loopback && !forwarded && !state.cfg.trust_proxy)
+}
+
+/// `POST /admin/drain`: start the graceful drain ([`crate::drain`]), as a
+/// shutdown signal would. Both loopback (not forwarded) and the
+/// `CLOUD_METRICS_TOKEN` bearer: a drill or an orchestrator on the host.
+async fn admin_drain(State(state): State<AppState>, req: Request) -> Response {
+    if state.cfg.metrics_token.is_none() {
+        return ApiError::forbidden(
+            "drain over HTTP is off: set CLOUD_METRICS_TOKEN, or send SIGTERM / Ctrl-C to the process",
+        )
+        .into_response();
+    }
+    let (token_ok, direct) = operator(&state, &req);
+    if !(token_ok && direct) {
+        return ApiError::forbidden(
+            "drain is asked from loopback (not through a proxy) with `Authorization: Bearer <CLOUD_METRICS_TOKEN>`",
+        )
+        .into_response();
+    }
+    let first = state.drain.begin();
+    if first {
+        tracing::info!("drain asked over HTTP");
+    }
+    (
+        StatusCode::ACCEPTED,
+        axum::Json(serde_json::json!({
+            "draining": true,
+            "already": !first,
+            "grace_secs": state.cfg.drain_grace.as_secs(),
+            "timeout_secs": state.cfg.drain_timeout.as_secs(),
+        })),
+    )
+        .into_response()
+}
+
+/// `GET /dev/slow?ms=N` (CLOUD_DEV=1): answers after N ms (at most 120 s).
+async fn dev_slow(
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let ms = q
+        .get("ms")
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(1000)
+        .min(120_000);
+    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+    axum::Json(serde_json::json!({ "slept_ms": ms })).into_response()
+}
+
+/// `GET /metrics`: Prometheus text ([`crate::metrics`]). A bearer equal to
+/// `CLOUD_METRICS_TOKEN`, or loopback that no proxy forwarded. Behind a
+/// proxy (`CLOUD_TRUST_PROXY`) loopback is the proxy itself, so only the
+/// token opens it (security review I7).
+async fn metrics(State(state): State<AppState>, req: Request) -> Response {
+    let (token_ok, direct) = operator(&state, &req);
     if !(token_ok || direct) {
         let mut resp = (
             StatusCode::UNAUTHORIZED,
