@@ -255,3 +255,87 @@ describe("orrery-chat Esc", () => {
     expect(cancels(b)).toBe(0);
   });
 });
+
+describe("orrery-chat consent keys", () => {
+  function press(key: string, target: Element | null = document.activeElement): void {
+    (target ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  }
+
+  async function two(a: FixtureConnection, b: FixtureConnection) {
+    const fixture = TestBed.createComponent(TwoChats);
+    fixture.componentInstance.a.set(a);
+    fixture.componentInstance.b.set(b);
+    document.body.appendChild(fixture.nativeElement as HTMLElement);
+    fixture.detectChanges();
+    await settle();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const refresh = async () => {
+      await settle();
+      fixture.detectChanges();
+      await settle();
+    };
+    const answers = (c: FixtureConnection) => c.sent.filter((x) => x.t === "answer");
+    return { fixture, el, refresh, answers };
+  }
+
+  it("answers only the prompt of the chat that holds the focus, never from elsewhere", async () => {
+    const a = new FixtureConnection(apiRefactor().frames);
+    const b = new FixtureConnection(apiRefactor().frames);
+    const { el, refresh, answers } = await two(a, b);
+    // Focus elsewhere in the host app, or nowhere: Y answers neither chat.
+    el.querySelector<HTMLButtonElement>("#outside")!.focus();
+    press("y");
+    (document.activeElement as HTMLElement).blur();
+    press("y");
+    // Typing in a composer stays typing.
+    el.querySelector<HTMLTextAreaElement>("#a textarea")!.focus();
+    press("y");
+    expect([answers(a).length, answers(b).length]).toEqual([0, 0]);
+    // In b's transcript: b's prompt, not a's.
+    el.querySelector<HTMLElement>("#b .thread")!.focus();
+    press("n");
+    await refresh();
+    expect(answers(a)).toEqual([]);
+    expect(answers(b)).toEqual([{ t: "answer", prompt: "prompt-1", answer: "deny" }]);
+  });
+
+  it("never answers a hidden chat's prompt, even one that kept the focus", async () => {
+    const a = new FixtureConnection(apiRefactor().frames);
+    const b = new FixtureConnection(apiRefactor().frames);
+    const { fixture, el, answers } = await two(a, b);
+    el.querySelector<HTMLElement>("#b orrery-consent")!.focus();
+    fixture.componentInstance.bHidden.set(true);
+    fixture.detectChanges();
+    press("y");
+    expect(answers(b)).toEqual([]);
+  });
+
+  it("moves the focus to a prompt that appears in the focused chat, then back when it settles", async () => {
+    const f = frames("ui-consent");
+    const a = new FixtureConnection(f.slice(0, 4));
+    const b = new FixtureConnection(f.slice(0, 4));
+    const { el, refresh, answers } = await two(a, b);
+    const ta = el.querySelector<HTMLTextAreaElement>("#a textarea")!;
+    ta.focus();
+    a.push(f[4]!, f[5]!);
+    b.push(f[4]!, f[5]!);
+    await refresh();
+    // a's card has the focus; b's prompt left the page focus alone.
+    expect(document.activeElement).toBe(el.querySelector("#a orrery-consent"));
+    press("a");
+    await refresh();
+    expect(answers(a)).toEqual([{ t: "answer", prompt: "prompt-1", answer: "allow-always" }]);
+    expect(answers(b)).toEqual([]);
+    // Settled: the queued prompt is next and takes the focus in turn.
+    a.push(f[6]!);
+    await refresh();
+    expect(el.querySelector("#a orrery-consent")!.getAttribute("data-prompt")).toBe("prompt-2");
+    expect(document.activeElement).toBe(el.querySelector("#a orrery-consent"));
+    // The last one goes: the focus is back in the composer.
+    a.push(f[7]!, f[8]!);
+    await refresh();
+    expect(el.querySelector("#a orrery-consent")).toBeNull();
+    expect(document.activeElement).toBe(ta);
+  });
+});

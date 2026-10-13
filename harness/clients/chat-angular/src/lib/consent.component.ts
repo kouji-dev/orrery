@@ -1,7 +1,11 @@
 /**
  * `orrery-consent`: the permission card (Tier 1 `consent`, harness decision
  * 0041). The command, why it asks, three answers — Allow once, Always, Deny —
- * and their keys, `Y` `A` `N`, live whenever focus is not in a text field.
+ * and their keys, `Y` `A` `N`, live whenever focus is not in a text field —
+ * and, inside an `orrery-chat`, only while that chat holds the focus and is
+ * shown (a hidden tab's prompt is never answered from elsewhere). When the
+ * card becomes the one the keys answer in the chat the person is in, it takes
+ * the focus so `Y` `A` `N` work at once, and gives it back when it goes.
  * Asked on every screen; the first answer wins and every screen shows it
  * settled, so after a click the card waits for the host's word rather than
  * deciding by itself.
@@ -11,8 +15,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
   booleanAttribute,
   computed,
+  effect,
   inject,
   input,
   output,
@@ -21,6 +27,7 @@ import {
 import { KjButtonComponent, KjKbdComponent } from "@kouji-ui/components";
 
 import type { ConsentAnswer } from "./connection";
+import { holdsFocus, shown } from "./focus";
 import type { TranscriptItem } from "./transcript";
 
 type ConsentItem = Extract<TranscriptItem, { kind: "consent" }>;
@@ -44,6 +51,7 @@ function editable(target: EventTarget | null): boolean {
     "aria-label": "Permission request",
     "[attr.data-prompt]": "item().prompt.id",
     "[attr.aria-busy]": "item().answering",
+    tabindex: "-1",
     "(document:keydown)": "onKey($event)",
   },
   template: `
@@ -84,7 +92,7 @@ function editable(target: EventTarget | null): boolean {
   `,
   styles: [
     `
-      :host { display: block; border: 1px solid color-mix(in oklch, var(--oc-attn), transparent 55%); border-radius: var(--oc-r-md); background: var(--oc-panel); overflow: hidden; container-type: inline-size; }
+      :host { display: block; outline: none; border: 1px solid color-mix(in oklch, var(--oc-attn), transparent 55%); border-radius: var(--oc-r-md); background: var(--oc-panel); overflow: hidden; container-type: inline-size; }
       .head { display: flex; align-items: center; gap: 9px; padding: 8px 12px; background: color-mix(in oklch, var(--oc-attn), transparent 88%); border-bottom: 1px solid color-mix(in oklch, var(--oc-attn), transparent 70%); }
       .pulse { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--oc-attn); animation: oc-pulse 1.1s ease-in-out infinite; }
       .title { font-size: 13px; font-weight: 500; }
@@ -125,11 +133,44 @@ export class OrreryConsentComponent {
     return Math.max(0, Math.ceil((d - (this.now() - this.shownAt)) / 1000));
   });
 
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  /** Where the focus was when the card took it, to give it back. */
+  private returnTo: HTMLElement | null = null;
+
   constructor() {
+    const destroy = inject(DestroyRef);
     if (typeof setInterval !== "undefined") {
       const id = setInterval(() => this.now.set(Date.now()), 1000);
-      inject(DestroyRef).onDestroy(() => clearInterval(id));
+      destroy.onDestroy(() => clearInterval(id));
     }
+    // The keys moved to this card: take the focus if its chat holds it.
+    effect(() => {
+      if (!this.keys()) return;
+      queueMicrotask(() => this.takeFocus());
+    });
+    destroy.onDestroy(() => this.giveFocusBack());
+  }
+
+  /** The chat this card is drawn in, if any. */
+  private chat(): HTMLElement | null {
+    return this.host.nativeElement.closest<HTMLElement>("orrery-chat");
+  }
+
+  private takeFocus(): void {
+    const el = this.host.nativeElement;
+    const chat = this.chat();
+    if (!this.keys() || !chat || !holdsFocus(chat) || el.contains(document.activeElement)) return;
+    this.returnTo = document.activeElement as HTMLElement;
+    el.focus({ preventScroll: true });
+  }
+
+  private giveFocusBack(): void {
+    const back = this.returnTo;
+    this.returnTo = null;
+    if (!back || !back.isConnected) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && !this.host.nativeElement.contains(active)) return;
+    back.focus({ preventScroll: true });
   }
 
   choose(answer: ConsentAnswer): void {
@@ -141,8 +182,14 @@ export class OrreryConsentComponent {
   onKey(e: KeyboardEvent): void {
     if (!this.keys() || e.ctrlKey || e.metaKey || e.altKey || editable(e.target)) return;
     const a = CONSENT_KEYS[e.key.toLowerCase()];
-    if (!a) return;
+    if (!a || !this.mine()) return;
     e.preventDefault();
     this.choose(a);
+  }
+
+  /** Whether a key on the page is for this card: its chat holds the focus and is shown. */
+  private mine(): boolean {
+    const chat = this.chat();
+    return chat ? holdsFocus(chat) : shown(this.host.nativeElement);
   }
 }

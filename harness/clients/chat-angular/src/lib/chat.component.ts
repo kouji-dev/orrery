@@ -43,6 +43,7 @@ import type { Node, UiDoc } from "@orrery/protocol";
 
 import { ChatState } from "./chat-state";
 import type { ChatConnection, ConsentAnswer } from "./connection";
+import { holdsFocus } from "./focus";
 import { OrreryMarkComponent } from "./mark.component";
 import { footerNode } from "./rail";
 import { type ChatTheme, TOKENS_CSS, animTheme } from "./tokens";
@@ -525,10 +526,6 @@ export class OrreryChatComponent {
 
   /** Whether the focus is inside this chat and the chat is shown. */
   private ownsFocus(): boolean {
-    const host = this.host.nativeElement;
-    const active = typeof document === "undefined" ? null : document.activeElement;
-    if (!active || active === document.body || !host.contains(active)) return false;
-    if (!host.isConnected || host.closest("[hidden], [inert], [aria-hidden='true']")) return false;
-    return typeof host.checkVisibility !== "function" || host.checkVisibility();
+    return holdsFocus(this.host.nativeElement);
   }
 }
