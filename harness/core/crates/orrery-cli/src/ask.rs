@@ -94,7 +94,13 @@ impl std::fmt::Display for Unanswered {
 /// is the caller's cue to fall back to [`question`]. [`Unanswered::InputEnded`]
 /// when the renderer stopped without an answer: somebody who quit, or pressed
 /// `^C`, has not said yes.
-#[cfg_attr(not(test), allow(dead_code, reason = "the plain form; the trust prompt asks through its element"))]
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "the plain form; the trust prompt asks through its element"
+    )
+)]
 pub fn through(def: &ClientDef, surface: &Surface) -> Result<String, Unanswered> {
     through_as(def, surface, None)
 }
@@ -330,7 +336,10 @@ impl Frames for AskFrames {
 
 /// The one-question screen: layout, thread, input, footer. No banner — the
 /// session has not started; it opens with its own.
-fn screen(surface: &Surface, element: Option<(String, serde_json::Value)>) -> Option<orrery_proto::UiDoc> {
+fn screen(
+    surface: &Surface,
+    element: Option<(String, serde_json::Value)>,
+) -> Option<orrery_proto::UiDoc> {
     use orrery_proto::{
         ActionId, AgentState, InputMode, LayoutMode, ListItem, Node, NodeId, NodeKind, UiDoc,
     };
@@ -360,33 +369,33 @@ fn screen(surface: &Surface, element: Option<(String, serde_json::Value)>) -> Op
         thread.push(id(&key));
     }
     if !asked_as_element {
-    nodes.insert(
-        id("ask-prompt"),
-        Node::new(NodeKind::Surface {
-            surface: Surface::new(SurfaceKind::Text {
-                value: prompt.to_owned(),
-                style: Some(TextStyle::Emphasis),
+        nodes.insert(
+            id("ask-prompt"),
+            Node::new(NodeKind::Surface {
+                surface: Surface::new(SurfaceKind::Text {
+                    value: prompt.to_owned(),
+                    style: Some(TextStyle::Emphasis),
+                }),
             }),
-        }),
-    );
-    thread.push(id("ask-prompt"));
-    nodes.insert(
-        id(ASK_NODE),
-        Node::new(NodeKind::List {
-            items: choices
-                .iter()
-                .map(|c| ListItem {
-                    value: c.value.clone(),
-                    label: c.label.clone(),
-                    detail: None,
-                    disabled: false,
-                })
-                .collect(),
-            selected: default.cloned(),
-            action: Some(ActionId::new("select")),
-        }),
-    );
-    thread.push(id(ASK_NODE));
+        );
+        thread.push(id("ask-prompt"));
+        nodes.insert(
+            id(ASK_NODE),
+            Node::new(NodeKind::List {
+                items: choices
+                    .iter()
+                    .map(|c| ListItem {
+                        value: c.value.clone(),
+                        label: c.label.clone(),
+                        detail: None,
+                        disabled: false,
+                    })
+                    .collect(),
+                selected: default.cloned(),
+                action: Some(ActionId::new("select")),
+            }),
+        );
+        thread.push(id(ASK_NODE));
     }
     nodes.insert(
         id("root"),
@@ -395,7 +404,10 @@ fn screen(surface: &Surface, element: Option<(String, serde_json::Value)>) -> Op
         })
         .with_children([id("thread"), id("input"), id("footer")]),
     );
-    nodes.insert(id("thread"), Node::new(NodeKind::Thread {}).with_children(thread));
+    nodes.insert(
+        id("thread"),
+        Node::new(NodeKind::Thread {}).with_children(thread),
+    );
     nodes.insert(
         id("input"),
         Node::new(NodeKind::Input {
@@ -406,7 +418,10 @@ fn screen(surface: &Surface, element: Option<(String, serde_json::Value)>) -> Op
             hint: Some("↑↓ choose · enter · esc cancel".to_owned()),
         }),
     );
-    nodes.insert(id("footer"), Node::new(NodeKind::footer()).with_children([id("status")]));
+    nodes.insert(
+        id("footer"),
+        Node::new(NodeKind::footer()).with_children([id("status")]),
+    );
     nodes.insert(
         id("status"),
         Node::new(NodeKind::Status {

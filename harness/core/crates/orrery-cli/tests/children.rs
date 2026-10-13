@@ -83,7 +83,10 @@ fn a_child_dies_with_the_harness_even_when_it_is_killed() {
         if let Some(pid) = ping_under(&sys, root) {
             break pid;
         }
-        assert!(Instant::now() < deadline, "the command never started under orrery");
+        assert!(
+            Instant::now() < deadline,
+            "the command never started under orrery"
+        );
         std::thread::sleep(Duration::from_millis(200));
     };
 
@@ -97,7 +100,10 @@ fn a_child_dies_with_the_harness_even_when_it_is_killed() {
         if sys.process(ping).is_none() {
             break;
         }
-        assert!(Instant::now() < deadline, "the child outlived the harness: {ping}");
+        assert!(
+            Instant::now() < deadline,
+            "the child outlived the harness: {ping}"
+        );
         std::thread::sleep(Duration::from_millis(200));
     }
 }
@@ -135,7 +141,10 @@ args = [\"-n\", \"600\", \"127.0.0.1\"]
         if let Some(pid) = ping_under(&sys, root) {
             break pid;
         }
-        assert!(Instant::now() < deadline, "the client never started under orrery");
+        assert!(
+            Instant::now() < deadline,
+            "the client never started under orrery"
+        );
         std::thread::sleep(Duration::from_millis(200));
     };
 
@@ -148,7 +157,10 @@ args = [\"-n\", \"600\", \"127.0.0.1\"]
         if sys.process(ping).is_none() {
             break;
         }
-        assert!(Instant::now() < deadline, "the client outlived the harness: {ping}");
+        assert!(
+            Instant::now() < deadline,
+            "the client outlived the harness: {ping}"
+        );
         std::thread::sleep(Duration::from_millis(200));
     }
 }

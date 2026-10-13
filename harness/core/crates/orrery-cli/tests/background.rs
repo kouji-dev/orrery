@@ -54,7 +54,12 @@ fn streams(dir: &Path) -> Vec<String> {
             r#"{"t":"done","stop":"end-turn"}"#.to_owned(),
         ],
     );
-    vec![spawn, "text-turn.jsonl".to_owned(), "text-turn.jsonl".to_owned(), slow]
+    vec![
+        spawn,
+        "text-turn.jsonl".to_owned(),
+        "text-turn.jsonl".to_owned(),
+        slow,
+    ]
 }
 
 /// `run -p --json` ends only once the sub-agent has reported and main has
@@ -67,22 +72,54 @@ fn run_p_stays_open_until_the_report_is_answered() {
     let passes = streams(dir.path());
     let refs: Vec<&str> = passes.iter().map(String::as_str).collect();
     let base = base(dir.path(), &refs);
-    let out = orrery_in(home.path(), &args(&base, &["run", "-p", "in a sub-agent, count the crates", "--json"]));
+    let out = orrery_in(
+        home.path(),
+        &args(
+            &base,
+            &["run", "-p", "in a sub-agent, count the crates", "--json"],
+        ),
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stdout}\n{stderr}");
-    assert!(stdout.contains("in the background"), "the spawn says so: {stdout}");
-    assert!(!stdout.contains("\"wait_for\""), "main did not wait: {stdout}");
-    let announced = stdout.find("sub-1 finished · completed").unwrap_or_else(|| panic!("announced: {stdout}"));
-    let answered = stdout.rfind(RELAYED).unwrap_or_else(|| panic!("main answered: {stdout}"));
-    assert!(answered > announced, "main's answer comes after the report: {stdout}");
+    assert!(
+        stdout.contains("in the background"),
+        "the spawn says so: {stdout}"
+    );
+    assert!(
+        !stdout.contains("\"wait_for\""),
+        "main did not wait: {stdout}"
+    );
+    let announced = stdout
+        .find("sub-1 finished · completed")
+        .unwrap_or_else(|| panic!("announced: {stdout}"));
+    let answered = stdout
+        .rfind(RELAYED)
+        .unwrap_or_else(|| panic!("main answered: {stdout}"));
+    assert!(
+        answered > announced,
+        "main's answer comes after the report: {stdout}"
+    );
     let started = stdout.matches("\"RUN_STARTED\"").count();
-    assert_eq!(started, stdout.matches("\"RUN_FINISHED\"").count(), "every run finished: {stdout}");
-    let last = stdout.lines().rfind(|l| !l.trim().is_empty()).unwrap_or_default();
-    assert!(last.contains("RUN_FINISHED"), "the stream ends on a finished run: {last}");
+    assert_eq!(
+        started,
+        stdout.matches("\"RUN_FINISHED\"").count(),
+        "every run finished: {stdout}"
+    );
+    let last = stdout
+        .lines()
+        .rfind(|l| !l.trim().is_empty())
+        .unwrap_or_default();
+    assert!(
+        last.contains("RUN_FINISHED"),
+        "the stream ends on a finished run: {last}"
+    );
 
     // Without --json, the answer is main's last words.
-    let out = orrery_in(home.path(), &args(&base, &["run", "-p", "in a sub-agent, count the crates"]));
+    let out = orrery_in(
+        home.path(),
+        &args(&base, &["run", "-p", "in a sub-agent, count the crates"]),
+    );
     assert!(out.status.success());
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), RELAYED);
 }
@@ -113,7 +150,10 @@ fn serve_carries_the_report_to_main_without_a_client() {
     out.read_line(&mut pipe).unwrap();
     let pipe = pipe.trim().to_owned();
     let mut session = String::new();
-    for line in BufReader::new(serve.stderr.take().unwrap()).lines().map_while(Result::ok) {
+    for line in BufReader::new(serve.stderr.take().unwrap())
+        .lines()
+        .map_while(Result::ok)
+    {
         if let Some(id) = line.trim().strip_prefix("orrery: session ") {
             session = id.to_owned();
             break;
@@ -123,13 +163,25 @@ fn serve_carries_the_report_to_main_without_a_client() {
     let ws = dir.path().display().to_string();
     let asked = orrery_in(
         home.path(),
-        &["--workspace", &ws, "attach", &pipe, "--ui", "json", "-p", "in a sub-agent, count the crates"]
-            .iter()
-            .map(|s| (*s).to_owned())
-            .collect::<Vec<_>>(),
+        &[
+            "--workspace",
+            &ws,
+            "attach",
+            &pipe,
+            "--ui",
+            "json",
+            "-p",
+            "in a sub-agent, count the crates",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect::<Vec<_>>(),
     );
     let first = String::from_utf8_lossy(&asked.stdout);
-    assert!(first.contains("RUN_FINISHED"), "the client saw its run end: {first}");
+    assert!(
+        first.contains("RUN_FINISHED"),
+        "the client saw its run end: {first}"
+    );
     assert!(first.contains("in the background"), "{first}");
 
     // With nobody attached, main's thread gets the report and the answer.
@@ -138,10 +190,18 @@ fn serve_carries_the_report_to_main_without_a_client() {
     let thread = loop {
         let shown = orrery_in(
             home.path(),
-            &["--workspace", &ws, "--state-dir", &state, "session", "show", &session]
-                .iter()
-                .map(|s| (*s).to_owned())
-                .collect::<Vec<_>>(),
+            &[
+                "--workspace",
+                &ws,
+                "--state-dir",
+                &state,
+                "session",
+                "show",
+                &session,
+            ]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect::<Vec<_>>(),
         );
         let text = String::from_utf8_lossy(&shown.stdout).into_owned();
         let answered = text
@@ -150,10 +210,17 @@ fn serve_carries_the_report_to_main_without_a_client() {
         if answered {
             break text;
         }
-        assert!(started.elapsed() < Duration::from_secs(30), "the report never reached main:\n{text}");
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the report never reached main:\n{text}"
+        );
         std::thread::sleep(Duration::from_millis(250));
     };
-    assert_eq!(thread.matches("[sub-1 finished").count(), 1, "once: {thread}");
+    assert_eq!(
+        thread.matches("[sub-1 finished").count(),
+        1,
+        "once: {thread}"
+    );
     // The process this test started, by its own handle.
     let _ = serve.kill();
     let _ = serve.wait();

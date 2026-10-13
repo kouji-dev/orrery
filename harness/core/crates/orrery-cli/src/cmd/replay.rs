@@ -67,7 +67,7 @@ pub fn dispatch(cli: &Cli, session: &str) -> ! {
         ui::stdout_is_tty(),
         &catalog,
     )
-        .unwrap_or_else(|e| fail(Exit::Usage, e));
+    .unwrap_or_else(|e| fail(Exit::Usage, e));
 
     // A described client attaches to a running kernel over an endpoint; there
     // is none here, and pretending otherwise would spawn a client that waits

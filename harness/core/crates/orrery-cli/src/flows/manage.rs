@@ -26,7 +26,11 @@ impl Flows {
     /// `/new`: a fresh conversation. The old one stays in the store.
     pub(super) async fn new_conversation(&self) -> Result<String, FlowError> {
         let workspace = self.config.workspace.display().to_string();
-        let profile = self.config.profile.clone().unwrap_or_else(|| "default".to_owned());
+        let profile = self
+            .config
+            .profile
+            .clone()
+            .unwrap_or_else(|| "default".to_owned());
         self.switcher
             .new_conversation(&workspace, &profile)
             .await
@@ -85,7 +89,10 @@ impl Flows {
         let servers: Vec<serde_json::Value> = names
             .iter()
             .map(|name| {
-                let http = resolved.values.str(&format!("mcp_servers.{name}.url")).is_some();
+                let http = resolved
+                    .values
+                    .str(&format!("mcp_servers.{name}.url"))
+                    .is_some();
                 let live = self.mcp_at_start.contains(name);
                 serde_json::json!({
                     "name": name,
@@ -99,7 +106,10 @@ impl Flows {
     }
 
     /// One line per declared server, and whether this session connected it.
-    #[allow(dead_code, reason = "the text listing, for a client without the MCP view")]
+    #[allow(
+        dead_code,
+        reason = "the text listing, for a client without the MCP view"
+    )]
     fn mcp_listing(&self) -> Result<String, FlowError> {
         let resolved = self.config.resolve()?;
         let mut names: Vec<String> = Vec::new();
@@ -315,7 +325,10 @@ impl Flows {
         Ok(serde_json::json!({ "items": items, "selected": 0 }))
     }
 
-    #[allow(dead_code, reason = "the text listing, for a client without the skills view")]
+    #[allow(
+        dead_code,
+        reason = "the text listing, for a client without the skills view"
+    )]
     fn skills_listing(&self) -> Result<String, FlowError> {
         let resolved = self.config.resolve()?;
         let found = crate::cmd::skills::discover_in(&resolved);

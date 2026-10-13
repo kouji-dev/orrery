@@ -28,9 +28,9 @@
 use std::collections::BTreeMap;
 
 use orrery_ext_api::def::{Endpoint, ProviderDef, ProviderSettings};
+use orrery_harness::ProviderChoice;
 use orrery_harness::instance::KeyRef;
 use orrery_harness::models::{self, Listed, Listing};
-use orrery_harness::ProviderChoice;
 use orrery_proto::{Choice, Field, FieldKind, Surface, SurfaceKind, TextStyle};
 use orrery_provider::{AuthMethod, AuthState, ProviderError};
 
@@ -163,13 +163,18 @@ impl Flows {
             } else {
                 format!("✓ set up · {}", count(models_of(c, saved).len()))
             };
-            choice(format!("{OPEN}{}", c.name), format!("{} {what}{using}", c.name))
+            choice(
+                format!("{OPEN}{}", c.name),
+                format!("{} {what}{using}", c.name),
+            )
         };
         let mut choices: Vec<Choice> = Vec::new();
         let mut shown: Vec<&str> = Vec::new();
         for def in kinds() {
-            let of_kind: Vec<&Configured> =
-                setups.iter().filter(|c| c.instance.kind == def.id).collect();
+            let of_kind: Vec<&Configured> = setups
+                .iter()
+                .filter(|c| c.instance.kind == def.id)
+                .collect();
             if def.multi {
                 let label = match of_kind.len() {
                     0 => format!("{} · not set up", def.id),
@@ -334,7 +339,10 @@ impl Flows {
         let title = steps.next();
         let row = match checked {
             Some(row) => row,
-            None => self.check(&written, &ProviderSettings::new(), &short).await?,
+            None => {
+                self.check(&written, &ProviderSettings::new(), &short)
+                    .await?
+            }
         };
         let model = self.pick_model(&title, &short, &row).await?;
         written.model = Some(model.clone());
@@ -592,10 +600,10 @@ impl Flows {
             return Err(FlowError::Cancelled);
         }
         let row = self.listing(written, base).await;
-        let at = written.base_url.as_deref().map_or_else(
-            || "its default endpoint".to_owned(),
-            |u| format!("`{u}`"),
-        );
+        let at = written
+            .base_url
+            .as_deref()
+            .map_or_else(|| "its default endpoint".to_owned(), |u| format!("`{u}`"));
         match &row.listed {
             Listed::Refused(why) => Err(FlowError::Said(format!(
                 "{short} refused the credential ({why}); nothing was saved. `/providers {}` to try again",
@@ -808,12 +816,9 @@ impl Flows {
         if def.auth.is_some() {
             // "Sign in again" is for a sign-in that is not a key (OAuth):
             // a key is changed with "change key".
-            let signs_in = orrery_harness::features::named_auth(
-                &c.name,
-                &c.raw,
-                self.switcher.state_dir(),
-            )
-            .is_ok_and(|auth| auth.methods().iter().any(|m| !takes_a_key(Some(m))));
+            let signs_in =
+                orrery_harness::features::named_auth(&c.name, &c.raw, self.switcher.state_dir())
+                    .is_ok_and(|auth| auth.methods().iter().any(|m| !takes_a_key(Some(m))));
             if signs_in {
                 choices.push(choice("signin", "sign in again"));
             }
@@ -822,7 +827,11 @@ impl Flows {
         choices.push(choice("remove", "remove"));
         choices.push(choice("done", "done"));
         let picked = self
-            .choose(&format!("{} · {short}", c.name), choices, Some("done".to_owned()))
+            .choose(
+                &format!("{} · {short}", c.name),
+                choices,
+                Some("done".to_owned()),
+            )
             .await?;
         let title = format!("{} · {short}", c.name);
         match picked.as_str() {
@@ -918,9 +927,15 @@ impl Flows {
         written.api_key = Some(key.unwrap_or_default());
         let saved = self.save_and_refresh(&written)?;
         Ok(if removed {
-            format!("**{}** has no key now: `apiKey` is gone from `{saved}`.\n", c.name)
+            format!(
+                "**{}** has no key now: `apiKey` is gone from `{saved}`.\n",
+                c.name
+            )
         } else {
-            format!("The key for **{}** is saved as `apiKey` in `{saved}`.\n", c.name)
+            format!(
+                "The key for **{}** is saved as `apiKey` in `{saved}`.\n",
+                c.name
+            )
         })
     }
 
@@ -933,7 +948,12 @@ impl Flows {
         let short = short_label(def);
         let required = def.endpoint == Endpoint::Required;
         let url = self
-            .ask_endpoint(&format!("{title} · endpoint"), &short, c.raw.base_url(), required)
+            .ask_endpoint(
+                &format!("{title} · endpoint"),
+                &short,
+                c.raw.base_url(),
+                required,
+            )
             .await?;
         let mut written = Self::written_for(c);
         written.base_url = Some(url.clone().unwrap_or_default());
@@ -973,7 +993,10 @@ impl Flows {
         )
         .await;
         if let Listed::Failed(why) | Listed::Refused(why) = &row.listed {
-            self.say(&format!("{short} could not list its models: {why}"), TextStyle::Warning);
+            self.say(
+                &format!("{short} could not list its models: {why}"),
+                TextStyle::Warning,
+            );
         }
         let mut choices: Vec<Choice> = row
             .offered()
@@ -1047,7 +1070,10 @@ impl Flows {
                     vec![Surface::new(SurfaceKind::Form {
                         fields: vec![Field {
                             name: "value".to_owned(),
-                            label: format!("{} (Enter with nothing puts its default back)", spec.label),
+                            label: format!(
+                                "{} (Enter with nothing puts its default back)",
+                                spec.label
+                            ),
                             kind: FieldKind::Text {},
                             required: false,
                             default: current,
@@ -1071,9 +1097,15 @@ impl Flows {
         written.extra.push((spec.key.clone(), value.clone()));
         let saved = self.save_and_refresh(&written)?;
         Ok(if value.is_empty() {
-            format!("`{}` is back to its default for **{}**. Saved to `{saved}`.\n", spec.key, c.name)
+            format!(
+                "`{}` is back to its default for **{}**. Saved to `{saved}`.\n",
+                spec.key, c.name
+            )
         } else {
-            format!("`{} = \"{value}\"` for **{}**. Saved to `{saved}`.\n", spec.key, c.name)
+            format!(
+                "`{} = \"{value}\"` for **{}**. Saved to `{saved}`.\n",
+                spec.key, c.name
+            )
         })
     }
 
@@ -1129,15 +1161,22 @@ impl Flows {
         }
         let mut out = format!("Signed out of **{}**", c.name);
         if held_here {
-            out.push_str(&format!("; its `apiKey` is gone from `{}`", user.path().display()));
+            out.push_str(&format!(
+                "; its `apiKey` is gone from `{}`",
+                user.path().display()
+            ));
         }
         out.push('.');
         // A key that still arrives from elsewhere is said, not hidden.
         let after = self.setups()?.0.into_iter().find(|s| s.name == c.name);
         if let Some(after) = after {
             match p::key_from(&after, self.switcher.state_dir()).await {
-                KeyFrom::Env(var) => out.push_str(&format!(" `{var}` is still set in the environment, and is still used.")),
-                KeyFrom::Config | KeyFrom::Var { .. } => out.push_str(" A workspace layer still sets its `apiKey`."),
+                KeyFrom::Env(var) => out.push_str(&format!(
+                    " `{var}` is still set in the environment, and is still used."
+                )),
+                KeyFrom::Config | KeyFrom::Var { .. } => {
+                    out.push_str(" A workspace layer still sets its `apiKey`.")
+                }
                 _ => {}
             }
         } else if matches!(key, KeyFrom::Env(_)) {
@@ -1174,11 +1213,7 @@ impl Flows {
         }
         user.remove_provider(&c.name);
         user.save()?;
-        let mut out = format!(
-            "Removed **{}** from `{}`.",
-            c.name,
-            user.path().display()
-        );
+        let mut out = format!("Removed **{}** from `{}`.", c.name, user.path().display());
         if in_use {
             out.push_str(" This session keeps using it until `/model` picks another.");
         }
@@ -1223,8 +1258,13 @@ mod tests {
     #[test]
     fn a_method_that_reads_a_variable_takes_a_key() {
         const VARS: &[orrery_proto::AuthVar] = &[orrery_proto::AuthVar::secret("ACME_KEY")];
-        assert!(takes_a_key(Some(&AuthMethod::api_key("api-key", "Key", VARS))));
+        assert!(takes_a_key(Some(&AuthMethod::api_key(
+            "api-key", "Key", VARS
+        ))));
         assert!(!takes_a_key(Some(&AuthMethod::oauth("oauth", "Browser"))));
-        assert!(takes_a_key(None), "a provider that lists no method takes a key");
+        assert!(
+            takes_a_key(None),
+            "a provider that lists no method takes a key"
+        );
     }
 }

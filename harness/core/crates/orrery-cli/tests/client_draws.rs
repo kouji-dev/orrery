@@ -16,12 +16,31 @@ fn text(bytes: &[u8]) -> String {
 
 /// Every Tier 1 element is required (plan 36 scope change, 2026-09-30).
 const REQUIRED: &[&str] = &[
-    "layout", "banner", "thread", "message", "dock", "input", "footer", "status", "fullscreen",
-    "overlay", "consent", "trust", "toast", "retry", "update", "exit", "notify", "mode",
+    "layout",
+    "banner",
+    "thread",
+    "message",
+    "dock",
+    "input",
+    "footer",
+    "status",
+    "fullscreen",
+    "overlay",
+    "consent",
+    "trust",
+    "toast",
+    "retry",
+    "update",
+    "exit",
+    "notify",
+    "mode",
 ];
 
 fn list(ids: &[&str]) -> String {
-    ids.iter().map(|d| format!("\"{d}\"")).collect::<Vec<_>>().join(", ")
+    ids.iter()
+        .map(|d| format!("\"{d}\""))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// A one-client package: `draws` is what its manifest says it draws.
@@ -72,15 +91,28 @@ fn node_or_skip() -> bool {
 fn install_refuses_a_client_that_cannot_run_naming_what_it_lacks() {
     let (dir, home) = (common::workspace(), home_with(""));
     let src = tempfile::tempdir().unwrap();
-    let pkg = package(src.path(), &["layout", "message", "footer", "status", "fullscreen"], &["draw"]);
+    let pkg = package(
+        src.path(),
+        &["layout", "message", "footer", "status", "fullscreen"],
+        &["draw"],
+    );
     let out = orrery_in(
         home.path(),
-        &args(&quiet(dir.path()), &["install", &pkg.display().to_string(), "--yes"]),
+        &args(
+            &quiet(dir.path()),
+            &["install", &pkg.display().to_string(), "--yes"],
+        ),
     );
     assert_ne!(out.status.code(), Some(0), "{}", text(&out.stdout));
     let stderr = text(&out.stderr);
-    assert!(stderr.contains("thread") && stderr.contains("input"), "{stderr}");
-    assert!(stderr.contains("implement") && stderr.contains("Writing a client"), "{stderr}");
+    assert!(
+        stderr.contains("thread") && stderr.contains("input"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("implement") && stderr.contains("Writing a client"),
+        "{stderr}"
+    );
     assert!(
         !home.path().join(".orrery/extensions/acme-pkg").exists(),
         "a refused package leaves nothing behind"
@@ -94,13 +126,25 @@ fn install_refuses_a_client_missing_consent_and_says_how_to_fix() {
     let pkg = package(src.path(), &all_but(&["consent", "trust"]), &["draw"]);
     let out = orrery_in(
         home.path(),
-        &args(&quiet(dir.path()), &["install", &pkg.display().to_string(), "--yes"]),
+        &args(
+            &quiet(dir.path()),
+            &["install", &pkg.display().to_string(), "--yes"],
+        ),
     );
     assert_ne!(out.status.code(), Some(0), "{}", text(&out.stdout));
     let stderr = text(&out.stderr);
-    assert!(stderr.contains("consent") && stderr.contains("trust"), "{stderr}");
-    assert!(stderr.contains("implement") && stderr.contains("Writing a client"), "names the fix: {stderr}");
-    assert!(!home.path().join(".orrery/extensions/acme-pkg").exists(), "nothing is placed");
+    assert!(
+        stderr.contains("consent") && stderr.contains("trust"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("implement") && stderr.contains("Writing a client"),
+        "names the fix: {stderr}"
+    );
+    assert!(
+        !home.path().join(".orrery/extensions/acme-pkg").exists(),
+        "nothing is placed"
+    );
 }
 
 #[test]
@@ -110,10 +154,17 @@ fn a_full_client_installs_without_a_word_about_elements() {
     let pkg = package(src.path(), &all_but(&[]), &["draw", "consent"]);
     let out = orrery_in(
         home.path(),
-        &args(&quiet(dir.path()), &["install", &pkg.display().to_string(), "--yes"]),
+        &args(
+            &quiet(dir.path()),
+            &["install", &pkg.display().to_string(), "--yes"],
+        ),
     );
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    assert!(!text(&out.stderr).contains("does not draw"), "{}", text(&out.stderr));
+    assert!(
+        !text(&out.stderr).contains("does not draw"),
+        "{}",
+        text(&out.stderr)
+    );
 }
 
 #[test]
@@ -129,11 +180,17 @@ fn install_refuses_an_element_named_like_chrome() {
     .unwrap();
     let out = orrery_in(
         home.path(),
-        &args(&quiet(dir.path()), &["install", &pkg.display().to_string(), "--yes"]),
+        &args(
+            &quiet(dir.path()),
+            &["install", &pkg.display().to_string(), "--yes"],
+        ),
     );
     assert_ne!(out.status.code(), Some(0));
     let stderr = text(&out.stderr);
-    assert!(stderr.contains("consent") && stderr.contains("host"), "{stderr}");
+    assert!(
+        stderr.contains("consent") && stderr.contains("host"),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -150,23 +207,36 @@ fn install_runs_an_elements_fixture_and_refuses_a_broken_one() {
     let install = |home: &Path| {
         orrery_in(
             home,
-            &args(&quiet(dir.path()), &["install", &pkg.display().to_string(), "--yes"]),
+            &args(
+                &quiet(dir.path()),
+                &["install", &pkg.display().to_string(), "--yes"],
+            ),
         )
     };
     let broken = install(home.path());
     assert_ne!(broken.status.code(), Some(0), "the fixture is missing");
-    assert!(text(&broken.stderr).contains("card.json"), "{}", text(&broken.stderr));
+    assert!(
+        text(&broken.stderr).contains("card.json"),
+        "{}",
+        text(&broken.stderr)
+    );
 
     std::fs::write(pkg.join("card.json"), r#"{"props":{"title":"x"}}"#).unwrap();
     let ok = install(home.path());
     assert_eq!(ok.status.code(), Some(0), "{}", text(&ok.stderr));
 
     // `ext show` lists the client, the element, the grants and what is missing.
-    let shown = orrery_in(home.path(), &args(&quiet(dir.path()), &["ext", "show", "acme-pkg"]));
+    let shown = orrery_in(
+        home.path(),
+        &args(&quiet(dir.path()), &["ext", "show", "acme-pkg"]),
+    );
     assert_eq!(shown.status.code(), Some(0), "{}", text(&shown.stderr));
     let shown = text(&shown.stdout);
     assert!(shown.contains("acme") && shown.contains("human"), "{shown}");
-    assert!(shown.contains("acme.card") && shown.contains("text"), "{shown}");
+    assert!(
+        shown.contains("acme.card") && shown.contains("text"),
+        "{shown}"
+    );
     assert!(shown.contains("draw"), "{shown}");
 }
 
@@ -179,13 +249,26 @@ fn a_claim_nothing_defines_installs_warned_and_ext_show_says_so() {
     let pkg = package(src.path(), &draws, &["draw"]);
     let out = orrery_in(
         home.path(),
-        &args(&quiet(dir.path()), &["install", &pkg.display().to_string(), "--yes"]),
+        &args(
+            &quiet(dir.path()),
+            &["install", &pkg.display().to_string(), "--yes"],
+        ),
     );
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    assert!(text(&out.stderr).contains("acme.ghost") && text(&out.stderr).contains("not drawn"), "{}", text(&out.stderr));
-    let shown = orrery_in(home.path(), &args(&quiet(dir.path()), &["ext", "show", "acme-pkg"]));
+    assert!(
+        text(&out.stderr).contains("acme.ghost") && text(&out.stderr).contains("not drawn"),
+        "{}",
+        text(&out.stderr)
+    );
+    let shown = orrery_in(
+        home.path(),
+        &args(&quiet(dir.path()), &["ext", "show", "acme-pkg"]),
+    );
     let shown = text(&shown.stdout);
-    assert!(shown.contains("acme.ghost") && shown.contains("not drawn"), "{shown}");
+    assert!(
+        shown.contains("acme.ghost") && shown.contains("not drawn"),
+        "{shown}"
+    );
 }
 
 // ---- attach, and who answers consent ----
@@ -215,7 +298,10 @@ fn run_client(draws: &[&str], grants: &[&str], managed: &str, declare: Option<&[
     let out_file = dir.path().join("client-out.json");
     let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"));
     cmd.args(args(
-        &base(dir.path(), &["tool-call-write-docs.jsonl", "text-turn.jsonl"]),
+        &base(
+            dir.path(),
+            &["tool-call-write-docs.jsonl", "text-turn.jsonl"],
+        ),
         &["--ui", "acme"],
     ))
     .env("CLIENT_OUT", &out_file)
@@ -244,8 +330,17 @@ fn attach_refuses_a_client_missing_a_required_element_naming_it() {
         return;
     }
     // Installed by hand, so it is the attach that refuses.
-    let ran = run_client(&["layout", "message", "footer", "status", "fullscreen"], &["draw"], "", None);
-    assert!(ran.stderr.contains("thread") && ran.stderr.contains("implement"), "{}", ran.stderr);
+    let ran = run_client(
+        &["layout", "message", "footer", "status", "fullscreen"],
+        &["draw"],
+        "",
+        None,
+    );
+    assert!(
+        ran.stderr.contains("thread") && ran.stderr.contains("implement"),
+        "{}",
+        ran.stderr
+    );
     assert!(ran.seen.is_null(), "the client never ran");
 }
 
@@ -255,7 +350,11 @@ fn a_client_without_a_consent_screen_is_refused_at_attach_naming_it() {
         return;
     }
     let ran = run_client(&all_but(&["consent"]), &["draw", "consent"], "", None);
-    assert!(ran.stderr.contains("consent") && ran.stderr.contains("implement"), "{}", ran.stderr);
+    assert!(
+        ran.stderr.contains("consent") && ran.stderr.contains("implement"),
+        "{}",
+        ran.stderr
+    );
     assert!(ran.seen.is_null(), "the client never ran: {}", ran.seen);
     assert!(!ran.written);
 }
@@ -280,7 +379,11 @@ fn a_client_declaring_at_attach_is_held_to_what_it_declares() {
     let declared = all_but(&["consent"]);
     let ran = run_client(&all_but(&[]), &["draw", "consent"], "", Some(&declared));
     let refusal = ran.seen["attachError"].as_str().unwrap_or_default();
-    assert!(refusal.contains("consent") && refusal.contains("implement"), "{}", ran.seen);
+    assert!(
+        refusal.contains("consent") && refusal.contains("implement"),
+        "{}",
+        ran.seen
+    );
     assert!(!ran.written);
 }
 
@@ -301,7 +404,12 @@ fn the_managed_layer_can_refuse_the_consent_grant() {
     if !node_or_skip() {
         return;
     }
-    let ran = run_client(&all_but(&[]), &["draw", "consent"], "[ui]\nrefuse_grants = [\"consent\"]\n", None);
+    let ran = run_client(
+        &all_but(&[]),
+        &["draw", "consent"],
+        "[ui]\nrefuse_grants = [\"consent\"]\n",
+        None,
+    );
     assert_eq!(ran.seen["asked"], false, "{}", ran.stderr);
     assert!(!ran.written);
     let frames = ran.seen["frames"].to_string();
@@ -312,22 +420,42 @@ fn the_managed_layer_can_refuse_the_consent_grant() {
 
 /// The package of [`package`], shipping fixtures for `with_fixtures`, which the
 /// node client answers in probe mode (`ORRERY_CONFORMANCE=1`).
-fn package_with_fixtures(root: &Path, draws: &[&str], grants: &[&str], with_fixtures: &[&str]) -> std::path::PathBuf {
+fn package_with_fixtures(
+    root: &Path,
+    draws: &[&str],
+    grants: &[&str],
+    with_fixtures: &[&str],
+) -> std::path::PathBuf {
     let pkg = package(root, draws, grants);
     let manifest = pkg.join("orrery.toml");
     let src = std::fs::read_to_string(&manifest).unwrap();
-    std::fs::write(&manifest, src.replace("draws = [", "fixtures = \"fx\"\ndraws = [")).unwrap();
+    std::fs::write(
+        &manifest,
+        src.replace("draws = [", "fixtures = \"fx\"\ndraws = ["),
+    )
+    .unwrap();
     std::fs::create_dir_all(pkg.join("fx")).unwrap();
     for id in with_fixtures {
-        std::fs::write(pkg.join("fx").join(format!("{id}.json")), r#"{"base":{"title":"x"},"states":{"loading":{"busy":true}}}"#)
-            .unwrap();
+        std::fs::write(
+            pkg.join("fx").join(format!("{id}.json")),
+            r#"{"base":{"title":"x"},"states":{"loading":{"busy":true}}}"#,
+        )
+        .unwrap();
     }
     pkg
 }
 
-fn install_with_failing(pkg: &Path, home: &Path, dir: &Path, failing: &str) -> std::process::Output {
+fn install_with_failing(
+    pkg: &Path,
+    home: &Path,
+    dir: &Path,
+    failing: &str,
+) -> std::process::Output {
     std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
-        .args(args(&quiet(dir), &["install", &pkg.display().to_string(), "--yes"]))
+        .args(args(
+            &quiet(dir),
+            &["install", &pkg.display().to_string(), "--yes"],
+        ))
         .env("HOME", home)
         .env("USERPROFILE", home)
         .env("ProgramData", home.join("ProgramData"))
@@ -345,11 +473,24 @@ fn install_runs_the_fixtures_and_a_passing_client_installs_silently() {
     }
     let (dir, home) = (common::workspace(), home_with(""));
     let src = tempfile::tempdir().unwrap();
-    let pkg = package_with_fixtures(src.path(), &all_but(&[]), &["draw", "consent"], &["thread", "consent"]);
+    let pkg = package_with_fixtures(
+        src.path(),
+        &all_but(&[]),
+        &["draw", "consent"],
+        &["thread", "consent"],
+    );
     let out = install_with_failing(&pkg, home.path(), dir.path(), "");
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    assert!(!text(&out.stderr).contains("fixture"), "{}", text(&out.stderr));
-    assert!(home.path().join(".orrery/extensions/acme-pkg/orrery.toml").is_file());
+    assert!(
+        !text(&out.stderr).contains("fixture"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert!(
+        home.path()
+            .join(".orrery/extensions/acme-pkg/orrery.toml")
+            .is_file()
+    );
 }
 
 #[test]
@@ -359,12 +500,23 @@ fn install_refuses_a_client_failing_a_required_element_and_places_nothing() {
     }
     let (dir, home) = (common::workspace(), home_with(""));
     let src = tempfile::tempdir().unwrap();
-    let pkg = package_with_fixtures(src.path(), &all_but(&[]), &["draw", "consent"], &["thread", "consent"]);
+    let pkg = package_with_fixtures(
+        src.path(),
+        &all_but(&[]),
+        &["draw", "consent"],
+        &["thread", "consent"],
+    );
     let out = install_with_failing(&pkg, home.path(), dir.path(), "thread");
     assert_ne!(out.status.code(), Some(0), "{}", text(&out.stdout));
     let stderr = text(&out.stderr);
-    assert!(stderr.contains("thread") && stderr.contains("fixture") && stderr.contains("required"), "{stderr}");
-    assert!(!home.path().join(".orrery/extensions/acme-pkg").exists(), "nothing is left behind: {stderr}");
+    assert!(
+        stderr.contains("thread") && stderr.contains("fixture") && stderr.contains("required"),
+        "{stderr}"
+    );
+    assert!(
+        !home.path().join(".orrery/extensions/acme-pkg").exists(),
+        "nothing is left behind: {stderr}"
+    );
 }
 
 #[test]
@@ -374,12 +526,23 @@ fn a_failing_consent_claim_refuses_the_install_like_not_drawing_it() {
     }
     let (dir, home) = (common::workspace(), home_with(""));
     let src = tempfile::tempdir().unwrap();
-    let pkg = package_with_fixtures(src.path(), &all_but(&[]), &["draw", "consent"], &["thread", "consent"]);
+    let pkg = package_with_fixtures(
+        src.path(),
+        &all_but(&[]),
+        &["draw", "consent"],
+        &["thread", "consent"],
+    );
     let out = install_with_failing(&pkg, home.path(), dir.path(), "consent");
     assert_ne!(out.status.code(), Some(0), "{}", text(&out.stdout));
     let stderr = text(&out.stderr);
-    assert!(stderr.contains("consent") && stderr.contains("fixture"), "{stderr}");
-    assert!(!home.path().join(".orrery/extensions/acme-pkg").exists(), "nothing is left behind");
+    assert!(
+        stderr.contains("consent") && stderr.contains("fixture"),
+        "{stderr}"
+    );
+    assert!(
+        !home.path().join(".orrery/extensions/acme-pkg").exists(),
+        "nothing is left behind"
+    );
 }
 
 /// A claim outside the required set that fails its fixture installs, warned,
@@ -393,13 +556,26 @@ fn a_failing_tier_two_claim_installs_warned_and_is_remembered_as_not_drawn() {
     let src = tempfile::tempdir().unwrap();
     let mut draws = all_but(&[]);
     draws.push("markdown");
-    let pkg = package_with_fixtures(src.path(), &draws, &["draw", "consent"], &["thread", "markdown"]);
+    let pkg = package_with_fixtures(
+        src.path(),
+        &draws,
+        &["draw", "consent"],
+        &["thread", "markdown"],
+    );
     let out = install_with_failing(&pkg, home.path(), dir.path(), "markdown");
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let stderr = text(&out.stderr);
-    assert!(stderr.contains("markdown") && stderr.contains("fails its fixture") && stderr.contains("not drawn"), "{stderr}");
-    let receipt = home.path().join(".orrery/registry/conformance/acme-pkg.json");
-    let held = std::fs::read_to_string(&receipt).unwrap_or_else(|e| panic!("{}: {e}", receipt.display()));
+    assert!(
+        stderr.contains("markdown")
+            && stderr.contains("fails its fixture")
+            && stderr.contains("not drawn"),
+        "{stderr}"
+    );
+    let receipt = home
+        .path()
+        .join(".orrery/registry/conformance/acme-pkg.json");
+    let held =
+        std::fs::read_to_string(&receipt).unwrap_or_else(|e| panic!("{}: {e}", receipt.display()));
     assert!(held.contains("markdown"), "{held}");
 }
 
@@ -414,7 +590,10 @@ fn a_client_that_never_answers_the_probe_is_refused_not_hung() {
     let out = install_with_failing(&pkg, home.path(), dir.path(), "*silent");
     assert_ne!(out.status.code(), Some(0), "{}", text(&out.stdout));
     let stderr = text(&out.stderr);
-    assert!(stderr.contains("thread") && stderr.contains("no answer"), "{stderr}");
+    assert!(
+        stderr.contains("thread") && stderr.contains("no answer"),
+        "{stderr}"
+    );
 }
 
 /// A client that leaves badly is said: the exit is never a silent non-zero.
@@ -425,10 +604,17 @@ fn a_client_exiting_badly_is_named_in_the_message() {
     }
     let dir = common::workspace();
     let home = home_with("");
-    package(&home.path().join(".orrery/extensions"), &all_but(&[]), &["draw", "consent", "tty"]);
+    package(
+        &home.path().join(".orrery/extensions"),
+        &all_but(&[]),
+        &["draw", "consent", "tty"],
+    );
     let out_file = dir.path().join("client-out.json");
     let ran = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
-        .args(args(&base(dir.path(), &["text-turn.jsonl"]), &["--ui", "acme"]))
+        .args(args(
+            &base(dir.path(), &["text-turn.jsonl"]),
+            &["--ui", "acme"],
+        ))
         .env("CLIENT_OUT", &out_file)
         .env("CLIENT_EXIT_CODE", "3")
         .env("HOME", home.path())
@@ -439,5 +625,8 @@ fn a_client_exiting_badly_is_named_in_the_message() {
         .expect("runs");
     assert_ne!(ran.status.code(), Some(0));
     let stderr = text(&ran.stderr);
-    assert!(stderr.contains("client \"acme\" exited") && stderr.contains('3'), "{stderr}");
+    assert!(
+        stderr.contains("client \"acme\" exited") && stderr.contains('3'),
+        "{stderr}"
+    );
 }

@@ -92,7 +92,10 @@ mod tests {
         assert_eq!(ensure(home.path()), ["ratatui"]);
         let file = home.path().join("extensions/ratatui/orrery.toml");
         assert!(file.is_file(), "the package is on disk");
-        assert!(ensure(home.path()).is_empty(), "the second run has nothing to do");
+        assert!(
+            ensure(home.path()).is_empty(),
+            "the second run has nothing to do"
+        );
     }
 
     /// Removing it sticks: the first run does not hand it back.
@@ -122,7 +125,10 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("orrery.toml"), "# mine").unwrap();
         ensure(home.path());
-        assert_eq!(std::fs::read_to_string(dir.join("orrery.toml")).unwrap(), "# mine");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("orrery.toml")).unwrap(),
+            "# mine"
+        );
     }
 
     #[test]
@@ -139,9 +145,11 @@ mod tests {
     fn a_shipped_client_draws_everything() {
         for package in default_packages() {
             let manifest =
-                orrery_ext_api::ExtensionManifest::from_toml_str(package.manifest, "orrery.toml").unwrap();
-            let warnings = orrery_ext_api::elements::check_package(&manifest, std::path::Path::new("."))
-                .unwrap_or_else(|e| panic!("{}: {e}", package.name));
+                orrery_ext_api::ExtensionManifest::from_toml_str(package.manifest, "orrery.toml")
+                    .unwrap();
+            let warnings =
+                orrery_ext_api::elements::check_package(&manifest, std::path::Path::new("."))
+                    .unwrap_or_else(|e| panic!("{}: {e}", package.name));
             assert!(warnings.is_empty(), "{}: {warnings:?}", package.name);
         }
     }

@@ -84,8 +84,19 @@ impl ViewTarget {
     /// or a bare string (an agent). `None` when it names nothing.
     #[must_use]
     pub fn of(value: &serde_json::Value) -> Option<Self> {
-        let s = |k: &str| value.get(k).and_then(serde_json::Value::as_str).filter(|s| !s.is_empty());
-        match (value.as_str().filter(|s| !s.is_empty()).or_else(|| s("agent")), s("task")) {
+        let s = |k: &str| {
+            value
+                .get(k)
+                .and_then(serde_json::Value::as_str)
+                .filter(|s| !s.is_empty())
+        };
+        match (
+            value
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| s("agent")),
+            s("task"),
+        ) {
             (Some(orrery_agents::MAIN), _) => Some(Self::Main),
             (Some(a), _) => Some(Self::Agent(a.to_owned())),
             (None, Some(t)) => Some(Self::Task(t.to_owned())),
@@ -154,7 +165,10 @@ impl HubPrompter {
 
     /// Why every attached client is unable to answer (decision 0041 §3).
     fn unable(&self) -> Option<String> {
-        self.publisher.answerers().verdict().map(|why| format!("denied: {why}"))
+        self.publisher
+            .answerers()
+            .verdict()
+            .map(|why| format!("denied: {why}"))
     }
 
     /// Why nobody can answer, or `None` when somebody can.
@@ -214,7 +228,10 @@ impl orrery_policy::Prompter for HubPrompter {
             id: id.clone(),
             armed: true,
         };
-        let gave_up = hub.clock().now_ms().saturating_add(deadline_ms.saturating_mul(2));
+        let gave_up = hub
+            .clock()
+            .now_ms()
+            .saturating_add(deadline_ms.saturating_mul(2));
         loop {
             let now = hub.clock().now_ms();
             if let Some(entry) = hub.consent_state(&id)
@@ -731,7 +748,15 @@ impl Publisher {
         let took = self.hub.clock().now_ms().saturating_sub(live.started_ms);
         drop(live);
         let calls = u32::try_from(tools.len()).unwrap_or(u32::MAX);
-        self.ui(|v| v.settled(&turn.to_string(), took, calls, usage.total_tokens(), usage.micro_usd));
+        self.ui(|v| {
+            v.settled(
+                &turn.to_string(),
+                took,
+                calls,
+                usage.total_tokens(),
+                usage.micro_usd,
+            )
+        });
         if let Some(id) = open {
             let patch = SurfacePatch::Set {
                 id,
@@ -796,10 +821,16 @@ impl Publisher {
     /// process; each hidden at none) and, while `/tasks` is open, the list.
     pub fn ui_tasks(&self, tasks: &[orrery_proto::TaskInfo]) {
         let count = |kind: orrery_proto::TaskKind| {
-            let n = tasks.iter().filter(|t| t.kind == kind && t.state.is_live()).count();
+            let n = tasks
+                .iter()
+                .filter(|t| t.kind == kind && t.state.is_live())
+                .count();
             (n > 0).then(|| u32::try_from(n).unwrap_or(u32::MAX))
         };
-        let (agents, processes) = (count(orrery_proto::TaskKind::Agent), count(orrery_proto::TaskKind::Process));
+        let (agents, processes) = (
+            count(orrery_proto::TaskKind::Agent),
+            count(orrery_proto::TaskKind::Process),
+        );
         // Every agent of the session and how it is doing: the switcher
         // offers the running ones and the open view (decision 0033 §1).
         let mut named: Vec<String> = Vec::new();
@@ -890,9 +921,18 @@ impl Publisher {
         let (views, view, states) = {
             let live = self.state.lock().expect("publisher");
             let on = live.view.name().to_owned();
-            let running = |a: &str| live.view_states.get(a).is_none_or(|s| *s == orrery_proto::ViewState::Running);
+            let running = |a: &str| {
+                live.view_states
+                    .get(a)
+                    .is_none_or(|s| *s == orrery_proto::ViewState::Running)
+            };
             let mut views = vec![orrery_agents::MAIN.to_owned()];
-            views.extend(live.view_agents.iter().filter(|a| **a == on || running(a)).cloned());
+            views.extend(
+                live.view_agents
+                    .iter()
+                    .filter(|a| **a == on || running(a))
+                    .cloned(),
+            );
             if !views.contains(&on) {
                 views.push(on.clone());
             }
@@ -966,13 +1006,21 @@ impl Publisher {
     /// What the person typed into an agent's view reached its inbox: drawn
     /// pending until the agent's thread shows it.
     pub fn view_sent(&self, text: &str) {
-        self.state.lock().expect("publisher").view_sent.push(text.to_owned());
+        self.state
+            .lock()
+            .expect("publisher")
+            .view_sent
+            .push(text.to_owned());
         self.view_wake.notify_one();
     }
 
     /// Something the view says of itself: a message it could not deliver.
     pub fn view_note(&self, text: &str) {
-        self.state.lock().expect("publisher").view_notes.push(text.to_owned());
+        self.state
+            .lock()
+            .expect("publisher")
+            .view_notes
+            .push(text.to_owned());
         self.view_wake.notify_one();
     }
 
@@ -984,12 +1032,21 @@ impl Publisher {
 
     /// An agent's branch, once seen, for its view after its run is over.
     pub fn remember_branch(&self, agent: &str, branch: BranchId) {
-        self.state.lock().expect("publisher").branches.insert(agent.to_owned(), branch);
+        self.state
+            .lock()
+            .expect("publisher")
+            .branches
+            .insert(agent.to_owned(), branch);
     }
 
     /// The branch an agent ran on, when it was ever seen.
     pub fn branch_of(&self, agent: &str) -> Option<BranchId> {
-        self.state.lock().expect("publisher").branches.get(agent).copied()
+        self.state
+            .lock()
+            .expect("publisher")
+            .branches
+            .get(agent)
+            .copied()
     }
 
     /// Draw the view `for_view` with these props: the `agentview` element in
@@ -998,7 +1055,10 @@ impl Publisher {
     pub fn draw_view(&self, for_view: &ViewTarget, props: serde_json::Value) {
         {
             let mut live = self.state.lock().expect("publisher");
-            if live.view != *for_view || *for_view == ViewTarget::Main || live.view_drawn.as_ref() == Some(&props) {
+            if live.view != *for_view
+                || *for_view == ViewTarget::Main
+                || live.view_drawn.as_ref() == Some(&props)
+            {
                 return;
             }
             live.view_drawn = Some(props.clone());
@@ -1074,14 +1134,22 @@ impl Publisher {
     /// `running` with its step while it works, `stopped` when it was
     /// cancelled. Its end is the tool's result under the same id, which
     /// replaces the block in place.
-    pub fn agent_blocks(&self, agents: &[orrery_proto::AgentInfo], attached: &dyn Fn(&str) -> bool) {
+    pub fn agent_blocks(
+        &self,
+        agents: &[orrery_proto::AgentInfo],
+        attached: &dyn Fn(&str) -> bool,
+    ) {
         let now = self.hub.clock().now_ms();
         let mut draw = Vec::new();
         {
             let mut live = self.state.lock().expect("publisher");
             for a in agents {
-                if a.parent.as_deref() == Some("main") && attached(&a.id) && !live.agent_blocks.contains_key(&a.id) {
-                    live.agent_blocks.insert(a.id.clone(), (String::new(), String::new()));
+                if a.parent.as_deref() == Some("main")
+                    && attached(&a.id)
+                    && !live.agent_blocks.contains_key(&a.id)
+                {
+                    live.agent_blocks
+                        .insert(a.id.clone(), (String::new(), String::new()));
                 }
                 if !live.agent_blocks.contains_key(&a.id) {
                     continue;
@@ -1090,7 +1158,10 @@ impl Publisher {
                 let (state, step) = match &a.status {
                     orrery_proto::AgentStatus::Busy { task } => (
                         "running",
-                        live.agent_steps.get(&a.id).cloned().unwrap_or_else(|| task.clone()),
+                        live.agent_steps
+                            .get(&a.id)
+                            .cloned()
+                            .unwrap_or_else(|| task.clone()),
                     ),
                     orrery_proto::AgentStatus::Waiting { on, why } => {
                         ("running", format!("waiting on {} ({why})", on.join(", ")))
@@ -1166,12 +1237,17 @@ impl Publisher {
 /// An agent's header reads its task (state, age) or, failing that, the run;
 /// its thread is its branch's rows. A process's is its task and its log's
 /// tail.
-async fn view_props(harness: &Harness, publisher: &Publisher, target: &ViewTarget) -> Option<serde_json::Value> {
+async fn view_props(
+    harness: &Harness,
+    publisher: &Publisher,
+    target: &ViewTarget,
+) -> Option<serde_json::Value> {
     let now = unix_ms();
     match target {
         ViewTarget::Main => None,
         ViewTarget::Agent(id) => {
-            let branch = orrery_agents::branch_of(harness.agents(), id).or_else(|| publisher.branch_of(id));
+            let branch =
+                orrery_agents::branch_of(harness.agents(), id).or_else(|| publisher.branch_of(id));
             let rows = match branch {
                 Some(b) => {
                     publisher.remember_branch(id, b);
@@ -1181,18 +1257,31 @@ async fn view_props(harness: &Harness, publisher: &Publisher, target: &ViewTarge
             };
             // Its state read after its thread: an agent that ended while the
             // thread was read is drawn ended, not with the state from before.
-            let task = harness.tasks().list().into_iter().find(|t| t.agent.as_deref() == Some(id));
+            let task = harness
+                .tasks()
+                .list()
+                .into_iter()
+                .find(|t| t.agent.as_deref() == Some(id));
             let (state, age) = match (&task, harness.agents().get(id)) {
-                (Some(t), _) => (t.state.word().to_owned(), orrery_agents::tasks::age(t.started_ms, now)),
+                (Some(t), _) => (
+                    t.state.word().to_owned(),
+                    orrery_agents::tasks::age(t.started_ms, now),
+                ),
                 (None, Some(a)) => (a.status.word().to_owned(), String::new()),
                 (None, None) => ("unknown".to_owned(), String::new()),
             };
             let (sent, notes) = publisher.view_extras();
-            Some(crate::agent_view::agent_props(id, &state, &age, &rows, &sent, &notes))
+            Some(crate::agent_view::agent_props(
+                id, &state, &age, &rows, &sent, &notes,
+            ))
         }
         ViewTarget::Task(id) => {
             let task = harness.tasks().get(id)?;
-            let log = task.log.as_deref().map(|p| crate::agent_view::tail(std::path::Path::new(p))).unwrap_or_default();
+            let log = task
+                .log
+                .as_deref()
+                .map(|p| crate::agent_view::tail(std::path::Path::new(p)))
+                .unwrap_or_default();
             Some(crate::agent_view::process_props(&task, now, &log))
         }
     }
@@ -1678,7 +1767,11 @@ impl SessionStore for Recording {
         self.inner.branch(from, label).await
     }
 
-    async fn fresh_branch(&self, session: SessionId, label: &str) -> Result<BranchId, SessionError> {
+    async fn fresh_branch(
+        &self,
+        session: SessionId,
+        label: &str,
+    ) -> Result<BranchId, SessionError> {
         self.inner.fresh_branch(session, label).await
     }
 
@@ -1732,7 +1825,11 @@ impl SessionStore for Recording {
         self.inner.entries(session, since).await
     }
 
-    async fn claim(&self, session: SessionId, holder: orrery_session::Holder) -> Result<(), SessionError> {
+    async fn claim(
+        &self,
+        session: SessionId,
+        holder: orrery_session::Holder,
+    ) -> Result<(), SessionError> {
         self.inner.claim(session, holder).await
     }
 
@@ -1990,7 +2087,10 @@ impl Session {
         // An `ask` rule is put to the person through the hub (plan 37).
         harness
             .engine()
-            .set_prompter(Some(Arc::new(HubPrompter::new(publisher.clone(), setup.holder.clone()))));
+            .set_prompter(Some(Arc::new(HubPrompter::new(
+                publisher.clone(),
+                setup.holder.clone(),
+            ))));
         // The slot hides which provider is in it; price as the chosen one's
         // sheet says (decision 0019).
         if let Some(choice) = &setup.provider {
@@ -2012,7 +2112,11 @@ impl Session {
             harness.handle().spawn(async move {
                 loop {
                     match events.recv().await {
-                        Ok(orrery_agents::AgentEvent::Starting { id, parent, attached }) => {
+                        Ok(orrery_agents::AgentEvent::Starting {
+                            id,
+                            parent,
+                            attached,
+                        }) => {
                             publisher.agent_starting(&id, &parent, attached);
                         }
                         Ok(orrery_agents::AgentEvent::NotStarted { id, why }) => {
@@ -2021,9 +2125,12 @@ impl Session {
                         // A report joining main's turn in flight (decision
                         // 0032 §1) says so in it; one that woke main opens
                         // its own turn instead (`submit_led`).
-                        Ok(orrery_agents::AgentEvent::Reported { to, headline, woke: false, .. })
-                            if to == orrery_agents::MAIN =>
-                        {
+                        Ok(orrery_agents::AgentEvent::Reported {
+                            to,
+                            headline,
+                            woke: false,
+                            ..
+                        }) if to == orrery_agents::MAIN => {
                             publisher.note(&headline);
                         }
                         // A lagged receiver only missed events it redraws
@@ -2064,7 +2171,9 @@ impl Session {
                         () = publisher.view_woken() => {}
                         _ = tick.tick() => {}
                     }
-                    let Some(harness) = weak.upgrade() else { return };
+                    let Some(harness) = weak.upgrade() else {
+                        return;
+                    };
                     // A flush (a run settling) draws the switcher too, from
                     // the tasks as they are now, not as the tasks loop last
                     // drew them.
@@ -2223,11 +2332,14 @@ impl Session {
             })
         };
         let ran = harness
-            .run_named(&turn.to_string(), orrery_proto::UserInput::text(prompt), cancel)
+            .run_named(
+                &turn.to_string(),
+                orrery_proto::UserInput::text(prompt),
+                cancel,
+            )
             .await;
         resumed.abort();
-        match ran
-        {
+        match ran {
             Ok(stop) => {
                 // Sealed **before** `turn.settled` goes out: a client that has
                 // closed the turn has nowhere to put a later patch, so the
@@ -2336,8 +2448,19 @@ mod agents_panel {
         );
         assert!(wire(&hub).contains("\"welcome\""), "the welcome is up");
         publisher.ui_echo(TurnId::new(), "/agents create reviewer");
-        let doc = publisher.view.lock().unwrap().as_ref().unwrap().doc().clone();
-        assert!(!doc.nodes.contains_key(&orrery_proto::NodeId::new("welcome")), "a command closed it");
+        let doc = publisher
+            .view
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .doc()
+            .clone();
+        assert!(
+            !doc.nodes
+                .contains_key(&orrery_proto::NodeId::new("welcome")),
+            "a command closed it"
+        );
     }
 
     fn wire(hub: &Hub) -> String {
@@ -2388,24 +2511,55 @@ mod agents_panel {
         ];
         tasks[1].agent = Some("sub-1".into());
         publisher.ui_tasks(&tasks);
-        let doc = || publisher.view.lock().unwrap().as_ref().unwrap().doc().clone();
-        let footer = |d: &orrery_proto::UiDoc| match &d.nodes[&orrery_proto::NodeId::new("footer")].kind {
-            orrery_proto::NodeKind::Footer { tasks, agents, .. } => (*agents, *tasks),
-            _ => panic!("the footer"),
+        let doc = || {
+            publisher
+                .view
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .doc()
+                .clone()
         };
-        assert_eq!(footer(&doc()), (Some(2), Some(1)), "2 agents, the attached one counted; 1 process, the lost one not");
-        assert!(!doc().nodes.contains_key(&orrery_proto::NodeId::new(TASKS)), "closed until asked");
+        let footer =
+            |d: &orrery_proto::UiDoc| match &d.nodes[&orrery_proto::NodeId::new("footer")].kind {
+                orrery_proto::NodeKind::Footer { tasks, agents, .. } => (*agents, *tasks),
+                _ => panic!("the footer"),
+            };
+        assert_eq!(
+            footer(&doc()),
+            (Some(2), Some(1)),
+            "2 agents, the attached one counted; 1 process, the lost one not"
+        );
+        assert!(
+            !doc().nodes.contains_key(&orrery_proto::NodeId::new(TASKS)),
+            "closed until asked"
+        );
 
         publisher.ui_tasks_open(&tasks);
         let d = doc();
-        let orrery_proto::NodeKind::Element { el, props } = &d.nodes[&orrery_proto::NodeId::new(TASKS)].kind else {
+        let orrery_proto::NodeKind::Element { el, props } =
+            &d.nodes[&orrery_proto::NodeId::new(TASKS)].kind
+        else {
             panic!("an element")
         };
         assert_eq!(el, "tasks");
-        let ids: Vec<&str> = props["items"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["t1", "t2", "t3", "t4", "t5"], "every task, attached included: {props}");
+        let ids: Vec<&str> = props["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            ids,
+            ["t1", "t2", "t3", "t4", "t5"],
+            "every task, attached included: {props}"
+        );
         assert_eq!(props["items"][0]["attached"], true);
-        assert_eq!(props["items"][1]["agent"], "sub-1", "an agent's row names its agent for view.switch");
+        assert_eq!(
+            props["items"][1]["agent"], "sub-1",
+            "an agent's row names its agent for view.switch"
+        );
         assert_eq!(props["items"][2]["kind"], "process");
         assert_eq!(props["items"][2]["state"], "running");
         assert_eq!(props["items"][2]["port"], 5173);
@@ -2426,10 +2580,22 @@ mod agents_panel {
     #[test]
     fn view_switch_reads_an_agent_a_task_or_main() {
         use serde_json::json;
-        assert_eq!(ViewTarget::of(&json!({ "agent": "sub-1", "task": "t1" })), Some(ViewTarget::Agent("sub-1".into())));
-        assert_eq!(ViewTarget::of(&json!({ "task": "t3" })), Some(ViewTarget::Task("t3".into())));
-        assert_eq!(ViewTarget::of(&json!("sub-2")), Some(ViewTarget::Agent("sub-2".into())));
-        assert_eq!(ViewTarget::of(&json!({ "agent": "main" })), Some(ViewTarget::Main));
+        assert_eq!(
+            ViewTarget::of(&json!({ "agent": "sub-1", "task": "t1" })),
+            Some(ViewTarget::Agent("sub-1".into()))
+        );
+        assert_eq!(
+            ViewTarget::of(&json!({ "task": "t3" })),
+            Some(ViewTarget::Task("t3".into()))
+        );
+        assert_eq!(
+            ViewTarget::of(&json!("sub-2")),
+            Some(ViewTarget::Agent("sub-2".into()))
+        );
+        assert_eq!(
+            ViewTarget::of(&json!({ "agent": "main" })),
+            Some(ViewTarget::Main)
+        );
         assert_eq!(ViewTarget::of(&json!({})), None);
         assert_eq!(ViewTarget::of(&json!({ "agent": "" })), None);
     }
@@ -2453,7 +2619,16 @@ mod agents_panel {
         tasks[0].agent = Some("dir-finder-1".into());
         tasks[1].agent = Some("code-reviewer-1".into());
         publisher.ui_tasks(&tasks);
-        let doc = || publisher.view.lock().unwrap().as_ref().unwrap().doc().clone();
+        let doc = || {
+            publisher
+                .view
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .doc()
+                .clone()
+        };
         let footer = |d: &orrery_proto::UiDoc| match &d.nodes[&NodeId::new("footer")].kind {
             NodeKind::Footer { views, view, .. } => (views.clone(), view.clone()),
             _ => panic!("the footer"),
@@ -2467,40 +2642,105 @@ mod agents_panel {
         let target = ViewTarget::Agent("dir-finder-1".into());
         publisher.view_switch(&target);
         let d = doc();
-        assert!(!d.nodes.contains_key(&NodeId::new(TASKS)), "the list closed");
-        assert_eq!(footer(&d).1.as_deref(), Some("dir-finder-1"), "the switcher names the view");
-        let NodeKind::Input { label, placeholder, mode, .. } = &d.nodes[&NodeId::new("input")].kind else { panic!("input") };
-        assert_eq!(label.as_deref(), Some("to dir-finder-1"), "the label names who typing goes to");
+        assert!(
+            !d.nodes.contains_key(&NodeId::new(TASKS)),
+            "the list closed"
+        );
+        assert_eq!(
+            footer(&d).1.as_deref(),
+            Some("dir-finder-1"),
+            "the switcher names the view"
+        );
+        let NodeKind::Input {
+            label,
+            placeholder,
+            mode,
+            ..
+        } = &d.nodes[&NodeId::new("input")].kind
+        else {
+            panic!("input")
+        };
+        assert_eq!(
+            label.as_deref(),
+            Some("to dir-finder-1"),
+            "the label names who typing goes to"
+        );
         assert!(placeholder.contains("steer") && *mode == orrery_proto::InputMode::Prompt);
         publisher.ui_input_prompt();
-        let NodeKind::Input { label, .. } = &doc().nodes[&NodeId::new("input")].kind else { panic!("input") };
-        assert_eq!(label.as_deref(), Some("to dir-finder-1"), "a turn settling keeps the view's label");
+        let NodeKind::Input { label, .. } = &doc().nodes[&NodeId::new("input")].kind else {
+            panic!("input")
+        };
+        assert_eq!(
+            label.as_deref(),
+            Some("to dir-finder-1"),
+            "a turn settling keeps the view's label"
+        );
 
         let props = serde_json::json!({ "kind": "agent", "id": "dir-finder-1", "name": "dir-finder-1", "state": "running", "age": "3m", "turns": 8, "items": [] });
         publisher.draw_view(&target, props.clone());
         let d = doc();
-        let NodeKind::Element { el, props: drawn } = &d.nodes[&NodeId::new(crate::agent_view::NODE)].kind else { panic!("the view") };
+        let NodeKind::Element { el, props: drawn } =
+            &d.nodes[&NodeId::new(crate::agent_view::NODE)].kind
+        else {
+            panic!("the view")
+        };
         assert_eq!((el.as_str(), drawn), ("agentview", &props));
-        assert_eq!(d.nodes[&NodeId::new("overlay")].children, [NodeId::new(crate::agent_view::NODE)], "it covers the thread");
+        assert_eq!(
+            d.nodes[&NodeId::new("overlay")].children,
+            [NodeId::new(crate::agent_view::NODE)],
+            "it covers the thread"
+        );
         let frames = wire(&hub).lines().count();
         publisher.draw_view(&target, props.clone());
-        assert_eq!(wire(&hub).lines().count(), frames, "nothing new, nothing sent");
+        assert_eq!(
+            wire(&hub).lines().count(),
+            frames,
+            "nothing new, nothing sent"
+        );
         publisher.draw_view(&ViewTarget::Agent("code-reviewer-1".into()), props.clone());
-        assert_eq!(wire(&hub).lines().count(), frames, "props for a view not on screen are dropped");
+        assert_eq!(
+            wire(&hub).lines().count(),
+            frames,
+            "props for a view not on screen are dropped"
+        );
 
         publisher.view_switch(&ViewTarget::Task("t3".into()));
         let d = doc();
-        let NodeKind::Input { mode, label, .. } = &d.nodes[&NodeId::new("input")].kind else { panic!("input") };
-        assert_eq!((*mode, label.as_deref()), (orrery_proto::InputMode::Disabled, Some("log")), "a log is read-only");
-        assert_eq!(footer(&d).0.last().map(String::as_str), Some("t3"), "an open log joins the switcher");
+        let NodeKind::Input { mode, label, .. } = &d.nodes[&NodeId::new("input")].kind else {
+            panic!("input")
+        };
+        assert_eq!(
+            (*mode, label.as_deref()),
+            (orrery_proto::InputMode::Disabled, Some("log")),
+            "a log is read-only"
+        );
+        assert_eq!(
+            footer(&d).0.last().map(String::as_str),
+            Some("t3"),
+            "an open log joins the switcher"
+        );
 
         publisher.view_switch(&ViewTarget::Main);
         let d = doc();
-        assert!(!d.nodes.contains_key(&NodeId::new(crate::agent_view::NODE)), "main's thread is back");
-        assert_eq!(footer(&d), (vec!["main".to_owned(), "dir-finder-1".into()], None), "the log left with its view");
-        assert!(matches!(&d.nodes[&NodeId::new("input")].kind, NodeKind::Input { label: None, .. }));
+        assert!(
+            !d.nodes.contains_key(&NodeId::new(crate::agent_view::NODE)),
+            "main's thread is back"
+        );
+        assert_eq!(
+            footer(&d),
+            (vec!["main".to_owned(), "dir-finder-1".into()], None),
+            "the log left with its view"
+        );
+        assert!(matches!(
+            &d.nodes[&NodeId::new("input")].kind,
+            NodeKind::Input { label: None, .. }
+        ));
         publisher.ui_tasks(&tasks[2..]);
-        assert_eq!(footer(&doc()).0, Vec::<String>::new(), "only main's: no switcher");
+        assert_eq!(
+            footer(&doc()).0,
+            Vec::<String>::new(),
+            "only main's: no switcher"
+        );
     }
 
     /// Decision 0033 §1–§2: the switcher holds main, the agents that run and
@@ -2512,9 +2752,23 @@ mod agents_panel {
     fn the_switcher_holds_what_runs_and_the_open_view_with_their_states() {
         use orrery_proto::{NodeId, NodeKind, TaskKind, TaskState, ViewState};
         let (_hub, publisher) = declared();
-        let doc = || publisher.view.lock().unwrap().as_ref().unwrap().doc().clone();
+        let doc = || {
+            publisher
+                .view
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .doc()
+                .clone()
+        };
         let footer = || match &doc().nodes[&NodeId::new("footer")].kind {
-            NodeKind::Footer { views, view, view_states, .. } => (views.clone(), view.clone(), view_states.clone()),
+            NodeKind::Footer {
+                views,
+                view,
+                view_states,
+                ..
+            } => (views.clone(), view.clone(), view_states.clone()),
             _ => panic!("the footer"),
         };
         let agent = |id: &str, name: &str, state| {
@@ -2522,9 +2776,17 @@ mod agents_panel {
             t.agent = Some(name.into());
             t
         };
-        let states = |pairs: &[(&str, ViewState)]| pairs.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect::<std::collections::BTreeMap<_, _>>();
+        let states = |pairs: &[(&str, ViewState)]| {
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), *v))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
 
-        let mut tasks = vec![agent("t1", "sub-1", TaskState::Running), agent("t2", "sub-2", TaskState::Running)];
+        let mut tasks = vec![
+            agent("t1", "sub-1", TaskState::Running),
+            agent("t2", "sub-2", TaskState::Running),
+        ];
         publisher.ui_tasks(&tasks);
         publisher.view_switch(&ViewTarget::Agent("sub-1".into()));
         assert_eq!(
@@ -2539,33 +2801,64 @@ mod agents_panel {
         tasks[0].state = TaskState::Done;
         publisher.ui_tasks(&tasks);
         let (views, _, st) = footer();
-        assert_eq!(views, ["main", "sub-1", "sub-2"], "finished while open: it stays, in its place");
+        assert_eq!(
+            views,
+            ["main", "sub-1", "sub-2"],
+            "finished while open: it stays, in its place"
+        );
         assert_eq!(st["sub-1"], ViewState::Done);
 
         tasks[1].state = TaskState::Failed;
         publisher.ui_tasks(&tasks);
-        assert_eq!(footer().0, ["main", "sub-1"], "ended while nobody looked: gone at once");
+        assert_eq!(
+            footer().0,
+            ["main", "sub-1"],
+            "ended while nobody looked: gone at once"
+        );
 
         tasks.push(agent("t3", "sub-3", TaskState::Running));
         publisher.ui_tasks(&tasks);
         publisher.view_switch(&ViewTarget::Agent("sub-3".into()));
-        assert_eq!(footer().0, ["main", "sub-3"], "leaving a finished agent's view takes it out");
+        assert_eq!(
+            footer().0,
+            ["main", "sub-3"],
+            "leaving a finished agent's view takes it out"
+        );
 
         tasks[2].state = TaskState::Stopped;
         publisher.ui_tasks(&tasks);
-        assert_eq!(footer().2, states(&[("sub-3", ViewState::Stopped)]), "stopped by a person");
+        assert_eq!(
+            footer().2,
+            states(&[("sub-3", ViewState::Stopped)]),
+            "stopped by a person"
+        );
         tasks[2].state = TaskState::Killed;
         publisher.ui_tasks(&tasks);
-        assert_eq!(footer().2, states(&[("sub-3", ViewState::Failed)]), "a kill is a failure");
+        assert_eq!(
+            footer().2,
+            states(&[("sub-3", ViewState::Failed)]),
+            "a kill is a failure"
+        );
 
         publisher.view_switch(&ViewTarget::Agent("sub-2".into()));
-        assert_eq!(footer().0, ["main", "sub-2"], "a finished agent is reached again from the list");
+        assert_eq!(
+            footer().0,
+            ["main", "sub-2"],
+            "a finished agent is reached again from the list"
+        );
         assert_eq!(footer().2, states(&[("sub-2", ViewState::Failed)]));
 
         publisher.view_switch(&ViewTarget::Main);
-        assert_eq!(footer(), (Vec::new(), None, states(&[])), "nothing runs, main's on screen: no switcher");
+        assert_eq!(
+            footer(),
+            (Vec::new(), None, states(&[])),
+            "nothing runs, main's on screen: no switcher"
+        );
         let wire = serde_json::to_value(&doc().nodes[&NodeId::new("footer")]).unwrap();
-        assert!(wire.get("view_states").is_none(), "absent when empty: {wire}");
+        assert!(
+            wire.get("view_states").is_none(),
+            "absent when empty: {wire}"
+        );
     }
 
     /// Decision 0025 with 0026: an attached agent's block is drawn when its
@@ -2579,8 +2872,15 @@ mod agents_panel {
         publisher.agent_not_started("code-reviewer-1", "the brief failed");
         let got = wire(&hub);
         let id = orrery_ext_api::offer::surface_id("code-reviewer-1").to_string();
-        assert_eq!(got.matches(&format!("/surfaces/{id}")).count(), 2, "drawn, then replaced: {got}");
-        assert!(got.contains("writing its brief") && got.contains("the brief failed"), "{got}");
+        assert_eq!(
+            got.matches(&format!("/surfaces/{id}")).count(),
+            2,
+            "drawn, then replaced: {got}"
+        );
+        assert!(
+            got.contains("writing its brief") && got.contains("the brief failed"),
+            "{got}"
+        );
         assert!(
             !got.contains(&orrery_ext_api::offer::surface_id("sub-1").to_string()),
             "a background agent has no block"
@@ -2592,9 +2892,19 @@ mod agents_panel {
     #[test]
     fn a_budget_stop_names_the_flag_and_the_key() {
         let turns = stopped_by(orrery_proto::BudgetKind::Turns);
-        assert!(turns.contains("turns limit") && turns.contains("--max-turns") && turns.contains("[budget] maxTurns"), "{turns}");
+        assert!(
+            turns.contains("turns limit")
+                && turns.contains("--max-turns")
+                && turns.contains("[budget] maxTurns"),
+            "{turns}"
+        );
         let usd = stopped_by(orrery_proto::BudgetKind::Usd);
-        assert!(usd.contains("cost limit") && usd.contains("--budget") && usd.contains("[budget] maxUsd"), "{usd}");
+        assert!(
+            usd.contains("cost limit")
+                && usd.contains("--budget")
+                && usd.contains("[budget] maxUsd"),
+            "{usd}"
+        );
     }
 
     /// Decision 0014 §6: while agents close, the status says so.
@@ -2632,7 +2942,10 @@ mod agents_panel {
                 seen.push_str(&serde_json::to_string(&f).unwrap());
             }
         }
-        assert!(seen.contains("orrery.consent.request") && seen.contains("orrery.consent.resolved"), "{seen}");
+        assert!(
+            seen.contains("orrery.consent.request") && seen.contains("orrery.consent.resolved"),
+            "{seen}"
+        );
     }
 
     /// The first answer on the hub settles it.
@@ -2692,7 +3005,10 @@ mod agents_panel {
         let hub = publisher.hub().clone();
         let asking = tokio::spawn(async move { prompter.ask(&prompt(), 300).await });
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        assert!(hub.needs_you(), "the prompt is open while nobody is attached");
+        assert!(
+            hub.needs_you(),
+            "the prompt is open while nobody is attached"
+        );
         assert_eq!(asking.await.unwrap(), Asked::TimedOut);
     }
 
@@ -2749,7 +3065,10 @@ mod agents_panel {
             let Asked::Nobody(why) = prompter.ask(&prompt(), 60_000).await else {
                 panic!("{holder} has nobody")
             };
-            assert!(why.contains("no attached client can answer consent"), "{why}");
+            assert!(
+                why.contains("no attached client can answer consent"),
+                "{why}"
+            );
         }
     }
 }

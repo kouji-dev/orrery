@@ -288,7 +288,10 @@ fn a_loop_with_a_huge_cap_still_stops_at_the_budget() {
         &base(dir.path(), &["text-turn.jsonl"]),
         &["--json", "workflow", "run", &file],
     ));
-    assert!(started.elapsed() < std::time::Duration::from_secs(60), "it did not run 1000 times");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(60),
+        "it did not run 1000 times"
+    );
     assert_eq!(
         out.status.code(),
         Some(3),

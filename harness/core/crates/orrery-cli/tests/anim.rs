@@ -16,10 +16,16 @@ fn text(bytes: &[u8]) -> String {
 #[test]
 fn run_json_prints_no_definition() {
     let dir = common::workspace();
-    let out = orrery(&args(&base(dir.path(), &["text-turn.jsonl"]), &["run", "-p", "hi", "--json"]));
+    let out = orrery(&args(
+        &base(dir.path(), &["text-turn.jsonl"]),
+        &["run", "-p", "hi", "--json"],
+    ));
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     assert!(!event_types(&out.stdout).is_empty(), "it did stream events");
-    assert!(!text(&out.stdout).contains(ANIM), "no definition in the kernel's output");
+    assert!(
+        !text(&out.stdout).contains(ANIM),
+        "no definition in the kernel's output"
+    );
     assert!(!text(&out.stdout).contains("viewBox"));
 }
 
@@ -56,8 +62,24 @@ fn a_package_client_receives_the_definition_first() {
     let pkg = home.path().join(".orrery/extensions/acme-pkg");
     std::fs::create_dir_all(&pkg).unwrap();
     let draws = [
-        "layout", "banner", "thread", "message", "dock", "input", "footer", "status", "fullscreen",
-        "overlay", "consent", "trust", "toast", "retry", "update", "exit", "notify", "mode",
+        "layout",
+        "banner",
+        "thread",
+        "message",
+        "dock",
+        "input",
+        "footer",
+        "status",
+        "fullscreen",
+        "overlay",
+        "consent",
+        "trust",
+        "toast",
+        "retry",
+        "update",
+        "exit",
+        "notify",
+        "mode",
     ]
     .map(|d| format!("\"{d}\""))
     .join(", ");
@@ -71,14 +93,18 @@ fn a_package_client_receives_the_definition_first() {
     )
     .unwrap();
     std::fs::copy(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/client-pkg/client.mjs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/client-pkg/client.mjs"),
         pkg.join("client.mjs"),
     )
     .unwrap();
     std::fs::create_dir_all(home.path().join("ProgramData")).unwrap();
     let out_file = dir.path().join("client-out.json");
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
-        .args(args(&base(dir.path(), &["text-turn.jsonl"]), &["--ui", "acme"]))
+        .args(args(
+            &base(dir.path(), &["text-turn.jsonl"]),
+            &["--ui", "acme"],
+        ))
         .env("CLIENT_OUT", &out_file)
         .env("HOME", home.path())
         .env("USERPROFILE", home.path())
@@ -88,10 +114,18 @@ fn a_package_client_receives_the_definition_first() {
         .expect("runs");
     let stderr = text(&out.stderr);
     let seen: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(&out_file).unwrap_or_else(|e| panic!("the client wrote nothing ({e}): {stderr}")),
+        &std::fs::read_to_string(&out_file)
+            .unwrap_or_else(|e| panic!("the client wrote nothing ({e}): {stderr}")),
     )
     .unwrap();
-    assert_eq!(seen["anims"], serde_json::json!(["orrery"]), "once, by id: {seen}");
-    assert_eq!(seen["seqs"][0], 0, "before the session's own frames: {seen}");
+    assert_eq!(
+        seen["anims"],
+        serde_json::json!(["orrery"]),
+        "once, by id: {seen}"
+    );
+    assert_eq!(
+        seen["seqs"][0], 0,
+        "before the session's own frames: {seen}"
+    );
     let _ = orrery_in; // shared helper set; this file uses a subset
 }

@@ -141,8 +141,9 @@ fn unix_now() -> i64 {
 fn cloud_failed(e: &CloudError) -> ! {
     fail_with(
         Exit::Kernel,
-        &Report::failure(e.to_string())
-            .note("check the URL, and that the machine can reach it (`curl <cloud>/api/v1/health`)"),
+        &Report::failure(e.to_string()).note(
+            "check the URL, and that the machine can reach it (`curl <cloud>/api/v1/health`)",
+        ),
     )
 }
 
@@ -178,13 +179,16 @@ async fn pair(cloud: &Cloud, cli: &Cli, start: PairStart, what: &str) -> Issued 
             })
         );
     }
-    Report::success(format!("to pair {what}, approve the code {}", start.user_code))
-        .step("open", shown)
-        .note(format!(
-            "waiting for approval (the code lasts {} min; ^C to stop)",
-            (start.expires_in / 60).max(1)
-        ))
-        .eprint();
+    Report::success(format!(
+        "to pair {what}, approve the code {}",
+        start.user_code
+    ))
+    .step("open", shown)
+    .note(format!(
+        "waiting for approval (the code lasts {} min; ^C to stop)",
+        (start.expires_in / 60).max(1)
+    ))
+    .eprint();
     let mut interval = Duration::from_secs(start.interval.max(1));
     loop {
         tokio::time::sleep(interval).await;
@@ -235,10 +239,7 @@ pub async fn fetch_config(
     token: &str,
     dir: &Path,
 ) -> Result<orrery_config::cloud::Applied, String> {
-    let text = cloud
-        .node_config(token)
-        .await
-        .map_err(|e| e.to_string())?;
+    let text = cloud.node_config(token).await.map_err(|e| e.to_string())?;
     let user = orrery_config::layer::user_dir()
         .ok_or("no home directory for the user layer")?
         .join(orrery_config::CONFIG_FILE);
@@ -282,8 +283,14 @@ pub fn join(
                 fail_with(
                     Exit::Usage,
                     &Report::failure("join which relay?")
-                        .step("pair with a device code", "orrery node join https://<relay>")
-                        .step("a cloud instance", "orrery node join --env-file /etc/orrery/join.env"),
+                        .step(
+                            "pair with a device code",
+                            "orrery node join https://<relay>",
+                        )
+                        .step(
+                            "a cloud instance",
+                            "orrery node join --env-file /etc/orrery/join.env",
+                        ),
                 );
             };
             let cloud_url = cloud_of(relay, cloud).await;
@@ -297,7 +304,10 @@ pub fn join(
             (cloud_url, relay.trim().to_owned(), issued)
         };
         let Some(machine_id) = issued.machine_id.clone() else {
-            fail(Exit::Kernel, "the cloud issued a token without a machine id");
+            fail(
+                Exit::Kernel,
+                "the cloud issued a token without a machine id",
+            );
         };
         let enrolment = NodeCloud {
             cloud_url,
@@ -339,10 +349,7 @@ pub fn join(
                 if a.kept_local.is_empty() {
                     String::new()
                 } else {
-                    format!(
-                        "; kept what you typed here for {}",
-                        a.kept_local.join(", ")
-                    )
+                    format!("; kept what you typed here for {}", a.kept_local.join(", "))
                 }
             ));
         }
@@ -377,7 +384,10 @@ pub fn join(
             "orrery node down && orrery node up",
         )
     } else {
-        report.step("start the node; it dials the relay", "orrery node up --install")
+        report.step(
+            "start the node; it dials the relay",
+            "orrery node up --install",
+        )
     };
     report.eprint();
     Exit::Ok.exit()
@@ -403,7 +413,10 @@ pub fn login(cli: &Cli, relay: &str, cloud: Option<&str>, name: Option<&str>) ->
         }
     });
     let path = client_file().unwrap_or_else(|| {
-        fail(Exit::Usage, "no home directory to keep the sign-in in (set HOME or USERPROFILE)")
+        fail(
+            Exit::Usage,
+            "no home directory to keep the sign-in in (set HOME or USERPROFILE)",
+        )
     });
     write_json(&path, &saved).unwrap_or_else(|e| fail(Exit::Kernel, e));
     if cli.json {
@@ -414,7 +427,10 @@ pub fn login(cli: &Cli, relay: &str, cloud: Option<&str>, name: Option<&str>) ->
     }
     Report::success("signed in to Orrery Cloud")
         .step("see your machines", "orrery machines")
-        .step("attach to a session on one", "orrery attach <machine>/<session>")
+        .step(
+            "attach to a session on one",
+            "orrery attach <machine>/<session>",
+        )
         .eprint();
     Exit::Ok.exit()
 }
@@ -509,7 +525,10 @@ pub fn machines(cli: &Cli) -> ! {
             .eprint();
         Exit::Ok.exit()
     }
-    println!("{:<24} {:<8} {:<8} {:>8}  ID", "NAME", "PRESENCE", "OS", "ACTIVE");
+    println!(
+        "{:<24} {:<8} {:<8} {:>8}  ID",
+        "NAME", "PRESENCE", "OS", "ACTIVE"
+    );
     for m in rows {
         println!(
             "{:<24} {:<8} {:<8} {:>8}  {}",
@@ -528,7 +547,10 @@ pub fn sessions(cli: &Cli) -> ! {
     let login = signed_in();
     let (body, machines) = runtime().block_on(async {
         let api = Cloud::new(&login.cloud_url);
-        let body = api.sessions(&login.token).await.unwrap_or_else(|e| person_call(&e));
+        let body = api
+            .sessions(&login.token)
+            .await
+            .unwrap_or_else(|e| person_call(&e));
         let machines = api.machines(&login.token).await.unwrap_or_default();
         (body, machines)
     });
@@ -583,18 +605,40 @@ impl Drop for Joined {
     }
 }
 
-/// A fresh node token for a signature by the node's key; saved.
+/// Sign in with the node's key over the control plane's challenge; the
+/// token it answers with (the held one while valid, else its replacement) is
+/// saved. A control plane without challenges gets the pre-nonce signature.
 async fn reauth(cloud: &Cloud, key: &NodeKey, dir: &Path, machine_id: &str) -> Option<String> {
+    let current = node_cloud(dir).map(|saved| saved.token);
+    let nonce = match cloud.node_auth_challenge().await {
+        Ok(challenge) => challenge.map(|c| c.nonce),
+        Err(e) => {
+            tracing::warn!(error = %e, "the node could not get a sign-in challenge; it tries again");
+            return None;
+        }
+    };
     let ts = unix_now();
-    let sig = base64::engine::general_purpose::STANDARD
-        .encode(key.sign(format!("orrery-node-auth:{machine_id}:{ts}").as_bytes()));
-    match cloud.node_auth(machine_id, ts, &sig).await {
+    let message = match &nonce {
+        Some(nonce) => orrery_relay::node_auth_message(nonce, machine_id, ts),
+        None => format!("orrery-node-auth:{machine_id}:{ts}"),
+    };
+    let sig = base64::engine::general_purpose::STANDARD.encode(key.sign(message.as_bytes()));
+    match cloud
+        .node_auth(machine_id, ts, nonce.as_deref(), &sig, current.as_deref())
+        .await
+    {
         Ok(issued) => {
-            if let Some(mut saved) = node_cloud(dir) {
+            if let Some(mut saved) = node_cloud(dir)
+                && saved.token != issued.access_token
+            {
                 saved.token.clone_from(&issued.access_token);
                 let _ = write_json(&node_cloud_file(dir), &saved);
             }
             Some(issued.access_token)
+        }
+        Err(e) if e.code() == Some("clock_skew") => {
+            tracing::warn!(error = %e, "the node could not sign in: check the machine clock");
+            None
         }
         Err(e) => {
             tracing::warn!(error = %e, "the node could not renew its token; pair again with `orrery node join`");
@@ -634,8 +678,12 @@ pub fn start(
             enrolment.machine_id.clone(),
         );
         Arc::new(move || {
-            let (cloud, key, dir, machine) =
-                (cloud.clone(), Arc::clone(&key), dir.clone(), machine.clone());
+            let (cloud, key, dir, machine) = (
+                cloud.clone(),
+                Arc::clone(&key),
+                dir.clone(),
+                machine.clone(),
+            );
             Box::pin(async move { reauth(&cloud, &key, &dir, &machine).await })
                 as std::pin::Pin<Box<dyn std::future::Future<Output = Option<String>> + Send>>
         })
@@ -801,7 +849,12 @@ pub async fn run_commands(cloud: &Cloud, token: &str, sessions: &Arc<Sessions>) 
     for c in list["commands"].as_array().cloned().unwrap_or_default() {
         let Some(id) = c["id"].as_str() else { continue };
         let session = c["session_id"].as_str().map(str::to_owned);
-        let text = |k: &str| c["args"][k].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+        let text = |k: &str| {
+            c["args"][k]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        };
         let failed: Option<String> = match c["kind"].as_str() {
             Some("start_session") => {
                 let spec = orrery_transport::node::NewSession {
@@ -814,7 +867,8 @@ pub async fn run_commands(cloud: &Cloud, token: &str, sessions: &Arc<Sessions>) 
                 // Until it is in the table, an early attach is told this.
                 let id = spec.session.clone();
                 if let Some(id) = &id {
-                    crate::cmd::node_limits::starting().begin(id, "its start was fetched; starting it");
+                    crate::cmd::node_limits::starting()
+                        .begin(id, "its start was fetched; starting it");
                 }
                 let failed = sessions.start(spec).await.err();
                 if let Some(id) = &id {
@@ -828,7 +882,9 @@ pub async fn run_commands(cloud: &Cloud, token: &str, sessions: &Arc<Sessions>) 
             Some("logs") => {
                 // The lines after `since`, the container's `serve` stderr read first.
                 let Some(s) = session else {
-                    let _ = cloud.node_ack(token, id, Some("logs names no session")).await;
+                    let _ = cloud
+                        .node_ack(token, id, Some("logs names no session"))
+                        .await;
                     continue;
                 };
                 let activity = crate::cmd::node_sessions::activity();
@@ -857,7 +913,9 @@ pub async fn run_commands(cloud: &Cloud, token: &str, sessions: &Arc<Sessions>) 
                     tracing::warn!(command = id, error = %e, "could not acknowledge the restart");
                 }
                 if !crate::cmd::node::request_restart(sessions) {
-                    tracing::warn!("asked to restart, but this node cannot be stopped over the wire");
+                    tracing::warn!(
+                        "asked to restart, but this node cannot be stopped over the wire"
+                    );
                 }
                 return;
             }
@@ -1013,13 +1071,37 @@ mod tests {
             metrics: None,
         };
         let was = |s: &str, n: bool| (s.to_owned(), n);
-        assert_eq!(notice(Some(&was("running", false)), &r("waiting", true), 0), Some("needs"));
-        assert_eq!(notice(Some(&was("running", false)), &r("waiting", true), 1), None, "someone is attached");
-        assert_eq!(notice(Some(&was("waiting", true)), &r("waiting", true), 0), None, "once");
-        assert_eq!(notice(Some(&was("running", false)), &r("done", false), 0), Some("done"));
-        assert_eq!(notice(Some(&was("idle", false)), &r("done", false), 0), None);
-        assert_eq!(notice(Some(&was("running", false)), &r("failed", false), 0), Some("failed"));
-        assert_eq!(notice(None, &r("waiting", true), 0), Some("needs"), "a new session that waits");
+        assert_eq!(
+            notice(Some(&was("running", false)), &r("waiting", true), 0),
+            Some("needs")
+        );
+        assert_eq!(
+            notice(Some(&was("running", false)), &r("waiting", true), 1),
+            None,
+            "someone is attached"
+        );
+        assert_eq!(
+            notice(Some(&was("waiting", true)), &r("waiting", true), 0),
+            None,
+            "once"
+        );
+        assert_eq!(
+            notice(Some(&was("running", false)), &r("done", false), 0),
+            Some("done")
+        );
+        assert_eq!(
+            notice(Some(&was("idle", false)), &r("done", false), 0),
+            None
+        );
+        assert_eq!(
+            notice(Some(&was("running", false)), &r("failed", false), 0),
+            Some("failed")
+        );
+        assert_eq!(
+            notice(None, &r("waiting", true), 0),
+            Some("needs"),
+            "a new session that waits"
+        );
     }
 
     #[test]
@@ -1032,6 +1114,10 @@ mod tests {
         assert_eq!(pick_machine(&all, "laptop").unwrap()["id"], "m-1");
         assert_eq!(pick_machine(&all, "m-3").unwrap()["id"], "m-3");
         assert!(pick_machine(&all, "box").unwrap_err().contains("by its id"));
-        assert!(pick_machine(&all, "nope").unwrap_err().contains("orrery machines"));
+        assert!(
+            pick_machine(&all, "nope")
+                .unwrap_err()
+                .contains("orrery machines")
+        );
     }
 }

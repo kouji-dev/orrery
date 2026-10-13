@@ -61,13 +61,26 @@ fn serve(dir: &std::path::Path, home: &std::path::Path) -> Served {
         let mut sink = String::new();
         let _ = err.read_to_string(&mut sink);
     });
-    Served { child, http: http.trim().to_owned(), session }
+    Served {
+        child,
+        http: http.trim().to_owned(),
+        session,
+    }
 }
 
 /// A watcher whose stdout is collected as it arrives.
 fn watch(dir: &std::path::Path, http: &str, home: &std::path::Path) -> (Child, Arc<Mutex<String>>) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
-        .args(["--workspace", &dir.display().to_string(), "attach", http, "--ui", "json", "--since", "0"])
+        .args([
+            "--workspace",
+            &dir.display().to_string(),
+            "attach",
+            http,
+            "--ui",
+            "json",
+            "--since",
+            "0",
+        ])
         .env("HOME", home)
         .env("USERPROFILE", home)
         .env("ProgramData", home.join("ProgramData"))
@@ -91,8 +104,16 @@ fn watch(dir: &std::path::Path, http: &str, home: &std::path::Path) -> (Child, A
 
 /// A raw HTTP client that **declares what it draws** in its attach (plan 36 gap
 /// 3, decision 0041 §2): `GET /events?client=..&draws=..`, read as it arrives.
-fn watch_declared(http: &str, name: &str, draws: &[&str]) -> (std::net::TcpStream, Arc<Mutex<String>>) {
-    let host = http.trim_start_matches("http://").split('/').next().unwrap();
+fn watch_declared(
+    http: &str,
+    name: &str,
+    draws: &[&str],
+) -> (std::net::TcpStream, Arc<Mutex<String>>) {
+    let host = http
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .unwrap();
     let mut socket = std::net::TcpStream::connect(host).expect("HTTP answers");
     write!(
         socket,
@@ -115,8 +136,24 @@ fn watch_declared(http: &str, name: &str, draws: &[&str]) -> (std::net::TcpStrea
 
 /// Every Tier 1 element is required (plan 36 scope change, 2026-09-30).
 const TO_RUN: &[&str] = &[
-    "layout", "banner", "thread", "message", "dock", "input", "footer", "status", "fullscreen",
-    "overlay", "consent", "trust", "toast", "retry", "update", "exit", "notify", "mode",
+    "layout",
+    "banner",
+    "thread",
+    "message",
+    "dock",
+    "input",
+    "footer",
+    "status",
+    "fullscreen",
+    "overlay",
+    "consent",
+    "trust",
+    "toast",
+    "retry",
+    "update",
+    "exit",
+    "notify",
+    "mode",
 ];
 
 fn draws_with(extra: &[&'static str]) -> Vec<&'static str> {
@@ -124,7 +161,11 @@ fn draws_with(extra: &[&'static str]) -> Vec<&'static str> {
 }
 
 fn post_control(http: &str, body: &serde_json::Value) -> String {
-    let host = http.trim_start_matches("http://").split('/').next().unwrap();
+    let host = http
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .unwrap();
     let body = body.to_string();
     let mut socket = std::net::TcpStream::connect(host).expect("HTTP answers");
     write!(
@@ -145,7 +186,10 @@ fn wait_for(what: &str, seen: &Arc<Mutex<String>>, needle: &str) -> String {
         if text.contains(needle) {
             return text;
         }
-        assert!(started.elapsed() < Duration::from_secs(30), "no {what} in: {text}");
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "no {what} in: {text}"
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
 }
@@ -182,7 +226,10 @@ fn prompt_id(seen: &str) -> String {
         .expect("a request frame");
     let line = line.trim().strip_prefix("data:").unwrap_or(line).trim();
     let v: serde_json::Value = serde_json::from_str(line).unwrap();
-    v["value"]["prompt"]["id"].as_str().expect("a prompt id").to_owned()
+    v["value"]["prompt"]["id"]
+        .as_str()
+        .expect("a prompt id")
+        .to_owned()
 }
 
 #[test]
@@ -195,15 +242,30 @@ fn the_prompt_reaches_the_attached_client_and_the_answer_settles_it() {
 
     submit(&served);
     let text = wait_for("consent request", &seen, "orrery.consent.request");
-    assert!(text.contains("write(./docs/**)"), "the prompt names the rule: {text}");
-    assert!(text.contains("deadline_ms"), "and carries its deadline: {text}");
-    assert!(!dir.path().join("docs/notes.md").exists(), "the write waits");
+    assert!(
+        text.contains("write(./docs/**)"),
+        "the prompt names the rule: {text}"
+    );
+    assert!(
+        text.contains("deadline_ms"),
+        "and carries its deadline: {text}"
+    );
+    assert!(
+        !dir.path().join("docs/notes.md").exists(),
+        "the write waits"
+    );
 
     let reply = answer(&served, &prompt_id(&text), "allow-once");
     assert!(reply.contains("true"), "the answer was accepted: {reply}");
     let text = wait_for("run end", &seen, "RUN_FINISHED");
-    assert!(dir.path().join("docs/notes.md").exists(), "allow once wrote the file");
-    assert!(text.contains("orrery.consent.resolved"), "every client is told it settled: {text}");
+    assert!(
+        dir.path().join("docs/notes.md").exists(),
+        "allow once wrote the file"
+    );
+    assert!(
+        text.contains("orrery.consent.resolved"),
+        "every client is told it settled: {text}"
+    );
     drop(watcher);
 }
 
@@ -290,7 +352,10 @@ fn with_nobody_attached_the_ask_is_denied_at_once() {
     // the 60 s deadline.
     let (mut watcher, seen) = watch(dir.path(), &served.http, home.path());
     let text = wait_for("the denial", &seen, "no attached client can answer consent");
-    assert!(!text.contains("orrery.consent.request"), "nobody was asked: {text}");
+    assert!(
+        !text.contains("orrery.consent.request"),
+        "nobody was asked: {text}"
+    );
     let _ = watcher.kill();
 }
 
@@ -306,8 +371,14 @@ fn a_client_that_declared_nothing_cannot_answer() {
 
     submit(&served);
     let text = wait_for("the denial", &seen, "no attached client can answer consent");
-    assert!(text.contains("declared what it draws") || text.contains("declared no"), "{text}");
-    assert!(!text.contains("orrery.consent.request"), "nobody was asked: {text}");
+    assert!(
+        text.contains("declared what it draws") || text.contains("declared no"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("orrery.consent.request"),
+        "nobody was asked: {text}"
+    );
     assert!(!dir.path().join("docs/notes.md").exists());
     let _ = watcher.kill();
 }

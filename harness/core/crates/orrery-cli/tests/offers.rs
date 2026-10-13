@@ -15,19 +15,40 @@ const DECLARED: &str = "[extensions.theme]\ndefault = \"dark\"\n";
 fn a_table_alone_declares_what_ext_show_lists() {
     let home = home_with(DECLARED);
     let dir = common::workspace();
-    let out = orrery_in(home.path(), &args(&quiet(dir.path()), &["ext", "show", "theme"]));
+    let out = orrery_in(
+        home.path(),
+        &args(&quiet(dir.path()), &["ext", "show", "theme"]),
+    );
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     // Tools with their commands (decision 0020), and state; no actions.
-    for want in ["TOOLS", "toggle  /theme toggle", "show  /theme", "set  ", "STATE", "current  public", "history  private"] {
+    for want in [
+        "TOOLS",
+        "toggle  /theme toggle",
+        "show  /theme",
+        "set  ",
+        "STATE",
+        "current  public",
+        "history  private",
+    ] {
         assert!(text.contains(want), "missing `{want}`:\n{text}");
     }
 
     let bare = home_with("");
-    let out = orrery_in(bare.path(), &args(&quiet(dir.path()), &["ext", "show", "theme"]));
+    let out = orrery_in(
+        bare.path(),
+        &args(&quiet(dir.path()), &["ext", "show", "theme"]),
+    );
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("registered nothing"), "{err}");
-    assert!(err.contains("[extensions.theme]"), "says how to declare it: {err}");
+    assert!(
+        err.contains("[extensions.theme]"),
+        "says how to declare it: {err}"
+    );
 }
 
 /// The old spelling still works this release, and says what to write instead.
@@ -35,7 +56,10 @@ fn a_table_alone_declares_what_ext_show_lists() {
 fn the_old_array_spelling_warns_with_the_table_to_write() {
     let home = home_with("extensions = [\"theme\"]\n");
     let dir = common::workspace();
-    let out = orrery_in(home.path(), &args(&quiet(dir.path()), &["ext", "show", "theme"]));
+    let out = orrery_in(
+        home.path(),
+        &args(&quiet(dir.path()), &["ext", "show", "theme"]),
+    );
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("write [extensions.theme] instead"), "{err}");
 }
@@ -46,7 +70,10 @@ fn the_old_array_spelling_warns_with_the_table_to_write() {
 fn a_bad_parameter_is_named() {
     let home = home_with("[extensions.theme]\ndefault = \"pink\"\n");
     let dir = common::workspace();
-    let out = orrery_in(home.path(), &args(&quiet(dir.path()), &["ext", "show", "theme"]));
+    let out = orrery_in(
+        home.path(),
+        &args(&quiet(dir.path()), &["ext", "show", "theme"]),
+    );
     let all = format!(
         "{}{}",
         String::from_utf8_lossy(&out.stdout),
@@ -75,10 +102,20 @@ fn an_agent_calls_an_extensions_tool_in_a_run() {
     .unwrap();
     let calling = calling.display().to_string();
     let base = base(dir.path(), &[&calling, "text-turn.jsonl"]);
-    let out = orrery_in(home.path(), &args(&base, &["run", "-p", "toggle the theme", "--json"]));
+    let out = orrery_in(
+        home.path(),
+        &args(&base, &["run", "-p", "toggle the theme", "--json"]),
+    );
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
-    assert!(text.contains("theme is now light"), "the action ran and answered: {text}");
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        text.contains("theme is now light"),
+        "the action ran and answered: {text}"
+    );
 }
 
 /// A driver name nothing registered fails the build, naming what to fix.
@@ -107,7 +144,12 @@ fn piped_in(home: &std::path::Path, args: &[String], line: &str) -> std::process
         .stderr(Stdio::piped())
         .spawn()
         .expect("the orrery binary runs");
-    child.stdin.take().expect("stdin").write_all(line.as_bytes()).expect("writable");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(line.as_bytes())
+        .expect("writable");
     child.wait_with_output().expect("it finishes")
 }
 
@@ -120,15 +162,28 @@ fn slash_theme_says_the_theme_and_toggle_switches_it_down_a_pipe() {
     let base = base(dir.path(), &["text-turn.jsonl"]);
     let out = piped_in(home.path(), &base, "/theme\n");
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(text.contains("theme: dark"), "it says the theme: {text}");
 
     let out = piped_in(home.path(), &base, "/theme toggle\n");
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(text.contains("theme is now light"), "toggle switches it: {text}");
+    assert!(
+        text.contains("theme is now light"),
+        "toggle switches it: {text}"
+    );
 
     let out = piped_in(home.path(), &base, "/theme pink\n");
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(text.contains("/theme toggle"), "a wrong argument says what to type: {text}");
-    assert!(text.contains("takes nothing after its name"), "and why: {text}");
+    assert!(
+        text.contains("/theme toggle"),
+        "a wrong argument says what to type: {text}"
+    );
+    assert!(
+        text.contains("takes nothing after its name"),
+        "and why: {text}"
+    );
 }

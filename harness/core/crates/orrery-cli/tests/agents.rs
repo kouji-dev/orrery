@@ -65,7 +65,12 @@ fn piped_in(home: &std::path::Path, args: &[String], lines: &str) -> std::proces
         .stderr(Stdio::piped())
         .spawn()
         .expect("the orrery binary runs");
-    child.stdin.take().expect("stdin").write_all(lines.as_bytes()).expect("writable");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(lines.as_bytes())
+        .expect("writable");
     child.wait_with_output().expect("it finishes")
 }
 
@@ -77,15 +82,37 @@ fn piped_in(home: &std::path::Path, args: &[String], lines: &str) -> std::proces
 fn the_main_agent_runs_an_agent_attached_and_gets_its_result() {
     let home = agents_home();
     let dir = common::workspace();
-    let first = calling(dir.path(), &serde_json::json!({ "name": "code-reviewer", "task": "review the diff" }));
+    let first = calling(
+        dir.path(),
+        &serde_json::json!({ "name": "code-reviewer", "task": "review the diff" }),
+    );
     let review = reviewing(dir.path());
-    let base = base(dir.path(), &[&first, "text-turn.jsonl", &review, "text-turn.jsonl"]);
-    let out = orrery_in(home.path(), &args(&base, &["run", "-p", "review my code", "--json"]));
+    let base = base(
+        dir.path(),
+        &[&first, "text-turn.jsonl", &review, "text-turn.jsonl"],
+    );
+    let out = orrery_in(
+        home.path(),
+        &args(&base, &["run", "-p", "review my code", "--json"]),
+    );
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
-    assert!(text.contains("[code-reviewer-1 done]"), "the result names the agent: {text}");
-    assert!(text.contains("Two findings: the retry never backs off."), "its text: {text}");
-    assert!(text.contains("orrery.agent-result"), "with the block to draw: {text}");
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        text.contains("[code-reviewer-1 done]"),
+        "the result names the agent: {text}"
+    );
+    assert!(
+        text.contains("Two findings: the retry never backs off."),
+        "its text: {text}"
+    );
+    assert!(
+        text.contains("orrery.agent-result"),
+        "with the block to draw: {text}"
+    );
 }
 
 /// An unknown agent is refused, naming the ones there are.
@@ -93,11 +120,20 @@ fn the_main_agent_runs_an_agent_attached_and_gets_its_result() {
 fn an_unknown_agent_is_refused_naming_the_ones_there_are() {
     let home = agents_home();
     let dir = common::workspace();
-    let first = calling(dir.path(), &serde_json::json!({ "name": "writer", "task": "x" }));
+    let first = calling(
+        dir.path(),
+        &serde_json::json!({ "name": "writer", "task": "x" }),
+    );
     let base = base(dir.path(), &[&first, "text-turn.jsonl"]);
-    let out = orrery_in(home.path(), &args(&base, &["run", "-p", "write it", "--json"]));
+    let out = orrery_in(
+        home.path(),
+        &args(&base, &["run", "-p", "write it", "--json"]),
+    );
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(text.contains("writer") && text.contains("code-reviewer"), "{text}");
+    assert!(
+        text.contains("writer") && text.contains("code-reviewer"),
+        "{text}"
+    );
 }
 
 /// A person's command, down a pipe: `/code-reviewer <task>` runs the agent
@@ -111,11 +147,21 @@ fn a_persons_command_runs_the_agent_attached_to_the_main_thread() {
     let base = base(dir.path(), &[&review]);
     let out = piped_in(home.path(), &base, "/code-reviewer review the diff\n");
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(text.contains("orrery.agent-result"), "the block: {text}");
     assert!(text.contains("Two findings"), "what it found: {text}");
-    let text = String::from_utf8_lossy(&piped_in(home.path(), &base, "/agents run code-reviewer the tests\n").stdout).into_owned();
-    assert!(text.contains("orrery.agent-result"), "`/agents run` reaches it too: {text}");
+    let text = String::from_utf8_lossy(
+        &piped_in(home.path(), &base, "/agents run code-reviewer the tests\n").stdout,
+    )
+    .into_owned();
+    assert!(
+        text.contains("orrery.agent-result"),
+        "`/agents run` reaches it too: {text}"
+    );
 }
 
 /// `ext show agents` and `/agents` list what the file declared; `/agents
@@ -124,16 +170,33 @@ fn a_persons_command_runs_the_agent_attached_to_the_main_thread() {
 fn agents_are_listed_and_created_from_the_file_alone() {
     let home = agents_home();
     let dir = common::workspace();
-    let out = orrery_in(home.path(), &args(&common::quiet(dir.path()), &["ext", "show", "agents"]));
+    let out = orrery_in(
+        home.path(),
+        &args(&common::quiet(dir.path()), &["ext", "show", "agents"]),
+    );
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
-    for want in ["code-reviewer", "/code-reviewer", "/agents", "/agents create", "/agents run"] {
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    for want in [
+        "code-reviewer",
+        "/code-reviewer",
+        "/agents",
+        "/agents create",
+        "/agents run",
+    ] {
         assert!(text.contains(want), "missing `{want}`:\n{text}");
     }
 
     let base = base(dir.path(), &["text-turn.jsonl"]);
-    let text = String::from_utf8_lossy(&piped_in(home.path(), &base, "/agents\n").stdout).into_owned();
-    assert!(text.contains("code-reviewer") && text.contains("builtin.bash(readonly)"), "{text}");
+    let text =
+        String::from_utf8_lossy(&piped_in(home.path(), &base, "/agents\n").stdout).into_owned();
+    assert!(
+        text.contains("code-reviewer") && text.contains("builtin.bash(readonly)"),
+        "{text}"
+    );
 
     let line = "/agents create {\"name\":\"doc-writer\",\"description\":\"Writes docs\",\"system_prompt\":\"You write docs.\"}\n";
     let out = piped_in(home.path(), &base, line);
@@ -141,15 +204,30 @@ fn agents_are_listed_and_created_from_the_file_alone() {
     let path = home.path().join(".orrery/agents/doc-writer.md");
     assert!(path.exists(), "written: {text}");
     let written = std::fs::read_to_string(&path).unwrap();
-    assert!(written.contains("description: Writes docs") && written.contains("You write docs."), "{written}");
-    let text = String::from_utf8_lossy(&piped_in(home.path(), &base, "/agents\n").stdout).into_owned();
-    assert!(text.contains("doc-writer"), "the next session has it: {text}");
+    assert!(
+        written.contains("description: Writes docs") && written.contains("You write docs."),
+        "{written}"
+    );
+    let text =
+        String::from_utf8_lossy(&piped_in(home.path(), &base, "/agents\n").stdout).into_owned();
+    assert!(
+        text.contains("doc-writer"),
+        "the next session has it: {text}"
+    );
 }
 
 /// One model pass: `calls` (tool name, input) in order, or a closing `text`.
-fn pass(dir: &std::path::Path, file: &str, calls: &[(&str, serde_json::Value)], text: Option<&str>) -> String {
+fn pass(
+    dir: &std::path::Path,
+    file: &str,
+    calls: &[(&str, serde_json::Value)],
+    text: Option<&str>,
+) -> String {
     let path = dir.join(file);
-    let mut out = format!("{{\"t\":\"started\",\"id\":\"msg_{}\"}}\n", file.trim_end_matches(".jsonl"));
+    let mut out = format!(
+        "{{\"t\":\"started\",\"id\":\"msg_{}\"}}\n",
+        file.trim_end_matches(".jsonl")
+    );
     for (i, (name, input)) in calls.iter().enumerate() {
         let call = format!("0192f3a0-0000-7000-8000-0000000000{:02x}", 0xa0 + i);
         let fragment = serde_json::to_string(&input.to_string()).unwrap();
@@ -184,20 +262,43 @@ fn the_agent_creator_writes_a_whole_agent_file() {
     let write = pass(
         dir.path(),
         "write.jsonl",
-        &[("agents.write", serde_json::json!({ "name": "mycode-reviewer", "where": "user", "content": MYCODE }))],
+        &[(
+            "agents.write",
+            serde_json::json!({ "name": "mycode-reviewer", "where": "user", "content": MYCODE }),
+        )],
         None,
     );
-    let report = pass(dir.path(), "report.jsonl", &[], Some("Saved mycode-reviewer. Run it with /mycode-reviewer <task>."));
+    let report = pass(
+        dir.path(),
+        "report.jsonl",
+        &[],
+        Some("Saved mycode-reviewer. Run it with /mycode-reviewer <task>."),
+    );
     let base = base(dir.path(), &[&write, &report]);
     let out = piped_in(home.path(), &base, "/agents create mycode-reviewer\n");
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let path = home.path().join(".orrery/agents/mycode-reviewer.md");
-    assert_eq!(std::fs::read_to_string(&path).expect(&text), MYCODE, "written whole");
-    assert!(text.contains("orrery.agent-result") && text.contains("agent-creator"), "its block: {text}");
+    assert_eq!(
+        std::fs::read_to_string(&path).expect(&text),
+        MYCODE,
+        "written whole"
+    );
+    assert!(
+        text.contains("orrery.agent-result") && text.contains("agent-creator"),
+        "its block: {text}"
+    );
     assert!(text.contains("/mycode-reviewer"), "how to run it: {text}");
-    let listed = String::from_utf8_lossy(&piped_in(home.path(), &base, "/agents\n").stdout).into_owned();
-    assert!(listed.contains("mycode-reviewer"), "the next session has it: {listed}");
+    let listed =
+        String::from_utf8_lossy(&piped_in(home.path(), &base, "/agents\n").stdout).into_owned();
+    assert!(
+        listed.contains("mycode-reviewer"),
+        "the next session has it: {listed}"
+    );
 }
 
 /// A file that would not load is refused with the loader's own words, and
@@ -209,23 +310,38 @@ fn a_refused_file_goes_back_to_the_agent_creator_to_fix() {
     let bad = pass(
         dir.path(),
         "bad.jsonl",
-        &[("agents.write", serde_json::json!({ "name": "fixer", "where": "user", "content": "---\nname: fixer\ncolour: red\n---\nYou fix.\n" }))],
+        &[(
+            "agents.write",
+            serde_json::json!({ "name": "fixer", "where": "user", "content": "---\nname: fixer\ncolour: red\n---\nYou fix.\n" }),
+        )],
         None,
     );
     let good = pass(
         dir.path(),
         "good.jsonl",
-        &[("agents.write", serde_json::json!({ "name": "fixer", "where": "user", "content": "---\nname: fixer\ndescription: Fixes things. Use when asked to fix.\n---\nYou fix.\n" }))],
+        &[(
+            "agents.write",
+            serde_json::json!({ "name": "fixer", "where": "user", "content": "---\nname: fixer\ndescription: Fixes things. Use when asked to fix.\n---\nYou fix.\n" }),
+        )],
         None,
     );
-    let report = pass(dir.path(), "report.jsonl", &[], Some("Saved fixer: /fixer <task>."));
+    let report = pass(
+        dir.path(),
+        "report.jsonl",
+        &[],
+        Some("Saved fixer: /fixer <task>."),
+    );
     let base = base(dir.path(), &[&bad, &good, &report]);
     let out = piped_in(home.path(), &base, "/agents create fixer\n");
     let text = String::from_utf8_lossy(&out.stdout);
     // Its own steps stay inside it: only its result reaches the pipe. The
     // refusal's words are the unit tests'; here, only the fixed file lands.
-    let written = std::fs::read_to_string(home.path().join(".orrery/agents/fixer.md")).expect(&text);
-    assert!(written.contains("description: Fixes things"), "the fixed file: {written}");
+    let written =
+        std::fs::read_to_string(home.path().join(".orrery/agents/fixer.md")).expect(&text);
+    assert!(
+        written.contains("description: Fixes things"),
+        "the fixed file: {written}"
+    );
 }
 
 /// The agent-creator asks "global or local?" with `agents.ask-person`: down a pipe
@@ -241,17 +357,28 @@ fn the_agent_creator_asks_the_person_through_the_session() {
     let ask = pass(
         dir.path(),
         "ask.jsonl",
-        &[("agents.ask-person", serde_json::json!({ "question": "Global or local?", "choices": ["global", "local"] }))],
+        &[(
+            "agents.ask-person",
+            serde_json::json!({ "question": "Global or local?", "choices": ["global", "local"] }),
+        )],
         None,
     );
     let content = MYCODE.replace("mycode-reviewer", "local-reviewer");
     let write = pass(
         dir.path(),
         "write.jsonl",
-        &[("agents.write", serde_json::json!({ "name": "local-reviewer", "where": "workspace", "content": content }))],
+        &[(
+            "agents.write",
+            serde_json::json!({ "name": "local-reviewer", "where": "workspace", "content": content }),
+        )],
         None,
     );
-    let report = pass(dir.path(), "report.jsonl", &[], Some("Saved local-reviewer in this project."));
+    let report = pass(
+        dir.path(),
+        "report.jsonl",
+        &[],
+        Some("Saved local-reviewer in this project."),
+    );
     let base = base(dir.path(), &[&ask, &write, &report]);
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
         .args(&base)
@@ -281,13 +408,23 @@ fn the_agent_creator_asks_the_person_through_the_session() {
         seen.push_str(&l);
         seen.push('\n');
         let event: serde_json::Value = serde_json::from_str(&l).unwrap_or_default();
-        let id = event["delta"].as_array().into_iter().flatten().find_map(|op| {
-            let v = &op["value"];
-            (v["status"] == "pending" && v["kind"]["t"] == "question")
-                .then(|| op["path"].as_str().unwrap_or_default().trim_start_matches("/surfaces/").to_owned())
-        });
+        let id = event["delta"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find_map(|op| {
+                let v = &op["value"];
+                (v["status"] == "pending" && v["kind"]["t"] == "question").then(|| {
+                    op["path"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .trim_start_matches("/surfaces/")
+                        .to_owned()
+                })
+            });
         if let Some(id) = id {
-            let answer = serde_json::json!({ "intent": { "surface": id, "value": { "choice": "local" } } });
+            let answer =
+                serde_json::json!({ "intent": { "surface": id, "value": { "choice": "local" } } });
             writeln!(stdin, "{answer}").expect("the answer");
             stdin.flush().expect("flushed");
             answered = true;
@@ -311,8 +448,14 @@ fn the_agent_creator_asks_the_person_through_the_session() {
     }
     assert!(answered, "no question came up:\n{seen}");
     assert!(seen.contains("Global or local?"), "{seen}");
-    assert!(seen.contains("\"local\""), "the answer went back to it: {seen}");
-    assert!(dir.path().join(".orrery/agents/local-reviewer.md").exists(), "written where the person said:\n{seen}");
+    assert!(
+        seen.contains("\"local\""),
+        "the answer went back to it: {seen}"
+    );
+    assert!(
+        dir.path().join(".orrery/agents/local-reviewer.md").exists(),
+        "written where the person said:\n{seen}"
+    );
 }
 
 /// Non-interactive: a question with nobody to answer is refused, saying
@@ -324,14 +467,27 @@ fn a_question_with_nobody_to_answer_is_refused() {
     let ask = pass(
         dir.path(),
         "ask.jsonl",
-        &[("agents.ask-person", serde_json::json!({ "question": "Global or local?", "choices": ["global", "local"] }))],
+        &[(
+            "agents.ask-person",
+            serde_json::json!({ "question": "Global or local?", "choices": ["global", "local"] }),
+        )],
         None,
     );
     let base = base(dir.path(), &[&ask, "text-turn.jsonl"]);
-    let out = orrery_in(home.path(), &args(&base, &["run", "-p", "make me an agent", "--json"]));
+    let out = orrery_in(
+        home.path(),
+        &args(&base, &["run", "-p", "make me an agent", "--json"]),
+    );
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
-    assert!(text.contains("non-interactive") && text.contains("agents.create"), "says what to do: {text}");
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        text.contains("non-interactive") && text.contains("agents.create"),
+        "says what to do: {text}"
+    );
 }
 
 /// `agents.create` with explicit fields still writes directly — the path the
@@ -350,10 +506,20 @@ fn agents_create_with_fields_still_writes_directly() {
         None,
     );
     let base = base(dir.path(), &[&create, "text-turn.jsonl"]);
-    let out = orrery_in(home.path(), &args(&base, &["run", "-p", "make a doc writer agent", "--json"]));
+    let out = orrery_in(
+        home.path(),
+        &args(&base, &["run", "-p", "make a doc writer agent", "--json"]),
+    );
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
-    assert!(dir.path().join(".orrery/agents/doc-writer.md").exists(), "{text}");
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        dir.path().join(".orrery/agents/doc-writer.md").exists(),
+        "{text}"
+    );
 }
 
 /// Decision 0031 §4, answering 0024's first question: main's thread keeps
@@ -367,26 +533,56 @@ fn an_agents_tool_calls_stay_out_of_mains_thread() {
     for i in 0..40 {
         std::fs::write(dir.path().join(format!("noise-{i:02}.txt")), "x").unwrap();
     }
-    let look = pass(dir.path(), "look.jsonl", &[("builtin.glob", serde_json::json!({ "pattern": "**" }))], None);
+    let look = pass(
+        dir.path(),
+        "look.jsonl",
+        &[("builtin.glob", serde_json::json!({ "pattern": "**" }))],
+        None,
+    );
     let write = pass(
         dir.path(),
         "write.jsonl",
-        &[("agents.write", serde_json::json!({ "name": "mycode-reviewer", "where": "user", "content": MYCODE }))],
+        &[(
+            "agents.write",
+            serde_json::json!({ "name": "mycode-reviewer", "where": "user", "content": MYCODE }),
+        )],
         None,
     );
-    let report = pass(dir.path(), "report.jsonl", &[], Some("Saved mycode-reviewer. Run it with /mycode-reviewer <task>."));
+    let report = pass(
+        dir.path(),
+        "report.jsonl",
+        &[],
+        Some("Saved mycode-reviewer. Run it with /mycode-reviewer <task>."),
+    );
     let base = base(dir.path(), &[&look, &write, &report]);
     let out = piped_in(home.path(), &base, "/agents create mycode-reviewer\n");
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
-    assert!(text.contains("orrery.agent-result"), "the result block reaches the thread: {text}");
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        text.contains("orrery.agent-result"),
+        "the result block reaches the thread: {text}"
+    );
     let names: Vec<String> = text
         .lines()
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-        .filter_map(|e| e.get("toolCallName").and_then(serde_json::Value::as_str).map(str::to_owned))
+        .filter_map(|e| {
+            e.get("toolCallName")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        })
         .collect();
-    assert!(!names.iter().any(|n| n.contains("glob")), "the child's glob is in its view, not main's thread: {names:?}");
-    assert!(!names.iter().any(|n| n.contains("agents.write")), "nor its write: {names:?}");
+    assert!(
+        !names.iter().any(|n| n.contains("glob")),
+        "the child's glob is in its view, not main's thread: {names:?}"
+    );
+    assert!(
+        !names.iter().any(|n| n.contains("agents.write")),
+        "nor its write: {names:?}"
+    );
 }
 
 /// Decision 0023: the agent-creator's report is what the person reads — its
@@ -400,7 +596,10 @@ fn the_agent_creators_report_is_its_block() {
     let write = pass(
         dir.path(),
         "write.jsonl",
-        &[("agents.write", serde_json::json!({ "name": "mycode-reviewer", "where": "user", "content": MYCODE }))],
+        &[(
+            "agents.write",
+            serde_json::json!({ "name": "mycode-reviewer", "where": "user", "content": MYCODE }),
+        )],
         None,
     );
     let report_text = "Created `mycode-reviewer` — reviews this project's changes for bugs.\n\n\
@@ -413,7 +612,11 @@ fn the_agent_creators_report_is_its_block() {
     let base = base(dir.path(), &[&write, &report]);
     let out = piped_in(home.path(), &base, "/agents create mycode-reviewer\n");
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let block = text
         .lines()
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
@@ -425,8 +628,19 @@ fn the_agent_creators_report_is_its_block() {
         // replaced in place (decision 0025).
         .next_back()
         .unwrap_or_else(|| panic!("the creator's block: {text}"));
-    assert_eq!(block.trim(), report_text, "the block holds the whole report");
-    assert!(block.lines().next().unwrap().starts_with("Created `mycode-reviewer`"), "folded, its first line says what was made");
+    assert_eq!(
+        block.trim(),
+        report_text,
+        "the block holds the whole report"
+    );
+    assert!(
+        block
+            .lines()
+            .next()
+            .unwrap()
+            .starts_with("Created `mycode-reviewer`"),
+        "folded, its first line says what was made"
+    );
 }
 
 /// Every `orrery.agent-result` block on stdout, in order, as `(surface id,
@@ -436,7 +650,10 @@ fn agent_blocks(stdout: &str) -> Vec<(String, String)> {
         (s["kind"]["kind"] == "orrery.agent-result").then(|| {
             (
                 s["id"].as_str().unwrap_or_default().to_owned(),
-                s["kind"]["payload"]["state"].as_str().unwrap_or_default().to_owned(),
+                s["kind"]["payload"]["state"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
             )
         })
     };
@@ -464,21 +681,44 @@ fn agent_blocks(stdout: &str) -> Vec<(String, String)> {
 fn an_attached_agent_is_one_block_from_spawn_to_end() {
     let home = agents_home();
     let dir = common::workspace();
-    let first = calling(dir.path(), &serde_json::json!({ "name": "code-reviewer", "task": "review the diff" }));
+    let first = calling(
+        dir.path(),
+        &serde_json::json!({ "name": "code-reviewer", "task": "review the diff" }),
+    );
     let review = reviewing(dir.path());
     let model = base(dir.path(), &[&first, &review, "text-turn.jsonl"]);
-    let out = orrery_in(home.path(), &args(&model, &["run", "-p", "review my code", "--json"]));
+    let out = orrery_in(
+        home.path(),
+        &args(&model, &["run", "-p", "review my code", "--json"]),
+    );
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let person = base(dir.path(), &[&review]);
-    let piped = String::from_utf8_lossy(&piped_in(home.path(), &person, "/code-reviewer review the diff\n").stdout).into_owned();
+    let piped = String::from_utf8_lossy(
+        &piped_in(home.path(), &person, "/code-reviewer review the diff\n").stdout,
+    )
+    .into_owned();
     for (way, out) in [("the model's call", &text), ("a person's command", &piped)] {
         let blocks = agent_blocks(out);
-        assert!(blocks.len() >= 2, "{way}: drawn, then its result: {blocks:?}\n{out}");
+        assert!(
+            blocks.len() >= 2,
+            "{way}: drawn, then its result: {blocks:?}\n{out}"
+        );
         let id = &blocks[0].0;
-        assert!(!id.is_empty() && blocks.iter().all(|(b, _)| b == id), "{way}: one block, one id: {blocks:?}");
+        assert!(
+            !id.is_empty() && blocks.iter().all(|(b, _)| b == id),
+            "{way}: one block, one id: {blocks:?}"
+        );
         assert_eq!(blocks[0].1, "running", "{way}: running first: {blocks:?}");
-        assert_eq!(blocks.last().unwrap().1, "done", "{way}: its result last: {blocks:?}");
+        assert_eq!(
+            blocks.last().unwrap().1,
+            "done",
+            "{way}: its result last: {blocks:?}"
+        );
     }
 }
 
@@ -493,8 +733,15 @@ fn a_bare_command_missing_its_task_prints_its_usage() {
     let base = base(dir.path(), &[&review]);
     let out = piped_in(home.path(), &base, "/code-reviewer\n");
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
-    assert!(text.contains("usage: /code-reviewer <task> · task: What it should do"), "its usage: {text}");
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        text.contains("usage: /code-reviewer <task> · task: What it should do"),
+        "its usage: {text}"
+    );
     assert!(!text.contains("\"t\":\"form\""), "no form: {text}");
     assert!(!text.contains("orrery.agent-result"), "nothing ran: {text}");
 }

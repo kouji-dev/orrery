@@ -36,7 +36,10 @@ fn adding_to_a_provider_that_is_not_set_up_says_how() {
     );
     assert_eq!(out.status.code(), Some(2));
     let said = String::from_utf8_lossy(&out.stderr);
-    assert!(said.contains("/providers vllm") && said.contains("orrery providers add vllm"), "{said}");
+    assert!(
+        said.contains("/providers vllm") && said.contains("orrery providers add vllm"),
+        "{said}"
+    );
     assert!(
         !home.path().join(".orrery/config.toml").exists()
             || !std::fs::read_to_string(home.path().join(".orrery/config.toml"))
@@ -153,11 +156,21 @@ mod live {
         ));
         let out = orrery_in(
             home.path(),
-            &args(&quiet(dir.path()), &["models", "add", "vllm", "huge-1", "--use"]),
+            &args(
+                &quiet(dir.path()),
+                &["models", "add", "vllm", "huge-1", "--use"],
+            ),
         );
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let said = String::from_utf8_lossy(&out.stdout);
-        assert!(said.contains("vllm · huge-1") && said.contains("in use"), "{said}");
+        assert!(
+            said.contains("vllm · huge-1") && said.contains("in use"),
+            "{said}"
+        );
 
         let saved = std::fs::read_to_string(home.path().join(".orrery/config.toml")).unwrap();
         assert!(saved.contains("models = [\"huge-1\"]"), "{saved}");
@@ -171,7 +184,10 @@ mod live {
         assert!(again.status.success());
         assert!(String::from_utf8_lossy(&again.stdout).contains("already there"));
 
-        let out = orrery_in(home.path(), &args(&quiet(dir.path()), &["models", "--json"]));
+        let out = orrery_in(
+            home.path(),
+            &args(&quiet(dir.path()), &["models", "--json"]),
+        );
         let rows = jsonl(&out.stdout);
         let huge = rows
             .iter()
@@ -179,7 +195,10 @@ mod live {
             .expect("the added model is listed");
         assert_eq!(huge["active"], true);
         assert!(
-            huge["label"].as_str().unwrap_or_default().contains("not on the server"),
+            huge["label"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("not on the server"),
             "{huge}"
         );
     }

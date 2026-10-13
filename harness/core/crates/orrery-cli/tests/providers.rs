@@ -88,7 +88,11 @@ fn a_hand_written_setup_runs_and_is_reported() {
         ),
     );
     assert!(flagged.status.success(), "{}", said(&flagged));
-    assert!(said(&flagged).contains(common::FINAL_TAIL), "{}", said(&flagged));
+    assert!(
+        said(&flagged).contains(common::FINAL_TAIL),
+        "{}",
+        said(&flagged)
+    );
 
     // The list names it, its kind and that it is in use.
     let listed = orrery_in(
@@ -108,7 +112,10 @@ fn a_hand_written_setup_runs_and_is_reported() {
     // Status says where the key comes from, and never what it is.
     let unset = orrery_in(
         home.path(),
-        &args(&here(dir.path()), &["providers", "status", "recorded", "--json"]),
+        &args(
+            &here(dir.path()),
+            &["providers", "status", "recorded", "--json"],
+        ),
     );
     assert_eq!(
         unset.status.code(),
@@ -124,7 +131,10 @@ fn a_hand_written_setup_runs_and_is_reported() {
     );
     let set = orrery_env(
         home.path(),
-        &args(&here(dir.path()), &["providers", "status", "recorded", "--json"]),
+        &args(
+            &here(dir.path()),
+            &["providers", "status", "recorded", "--json"],
+        ),
         &[("ORRERY_TEST_RECORDED_KEY", "a-made-up-key")],
     );
     let state = common::jsonl(&set.stdout);
@@ -146,8 +156,17 @@ fn add_writes_config_keys_and_remove_takes_them_back() {
         &args(
             &here(dir.path()),
             &[
-                "providers", "add", "fixture", "--name", "second", "--api-key",
-                "$ORRERY_TEST_SECOND_KEY", "--model", "m-1", "--use", "--no-verify",
+                "providers",
+                "add",
+                "fixture",
+                "--name",
+                "second",
+                "--api-key",
+                "$ORRERY_TEST_SECOND_KEY",
+                "--model",
+                "m-1",
+                "--use",
+                "--no-verify",
             ],
         ),
     );
@@ -169,7 +188,10 @@ fn add_writes_config_keys_and_remove_takes_them_back() {
     // A fresh process reads the same state from the file alone.
     let status = orrery_in(
         home.path(),
-        &args(&here(dir.path()), &["providers", "status", "second", "--json"]),
+        &args(
+            &here(dir.path()),
+            &["providers", "status", "second", "--json"],
+        ),
     );
     let state = common::jsonl(&status.stdout);
     assert_eq!(state[0]["name"], "second", "{state:?}");
@@ -204,7 +226,11 @@ fn add_refuses_a_kind_nothing_answers_to() {
         ),
     );
     assert_eq!(out.status.code(), Some(2), "{}", said(&out));
-    assert!(said(&out).contains("not-a-provider-anywhere"), "{}", said(&out));
+    assert!(
+        said(&out).contains("not-a-provider-anywhere"),
+        "{}",
+        said(&out)
+    );
     assert!(config(home.path()).is_empty(), "nothing was written");
 }
 
@@ -213,12 +239,13 @@ fn add_refuses_a_kind_nothing_answers_to() {
 fn the_auth_verb_is_gone() {
     let dir = workspace();
     let home = home_with("");
-    let out = orrery_in(
-        home.path(),
-        &args(&here(dir.path()), &["auth", "status"]),
-    );
+    let out = orrery_in(home.path(), &args(&here(dir.path()), &["auth", "status"]));
     assert_eq!(out.status.code(), Some(2), "{}", said(&out));
-    assert!(said(&out).contains("unrecognized subcommand"), "{}", said(&out));
+    assert!(
+        said(&out).contains("unrecognized subcommand"),
+        "{}",
+        said(&out)
+    );
 }
 
 #[cfg(feature = "openai-compat")]
@@ -373,7 +400,9 @@ mod live {
                     ("question", p) if p.starts_with("Which") => {
                         serde_json::json!({ "choice": "small" })
                     }
-                    ("form", _) if asked.fields == ["name"] => serde_json::json!({ "name": "local" }),
+                    ("form", _) if asked.fields == ["name"] => {
+                        serde_json::json!({ "name": "local" })
+                    }
                     ("form", _) if asked.fields == ["baseUrl"] => {
                         serde_json::json!({ "baseUrl": base_url })
                     }
@@ -397,7 +426,9 @@ mod live {
             "the list offers the kind: {listed:?}"
         );
         assert!(
-            titles.iter().all(|t| t.starts_with("Set up ") && t.contains(" · step ")),
+            titles
+                .iter()
+                .all(|t| t.starts_with("Set up ") && t.contains(" · step ")),
             "every step says where it stands: {titles:?}"
         );
         assert!(
@@ -450,22 +481,45 @@ mod live {
             &args(
                 &here(dir.path()),
                 &[
-                    "providers", "add", "openai-compat", "--name", "nowhere", "--base-url",
-                    "http://127.0.0.1:9/v1", "--model", "m",
+                    "providers",
+                    "add",
+                    "openai-compat",
+                    "--name",
+                    "nowhere",
+                    "--base-url",
+                    "http://127.0.0.1:9/v1",
+                    "--model",
+                    "m",
                 ],
             ),
         );
         assert!(!refused.status.success(), "{}", said(&refused));
-        assert!(said(&refused).contains("nothing was saved"), "{}", said(&refused));
-        assert!(!config(home.path()).contains("nowhere"), "{}", config(home.path()));
+        assert!(
+            said(&refused).contains("nothing was saved"),
+            "{}",
+            said(&refused)
+        );
+        assert!(
+            !config(home.path()).contains("nowhere"),
+            "{}",
+            config(home.path())
+        );
 
         let add = orrery_in(
             home.path(),
             &args(
                 &here(dir.path()),
                 &[
-                    "providers", "add", "openai-compat", "--name", "local", "--base-url",
-                    &base_url, "--model", "big", "--use",
+                    "providers",
+                    "add",
+                    "openai-compat",
+                    "--name",
+                    "local",
+                    "--base-url",
+                    &base_url,
+                    "--model",
+                    "big",
+                    "--use",
                 ],
             ),
         );
@@ -477,7 +531,10 @@ mod live {
             .find(|l| l.starts_with("local"))
             .map(str::to_owned)
             .unwrap_or_default();
-        assert!(row.contains("openai-compat") && row.contains("in use"), "{row}");
+        assert!(
+            row.contains("openai-compat") && row.contains("in use"),
+            "{row}"
+        );
 
         let run = orrery_in(home.path(), &args(&here(dir.path()), &["run", "-p", "hi"]));
         assert!(run.status.success(), "{}", said(&run));
@@ -503,7 +560,14 @@ mod live {
             home.path(),
             &args(
                 &here(dir.path()),
-                &["providers", "add", "gemini", "--api-key", KEY, "--no-verify"],
+                &[
+                    "providers",
+                    "add",
+                    "gemini",
+                    "--api-key",
+                    KEY,
+                    "--no-verify",
+                ],
             ),
         );
         assert!(add.status.success(), "{}", said(&add));
@@ -512,7 +576,10 @@ mod live {
 
         let after = orrery_in(
             home.path(),
-            &args(&here(dir.path()), &["providers", "status", "gemini", "--json"]),
+            &args(
+                &here(dir.path()),
+                &["providers", "status", "gemini", "--json"],
+            ),
         );
         assert_eq!(after.status.code(), Some(0), "{}", said(&after));
         let state = common::jsonl(&after.stdout);
@@ -522,7 +589,10 @@ mod live {
 
         let explained = orrery_in(
             home.path(),
-            &args(&here(dir.path()), &["config", "explain", "providers.gemini.apiKey"]),
+            &args(
+                &here(dir.path()),
+                &["config", "explain", "providers.gemini.apiKey"],
+            ),
         );
         assert!(!said(&explained).contains(KEY), "{}", said(&explained));
 
@@ -553,6 +623,9 @@ mod live {
         );
         assert_eq!(with.status.code(), Some(0), "{}", said(&with));
         assert!(said(&with).contains("GEMINI_API_KEY"), "{}", said(&with));
-        assert!(config(home.path()).is_empty(), "reading a variable writes nothing");
+        assert!(
+            config(home.path()).is_empty(),
+            "reading a variable writes nothing"
+        );
     }
 }

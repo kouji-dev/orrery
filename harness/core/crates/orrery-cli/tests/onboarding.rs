@@ -42,7 +42,10 @@ fn a_session_opens_with_nothing_set_up() {
         String::from_utf8_lossy(&out.stderr)
     );
     let said = String::from_utf8_lossy(&out.stdout);
-    assert!(said.contains("/model") && said.contains("/providers"), "{said}");
+    assert!(
+        said.contains("/model") && said.contains("/providers"),
+        "{said}"
+    );
     assert!(
         !said.contains("/login"),
         "`/providers` is the one entry point (decision 0003): {said}"
@@ -203,11 +206,18 @@ mod live {
             if let Some((id, kind, prompt)) = pending(&event) {
                 match (kind.as_str(), prompt.as_str()) {
                     ("question", "Providers") => {
-                        say(&answer(&id, serde_json::json!({ "choice": "new:openai-compat" })));
+                        say(&answer(
+                            &id,
+                            serde_json::json!({ "choice": "new:openai-compat" }),
+                        ));
                     }
                     ("form", "name") => say(&answer(&id, serde_json::json!({ "name": "stub" }))),
-                    ("form", "baseUrl") => say(&answer(&id, serde_json::json!({ "baseUrl": base_url }))),
-                    ("form", "apiKey") => say(&answer(&id, serde_json::json!({ "apiKey": "unused" }))),
+                    ("form", "baseUrl") => {
+                        say(&answer(&id, serde_json::json!({ "baseUrl": base_url })))
+                    }
+                    ("form", "apiKey") => {
+                        say(&answer(&id, serde_json::json!({ "apiKey": "unused" })))
+                    }
                     ("question", "Which model?") => {
                         model_list = Some(event.clone());
                         let name = switched
@@ -215,7 +225,10 @@ mod live {
                             .and_then(|s| s.split(" · ").next())
                             .unwrap_or_default()
                             .to_owned();
-                        say(&answer(&id, serde_json::json!({ "choice": format!("{name} big") })));
+                        say(&answer(
+                            &id,
+                            serde_json::json!({ "choice": format!("{name} big") }),
+                        ));
                     }
                     ("question", p) if p.starts_with("Which ") => {
                         say(&answer(&id, serde_json::json!({ "choice": "small" })));
@@ -331,10 +344,17 @@ mod live {
                 for op in event["delta"].as_array().into_iter().flatten() {
                     let kind = &op["value"]["kind"];
                     if kind["t"] == "custom" && kind["kind"] == "orrery.session" {
-                        switched.push(kind["payload"]["model"].as_str().unwrap_or_default().to_owned());
+                        switched.push(
+                            kind["payload"]["model"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .to_owned(),
+                        );
                     }
                     if kind["t"] == "text"
-                        && kind["value"].as_str().is_some_and(|v| v.contains("does not list `huge-1`"))
+                        && kind["value"]
+                            .as_str()
+                            .is_some_and(|v| v.contains("does not list `huge-1`"))
                     {
                         warned = true;
                     }
@@ -344,7 +364,10 @@ mod live {
                 match (kind.as_str(), prompt.as_str()) {
                     ("question", "Which model?") => {
                         offered = Some(event.to_string());
-                        say(&answer(&id, serde_json::json!({ "choice": "\u{0}add vllm" })));
+                        say(&answer(
+                            &id,
+                            serde_json::json!({ "choice": "\u{0}add vllm" }),
+                        ));
                     }
                     ("question", p) if p.starts_with("Model id to add to vllm") => {
                         say(&answer(&id, serde_json::json!({ "text": "huge-1" })));
@@ -362,11 +385,14 @@ mod live {
 
         let offered = offered.expect("`/model` put up the list");
         assert!(offered.contains("vllm · + add a model…"), "{offered}");
-        assert_eq!(switched, ["vllm · huge-1"], "it switched to the added model");
+        assert_eq!(
+            switched,
+            ["vllm · huge-1"],
+            "it switched to the added model"
+        );
         assert!(warned, "and said the server does not list it yet");
         let saved = std::fs::read_to_string(home.path().join(".orrery/config.toml")).unwrap();
         assert!(saved.contains("models = [\"huge-1\"]"), "{saved}");
         assert!(saved.contains("model = \"huge-1\""), "{saved}");
     }
 }
-

@@ -71,26 +71,54 @@ fn assert_gone(log: &str) {
 #[test]
 fn the_model_starts_lists_and_stops_a_process() {
     let dir = common::workspace();
-    let start = calling(dir.path(), 1, "tasks.start", &serde_json::json!({ "command": ticking(), "port": 5173 }));
+    let start = calling(
+        dir.path(),
+        1,
+        "tasks.start",
+        &serde_json::json!({ "command": ticking(), "port": 5173 }),
+    );
     let list = calling(dir.path(), 2, "tasks.list", &serde_json::json!({}));
-    let stop = calling(dir.path(), 3, "tasks.stop", &serde_json::json!({ "id": "t1" }));
+    let stop = calling(
+        dir.path(),
+        3,
+        "tasks.stop",
+        &serde_json::json!({ "id": "t1" }),
+    );
     let base = base(dir.path(), &[&start, &list, &stop, "text-turn.jsonl"]);
-    let out = orrery(&args(&base, &["run", "-p", "start the dev server", "--json"]));
+    let out = orrery(&args(
+        &base,
+        &["run", "-p", "start the dev server", "--json"],
+    ));
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 
     let events = task_events(&out.stdout);
-    let states: Vec<&str> = events.iter().map(|e| e["state"].as_str().unwrap_or_default()).collect();
+    let states: Vec<&str> = events
+        .iter()
+        .map(|e| e["state"].as_str().unwrap_or_default())
+        .collect();
     assert_eq!(states, ["running", "stopped"], "{events:?}");
     assert_eq!(events[0]["id"], "t1");
     assert_eq!(events[0]["kind"], "process");
     assert_eq!(events[0]["port"], 5173);
     let results = results(&out.stdout);
     assert!(results[0].contains("started t1"), "{results:?}");
-    assert!(results[1].contains("t1") && results[1].contains("running") && results[1].contains("port 5173"), "{results:?}");
+    assert!(
+        results[1].contains("t1")
+            && results[1].contains("running")
+            && results[1].contains("port 5173"),
+        "{results:?}"
+    );
     assert!(results[2].contains("stopped t1"), "{results:?}");
     let log = events[0]["log"].as_str().expect("a log").to_owned();
-    assert!(std::fs::read_to_string(&log).is_ok_and(|l| l.contains("tick")), "its output is in {log}");
+    assert!(
+        std::fs::read_to_string(&log).is_ok_and(|l| l.contains("tick")),
+        "its output is in {log}"
+    );
     assert_gone(&log);
 }
 
@@ -99,14 +127,30 @@ fn the_model_starts_lists_and_stops_a_process() {
 #[test]
 fn a_process_left_running_dies_when_run_exits() {
     let dir = common::workspace();
-    let start = calling(dir.path(), 1, "tasks.start", &serde_json::json!({ "command": ticking() }));
+    let start = calling(
+        dir.path(),
+        1,
+        "tasks.start",
+        &serde_json::json!({ "command": ticking() }),
+    );
     let base = base(dir.path(), &[&start, "text-turn.jsonl"]);
     let out = orrery(&args(&base, &["run", "-p", "start the watcher", "--json"]));
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let events = task_events(&out.stdout);
-    assert_eq!(events.len(), 1, "started, and still running when the run ended: {events:?}");
+    assert_eq!(
+        events.len(),
+        1,
+        "started, and still running when the run ended: {events:?}"
+    );
     let log = events[0]["log"].as_str().expect("a log").to_owned();
-    assert!(std::fs::read_to_string(&log).is_ok_and(|l| l.contains("tick")), "it ran");
+    assert!(
+        std::fs::read_to_string(&log).is_ok_and(|l| l.contains("tick")),
+        "it ran"
+    );
     assert_gone(&log);
 }
 
@@ -120,7 +164,11 @@ fn tasks_down_a_pipe_prints_the_list() {
     // refused as busy, as every command down a pipe is.
     let out = orrery_with_stdin(&base, "/tasks\n");
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(text.contains("no tasks"), "{text}");
     let out = orrery_with_stdin(&base, "/tasks stop t9\n");
     let text = String::from_utf8_lossy(&out.stdout).into_owned();

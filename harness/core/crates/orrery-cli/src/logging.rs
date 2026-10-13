@@ -46,7 +46,9 @@ pub fn install(verbosity: u8) {
 /// under `~/.orrery/logs/`. Returns its path, or `None` when it could not be
 /// opened — logs are then dropped, never drawn over the screen.
 pub fn divert() -> Option<PathBuf> {
-    let path = orrery_config::layer::user_dir()?.join("logs").join("orrery.log");
+    let path = orrery_config::layer::user_dir()?
+        .join("logs")
+        .join("orrery.log");
     divert_to(&path).then_some(path)
 }
 
@@ -56,7 +58,9 @@ pub fn divert_to(path: &Path) -> bool {
         .parent()
         .map_or(Ok(()), std::fs::create_dir_all)
         .and_then(|()| OpenOptions::new().create(true).append(true).open(path));
-    let mut target = TARGET.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut target = TARGET
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     match opened {
         Ok(file) => {
             *target = Target::File(file);
@@ -82,7 +86,9 @@ struct Sink;
 
 impl Write for Sink {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let mut target = TARGET.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut target = TARGET
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match &mut *target {
             Target::Stderr => io::stderr().write(buf),
             Target::File(file) => file.write(buf),
@@ -91,7 +97,9 @@ impl Write for Sink {
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        let mut target = TARGET.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut target = TARGET
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match &mut *target {
             Target::Stderr => io::stderr().flush(),
             Target::File(file) => file.flush(),

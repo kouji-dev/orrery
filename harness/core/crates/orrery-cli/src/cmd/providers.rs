@@ -538,10 +538,7 @@ fn kinds_report(report: Report) -> Report {
             .note("a provider is compiled in behind a cargo feature");
     }
     defs.iter().fold(report, |report, def| {
-        report.step(
-            short_label(def),
-            format!("orrery providers add {}", def.id),
-        )
+        report.step(short_label(def), format!("orrery providers add {}", def.id))
     })
 }
 
@@ -568,8 +565,7 @@ fn add(cli: &Cli, a: &Add<'_>) -> ! {
     let Some(path) = user_config_path() else {
         fail(Exit::Kernel, "no home directory to keep the user config in");
     };
-    let mut user =
-        orrery_config::UserConfig::open(&path).unwrap_or_else(|e| fail(Exit::Kernel, e));
+    let mut user = orrery_config::UserConfig::open(&path).unwrap_or_else(|e| fail(Exit::Kernel, e));
 
     // A table of that name already there is changed, not replaced — unless it
     // is another provider's, which a flag cannot quietly take over.
@@ -580,8 +576,14 @@ fn add(cli: &Cli, a: &Add<'_>) -> ! {
             fail_with(
                 Exit::Usage,
                 &Report::failure(format!("`{name}` is already set up, as `{kind}`"))
-                    .step("give this one another name", format!("orrery providers add {} --name <name>", def.id))
-                    .step("or remove that one first", format!("orrery providers remove {name}")),
+                    .step(
+                        "give this one another name",
+                        format!("orrery providers add {} --name <name>", def.id),
+                    )
+                    .step(
+                        "or remove that one first",
+                        format!("orrery providers remove {name}"),
+                    ),
             );
         }
     }
@@ -592,7 +594,9 @@ fn add(cli: &Cli, a: &Add<'_>) -> ! {
     {
         fail(
             Exit::Usage,
-            format!("`{url}` is not an endpoint: it starts with http:// or https://, e.g. http://localhost:8080/v1"),
+            format!(
+                "`{url}` is not an endpoint: it starts with http:// or https://, e.g. http://localhost:8080/v1"
+            ),
         );
     }
     if def.endpoint == Endpoint::Required
@@ -604,7 +608,10 @@ fn add(cli: &Cli, a: &Add<'_>) -> ! {
             Exit::Usage,
             &Report::failure(format!("`{}` needs an endpoint", def.id)).step(
                 "say where it listens",
-                format!("orrery providers add {} --base-url http://host:port/v1", def.id),
+                format!(
+                    "orrery providers add {} --base-url http://host:port/v1",
+                    def.id
+                ),
             ),
         );
     }
@@ -622,7 +629,11 @@ fn add(cli: &Cli, a: &Add<'_>) -> ! {
                 if known.is_empty() {
                     format!("`{}` takes no other settings; `{key}` is not one", def.id)
                 } else {
-                    format!("`{key}` is not a `{}` setting. It takes: {}", def.id, known.join(", "))
+                    format!(
+                        "`{key}` is not a `{}` setting. It takes: {}",
+                        def.id,
+                        known.join(", ")
+                    )
                 },
             );
         }
@@ -633,8 +644,16 @@ fn add(cli: &Cli, a: &Add<'_>) -> ! {
         name: name.clone(),
         kind: def.id.clone(),
         base_url: base_url.map(str::to_owned),
-        api_key: a.api_key.map(str::trim).filter(|k| !k.is_empty()).map(str::to_owned),
-        model: a.model.map(str::trim).filter(|m| !m.is_empty()).map(str::to_owned),
+        api_key: a
+            .api_key
+            .map(str::trim)
+            .filter(|k| !k.is_empty())
+            .map(str::to_owned),
+        model: a
+            .model
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .map(str::to_owned),
         auth: None,
         extra,
     };
@@ -644,9 +663,14 @@ fn add(cli: &Cli, a: &Add<'_>) -> ! {
     {
         fail_with(
             Exit::NeedsLogin,
-            &Report::failure(format!("`${var}` is not set here, so the key cannot be checked; nothing was saved"))
-                .step("set it, then again", format!("{var}=… orrery providers add {} …", def.id))
-                .step("or save it unchecked", "orrery providers add … --no-verify"),
+            &Report::failure(format!(
+                "`${var}` is not set here, so the key cannot be checked; nothing was saved"
+            ))
+            .step(
+                "set it, then again",
+                format!("{var}=… orrery providers add {} …", def.id),
+            )
+            .step("or save it unchecked", "orrery providers add … --no-verify"),
         );
     }
 
@@ -677,12 +701,18 @@ fn add(cli: &Cli, a: &Add<'_>) -> ! {
             Listed::Refused(why) => fail_with(
                 Exit::NeedsLogin,
                 &Report::failure(format!("{name} refused the key ({why}); nothing was saved"))
-                    .step("try another", format!("orrery providers add {} --api-key <KEY|$VAR>", def.id)),
+                    .step(
+                        "try another",
+                        format!("orrery providers add {} --api-key <KEY|$VAR>", def.id),
+                    ),
             ),
             Listed::Failed(why) => fail_with(
                 Exit::Kernel,
                 &Report::failure(format!("{name} did not answer ({why}); nothing was saved"))
-                    .step("start it, or point at where it listens", format!("orrery providers add {} --base-url <url>", def.id))
+                    .step(
+                        "start it, or point at where it listens",
+                        format!("orrery providers add {} --base-url <url>", def.id),
+                    )
                     .step("or save it unchecked", "orrery providers add … --no-verify"),
             ),
             Listed::Models(listed) => {
@@ -748,8 +778,7 @@ fn remove(cli: &Cli, name: &str) -> ! {
     let Some(path) = user_config_path() else {
         fail(Exit::Kernel, "no home directory to keep the user config in");
     };
-    let mut user =
-        orrery_config::UserConfig::open(&path).unwrap_or_else(|e| fail(Exit::Kernel, e));
+    let mut user = orrery_config::UserConfig::open(&path).unwrap_or_else(|e| fail(Exit::Kernel, e));
     if !user.providers().iter().any(|p| p == name) {
         fail_with(
             Exit::Usage,
@@ -831,7 +860,9 @@ fn status(cli: &Cli, only: Option<&str>) -> ! {
     if rows.is_empty() {
         fail_with(
             Exit::Usage,
-            &kinds_report(Report::failure("nothing is set up, and nothing here takes a key")),
+            &kinds_report(Report::failure(
+                "nothing is set up, and nothing here takes a key",
+            )),
         );
     }
     let json = crate::cmd::layers::wants_json(cli);
@@ -912,9 +943,17 @@ fn report(c: &Configured, key: &KeyFrom, state: &AuthState, json: bool) {
                 .map_or_else(String::new, |a| format!(" as {a}"));
             println!("{} {shown}{who} {from}", style::good("ready"));
         }
-        AuthState::Anonymous => println!("{} {shown} {}", style::good("ready"), style::quiet("· needs no key")),
+        AuthState::Anonymous => println!(
+            "{} {shown} {}",
+            style::good("ready"),
+            style::quiet("· needs no key")
+        ),
         AuthState::Expired => {
-            println!("{} {shown} {}", style::caution("expired"), style::quiet("· its sign-in ran out"));
+            println!(
+                "{} {shown} {}",
+                style::caution("expired"),
+                style::quiet("· its sign-in ran out")
+            );
             way_forward(c, key);
         }
         AuthState::NeedsLogin { reason } => {
@@ -944,7 +983,8 @@ fn explanation(reason: &str) -> &str {
 /// The ways forward, one per line, set in the command colour so they are the
 /// only things on their lines that look typeable.
 fn way_forward(c: &Configured, key: &KeyFrom) {
-    let mut rows: Vec<(String, String)> = vec![("set a key".to_owned(), format!("/providers {}", c.name))];
+    let mut rows: Vec<(String, String)> =
+        vec![("set a key".to_owned(), format!("/providers {}", c.name))];
     let named = if c.instance.is_default() {
         String::new()
     } else {
@@ -982,9 +1022,13 @@ mod tests {
             ProviderDef::new(
                 "x",
                 label,
-                std::sync::Arc::new(|_: &ProviderSettings, _: &orrery_ext_api::def::ProviderCtx| {
-                    Err(orrery_provider::ProviderError::BadRequest("unused".to_owned()))
-                }),
+                std::sync::Arc::new(
+                    |_: &ProviderSettings, _: &orrery_ext_api::def::ProviderCtx| {
+                        Err(orrery_provider::ProviderError::BadRequest(
+                            "unused".to_owned(),
+                        ))
+                    },
+                ),
             )
         };
         assert_eq!(short_label(&def("Acme, on its own machine")), "Acme");
@@ -996,7 +1040,10 @@ mod tests {
     #[test]
     fn a_setup_writes_kind_only_when_its_name_is_not_the_provider() {
         let mut user = orrery_config::UserConfig::open(
-            tempfile::tempdir().expect("a dir").path().join("config.toml"),
+            tempfile::tempdir()
+                .expect("a dir")
+                .path()
+                .join("config.toml"),
         )
         .expect("an empty document");
         Written {

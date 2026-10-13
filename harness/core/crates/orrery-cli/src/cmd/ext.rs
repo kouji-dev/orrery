@@ -189,19 +189,27 @@ fn show(cli: &Cli, name: &str) -> ! {
     let offered = harness.offers().show(name);
     if tools.is_empty()
         && declared.as_ref().is_none_or(DeclaredRows::is_empty)
-        && offered.as_ref().is_none_or(|(a, s, c)| a.is_empty() && s.is_empty() && c.is_empty())
+        && offered
+            .as_ref()
+            .is_none_or(|(a, s, c)| a.is_empty() && s.is_empty() && c.is_empty())
     {
         style::Report::warning(format!("`{name}` registered nothing"))
             .step("see what is loaded", "orrery ext list")
-            .step("declare it, if it offers on request", format!("[extensions.{name}] in config.toml"))
+            .step(
+                "declare it, if it offers on request",
+                format!("[extensions.{name}] in config.toml"),
+            )
             .eprint();
         Exit::Ok.exit();
     }
     println!("{}", style::strong(name));
     let section = |title: &str, rows: Vec<String>| {
         if !rows.is_empty() {
-            println!("
-{}", style::strong(title));
+            println!(
+                "
+{}",
+                style::strong(title)
+            );
             for r in rows {
                 println!("  {r}");
             }
@@ -720,7 +728,12 @@ fn report(
     // A package of clients alone contributes no tools: it says what it draws
     // with, and it is not a guest a listing could "start" (plan 36 task 6).
     let contributions = if manifest.is_client_only() {
-        let ids: Vec<&str> = manifest.provides.clients.iter().map(|c| c.id.as_str()).collect();
+        let ids: Vec<&str> = manifest
+            .provides
+            .clients
+            .iter()
+            .map(|c| c.id.as_str())
+            .collect();
         format!("client {}", ids.join(", "))
     } else {
         names(&manifest.contributions())

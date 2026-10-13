@@ -18,7 +18,9 @@
 
 use std::path::Path;
 
-use orrery_ext_api::workflow::{WorkflowEnding as Outcome, WorkflowReport as WorkflowRun, WorkflowSummary};
+use orrery_ext_api::workflow::{
+    WorkflowEnding as Outcome, WorkflowReport as WorkflowRun, WorkflowSummary,
+};
 use tokio_util::sync::CancellationToken;
 
 use crate::args::{Cli, WorkflowCommand};

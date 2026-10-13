@@ -41,12 +41,18 @@ fn the_config_default_reproduces_the_flag() {
     let home = home_with("[ui]\ndefault = \"json\"\n");
     let by_file = orrery_in(
         home.path(),
-        &args(&base(dir.path(), &["text-turn.jsonl"]), &["run", "-p", "read it"]),
+        &args(
+            &base(dir.path(), &["text-turn.jsonl"]),
+            &["run", "-p", "read it"],
+        ),
     );
     assert_eq!(by_flag.status.code(), Some(0), "{}", text(&by_flag.stderr));
     assert_eq!(by_file.status.code(), Some(0), "{}", text(&by_file.stderr));
     assert_eq!(event_types(&by_flag.stdout), event_types(&by_file.stdout));
-    assert!(!event_types(&by_file.stdout).is_empty(), "the file made it stream events");
+    assert!(
+        !event_types(&by_file.stdout).is_empty(),
+        "the file made it stream events"
+    );
 }
 
 /// A `[ui] default` nobody installed is an error with the fix, never a guess.
@@ -56,15 +62,26 @@ fn a_config_default_that_is_not_installed_names_the_fix() {
     let home = home_with("[ui]\ndefault = \"ghost\"\n");
     let out = orrery_in(
         home.path(),
-        &args(&base(dir.path(), &["text-turn.jsonl"]), &["run", "-p", "read it"]),
+        &args(
+            &base(dir.path(), &["text-turn.jsonl"]),
+            &["run", "-p", "read it"],
+        ),
     );
-    assert_eq!(out.status.code(), Some(2), "a misconfiguration: {}", text(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "a misconfiguration: {}",
+        text(&out.stderr)
+    );
     let stderr = text(&out.stderr);
     assert!(
         stderr.contains("client \"ghost\" is not installed — orrery install <source>"),
         "{stderr}"
     );
-    assert!(stderr.contains("[ui] default"), "it says where the name came from: {stderr}");
+    assert!(
+        stderr.contains("[ui] default"),
+        "it says where the name came from: {stderr}"
+    );
 }
 
 /// A package's client is started by its runtime and drives a real turn over
@@ -97,18 +114,22 @@ client = {grants}
     )
     .unwrap();
     std::fs::copy(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/client-pkg/client.mjs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/client-pkg/client.mjs"),
         pkg.join("client.mjs"),
     )
     .unwrap();
     let out_file = dir.path().join("client-out.json");
     let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"));
-    cmd.args(args(&base(dir.path(), &["text-turn.jsonl"]), &["--ui", "acme"]))
-        .env("CLIENT_OUT", &out_file)
-        .env("HOME", home.path())
-        .env("USERPROFILE", home.path())
-        .env("ProgramData", home.path().join("ProgramData"))
-        .stdin(std::process::Stdio::null());
+    cmd.args(args(
+        &base(dir.path(), &["text-turn.jsonl"]),
+        &["--ui", "acme"],
+    ))
+    .env("CLIENT_OUT", &out_file)
+    .env("HOME", home.path())
+    .env("USERPROFILE", home.path())
+    .env("ProgramData", home.path().join("ProgramData"))
+    .stdin(std::process::Stdio::null());
     std::fs::create_dir_all(home.path().join("ProgramData")).unwrap();
     let out = cmd.output().expect("runs");
     let stderr = text(&out.stderr);
@@ -136,12 +157,23 @@ fn a_package_client_without_tty_speaks_over_stdio() {
     }
     let seen = run_package_client("[\"draw\"]");
     assert_eq!(seen["endpoint"], "stdio");
-    assert!(seen["text"].as_str().unwrap().contains(common::FINAL_TAIL), "{seen}");
+    assert!(
+        seen["text"].as_str().unwrap().contains(common::FINAL_TAIL),
+        "{seen}"
+    );
     // A method outside the grant is refused, naming it.
     let refused = seen["refused"].as_str().unwrap();
-    assert!(refused.contains("control/consent") && refused.contains("`consent`"), "{refused}");
+    assert!(
+        refused.contains("control/consent") && refused.contains("`consent`"),
+        "{refused}"
+    );
     // Frames arrived in order.
-    let seqs: Vec<u64> = seen["seqs"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect();
+    let seqs: Vec<u64> = seen["seqs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_u64().unwrap())
+        .collect();
     assert!(seqs.windows(2).all(|w| w[0] < w[1]), "{seqs:?}");
 }
 
@@ -152,7 +184,10 @@ fn a_package_client_with_tty_gets_the_channel_on_a_socket() {
     }
     let seen = run_package_client("[\"draw\", \"consent\", \"tty\"]");
     assert_eq!(seen["endpoint"], "tcp");
-    assert!(seen["text"].as_str().unwrap().contains(common::FINAL_TAIL), "{seen}");
+    assert!(
+        seen["text"].as_str().unwrap().contains(common::FINAL_TAIL),
+        "{seen}"
+    );
     // With the consent grant the call is accepted (nothing was waiting for it).
     assert_eq!(seen["refused"], "ALLOWED");
 }
@@ -202,9 +237,11 @@ client = [\"draw\", \"tty\"]
 #[test]
 fn a_ui_table_is_an_error_with_the_fix() {
     let dir = common::workspace();
-    let home = home_with("[ui.acme]
+    let home = home_with(
+        "[ui.acme]
 command = \"acme-client\"
-");
+",
+    );
     let out = orrery_in(
         home.path(),
         &args(&base(dir.path(), &["text-turn.jsonl"]), &["--ui", "acme"]),
@@ -221,12 +258,17 @@ command = \"acme-client\"
 #[test]
 fn a_ui_default_key_is_not_a_client_table() {
     let dir = common::workspace();
-    let home = home_with("[ui]
+    let home = home_with(
+        "[ui]
 default = \"json\"
-");
+",
+    );
     let out = orrery_in(
         home.path(),
-        &args(&base(dir.path(), &["text-turn.jsonl"]), &["--ui", "json", "run", "-p", "read it"]),
+        &args(
+            &base(dir.path(), &["text-turn.jsonl"]),
+            &["--ui", "json", "run", "-p", "read it"],
+        ),
     );
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
 }
@@ -237,9 +279,16 @@ default = \"json\"
 fn install_ratatui_writes_the_package() {
     let dir = common::workspace();
     let home = home_with("");
-    let out = orrery_in(home.path(), &args(&quiet(dir.path()), &["install", "ratatui"]));
+    let out = orrery_in(
+        home.path(),
+        &args(&quiet(dir.path()), &["install", "ratatui"]),
+    );
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    assert!(text(&out.stdout).contains("installed"), "{}", text(&out.stdout));
+    assert!(
+        text(&out.stdout).contains("installed"),
+        "{}",
+        text(&out.stdout)
+    );
     let manifest = home.path().join(".orrery/extensions/ratatui/orrery.toml");
     let src = std::fs::read_to_string(&manifest).expect("the package is on disk");
     assert!(src.contains("runtime = \"native\""), "{src}");
@@ -252,16 +301,30 @@ fn install_ratatui_writes_the_package() {
         .find(|l| l.starts_with("ratatui"))
         .map(str::to_owned)
         .unwrap_or_else(|| panic!("ratatui is listed: {}", text(&listed.stdout)));
-    assert!(row.contains("client ratatui") && row.contains(" ok "), "{row}");
-    assert!(!text(&listed.stdout).contains("no host for `native`"), "{}", text(&listed.stdout));
+    assert!(
+        row.contains("client ratatui") && row.contains(" ok "),
+        "{row}"
+    );
+    assert!(
+        !text(&listed.stdout).contains("no host for `native`"),
+        "{}",
+        text(&listed.stdout)
+    );
 
     // A session with the package installed says nothing about it: a client is
     // started when selected, not loaded, so it is never "skipped" on the
     // terminal (it once drew a WARN over the TUI's first frame).
-    let run = args(&base(dir.path(), &["text-turn.jsonl"]), &["run", "-p", "read it", "--json"]);
+    let run = args(
+        &base(dir.path(), &["text-turn.jsonl"]),
+        &["run", "-p", "read it", "--json"],
+    );
     let ran = orrery_in(home.path(), &run);
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
-    assert!(!text(&ran.stderr).contains("skipped"), "{}", text(&ran.stderr));
+    assert!(
+        !text(&ran.stderr).contains("skipped"),
+        "{}",
+        text(&ran.stderr)
+    );
 }
 
 /// The first run of a command that draws for a person installs ratatui as a
@@ -279,17 +342,29 @@ fn the_first_run_installs_ratatui_and_a_removal_sticks() {
         &args(&base(dir.path(), &["text-turn.jsonl"]), &["--ui", "ink"]),
     );
     assert_eq!(first.status.code(), Some(2), "{}", text(&first.stderr));
-    assert!(package.join("orrery.toml").is_file(), "{}", text(&first.stderr));
-    assert!(text(&first.stderr).contains("ratatui"), "{}", text(&first.stderr));
+    assert!(
+        package.join("orrery.toml").is_file(),
+        "{}",
+        text(&first.stderr)
+    );
+    assert!(
+        text(&first.stderr).contains("ratatui"),
+        "{}",
+        text(&first.stderr)
+    );
 
     std::fs::remove_dir_all(&package).unwrap();
     let second = orrery_in(
         home.path(),
-        &args(&base(dir.path(), &["text-turn.jsonl"]), &["--ui", "ratatui"]),
+        &args(
+            &base(dir.path(), &["text-turn.jsonl"]),
+            &["--ui", "ratatui"],
+        ),
     );
     assert_eq!(second.status.code(), Some(2), "{}", text(&second.stderr));
     assert!(
-        text(&second.stderr).contains("client \"ratatui\" is not installed — orrery install <source>"),
+        text(&second.stderr)
+            .contains("client \"ratatui\" is not installed — orrery install <source>"),
         "{}",
         text(&second.stderr)
     );
@@ -302,14 +377,18 @@ fn the_first_run_installs_ratatui_and_a_removal_sticks() {
 fn ink_is_a_node_package_of_one_named_client() {
     use orrery_ext_api::ExtensionManifest;
     use orrery_ext_api::manifest::{ClientGrant, ClientRole, RuntimeKind};
-    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../clients/ink/orrery.toml");
+    let file =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../clients/ink/orrery.toml");
     let src = std::fs::read_to_string(&file).expect("clients/ink/orrery.toml exists");
-    let manifest = ExtensionManifest::from_toml_str(&src, file.display().to_string())
-        .expect("it parses");
+    let manifest =
+        ExtensionManifest::from_toml_str(&src, file.display().to_string()).expect("it parses");
     assert_eq!(manifest.runtime, RuntimeKind::Node);
     assert!(manifest.is_client_only());
     let client = &manifest.provides.clients[0];
-    assert_eq!((client.id.as_str(), client.role), ("ink", ClientRole::Named));
+    assert_eq!(
+        (client.id.as_str(), client.role),
+        ("ink", ClientRole::Named)
+    );
     assert_eq!(client.entry, "dist/index.js");
     assert!(manifest.grants.client.contains(&ClientGrant::Tty));
     assert!(
@@ -325,7 +404,10 @@ fn a_drawing_client_with_no_terminal_says_so_and_exits() {
     let dir = common::workspace();
     let home = home_with("");
     let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
-        .args(args(&base(dir.path(), &["text-turn.jsonl"]), &["--ui", "ratatui"]))
+        .args(args(
+            &base(dir.path(), &["text-turn.jsonl"]),
+            &["--ui", "ratatui"],
+        ))
         .env("HOME", home.path())
         .env("USERPROFILE", home.path())
         .env("ProgramData", home.path().join("ProgramData"))
@@ -349,7 +431,10 @@ fn a_drawing_client_with_no_terminal_says_so_and_exits() {
     std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut stderr).unwrap();
     assert_eq!(status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("no terminal"), "{stderr}");
-    assert!(stderr.contains("orrery run -p") && stderr.contains("--json"), "the fix is named: {stderr}");
+    assert!(
+        stderr.contains("orrery run -p") && stderr.contains("--json"),
+        "the fix is named: {stderr}"
+    );
 }
 
 /// Plan 36 gap 5, decision 0040 §2.3: bare `orrery` down a pipe with no client
@@ -364,7 +449,11 @@ fn bare_orrery_piped_with_nothing_to_read_says_so() {
     assert_eq!(out.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("no prompt on stdin"), "{stderr}");
     assert!(stderr.contains("orrery run -p"), "names the fix: {stderr}");
-    assert!(out.stdout.is_empty(), "stdout stays data: {}", text(&out.stdout));
+    assert!(
+        out.stdout.is_empty(),
+        "stdout stays data: {}",
+        text(&out.stdout)
+    );
 }
 
 /// The same pipe with a prompt on it prints the kernel's json events.

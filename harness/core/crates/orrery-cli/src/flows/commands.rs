@@ -302,7 +302,9 @@ mod tests {
         assert_eq!(providers.args, "[name]");
         assert!(providers.summary.contains("provider"));
         assert!(
-            !specs.iter().any(|s| s.name == "/login" || s.name == "/logout"),
+            !specs
+                .iter()
+                .any(|s| s.name == "/login" || s.name == "/logout"),
             "`/providers` is the one entry point (decision 0003)"
         );
     }

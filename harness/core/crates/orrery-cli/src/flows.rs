@@ -48,8 +48,8 @@ use orrery_ext_api::def::ProviderSettings;
 use orrery_harness::ProviderChoice;
 use orrery_harness::models::{self, Listed};
 use orrery_proto::{
-    Choice, Field, FieldKind, StackDir, Status, Surface, SurfaceId, SurfaceKind, TextStyle,
-    TurnId, Usage,
+    Choice, Field, FieldKind, StackDir, Status, Surface, SurfaceId, SurfaceKind, TextStyle, TurnId,
+    Usage,
 };
 use orrery_provider::{AuthCtx, ProviderError};
 use tokio::sync::oneshot;
@@ -232,13 +232,18 @@ impl Flows {
 
     /// The tool a typed command calls — the longest command leading the
     /// line — and the text after it.
-    fn ext_command(&self, name: &str, arg: Option<&str>) -> Option<(orrery_harness::ToolCommand, String)> {
+    fn ext_command(
+        &self,
+        name: &str,
+        arg: Option<&str>,
+    ) -> Option<(orrery_harness::ToolCommand, String)> {
         let all = self.tool_commands.get()?;
         let line = match arg {
             Some(a) => format!("{} {a}", name.trim_start_matches('/')),
             None => name.trim_start_matches('/').to_owned(),
         };
-        let (command, rest) = orrery_proto::tool::command::resolve(all.iter().map(|c| c.command.as_str()), &line)?;
+        let (command, rest) =
+            orrery_proto::tool::command::resolve(all.iter().map(|c| c.command.as_str()), &line)?;
         let found = all.iter().find(|c| c.command == command)?.clone();
         Some((found, rest))
     }
@@ -246,7 +251,11 @@ impl Flows {
     /// Run a tool's command: the tool, called as the person, through every
     /// check a model's call gets (decision 0020 §2), with the typed text as
     /// its input.
-    async fn run_ext_command(&self, command: &orrery_harness::ToolCommand, rest: &str) -> Result<String, FlowError> {
+    async fn run_ext_command(
+        &self,
+        command: &orrery_harness::ToolCommand,
+        rest: &str,
+    ) -> Result<String, FlowError> {
         let Some(offers) = self.offers.get() else {
             return Err(FlowError::Said("no extension registry".to_owned()));
         };
@@ -261,7 +270,8 @@ impl Flows {
             && !orrery_proto::tool::command::is_object(text)
             && orrery_proto::tool::command::seeds(&command.schema)
         {
-            let input = serde_json::Value::Object(orrery_proto::tool::command::seed(&command.schema, text));
+            let input =
+                serde_json::Value::Object(orrery_proto::tool::command::seed(&command.schema, text));
             if let Some(usage) = usage_when_missing(&command.command, &command.schema, &input) {
                 return Err(FlowError::Said(usage));
             }
@@ -278,7 +288,11 @@ impl Flows {
                 .map(|c| format!("/{}", c.command))
                 .collect();
             siblings.sort();
-            FlowError::Said(format!("`/{}` {e}. Try: {}", command.command, siblings.join(", ")))
+            FlowError::Said(format!(
+                "`/{}` {e}. Try: {}",
+                command.command,
+                siblings.join(", ")
+            ))
         })?;
         if let Some(usage) = usage_when_missing(&command.command, &command.schema, &input) {
             return Err(FlowError::Said(usage));
@@ -309,7 +323,8 @@ impl Flows {
         // What the tool drew — an attached agent's result block — stands for
         // its text; the main agent is told it with the next message, so the
         // conversation carries what the agent found (decision 0021).
-        if matches!(&surface.kind, SurfaceKind::Custom { kind, .. } if kind == orrery_ext_api::offer::AGENT_RESULT_KIND) {
+        if matches!(&surface.kind, SurfaceKind::Custom { kind, .. } if kind == orrery_ext_api::offer::AGENT_RESULT_KIND)
+        {
             self.note(format!("[/{} — {}]", command.command, text));
         }
         self.publisher.surface(surface);
@@ -405,7 +420,10 @@ impl Flows {
 
     /// Put a node in the thread and wait for an action on it, or for Esc.
     /// The node is taken away either way: it was a question, and is over.
-    #[allow(dead_code, reason = "the flows still ask with question surfaces; moving them to nodes changes what scripts send, and waits on a decision")]
+    #[allow(
+        dead_code,
+        reason = "the flows still ask with question surfaces; moving them to nodes changes what scripts send, and waits on a decision"
+    )]
     async fn ask_node(
         &self,
         id: &str,
@@ -438,8 +456,11 @@ impl Flows {
             .remove(id);
         self.publisher.ui_drop(id);
         self.publisher.ui_input_prompt();
-        self.publisher
-            .ui_status(orrery_proto::AgentState::Loading, "working", Some("esc to cancel"));
+        self.publisher.ui_status(
+            orrery_proto::AgentState::Loading,
+            "working",
+            Some("esc to cancel"),
+        );
         answer
     }
 
@@ -460,8 +481,19 @@ impl Flows {
         // No screen (a script down a pipe): the same choice as a question,
         // which is what such a script answers.
         if !self.publisher.declared() {
-            let choices = values.iter().zip(labels).map(|(v, l)| Choice { value: v.clone(), label: l.clone() }).collect();
-            let default = props.get("selected").and_then(serde_json::Value::as_u64).and_then(|i| values.get(usize::try_from(i).ok()?)).cloned();
+            let choices = values
+                .iter()
+                .zip(labels)
+                .map(|(v, l)| Choice {
+                    value: v.clone(),
+                    label: l.clone(),
+                })
+                .collect();
+            let default = props
+                .get("selected")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|i| values.get(usize::try_from(i).ok()?))
+                .cloned();
             return self.choose(said, choices, default).await;
         }
         let (tx, rx) = oneshot::channel();
@@ -472,7 +504,10 @@ impl Flows {
         self.publisher.ui_put(
             crate::view::OVERLAY,
             id,
-            orrery_proto::Node::new(orrery_proto::NodeKind::Element { el: el.to_owned(), props }),
+            orrery_proto::Node::new(orrery_proto::NodeKind::Element {
+                el: el.to_owned(),
+                props,
+            }),
         );
         self.publisher
             .ui_status(orrery_proto::AgentState::Waiting, "needs your answer", None);
@@ -497,16 +532,27 @@ impl Flows {
             .remove(id);
         self.publisher.ui_take(crate::view::OVERLAY, id);
         self.publisher.ui_input_prompt();
-        self.publisher
-            .ui_status(orrery_proto::AgentState::Loading, "working", Some("esc to cancel"));
+        self.publisher.ui_status(
+            orrery_proto::AgentState::Loading,
+            "working",
+            Some("esc to cancel"),
+        );
         let (_, value) = answer?;
         let picked = match &value {
-            serde_json::Value::Number(n) => n.as_u64().and_then(|i| values.get(usize::try_from(i).ok()?)).cloned(),
+            serde_json::Value::Number(n) => n
+                .as_u64()
+                .and_then(|i| values.get(usize::try_from(i).ok()?))
+                .cloned(),
             serde_json::Value::String(s) if values.contains(s) => Some(s.clone()),
             _ => None,
         }
         .ok_or_else(|| FlowError::Said(format!("`{value}` is not one of the options")))?;
-        let label = values.iter().position(|v| v == &picked).and_then(|i| labels.get(i)).cloned().unwrap_or_else(|| picked.clone());
+        let label = values
+            .iter()
+            .position(|v| v == &picked)
+            .and_then(|i| labels.get(i))
+            .cloned()
+            .unwrap_or_else(|| picked.clone());
         self.say(&format!("✓ {said} {label}"), TextStyle::Muted);
         Ok(picked)
     }
@@ -520,7 +566,10 @@ impl Flows {
         }
         self.publisher.ui_notice(
             id,
-            orrery_proto::Node::new(orrery_proto::NodeKind::Element { el: el.to_owned(), props }),
+            orrery_proto::Node::new(orrery_proto::NodeKind::Element {
+                el: el.to_owned(),
+                props,
+            }),
         );
     }
 
@@ -551,7 +600,11 @@ impl Flows {
                         &resolved.values,
                         &resolved.profile.name,
                     );
-                    Some(if set_up.is_empty() { "providers" } else { "model" })
+                    Some(if set_up.is_empty() {
+                        "providers"
+                    } else {
+                        "model"
+                    })
                 }
             };
             if let Some(name) = next {
@@ -643,8 +696,11 @@ impl Flows {
             };
             self.publisher.ui_echo(turn, &line);
         }
-        self.publisher
-            .ui_status(orrery_proto::AgentState::Loading, "working", Some("esc to cancel"));
+        self.publisher.ui_status(
+            orrery_proto::AgentState::Loading,
+            "working",
+            Some("esc to cancel"),
+        );
         let outcome = match self.commands.find(name) {
             Some(command) => command.run(self, arg).await,
             None if self.ext_command(name, arg).is_some() => {
@@ -744,8 +800,11 @@ impl Flows {
         closed.status = Some(status);
         self.publisher.surface(closed);
         self.publisher.ui_input_prompt();
-        self.publisher
-            .ui_status(orrery_proto::AgentState::Loading, "working", Some("esc to cancel"));
+        self.publisher.ui_status(
+            orrery_proto::AgentState::Loading,
+            "working",
+            Some("esc to cancel"),
+        );
         answer
     }
 
@@ -915,10 +974,13 @@ impl Flows {
         let mut user = self.config.user_config()?;
         user.add_model(id, &model);
         user.save()?;
-        let listed = rows.iter().find(|r| r.id == id).and_then(|r| match &r.listed {
-            Listed::Models(models) => Some(models.iter().any(|m| m.id == model)),
-            _ => None,
-        });
+        let listed = rows
+            .iter()
+            .find(|r| r.id == id)
+            .and_then(|r| match &r.listed {
+                Listed::Models(models) => Some(models.iter().any(|m| m.id == model)),
+                _ => None,
+            });
         if listed == Some(false) {
             self.say(
                 &format!(
@@ -1081,7 +1143,10 @@ impl orrery_ext_api::offer::PersonAsker for FlowAsker {
         } else {
             let offered = choices
                 .iter()
-                .map(|c| Choice { value: c.clone(), label: c.clone() })
+                .map(|c| Choice {
+                    value: c.clone(),
+                    label: c.clone(),
+                })
                 .collect();
             flows.choose(question, offered, None).await
         };
@@ -1116,8 +1181,7 @@ struct HubCtx<'a> {
 impl AuthCtx for HubCtx<'_> {
     async fn ask(&self, surface: Surface) -> Result<serde_json::Value, ProviderError> {
         let is_question = matches!(surface.kind, SurfaceKind::Question { .. });
-        if let (SurfaceKind::Question { choices, .. }, Some(preset)) =
-            (&surface.kind, &self.preset)
+        if let (SurfaceKind::Question { choices, .. }, Some(preset)) = (&surface.kind, &self.preset)
             && choices.iter().any(|c| &c.value == preset)
         {
             return Ok(serde_json::Value::String(preset.clone()));
@@ -1223,15 +1287,27 @@ fn input_for(surface: &Surface) -> InputAsk {
 /// (`required`, or `x-required` on the field), `None` when nothing is
 /// missing: `usage: /code-reviewer <task> · task: What it should do`
 /// (decision 0025 — a bare command no longer asks in a form).
-fn usage_when_missing(command: &str, schema: &serde_json::Value, input: &serde_json::Value) -> Option<String> {
-    let props = schema.get("properties").and_then(serde_json::Value::as_object)?;
+fn usage_when_missing(
+    command: &str,
+    schema: &serde_json::Value,
+    input: &serde_json::Value,
+) -> Option<String> {
+    let props = schema
+        .get("properties")
+        .and_then(serde_json::Value::as_object)?;
     let mut required: Vec<String> = schema
         .get("required")
         .and_then(serde_json::Value::as_array)
-        .map(|r| r.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+        .map(|r| {
+            r.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
         .unwrap_or_default();
     for (name, p) in props {
-        if p.get("x-required").and_then(serde_json::Value::as_bool) == Some(true) && !required.contains(name) {
+        if p.get("x-required").and_then(serde_json::Value::as_bool) == Some(true)
+            && !required.contains(name)
+        {
             required.push(name.clone());
         }
     }
@@ -1272,10 +1348,28 @@ mod tests {
             "properties": { "task": { "type": "string", "description": "What it should do", "x-required": true } },
             "required": ["task"]
         });
-        let usage = super::usage_when_missing("code-reviewer", &schema, &serde_json::json!({})).expect("refused");
-        assert_eq!(usage, "usage: /code-reviewer <task> · task: What it should do");
-        assert!(super::usage_when_missing("code-reviewer", &schema, &serde_json::json!({ "task": "  " })).is_some());
-        assert!(super::usage_when_missing("code-reviewer", &schema, &serde_json::json!({ "task": "review it" })).is_none());
+        let usage = super::usage_when_missing("code-reviewer", &schema, &serde_json::json!({}))
+            .expect("refused");
+        assert_eq!(
+            usage,
+            "usage: /code-reviewer <task> · task: What it should do"
+        );
+        assert!(
+            super::usage_when_missing(
+                "code-reviewer",
+                &schema,
+                &serde_json::json!({ "task": "  " })
+            )
+            .is_some()
+        );
+        assert!(
+            super::usage_when_missing(
+                "code-reviewer",
+                &schema,
+                &serde_json::json!({ "task": "review it" })
+            )
+            .is_none()
+        );
         let nothing = serde_json::json!({ "type": "object", "properties": {} });
         assert!(super::usage_when_missing("agents", &nothing, &serde_json::json!({})).is_none());
     }

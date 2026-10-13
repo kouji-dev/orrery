@@ -159,7 +159,9 @@ fn parse_usd(s: &str) -> Result<u64, String> {
         .parse()
         .map_err(|_| format!("`{s}` is not an amount in dollars, e.g. --budget 3.5"))?;
     if !usd.is_finite() || usd <= 0.0 {
-        return Err(format!("`{s}`: a budget is more than $0, e.g. --budget 3.5"));
+        return Err(format!(
+            "`{s}`: a budget is more than $0, e.g. --budget 3.5"
+        ));
     }
     Ok((usd * 1_000_000.0).round() as u64)
 }

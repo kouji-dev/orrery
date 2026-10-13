@@ -36,7 +36,10 @@ fn node_or_skip() -> bool {
 fn install_from(pkg: &Path, home: &Path, dir: &Path) -> std::process::Output {
     orrery_in(
         home,
-        &args(&quiet(dir), &["install", &pkg.display().to_string(), "--yes"]),
+        &args(
+            &quiet(dir),
+            &["install", &pkg.display().to_string(), "--yes"],
+        ),
     )
 }
 
@@ -69,8 +72,15 @@ fn install_passes_its_fixtures_and_says_nothing_about_elements() {
     let out = install(home.path(), dir.path());
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let stderr = text(&out.stderr);
-    assert!(!stderr.contains("does not draw") && !stderr.contains("fixture"), "{stderr}");
-    assert!(home.path().join(".orrery/extensions/example-client/orrery.toml").is_file());
+    assert!(
+        !stderr.contains("does not draw") && !stderr.contains("fixture"),
+        "{stderr}"
+    );
+    assert!(
+        home.path()
+            .join(".orrery/extensions/example-client/orrery.toml")
+            .is_file()
+    );
 }
 
 #[test]
@@ -80,11 +90,23 @@ fn ext_show_lists_the_client_the_element_and_the_tools() {
     }
     let (dir, home) = (common::workspace(), home_with(""));
     assert_eq!(install(home.path(), dir.path()).status.code(), Some(0));
-    let shown = orrery_in(home.path(), &args(&quiet(dir.path()), &["ext", "show", "example-client"]));
+    let shown = orrery_in(
+        home.path(),
+        &args(&quiet(dir.path()), &["ext", "show", "example-client"]),
+    );
     let shown = text(&shown.stdout);
-    assert!(shown.contains("example") && shown.contains("named"), "{shown}");
-    assert!(shown.contains("example.note") && shown.contains("text"), "the element and its fallback: {shown}");
-    assert!(shown.contains("word_count") && shown.contains("slug"), "the tools: {shown}");
+    assert!(
+        shown.contains("example") && shown.contains("named"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("example.note") && shown.contains("text"),
+        "the element and its fallback: {shown}"
+    );
+    assert!(
+        shown.contains("word_count") && shown.contains("slug"),
+        "the tools: {shown}"
+    );
     assert!(shown.contains("consent"), "the grants: {shown}");
 }
 
@@ -96,7 +118,10 @@ fn the_client_draws_a_turn() {
     let (dir, home) = (common::workspace(), home_with(""));
     assert_eq!(install(home.path(), dir.path()).status.code(), Some(0));
     let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
-        .args(args(&base(dir.path(), &["text-turn.jsonl"]), &["--ui", "example"]))
+        .args(args(
+            &base(dir.path(), &["text-turn.jsonl"]),
+            &["--ui", "example"],
+        ))
         .env("HOME", home.path())
         .env("USERPROFILE", home.path())
         .env("ProgramData", home.path().join("ProgramData"))
@@ -109,7 +134,10 @@ fn the_client_draws_a_turn() {
     let out = child.wait_with_output().unwrap();
     let (stdout, stderr) = (text(&out.stdout), text(&out.stderr));
     assert_eq!(out.status.code(), Some(0), "{stderr}");
-    assert!(stdout.contains("three crates: proto, provider and kernel."), "the reply: {stdout}");
+    assert!(
+        stdout.contains("three crates: proto, provider and kernel."),
+        "the reply: {stdout}"
+    );
     assert!(!stderr.contains("does not draw"), "{stderr}");
 }
 
@@ -127,7 +155,13 @@ fn the_client_answers_an_ask() {
     );
     assert_eq!(install(home.path(), dir.path()).status.code(), Some(0));
     let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
-        .args(args(&base(dir.path(), &["tool-call-write-docs.jsonl", "text-turn.jsonl"]), &["--ui", "example"]))
+        .args(args(
+            &base(
+                dir.path(),
+                &["tool-call-write-docs.jsonl", "text-turn.jsonl"],
+            ),
+            &["--ui", "example"],
+        ))
         .env("HOME", home.path())
         .env("USERPROFILE", home.path())
         .env("ProgramData", home.path().join("ProgramData"))
@@ -151,15 +185,25 @@ fn the_client_answers_an_ask() {
     let wait = |needle: &str| {
         let started = Instant::now();
         while !seen.lock().unwrap().contains(needle) {
-            assert!(started.elapsed() < Duration::from_secs(30), "no `{needle}` in: {}", seen.lock().unwrap());
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "no `{needle}` in: {}",
+                seen.lock().unwrap()
+            );
             std::thread::sleep(Duration::from_millis(50));
         }
     };
     wait("[y] allow once");
-    assert!(!dir.path().join("docs/notes.md").exists(), "the write waits for the answer");
+    assert!(
+        !dir.path().join("docs/notes.md").exists(),
+        "the write waits for the answer"
+    );
     stdin.write_all(b"y\n").unwrap();
     wait("three crates");
-    assert!(dir.path().join("docs/notes.md").exists(), "allow once wrote the file");
+    assert!(
+        dir.path().join("docs/notes.md").exists(),
+        "allow once wrote the file"
+    );
     drop(stdin);
     let _ = child.wait();
 }
@@ -185,8 +229,19 @@ fn a_package_missing_a_required_element_is_refused_at_install_naming_it() {
     let out = install_from(&pkg, home.path(), dir.path());
     assert_ne!(out.status.code(), Some(0), "{}", text(&out.stdout));
     let stderr = text(&out.stderr);
-    assert!(stderr.contains("mode") && stderr.contains("implement") && stderr.contains("Writing a client"), "{stderr}");
-    assert!(!home.path().join(".orrery/extensions/example-client").exists(), "nothing is left behind");
+    assert!(
+        stderr.contains("mode")
+            && stderr.contains("implement")
+            && stderr.contains("Writing a client"),
+        "{stderr}"
+    );
+    assert!(
+        !home
+            .path()
+            .join(".orrery/extensions/example-client")
+            .exists(),
+        "nothing is left behind"
+    );
 }
 
 /// Claiming an element the client cannot draw fails its fixture at install.
@@ -200,9 +255,16 @@ fn a_claim_the_client_cannot_draw_is_refused_at_install() {
     let pkg = copy.path().join("example-client");
     copy_dir(&example(), &pkg);
     // A fixture the renderer cannot survive: `choices` is not a list.
-    std::fs::write(pkg.join("fixtures/consent.json"), r#"{"base":{"choices":"not a list"}}"#).unwrap();
+    std::fs::write(
+        pkg.join("fixtures/consent.json"),
+        r#"{"base":{"choices":"not a list"}}"#,
+    )
+    .unwrap();
     let out = install_from(&pkg, home.path(), dir.path());
     assert_ne!(out.status.code(), Some(0), "{}", text(&out.stdout));
     let stderr = text(&out.stderr);
-    assert!(stderr.contains("consent") && stderr.contains("fixture"), "{stderr}");
+    assert!(
+        stderr.contains("consent") && stderr.contains("fixture"),
+        "{stderr}"
+    );
 }

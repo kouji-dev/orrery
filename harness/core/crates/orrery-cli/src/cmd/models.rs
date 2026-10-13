@@ -41,7 +41,10 @@ pub fn dispatch(cli: &Cli, command: Option<&ModelsCommand>) -> ! {
             Exit::Ok.exit();
         }
         style::Report::failure("no provider is set up yet")
-            .step("set one up", "orrery providers add <kind>   (or /providers in a session)")
+            .step(
+                "set one up",
+                "orrery providers add <kind>   (or /providers in a session)",
+            )
             .step("or name one for a run", "orrery --provider <id>:<model>")
             .step("see what this build has", "orrery providers")
             .eprint();
@@ -153,7 +156,12 @@ fn add(
 ) -> ! {
     if !configured.iter().any(|(id, _)| id == provider) {
         style::Report::failure(format!("`{provider}` is not set up"))
-            .step("set it up", format!("orrery providers add {provider}   (or /providers {provider} in a session)"))
+            .step(
+                "set it up",
+                format!(
+                    "orrery providers add {provider}   (or /providers {provider} in a session)"
+                ),
+            )
             .step("see what is set up", "orrery models")
             .eprint();
         Exit::Usage.exit();
@@ -161,7 +169,10 @@ fn add(
     let model = model.trim();
     if model.is_empty() || model.contains(char::is_whitespace) {
         style::Report::failure(format!("`{model}` is not a model id"))
-            .step("name it as the provider does", format!("orrery models add {provider} <model>"))
+            .step(
+                "name it as the provider does",
+                format!("orrery models add {provider} <model>"),
+            )
             .eprint();
         Exit::Usage.exit();
     }
@@ -194,4 +205,3 @@ fn add(
     );
     Exit::Ok.exit()
 }
-

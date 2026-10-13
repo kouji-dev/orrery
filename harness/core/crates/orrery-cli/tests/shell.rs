@@ -163,15 +163,27 @@ fn tool_timeout_comes_from_config_and_timeout_ms_may_lengthen_it() {
     } else {
         "echo before; sleep 30"
     };
-    let slow = calling(dir.path(), 1, "builtin.bash", &serde_json::json!({ "command": line }));
+    let slow = calling(
+        dir.path(),
+        1,
+        "builtin.bash",
+        &serde_json::json!({ "command": line }),
+    );
     let b1 = base(dir.path(), &[&slow, "text-turn.jsonl"]);
     let out = common::orrery_in(home.path(), &args(&b1, &["run", "-p", "wait", "--json"]));
     let all = String::from_utf8_lossy(&out.stdout).into_owned();
-    assert!(out.status.success(), "{all}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{all}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let found = results(&out.stdout);
     assert_eq!(found.len(), 1, "{all}");
     let said = text(&found[0]);
-    assert!(said.contains("timed out after 1.5s"), "the configured wall clock: {said}");
+    assert!(
+        said.contains("timed out after 1.5s"),
+        "the configured wall clock: {said}"
+    );
 
     // A longer `timeout_ms` is honoured, not clamped to the configured 1.5 s.
     let dir = common::workspace();
@@ -189,11 +201,18 @@ fn tool_timeout_comes_from_config_and_timeout_ms_may_lengthen_it() {
     let b2 = base(dir.path(), &[&longer, "text-turn.jsonl"]);
     let out = common::orrery_in(home.path(), &args(&b2, &["run", "-p", "wait", "--json"]));
     let all = String::from_utf8_lossy(&out.stdout).into_owned();
-    assert!(out.status.success(), "{all}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{all}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let found = results(&out.stdout);
     assert_eq!(found.len(), 1, "{all}");
     let said = text(&found[0]);
-    assert!(said.contains("after") && !said.contains("timed out"), "it ran to the end: {said}");
+    assert!(
+        said.contains("after") && !said.contains("timed out"),
+        "it ran to the end: {said}"
+    );
 
     // A misspelt key fails at load, naming the key it meant.
     let typo = common::home_with("[budget]\ntoolTimeoutMS = 1500\n");
@@ -202,7 +221,10 @@ fn tool_timeout_comes_from_config_and_timeout_ms_may_lengthen_it() {
     let out = common::orrery_in(typo.path(), &args(&b3, &["run", "-p", "hi", "--json"]));
     let err = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(!out.status.success(), "a typo does not run: {err}");
-    assert!(err.contains("toolTimeoutMS") && err.contains("toolTimeoutMs"), "{err}");
+    assert!(
+        err.contains("toolTimeoutMS") && err.contains("toolTimeoutMs"),
+        "{err}"
+    );
     assert!(err.contains("config.toml"), "the file: {err}");
 }
 
@@ -279,9 +301,18 @@ fn a_persons_bang_line_reaches_the_shell_as_typed() {
         .stderr(Stdio::piped())
         .spawn()
         .expect("the orrery binary runs");
-    child.stdin.take().expect("stdin").write_all(b"!echo \"hi\"\n").expect("writable");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(b"!echo \"hi\"\n")
+        .expect("writable");
     let out = child.wait_with_output().expect("it finishes");
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     // The flow's surface, decoded: `$ echo "hi"`, then what it printed.
     let shown: String = common::jsonl(&out.stdout)
         .iter()
@@ -290,5 +321,9 @@ fn a_persons_bang_line_reaches_the_shell_as_typed() {
         .filter_map(|op| op["value"]["kind"]["value"].as_str().map(str::to_owned))
         .collect();
     let printed: Vec<&str> = shown.lines().collect();
-    assert_eq!(printed.get(1).copied(), Some("\"hi\""), "the line ran as typed: {shown}");
+    assert_eq!(
+        printed.get(1).copied(),
+        Some("\"hi\""),
+        "the line ran as typed: {shown}"
+    );
 }

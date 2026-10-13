@@ -180,10 +180,19 @@ fn agent_branch(
     session: SessionId,
     agent: &str,
 ) -> (orrery_proto::BranchId, String, String) {
-    let entries = rt.block_on(store.entries(session, None)).unwrap_or_default();
+    let entries = rt
+        .block_on(store.entries(session, None))
+        .unwrap_or_default();
     let mut known = Vec::new();
     for e in entries {
-        if let orrery_session::EntryKind::AgentSpawned { id, parent, branch, task, .. } = e.kind {
+        if let orrery_session::EntryKind::AgentSpawned {
+            id,
+            parent,
+            branch,
+            task,
+            ..
+        } = e.kind
+        {
             if id == agent {
                 return (branch, parent, task);
             }
@@ -194,11 +203,12 @@ fn agent_branch(
     let report = if known.is_empty() {
         report.note("this session spawned no sub-agents: drop --agent for the main thread")
     } else {
-        report.step(
-            "show one of its agents",
-            format!("orrery session show {session} --agent {}", known[0]),
-        )
-        .note(format!("its agents: {}", known.join(", ")))
+        report
+            .step(
+                "show one of its agents",
+                format!("orrery session show {session} --agent {}", known[0]),
+            )
+            .note(format!("its agents: {}", known.join(", ")))
     };
     fail_with(Exit::Usage, &report)
 }
@@ -272,7 +282,11 @@ fn show(cli: &Cli, id: &str, agent: Option<&str>) -> ! {
             style::id(agent),
             style::quiet(&format!("(spawned by {parent})"))
         );
-        println!("{} {}", field("task"), task.lines().next().unwrap_or_default());
+        println!(
+            "{} {}",
+            field("task"),
+            task.lines().next().unwrap_or_default()
+        );
     }
     if let Some(mark) = view.watermark {
         println!(
@@ -329,7 +343,9 @@ fn outcome_line(outcome: &orrery_proto::Outcome) -> String {
             format!("ok: {}", one_line(&text, 120))
         }
         Outcome::Ok { .. } => "ok".to_owned(),
-        Outcome::Failed { code, message } => format!("failed ({code}): {}", one_line(message.trim(), 120)),
+        Outcome::Failed { code, message } => {
+            format!("failed ({code}): {}", one_line(message.trim(), 120))
+        }
         Outcome::Denied { .. } => "denied".to_owned(),
         Outcome::Truncated { .. } => "truncated".to_owned(),
         Outcome::Cancelled { .. } => "cancelled".to_owned(),

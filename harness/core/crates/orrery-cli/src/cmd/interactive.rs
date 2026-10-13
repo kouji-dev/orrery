@@ -34,14 +34,19 @@ pub fn dispatch(cli: &Cli) -> ! {
         ui::stdout_is_tty(),
         &catalog,
     )
-        .unwrap_or_else(|e| fail(Exit::Usage, e));
+    .unwrap_or_else(|e| fail(Exit::Usage, e));
     // What the client draws is checked before anything starts (decision 0040
     // §4): one that cannot run is refused here, naming what it lacks.
     let admitted = ui::admit(&def, &catalog).unwrap_or_else(|e| fail(Exit::Usage, e));
     match &def.kind {
-        ClientKind::InProcess(factory) | ClientKind::Native(_, factory) => {
-            linked(cli, &def.id, Arc::clone(factory), def.role, admitted, automatic)
-        }
+        ClientKind::InProcess(factory) | ClientKind::Native(_, factory) => linked(
+            cli,
+            &def.id,
+            Arc::clone(factory),
+            def.role,
+            admitted,
+            automatic,
+        ),
         // A package's client: spawned by its runtime, contained, on the
         // client role's channel (plan 36 task 2, decision 0038).
         ClientKind::Declared(declared) => packaged(
@@ -112,7 +117,10 @@ fn linked(
             format!("could not start the renderer: {e}. Pipe the output for `--json`."),
         ),
     };
-    let control = Arc::new(Kernel(KernelControl::with_flows(&session, config_source(cli))));
+    let control = Arc::new(Kernel(KernelControl::with_flows(
+        &session,
+        config_source(cli),
+    )));
     let answerers = Arc::clone(session.publisher().answerers());
     let hub = session.hub();
     // A person gets the banner, and onboarding when nothing is set up. A
@@ -163,7 +171,10 @@ fn linked(
                 .await
                 {
                     Ok(linked) => linked,
-                    Err(e) => fail(Exit::Kernel, format!("the in-process client channel did not attach: {e}")),
+                    Err(e) => fail(
+                        Exit::Kernel,
+                        format!("the in-process client channel did not attach: {e}"),
+                    ),
                 }
             }
         };
@@ -178,7 +189,10 @@ fn linked(
         }
         // The renderer returns when the person leaves: Ctrl+D, `/quit`. The
         // terminal closing does not wait for it.
-        let mut counted = Counting { inner: &mut frames, seen: 0 };
+        let mut counted = Counting {
+            inner: &mut frames,
+            seen: 0,
+        };
         let outcome = tokio::select! {
             outcome = renderer.render(&mut counted, &remote) => outcome,
             () = quit_signal(false) => Ok(()),

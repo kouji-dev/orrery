@@ -28,7 +28,10 @@ fn call(id: u32, tool: &str, input: &serde_json::Value) -> Vec<String> {
 }
 
 fn text(t: &str) -> String {
-    format!(r#"{{"t":"text-delta","text":{}}}"#, serde_json::to_string(t).unwrap())
+    format!(
+        r#"{{"t":"text-delta","text":{}}}"#,
+        serde_json::to_string(t).unwrap()
+    )
 }
 
 /// Main spawns one sub-agent capped at 2 turns and waits for it in the same
@@ -43,13 +46,25 @@ fn streams(dir: &Path) -> Vec<String> {
         "spawn_agents",
         &serde_json::json!({ "name": "dir-finder", "tasks": ["Find the top 3 largest directories."], "max_turns": 2 }),
     ));
-    main.extend(call(2, "wait_for", &serde_json::json!({ "agents": ["dir-finder-1"] })));
+    main.extend(call(
+        2,
+        "wait_for",
+        &serde_json::json!({ "agents": ["dir-finder-1"] }),
+    ));
     main.push(tool_use.clone());
-    let brief = vec![start.clone(), text("Find the three largest folders. Read only."), end.clone()];
+    let brief = vec![
+        start.clone(),
+        text("Find the three largest folders. Read only."),
+        end.clone(),
+    ];
     let mut child = vec![start.clone(), text(FOUND)];
     child.extend(call(3, "list_agents", &serde_json::json!({})));
     child.push(tool_use);
-    let answer = vec![start, text("It ran out of turns; AppData is the largest so far."), end];
+    let answer = vec![
+        start,
+        text("It ran out of turns; AppData is the largest so far."),
+        end,
+    ];
     vec![
         write(dir, "main.jsonl", &main),
         write(dir, "brief.jsonl", &brief),
@@ -61,8 +76,12 @@ fn streams(dir: &Path) -> Vec<String> {
 
 fn session_id(dir: &Path) -> String {
     let store = orrery_harness::features::open_store(&dir.join(".orrery")).expect("the store");
-    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
-    rt.block_on(store.list_sessions()).unwrap()[0].session.to_string()
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    rt.block_on(store.list_sessions()).unwrap()[0]
+        .session
+        .to_string()
 }
 
 #[test]
@@ -72,7 +91,18 @@ fn a_budget_stop_reaches_main_with_what_it_found_and_its_thread_is_shown() {
     let passes = streams(dir.path());
     let refs: Vec<&str> = passes.iter().map(String::as_str).collect();
     let base = base(dir.path(), &refs);
-    let out = orrery_in(home.path(), &args(&base, &["run", "-p", "find the top 3 dirs with a sub-agent", "--json"]));
+    let out = orrery_in(
+        home.path(),
+        &args(
+            &base,
+            &[
+                "run",
+                "-p",
+                "find the top 3 dirs with a sub-agent",
+                "--json",
+            ],
+        ),
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stdout}\n{stderr}");
@@ -88,14 +118,32 @@ fn a_budget_stop_reaches_main_with_what_it_found_and_its_thread_is_shown() {
     let state = dir.path().join(".orrery").display().to_string();
     let ws = dir.path().display().to_string();
     let show = |extra: &[&str]| {
-        let mut a = vec!["--workspace", &ws, "--state-dir", &state, "session", "show", &session];
+        let mut a = vec![
+            "--workspace",
+            &ws,
+            "--state-dir",
+            &state,
+            "session",
+            "show",
+            &session,
+        ];
         a.extend_from_slice(extra);
-        orrery_in(home.path(), &a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>())
+        orrery_in(
+            home.path(),
+            &a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>(),
+        )
     };
     let out = show(&["--agent", "dir-finder-1"]);
     let thread = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{thread}\n{}", String::from_utf8_lossy(&out.stderr));
-    assert!(thread.contains("dir-finder-1"), "the header names the agent: {thread}");
+    assert!(
+        out.status.success(),
+        "{thread}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        thread.contains("dir-finder-1"),
+        "the header names the agent: {thread}"
+    );
     assert!(thread.contains(FOUND), "its own words: {thread}");
     assert!(thread.contains("list_agents"), "its tool calls: {thread}");
 
@@ -109,5 +157,8 @@ fn a_budget_stop_reaches_main_with_what_it_found_and_its_thread_is_shown() {
     let out = show(&["--agent", "dir-finder-9"]);
     assert_eq!(out.status.code(), Some(2), "a usage error");
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("no agent `dir-finder-9`") && err.contains("dir-finder-1"), "{err}");
+    assert!(
+        err.contains("no agent `dir-finder-9`") && err.contains("dir-finder-1"),
+        "{err}"
+    );
 }

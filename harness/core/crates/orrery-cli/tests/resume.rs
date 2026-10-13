@@ -23,7 +23,11 @@ fn continue_runs_in_the_latest_session() {
     let dir = common::workspace();
     let run = base(dir.path(), &["text-turn.jsonl"]);
     let first = orrery(&args(&run, &["run", "-p", "first"]));
-    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
     let listed = sessions(dir.path());
     let one: Vec<serde_json::Value> = listed
         .lines()
@@ -32,19 +36,30 @@ fn continue_runs_in_the_latest_session() {
     assert_eq!(one.len(), 1, "{listed}");
 
     let second = orrery(&args(&run, &["--continue", "run", "-p", "second"]));
-    assert!(second.status.success(), "{}", String::from_utf8_lossy(&second.stderr));
+    assert!(
+        second.status.success(),
+        "{}",
+        String::from_utf8_lossy(&second.stderr)
+    );
     let listed = sessions(dir.path());
     let still: Vec<serde_json::Value> = listed
         .lines()
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect();
-    assert_eq!(still.len(), 1, "the second run continued the first session: {listed}");
+    assert_eq!(
+        still.len(),
+        1,
+        "the second run continued the first session: {listed}"
+    );
 
     let bad = orrery(&args(&run, &["--resume", "zzzz", "run", "-p", "third"]));
     assert!(!bad.status.success());
     let err = String::from_utf8_lossy(&bad.stderr);
     assert!(err.contains("no session starts with `zzzz`"), "{err}");
-    assert!(err.contains("orrery session list"), "says where to look: {err}");
+    assert!(
+        err.contains("orrery session list"),
+        "says where to look: {err}"
+    );
 }
 
 /// What the main agent is told when agents it made were cut off (decision
@@ -182,11 +197,17 @@ fn a_quit_mid_agent_is_carried_on_by_continue() {
     let home = home_with("");
     let dir = common::workspace();
     let first = spawning(dir.path());
-    let mut live = Live::start(home.path(), &base(dir.path(), &[&first, "text-turn.jsonl", "never-ends.jsonl"]));
+    let mut live = Live::start(
+        home.path(),
+        &base(dir.path(), &[&first, "text-turn.jsonl", "never-ends.jsonl"]),
+    );
     live.say("split it");
     live.wait_for("spawned sub-1");
     live.say("/quit");
-    assert!(live.exits().success(), "`/quit` leaves at once, the run going or not");
+    assert!(
+        live.exits().success(),
+        "`/quit` leaves at once, the run going or not"
+    );
 
     let mut again = Live::start(
         home.path(),
@@ -195,7 +216,11 @@ fn a_quit_mid_agent_is_carried_on_by_continue() {
     again.wait_for(STARTED);
     again.wait_for(RESUMED);
     again.wait_for("RUN_FINISHED");
-    assert!(again.seen.contains("sub-1"), "names the agent:\n{}", again.seen);
+    assert!(
+        again.seen.contains("sub-1"),
+        "names the agent:\n{}",
+        again.seen
+    );
     again.say("/quit");
     assert!(again.exits().success());
 }
@@ -225,7 +250,11 @@ fn a_run_killed_mid_agent_is_carried_on_by_continue() {
         ),
     );
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(
         text.contains(RESUMED) && text.contains("sub-1"),
         "carried on, agents and all:\n{text}"
@@ -235,7 +264,11 @@ fn a_run_killed_mid_agent_is_carried_on_by_continue() {
 /// `POST /control` on a `serve`, answered.
 fn post(http: &str, body: &serde_json::Value) -> String {
     use std::io::Read;
-    let host = http.trim_start_matches("http://").split('/').next().unwrap();
+    let host = http
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .unwrap();
     let body = body.to_string();
     let mut socket = std::net::TcpStream::connect(host).expect("the listener answers");
     write!(
@@ -343,10 +376,18 @@ fn continue_skips_an_empty_session() {
     let dir = common::workspace();
     let run = base(dir.path(), &["text-turn.jsonl"]);
     let first = orrery(&args(&run, &["run", "-p", "first"]));
-    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
     // Opened and left: stdin is closed at once.
     let empty = orrery(&run);
-    assert!(empty.status.success(), "{}", String::from_utf8_lossy(&empty.stderr));
+    assert!(
+        empty.status.success(),
+        "{}",
+        String::from_utf8_lossy(&empty.stderr)
+    );
     let turns = |listed: &str| -> Vec<u64> {
         let mut t: Vec<u64> = listed
             .lines()
@@ -361,11 +402,18 @@ fn continue_skips_an_empty_session() {
     assert_eq!(before[0], 0);
 
     let second = orrery(&args(&run, &["--continue", "run", "-p", "second"]));
-    assert!(second.status.success(), "{}", String::from_utf8_lossy(&second.stderr));
+    assert!(
+        second.status.success(),
+        "{}",
+        String::from_utf8_lossy(&second.stderr)
+    );
     let after = turns(&sessions(dir.path()));
     assert_eq!(after.len(), 2, "no new session: {after:?}");
     assert_eq!(after[0], 0, "the empty one was skipped: {after:?}");
-    assert!(after[1] > before[1], "the continued one grew: {before:?} -> {after:?}");
+    assert!(
+        after[1] > before[1],
+        "the continued one grew: {before:?} -> {after:?}"
+    );
 }
 
 /// Decision 0032: main's run ended while its sub-agent worked on, then the
@@ -379,7 +427,15 @@ fn a_quit_while_only_agents_work_is_carried_on_by_continue() {
     let first = spawning(dir.path());
     let mut live = Live::start(
         home.path(),
-        &base(dir.path(), &[&first, "text-turn.jsonl", "text-turn.jsonl", "never-ends.jsonl"]),
+        &base(
+            dir.path(),
+            &[
+                &first,
+                "text-turn.jsonl",
+                "text-turn.jsonl",
+                "never-ends.jsonl",
+            ],
+        ),
     );
     live.say("split it");
     live.wait_for("RUN_FINISHED");
@@ -414,7 +470,15 @@ fn a_run_killed_while_its_agents_work_is_carried_on_by_continue() {
     let mut live = Live::start(
         home.path(),
         &args(
-            &base(dir.path(), &[&first, "text-turn.jsonl", "text-turn.jsonl", "never-ends.jsonl"]),
+            &base(
+                dir.path(),
+                &[
+                    &first,
+                    "text-turn.jsonl",
+                    "text-turn.jsonl",
+                    "never-ends.jsonl",
+                ],
+            ),
             &["run", "-p", "split it", "--json"],
         ),
     );
@@ -430,7 +494,11 @@ fn a_run_killed_while_its_agents_work_is_carried_on_by_continue() {
         ),
     );
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(
         text.contains(RESUMED) && text.contains("sub-1"),
         "carried on, agents and all:\n{text}"

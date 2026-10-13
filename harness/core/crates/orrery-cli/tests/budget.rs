@@ -155,7 +155,10 @@ fn a_turn_ceiling_comes_from_config_too() {
 
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(3), "stderr was: {stderr}");
-    assert!(stderr.contains("turns limit") && stderr.contains("--max-turns"), "{stderr}");
+    assert!(
+        stderr.contains("turns limit") && stderr.contains("--max-turns"),
+        "{stderr}"
+    );
 }
 
 /// Decision 0029 §1: the main agent has no cap by default — twenty passes of
@@ -167,7 +170,12 @@ fn main_has_no_turn_cap_by_default() {
     let mut streams = vec!["tool-call.jsonl"; 20];
     streams.push("text-turn.jsonl");
 
-    let out = run(home.path(), ws.path(), &streams, &["run", "-p", "read the manifest"]);
+    let out = run(
+        home.path(),
+        ws.path(),
+        &streams,
+        &["run", "-p", "read the manifest"],
+    );
 
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "stderr was: {stderr}");
@@ -177,9 +185,11 @@ fn main_has_no_turn_cap_by_default() {
 /// one run, and beats the file.
 #[test]
 fn max_turns_flag_caps_a_run() {
-    let home = home_with("[budget]
+    let home = home_with(
+        "[budget]
 maxTurns = 40
-");
+",
+    );
     let ws = workspace();
 
     let out = run(
@@ -205,17 +215,31 @@ outputPerMillion = 1000000
     let ws = workspace();
     for (config, flags) in [
         (PRICES.to_owned(), vec!["--budget", "0.0001"]),
-        (format!("[budget]
+        (
+            format!(
+                "[budget]
 maxUsd = 0.0001
 
-{PRICES}"), vec![]),
+{PRICES}"
+            ),
+            vec![],
+        ),
     ] {
         let home = home_with(&config);
         let mut rest = flags.clone();
         rest.extend(["run", "-p", "read the manifest"]);
-        let out = run(home.path(), ws.path(), &["tool-call.jsonl", "text-turn.jsonl"], &rest);
+        let out = run(
+            home.path(),
+            ws.path(),
+            &["tool-call.jsonl", "text-turn.jsonl"],
+            &rest,
+        );
         let stderr = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(out.status.code(), Some(3), "{flags:?}: stderr was: {stderr}");
+        assert_eq!(
+            out.status.code(),
+            Some(3),
+            "{flags:?}: stderr was: {stderr}"
+        );
         assert!(stderr.contains("cost limit"), "{stderr}");
     }
 }
@@ -225,7 +249,12 @@ maxUsd = 0.0001
 fn a_bad_budget_flag_says_the_form() {
     let home = home_with("");
     let ws = workspace();
-    let out = run(home.path(), ws.path(), &["text-turn.jsonl"], &["--budget", "lots", "run", "-p", "x"]);
+    let out = run(
+        home.path(),
+        ws.path(),
+        &["text-turn.jsonl"],
+        &["--budget", "lots", "run", "-p", "x"],
+    );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("--budget 3.5"), "{stderr}");

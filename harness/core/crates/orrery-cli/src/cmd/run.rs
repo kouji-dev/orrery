@@ -152,12 +152,21 @@ async fn runs(
     mut wakes: tokio::sync::mpsc::UnboundedReceiver<orrery_agents::Wake>,
     total: tokio::sync::watch::Sender<Option<usize>>,
 ) -> Result<(Completed, orrery_proto::Usage), orrery_kernel::KernelError> {
-    let mut completed = Session::submit(Arc::clone(&harness), Arc::clone(&publisher), turn, prompt, CancellationToken::new()).await?;
+    let mut completed = Session::submit(
+        Arc::clone(&harness),
+        Arc::clone(&publisher),
+        turn,
+        prompt,
+        CancellationToken::new(),
+    )
+    .await?;
     let mut usage = completed.stop.usage();
     let mut count = 1;
     // A run that did not complete (a cap, a refusal, ^C) ends `run` there.
     while matches!(completed.stop, RunStop::Completed { .. }) {
-        let Some(wake) = next_wake(harness.agents(), &mut wakes).await else { break };
+        let Some(wake) = next_wake(harness.agents(), &mut wakes).await else {
+            break;
+        };
         completed = Session::submit_led(
             Arc::clone(&harness),
             Arc::clone(&publisher),
@@ -205,9 +214,17 @@ fn report(completed: &Completed) {
         RunStop::BudgetExhausted { budget: kind, .. } => {
             // Decision 0029: say which limit, and the flag and key that set it.
             let (what, flag, key) = match kind {
-                orrery_proto::BudgetKind::Turns => ("turns", "orrery --max-turns <n> run -p …", "[budget] maxTurns"),
-                orrery_proto::BudgetKind::Usd => ("cost", "orrery --budget <usd> run -p …", "[budget] maxUsd"),
-                orrery_proto::BudgetKind::Tokens => ("tokens", "raise it in config", "[budget] maxTokens"),
+                orrery_proto::BudgetKind::Turns => (
+                    "turns",
+                    "orrery --max-turns <n> run -p …",
+                    "[budget] maxTurns",
+                ),
+                orrery_proto::BudgetKind::Usd => {
+                    ("cost", "orrery --budget <usd> run -p …", "[budget] maxUsd")
+                }
+                orrery_proto::BudgetKind::Tokens => {
+                    ("tokens", "raise it in config", "[budget] maxTokens")
+                }
                 _ => ("time", "raise it in config", "[budget] wallClockMs"),
             };
             Report::warning(format!("stopped by the {what} limit"))
@@ -227,7 +244,10 @@ fn report(completed: &Completed) {
         // stack trace, so it is the one that gets the list.
         RunStop::NeedsLogin { reason } => {
             Report::failure(format!("sign in first — {reason}"))
-                .step("set a key", "orrery providers add <provider> --api-key <KEY|$VAR>")
+                .step(
+                    "set a key",
+                    "orrery providers add <provider> --api-key <KEY|$VAR>",
+                )
                 .step("or in a session", "/providers <provider>")
                 .step("see where each one stands", "orrery providers status")
                 .eprint();
@@ -257,7 +277,10 @@ fn report(completed: &Completed) {
                         "a local server answers on its own port; nothing was reached on this one",
                     ),
                 "no_such_model" => report.step("what it serves", "curl <base-url>/v1/models"),
-                "auth" => report.step("change its key", "orrery providers add <provider> --api-key <KEY|$VAR>"),
+                "auth" => report.step(
+                    "change its key",
+                    "orrery providers add <provider> --api-key <KEY|$VAR>",
+                ),
                 _ => report,
             };
             report.eprint();

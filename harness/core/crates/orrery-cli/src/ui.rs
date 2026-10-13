@@ -59,7 +59,9 @@ pub fn resolve(
     if json {
         return catalog
             .machine_output()
-            .ok_or(UiError::Resolve(ResolveError::NoClient { role: Role::Machine }));
+            .ok_or(UiError::Resolve(ResolveError::NoClient {
+                role: Role::Machine,
+            }));
     }
     let picked = catalog.resolve(explicit, config_default, tty)?;
     if tty && let Some(notice) = &picked.notice {
@@ -88,10 +90,11 @@ pub fn for_run(
     catalog: &ClientCatalog,
 ) -> Result<Option<Arc<ClientDef>>, UiError> {
     if json {
-        return catalog
-            .machine_output()
-            .map(Some)
-            .ok_or(UiError::Resolve(ResolveError::NoClient { role: Role::Machine }));
+        return catalog.machine_output().map(Some).ok_or(UiError::Resolve(
+            ResolveError::NoClient {
+                role: Role::Machine,
+            },
+        ));
     }
     if explicit.is_none() && config_default.is_none() {
         return Ok(None);
@@ -164,7 +167,9 @@ pub fn catalog(resolved: &orrery_config::ResolvedConfig) -> ClientCatalog {
 /// retired `[ui.<id>]` table: `serve` runs no client, and a stale table is not
 /// a reason for it not to start.
 #[must_use]
-pub fn known_elements(resolved: &orrery_config::ResolvedConfig) -> std::collections::BTreeSet<String> {
+pub fn known_elements(
+    resolved: &orrery_config::ResolvedConfig,
+) -> std::collections::BTreeSet<String> {
     let mut elements = orrery_ext_api::elements::ElementRegistry::default();
     for (_, manifest) in installed_manifests(resolved) {
         // A clash is the catalog's to report; here the first owner simply wins.
@@ -238,8 +243,11 @@ pub fn admit(def: &ClientDef, catalog: &ClientCatalog) -> Result<Option<Admitted
     if let Some(why) = assessment.refusal(&def.id) {
         return Err(why);
     }
-    let grants: Vec<orrery_ext_api::ClientGrant> =
-        declared.grants.iter().filter_map(|g| g.parse().ok()).collect();
+    let grants: Vec<orrery_ext_api::ClientGrant> = declared
+        .grants
+        .iter()
+        .filter_map(|g| g.parse().ok())
+        .collect();
     Ok(Some(Admitted {
         ext: declared.ext.clone(),
         draws: declared.draws.clone(),
@@ -463,14 +471,17 @@ mod tests {
     /// installed drawing client and a client only `--ui` reaches.
     fn built() -> ClientCatalog {
         let mut catalog = ClientCatalog::new();
-        catalog.register(ClientDef::in_process(
-            "json",
-            "a stream",
-            Role::Machine,
-            Arc::new(Never),
-        ).builtin());
-        register_declared(&mut catalog, &manifest("drawing-pkg", &client("drawing", "human")));
-        register_declared(&mut catalog, &manifest("acme-pkg", &client("acme", "named")));
+        catalog.register(
+            ClientDef::in_process("json", "a stream", Role::Machine, Arc::new(Never)).builtin(),
+        );
+        register_declared(
+            &mut catalog,
+            &manifest("drawing-pkg", &client("drawing", "human")),
+        );
+        register_declared(
+            &mut catalog,
+            &manifest("acme-pkg", &client("acme", "named")),
+        );
         catalog
     }
 
@@ -493,11 +504,15 @@ mod tests {
     fn defaults_by_role() {
         let catalog = built();
         assert_eq!(
-            resolve(None, None, false, false, &catalog).expect("a default").id,
+            resolve(None, None, false, false, &catalog)
+                .expect("a default")
+                .id,
             "json"
         );
         assert_eq!(
-            resolve(None, None, false, true, &catalog).expect("a default").id,
+            resolve(None, None, false, true, &catalog)
+                .expect("a default")
+                .id,
             "drawing"
         );
     }
@@ -508,13 +523,33 @@ mod tests {
     #[test]
     fn the_flag_then_the_config_default_then_the_role() {
         let mut catalog = built();
-        register_declared(&mut catalog, &manifest("aaa-pkg", &client("aaa-lines", "machine")));
-        assert_eq!(resolve(None, None, true, false, &catalog).unwrap().id, "json");
-        assert_eq!(resolve(None, None, false, false, &catalog).unwrap().id, "aaa-lines");
+        register_declared(
+            &mut catalog,
+            &manifest("aaa-pkg", &client("aaa-lines", "machine")),
+        );
+        assert_eq!(
+            resolve(None, None, true, false, &catalog).unwrap().id,
+            "json"
+        );
+        assert_eq!(
+            resolve(None, None, false, false, &catalog).unwrap().id,
+            "aaa-lines"
+        );
 
-        assert_eq!(resolve(Some("acme"), Some("drawing"), false, true, &catalog).unwrap().id, "acme");
-        let by_flag = resolve(Some("acme"), None, false, true, &catalog).unwrap().id.clone();
-        let by_file = resolve(None, Some("acme"), false, true, &catalog).unwrap().id.clone();
+        assert_eq!(
+            resolve(Some("acme"), Some("drawing"), false, true, &catalog)
+                .unwrap()
+                .id,
+            "acme"
+        );
+        let by_flag = resolve(Some("acme"), None, false, true, &catalog)
+            .unwrap()
+            .id
+            .clone();
+        let by_file = resolve(None, Some("acme"), false, true, &catalog)
+            .unwrap()
+            .id
+            .clone();
         assert_eq!(by_flag, by_file, "the file alone reproduces --ui");
     }
 
@@ -523,21 +558,39 @@ mod tests {
     #[test]
     fn run_is_text_unless_asked() {
         let mut catalog = built();
-        register_declared(&mut catalog, &manifest("aaa-pkg", &client("aaa-lines", "machine")));
-        assert!(for_run(None, None, false, &catalog).expect("nothing named").is_none());
+        register_declared(
+            &mut catalog,
+            &manifest("aaa-pkg", &client("aaa-lines", "machine")),
+        );
+        assert!(
+            for_run(None, None, false, &catalog)
+                .expect("nothing named")
+                .is_none()
+        );
         assert_eq!(
-            for_run(None, None, true, &catalog).unwrap().expect("events").id,
+            for_run(None, None, true, &catalog)
+                .unwrap()
+                .expect("events")
+                .id,
             "json"
         );
         assert!(
-            for_run(Some("drawing"), None, false, &catalog).unwrap().is_none(),
+            for_run(Some("drawing"), None, false, &catalog)
+                .unwrap()
+                .is_none(),
             "`run` still prints text when a drawing client was asked for"
         );
         assert_eq!(
-            for_run(None, Some("aaa-lines"), false, &catalog).unwrap().expect("a machine default").id,
+            for_run(None, Some("aaa-lines"), false, &catalog)
+                .unwrap()
+                .expect("a machine default")
+                .id,
             "aaa-lines"
         );
-        assert!(for_run(Some("nope"), None, false, &catalog).is_err(), "a typo is not the default");
+        assert!(
+            for_run(Some("nope"), None, false, &catalog).is_err(),
+            "a typo is not the default"
+        );
     }
 
     /// A client that is named and not installed says how to install it, in the
@@ -547,7 +600,10 @@ mod tests {
         let catalog = built();
         let err = resolve(Some("ink"), None, false, true, &catalog).expect_err("not installed");
         let text = err.to_string();
-        assert!(text.starts_with("client \"ink\" is not installed — orrery install <source>"), "{text}");
+        assert!(
+            text.starts_with("client \"ink\" is not installed — orrery install <source>"),
+            "{text}"
+        );
         assert!(text.contains("acme, drawing, json"), "{text}");
         let err = resolve(None, Some("ink"), false, true, &catalog).expect_err("not installed");
         assert!(err.to_string().contains("[ui] default"), "{err}");
@@ -558,13 +614,18 @@ mod tests {
     #[test]
     fn no_human_client_at_a_terminal_says_so() {
         let mut catalog = ClientCatalog::new();
-        catalog.register(ClientDef::in_process("json", "a stream", Role::Machine, Arc::new(Never)).builtin());
+        catalog.register(
+            ClientDef::in_process("json", "a stream", Role::Machine, Arc::new(Never)).builtin(),
+        );
         let err = resolve(None, None, false, true, &catalog).expect_err("nothing draws");
         assert_eq!(
             err.to_string(),
             "no client installed — orrery install ratatui, or set [ui] default"
         );
-        assert_eq!(resolve(None, None, false, false, &catalog).unwrap().id, "json");
+        assert_eq!(
+            resolve(None, None, false, false, &catalog).unwrap().id,
+            "json"
+        );
         assert!(resolve(None, None, true, true, &ClientCatalog::new()).is_err());
     }
 
@@ -573,7 +634,10 @@ mod tests {
     #[test]
     fn a_taken_client_id_stays_with_its_first_package() {
         let mut catalog = built();
-        register_declared(&mut catalog, &manifest("other-pkg", &client("acme", "human")));
+        register_declared(
+            &mut catalog,
+            &manifest("other-pkg", &client("acme", "human")),
+        );
         let acme = catalog.get("acme").unwrap();
         assert_eq!(acme.declared().unwrap().ext, "acme-pkg");
         assert_eq!(acme.role, Role::Named);
@@ -610,7 +674,10 @@ client = [\"draw\", \"tty\"]
         let def = catalog.get("ratatui").expect("linked by its entry");
         assert!(def.factory().is_some(), "drawn in this process");
         assert_eq!(def.declared().expect("still its package's").ext, "ratatui");
-        assert!(catalog.get("ghost").is_none(), "an entry nobody links is no client");
+        assert!(
+            catalog.get("ghost").is_none(),
+            "an entry nobody links is no client"
+        );
         assert_eq!(catalog.resolve(None, None, true).unwrap().def.id, "ratatui");
     }
 
@@ -620,10 +687,14 @@ client = [\"draw\", \"tty\"]
         let ui: toml::Table = "default = \"ink\"
 [ink]
 command = \"node\"
-".parse().unwrap();
+"
+        .parse()
+        .unwrap();
         assert_eq!(tables_in(Some(&ui)), ["ink"]);
         let only_default: toml::Table = "default = \"ink\"
-".parse().unwrap();
+"
+        .parse()
+        .unwrap();
         assert!(tables_in(Some(&only_default)).is_empty());
         assert!(tables_in(None).is_empty());
     }
@@ -643,17 +714,30 @@ command = \"node\"
     fn admit_refuses_a_client_that_cannot_run() {
         let mut catalog = built();
         let refused = admit(&catalog.get("acme").unwrap(), &catalog).expect_err("no `draws`");
-        assert!(refused.contains("thread") && refused.contains("implement"), "{refused}");
-        assert!(admit(&catalog.get("json").unwrap(), &catalog).unwrap().is_none());
+        assert!(
+            refused.contains("thread") && refused.contains("implement"),
+            "{refused}"
+        );
+        assert!(
+            admit(&catalog.get("json").unwrap(), &catalog)
+                .unwrap()
+                .is_none()
+        );
 
         let all: Vec<String> = orrery_ext_api::elements::REQUIRED_TO_RUN
             .iter()
             .map(|d| format!("\"{d}\""))
             .collect();
-        let with_draws = format!("{}draws = [{}]
-", client("full", "named"), all.join(", "));
+        let with_draws = format!(
+            "{}draws = [{}]
+",
+            client("full", "named"),
+            all.join(", ")
+        );
         register_declared(&mut catalog, &manifest("full-pkg", &with_draws));
-        let admitted = admit(&catalog.get("full").unwrap(), &catalog).expect("admitted").expect("declared");
+        let admitted = admit(&catalog.get("full").unwrap(), &catalog)
+            .expect("admitted")
+            .expect("declared");
         assert_eq!(admitted.ext, "full-pkg");
         assert_eq!(admitted.grants.len(), 2, "draw and tty");
     }
@@ -673,8 +757,11 @@ command = \"node\"
         .unwrap();
         let manifest = manifest(
             "acme-pkg",
-            &format!("{}draws = [\"thread\", \"markdown\"]
-", client("acme", "named")),
+            &format!(
+                "{}draws = [\"thread\", \"markdown\"]
+",
+                client("acme", "named")
+            ),
         );
         let mut catalog = ClientCatalog::new();
         register_declared_at(&mut catalog, &manifest, &ext_dir.join("orrery.toml"), &[]);
@@ -688,7 +775,12 @@ command = \"node\"
     fn a_refused_grant_is_left_out_of_what_the_client_holds() {
         let mut catalog = ClientCatalog::new();
         let m = manifest("acme-pkg", &client("acme", "named"));
-        register_declared_at(&mut catalog, &m, std::path::Path::new(""), &[orrery_ext_api::ClientGrant::Tty]);
+        register_declared_at(
+            &mut catalog,
+            &m,
+            std::path::Path::new(""),
+            &[orrery_ext_api::ClientGrant::Tty],
+        );
         let def = catalog.get("acme").unwrap();
         let held = &def.declared().unwrap().grants;
         assert_eq!(held, &vec!["draw".to_owned()]);

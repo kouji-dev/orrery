@@ -209,7 +209,12 @@ impl PackageHooks for ClientProbe {
         dir: &Path,
     ) -> Result<std::collections::BTreeMap<String, orrery_ext_api::elements::Proof>, String> {
         let mut proofs = std::collections::BTreeMap::new();
-        for client in manifest.provides.clients.iter().filter(|c| c.fixtures.is_some()) {
+        for client in manifest
+            .provides
+            .clients
+            .iter()
+            .filter(|c| c.fixtures.is_some())
+        {
             let cases = orrery_ext_api::elements::probe_cases(client, dir)?;
             let proof = orrery_harness::client::probe_client(manifest, dir, client, &cases)?;
             proofs.insert(client.id.clone(), proof);

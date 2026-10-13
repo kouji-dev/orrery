@@ -63,22 +63,47 @@ fn a_priced_run_prints_its_cost_its_session_and_how_to_resume() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stderr}");
-    assert!(stdout.contains("three crates"), "stdout is the answer: {stdout}");
+    assert!(
+        stdout.contains("three crates"),
+        "stdout is the answer: {stdout}"
+    );
     assert!(!stdout.contains("resume"), "and only the answer: {stdout}");
-    assert!(stderr.contains("$0.0008"), "a cost under a cent keeps its digits: {stderr}");
+    assert!(
+        stderr.contains("$0.0008"),
+        "a cost under a cent keeps its digits: {stderr}"
+    );
     assert!(stderr.contains("823 tokens"), "{stderr}");
     let id = session_of(&stderr);
-    assert!(stderr.contains(&format!("resume: orrery --resume {id}")), "{stderr}");
+    assert!(
+        stderr.contains(&format!("resume: orrery --resume {id}")),
+        "{stderr}"
+    );
 
     // The id resumes: `--resume` takes it.
-    let again = run(home.path(), ws.path(), &["--resume", &id, "run", "-p", "again"]);
-    assert!(again.status.success(), "{}", String::from_utf8_lossy(&again.stderr));
-    assert_eq!(session_of(&String::from_utf8_lossy(&again.stderr)), id, "the same session");
+    let again = run(
+        home.path(),
+        ws.path(),
+        &["--resume", &id, "run", "-p", "again"],
+    );
+    assert!(
+        again.status.success(),
+        "{}",
+        String::from_utf8_lossy(&again.stderr)
+    );
+    assert_eq!(
+        session_of(&String::from_utf8_lossy(&again.stderr)),
+        id,
+        "the same session"
+    );
 
     // And the telemetry line has what it cost.
     let telemetry = run(home.path(), ws.path(), &["telemetry", "-n", "5"]);
     let text = String::from_utf8_lossy(&telemetry.stdout);
-    assert!(text.contains("cost=$0.0008"), "{text}\n{}", String::from_utf8_lossy(&telemetry.stderr));
+    assert!(
+        text.contains("cost=$0.0008"),
+        "{text}\n{}",
+        String::from_utf8_lossy(&telemetry.stderr)
+    );
 }
 
 #[test]
@@ -90,7 +115,10 @@ fn json_stays_ag_ui_with_the_cost_in_run_finished_and_the_session_on_stderr() {
     assert!(out.status.success(), "{stderr}");
     let frames = common::jsonl(&out.stdout);
     for f in &frames {
-        assert!(f.get("seq").is_some(), "every frame is AG-UI with a seq: {f}");
+        assert!(
+            f.get("seq").is_some(),
+            "every frame is AG-UI with a seq: {f}"
+        );
     }
     let finished = frames
         .iter()
@@ -98,7 +126,10 @@ fn json_stays_ag_ui_with_the_cost_in_run_finished_and_the_session_on_stderr() {
         .expect("the run finished");
     assert_eq!(finished["result"]["micro_usd"], 834, "{finished}");
     let id = session_of(&stderr);
-    assert!(stderr.contains(&format!("orrery --resume {id}")), "{stderr}");
+    assert!(
+        stderr.contains(&format!("orrery --resume {id}")),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -109,5 +140,8 @@ fn an_unpriced_model_is_a_dash_and_names_the_key_that_prices_it() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stderr}");
     assert!(stderr.contains("$ —"), "never a guess: {stderr}");
-    assert!(stderr.contains("[prices.\"fixture\"]"), "says what to set: {stderr}");
+    assert!(
+        stderr.contains("[prices.\"fixture\"]"),
+        "says what to set: {stderr}"
+    );
 }

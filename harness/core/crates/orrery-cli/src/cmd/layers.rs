@@ -121,7 +121,12 @@ fn ask_about_trust(cli: &Cli, resolved: &ResolvedConfig) -> Option<bool> {
         return None;
     }
 
-    let answer = put(cli, resolved, &trust_surface(resolved, &root), Some(trust_element(resolved, &root)))? == YES;
+    let answer = put(
+        cli,
+        resolved,
+        &trust_surface(resolved, &root),
+        Some(trust_element(resolved, &root)),
+    )? == YES;
     if answer {
         Report::success(format!("{} is trusted", root.display()))
             .step("take it back", "orrery trust revoke")
@@ -235,7 +240,11 @@ fn trust_surface(resolved: &ResolvedConfig, root: &Path) -> Surface {
 /// order, the cursor on the safe one.
 fn trust_element(resolved: &ResolvedConfig, root: &Path) -> (String, serde_json::Value) {
     let skipped = resolved.ledger.skipped_for_trust();
-    let mut files: Vec<String> = skipped.iter().take(4).map(|f| f.path.display().to_string()).collect();
+    let mut files: Vec<String> = skipped
+        .iter()
+        .take(4)
+        .map(|f| f.path.display().to_string())
+        .collect();
     if skipped.len() > 4 {
         files.push(format!("and {} more", skipped.len() - 4));
     }

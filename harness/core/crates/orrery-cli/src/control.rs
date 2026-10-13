@@ -72,7 +72,10 @@ impl KernelControl {
             )
         });
         if let Some(flows) = &flows {
-            flows.set_offers(session.harness().offers().clone(), session.harness().tool_commands());
+            flows.set_offers(
+                session.harness().offers().clone(),
+                session.harness().tool_commands(),
+            );
             // A tool may ask the person (decision 0023): there is one here.
             session.harness().offers().set_asker(flows.asker());
         }
@@ -95,7 +98,9 @@ impl KernelControl {
         control
             .harness
             .agents()
-            .set_main_waker(Arc::new(move |wake| weak.upgrade().is_some_and(|c| c.wake(wake))));
+            .set_main_waker(Arc::new(move |wake| {
+                weak.upgrade().is_some_and(|c| c.wake(wake))
+            }));
         // A continued session whose agents outlived main's last run (decision
         // 0032): they carry on now, and their reports wake main here.
         let (harness, weak) = (Arc::clone(&control.harness), Arc::downgrade(&control));
@@ -112,13 +117,19 @@ impl KernelControl {
     /// its own, led by `sub-1 finished · …`. `false` while a flow holds the
     /// screen or no model is set up: it waits for main's next turn instead.
     pub fn wake(&self, wake: &orrery_agents::Wake) -> bool {
-        if self.flows.as_ref().is_some_and(|f| f.busy() || f.needs_setup()) {
+        if self
+            .flows
+            .as_ref()
+            .is_some_and(|f| f.busy() || f.needs_setup())
+        {
             return false;
         }
         let joined = self.current.lock().expect("current run").is_some()
             && self.harness.send(
                 UserInput::text(wake.text.clone()),
-                InputSource::Agent { id: wake.from.clone() },
+                InputSource::Agent {
+                    id: wake.from.clone(),
+                },
                 SendTarget::Steer,
             );
         if joined {
@@ -199,7 +210,10 @@ impl KernelControl {
                 }),
             )
             .map_err(|e| e.to_string())?;
-        self.watches.lock().expect("watches").insert(watch, disposer);
+        self.watches
+            .lock()
+            .expect("watches")
+            .insert(watch, disposer);
         Ok((watch, now))
     }
 
@@ -224,7 +238,8 @@ impl KernelControl {
         // `open` from the indicator and `view.switch` from a row (decision
         // 0031 §3). The switch is on the list's node, one intent.
         if node == crate::session::TASKS && action == "view.switch" {
-            let Some(target) = crate::session::ViewTarget::of(&value).and_then(|t| self.view_of(t)) else {
+            let Some(target) = crate::session::ViewTarget::of(&value).and_then(|t| self.view_of(t))
+            else {
                 return false;
             };
             self.publisher.view_switch(&target);
@@ -367,7 +382,12 @@ impl KernelControl {
             force.cancel();
             return;
         }
-        let cancel = self.running.lock().expect("running turns").get(&turn).cloned();
+        let cancel = self
+            .running
+            .lock()
+            .expect("running turns")
+            .get(&turn)
+            .cloned();
         if let Some(cancel) = cancel {
             let working = self.harness.agents_working();
             if working == 0 {
@@ -382,8 +402,9 @@ impl KernelControl {
                 .expect("closing")
                 .insert(turn, force.clone());
             let plural = if working == 1 { "" } else { "s" };
-            self.publisher
-                .ui_agents_note(Some(format!("closing {working} agent{plural}… esc again to force")));
+            self.publisher.ui_agents_note(Some(format!(
+                "closing {working} agent{plural}… esc again to force"
+            )));
             let (harness, publisher, closing) = (
                 Arc::clone(&self.harness),
                 Arc::clone(&self.publisher),
@@ -428,20 +449,23 @@ impl KernelControl {
         match self.publisher.current_view() {
             crate::session::ViewTarget::Agent(agent) => return self.steer_agent(&agent, &prompt),
             crate::session::ViewTarget::Task(task) => {
-                self.publisher
-                    .view_note(&format!("{task}'s log is read-only: ↓ to the switcher, then main, to type to the agent"));
-                let turn = self.current.lock().expect("current run").unwrap_or_default();
+                self.publisher.view_note(&format!(
+                    "{task}'s log is read-only: ↓ to the switcher, then main, to type to the agent"
+                ));
+                let turn = self
+                    .current
+                    .lock()
+                    .expect("current run")
+                    .unwrap_or_default();
                 return (turn, SendResult::Rejected);
             }
             crate::session::ViewTarget::Main => {}
         }
         let joined = *self.current.lock().expect("current run");
         if let Some(turn) = joined
-            && self.harness.send(
-                UserInput::text(prompt.clone()),
-                InputSource::Person,
-                target,
-            )
+            && self
+                .harness
+                .send(UserInput::text(prompt.clone()), InputSource::Person, target)
         {
             self.publisher.run_input(&prompt, target);
             return (turn, SendResult::Delivered);
@@ -454,7 +478,11 @@ impl KernelControl {
     /// 0031 §4). The view draws it pending until the agent's thread shows
     /// it; a message that cannot go says why, in the view.
     fn steer_agent(&self, agent: &str, prompt: &str) -> (TurnId, SendResult) {
-        let turn = self.current.lock().expect("current run").unwrap_or_default();
+        let turn = self
+            .current
+            .lock()
+            .expect("current run")
+            .unwrap_or_default();
         match self
             .harness
             .agents()
@@ -462,11 +490,19 @@ impl KernelControl {
         {
             Ok(delivery) => {
                 self.publisher.view_sent(prompt);
-                (turn, if delivery.as_asked { SendResult::Delivered } else { SendResult::Queued })
+                (
+                    turn,
+                    if delivery.as_asked {
+                        SendResult::Delivered
+                    } else {
+                        SendResult::Queued
+                    },
+                )
             }
             Err(e) => {
                 let why = match e {
-                    orrery_agents::MessageError::NoRun | orrery_agents::MessageError::NoSuchAgent(_) => format!(
+                    orrery_agents::MessageError::NoRun
+                    | orrery_agents::MessageError::NoSuchAgent(_) => format!(
                         "not delivered: {agent} is no longer running. Switch to main (↓, then main) and ask there"
                     ),
                     other => format!("not delivered: {other}"),
@@ -517,7 +553,12 @@ impl KernelControl {
         }
         // What `!command` printed goes with this message: the model sees what
         // the person saw.
-        let prompt = match self.flows.as_ref().filter(|_| lead.is_none()).map(|f| f.take_notes()) {
+        let prompt = match self
+            .flows
+            .as_ref()
+            .filter(|_| lead.is_none())
+            .map(|f| f.take_notes())
+        {
             Some(notes) if !notes.is_empty() => format!("{}\n\n{prompt}", notes.join("\n\n")),
             _ => prompt,
         };
@@ -624,9 +665,14 @@ impl TasksAction {
     /// tool then refuses in words.
     fn of(name: &str, args: Option<&serde_json::Value>) -> Option<Self> {
         let text = args
-            .and_then(|a| a.as_str().or_else(|| a.get("arg").and_then(serde_json::Value::as_str)))
+            .and_then(|a| {
+                a.as_str()
+                    .or_else(|| a.get("arg").and_then(serde_json::Value::as_str))
+            })
             .unwrap_or_default();
-        let id = args.and_then(|a| a.get("id")).and_then(serde_json::Value::as_str);
+        let id = args
+            .and_then(|a| a.get("id"))
+            .and_then(serde_json::Value::as_str);
         let line = format!("{} {text}", name.trim_start_matches('/'));
         let mut words = line.split_whitespace();
         if words.next() != Some("tasks") {
@@ -662,14 +708,26 @@ mod tests {
     fn tasks_commands_parse_every_way_a_client_sends_them() {
         let s = |v: &str| Some(serde_json::Value::String(v.into()));
         assert_eq!(TasksAction::of("tasks", None), Some(TasksAction::Open));
-        assert_eq!(TasksAction::of("/tasks", s("list").as_ref()), Some(TasksAction::Open));
-        assert_eq!(TasksAction::of("tasks", s("close").as_ref()), Some(TasksAction::Close));
-        assert_eq!(TasksAction::of("tasks", s("stop t3").as_ref()), Some(TasksAction::Stop("t3".into())));
+        assert_eq!(
+            TasksAction::of("/tasks", s("list").as_ref()),
+            Some(TasksAction::Open)
+        );
+        assert_eq!(
+            TasksAction::of("tasks", s("close").as_ref()),
+            Some(TasksAction::Close)
+        );
+        assert_eq!(
+            TasksAction::of("tasks", s("stop t3").as_ref()),
+            Some(TasksAction::Stop("t3".into()))
+        );
         assert_eq!(
             TasksAction::of("tasks", Some(&serde_json::json!({ "arg": "stop t3" }))),
             Some(TasksAction::Stop("t3".into()))
         );
-        assert_eq!(TasksAction::of("tasks stop", s("t2").as_ref()), Some(TasksAction::Stop("t2".into())));
+        assert_eq!(
+            TasksAction::of("tasks stop", s("t2").as_ref()),
+            Some(TasksAction::Stop("t2".into()))
+        );
         assert_eq!(
             TasksAction::of("tasks stop", Some(&serde_json::json!({ "id": "t2" }))),
             Some(TasksAction::Stop("t2".into()))

@@ -362,7 +362,9 @@ fn a_late_client_gets_the_declared_screen() {
         dir.path(),
         &[&served.pipe, "--ui", "json", "-p", "what is in Cargo.toml?"],
     );
-    let submitter = submitter.wait_with_output().expect("the submitter finishes");
+    let submitter = submitter
+        .wait_with_output()
+        .expect("the submitter finishes");
     let watcher = watcher.wait_with_output().expect("the watcher finishes");
 
     for (who, out) in [("pipe", &submitter.stdout), ("http", &watcher.stdout)] {
@@ -373,9 +375,17 @@ fn a_late_client_gets_the_declared_screen() {
             .find(|e| e["type"] == "STATE_SNAPSHOT" && !e["snapshot"]["ui"].is_null())
             .unwrap_or_else(|| panic!("the {who} client was sent the screen: {seen}"));
         let ui = &screen["snapshot"]["ui"];
-        assert_eq!(ui["nodes"][ui["root"].as_str().unwrap()]["mode"], "fullscreen", "{ui}");
+        assert_eq!(
+            ui["nodes"][ui["root"].as_str().unwrap()]["mode"],
+            "fullscreen",
+            "{ui}"
+        );
         assert!(
-            ui["nodes"].as_object().unwrap().values().any(|n| n["type"] == "banner"),
+            ui["nodes"]
+                .as_object()
+                .unwrap()
+                .values()
+                .any(|n| n["type"] == "banner"),
             "{ui}"
         );
         assert!(seen.contains("RUN_FINISHED"), "and the turn: {seen}");
@@ -522,7 +532,10 @@ fn run_send_joins_the_run_in_flight() {
     assert!(first.contains("\"started\""), "{first}");
     std::thread::sleep(Duration::from_millis(300));
     let second = send("use vitest, not jest", "steer");
-    assert!(second.contains("\"delivered\""), "joined, not a second run: {second}");
+    assert!(
+        second.contains("\"delivered\""),
+        "joined, not a second run: {second}"
+    );
 
     let started = Instant::now();
     let mut out = watcher;
@@ -550,7 +563,10 @@ fn run_send_joins_the_run_in_flight() {
         1,
         "one run, the steer inside it: {seen}"
     );
-    assert!(seen.contains("orrery.steer"), "the steer is drawn in the run: {seen}");
+    assert!(
+        seen.contains("orrery.steer"),
+        "the steer is drawn in the run: {seen}"
+    );
     assert!(seen.contains("use vitest, not jest"), "{seen}");
     assert!(seen.contains("RUN_FINISHED"), "{seen}");
 }
@@ -561,9 +577,11 @@ fn run_send_joins_the_run_in_flight() {
 /// `state.unwatch`. A private key is refused, naming it.
 #[test]
 fn a_client_watches_extension_state_over_the_control_wire() {
-    let home = common::home_with("[extensions.theme]
+    let home = common::home_with(
+        "[extensions.theme]
 default = \"dark\"
-");
+",
+    );
     let dir = common::workspace();
     let toggling = dir.path().join("toggle.jsonl");
     std::fs::write(
@@ -583,7 +601,11 @@ default = \"dark\"
     )
     .unwrap();
     let toggling = toggling.display().to_string();
-    let served = serve_in(dir.path(), &[&toggling, "text-turn.jsonl"], Some(home.path()));
+    let served = serve_in(
+        dir.path(),
+        &[&toggling, "text-turn.jsonl"],
+        Some(home.path()),
+    );
     let watcher = attach(dir.path(), &[&served.http, "--ui", "json", "--since", "0"]);
     let control = |body: serde_json::Value| post_control(&served.http, &body);
     let id = || orrery_proto::ReqId::new().to_string();
@@ -591,7 +613,10 @@ default = \"dark\"
     let watched = control(serde_json::json!({
         "t": "state.watch", "id": id(), "session": served.session, "ext": "theme", "key": "current",
     }));
-    assert!(watched.contains("\"value\":\"dark\""), "its value now: {watched}");
+    assert!(
+        watched.contains("\"value\":\"dark\""),
+        "its value now: {watched}"
+    );
     let watch: u64 = watched
         .split("\"watch\":")
         .nth(1)
@@ -602,7 +627,10 @@ default = \"dark\"
     let private = control(serde_json::json!({
         "t": "state.watch", "id": id(), "session": served.session, "ext": "theme", "key": "history",
     }));
-    assert!(private.contains("theme.history"), "refused, naming the key: {private}");
+    assert!(
+        private.contains("theme.history"),
+        "refused, naming the key: {private}"
+    );
 
     let started = control(serde_json::json!({
         "t": "run.send", "id": id(), "session": served.session, "input": { "text": "toggle the theme" },
@@ -615,10 +643,14 @@ default = \"dark\"
     assert!(stopped.contains("\"stopped\":true"), "{stopped}");
     drop(served);
     let seen = String::from_utf8_lossy(&watcher.wait_with_output().unwrap().stdout).into_owned();
-    let changed: Vec<&str> = seen.lines().filter(|l| l.contains("orrery.state.changed")).collect();
+    let changed: Vec<&str> = seen
+        .lines()
+        .filter(|l| l.contains("orrery.state.changed"))
+        .collect();
     assert_eq!(changed.len(), 1, "one change, for this watch: {seen}");
     assert!(
-        changed[0].contains(&format!("\"watch\":{watch}")) && changed[0].contains("\"value\":\"light\""),
+        changed[0].contains(&format!("\"watch\":{watch}"))
+            && changed[0].contains("\"value\":\"light\""),
         "{}",
         changed[0]
     );
@@ -643,17 +675,29 @@ fn view_switch_is_an_intent_on_the_tasks_list() {
         )
     };
     assert!(intent("open", serde_json::Value::Null).contains("\"accepted\":true"));
-    let unknown = intent("view.switch", serde_json::json!({ "agent": "sub-1", "task": "t1" }));
-    assert!(unknown.contains("\"accepted\":false"), "no such agent here: {unknown}");
+    let unknown = intent(
+        "view.switch",
+        serde_json::json!({ "agent": "sub-1", "task": "t1" }),
+    );
+    assert!(
+        unknown.contains("\"accepted\":false"),
+        "no such agent here: {unknown}"
+    );
     let refused = intent("view.switch", serde_json::json!({}));
     assert!(refused.contains("\"accepted\":false"), "{refused}");
     let main = intent("view.switch", serde_json::json!({ "agent": "main" }));
-    assert!(main.contains("\"accepted\":true"), "main is always there: {main}");
+    assert!(
+        main.contains("\"accepted\":true"),
+        "main is always there: {main}"
+    );
     std::thread::sleep(Duration::from_millis(500));
     drop(served);
     let seen = String::from_utf8_lossy(&watcher.wait_with_output().unwrap().stdout).into_owned();
     assert!(seen.contains("\"el\":\"tasks\""), "the list opened: {seen}");
-    assert!(!seen.contains("agentview"), "nothing drawn for a refused switch: {seen}");
+    assert!(
+        !seen.contains("agentview"),
+        "nothing drawn for a refused switch: {seen}"
+    );
 }
 
 /// A pass of the fixture provider, written into `dir`.
@@ -726,17 +770,30 @@ fn an_agents_view_follows_it_live_and_typing_steers_it() {
         body["session"] = json!(served.session);
         post_control(&served.http, &body)
     };
-    let ran = control(json!({ "t": "command", "name": "finder", "args": "find the biggest folders" }));
+    let ran =
+        control(json!({ "t": "command", "name": "finder", "args": "find the biggest folders" }));
     assert!(ran.starts_with("HTTP/1.1 200"), "{ran}");
-    let switch = |agent: &str| control(json!({ "t": "ui.intent", "node": "tasks", "action": "view.switch", "value": { "agent": agent } }));
+    let switch = |agent: &str| {
+        control(
+            json!({ "t": "ui.intent", "node": "tasks", "action": "view.switch", "value": { "agent": agent } }),
+        )
+    };
     let started = Instant::now();
     while !switch("finder-1").contains("\"accepted\":true") {
-        assert!(started.elapsed() < Duration::from_secs(20), "the agent never started");
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "the agent never started"
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
     std::thread::sleep(Duration::from_millis(600));
-    let sent = control(json!({ "t": "run.send", "input": { "text": "only count src" }, "target": "steer" }));
-    assert!(sent.contains("\"delivered\"") || sent.contains("\"queued\""), "into its inbox: {sent}");
+    let sent = control(
+        json!({ "t": "run.send", "input": { "text": "only count src" }, "target": "steer" }),
+    );
+    assert!(
+        sent.contains("\"delivered\"") || sent.contains("\"queued\""),
+        "into its inbox: {sent}"
+    );
     // The agent answers, takes the message, and answers again; the json
     // client leaves when the run ends. (Main taking the view away is the
     // publisher's test.) Waited for, not slept on: until the view's last
@@ -777,30 +834,77 @@ fn an_agents_view_follows_it_live_and_typing_steers_it() {
     assert!(!views.is_empty(), "the view was drawn: {seen}");
     assert_eq!(views[0]["name"], "finder-1");
     // Its first frame may come before its first row is written.
-    let first = views.iter().find(|v| v["items"].as_array().is_some_and(|i| !i.is_empty())).expect("a frame with its thread");
+    let first = views
+        .iter()
+        .find(|v| v["items"].as_array().is_some_and(|i| !i.is_empty()))
+        .expect("a frame with its thread");
     assert_eq!(first["items"][0]["t"], "brief", "from its start: {first}");
-    assert!(first["items"][0]["text"].as_str().unwrap().contains("find the biggest folders"), "{first}");
+    assert!(
+        first["items"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("find the biggest folders"),
+        "{first}"
+    );
     let items = |v: &serde_json::Value| v["items"].as_array().cloned().unwrap_or_default();
     assert!(
-        views.iter().any(|v| items(v).iter().any(|i| i["t"] == "tool" && i["arg"] == "*" && i["state"] == "ok")),
+        views.iter().any(|v| items(v)
+            .iter()
+            .any(|i| i["t"] == "tool" && i["arg"] == "*" && i["state"] == "ok")),
         "its glob as one folded line, settled: {views:?}"
     );
-    let answered = views.iter().position(|v| items(v).iter().any(|i| i["text"] == "The biggest folder is src."));
-    assert!(answered.is_some_and(|at| at > 0), "then live: its answer came in a later frame: {views:?}");
+    let answered = views.iter().position(|v| {
+        items(v)
+            .iter()
+            .any(|i| i["text"] == "The biggest folder is src.")
+    });
     assert!(
-        views.iter().any(|v| items(v).iter().any(|i| i["t"] == "user" && i["text"] == "only count src")),
+        answered.is_some_and(|at| at > 0),
+        "then live: its answer came in a later frame: {views:?}"
+    );
+    assert!(
+        views.iter().any(|v| items(v)
+            .iter()
+            .any(|i| i["t"] == "user" && i["text"] == "only count src")),
         "what was typed reached its thread: {views:?}"
     );
-    assert!(views.last().unwrap()["turns"].as_u64().unwrap() >= 3, "{:?}", views.last());
-    assert!(seen.contains("to finder-1"), "the input's label named the agent: {seen}");
+    assert!(
+        views.last().unwrap()["turns"].as_u64().unwrap() >= 3,
+        "{:?}",
+        views.last()
+    );
+    assert!(
+        seen.contains("to finder-1"),
+        "the input's label named the agent: {seen}"
+    );
     // Decision 0033: the switcher's entry, with its state.
-    assert!(seen.contains(r#""finder-1":"running""#), "the switcher's entry, running: {seen}");
-    assert_eq!(views.last().unwrap()["state"], "done", "its header followed it to the end: {:?}\n{seen}", views.last());
+    assert!(
+        seen.contains(r#""finder-1":"running""#),
+        "the switcher's entry, running: {seen}"
+    );
+    assert_eq!(
+        views.last().unwrap()["state"],
+        "done",
+        "its header followed it to the end: {:?}\n{seen}",
+        views.last()
+    );
     // ... kept while its view was open, `done`.
-    assert!(seen.contains(r#""finder-1":"done""#), "then done, still listed while open: {seen}");
+    assert!(
+        seen.contains(r#""finder-1":"done""#),
+        "then done, still listed while open: {seen}"
+    );
 
     // Main's thread: the agent's block, and none of the agent's calls.
-    assert!(seen.contains("orrery.agent-result"), "the block is in main's thread: {seen}");
-    let calls: Vec<&str> = frames.iter().filter_map(|e| e.get("toolCallName").and_then(serde_json::Value::as_str)).collect();
-    assert!(!calls.iter().any(|n| n.contains("glob")), "the agent's glob is in its view, not main's: {calls:?}");
+    assert!(
+        seen.contains("orrery.agent-result"),
+        "the block is in main's thread: {seen}"
+    );
+    let calls: Vec<&str> = frames
+        .iter()
+        .filter_map(|e| e.get("toolCallName").and_then(serde_json::Value::as_str))
+        .collect();
+    assert!(
+        !calls.iter().any(|n| n.contains("glob")),
+        "the agent's glob is in its view, not main's: {calls:?}"
+    );
 }

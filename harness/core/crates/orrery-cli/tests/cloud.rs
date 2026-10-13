@@ -30,6 +30,8 @@ const CLIENT_TOKEN: &str = "occ_me";
 /// A client token the mock says ran out (`401 token_expired`).
 const EXPIRED_TOKEN: &str = "occ_expired";
 const MACHINE: &str = "m-box";
+/// A node token the mock no longer accepts (the node must sign in again).
+const STALE_TOKEN: &str = "ocn_stale";
 const SECRET: &str = "sk-from-the-cloud";
 
 #[derive(Default)]
@@ -43,6 +45,12 @@ struct Cloud {
     last_heartbeat: Option<Value>,
     commands: Vec<Value>,
     acks: Vec<(String, Value)>,
+    /// `instances/join` hands out [`STALE_TOKEN`], which nothing accepts.
+    stale_join: bool,
+    /// Sign-in challenges handed out and not spent yet.
+    nonces: Vec<String>,
+    /// Each `/node/auth`: the bearer it presented, and its body.
+    node_auths: Vec<(Option<String>, Value)>,
 }
 
 type Shared = Arc<Mutex<Cloud>>;
@@ -132,9 +140,15 @@ async fn instance_join(State(c): State<Shared>, Json(b): Json<Value>) -> Respons
     if b["join_token"] != "join-once" || b["public_key"].as_str().is_none_or(str::is_empty) {
         return api_error(StatusCode::UNAUTHORIZED, "invalid_join_token");
     }
-    c.lock().unwrap().public_key = b["public_key"].as_str().map(str::to_owned);
+    let mut c = c.lock().unwrap();
+    c.public_key = b["public_key"].as_str().map(str::to_owned);
+    let token = if c.stale_join {
+        STALE_TOKEN
+    } else {
+        NODE_TOKEN
+    };
     Json(json!({
-        "token_type": "bearer", "access_token": NODE_TOKEN, "scope": "node",
+        "token_type": "bearer", "access_token": token, "scope": "node",
         "account_id": "a-1", "machine_id": MACHINE,
     }))
     .into_response()
@@ -160,6 +174,48 @@ async fn node_ok(State(c): State<Shared>, h: HeaderMap) -> Response {
     Json(json!({ "presence": "online", "next_heartbeat_in": 30 })).into_response()
 }
 
+async fn node_auth_challenge(State(c): State<Shared>) -> Response {
+    let mut c = c.lock().unwrap();
+    let nonce = format!("ona_{}", c.nonces.len() + c.node_auths.len());
+    c.nonces.push(nonce.clone());
+    Json(json!({ "nonce": nonce, "expires_in": 60 })).into_response()
+}
+
+/// `/node/auth` as the cloud does it: the challenge spent once, the
+/// signature checked against the paired key, the held token kept when valid.
+async fn node_auth(State(c): State<Shared>, h: HeaderMap, Json(b): Json<Value>) -> Response {
+    use base64::Engine as _;
+    let mut c = c.lock().unwrap();
+    c.node_auths.push((bearer(&h), b.clone()));
+    let Some(at) = c.nonces.iter().position(|n| b["nonce"] == n.as_str()) else {
+        return api_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    };
+    let nonce = c.nonces.remove(at);
+    let message = orrery_relay::node_auth_message(
+        &nonce,
+        b["machine_id"].as_str().unwrap_or(""),
+        b["timestamp"].as_i64().unwrap_or(0),
+    );
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let (Some(pk), Some(sig)) = (
+        c.public_key.as_deref().and_then(|k| b64.decode(k).ok()),
+        b["signature"].as_str().and_then(|s| b64.decode(s).ok()),
+    ) else {
+        return api_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    };
+    if ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, pk)
+        .verify(message.as_bytes(), &sig)
+        .is_err()
+    {
+        return api_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    Json(
+        json!({ "token_type": "bearer", "access_token": NODE_TOKEN, "scope": "node",
+                 "machine_id": MACHINE, "rotated": bearer(&h).as_deref() != Some(NODE_TOKEN) }),
+    )
+    .into_response()
+}
+
 async fn verify(State(c): State<Shared>, h: HeaderMap, Json(b): Json<Value>) -> Response {
     if bearer(&h).as_deref() != Some(RELAY_TOKEN) {
         return api_error(StatusCode::UNAUTHORIZED, "unauthorized");
@@ -171,7 +227,8 @@ async fn verify(State(c): State<Shared>, h: HeaderMap, Json(b): Json<Value>) -> 
         }))
         .into_response(),
         Some(CLIENT_TOKEN) => {
-            Json(json!({ "account_id": "a-1", "scope": "client", "machine_id": null })).into_response()
+            Json(json!({ "account_id": "a-1", "scope": "client", "machine_id": null }))
+                .into_response()
         }
         _ => api_error(StatusCode::UNAUTHORIZED, "unauthorized"),
     }
@@ -226,6 +283,8 @@ async fn cloud_and_relay() -> (String, String, Shared) {
         .route("/pair/start", post(pair_start))
         .route("/pair/poll", post(pair_poll))
         .route("/instances/join", post(instance_join))
+        .route("/node/auth/challenge", get(node_auth_challenge))
+        .route("/node/auth", post(node_auth))
         .route("/node/commands", get(node_commands))
         .route("/node/commands/:id/ack", post(node_ack))
         .route("/node/config", get(node_config))
@@ -291,7 +350,10 @@ fn said(out: &Output) -> String {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn node_join_pairs_and_writes_the_cloud_config() {
     let (_cloud, relay, shared) = cloud_and_relay().await;
-    let (dir, home) = (workspace(), home_with("# typed here\n[ui]\ntheme = \"dark\"\n"));
+    let (dir, home) = (
+        workspace(),
+        home_with("# typed here\n[ui]\ntheme = \"dark\"\n"),
+    );
     let out = orrery(
         dir.path(),
         home.path(),
@@ -302,7 +364,10 @@ async fn node_join_pairs_and_writes_the_cloud_config() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let mut lines = stdout.lines();
     let code: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
-    assert_eq!(code["user_code"], "ABCD-EFGH", "the code first, for a script to show");
+    assert_eq!(
+        code["user_code"], "ABCD-EFGH",
+        "the code first, for a script to show"
+    );
     let done: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
     assert_eq!(done["machine_id"], MACHINE, "{stdout}");
     assert_eq!(done["config"]["written"][0], "providers.anthropic.apiKey");
@@ -311,7 +376,11 @@ async fn node_join_pairs_and_writes_the_cloud_config() {
     let started = shared.lock().unwrap().started[0].clone();
     assert_eq!(started["kind"], "node");
     assert_eq!(started["name"], "box");
-    assert!(started["public_key"].as_str().is_some_and(|k| !k.is_empty()));
+    assert!(
+        started["public_key"]
+            .as_str()
+            .is_some_and(|k| !k.is_empty())
+    );
 
     let enrolment: Value = serde_json::from_str(
         &std::fs::read_to_string(home.path().join(".orrery/node/cloud.json")).unwrap(),
@@ -325,7 +394,10 @@ async fn node_join_pairs_and_writes_the_cloud_config() {
     let cfg = orrery_config::UserConfig::open(&user).unwrap();
     assert_eq!(cfg.setting("anthropic", "apiKey").as_deref(), Some(SECRET));
     let text = std::fs::read_to_string(&user).unwrap();
-    assert!(text.contains("# typed here") && text.contains("theme"), "hand keys stay: {text}");
+    assert!(
+        text.contains("# typed here") && text.contains("theme"),
+        "hand keys stay: {text}"
+    );
     // `config explain` reads it from the user layer: the file alone carries it.
     let explained = orrery(
         dir.path(),
@@ -364,20 +436,34 @@ async fn login_then_machines_and_sessions_json() {
 
     let out = orrery(dir.path(), home.path(), &["machines", "--json"]).await;
     assert!(out.status.success(), "{}", said(&out));
-    let listed: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|_| panic!("{}", said(&out)));
+    let listed: Value =
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|_| panic!("{}", said(&out)));
     let m = &listed["machines"][0];
-    for key in ["id", "name", "kind", "os", "presence", "active_sessions", "instance"] {
+    for key in [
+        "id",
+        "name",
+        "kind",
+        "os",
+        "presence",
+        "active_sessions",
+        "instance",
+    ] {
         assert!(m.get(key).is_some(), "machines[].{key}: {listed}");
     }
     assert_eq!(m["name"], "box");
 
     let out = orrery(dir.path(), home.path(), &["sessions", "--json"]).await;
     assert!(out.status.success(), "{}", said(&out));
-    let listed: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|_| panic!("{}", said(&out)));
+    let listed: Value =
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|_| panic!("{}", said(&out)));
     assert_eq!(listed["sessions"][0]["machine_id"], MACHINE);
 
     let human = orrery(dir.path(), home.path(), &["machines"]).await;
-    assert!(String::from_utf8_lossy(&human.stdout).contains("box"), "{}", said(&human));
+    assert!(
+        String::from_utf8_lossy(&human.stdout).contains("box"),
+        "{}",
+        said(&human)
+    );
 
     let out = orrery(dir.path(), home.path(), &["logout"]).await;
     assert!(out.status.success());
@@ -400,7 +486,10 @@ async fn an_expired_sign_in_says_token_expired_and_orrery_login() {
     let out = orrery(dir.path(), home.path(), &["machines"]).await;
     assert_eq!(out.status.code(), Some(2), "{}", said(&out));
     let all = said(&out);
-    assert!(all.contains("token expired") && all.contains("orrery login"), "{all}");
+    assert!(
+        all.contains("token expired") && all.contains("orrery login"),
+        "{all}"
+    );
 }
 
 /// A cloud instance: cloud-init runs one line, `node join --env-file`, and
@@ -414,7 +503,9 @@ async fn join_env_file_enrols_and_starts_the_node() {
     let env = dir.path().join("join.env");
     std::fs::write(
         &env,
-        format!("ORRERY_CLOUD_URL={cloud}\nORRERY_RELAY_URL={relay}\nORRERY_JOIN_TOKEN=join-once\n"),
+        format!(
+            "ORRERY_CLOUD_URL={cloud}\nORRERY_RELAY_URL={relay}\nORRERY_JOIN_TOKEN=join-once\n"
+        ),
     )
     .unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_orrery"));
@@ -429,7 +520,9 @@ async fn join_env_file_enrols_and_starts_the_node() {
     let (out_path, err_path) = (dir.path().join("join.out"), dir.path().join("join.err"));
     cmd.stdout(std::fs::File::create(&out_path).unwrap())
         .stderr(std::fs::File::create(&err_path).unwrap());
-    let status = tokio::task::spawn_blocking(move || cmd.status().unwrap()).await.unwrap();
+    let status = tokio::task::spawn_blocking(move || cmd.status().unwrap())
+        .await
+        .unwrap();
     let out = Output {
         status,
         stdout: std::fs::read(&out_path).unwrap_or_default(),
@@ -438,16 +531,24 @@ async fn join_env_file_enrols_and_starts_the_node() {
     assert!(out.status.success(), "{}", said(&out));
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("joined as machine m-box"), "{}", said(&out));
-    assert!(err.contains("node up"), "it started the node: {}", said(&out));
+    assert!(
+        err.contains("node up"),
+        "it started the node: {}",
+        said(&out)
+    );
 
     let started = Instant::now();
     while !shared.lock().unwrap().online {
         if started.elapsed() > Duration::from_secs(30) {
             let _ = orrery(dir.path(), home.path(), &["node", "down"]).await;
-            let log = std::fs::read_to_string(home.path().join(".orrery/node/node.log")).unwrap_or_default();
-            panic!("the node never reached the relay; it said:
+            let log = std::fs::read_to_string(home.path().join(".orrery/node/node.log"))
+                .unwrap_or_default();
+            panic!(
+                "the node never reached the relay; it said:
 {log}
-join said: {}", said(&out));
+join said: {}",
+                said(&out)
+            );
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -455,10 +556,91 @@ join said: {}", said(&out));
     assert!(down.status.success(), "{}", said(&down));
 }
 
+/// docs/security.md §2.1: a node whose token is refused signs in again over
+/// the control plane's challenge (nonce, machine, timestamp), presenting the
+/// token it holds, saves what it gets back, and comes online with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn node_auth_a_refused_node_signs_a_challenge_and_comes_back() {
+    let (cloud, relay, shared) = cloud_and_relay().await;
+    shared.lock().unwrap().stale_join = true;
+    let (dir, home) = (workspace(), home_with(""));
+    let env = dir.path().join("join.env");
+    std::fs::write(
+        &env,
+        format!(
+            "ORRERY_CLOUD_URL={cloud}
+ORRERY_RELAY_URL={relay}
+ORRERY_JOIN_TOKEN=join-once
+"
+        ),
+    )
+    .unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_orrery"));
+    sandboxed(&mut cmd, home.path())
+        .env("ORRERY_NODE_NO_SERVICE", "1")
+        .args(base(dir.path(), &["text-turn.jsonl"]))
+        .args(["node", "join", "--env-file"])
+        .arg(&env)
+        .stdin(Stdio::null());
+    let (out_path, err_path) = (dir.path().join("join.out"), dir.path().join("join.err"));
+    cmd.stdout(std::fs::File::create(&out_path).unwrap())
+        .stderr(std::fs::File::create(&err_path).unwrap());
+    let status = tokio::task::spawn_blocking(move || cmd.status().unwrap())
+        .await
+        .unwrap();
+    let out = Output {
+        status,
+        stdout: std::fs::read(&out_path).unwrap_or_default(),
+        stderr: std::fs::read(&err_path).unwrap_or_default(),
+    };
+    assert!(out.status.success(), "{}", said(&out));
+
+    let started = Instant::now();
+    while !shared.lock().unwrap().online {
+        if started.elapsed() > Duration::from_secs(30) {
+            let _ = orrery(dir.path(), home.path(), &["node", "down"]).await;
+            let log = std::fs::read_to_string(home.path().join(".orrery/node/node.log"))
+                .unwrap_or_default();
+            panic!(
+                "the node never came back online; it said:
+{log}
+join said: {}",
+                said(&out)
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let down = orrery(dir.path(), home.path(), &["node", "down"]).await;
+    assert!(down.status.success(), "{}", said(&down));
+
+    let c = shared.lock().unwrap();
+    let (held, first) = c.node_auths.first().expect("the node signed in");
+    assert_eq!(
+        held.as_deref(),
+        Some(STALE_TOKEN),
+        "it presents the token it holds"
+    );
+    assert!(
+        first["nonce"]
+            .as_str()
+            .is_some_and(|n| n.starts_with("ona_")),
+        "{first}"
+    );
+    assert_eq!(first["machine_id"], MACHINE);
+    let saved =
+        std::fs::read_to_string(home.path().join(".orrery/node/cloud.json")).unwrap_or_default();
+    assert!(
+        saved.contains(NODE_TOKEN) && !saved.contains(STALE_TOKEN),
+        "the new token is saved: {saved}"
+    );
+}
+
 /// A POST with a bearer token, by hand: the raw response.
 async fn reqwest_post(url: &str, token: &str, body: &Value) -> String {
     let rest = url.trim_start_matches("http://");
-    let (host, path) = rest.split_once('/').map_or((rest, "/".to_owned()), |(h, p)| (h, format!("/{p}")));
+    let (host, path) = rest
+        .split_once('/')
+        .map_or((rest, "/".to_owned()), |(h, p)| (h, format!("/{p}")));
     let body = body.to_string();
     let request = format!(
         "POST {path} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -520,17 +702,26 @@ async fn attach_runs_a_turn_through_the_relay() {
 
     let started = Instant::now();
     while !shared.lock().unwrap().online {
-        assert!(started.elapsed() < Duration::from_secs(30), "the node never reached the relay");
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the node never reached the relay"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let started = Instant::now();
     while shared.lock().unwrap().heartbeats == 0 {
-        assert!(started.elapsed() < Duration::from_secs(30), "it never heartbeat");
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "it never heartbeat"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     // The heartbeat says what each session is doing, and what the node has.
     let beat = shared.lock().unwrap().last_heartbeat.clone().unwrap();
-    let state = beat["sessions"][0]["state"].as_str().unwrap_or_default().to_owned();
+    let state = beat["sessions"][0]["state"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
     assert!(
         ["idle", "running", "waiting", "done", "failed"].contains(&state.as_str()),
         "{beat}"
@@ -555,7 +746,10 @@ async fn attach_runs_a_turn_through_the_relay() {
     assert!(hinted.starts_with("HTTP/1.1 2"), "{hinted}");
     let started = Instant::now();
     while shared.lock().unwrap().config_fetches <= fetched {
-        assert!(started.elapsed() < Duration::from_secs(10), "the hint did not refresh the config");
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the hint did not refresh the config"
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
@@ -564,9 +758,27 @@ async fn attach_runs_a_turn_through_the_relay() {
     let repo = tempfile::tempdir().unwrap();
     for args in [
         &["init", "-q", "-b", "main"][..],
-        &["-c", "user.name=t", "-c", "user.email=t@e", "commit", "-q", "--allow-empty", "-m", "first"][..],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@e",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "first",
+        ][..],
     ] {
-        assert!(Command::new("git").arg("-C").arg(repo.path()).args(args).status().unwrap().success());
+        assert!(
+            Command::new("git")
+                .arg("-C")
+                .arg(repo.path())
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
     }
     let wanted = orrery_proto::SessionId::new().to_string();
     shared.lock().unwrap().commands.push(json!({
@@ -583,7 +795,10 @@ async fn attach_runs_a_turn_through_the_relay() {
     assert!(hinted.starts_with("HTTP/1.1 2"), "{hinted}");
     let started = Instant::now();
     while shared.lock().unwrap().acks.is_empty() {
-        assert!(started.elapsed() < Duration::from_secs(20), "the command was never acknowledged");
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "the command was never acknowledged"
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let (acked, body) = shared.lock().unwrap().acks[0].clone();
@@ -591,14 +806,27 @@ async fn attach_runs_a_turn_through_the_relay() {
     assert_eq!(body["ok"], true, "{body}");
     let listed = orrery(dir.path(), home.path(), &["node", "status", "--json"]).await;
     let listed = String::from_utf8_lossy(&listed.stdout).to_string();
-    assert!(listed.contains(&wanted), "the session has the cloud's id: {listed}");
-    assert!(listed.contains(&format!("agent/{wanted}")), "on its own branch: {listed}");
+    assert!(
+        listed.contains(&wanted),
+        "the session has the cloud's id: {listed}"
+    );
+    assert!(
+        listed.contains(&format!("agent/{wanted}")),
+        "on its own branch: {listed}"
+    );
 
     // No session named: the node's first. Machine by name, as a person types it.
     let out = orrery(
         dir.path(),
         home.path(),
-        &["attach", "box/", "--ui", "json", "-p", "what is in Cargo.toml?"],
+        &[
+            "attach",
+            "box/",
+            "--ui",
+            "json",
+            "-p",
+            "what is in Cargo.toml?",
+        ],
     )
     .await;
     let seen = String::from_utf8_lossy(&out.stdout);
@@ -633,11 +861,18 @@ async fn the_node_restarts_when_the_cloud_asks() {
         .unwrap();
     let started = Instant::now();
     while !shared.lock().unwrap().online || shared.lock().unwrap().heartbeats == 0 {
-        assert!(started.elapsed() < Duration::from_secs(30), "it never heartbeat");
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "it never heartbeat"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 
-    shared.lock().unwrap().commands.push(json!({ "id": "r-1", "kind": "restart", "session_id": null, "args": {} }));
+    shared
+        .lock()
+        .unwrap()
+        .commands
+        .push(json!({ "id": "r-1", "kind": "restart", "session_id": null, "args": {} }));
     let hinted = reqwest_post(
         &format!("{relay}/hint"),
         RELAY_TOKEN,
@@ -647,11 +882,18 @@ async fn the_node_restarts_when_the_cloud_asks() {
     assert!(hinted.starts_with("HTTP/1.1 2"), "{hinted}");
     let started = Instant::now();
     while shared.lock().unwrap().acks.is_empty() {
-        assert!(started.elapsed() < Duration::from_secs(20), "the restart was never acknowledged");
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "the restart was never acknowledged"
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let (acked, body) = shared.lock().unwrap().acks[0].clone();
-    assert_eq!((acked.as_str(), body["ok"].clone()), ("r-1", json!(true)), "{body}");
+    assert_eq!(
+        (acked.as_str(), body["ok"].clone()),
+        ("r-1", json!(true)),
+        "{body}"
+    );
     // Whatever happens next, the node this test caused is stopped the way a
     // person would (it outlives the test binary otherwise).
     struct Down(std::path::PathBuf, std::path::PathBuf);
@@ -677,7 +919,10 @@ async fn the_node_restarts_when_the_cloud_asks() {
         if let Ok(Some(status)) = child.try_wait() {
             break status;
         }
-        assert!(started.elapsed() < Duration::from_secs(30), "the node never stopped to restart");
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the node never stopped to restart"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
     assert!(status.success(), "{status:?}");
@@ -688,12 +933,18 @@ async fn the_node_restarts_when_the_cloud_asks() {
         if v["running"] == true && v["pid"] != json!(first_pid) {
             break v;
         }
-        assert!(started.elapsed() < Duration::from_secs(30), "no node came back: {v}");
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "no node came back: {v}"
+        );
         tokio::time::sleep(Duration::from_millis(200)).await;
     };
     let started = Instant::now();
     while shared.lock().unwrap().heartbeats <= beats {
-        assert!(started.elapsed() < Duration::from_secs(30), "the new node never heartbeat: {next}");
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the new node never heartbeat: {next}"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
@@ -726,17 +977,27 @@ async fn a_node_reports_session_metrics_and_answers_logs_commands() {
         }
     }
     let mut first = String::new();
-    BufReader::new(child.stdout.take().unwrap()).read_line(&mut first).unwrap();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut first)
+        .unwrap();
     let _node = Kill(child);
     let started = Instant::now();
     while !shared.lock().unwrap().online || shared.lock().unwrap().heartbeats == 0 {
-        assert!(started.elapsed() < Duration::from_secs(30), "it never heartbeat");
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "it never heartbeat"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let hint = |what: &'static str| {
         let relay = relay.clone();
         async move {
-            let r = reqwest_post(&format!("{relay}/hint"), RELAY_TOKEN, &json!({ "machine_id": MACHINE, "what": what })).await;
+            let r = reqwest_post(
+                &format!("{relay}/hint"),
+                RELAY_TOKEN,
+                &json!({ "machine_id": MACHINE, "what": what }),
+            )
+            .await;
             assert!(r.starts_with("HTTP/1.1 2"), "{r}");
         }
     };
@@ -748,7 +1009,10 @@ async fn a_node_reports_session_metrics_and_answers_logs_commands() {
                 if let Some((_, body)) = shared.lock().unwrap().acks.iter().find(|(a, _)| a == id) {
                     return body.clone();
                 }
-                assert!(started.elapsed() < Duration::from_secs(20), "`{id}` was never acknowledged");
+                assert!(
+                    started.elapsed() < Duration::from_secs(20),
+                    "`{id}` was never acknowledged"
+                );
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
         }
@@ -758,9 +1022,27 @@ async fn a_node_reports_session_metrics_and_answers_logs_commands() {
     let repo = tempfile::tempdir().unwrap();
     for a in [
         &["init", "-q", "-b", "main"][..],
-        &["-c", "user.name=t", "-c", "user.email=t@e", "commit", "-q", "--allow-empty", "-m", "first"][..],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@e",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "first",
+        ][..],
     ] {
-        assert!(Command::new("git").arg("-C").arg(repo.path()).args(a).status().unwrap().success());
+        assert!(
+            Command::new("git")
+                .arg("-C")
+                .arg(repo.path())
+                .args(a)
+                .status()
+                .unwrap()
+                .success()
+        );
     }
     let wanted = orrery_proto::SessionId::new().to_string();
     shared.lock().unwrap().commands.push(json!({
@@ -774,39 +1056,76 @@ async fn a_node_reports_session_metrics_and_answers_logs_commands() {
     // Its turn shows in the heartbeat: turns, tokens, times.
     let started = Instant::now();
     let report = loop {
-        let beat = shared.lock().unwrap().last_heartbeat.clone().unwrap_or_default();
+        let beat = shared
+            .lock()
+            .unwrap()
+            .last_heartbeat
+            .clone()
+            .unwrap_or_default();
         let found = beat["sessions"]
             .as_array()
             .and_then(|s| s.iter().find(|r| r["id"] == wanted.as_str()).cloned());
-        if let Some(r) = found.filter(|r| r["metrics"]["turns"].as_u64() >= Some(1) && r["state"] == "done") {
+        if let Some(r) =
+            found.filter(|r| r["metrics"]["turns"].as_u64() >= Some(1) && r["state"] == "done")
+        {
             break r;
         }
-        assert!(started.elapsed() < Duration::from_secs(45), "no metrics for the session: {beat}");
+        assert!(
+            started.elapsed() < Duration::from_secs(45),
+            "no metrics for the session: {beat}"
+        );
         tokio::time::sleep(Duration::from_millis(200)).await;
     };
     assert!(report["tokens"]["input"].is_u64(), "{report}");
-    assert!(report["metrics"]["started_at"].as_i64().is_some_and(|t| t > 1_600_000_000), "{report}");
+    assert!(
+        report["metrics"]["started_at"]
+            .as_i64()
+            .is_some_and(|t| t > 1_600_000_000),
+        "{report}"
+    );
     assert!(report["metrics"]["last_activity_at"].is_i64(), "{report}");
-    assert!(report["metrics"]["cpu_pct"].is_null(), "a host session has no container figures: {report}");
+    assert!(
+        report["metrics"]["cpu_pct"].is_null(),
+        "a host session has no container figures: {report}"
+    );
 
     // `logs`: the whole ring, then only what came after.
-    shared.lock().unwrap().commands.push(json!({ "id": "l-1", "kind": "logs", "session_id": wanted, "args": { "since": null } }));
+    shared.lock().unwrap().commands.push(
+        json!({ "id": "l-1", "kind": "logs", "session_id": wanted, "args": { "since": null } }),
+    );
     hint("commands").await;
     let body = ack_of("l-1").await;
     assert_eq!(body["ok"], true, "{body}");
-    let lines = body["logs"]["lines"].as_array().cloned().unwrap_or_default();
+    let lines = body["logs"]["lines"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     let texts: Vec<&str> = lines.iter().filter_map(|l| l["text"].as_str()).collect();
     assert!(texts.contains(&"started on a repository"), "{texts:?}");
     assert!(texts.contains(&"turn 1 started"), "{texts:?}");
-    assert!(texts.iter().any(|t| t.starts_with("turn 1 finished")), "{texts:?}");
-    assert!(lines.iter().all(|l| l["seq"].is_u64() && l["at"].is_i64() && l["source"] == "node"), "{body}");
+    assert!(
+        texts.iter().any(|t| t.starts_with("turn 1 finished")),
+        "{texts:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .all(|l| l["seq"].is_u64() && l["at"].is_i64() && l["source"] == "node"),
+        "{body}"
+    );
     let last = lines.last().unwrap()["seq"].as_u64().unwrap();
-    shared.lock().unwrap().commands.push(json!({ "id": "l-2", "kind": "logs", "session_id": wanted, "args": { "since": last } }));
+    shared.lock().unwrap().commands.push(
+        json!({ "id": "l-2", "kind": "logs", "session_id": wanted, "args": { "since": last } }),
+    );
     hint("commands").await;
     let body = ack_of("l-2").await;
     assert_eq!(body["logs"]["lines"], json!([]), "nothing new: {body}");
 
-    shared.lock().unwrap().commands.push(json!({ "id": "l-3", "kind": "logs", "session_id": "nobody", "args": {} }));
+    shared
+        .lock()
+        .unwrap()
+        .commands
+        .push(json!({ "id": "l-3", "kind": "logs", "session_id": "nobody", "args": {} }));
     hint("commands").await;
     let body = ack_of("l-3").await;
     assert_eq!(body["ok"], false, "{body}");

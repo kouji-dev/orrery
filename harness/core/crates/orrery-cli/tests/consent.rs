@@ -37,7 +37,12 @@ fn written(ws: &Path) -> bool {
 fn run_denies_an_ask_at_once_by_default_and_does_not_hang() {
     let (h, ws) = (home(""), workspace());
     let out = run(h.path(), ws.path(), &[]);
-    assert_eq!(out.status.code(), Some(4), "denied: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(4),
+        "denied: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(!written(ws.path()));
 }
 
@@ -45,14 +50,22 @@ fn run_denies_an_ask_at_once_by_default_and_does_not_hang() {
 fn consent_always_writes_without_asking() {
     let (h, ws) = (home(""), workspace());
     let out = run(h.path(), ws.path(), &["--consent", "always"]);
-    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(written(ws.path()), "always allows the ask");
 }
 
 #[test]
 fn consent_once_under_run_has_nobody_to_ask_and_says_so() {
     let (h, ws) = (home(""), workspace());
-    let mut argv = base(ws.path(), &["tool-call-write-docs.jsonl", "text-turn.jsonl"]);
+    let mut argv = base(
+        ws.path(),
+        &["tool-call-write-docs.jsonl", "text-turn.jsonl"],
+    );
     argv.extend(["--consent", "once", "--json", "run", "-p", "write it"].map(str::to_owned));
     let out = orrery_in(h.path(), &argv);
     assert_eq!(out.status.code(), Some(4));
@@ -62,7 +75,10 @@ fn consent_once_under_run_has_nobody_to_ask_and_says_so() {
         stdout.contains("no attached client can answer consent"),
         "the denial names why: {stdout}"
     );
-    assert!(!stdout.contains("consent.request"), "nothing was asked of nobody");
+    assert!(
+        !stdout.contains("consent.request"),
+        "nothing was asked of nobody"
+    );
 }
 
 /// The file alone does what the flag does (decision 0003).
@@ -70,7 +86,12 @@ fn consent_once_under_run_has_nobody_to_ask_and_says_so() {
 fn the_profiles_consent_key_is_the_flag() {
     let (h, ws) = (home("consent = \"always\""), workspace());
     let out = run(h.path(), ws.path(), &[]);
-    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(written(ws.path()));
 }
 

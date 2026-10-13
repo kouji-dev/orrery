@@ -46,8 +46,21 @@ pub fn main_arg(name: &str, input: &Value) -> String {
     let text = key
         .and_then(|k| input.get(k))
         .and_then(Value::as_str)
-        .or_else(|| input.as_object().and_then(|o| o.values().find_map(Value::as_str)))
-        .map_or_else(|| if input.is_null() { String::new() } else { input.to_string() }, str::to_owned);
+        .or_else(|| {
+            input
+                .as_object()
+                .and_then(|o| o.values().find_map(Value::as_str))
+        })
+        .map_or_else(
+            || {
+                if input.is_null() {
+                    String::new()
+                } else {
+                    input.to_string()
+                }
+            },
+            str::to_owned,
+        );
     let first = text.lines().next().unwrap_or_default();
     if first.chars().count() > 200 {
         format!("{}…", first.chars().take(199).collect::<String>())
@@ -128,7 +141,14 @@ pub fn items_of(rows: &[TurnRow], sent: &[String]) -> (Vec<Value>, u32) {
 
 /// An agent's view: its header's facts and its thread.
 #[must_use]
-pub fn agent_props(id: &str, state: &str, age: &str, rows: &[TurnRow], sent: &[String], notes: &[String]) -> Value {
+pub fn agent_props(
+    id: &str,
+    state: &str,
+    age: &str,
+    rows: &[TurnRow],
+    sent: &[String],
+    notes: &[String],
+) -> Value {
     let (mut items, turns) = items_of(rows, sent);
     items.extend(notes.iter().map(|n| json!({ "t": "note", "text": n })));
     json!({
@@ -182,7 +202,8 @@ pub fn tail(path: &std::path::Path) -> String {
     let _ = f.read_to_end(&mut bytes);
     let text = String::from_utf8_lossy(&bytes).into_owned();
     if from > 0 {
-        text.split_once('\n').map_or(text.clone(), |(_, rest)| rest.to_owned())
+        text.split_once('\n')
+            .map_or(text.clone(), |(_, rest)| rest.to_owned())
     } else {
         text
     }
@@ -206,7 +227,11 @@ mod tests {
     fn call(name: &str, input: Value) -> (CallId, TurnRow) {
         let call = CallId::new();
         let r = row(TurnKind::Assistant {
-            content: vec![ContentBlock::ToolUse { call, name: name.into(), input }],
+            content: vec![ContentBlock::ToolUse {
+                call,
+                name: name.into(),
+                input,
+            }],
             usage: orrery_proto::Usage::default(),
         });
         (call, r)
@@ -215,7 +240,10 @@ mod tests {
     fn result(call: CallId, outcome: Outcome) -> TurnRow {
         row(TurnKind::ToolResult {
             call,
-            r#ref: ToolRef { ext: ExtId::new("builtin").unwrap(), name: "bash".into() },
+            r#ref: ToolRef {
+                ext: ExtId::new("builtin").unwrap(),
+                name: "bash".into(),
+            },
             outcome,
         })
     }
@@ -225,19 +253,40 @@ mod tests {
     /// into the view pending until its thread shows it.
     #[test]
     fn an_agents_thread_is_its_brief_its_calls_and_what_it_said() {
-        let (c1, a1) = call("builtin.bash", json!({ "command": "dir /s\nmore", "timeout_ms": 5 }));
+        let (c1, a1) = call(
+            "builtin.bash",
+            json!({ "command": "dir /s\nmore", "timeout_ms": 5 }),
+        );
         let (c2, a2) = call("builtin.read", json!({ "path": "src/lib.rs" }));
         let (_c3, a3) = call("builtin.glob", json!({ "pattern": "**/*.rs" }));
         let rows = vec![
-            row(TurnKind::User { input: UserInput::text("find the top 3 folders") }),
+            row(TurnKind::User {
+                input: UserInput::text("find the top 3 folders"),
+            }),
             a1,
-            result(c1, Outcome::Ok { surface: None, value: Some(json!("…")) }),
+            result(
+                c1,
+                Outcome::Ok {
+                    surface: None,
+                    value: Some(json!("…")),
+                },
+            ),
             a2,
-            result(c2, Outcome::Failed { code: "io".into(), message: "no such file".into() }),
-            row(TurnKind::User { input: UserInput::text("look in src only") }),
+            result(
+                c2,
+                Outcome::Failed {
+                    code: "io".into(),
+                    message: "no such file".into(),
+                },
+            ),
+            row(TurnKind::User {
+                input: UserInput::text("look in src only"),
+            }),
             a3,
             row(TurnKind::Assistant {
-                content: vec![ContentBlock::Text { text: "The top 3: a, b, c.".into() }],
+                content: vec![ContentBlock::Text {
+                    text: "The top 3: a, b, c.".into(),
+                }],
                 usage: orrery_proto::Usage::default(),
             }),
         ];
@@ -250,27 +299,47 @@ mod tests {
         assert_eq!(items[2]["state"], "failed");
         assert_eq!(items[4]["state"], "running", "no result yet");
         assert_eq!(items[4]["arg"], "**/*.rs");
-        assert_eq!(items[6]["text"], "and tests", "only what the thread does not show yet");
-        let props = agent_props("dir-finder-1", "running", "3m", &rows, &[], &["not delivered".into()]);
+        assert_eq!(
+            items[6]["text"], "and tests",
+            "only what the thread does not show yet"
+        );
+        let props = agent_props(
+            "dir-finder-1",
+            "running",
+            "3m",
+            &rows,
+            &[],
+            &["not delivered".into()],
+        );
         assert_eq!(props["turns"], 4);
         assert_eq!(props["el"], Value::Null);
-        assert_eq!(props["items"].as_array().unwrap().last().unwrap()["t"], "note");
+        assert_eq!(
+            props["items"].as_array().unwrap().last().unwrap()["t"],
+            "note"
+        );
     }
 
     /// A long thread keeps its newest items.
     #[test]
     fn a_long_thread_keeps_its_tail() {
-        let mut rows = vec![row(TurnKind::User { input: UserInput::text("brief") })];
+        let mut rows = vec![row(TurnKind::User {
+            input: UserInput::text("brief"),
+        })];
         for i in 0..(MAX_ITEMS + 10) {
             rows.push(row(TurnKind::Assistant {
-                content: vec![ContentBlock::Text { text: format!("step {i}") }],
+                content: vec![ContentBlock::Text {
+                    text: format!("step {i}"),
+                }],
                 usage: orrery_proto::Usage::default(),
             }));
         }
         let (items, turns) = items_of(&rows, &[]);
         assert_eq!(items.len(), MAX_ITEMS);
         assert_eq!(turns as usize, MAX_ITEMS + 10);
-        assert_eq!(items.last().unwrap()["text"], format!("step {}", MAX_ITEMS + 9));
+        assert_eq!(
+            items.last().unwrap()["text"],
+            format!("step {}", MAX_ITEMS + 9)
+        );
     }
 
     /// A process's view is its log's last lines, read from the end.
@@ -278,7 +347,9 @@ mod tests {
     fn a_process_view_is_the_tail_of_its_log() {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("t1.log");
-        let body: String = (0..(LOG_LINES + 5)).map(|i| format!("line {i}\r\n")).collect();
+        let body: String = (0..(LOG_LINES + 5))
+            .map(|i| format!("line {i}\r\n"))
+            .collect();
         std::fs::write(&log, body).unwrap();
         let task = TaskInfo {
             id: "t1".into(),
@@ -299,17 +370,37 @@ mod tests {
         assert_eq!(props["port"], 5173);
         let items = props["items"].as_array().unwrap();
         assert_eq!(items.len(), LOG_LINES);
-        assert_eq!(items.last().unwrap()["text"], format!("line {}", LOG_LINES + 4));
+        assert_eq!(
+            items.last().unwrap()["text"],
+            format!("line {}", LOG_LINES + 4)
+        );
         assert_eq!(tail(&dir.path().join("missing.log")), "");
     }
 
     /// Decision 0024's rule, host side.
     #[test]
     fn the_main_argument_follows_decision_0024() {
-        assert_eq!(main_arg("builtin.bash", &json!({ "command": "git diff\nx" })), "git diff");
-        assert_eq!(main_arg("builtin.write", &json!({ "content": "big", "path": "a.rs" })), "a.rs");
-        assert_eq!(main_arg("agents.spawn", &json!({ "name": "r", "task": "t" })), "r");
+        assert_eq!(
+            main_arg("builtin.bash", &json!({ "command": "git diff\nx" })),
+            "git diff"
+        );
+        assert_eq!(
+            main_arg(
+                "builtin.write",
+                &json!({ "content": "big", "path": "a.rs" })
+            ),
+            "a.rs"
+        );
+        assert_eq!(
+            main_arg("agents.spawn", &json!({ "name": "r", "task": "t" })),
+            "r"
+        );
         assert_eq!(main_arg("x.y", &json!({ "n": 3 })), r#"{"n":3}"#);
-        assert_eq!(main_arg("builtin.bash", &json!({ "command": "y".repeat(300) })).chars().count(), 200);
+        assert_eq!(
+            main_arg("builtin.bash", &json!({ "command": "y".repeat(300) }))
+                .chars()
+                .count(),
+            200
+        );
     }
 }

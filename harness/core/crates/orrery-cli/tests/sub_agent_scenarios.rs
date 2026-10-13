@@ -349,7 +349,10 @@ fn three_tasks_in_one_call_start_at_once_and_all_report() {
     // and is said in it too.
     for id in ["sub-1", "sub-2", "sub-3"] {
         let headline = format!("\"{id} finished · completed\"");
-        assert!(stdout.contains(&headline), "{id}'s headline was drawn: {stdout}");
+        assert!(
+            stdout.contains(&headline),
+            "{id}'s headline was drawn: {stdout}"
+        );
     }
     let last_done = lines
         .iter()

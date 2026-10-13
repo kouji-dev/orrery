@@ -41,14 +41,20 @@ pub const WELCOME: &str = "welcome";
 #[must_use]
 pub fn welcome(workspace: &std::path::Path) -> serde_json::Value {
     let mut suggestions = Vec::new();
-    if let Some(branch) = git_branch(workspace).filter(|b| !matches!(b.as_str(), "main" | "master" | "trunk")) {
+    if let Some(branch) =
+        git_branch(workspace).filter(|b| !matches!(b.as_str(), "main" | "master" | "trunk"))
+    {
         suggestions.push(format!("Pick up the work on {branch}: what is left to do?"));
     }
-    let readme = ["README.md", "README", "readme.md"].iter().any(|f| workspace.join(f).exists());
+    let readme = ["README.md", "README", "readme.md"]
+        .iter()
+        .any(|f| workspace.join(f).exists());
     if readme {
         suggestions.push("Explain what this project does and how it is laid out".to_owned());
     }
-    let tests = ["tests", "test", "__tests__", "spec"].iter().any(|d| workspace.join(d).is_dir());
+    let tests = ["tests", "test", "__tests__", "spec"]
+        .iter()
+        .any(|d| workspace.join(d).is_dir());
     suggestions.push(if tests {
         "Run the tests and fix what fails".to_owned()
     } else {
@@ -137,7 +143,10 @@ pub fn git_branch(workspace: &std::path::Path) -> Option<String> {
         };
         if let Some(g) = gitdir {
             let head = std::fs::read_to_string(g.join("HEAD")).ok()?;
-            return head.trim().strip_prefix("ref: refs/heads/").map(str::to_owned);
+            return head
+                .trim()
+                .strip_prefix("ref: refs/heads/")
+                .map(str::to_owned);
         }
         if !dir.pop() {
             return None;
@@ -167,7 +176,14 @@ impl View {
             Node::new(NodeKind::Layout {
                 mode: LayoutMode::Fullscreen,
             })
-            .with_children([id(BANNER), id(THREAD), id(OVERLAY), id(DOCK), id(INPUT), id(FOOTER)]),
+            .with_children([
+                id(BANNER),
+                id(THREAD),
+                id(OVERLAY),
+                id(DOCK),
+                id(INPUT),
+                id(FOOTER),
+            ]),
         );
         nodes.insert(
             id(BANNER),
@@ -180,7 +196,11 @@ impl View {
                 model: banner.model.clone(),
                 harness: banner.harness,
                 branch: banner.branch,
-                provider: banner.model.as_deref().and_then(|m| m.split_once(" · ")).map(|(p, _)| p.to_owned()),
+                provider: banner
+                    .model
+                    .as_deref()
+                    .and_then(|m| m.split_once(" · "))
+                    .map(|(p, _)| p.to_owned()),
                 state: None,
                 error: None,
                 session: banner.session,
@@ -205,7 +225,10 @@ impl View {
                 mode: Some("default".to_owned()),
                 tokens: None,
                 micro_usd: None,
-                model: banner.model.as_deref().map(|m| m.split_once(" · ").map_or(m, |(_, m)| m).to_owned()),
+                model: banner
+                    .model
+                    .as_deref()
+                    .map(|m| m.split_once(" · ").map_or(m, |(_, m)| m).to_owned()),
                 model_error: false,
                 context: None,
                 slots: Vec::new(),
@@ -290,7 +313,9 @@ impl View {
                 ..
             }) if was == state && said == title => (began, tokens_in, tokens_out),
             Some(NodeKind::Status {
-                tokens_in, tokens_out, ..
+                tokens_in,
+                tokens_out,
+                ..
             }) if state != AgentState::Idle => (since_ms, tokens_in, tokens_out),
             _ => (since_ms, None, None),
         };
@@ -354,10 +379,14 @@ impl View {
     /// new one (decision 0019).
     pub fn session(&mut self, session: String) -> Vec<UiOp> {
         match self.kind(BANNER) {
-            Some(NodeKind::Banner { session: Some(now), .. }) if now == session => Vec::new(),
+            Some(NodeKind::Banner {
+                session: Some(now), ..
+            }) if now == session => Vec::new(),
             Some(NodeKind::Banner { .. }) => {
-                if let Some(Node { kind: NodeKind::Banner { session: s, .. }, .. }) =
-                    self.doc.nodes.get_mut(&id(BANNER))
+                if let Some(Node {
+                    kind: NodeKind::Banner { session: s, .. },
+                    ..
+                }) = self.doc.nodes.get_mut(&id(BANNER))
                 {
                     *s = Some(session.clone());
                 }
@@ -425,7 +454,14 @@ impl View {
 
     /// A turn ended: what it took, on its outcome line, and the session's
     /// running totals in the footer.
-    pub fn settled(&mut self, turn: &str, ms: u64, tools: u32, tokens: u64, micro_usd: Option<u64>) -> Vec<UiOp> {
+    pub fn settled(
+        &mut self,
+        turn: &str,
+        ms: u64,
+        tools: u32,
+        tokens: u64,
+        micro_usd: Option<u64>,
+    ) -> Vec<UiOp> {
         let mut meta = self.doc.turns.get(turn).cloned().unwrap_or_default();
         meta.ms = Some(ms);
         meta.tools = Some(tools);
@@ -677,11 +713,22 @@ mod tests {
         assert!(git_branch(&dir).is_some(), "this checkout has a branch");
         let tmp = std::env::temp_dir().join(format!("orrery-git-{}", std::process::id()));
         let _ = std::fs::create_dir_all(tmp.join("real/.git"));
-        std::fs::write(tmp.join("real/.git/HEAD"), "ref: refs/heads/fix/stripe-retry
-").unwrap();
+        std::fs::write(
+            tmp.join("real/.git/HEAD"),
+            "ref: refs/heads/fix/stripe-retry
+",
+        )
+        .unwrap();
         let _ = std::fs::create_dir_all(tmp.join("wt"));
-        std::fs::write(tmp.join("wt/.git"), format!("gitdir: {}", tmp.join("real/.git").display())).unwrap();
-        assert_eq!(git_branch(&tmp.join("wt")).as_deref(), Some("fix/stripe-retry"));
+        std::fs::write(
+            tmp.join("wt/.git"),
+            format!("gitdir: {}", tmp.join("real/.git").display()),
+        )
+        .unwrap();
+        assert_eq!(
+            git_branch(&tmp.join("wt")).as_deref(),
+            Some("fix/stripe-retry")
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -704,11 +751,22 @@ mod tests {
     fn a_change_is_one_op_and_no_change_is_none() {
         let mut v = view();
         let base = serde_json::to_value(v.doc()).unwrap();
-        let ops = v.status(AgentState::Thinking, "thinking", Some("esc to interrupt"), 10);
+        let ops = v.status(
+            AgentState::Thinking,
+            "thinking",
+            Some("esc to interrupt"),
+            10,
+        );
         assert_eq!(ops.len(), 1);
         let base = client_copy(&v, &ops, base);
         assert!(
-            v.status(AgentState::Thinking, "thinking", Some("esc to interrupt"), 99).is_empty(),
+            v.status(
+                AgentState::Thinking,
+                "thinking",
+                Some("esc to interrupt"),
+                99
+            )
+            .is_empty(),
             "the same state again is not a frame"
         );
         let ops = v.model(Some("localco · small-1".into()));
@@ -729,7 +787,14 @@ mod tests {
         let ops = v.input_prompt();
         let base = client_copy(&v, &ops, base);
         assert!(
-            matches!(v.kind(INPUT), Some(NodeKind::Input { label: None, hint: None, .. })),
+            matches!(
+                v.kind(INPUT),
+                Some(NodeKind::Input {
+                    label: None,
+                    hint: None,
+                    ..
+                })
+            ),
             "back to a message, the label and hint go"
         );
         let mut ops = v.echo("run-1", "hello");
@@ -750,7 +815,10 @@ mod tests {
         let base = client_copy(&v, &ops, base);
         let ops = v.notice("pick-2", pick);
         let base = client_copy(&v, &ops, base);
-        assert_eq!(v.doc().nodes[&id(THREAD)].children, [id("pick"), id("pick-2")]);
+        assert_eq!(
+            v.doc().nodes[&id(THREAD)].children,
+            [id("pick"), id("pick-2")]
+        );
         v.doc().validate().expect("still a tree");
         let ops = v.drop_notice("pick");
         client_copy(&v, &ops, base);
@@ -773,6 +841,4 @@ mod tests {
         };
         assert_eq!(since_ms, 1000);
     }
-
-
 }
