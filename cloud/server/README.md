@@ -18,8 +18,11 @@ cargo test -p orrery-cloud --test api pairing    # one area; never the whole wor
 | `CLOUD_MASTER_KEY` | required | base64 of 32 random bytes (`openssl rand -base64 32`); wraps every account's data key |
 | `CLOUD_DEV` | off | `1`: allow a missing master key (fixed dev key, loud warning) |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | unset | GitHub sign-in; unset → `503 github_not_configured` |
+| `GITHUB_OAUTH_BASE`, `GITHUB_API_BASE` | `https://github.com`, `https://api.github.com` | GitHub's OAuth (`/login/oauth/authorize`, `/login/oauth/access_token`) and REST (`/user`, `/user/emails`) bases; GitHub Enterprise, or the stand-in of `cloud/web/e2e/fake-github.ts` |
 | `HETZNER_TOKEN` | unset | Cloud instances; unset → `503 instances_not_configured` |
 | `HETZNER_FIREWALL_ID` | unset | Firewall attached to every instance (no inbound rules) |
+| `HETZNER_API_BASE` | `https://api.hetzner.cloud/v1` | Hetzner's API root (a stand-in for rehearsals) |
+| `CLOUD_PROVIDER` | `hetzner` | `fake-hetzner` (needs `CLOUD_DEV=1`): instances on the in-process fake Hetzner (`src/fake_hetzner.rs`, its `FAKE_HETZNER_*` variables in the module docs), which can boot each server's user data in a systemd + cloud-init container. Rehearsals only: `stack.py up --fake-cloud` |
 | `CLOUD_SIZES` | unset → built-in table | A TOML size catalogue (`[[size]]` rows: `name`, `label`, `server_type`, `vcpu`, `ram`, `disk`, `provider_cents`, `fee_cents`, `max_sessions`, `reserve_memory`; optional `session_memory`, `fits`, `aliases`). [`../sizes.toml`](../sizes.toml) is the built-in table in that format, documented field by field. Loaded at start; a bad file stops the server naming the size and the field. The provisioner creates the VPS as the size's `server_type`; `aliases` keep older names (`cx22`) working for existing instances and scripts |
 | `RELAY_TOKEN` | unset | Bearer for `/relay/*`; unset → `503 relay_hook_disabled` |
 | `CLOUD_RELAY_URL` | base URL | Written into the instance's join file |
@@ -69,8 +72,8 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | Method | Path | Auth | What |
 |---|---|---|---|
 | GET | `/health` | — | `{ok:true}` |
-| GET | `/auth/github/start` | — | 303 to GitHub (state stored 10 min) |
-| GET | `/auth/github/callback?code&state` | — | sign in or link by verified email → cookie, 303 to the app |
+| GET | `/auth/github/start` | — | 303 to GitHub; a random state, stored 10 min and set in the `orrery_oauth_state` cookie (HttpOnly, SameSite=Lax, `Path=/api/v1/auth/github`) that binds it to this browser |
+| GET | `/auth/github/callback?code&state` | `orrery_oauth_state` cookie | state = cookie, single use, unexpired → server-side code exchange → sign in, or link by GitHub id, else by a **verified primary** email → session cookie, 303 to `CLOUD_BASE_URL/` (nothing in the request picks where it lands). Refused → 303 to `CLOUD_BASE_URL/sign-in?error=<code>` (`bad_state`, `github_denied`, `github_failed`, `bad_callback`, `github_not_configured`), the reason in the server log, the page says what to do |
 | POST | `/auth/magic/start` `{email}` | — | 202 always; mails a one-time link (15 min) |
 | GET | `/auth/magic/verify?token` | — | consumes once → cookie, 303; reused/expired → 400 `link_used_or_expired` |
 | POST | `/auth/logout` | person | revokes the current token, clears the cookie |
@@ -175,3 +178,29 @@ All behind traits in `src/integrations.rs` and `src/provider.rs`; tests use the 
 | Web Push | `PushSender` | `LogPush` | `MemoryPush` |
 | Billing (Stripe-shaped) | `BillingProvider` | `MockBilling` (records only) | `MockBilling` |
 | VPS | `CloudProvider` | `Hetzner` (API v1) | `MockProvider` |
+
+### Rehearsals against protocol-faithful fakes
+
+Two tests talk HTTP to stand-ins that answer as the real service does, rather than to mocks:
+
+- **Stripe on [`stripe/stripe-mock`](https://github.com/stripe/stripe-mock)** (Stripe's OpenAPI spec:
+  every parameter validated, real object shapes). Ignored by default:
+
+  ```bash
+  docker run --rm -p 12111:12111 stripe/stripe-mock
+  STRIPE_MOCK_URL=http://127.0.0.1:12111 cargo test -p orrery-cloud --test production stripe_mock_ -- --ignored
+  ```
+
+  It runs every call `stripe.rs` makes (customer, Checkout in setup mode, default payment method,
+  a subscription by price id and by inline `price_data`, cancel with proration), then the API flow:
+  card required → Checkout → `payment_method.attached` (stripe-mock's own event and payment-method
+  fixtures, signed with the test secret) → a subscription per instance → cancelled on destroy →
+  `invoice.payment_failed` / `invoice.paid` → `customer.subscription.deleted`. What it found:
+  Checkout refused `payment_method_types` (Stripe's current API); the session now relies on the
+  account's payment methods and names the currency. stripe-mock keeps no state: idempotency keys are
+  sent (the wiremock test checks them) but not replayed.
+- **Hetzner on the fake Hetzner** (`fake_hetzner_answers_the_real_client_and_the_provisioner`, not
+  ignored, no Docker): the real `Hetzner` client and provisioner against the fake's routes (auth,
+  32 KiB user data, rule shapes, firewall `resource_in_use` until a deleted server lets go).
+  With Docker, `stack.py up --fake-cloud` + `walkthrough.py instance` boot the user data for real:
+  [`docs/stack-walkthrough.md`](../../docs/stack-walkthrough.md) "Instance rehearsal".

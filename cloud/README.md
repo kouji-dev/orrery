@@ -116,6 +116,7 @@ volume is removed. Port 80's redirect drops a non-default port: use the https UR
 | `CLOUD_METRICS_TOKEN` | unset | Bearer for `GET /metrics`; unset → loopback only (see [Monitoring](#monitoring)) |
 | `RUST_LOG` | `orrery_cloud=info,info` | Log filter |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | unset | GitHub sign-in |
+| `GITHUB_OAUTH_BASE`, `GITHUB_API_BASE` | `https://github.com`, `https://api.github.com` | Where sign-in authorizes and exchanges the code, and the REST API it reads `/user`, `/user/emails` from; leave unset unless on GitHub Enterprise (`https://<host>`, `https://<host>/api/v3`) or a test stand-in |
 | `SMTP_URL`, `SMTP_FROM` | unset | Magic-link mail (`smtps://user:pass@host`, `smtp://user:pass@host?tls=required`) |
 | `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | unset | Web Push; `orrery-cloud vapid-keys` makes a key |
 | `HETZNER_TOKEN` | unset | Cloud instances |

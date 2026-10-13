@@ -10,6 +10,14 @@
  * pairing code at /pair → the machine shows online → New session (repo,
  * Run on, agent, first message) → the fixture turn in the chat through the
  * relay → answer its consent → the next turn.
+ *
+ * Then GitHub sign-in against a protocol-faithful stand-in GitHub
+ * (`e2e/fake-github.ts`): the server is restarted on the same database with
+ * `GITHUB_OAUTH_BASE`/`GITHUB_API_BASE` pointing at it → "Continue with
+ * GitHub" → the consent page → back signed in, linked to the magic-link
+ * account by its verified primary email; again (same account); a tampered
+ * `state`, a callback replayed in another browser and a Cancel each land on
+ * `/sign-in?error=` with what to do. A real GitHub OAuth app stays the owner's step.
  */
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
@@ -17,9 +25,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { expect, test } from "@playwright/test";
+import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
-import { MAGIC_LINK, REPO, WEB, build, orreryCopy, start, startServers, waitHttp } from "../scripts/stack.mjs";
+import { MAGIC_LINK, REPO, WEB, build, orreryCopy, stackEnv, start, startServers, waitHttp } from "../scripts/stack.mjs";
+import { type FakeGitHub, startFakeGitHub } from "./fake-github";
 
 const REAL = process.env["ORRERY_REAL_STACK"] === "1";
 const STREAMS = join(REPO, "harness/clients/conformance/streams");
@@ -40,6 +49,14 @@ interface Stack {
   log: string[];
   procs: ChildProcess[];
   stopServers: () => void;
+  /** The running `orrery-cloud` (restarted with GitHub on), its copy and its env. */
+  cloudProc: ChildProcess;
+  cloudExe: string;
+  cloudEnv: Record<string, string>;
+  onLine: (tag: string, line: string) => void;
+  /** The account the magic link signed in to. */
+  accountId?: string;
+  github?: FakeGitHub;
 }
 
 let S: Stack;
@@ -99,11 +116,28 @@ test.beforeAll(async () => {
   execFileSync(exe, ["--workspace", ws, "trust", "grant", ws], { env: { ...process.env, ...env }, stdio: "pipe" });
   execFileSync(exe, ["--workspace", ws, "trust", "grant", repo], { env: { ...process.env, ...env }, stdio: "pipe" });
 
-  S = { web: servers.env.webUrl, relay: servers.env.relayUrl, cloud: servers.env.cloudUrl, tmp, repo, exe, env, ws, log, procs, stopServers: servers.stop };
+  S = {
+    web: servers.env.webUrl,
+    relay: servers.env.relayUrl,
+    cloud: servers.env.cloudUrl,
+    tmp,
+    repo,
+    exe,
+    env,
+    ws,
+    log,
+    procs,
+    stopServers: servers.stop,
+    cloudProc: servers.cloud,
+    cloudExe: join(tmp, "cloud", "bin", `orrery-cloud${process.platform === "win32" ? ".exe" : ""}`),
+    cloudEnv: stackEnv({ ...PORTS, dataDir: join(tmp, "cloud") }).cloud,
+    onLine,
+  };
 });
 
 test.afterAll(async () => {
   if (!S) return;
+  await S.github?.close();
   for (const p of S.procs) if (p.exitCode === null && !p.killed) p.kill();
   S.stopServers();
   await new Promise((r) => setTimeout(r, 500));
@@ -136,6 +170,9 @@ test("sign in by magic link → pair a node → start a session → fixture turn
   await page.goto(link);
   await expect(page).toHaveURL(/\/machines$/);
   await expect(page.locator("#main").getByText("No machines yet.")).toBeVisible();
+  const me = await page.request.get(`${S.web}/api/v1/me`);
+  expect(me.status(), await me.text()).toBe(200);
+  S.accountId = ((await me.json()) as { account: { id: string } }).account.id;
 
   // A permission rule in the user layer, written as the web app writes keys
   // (cookie session + X-CSRF-Token): the node fetches it when it joins
@@ -228,4 +265,156 @@ test("sign in by magic link → pair a node → start a session → fixture turn
   await consent.getByRole("button", { name: "Deny" }).click();
   await expect(page.locator('[aria-label="Permission request"]').getByRole("button", { name: "Deny" })).toHaveCount(0, { timeout: 30_000 });
   await expect(transcript).toContainText("three crates: proto, provider and kernel.", { timeout: 60_000 });
+});
+
+test("GitHub sign-in against a stand-in GitHub: consent → signed in and linked; again; tampered state, other browser and Cancel refused", async ({ browser }) => {
+  test.setTimeout(240_000);
+  expect(S.accountId, "the first test signs in by magic link").toBeTruthy();
+
+  // A stand-in GitHub, and the server restarted on the same database with GitHub on.
+  const clientId = "Iv1.e2e0000000000001";
+  const clientSecret = "e2e-client-secret-0001";
+  const gh = await startFakeGitHub({
+    clientId,
+    clientSecret,
+    user: { id: 4242, login: "octo-e2e", name: "Octo E2E" },
+    emails: [
+      { email: "octo-secondary@example.com", primary: false, verified: true },
+      { email: "e2e@example.com", primary: true, verified: true },
+    ],
+  });
+  S.github = gh;
+  if (S.cloudProc.exitCode === null) {
+    const exited = new Promise((r) => S.cloudProc.once("exit", r));
+    S.cloudProc.kill();
+    await exited;
+  }
+  const cloud = start("cloud", S.cloudExe, [], {
+    env: {
+      ...S.cloudEnv,
+      GITHUB_CLIENT_ID: clientId,
+      GITHUB_CLIENT_SECRET: clientSecret,
+      GITHUB_OAUTH_BASE: gh.url,
+      GITHUB_API_BASE: gh.url,
+      // Each attempt below is three or four calls to the `github` rate-limit group.
+      CLOUD_RATE_LIMIT: "200",
+    },
+    onLine: S.onLine,
+  });
+  S.procs.push(cloud);
+  S.cloudProc = cloud;
+  await waitHttp(`${S.cloud}/healthz`, 30_000);
+
+  const meOf = async (ctx: BrowserContext) => {
+    const r = await ctx.request.get(`${S.web}/api/v1/me`);
+    expect(r.status(), await r.text()).toBe(200);
+    return ((await r.json()) as { account: { id: string; email: string | null; github_login: string | null } }).account;
+  };
+
+  /** A fresh browser on the sign-in page, through "Continue with GitHub" to the consent page. */
+  const toConsent = async () => {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await page.goto(`${S.web}/machines`);
+    await expect(page).toHaveURL(/\/sign-in/);
+    await page.getByRole("button", { name: "Continue with GitHub" }).click();
+    await expect(page).toHaveURL((u) => u.toString().startsWith(`${gh.url}/login/oauth/authorize?`));
+    await expect(page.getByRole("heading", { name: "Authorize Orrery Cloud" })).toBeVisible();
+    await expect(page.getByTestId("gh-scope")).toHaveText("read:user user:email");
+    const authorize = new URL(page.url());
+    expect(authorize.searchParams.get("client_id")).toBe(clientId);
+    // The callback is CLOUD_BASE_URL's.
+    expect(authorize.searchParams.get("redirect_uri")).toBe(`${S.web}/api/v1/auth/github/callback`);
+    expect(authorize.searchParams.get("state")).toMatch(/^ocs_.{20,}/);
+    return { ctx, page };
+  };
+
+  const refusedWith = async (page: Page, text: RegExp) => {
+    await expect(page).toHaveURL(/\/sign-in\?error=/, { timeout: 15_000 });
+    await expect(page.getByRole("alert")).toContainText(text);
+    const r = await page.context().request.get(`${S.web}/api/v1/me`);
+    expect(r.status()).toBe(401);
+  };
+
+  // 1 · Approve: back on the app, signed in to the magic-link account (its verified primary email).
+  {
+    const { ctx, page } = await toConsent();
+    await page.getByRole("button", { name: "Authorize octo-e2e" }).click();
+    await expect(page).toHaveURL(/\/machines$/, { timeout: 15_000 });
+    await expect(page.locator("article.machine-card")).toHaveCount(1);
+    const me = await meOf(ctx);
+    expect(me.id).toBe(S.accountId);
+    expect(me.email).toBe("e2e@example.com");
+    expect(me.github_login).toBe("octo-e2e");
+    // The code was exchanged by the server (its user-agent), never by the browser.
+    const exchanges = gh.calls.filter((c) => c.path === "/login/oauth/access_token");
+    expect(exchanges.map((c) => c.userAgent)).toEqual(["orrery-cloud"]);
+    await ctx.close();
+  }
+
+  // 2 · Again, in another browser: the same account, found by the GitHub id.
+  {
+    const { ctx, page } = await toConsent();
+    await page.getByRole("button", { name: "Authorize octo-e2e" }).click();
+    await expect(page).toHaveURL(/\/machines$/, { timeout: 15_000 });
+    expect((await meOf(ctx)).id).toBe(S.accountId);
+    await ctx.close();
+  }
+
+  // 3 · A tampered state: refused, with what to do.
+  {
+    const { ctx, page } = await toConsent();
+    await page.locator('input[name="state"]').evaluate((el: HTMLInputElement) => {
+      el.value = el.value.slice(0, -2) + "zz";
+    });
+    await page.getByRole("button", { name: "Authorize octo-e2e" }).click();
+    await refusedWith(page, /started in another browser or tab.*Continue with GitHub to start again/);
+    await ctx.close();
+  }
+
+  // 4 · A good callback replayed in another browser: refused (the state is bound
+  // to the browser that started it), and still good in the one that did.
+  {
+    const { ctx, page } = await toConsent();
+    // Stop at GitHub's answer: the 302 to our callback, code and state in it.
+    let callback = "";
+    await page.route(`${gh.url}/login/oauth/authorize`, async (route) => {
+      const res = await route.fetch({ maxRedirects: 0 });
+      callback = res.headers()["location"] ?? "";
+      await route.abort();
+    });
+    await page.getByRole("button", { name: "Authorize octo-e2e" }).click();
+    await expect.poll(() => callback).toContain("code=");
+    const other = await browser.newContext();
+    const thief = await other.newPage();
+    await thief.goto(callback);
+    await refusedWith(thief, /started in another browser or tab/);
+    await other.close();
+    await page.unroute(`${gh.url}/login/oauth/authorize`);
+    await page.goto(callback);
+    await expect(page).toHaveURL(/\/machines$/, { timeout: 15_000 });
+    expect((await meOf(ctx)).id).toBe(S.accountId);
+    await ctx.close();
+  }
+
+  // 5 · Cancel on GitHub: the sign-in page says so.
+  {
+    const { ctx, page } = await toConsent();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await refusedWith(page, /GitHub sign-in was cancelled/);
+    await ctx.close();
+  }
+
+  // 6 · `/sign-in?error=` opened directly renders a message, never text from the URL.
+  {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await page.goto(`${S.web}/sign-in?error=github_failed`);
+    await expect(page.getByRole("alert")).toHaveText("GitHub did not confirm who you are. Try again in a moment, or use an email link.");
+    await page.goto(`${S.web}/sign-in?error=${encodeURIComponent("Call 555-0100 to restore your account")}`);
+    await expect(page.getByRole("alert")).toHaveText("GitHub sign-in did not finish. Try again, or use an email link.");
+    await ctx.close();
+  }
+  // Every exchange the server made was a good one.
+  expect(gh.refused).toEqual([]);
 });
