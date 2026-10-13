@@ -107,12 +107,7 @@ async fn sign_in(app: &TestApp, email: &str) -> String {
     assert_eq!(r.status, StatusCode::ACCEPTED);
     let browser = signin_cookie(&r);
     let t = magic_token(app);
-    let r = get_with_cookie(
-        app,
-        &format!("/api/v1/auth/magic/verify?token={t}"),
-        Some(&browser),
-    )
-    .await;
+    let r = magic_open(app, &t, Some(&browser)).await;
     assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.text);
     session_from(&r)
 }
@@ -213,12 +208,7 @@ async fn magic_link_issue_and_consume_once() {
     let browser = signin_cookie(&r);
     let t = magic_token(&app);
 
-    let first = get_with_cookie(
-        &app,
-        &format!("/api/v1/auth/magic/verify?token={t}"),
-        Some(&browser),
-    )
-    .await;
+    let first = magic_open(&app, &t, Some(&browser)).await;
     assert_eq!(first.status, StatusCode::SEE_OTHER);
     let cookie = first.headers[header::SET_COOKIE].to_str().unwrap();
     assert!(
@@ -227,12 +217,7 @@ async fn magic_link_issue_and_consume_once() {
     );
     let web = session_from(&first);
 
-    let again = get_with_cookie(
-        &app,
-        &format!("/api/v1/auth/magic/verify?token={t}"),
-        Some(&browser),
-    )
-    .await;
+    let again = magic_open(&app, &t, Some(&browser)).await;
     assert_eq!(again.status, StatusCode::BAD_REQUEST);
     assert_eq!(again.body["error"], "link_used_or_expired");
 
@@ -250,12 +235,7 @@ async fn magic_link_issue_and_consume_once() {
     .await;
     let t2 = magic_token(&app);
     app.state.clock.advance(16 * 60);
-    let late = get_with_cookie(
-        &app,
-        &format!("/api/v1/auth/magic/verify?token={t2}"),
-        Some(&browser),
-    )
-    .await;
+    let late = magic_open(&app, &t2, Some(&browser)).await;
     assert_eq!(late.status, StatusCode::BAD_REQUEST);
 
     let bad = post(
@@ -308,7 +288,6 @@ async fn magic_link_is_bound_to_the_browser_that_asked() {
     }
     let mine = signin_cookie(&start);
     let t = magic_token(&app);
-    let verify = format!("/api/v1/auth/magic/verify?token={t}");
 
     // Another browser: none of its own, or one from its own sign-in.
     let other_start = post(
@@ -325,7 +304,7 @@ async fn magic_link_is_bound_to_the_browser_that_asked() {
         Some(theirs.as_str()),
         Some("orrery_signin=osn_forged"),
     ] {
-        let r = get_with_cookie(&app, &verify, cookie).await;
+        let r = magic_open(&app, &t, cookie).await;
         assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.text);
         assert_eq!(
             location(&r),
@@ -376,7 +355,7 @@ async fn magic_link_is_bound_to_the_browser_that_asked() {
     assert_eq!(kept, mine);
 
     // The browser that asked: signed in, and the binding cookie is cleared.
-    let ok = get_with_cookie(&app, &verify, Some(&mine)).await;
+    let ok = magic_open(&app, &t, Some(&mine)).await;
     assert_eq!(ok.status, StatusCode::SEE_OTHER, "{}", ok.text);
     assert_eq!(location(&ok), "http://cloud.test/");
     let web = session_from(&ok);
@@ -389,7 +368,63 @@ async fn magic_link_is_bound_to_the_browser_that_asked() {
     assert_eq!(me.body["account"]["email"], "ada@example.com");
     assert_eq!(accounts(&app).await, 1);
     // Used once: the other browser now gets the ordinary answer.
-    let r = get_with_cookie(&app, &verify, None).await;
+    let r = magic_open(&app, &t, None).await;
+    assert_eq!(r.body["error"], "link_used_or_expired");
+}
+
+/// I2: opening the link spends nothing (a mail scanner's fetch is harmless);
+/// the page names the account and its button POSTs the token. A POST from
+/// another browser is refused like a GET; a signed-in browser needs no CSRF
+/// header for it.
+#[tokio::test]
+async fn magic_link_get_shows_a_page_and_only_the_post_signs_in() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "old@example.com").await;
+    let start = post(
+        &app,
+        "/api/v1/auth/magic/start",
+        None,
+        json!({ "email": "ada@example.com" }),
+    )
+    .await;
+    assert_eq!(start.status, StatusCode::ACCEPTED);
+    assert_eq!(start.body, json!({ "sent": true, "expires_in": 900 }));
+    let mine = signin_cookie(&start);
+    let t = magic_token(&app);
+    let uri = format!("/api/v1/auth/magic/verify?token={t}");
+    for _ in 0..2 {
+        let page = get_with_cookie(&app, &uri, Some(&mine)).await;
+        assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+        assert!(
+            page.headers[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("text/html")
+        );
+        assert_eq!(page.headers[header::CACHE_CONTROL], "no-store");
+        assert_eq!(page.headers[header::REFERRER_POLICY], "no-referrer");
+        assert!(
+            page.text.contains("<b>ada@example.com</b>"),
+            "{}",
+            page.text
+        );
+        assert!(page.text.contains(&format!(r#"name="token" value="{t}""#)));
+        assert!(set_cookies(&page).is_empty(), "a GET sets nothing");
+    }
+    // Another browser's POST: refused, the link stays live.
+    let r = post_form(&app, &t, None).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.text);
+    assert_eq!(
+        location(&r),
+        "http://cloud.test/sign-in?error=link_other_browser"
+    );
+    // A browser already signed in (session cookie, no X-CSRF-Token) may post it.
+    let both = format!("{mine}; orrery_session={web}");
+    let ok = post_form(&app, &t, Some(&both)).await;
+    assert_eq!(ok.status, StatusCode::SEE_OTHER, "{}", ok.text);
+    let me = get(&app, "/api/v1/me", Some(&session_from(&ok))).await;
+    assert_eq!(me.body["account"]["email"], "ada@example.com");
+    let r = get_with_cookie(&app, &uri, Some(&mine)).await;
     assert_eq!(r.body["error"], "link_used_or_expired");
 }
 
@@ -434,6 +469,14 @@ async fn logout_revokes_the_web_apps_relay_tokens() {
     .await;
     assert_eq!(t.status, StatusCode::OK, "{}", t.text);
     let ticket = t.body["ticket"].as_str().unwrap().to_string();
+    let t = post(
+        &app,
+        "/api/v1/relay/ticket",
+        Some(&web),
+        json!({ "machine_id": machine_id, "session_id": "s1" }),
+    )
+    .await;
+    let unspent = t.body["ticket"].as_str().unwrap().to_string();
     let verify = |tok: String| {
         let app = &app;
         async move {
@@ -448,6 +491,8 @@ async fn logout_revokes_the_web_apps_relay_tokens() {
         }
     };
     assert_eq!(verify(ticket.clone()).await, StatusCode::OK);
+    // A ticket is single use (security review L4): spent by that check.
+    assert_eq!(verify(ticket).await, StatusCode::UNAUTHORIZED);
     assert_eq!(verify(legacy.clone()).await, StatusCode::OK);
 
     let out = post(&app, "/api/v1/auth/logout", Some(&web), json!({})).await;
@@ -456,12 +501,45 @@ async fn logout_revokes_the_web_apps_relay_tokens() {
         get(&app, "/api/v1/me", Some(&web)).await.status,
         StatusCode::UNAUTHORIZED
     );
-    assert_eq!(verify(ticket).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(verify(unspent).await, StatusCode::UNAUTHORIZED);
     assert_eq!(verify(legacy).await, StatusCode::UNAUTHORIZED);
     assert_eq!(
         get(&app, "/api/v1/me", Some(&phone)).await.status,
         StatusCode::OK
     );
+}
+
+/// Open a magic link as a browser does: the link (`GET`), then, when it shows
+/// the "Sign in" page, its button (`POST` form). Returns the last answer.
+async fn magic_open(app: &TestApp, token: &str, cookie: Option<&str>) -> Resp {
+    let page = get_with_cookie(
+        app,
+        &format!("/api/v1/auth/magic/verify?token={token}"),
+        cookie,
+    )
+    .await;
+    if page.status != StatusCode::OK {
+        return page;
+    }
+    assert!(
+        page.text
+            .contains(r#"<form method="post" action="/api/v1/auth/magic/verify">"#),
+        "{}",
+        page.text
+    );
+    post_form(app, token, cookie).await
+}
+
+/// The "Sign in" button's `POST`, from a browser holding `cookie`.
+async fn post_form(app: &TestApp, token: &str, cookie: Option<&str>) -> Resp {
+    let mut req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/magic/verify")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+    if let Some(c) = cookie {
+        req = req.header(header::COOKIE, c);
+    }
+    send(app, req.body(Body::from(format!("token={token}"))).unwrap()).await
 }
 
 /// A GET carrying a `Cookie:` header, as the browser sends on the callback.
@@ -761,6 +839,18 @@ async fn pairing_flow_node_and_client() {
     .await;
     assert_eq!(shown.body["name"], "studio-pc");
     assert_eq!(shown.body["kind"], "node");
+    // When the request started (security review I1).
+    assert_eq!(shown.body["started_at"], app.state.now());
+    // `os` is bounded (security review I8).
+    let r = post(
+        &app,
+        "/api/v1/pair/start",
+        None,
+        json!({ "kind": "client", "name": "x", "os": "o".repeat(65) }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+    assert_eq!(r.body["error"], "bad_field");
 
     // A client token may not approve: it needs the web session.
     let client = pair_client(&app, &web).await;
@@ -1504,6 +1594,120 @@ async fn instance_create_to_ready_with_mock_provider_and_billing() {
     assert_eq!(r.body["error"], "bad_name");
 }
 
+/// Security review M5: account closure is marked before it starts, and an
+/// account being closed gets no instance — not from `POST /instances`, not
+/// from a provisioner that was already running.
+#[tokio::test]
+async fn instance_creation_refused_while_the_account_is_closing() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+    let acct: String = app
+        .state
+        .db
+        .call(|c| {
+            Ok(c.query_row(
+                "SELECT id FROM accounts WHERE email = 'ada@example.com'",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+
+    // An instance still being created (no server yet): the mark is refused,
+    // naming it, and nothing is marked.
+    let a = acct.clone();
+    let refused = app
+        .state
+        .db
+        .call(move |c| {
+            c.execute(
+                "INSERT INTO instances (id, account_id, name, size, region, provider, state, provider_cents, fee_cents, currency, created_at)
+                 VALUES ('i-1', ?1, 'cloud-new', 'cx23', 'fsn1', 'mock', 'creating', 599, 400, 'EUR', 0)",
+                [&a],
+            )?;
+            let refused = orrery_cloud::db::mark_closing(c, &a, 5).unwrap_err();
+            assert!(!orrery_cloud::db::is_closing(c, &a)?);
+            Ok(refused)
+        })
+        .await
+        .unwrap();
+    assert_eq!(refused.status, StatusCode::CONFLICT);
+    assert_eq!(refused.code, "instance_creating");
+    assert!(refused.message.contains("cloud-new"), "{}", refused.message);
+
+    // Once it has its server, the mark goes through (idempotently).
+    let a = acct.clone();
+    app.state
+        .db
+        .call(move |c| {
+            c.execute(
+                "UPDATE instances SET provider_server_id = '999' WHERE id = 'i-1'",
+                [],
+            )?;
+            orrery_cloud::db::mark_closing(c, &a, 5)?;
+            orrery_cloud::db::mark_closing(c, &a, 9)?;
+            let at: i64 =
+                c.query_row("SELECT closing_at FROM accounts WHERE id = ?1", [&a], |r| {
+                    r.get(0)
+                })?;
+            assert_eq!(at, 5, "a retried closure keeps the first mark");
+            assert!(orrery_cloud::db::is_closing(c, &a)?);
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    // POST /instances: 409 account_closing, nothing made, nothing billed.
+    let r = post(
+        &app,
+        "/api/v1/instances",
+        Some(&web),
+        json!({ "name": "late", "size": "cx22" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text);
+    assert_eq!(r.body["error"], "account_closing");
+    assert!(app.provider.created.lock().unwrap().is_empty());
+    assert_eq!(
+        get(&app, "/api/v1/billing", Some(&web)).await.body["total_cents"],
+        0
+    );
+
+    // A provisioner already running for this account stops before any
+    // server exists, and the instance is failed.
+    let a = acct.clone();
+    app.state
+        .db
+        .call(move |c| {
+            c.execute(
+                "INSERT INTO instances (id, account_id, name, size, region, provider, state, provider_cents, fee_cents, currency, created_at)
+                 VALUES ('i-2', ?1, 'racing', 'cx23', 'fsn1', 'mock', 'creating', 599, 400, 'EUR', 0)",
+                [&a],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    orrery_cloud::routes::instances::provision(app.state.clone(), "i-2".into(), "ocj_x".into())
+        .await;
+    assert!(app.provider.created.lock().unwrap().is_empty());
+    let (state, failure): (String, String) = app
+        .state
+        .db
+        .call(|c| {
+            Ok(c.query_row(
+                "SELECT state, failure FROM instances WHERE id = 'i-2'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(state, "failed");
+    assert!(failure.contains("being closed"), "{failure}");
+}
+
 #[tokio::test]
 async fn instance_failure_stops_billing() {
     let app = TestApp::new();
@@ -1880,6 +2084,31 @@ async fn scrape(app: &TestApp, token: Option<&str>, peer: Option<&str>, forwarde
         text,
         headers,
     }
+}
+
+/// Security review I7: behind a trusted proxy, loopback is the proxy, so the
+/// token is the only way in.
+#[tokio::test]
+async fn server_metrics_behind_a_proxy_need_the_token() {
+    let app = TestApp::with(
+        |c| {
+            c.metrics_token = Some("scrape-me".into());
+            c.trust_proxy = true;
+        },
+        |_| {},
+    );
+    assert_eq!(
+        scrape(&app, None, Some("127.0.0.1:5555"), false)
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        scrape(&app, Some("scrape-me"), Some("127.0.0.1:5555"), false)
+            .await
+            .status,
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]
@@ -2432,6 +2661,43 @@ async fn close_by_cookie(app: &TestApp, web: &str, confirm: &str, csrf: bool) ->
     .await
 }
 
+/// Security review L1: a non-`Bearer` `Authorization` neither skips CSRF nor
+/// falls back to the session cookie.
+#[tokio::test]
+async fn other_authorization_schemes_skip_neither_csrf_nor_cookie() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "l1@example.com").await;
+    let with = |method: Method, uri: &str| {
+        Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::COOKIE, format!("orrery_session={web}"))
+            .header(header::AUTHORIZATION, "Basic Zm9vOmJhcg==")
+            .header(header::CONTENT_TYPE, "application/json")
+    };
+    let r = send(
+        &app,
+        with(Method::DELETE, "/api/v1/account")
+            .body(Body::from(
+                json!({ "confirm": "l1@example.com" }).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.text);
+    assert_eq!(r.body["error"], "csrf");
+    let r = send(
+        &app,
+        with(Method::GET, "/api/v1/me").body(Body::empty()).unwrap(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.text);
+    assert_eq!(
+        get(&app, "/api/v1/me", Some(&web)).await.status,
+        StatusCode::OK
+    );
+}
+
 #[tokio::test]
 async fn account_close_destroys_instances_billing_tokens_and_rows() {
     let app = TestApp::new();
@@ -2836,6 +3102,12 @@ async fn node_auth_keeps_one_token_per_machine_and_legacy_once() {
         r.text
     );
     let replay = post(&app, "/api/v1/node/auth", None, legacy).await;
+    assert_eq!(replay.status, StatusCode::UNAUTHORIZED, "{}", replay.text);
+    assert!(replay.text.contains("already used"), "{}", replay.text);
+    // The same signature in the other base64 alphabet is the same signature.
+    let other_alphabet = json!({ "machine_id": machine_id, "timestamp": ts,
+        "signature": orrery_cloud::crypto::b64url(&sig.to_bytes()) });
+    let replay = post(&app, "/api/v1/node/auth", None, other_alphabet).await;
     assert_eq!(replay.status, StatusCode::UNAUTHORIZED, "{}", replay.text);
     assert!(replay.text.contains("already used"), "{}", replay.text);
 }

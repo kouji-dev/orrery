@@ -373,21 +373,145 @@ pub struct MagicVerify {
     token: String,
 }
 
-/// What verifying a link came to.
-enum Verified {
-    Token(String),
+/// What a link's row says about this browser, without spending it.
+enum Link {
+    /// Live, and this browser asked for it: the address it signs in.
+    Mine(String),
     /// The link is live but this browser did not ask for it.
     OtherBrowser,
 }
 
-/// The link signs in only the browser that asked for it (its `orrery_signin`
-/// cookie): opened anywhere else it lands on `/sign-in?error=link_other_browser`
+fn magic_lookup(
+    c: &rusqlite::Connection,
+    now: i64,
+    hash: &str,
+    browser: Option<&str>,
+) -> ApiResult<Link> {
+    let row: Option<(String, Option<String>)> = c
+        .query_row(
+            "SELECT email, browser_hash FROM magic_links
+             WHERE hash = ?1 AND used_at IS NULL AND expires_at > ?2",
+            params![hash, now],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((email, bound)) = row else {
+        return Err(ApiError::bad_request(
+            "link_used_or_expired",
+            "this sign-in link was already used or has expired; ask for a new one",
+        ));
+    };
+    let same_browser = match (bound, browser) {
+        (Some(want), Some(got)) => crate::crypto::ct_eq(want.as_bytes(), got.as_bytes()),
+        _ => false,
+    };
+    Ok(if same_browser {
+        Link::Mine(email)
+    } else {
+        Link::OtherBrowser
+    })
+}
+
+fn other_browser(state: &AppState) -> Response {
+    tracing::warn!("magic link opened in a browser that did not ask for it; not signed in");
+    Redirect::to(&format!(
+        "{}/sign-in?error=link_other_browser",
+        state.cfg.base_url
+    ))
+    .into_response()
+}
+
+fn html_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The interstitial a link opens: the address it signs in to and one button.
+/// Nothing is spent until that button POSTs, so a mail scanner that fetches
+/// the link spends nothing (security review I2).
+fn confirm_page(email: &str, token: &str) -> Response {
+    let (email, token) = (html_escape(email), html_escape(token));
+    let body = format!(
+        r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in to Orrery</title>
+<style>
+:root{{color-scheme:light dark;--bg:#f6f6f4;--fg:#1c1c1a;--muted:#6b6b66;--card:#fff;--line:#deded8;--accent:#3a5bd9;--on:#fff}}
+@media (prefers-color-scheme:dark){{:root{{--bg:#151514;--fg:#ececea;--muted:#9a9a94;--card:#1e1e1c;--line:#33332f;--accent:#7d95f0;--on:#10121a}}}}
+body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}}
+main{{box-sizing:border-box;width:min(400px,100% - 32px);padding:28px;background:var(--card);border:1px solid var(--line);border-radius:10px}}
+h1{{margin:0 0 8px;font-size:18px;font-weight:600}}p{{margin:0 0 20px;color:var(--muted)}}b{{color:var(--fg);font-weight:500;word-break:break-all}}
+button{{width:100%;padding:10px 14px;border:0;border-radius:7px;background:var(--accent);color:var(--on);font:inherit;font-weight:500;cursor:pointer}}
+button:focus-visible{{outline:2px solid var(--accent);outline-offset:2px}}
+</style></head>
+<body><main>
+<h1>Sign in to Orrery</h1>
+<p>Continue as <b>{email}</b>. If you did not ask to sign in, close this page.</p>
+<form method="post" action="/api/v1/auth/magic/verify">
+<input type="hidden" name="token" value="{token}">
+<button type="submit" autofocus>Sign in</button>
+</form>
+</main></body></html>
+"#
+    );
+    let mut resp = (StatusCode::OK, body).into_response();
+    let h = resp.headers_mut();
+    for (k, v) in [
+        (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+        (header::CACHE_CONTROL, "no-store"),
+        (header::REFERRER_POLICY, "no-referrer"),
+        (
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        ),
+    ] {
+        h.insert(k, axum::http::HeaderValue::from_static(v));
+    }
+    resp
+}
+
+/// `GET /auth/magic/verify?token=`: the link in the mail. It spends nothing:
+/// in the browser that asked for it, a page naming the account with a
+/// "Sign in" button that POSTs the token (security review I2); elsewhere
+/// `/sign-in?error=link_other_browser`; a used or expired link, `400`.
+pub async fn magic_verify_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<MagicVerify>,
+) -> ApiResult<Response> {
+    let now = state.now();
+    let hash = sha256_hex(&q.token);
+    let browser = request_cookie(&headers, SIGNIN_COOKIE).map(|n| sha256_hex(&n));
+    let link = state
+        .db
+        .call(move |c| magic_lookup(c, now, &hash, browser.as_deref()))
+        .await?;
+    Ok(match link {
+        Link::Mine(email) => confirm_page(&email, &q.token),
+        Link::OtherBrowser => other_browser(&state),
+    })
+}
+
+/// `POST /auth/magic/verify` (form `token=`): the page's button. The link
+/// signs in only the browser that asked for it (its `orrery_signin` cookie):
+/// posted from anywhere else it lands on `/sign-in?error=link_other_browser`
 /// ("open this link in the browser you started from"), creates no account
 /// and stays unused, so the right browser can still open it.
 pub async fn magic_verify(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Query(q): Query<MagicVerify>,
+    axum::extract::Form(q): axum::extract::Form<MagicVerify>,
 ) -> ApiResult<Response> {
     let now = state.now();
     let hash = sha256_hex(&q.token);
@@ -396,27 +520,9 @@ pub async fn magic_verify(
         .db
         .call(move |c| {
             let tx = c.transaction()?;
-            let row: Option<(String, Option<String>)> = tx
-                .query_row(
-                    "SELECT email, browser_hash FROM magic_links
-                     WHERE hash = ?1 AND used_at IS NULL AND expires_at > ?2",
-                    params![hash, now],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()?;
-            let Some((email, bound)) = row else {
-                return Err(ApiError::bad_request(
-                    "link_used_or_expired",
-                    "this sign-in link was already used or has expired; ask for a new one",
-                ));
+            let Link::Mine(email) = magic_lookup(&tx, now, &hash, browser.as_deref())? else {
+                return Ok(None);
             };
-            let same_browser = match (bound, browser) {
-                (Some(want), Some(got)) => crate::crypto::ct_eq(want.as_bytes(), got.as_bytes()),
-                _ => false,
-            };
-            if !same_browser {
-                return Ok(Verified::OtherBrowser);
-            }
             tx.execute(
                 "UPDATE magic_links SET used_at = ?1 WHERE hash = ?2 AND used_at IS NULL",
                 params![now, hash],
@@ -432,25 +538,18 @@ pub async fn magic_verify(
                 Some(WEB_SESSION_TTL),
             )?;
             tx.commit()?;
-            Ok(Verified::Token(token))
+            Ok(Some(token))
         })
         .await?;
     match verified {
-        Verified::Token(token) => {
+        Some(token) => {
             let mut resp = signed_in(&state, &token);
             if let Ok(v) = signin_cookie(&state, "", 0).parse() {
                 resp.headers_mut().append(header::SET_COOKIE, v);
             }
             Ok(resp)
         }
-        Verified::OtherBrowser => {
-            tracing::warn!("magic link opened in a browser that did not ask for it; not signed in");
-            Ok(Redirect::to(&format!(
-                "{}/sign-in?error=link_other_browser",
-                state.cfg.base_url
-            ))
-            .into_response())
-        }
+        None => Ok(other_browser(&state)),
     }
 }
 

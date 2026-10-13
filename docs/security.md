@@ -45,6 +45,12 @@ and secrets (`/node/config`), reports fake presence, and could be offered to the
   (`:640`), so a captured signature does not replay; a clock off by more than 300 s is told to
   "check the machine clock" (`:583`). The pre-nonce form is accepted for one release only, and each
   of its signatures once (`node_auth_seen`, `:646`). Client: `orrery-cli/src/cmd/cloud.rs:589`.
+  That record hashes the decoded signature bytes, so one signature in the other base64 alphabet is
+  the same signature (review L2, fixed 2026-10-13; `server/routes/machines.rs:632`). Test: `api`
+  `node_auth_keeps_one_token_per_machine_and_legacy_once`.
+- Shared secrets (`RELAY_TOKEN`, the metrics token, CSRF, sign-in nonces, Stripe signatures) are
+  compared as SHA-256 digests in constant time, so not even their length leaks (review I3, fixed
+  2026-10-13; `server/crypto.rs:53` `ct_eq`). Test: `crypto::tests::ct_eq_compares_content_of_any_length`.
 - One live node token per machine: a sign-in answers the token the node presents while it is
   valid, else a new one that revokes the machine's others — `server/auth.rs:110`; migration
   `0004_node_auth.sql` revoked the duplicates earlier sign-ins left.
@@ -72,6 +78,10 @@ relay; a stolen cookie is the whole account.
   only when the base URL is https (`server/config.rs:179`, warned at `server/main.rs:188`).
 - Device-code pairing: 10-minute codes, hashed, consumed once, 5 s poll with `slow_down` —
   `server/routes/pair.rs:22-23,75-88,248-266`; the paired public key is validated (`:34-38`).
+  The approval lookup also answers `started_at`, when the request began (review I1, server half,
+  `server/routes/pair.rs:153`; the web page does not draw it yet, and the starting address is not
+  stored); `os` is capped at 64 printable characters like the heartbeat's fields (review I8,
+  `:66`). Test: `api` `pairing_flow_node_and_client`.
 - Magic links: 15 minutes, hashed, one use, same answer whether the address exists —
   `server/routes/account.rs:22,233-242,274-283,199-205`. GitHub OAuth `state` used once (`:95-98`).
 - Sign-in is bound to the browser that started it (login CSRF; review M3, fixed 2026-10-13). A
@@ -83,6 +93,16 @@ relay; a stolen cookie is the whole account.
   from"), creates no account and stays unused. The `202 {sent, expires_in}` answer is unchanged.
   GitHub's `state` is bound the same way by `orrery_oauth_state` (`:37-47,137-145`). Tests: `api`
   `magic_link_is_bound_to_the_browser_that_asked`, `magic_link_issue_and_consume_once`.
+- Opening a magic link spends nothing (review I2, fixed 2026-10-13): `GET /auth/magic/verify`
+  answers, in the browser that asked, a page naming the account with one "Sign in" button
+  (`server/routes/account.rs:442` `confirm_page`, `:488` `magic_verify_page`; `no-store`,
+  `Referrer-Policy: no-referrer`, a CSP allowing only its inline style and a same-origin form); the
+  button's form `POST` spends the link and signs in (`:511` `magic_verify`). A mail scanner's fetch
+  therefore spends nothing. The form needs no `X-CSRF-Token` (`server/web.rs:555`): the
+  `SameSite=Lax` `orrery_signin` nonce already binds it to the browser, and a cross-site form cannot
+  present it. The `202` start answer is unchanged. Test: `api`
+  `magic_link_get_shows_a_page_and_only_the_post_signs_in`; e2e `real-stack.spec.ts` and
+  `scripts/stack/stack.py` (`sign_in`) click / post the button.
 - Rate limits, per process, token buckets holding a minute's worth — `server/web.rs:565-647`
   (`rate_limit`), `:818-895` (`RateLimiter`): sign-in, pairing codes, node auth and joins 20/min per
   address (`CLOUD_RATE_LIMIT`; magic-link start **and** verify, `:434-451` `limited`); `/pair/poll`
@@ -129,6 +149,14 @@ relay; a stolen cookie is the whole account.
   where they would revoke it.
 - The relay caches a verification 60 s (`VERIFY_TTL`), refusals too — `relay/server.rs:448-478`:
   revocation and expiry take effect within a minute on a relay.
+- Relay tickets are single use (review L4, server half, fixed 2026-10-13): `/relay/verify` spends a
+  ticket as it admits it (label `ticket:` → `ticket-used:`, `server/routes/relay.rs:90`), a spent
+  one is refused, and the answer carries the token's `expires_at`. The relay still caches the first
+  answer for `VERIFY_TTL`, so the relay half (cache no longer than `expires_at`) is open. Test:
+  `api` `logout_revokes_the_web_apps_relay_tokens`.
+- The ADE's webview never holds the client token (review L5, fixed 2026-10-13):
+  `cloud_relay_ticket` mints a relay ticket in Rust for each socket and hands only that over
+  (`ade/src-tauri/src/cloud/mod.rs:456`). Test: `cloud::tests::a_ticket_answer_yields_only_the_ticket`.
 - Token files on devices are owner-only — `harness/core/crates/orrery-config/src/cloud.rs:219-232`.
 
 **Open.** The relay also accepts `web`-scope tokens
@@ -144,6 +172,13 @@ master key — `server/web.rs:6-14,261-270`; the cookie is `SameSite=Strict` and
 (`:267-274`); checked in constant time on every unsafe method without a bearer header (`:395-419`).
 CORS is an exact-match allow-list with credentials — `server/web.rs:343-377,457-470`. Security
 headers (nosniff, frame DENY, HSTS, `no-store` on `/api`) — `server/web.rs:138-163`.
+
+CSRF is skipped only for a parsed `Bearer` token (`server/web.rs:543`), and any other
+`Authorization` scheme is refused rather than falling back to the cookie (`server/auth.rs:246`)
+(review L1, fixed 2026-10-13). Test: `api` `other_authorization_schemes_skip_neither_csrf_nor_cookie`.
+`/metrics` trusts loopback only when no proxy is configured: with `CLOUD_TRUST_PROXY` set, only
+`CLOUD_METRICS_TOKEN` opens it (review I7, fixed 2026-10-13; `server/web.rs:147`). Test: `api`
+`server_metrics_behind_a_proxy_need_the_token`.
 
 The web app sends `X-CSRF-Token` from the `orrery_csrf` cookie on every write and retries once
 through `GET /csrf` on `403 csrf` — `cloud/web/src/app/api/cloud-api.ts:273` (release-readiness §3).
@@ -215,6 +250,16 @@ control plane, or uses the instance to attack others.
   refused, `runner/runner.rs:611`) — `runner/runner.rs:5-11`; memory (no swap), CPU and PID
   limits, optional disk quota (`:1293-1301`); published ports on 127.0.0.1 (`:634`); caches
   read-only by default (`:606`).
+- The socket guard is by place, not only by name (review L6, fixed 2026-10-13): a mount source
+  is refused when it, or what it resolves to, is the socket or any directory holding it (`/`,
+  `/run`, `/var/run`, `DOCKER_HOST`'s path, a directory with a `docker.sock`) —
+  `runner/runner.rs:632`, `:1407` `exposes_docker_socket`. Test:
+  `runner::tests::a_parent_of_the_docker_socket_is_refused_too`.
+- `POST /sessions` refuses a `repo` starting with `-` and a `branch` that `git check-ref-format
+  --branch` would refuse or that starts with `-`, so neither reaches `git` as an option (review L3,
+  server half, fixed 2026-10-13; `server/routes/commands.rs:83`, `:96`). Test:
+  `routes::commands::tests::repo_and_branch_are_never_git_options`. The node side (`--` before
+  positionals) is tracked separately.
 - Hardened (2026-10-13, `runner/runner.rs:1268-1318`, README "Hardening"): uid 1000 whatever the
   image says (`:660`), `CapDrop ALL` with nothing added (`:1302`), `no-new-privileges` (`:1304`,
   so the image's passwordless `sudo` no longer works), Docker's default seccomp, not privileged
@@ -304,6 +349,13 @@ other non-public addresses and refuses a name left with none (`:294` `is_public`
   SBOM and provenance attestations (`.github/workflows/relay.yml`).
 - The manifest and the archives are served over HTTPS from GitHub; the script itself from the
   landing site over HTTPS.
+- HTTPS only (review L7, fixed 2026-10-13): `install.sh` refuses an `ORRERY_MANIFEST_URL` or an
+  archive `url` that is not `https://` (plain http only to 127.0.0.1/localhost, for local mirrors and
+  the release test) — `landing/install.sh:73` `need_https`; curl runs `--proto '=https'
+  --proto-redir '=https'`, wget `--https-only` where it has it (`:80` `fetch`); `install.ps1:30`
+  `Need-Https` does the same.
+- The universal image checks `mise` against its release's sha256 before running it (review L8, fixed
+  2026-10-13; `cloud/image/Dockerfile:41` `MISE_SHA256`, bumped with `MISE_VERSION`).
 
 **Open.** No signature beyond TLS + checksum (the manifest and the archive come from the same
 place: whoever can write a release can write both). Next: sign `SHA256SUMS` (minisign, as the ADE
@@ -322,6 +374,10 @@ the bound address (`:166`, DNS rebinding). `node.stop` follows the same test
 (`listener/http.rs:482`). Any other local user, or a local proxy that strips those headers, still
 reaches the node: acceptable on a single-user PC; on a shared host, run the node under its own
 user.
+
+The ADE's `harness_file_diff` refuses a path any part of which is a symlink or junction (review I6,
+fixed 2026-10-13; `ade/src-tauri/src/harness/mod.rs:560` `no_symlink_in`). Test:
+`harness::tests::a_file_diff_refuses_symlinks`.
 
 The host-side change watcher (security review M6, fixed 2026-10-13) reads the session's `/work`
 as the node's user without following anything the session made: `lstat` only

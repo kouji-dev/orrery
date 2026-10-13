@@ -78,6 +78,51 @@ fn bounded(field: &str, v: &str, max: usize) -> ApiResult<String> {
     Ok(t.to_string())
 }
 
+/// A repository the node hands to `git clone`: never read as an option
+/// (security review L3).
+fn repo_arg(v: &str) -> ApiResult<String> {
+    let t = bounded("repo", v, 512)?;
+    if t.starts_with('-') {
+        return Err(ApiError::bad_request(
+            "bad_repo",
+            "`repo` must be a URL or a path, not start with `-`",
+        ));
+    }
+    Ok(t)
+}
+
+/// A branch name as `git check-ref-format --branch` accepts it, and never an
+/// option (security review L3).
+fn branch_name(v: &str) -> ApiResult<String> {
+    let t = bounded("branch", v, 255)?;
+    let bad = t.starts_with('-')
+        || t == "@"
+        || t.starts_with('/')
+        || t.ends_with('/')
+        || t.ends_with('.')
+        || t.contains("..")
+        || t.contains("//")
+        || t.contains("@{")
+        || t.chars().any(|ch| {
+            ch.is_control()
+                || ch.is_whitespace()
+                || matches!(ch, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
+        })
+        || t.split('/')
+            .any(|part| part.starts_with('.') || part.ends_with(".lock"));
+    if bad {
+        return Err(ApiError::bad_request(
+            "bad_branch",
+            format!(
+                "`{t}` is not a valid git branch name: no leading `-` or `/`, no spaces, `..`, \
+                 `~^:?*[\\`, `@{{`, no part starting with `.` or ending in `.lock` \
+                 (see `git check-ref-format`)"
+            ),
+        ));
+    }
+    Ok(t)
+}
+
 #[derive(Deserialize)]
 pub struct StartSession {
     machine_id: String,
@@ -97,7 +142,7 @@ pub async fn start_session(
     User(p): User,
     Json(b): Json<StartSession>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    let repo = bounded("repo", &b.repo, 512)?;
+    let repo = repo_arg(&b.repo)?;
     let agent = bounded("agent", &b.agent, 64)?;
     if b.prompt.trim().is_empty() || b.prompt.len() > MAX_PROMPT {
         return Err(ApiError::bad_request(
@@ -105,11 +150,7 @@ pub async fn start_session(
             format!("write the first message (at most {} KB)", MAX_PROMPT / 1024),
         ));
     }
-    let branch = b
-        .branch
-        .as_deref()
-        .map(|v| bounded("branch", v, 255))
-        .transpose()?;
+    let branch = b.branch.as_deref().map(branch_name).transpose()?;
     let model = b
         .model
         .as_deref()
@@ -497,4 +538,46 @@ pub async fn node_ack(
             Ok(Json(json!({ "id": id, "state": st })))
         })
         .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{branch_name, repo_arg};
+
+    #[test]
+    fn repo_and_branch_are_never_git_options() {
+        assert!(repo_arg("https://github.com/a/b").is_ok());
+        assert!(repo_arg("C:\\work\\my repo").is_ok());
+        assert!(repo_arg("--upload-pack=touch x").is_err());
+        assert!(repo_arg(" -c x").is_err());
+        for ok in ["main", "feat/x-1", "release/2.0", "a.b", "user@host"] {
+            assert!(branch_name(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "-b",
+            "--orphan",
+            "a..b",
+            "a b",
+            "a~1",
+            "a^",
+            "a:b",
+            "a?",
+            "a*",
+            "a[",
+            "a\\b",
+            "/a",
+            "a/",
+            "a//b",
+            "a.",
+            ".a",
+            "a/.b",
+            "a.lock",
+            "a/b.lock/c",
+            "@",
+            "a@{1}",
+            "a\u{7f}",
+        ] {
+            assert!(branch_name(bad).is_err(), "{bad}");
+        }
+    }
 }

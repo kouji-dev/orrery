@@ -243,6 +243,12 @@ pub fn cookie(parts: &Parts, name: &str) -> Option<String> {
 async fn resolve(parts: &Parts, state: &AppState) -> ApiResult<Principal> {
     let (token, from_cookie) = match bearer(parts) {
         Some(t) => (t, false),
+        // Another scheme never falls back to the cookie (security review L1).
+        None if parts.headers.contains_key(header::AUTHORIZATION) => {
+            return Err(ApiError::unauthorized(
+                "unsupported Authorization: send `Authorization: Bearer <token>`, or no Authorization header with the orrery_session cookie",
+            ));
+        }
         None => match cookie(parts, SESSION_COOKIE) {
             Some(t) => (t, true),
             None => {

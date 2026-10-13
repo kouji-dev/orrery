@@ -26,6 +26,14 @@ function Install-Orrery {
 
     function Say([string]$m) { [Console]::Error.WriteLine("orrery-install: $m") }
     function Fail([string]$m) { throw "orrery-install: error: $m" }
+    # https, or plain http to this machine only (a local mirror, tests).
+    function Need-Https([string]$u, [string]$what) {
+        $uri = $null
+        if (-not [Uri]::TryCreate($u, [UriKind]::Absolute, [ref]$uri)) { Fail "$what is not a URL: $u" }
+        if ($uri.Scheme -eq 'https') { return }
+        if ($uri.Scheme -eq 'http' -and $uri.IsLoopback) { return }
+        Fail "$what must be an https:// URL (plain http only to 127.0.0.1/localhost): $u"
+    }
 
     if (-not $env:ORRERY_TARGET) {
         $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
@@ -41,6 +49,7 @@ function Install-Orrery {
 
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
+    Need-Https $manifestUrl 'the release manifest (ORRERY_MANIFEST_URL)'
     Say "reading $manifestUrl"
     try { $manifest = Invoke-RestMethod -UseBasicParsing -Uri $manifestUrl }
     catch { Fail "could not read the release manifest ($manifestUrl): $($_.Exception.Message). Releases: $releases/releases (pin one with ORRERY_VERSION=X.Y.Z)" }
@@ -48,6 +57,8 @@ function Install-Orrery {
     if ($pin -and $manifest.version -ne $pin) { Fail "asked for $pin, the manifest says $($manifest.version)" }
     $entry = $manifest.targets.$target
     if (-not $entry -or -not $entry.url -or -not $entry.sha256) { Fail "release $($manifest.version) has no build for $target" }
+
+    Need-Https $entry.url "the archive URL in $manifestUrl"
 
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ("orrery-install-" + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $tmp | Out-Null

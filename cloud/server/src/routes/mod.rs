@@ -55,7 +55,10 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/github/start", get(account::github_start))
         .route("/auth/github/callback", get(account::github_callback))
         .route("/auth/magic/start", post(account::magic_start))
-        .route("/auth/magic/verify", get(account::magic_verify))
+        .route(
+            "/auth/magic/verify",
+            get(account::magic_verify_page).post(account::magic_verify),
+        )
         .route("/auth/logout", post(account::logout))
         .route("/me", get(account::me).patch(account::update_me))
         .route("/account", delete(account::close))

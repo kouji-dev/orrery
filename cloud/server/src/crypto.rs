@@ -48,12 +48,14 @@ pub fn sha256_hex(s: &str) -> String {
         .collect()
 }
 
-/// Constant-time equality for shared secrets.
+/// Constant-time equality for shared secrets. Both sides are hashed first,
+/// so neither the content nor the secret's length leaks through timing.
 pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    let (da, db) = (Sha256::digest(a), Sha256::digest(b));
+    da.iter()
+        .zip(db.iter())
+        .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+        == 0
 }
 
 /// `ABCD-EFGH` from an alphabet with no look-alikes (no 0/O, 1/I).
@@ -209,6 +211,15 @@ mod tests {
                 .unwrap_dek("acct-1", &w.ciphertext, &w.nonce)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn ct_eq_compares_content_of_any_length() {
+        assert!(ct_eq(b"secret", b"secret"));
+        assert!(!ct_eq(b"secret", b"secreT"));
+        assert!(!ct_eq(b"secret", b"secret-longer"));
+        assert!(!ct_eq(b"", b"x"));
+        assert!(ct_eq(b"", b""));
     }
 
     #[test]

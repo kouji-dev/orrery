@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::AppState;
-use crate::auth::{RelayAuth, User, lookup_token};
+use crate::auth::{RelayAuth, Scope, User, lookup_token};
 use crate::error::{ApiError, ApiResult};
 
 #[derive(Deserialize)]
@@ -59,14 +59,16 @@ pub struct Verify {
 }
 
 /// Who holds this token: the relay admits a node to its own machine id, and a
-/// client to the machines of its own account.
+/// client to the machines of its own account. A relay ticket answers once:
+/// this check spends it (security review L4), and `expires_at` says how long
+/// the answer may be cached.
 pub async fn verify(
     State(state): State<AppState>,
     _r: RelayAuth,
     Json(b): Json<Verify>,
 ) -> ApiResult<Json<Value>> {
     let now = state.now();
-    let (p, public_key, session_id) = state
+    let (p, public_key, session_id, expires_at) = state
         .db
         .call(move |c| {
             let Some(p) = lookup_token(c, now, &b.token)? else {
@@ -75,19 +77,31 @@ pub async fn verify(
             // A node's paired key, so the relay can check the node's
             // signature over its challenge (harness decision 0045).
             // A relay ticket names the session it may open (`ticket:<id>`).
-            let label: Option<String> = c
+            let (label, expires_at): (Option<String>, Option<i64>) = c
                 .query_row(
-                    "SELECT label FROM tokens WHERE id = ?1",
+                    "SELECT label, expires_at FROM tokens WHERE id = ?1",
                     [&p.token_id],
-                    |r| r.get(0),
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?
-                .flatten();
-            let session_id = label
-                .as_deref()
-                .and_then(|l| l.strip_prefix(TICKET_LABEL))
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned);
+                .unwrap_or_default();
+            let ticket = p.scope == Scope::Client && p.machine_id.is_some();
+            let session_id = if ticket {
+                // Single use: spend it now; a spent or unlabelled one is refused.
+                let Some(sid) = label.as_deref().and_then(|l| l.strip_prefix(TICKET_LABEL)) else {
+                    return Ok(None);
+                };
+                let spent = c.execute(
+                    "UPDATE tokens SET label = ?1 WHERE id = ?2 AND label = ?3",
+                    params![format!("{TICKET_USED_LABEL}{sid}"), p.token_id, label],
+                )?;
+                if spent != 1 {
+                    return Ok(None);
+                }
+                Some(sid.to_owned()).filter(|s| !s.is_empty())
+            } else {
+                None
+            };
             let public_key: Option<String> = match &p.machine_id {
                 Some(m) => c
                     .query_row("SELECT public_key FROM machines WHERE id = ?1", [m], |r| {
@@ -97,10 +111,10 @@ pub async fn verify(
                     .flatten(),
                 None => None,
             };
-            Ok(Some((p, public_key, session_id)))
+            Ok(Some((p, public_key, session_id, expires_at)))
         })
         .await?
-        .ok_or_else(|| ApiError::unauthorized("unknown, revoked or expired token"))?;
+        .ok_or_else(|| ApiError::unauthorized("unknown, revoked, expired or spent token"))?;
     Ok(Json(json!({
         "account_id": p.account_id,
         "scope": p.scope.as_str(),
@@ -108,6 +122,8 @@ pub async fn verify(
         "public_key": public_key,
         // A relay ticket: the one session it opens (absent: any on the machine).
         "session_id": session_id,
+        // Unix seconds the token ends at (absent: it does not expire).
+        "expires_at": expires_at,
     })))
 }
 
@@ -117,6 +133,9 @@ pub const TICKET_TTL: i64 = 60;
 /// A ticket's token label: `ticket:<session id>` (or `ticket:` for any
 /// session on its machine).
 pub const TICKET_LABEL: &str = "ticket:";
+
+/// A spent ticket's label: `/relay/verify` admitted it once already.
+pub const TICKET_USED_LABEL: &str = "ticket-used:";
 
 #[derive(Deserialize)]
 pub struct TicketRequest {

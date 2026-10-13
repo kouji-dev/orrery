@@ -167,7 +167,12 @@ test("sign in by magic link → pair a node → start a session → fixture turn
   await page.getByRole("button", { name: "Email me a sign-in link" }).click();
   await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
   const link = (await logLine(MAGIC_LINK, mark))[1]!;
+  // The link opens a page naming the account; only its button signs in
+  // (security review I2: a mail scanner's fetch spends nothing).
   await page.goto(link);
+  await expect(page.getByRole("heading", { name: "Sign in to Orrery" })).toBeVisible();
+  await expect(page.getByText("e2e@example.com")).toBeVisible();
+  await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/machines$/);
   await expect(page.locator("#main").getByText("No machines yet.")).toBeVisible();
   const me = await page.request.get(`${S.web}/api/v1/me`);

@@ -35,10 +35,13 @@ WORKDIR /home/orrery
 ENV HOME=/home/orrery PATH=/home/orrery/.local/share/mise/shims:/home/orrery/.local/bin:$PATH \
     MISE_DATA_DIR=/home/orrery/.local/share/mise MISE_CACHE_DIR=/home/orrery/.cache/mise MISE_YES=1
 
-# mise: the version switcher. Pinned so the image is reproducible.
+# mise: the version switcher. Pinned so the image is reproducible, and checked
+# against that release's SHASUMS256.txt before it runs. Bump both together.
 ARG MISE_VERSION=v2026.9.18
-RUN mkdir -p ~/.local/bin && curl -fsSL https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-linux-x64 -o ~/.local/bin/mise \
-    && chmod +x ~/.local/bin/mise && mise --version
+ARG MISE_SHA256=d24fe0bf7e613824ad99f7b8dac3f2b381a37b9f75f84dd250855217095a8de4
+RUN mkdir -p ~/.local/bin && curl --proto '=https' -fsSL https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-linux-x64 -o /tmp/mise \
+    && echo "${MISE_SHA256}  /tmp/mise" | sha256sum -c - \
+    && install -m 755 /tmp/mise ~/.local/bin/mise && rm /tmp/mise && mise --version
 
 # ---- toolchains: the mainstream set, each version mise can switch to -------
 FROM base AS toolchains

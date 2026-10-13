@@ -61,11 +61,39 @@ detect_target() {
 }
 
 # ---------------------------------------------------------------- tools
-fetch() { # fetch URL FILE
+# is_loopback_http URL: plain http to this machine only (a local mirror, tests).
+is_loopback_http() {
+  case "$1" in
+    http://127.0.0.1 | http://127.0.0.1[:/]* | http://localhost | http://localhost[:/]* | http://\[::1\]*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# need_https URL WHAT: https, or http to this machine; anything else is refused.
+need_https() {
+  case "$1" in
+    https://*) ;;
+    *) is_loopback_http "$1" || die "$2 must be an https:// URL (plain http only to 127.0.0.1/localhost): $1" ;;
+  esac
+}
+
+fetch() { # fetch URL FILE: https only (redirects too), but for loopback http
+  if is_loopback_http "$1"; then
+    proto='=http,https'
+  else
+    proto='=https'
+  fi
   if command -v curl >/dev/null 2>&1; then
-    curl --proto '=https,http' -fsSL --retry 3 -o "$2" "$1"
+    curl --proto "$proto" --proto-redir '=https' -fsSL --retry 3 -o "$2" "$1"
   elif command -v wget >/dev/null 2>&1; then
-    wget -q -O "$2" "$1"
+    if is_loopback_http "$1"; then
+      wget -q -O "$2" "$1"
+    elif wget --help 2>&1 | grep -q -- --https-only; then
+      wget -q --https-only -O "$2" "$1"
+    else
+      # BusyBox wget has no --https-only; the URL itself is https.
+      wget -q -O "$2" "$1"
+    fi
   else
     die "needs curl or wget"
   fi
@@ -152,6 +180,7 @@ main() {
   trap 'rm -rf "$tmp"' EXIT
   trap 'exit 130' INT TERM
 
+  need_https "$manifest_url" "the release manifest (ORRERY_MANIFEST_URL)"
   say "reading $manifest_url"
   fetch "$manifest_url" "$tmp/manifest.json" ||
     die "could not read the release manifest ($manifest_url). Releases: $RELEASES/releases (pin one with ORRERY_VERSION=X.Y.Z)"
@@ -167,6 +196,7 @@ main() {
     die "release $version has no build for $target"
   fi
 
+  need_https "$url" "the archive URL in $manifest_url"
   archive="$tmp/$(basename "$url")"
   say "downloading orrery $version ($target)"
   fetch "$url" "$archive" || die "download failed: $url"

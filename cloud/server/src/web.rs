@@ -124,7 +124,9 @@ async fn readyz(State(state): State<AppState>) -> Response {
 }
 
 /// `GET /metrics`: Prometheus text ([`crate::metrics`]). A bearer equal to
-/// `CLOUD_METRICS_TOKEN`, or loopback that no proxy forwarded.
+/// `CLOUD_METRICS_TOKEN`, or loopback that no proxy forwarded. Behind a
+/// proxy (`CLOUD_TRUST_PROXY`) loopback is the proxy itself, so only the
+/// token opens it (security review I7).
 async fn metrics(State(state): State<AppState>, req: Request) -> Response {
     let bearer = req
         .headers()
@@ -142,7 +144,7 @@ async fn metrics(State(state): State<AppState>, req: Request) -> Response {
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .is_some_and(|c| c.0.ip().is_loopback());
-    let direct = loopback && !forwarded;
+    let direct = loopback && !forwarded && !state.cfg.trust_proxy;
     if !(token_ok || direct) {
         let mut resp = (
             StatusCode::UNAUTHORIZED,
@@ -256,10 +258,9 @@ async fn context(State(state): State<AppState>, req: Request, next: Next) -> Res
         HeaderValue::from_static("nosniff"),
     );
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
-    h.insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("same-origin"),
-    );
+    // A handler may ask for a stricter one (the magic-link page: `no-referrer`).
+    h.entry(header::REFERRER_POLICY)
+        .or_insert(HeaderValue::from_static("same-origin"));
     if state.cfg.secure_cookies() {
         h.insert(
             header::STRICT_TRANSPORT_SECURITY,
@@ -537,8 +538,22 @@ async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Respo
         .as_deref()
         .map(|s| csrf_token(&state.cfg.master_key, s));
     let safe = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
-    let bearer = req.headers().contains_key(header::AUTHORIZATION);
-    if api && !safe && !bearer {
+    // CSRF guards the cookie only: it is skipped for a parsed `Bearer` token,
+    // never for any other `Authorization` (auth refuses those outright).
+    let bearer = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| {
+            v.strip_prefix("Bearer ")
+                .or_else(|| v.strip_prefix("bearer "))
+        })
+        .is_some_and(|t| !t.trim().is_empty());
+    // The magic link's "Sign in" form posts without the header; its
+    // `orrery_signin` cookie (SameSite=Lax, a random nonce) already binds it to
+    // the browser that asked, which a cross-site form cannot present.
+    let magic_form = path == "/api/v1/auth/magic/verify";
+    if api && !safe && !bearer && !magic_form {
         if let Some(want) = &expected {
             let got = req
                 .headers()

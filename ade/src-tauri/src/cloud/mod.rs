@@ -14,8 +14,9 @@
 //! bearer token and the control plane sends no CORS headers for the ADE's
 //! origin. The relay's WebSocket is the exception (a WebSocket has no CORS):
 //! [`cloud_relay_ticket`] hands the webview the `wss://…/client/<machine>/<session>`
-//! address and the token for that one connection's `Hello`, which the relay
-//! strips before anything reaches the machine.
+//! address and a relay ticket for that one connection's `Hello` (single use,
+//! 60 s, that machine only; never the client token), which the relay strips
+//! before anything reaches the machine.
 //!
 //! Errors are `"<code>: <what to do>"`, the code one of `not_signed_in`,
 //! `unauthorized`, `unreachable`, `refused`, so the webview can say what to do.
@@ -253,6 +254,18 @@ async fn post(url: &str, body: &serde_json::Value) -> Result<(u16, String), Stri
     Ok((status, resp.text().await.unwrap_or_default()))
 }
 
+async fn post_bearer(url: &str, token: &str, body: &serde_json::Value) -> Result<(u16, String), String> {
+    let resp = client()?
+        .post(url)
+        .bearer_auth(token)
+        .json(body)
+        .send()
+        .await
+        .map_err(|e| no_answer(url, &e))?;
+    let status = resp.status().as_u16();
+    Ok((status, resp.text().await.unwrap_or_default()))
+}
+
 async fn get_json(url: &str, token: &str) -> Result<serde_json::Value, String> {
     let resp = client()?
         .get(url)
@@ -435,23 +448,48 @@ pub async fn cloud_sessions(app: tauri::AppHandle) -> Result<serde_json::Value, 
     get_json(&format!("{}/sessions", api_base(&s.cloud_url)), &s.token).await
 }
 
-/// Where to open the relay's socket for `machine[/session]`, and the token for its `Hello`.
+/// Where to open the relay's socket for `machine[/session]`, and a relay
+/// ticket for its `Hello`: minted here (`POST /relay/ticket`), single use and
+/// 60 s, bound to that machine (and session). The webview never sees the
+/// account-wide client token (security review L5).
 #[tauri::command]
-pub fn cloud_relay_ticket(
+pub async fn cloud_relay_ticket(
     app: tauri::AppHandle,
     machine: String,
     session: Option<String>,
 ) -> Result<RelayTicket, String> {
     let s = signed_in(&app)?;
-    Ok(RelayTicket {
-        url: client_url(&s.relay_url, &machine, session.as_deref())?,
-        token: s.token,
-    })
+    let url = client_url(&s.relay_url, &machine, session.as_deref())?;
+    let session = session.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    let body = serde_json::json!({ "machine_id": machine.trim(), "session_id": session });
+    let api = format!("{}/relay/ticket", api_base(&s.cloud_url));
+    let (status, text) = post_bearer(&api, &s.token, &body).await?;
+    if !(200..300).contains(&status) {
+        return Err(failure(status, &text));
+    }
+    Ok(RelayTicket { url, token: ticket_of(&text)? })
+}
+
+/// The `ticket` of a `/relay/ticket` answer.
+fn ticket_of(text: &str) -> Result<String, String> {
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .and_then(|v| v["ticket"].as_str().map(str::to_owned))
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| "refused: the cloud answered /relay/ticket without a ticket; update the cloud".to_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ticket_answer_yields_only_the_ticket() {
+        assert_eq!(ticket_of(r#"{"ticket":"occ_t","expires_in":60}"#).unwrap(), "occ_t");
+        assert!(ticket_of("{}").unwrap_err().starts_with("refused:"));
+        assert!(ticket_of(r#"{"ticket":""}"#).is_err());
+        assert!(ticket_of("not json").is_err());
+    }
 
     fn sample() -> SignIn {
         SignIn {

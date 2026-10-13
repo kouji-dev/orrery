@@ -62,6 +62,8 @@ pub async fn start(
         }
     };
     let name = clean_name(&b.name)?;
+    // Bounded like the heartbeat's fields (security review I8).
+    super::machines::short("os", &b.os, 64)?;
     let public_key = match (kind.as_str(), b.public_key) {
         ("node", Some(k)) if valid_public_key(&k) => Some(k),
         ("node", _) => {
@@ -125,7 +127,9 @@ fn normalize_code(code: &str) -> String {
     }
 }
 
-/// What the person is about to approve: the device's name and kind.
+/// What the person is about to approve: the device's name, kind and OS, and
+/// when the request started (security review I1), so a stale or unexpected
+/// request stands out.
 pub async fn show(
     State(state): State<AppState>,
     WebUser(_): WebUser,
@@ -137,7 +141,7 @@ pub async fn show(
         .db
         .call(move |c| {
             Ok(c.query_row(
-                "SELECT kind, name, os, status, expires_at FROM pairings WHERE user_code = ?1 AND expires_at > ?2",
+                "SELECT kind, name, os, status, expires_at, created_at FROM pairings WHERE user_code = ?1 AND expires_at > ?2",
                 params![code, now],
                 |r| {
                     Ok(json!({
@@ -146,6 +150,7 @@ pub async fn show(
                         "os": r.get::<_, Option<String>>(2)?,
                         "status": r.get::<_, String>(3)?,
                         "expires_at": r.get::<_, i64>(4)?,
+                        "started_at": r.get::<_, i64>(5)?,
                     }))
                 },
             )

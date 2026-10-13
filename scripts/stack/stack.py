@@ -65,6 +65,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -294,9 +295,22 @@ class Stack:
         die("the cloud did not log a sign-in link (is CLOUD_DEV=1?)")
 
     def sign_in(self):
-        """A web session for this script: a magic link, verified, its cookie kept as a bearer."""
+        """A web session for this script: a magic link opened (a page with a
+        "Sign in" button), its form posted, the session cookie kept as a bearer."""
         link, cookie = self.magic_link()
-        st, _, headers = http("GET", link, follow=False, cookie=cookie)
+        st, page, _ = http("GET", link, follow=False, cookie=cookie)
+        if st != 200 or 'action="/api/v1/auth/magic/verify"' not in str(page):
+            die(f"magic link page gave {st}: {str(page)[:200]}")
+        token = urllib.parse.parse_qs(urllib.parse.urlsplit(link).query)["token"][0]
+        req = urllib.request.Request(link.split("?", 1)[0], method="POST",
+                                     data=urllib.parse.urlencode({"token": token}).encode())
+        req.add_header("Content-Type", "application/x-www-form-urlencoded")
+        req.add_header("Cookie", cookie)
+        try:
+            with urllib.request.build_opener(NoRedirect).open(req, timeout=15) as r:
+                st, headers = r.status, r.headers
+        except urllib.error.HTTPError as e:
+            st, headers = e.code, e.headers
         cookie = " ".join(headers.get_all("Set-Cookie") or [])
         m = re.search(r"orrery_session=([^;]+)", cookie)
         if not m:

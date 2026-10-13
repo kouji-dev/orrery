@@ -554,6 +554,24 @@ pub fn workspace_rel(path: &str) -> Result<String, String> {
     Ok(p)
 }
 
+/// Refuse a workspace path any part of which is a symlink (or a junction):
+/// the diff reads only what is really inside the workspace (security review
+/// I6). A part that does not exist (a deleted file) ends the walk.
+pub fn no_symlink_in(ws: &Path, rel: &str) -> Result<(), String> {
+    let mut at = ws.to_path_buf();
+    for part in rel.split('/').filter(|c| !c.is_empty() && *c != ".") {
+        at.push(part);
+        match std::fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => {
+                return Err(format!("`{rel}` goes through a symlink; open it from where it points instead"));
+            }
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    Ok(())
+}
+
 /// The working-tree diff of one file of a local session's workspace against
 /// its HEAD (old and new text, as `agent_diff` answers): what the changes
 /// review draws for a file the conversation holds no edit of.
@@ -567,6 +585,7 @@ pub async fn harness_file_diff(
     if !ws.is_dir() {
         return Err(format!("`{workspace}` is not a directory on this machine"));
     }
+    no_symlink_in(&ws, &rel)?;
     tauri::async_runtime::spawn_blocking(move || {
         crate::git::service::GitService::new().file_diff(&ws, &rel, None)
     })
@@ -648,6 +667,28 @@ mod tests {
         assert_eq!(workspace_rel("src\\a.rs").unwrap(), "src/a.rs");
         for bad in ["", "../x", "a/../../x", "/etc/passwd", "C:/Windows/x"] {
             assert!(workspace_rel(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_file_diff_refuses_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().join("ws");
+        std::fs::create_dir_all(ws.join("src")).unwrap();
+        std::fs::write(ws.join("src/a.rs"), "x").unwrap();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("secret"), "s").unwrap();
+        assert!(no_symlink_in(&ws, "src/a.rs").is_ok());
+        assert!(no_symlink_in(&ws, "src/deleted.rs").is_ok(), "a deleted file still diffs");
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&outside, ws.join("link")).is_ok();
+        // Windows: a directory symlink needs developer mode; skip when refused.
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_dir(&outside, ws.join("link")).is_ok();
+        if made {
+            let e = no_symlink_in(&ws, "link/secret").unwrap_err();
+            assert!(e.contains("symlink"), "{e}");
         }
     }
 

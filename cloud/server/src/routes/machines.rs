@@ -189,7 +189,7 @@ fn yes() -> bool {
 
 const MAX_EXTENSIONS: usize = 200;
 
-fn short(field: &str, v: &Option<String>, max: usize) -> ApiResult<()> {
+pub(crate) fn short(field: &str, v: &Option<String>, max: usize) -> ApiResult<()> {
     match v {
         Some(s) if s.chars().count() > max || s.chars().any(char::is_control) => {
             Err(ApiError::bad_request(
@@ -624,10 +624,12 @@ pub async fn node_auth(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .map(str::to_owned);
+    // The replay record hashes the decoded bytes: the same signature in either
+    // base64 alphabet is one signature (`verify_strict` refuses malleable ones).
     let (mid, nonce, sig_hash) = (
         b.machine_id.clone(),
         b.nonce.clone(),
-        crate::crypto::sha256_hex(&b.signature),
+        crate::crypto::sha256_hex(&crate::crypto::b64url(&sig)),
     );
     let (token, kept) = state
         .db
