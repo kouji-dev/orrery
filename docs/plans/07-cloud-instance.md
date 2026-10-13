@@ -40,7 +40,7 @@ was a bullet of plan [03](03-cloud.md) and moves here.
 - [x] Network: no inbound except control plane and relay; owner SSH optional (decision 0008) — server: every instance gets its own Hetzner firewall (no inbound rule; port 22 only when the owner gave SSH keys) plus `ufw` in cloud-init; owner keys (`/ssh-keys`, `PUT /instances/:id/ssh-keys`) land in `ssh_authorized_keys` with passwords off, later changes reach the firewall and the node (`/node/ssh-keys`). Request shapes checked against a mock Hetzner (wiremock); not yet run against a real project
 - [x] Billing: monthly per instance, Stripe — server: `cloud/server/src/stripe.rs` (customer, a subscription per instance with a price per size, billing anchored on the 1st and prorated, cancelled on destroy and on a failed instance; card on file through Stripe Checkout in setup mode; signed webhook for the card, cancellations and failed/paid invoices; a card is required before an instance when Stripe is on). Tested against a mock Stripe (wiremock); not yet run in Stripe test mode
 - [ ] Per-session logs and metrics, visible in the web app
-- [ ] Limits research: defaults for CPU, memory, disk, time, cost; what is diagnosed automatically; isolation level
+- [x] Limits research: defaults for CPU, memory, disk, time, cost; what is diagnosed automatically; isolation level — [`docs/limits.md`](../limits.md), [decision 0009](../decisions/0009-session-limits.md) (defaults, keys and diagnosis loop still to build)
 
 Integration pass 2026-10-13 (harness decision 0047, [`docs/stack-walkthrough.md`](../stack-walkthrough.md)):
 cloud-init now writes `/root/.orrery/config.toml` (`[node] sessions = "container"`, `image`), pulls the

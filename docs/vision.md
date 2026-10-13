@@ -72,6 +72,7 @@ What every part keeps. Changing one takes a decision that names it.
 | [0006](decisions/0006-sessions-in-containers.md) | A session runs in a container from one universal image | accepted |
 | [0007](decisions/0007-providers-configured-centrally.md) | Providers configured in Orrery Cloud, delivered to the user's nodes | accepted |
 | [0008](decisions/0008-sign-in-network-relay.md) | Sign-in, the instance's network, a TLS-only relay | accepted |
+| [0009](decisions/0009-session-limits.md) | Session limits, automatic diagnosis and isolation on an instance | accepted |
 
 ## 6 · Open questions
 
@@ -86,8 +87,8 @@ Not decided yet. Each gets a decision when settled. The proposed default is in b
    and [0006](decisions/0006-sessions-in-containers.md): users by instance, sessions by container.
 5. **Teams:** whose consent counts on a shared machine? [Left for the teams plan. The wire keeps room
    for it.]
-6. **Limits, automatic diagnosis, isolation level and governance** for cloud sessions: research set
-   for the coming weeks (decision 0006 open questions).
+6. **Governance** for cloud sessions (who sets limits on a team's instance). Limits, automatic
+   diagnosis and the isolation level are answered by [0009](decisions/0009-session-limits.md).
 7. **Connectors, MCPs and skills** as one feature: how each provider's auth is handled scalably and
    securely (decision 0007 open questions).
 8. **Instance sizes and prices**, and powering idle instances down (decision 0005 open questions).
