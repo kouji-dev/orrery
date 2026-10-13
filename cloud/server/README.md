@@ -76,6 +76,7 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | POST | `/auth/logout` | person | revokes the current token, clears the cookie |
 | GET | `/me` | person | account + scope |
 | GET / DELETE | `/tokens`, `/tokens/:id` | person | list / revoke web, client and node tokens |
+| DELETE | `/account` `{confirm}` | web (cookie + `X-CSRF-Token`; a client token → 403) | close the account: `confirm` is its email (any case; the GitHub login when it has none) or 400 `confirm_mismatch`; 409 `instance_creating` while a server is being created. Cancels the subscriptions, deletes every server through the provider (best effort: each failure logged and listed in `failures` with the provider's words), revokes every token, deletes the account row and with it machines, sessions, logs, config, the vault key, SSH keys, push subscriptions and billing lines; one `audit` log line (ids and counts). 200 `{closed, destroyed: {instances, instances_destroyed, subscriptions_cancelled, machines, sessions, session_logs, tokens, config_keys, vault_keys, ssh_keys, push_subscriptions}, failures, kept}` and the cookie cleared |
 | POST | `/pair/start` `{kind, name, os?, public_key?}` | — | `device_code`, `user_code` (`ABCD-EFGH`), `verification_uri`, `interval` 5, `expires_in` 600. Nodes send their ed25519 public key |
 | GET | `/pair/code/:user_code` | web | what is being paired (kind, name, os) |
 | POST | `/pair/approve`, `/pair/deny` `{user_code}` | web | |
@@ -111,7 +112,9 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | GET / POST | `/push/subscriptions` `{endpoint, keys:{p256dh, auth}}` | person | Web Push subscriptions |
 | DELETE | `/push/subscriptions/:id` | person | |
 
-Outside `/api/v1`: `GET /healthz`, `GET /readyz`, and `GET /metrics` (Prometheus text, a bearer equal
+Outside `/api/v1`: `GET /legal/terms`, `/legal/privacy`, `/legal/refunds` (the texts in
+[`docs/legal/`](../../docs/legal), compiled in and rendered to HTML on the web app's colours; the
+"DRAFT — not confirmed" banner shows while a file carries it; another name → 404), `GET /healthz`, `GET /readyz`, and `GET /metrics` (Prometheus text, a bearer equal
 to `CLOUD_METRICS_TOKEN` or loopback that no proxy forwarded; series listed in
 [`../README.md`](../README.md#monitoring)).
 

@@ -242,6 +242,23 @@ any local user, or a local proxy, reaches the node. Acceptable on a single-user 
 host, run the node under its own user. Logs: the cloud logs route templates only, never headers,
 bodies or queries (`server/web.rs:16-20,127`); SMTP credentials are never logged (`server/mail.rs:43-51`).
 
+### 2.10 Account closure (data deletion)
+
+**Threat.** A closed account that leaves a running server, a live subscription or a working token
+behind; or a stolen device token that closes the account.
+
+**Mitigations.**
+- `DELETE /api/v1/account` takes a browser session only (`WebUser`: a paired device's client token
+  is refused with 403) and, from a cookie, the `X-CSRF-Token` (§2.3); the body must repeat the
+  account's email — `server/routes/account.rs` (`close`).
+- Subscriptions are cancelled and servers deleted before any row goes; a refusal is logged and
+  answered per item, never silently dropped (`server/provider.rs` `destroy_all_for_account`).
+  Refused while a server is still being created, so no server is created after its account is gone.
+- Every token is revoked, then the account row is deleted; every table hangs off it with
+  `ON DELETE CASCADE` (machines, sessions, logs, config, vault key, SSH keys, push subscriptions,
+  billing lines). One `audit` line with ids and counts, never the email.
+- Left: backups keep the rows for 14 days (`cloud/README.md` "Backups"); invoices stay with Stripe.
+
 ## 3 · Open items, by priority
 
 | # | Item | Where |
@@ -256,5 +273,6 @@ bodies or queries (`server/web.rs:16-20,127`); SMTP credentials are never logged
 Closed 2026-10-13: relay limits (§2.4), client token TTL + clean "sign in again" in every client
 (§2.2), client tokens may not revoke web sessions (§2.2), the web app's `X-CSRF-Token` (§2.3),
 the server's request body limit (§2.3), server rate limits beyond sign-in and pairing (§2.2), the
-relay's new-connection rate per address (§2.4), magic links per email address (§2.2).
+relay's new-connection rate per address (§2.4), magic links per email address (§2.2), account
+closure with data deletion (§2.10).
 Node tokens stay untimed by decision (§2.1, release-readiness "Decisions taken without asking").

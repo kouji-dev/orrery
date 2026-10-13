@@ -13,6 +13,14 @@ export interface Account {
   display_currency?: string;
 }
 
+/** `DELETE /account`: what went, and what could not (each with the provider's words). */
+export interface CloseAccountResult {
+  closed: true;
+  destroyed: Record<string, number>;
+  failures: { what: "instance" | "subscription"; id: string; name?: string; server_id?: string; error: string }[];
+  kept: string;
+}
+
 /** A stored EUR amount in the person's display currency (`approximate` when converted). */
 export interface DisplayMoney {
   currency: string;

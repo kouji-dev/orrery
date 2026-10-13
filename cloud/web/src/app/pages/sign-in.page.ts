@@ -24,6 +24,9 @@ import { MarkComponent } from "../ui/mark.component";
         <kj-button kjVariant="quiet" (click)="sent.set(false)">Use another address</kj-button>
       } @else {
         <h1 id="si-title">Sign in</h1>
+        @if (closed()) {
+          <p class="ok-line" role="status" data-testid="closed">Your account is closed: its instances are destroyed, billing has stopped and its data is deleted. Signing in again starts a new, empty account.</p>
+        }
         @if (expired() !== undefined) {
           <p class="err-line" role="status" data-testid="signed-out">{{ expired() === "1" ? "Your session expired after 30 days. Sign in again to carry on." : "You were signed out (the session was revoked). Sign in again to carry on." }}</p>
         }
@@ -38,6 +41,7 @@ import { MarkComponent } from "../ui/mark.component";
         @if (error(); as e) { <div class="err-line" role="alert">{{ e }}</div> }
         <p class="small faint">Passkeys are coming. A phone, the ADE or a TUI signs in with a device code from here once you are in.</p>
       }
+      <nav class="auth-legal legal-links small" aria-label="Legal"><a href="/legal/terms">Terms</a><a href="/legal/privacy">Privacy</a><a href="/legal/refunds">Refunds</a></nav>
     </main>
   `,
 })
@@ -46,6 +50,8 @@ export class SignInPage {
   readonly next = input<string | undefined>(undefined);
   /** `?expired=1`: the session ran out; `0`: it was revoked. Set by the store on a 401. */
   readonly expired = input<string | undefined>(undefined);
+  /** `?closed=1`: the account was just closed (Settings → Close account). */
+  readonly closed = input<string | undefined>(undefined);
 
   private readonly api = inject(CloudApi);
   protected readonly email = signal("");

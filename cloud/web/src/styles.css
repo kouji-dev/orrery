@@ -105,6 +105,7 @@ kj-button.push > .kj-button, kj-button.d-close > .kj-button, kj-button.ns-close 
 .ico-15 { font-size: 15px; } .ico-20 { font-size: 20px; }
 .skeleton { background: var(--panel); border: 1px solid var(--hair); border-radius: var(--r-lg); animation: shimmer 1.6s ease-in-out infinite; }
 .err-line { color: var(--sem-del); font-size: var(--fs-meta); line-height: 20px; }
+.ok-line { color: var(--sem-add); font-size: var(--fs-meta); line-height: 20px; }
 .cw-chip {
   padding: 1px 7px;
   border-radius: var(--r-pill);
@@ -654,6 +655,12 @@ cw-shell.app {
 .quiet-times { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; }
 .time-field { width: 110px; }
 .currency-select { width: 110px; }
+.set-wide { grid-column: 1 / -1; }
+/* The legal texts (/legal/*, cloud/server): Settings → Account, the sign-in footer. */
+.legal-links { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; }
+.legal-links a { color: var(--ink-3); }
+.legal-links a:hover { color: var(--ink); }
+.auth-legal { justify-content: center; padding-top: 6px; border-top: 1px solid var(--hair); }
 .d-ssh { display: flex; flex-direction: column; gap: 6px; }
 .d-ssh label { display: flex; align-items: center; gap: 8px; font-size: var(--fs-meta); }
 
@@ -789,6 +796,11 @@ cw-shell.app {
 .ns-env, .ns-none { font-size: var(--fs-badge); color: var(--ink-4); line-height: 18px; }
 .ns-error { font-size: var(--fs-meta); color: var(--sem-del); line-height: 20px; padding: 8px 10px; border: 1px solid var(--del-line); background: color-mix(in oklch, var(--sem-del), transparent 92%); border-radius: var(--r-sm); }
 .ns-foot { display: flex; align-items: center; gap: 8px; }
+.ns-ico.danger { background: var(--del-fill); box-shadow: inset 0 0 0 1px var(--del-line); color: var(--sem-del); }
+/* Close account (shell/close-account.component.ts): the new-session dialog's head, error and foot. */
+.kj-overlay-wrapper .kj-dialog.close-account, .close-account { width: 480px; padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 14px; }
+.ca-what { display: flex; flex-direction: column; gap: 6px; }
+.ca-list { margin: 0; padding-left: 18px; font-size: var(--fs-meta); line-height: 22px; color: var(--ink-2); }
 .ns-hint { font-size: var(--fs-badge); color: var(--ink-4); margin-right: auto; display: flex; align-items: center; gap: 6px; }
 
 .kj-sheet, kj-sheet-shell .kj-sheet {
@@ -896,6 +908,8 @@ cw-shell.app.phone { grid-template-rows: auto minmax(0, 1fr) auto; font-size: 15
   .tc-row > :nth-child(n + 4):not(:last-child) { display: none; }
   .page-tabs { padding: 0 8px; overflow-x: auto; }
   .new-session { width: 100vw; max-width: 100vw; border-radius: 15px 15px 0 0; }
+  .close-account { width: 100vw; max-width: 100vw; border-radius: 15px 15px 0 0; }
+  .kj-overlay-wrapper .kj-dialog:has(.close-account) { position: fixed; left: 0; right: 0; bottom: 0; top: auto; max-width: 100vw; border-radius: 15px 15px 0 0; max-height: 92dvh; overflow: auto; }
   .kj-overlay-wrapper .kj-dialog:has(.new-session) { position: fixed; left: 0; right: 0; bottom: 0; top: auto; max-width: 100vw; border-radius: 15px 15px 0 0; max-height: 92dvh; overflow: auto; }
   .kj-command-palette__shell .kj-command-palette__dialog { top: 12px; }
   .pal-sub { display: none; }

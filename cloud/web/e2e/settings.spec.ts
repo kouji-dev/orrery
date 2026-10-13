@@ -32,6 +32,31 @@ test("settings: quiet hours saved as one batch of notify.* keys; prices in the d
   expect(st.csrfRefused).toBe(0);
 });
 
+test("settings: close the account by typing its email; sign-in says it is done and links the legal texts", async ({ page }) => {
+  const st = await mockCloud(page);
+  await page.goto("/settings");
+  const account = page.getByRole("region", { name: "Account" });
+  await expect(account.getByRole("link", { name: "Privacy notice" })).toHaveAttribute("href", "/legal/privacy");
+  await account.getByRole("button", { name: "Close account…" }).click();
+
+  const dialog = page.getByRole("alertdialog", { name: "Close your account" });
+  await expect(dialog).toContainText("1 instance: servers and disks deleted, billing stopped");
+  const confirm = dialog.getByRole("button", { name: "Close account" });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel(/to confirm/).fill("someone@else.com");
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel(/to confirm/).fill("Kouji.Dev1@example.com");
+  await confirm.click();
+
+  await expect(page).toHaveURL(/\/sign-in\?closed=1$/);
+  await expect(page.getByTestId("closed")).toContainText("Your account is closed");
+  expect(st.writes).toContainEqual({ method: "DELETE", path: "/account", body: { confirm: "Kouji.Dev1@example.com" } });
+  const legal = page.getByRole("navigation", { name: "Legal" });
+  await expect(legal.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/legal/terms");
+  await expect(legal.getByRole("link", { name: "Refunds" })).toHaveAttribute("href", "/legal/refunds");
+  expect(st.csrfRefused).toBe(0);
+});
+
 test("machine detail: metadata and extensions from the node; restart orrery node", async ({ page }) => {
   const st = await mockCloud(page);
   await page.goto("/machines/m-desk");

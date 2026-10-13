@@ -10,6 +10,7 @@ pub mod billing;
 pub mod commands;
 pub mod config;
 pub mod instances;
+pub mod legal;
 pub mod machines;
 pub mod observe;
 pub mod pair;
@@ -60,6 +61,7 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/magic/verify", get(account::magic_verify))
         .route("/auth/logout", post(account::logout))
         .route("/me", get(account::me).patch(account::update_me))
+        .route("/account", delete(account::close))
         .route("/tokens", get(account::list_tokens))
         .route("/tokens/:id", delete(account::revoke_token))
         // device-code pairing
@@ -92,6 +94,7 @@ pub fn router(state: AppState) -> Router {
         .route("/config/deliveries", get(config::deliveries))
         // nodes
         .route("/node/auth", post(machines::node_auth))
+        .route("/node/auth/challenge", get(machines::node_auth_challenge))
         .route("/node/register", post(machines::register))
         .route("/node/heartbeat", post(machines::heartbeat))
         .route("/node/config", get(config::node_config))
@@ -117,5 +120,9 @@ pub fn router(state: AppState) -> Router {
         .route("/push/subscriptions/:id", delete(push::unsubscribe))
         .merge(production())
         .fallback(api_not_found);
-    Router::new().nest("/api/v1", api).with_state(state)
+    Router::new()
+        .nest("/api/v1", api)
+        // The Terms, Privacy notice and Refund policy (docs/legal), as pages.
+        .route("/legal/:doc", get(legal::page))
+        .with_state(state)
 }

@@ -81,9 +81,9 @@ models. Code and session history live on your machines and instances, not on our
 
 ## 8 · Ending
 
-- You may destroy instances at any time and close your account `[OWNER: how — no account-close
-  action exists in the app yet]`. Closing destroys your instances and stops billing; what we delete
-  and when is in the [Privacy notice](privacy.md).
+- You may destroy instances at any time and close your account (Settings → Account → Close
+  account). Closing destroys your instances and stops billing; what we delete and when is in the
+  [Privacy notice](privacy.md).
 - We may close an account for a serious or repeated breach of §4, or for unpaid invoices after
   `[OWNER: N]` days and a warning.
 

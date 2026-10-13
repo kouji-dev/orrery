@@ -156,6 +156,13 @@ docker compose -f cloud/docker-compose.yml exec -T backup   sqlite3 /backups/orr
 Copy backups off the machine. A backup holds secrets encrypted under `CLOUD_MASTER_KEY`; restore
 needs the key that was current when it was taken.
 
+**Closed accounts stay in backups until they rotate out.** `DELETE /api/v1/account` removes the
+account's rows from the live database at once, but every backup taken before keeps them (the
+vault key still sealed) until it is deleted after 14 days, as the privacy notice says (§4, §5).
+Copies taken off the machine must be deleted on the same schedule. A restore brings closed
+accounts back: after one, close again any account closed since that backup was taken (the `audit`
+log line `account closed` names each account id).
+
 **Restore** (drilled 2026-10-13: volume wiped, restored, account, machine, client token and vault
 secrets back; the node never re-joined). `backup` has root, the data volume and the backups, so the
 copy runs in it:

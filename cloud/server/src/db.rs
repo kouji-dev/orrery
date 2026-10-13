@@ -17,6 +17,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0003_observability",
         include_str!("../migrations/0003_observability.sql"),
     ),
+    (
+        "0004_node_auth",
+        include_str!("../migrations/0004_node_auth.sql"),
+    ),
 ];
 
 #[derive(Clone)]

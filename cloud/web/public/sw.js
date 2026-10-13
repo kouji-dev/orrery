@@ -11,8 +11,9 @@
  *   (state/pwa.ts), which the worker adds.
  * - Offline with nothing cached for a navigation: a small page that says so,
  *   never the browser's own error (decisions log 103).
- * - Never cached: /api/ (accounts, config, keys) and /relay/ (the session
- *   stream). The control plane and the relay are always live.
+ * - Never cached: /api/ (accounts, config, keys), /relay/ (the session
+ *   stream) and /legal/ (the server's Terms/Privacy/Refunds pages). The
+ *   control plane and the relay are always live.
  *
  * Web Push (plan 06): cloud/server sends `{kind, machine_id, session_id}`
  * (ids only, never the prompt); a tap opens the session with `?review=1`,
@@ -89,7 +90,8 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (DEV || req.method !== "GET") return;
   const url = new URL(req.url);
-  if (url.origin === self.location.origin && (url.pathname.startsWith("/api/") || url.pathname.startsWith("/relay/"))) return;
+  // /legal/* are the server's own pages, not the app: never cached, and never mistaken for index.html.
+  if (url.origin === self.location.origin && (url.pathname.startsWith("/api/") || url.pathname.startsWith("/relay/") || url.pathname.startsWith("/legal/"))) return;
 
   if (req.mode === "navigate") {
     event.respondWith(

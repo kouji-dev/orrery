@@ -63,11 +63,12 @@ show ads, or train models on your data.
 
 ## 5 · Closing your account
 
-Closing your account destroys your instances (the provider deletes the server and its disk), ends
-billing, revokes your tokens, and deletes your account data and vaulted keys from the control plane
-within `[OWNER: N days]`. Copies in backups age out within 14 days. Billing records are kept as the
-law requires. Code on your own computers is untouched. `[OWNER: no account-close action exists in
-the app yet; until there is, requests go to the privacy email.]`
+Close your account in the web app: **Settings → Account → Close account**, typing your email to
+confirm. It destroys your instances (the provider deletes the server and its disk), ends billing,
+revokes your tokens, and deletes your account data and vaulted keys from the control plane at once.
+Copies in backups age out within 14 days. Billing records are kept as the law requires. Code on
+your own computers is untouched. If a server cannot be deleted at that moment, the app says which
+one and we delete it by hand.
 
 ## 6 · Your rights
 

@@ -83,6 +83,56 @@ pub fn firewall_rules(allow_ssh: bool) -> serde_json::Value {
     }
 }
 
+/// One server an account closure tried to delete, and what the provider said.
+#[derive(Clone, Debug)]
+pub struct Teardown {
+    pub server_id: String,
+    pub result: Result<(), String>,
+}
+
+/// Account closure: delete every server of the account, one by one, best
+/// effort (a failure is logged and returned, the others still go), then the
+/// instances' own firewalls in the background, retried while Hetzner still
+/// has them attached to a server being deleted.
+pub async fn destroy_all_for_account(
+    prov: std::sync::Arc<dyn CloudProvider>,
+    account_id: &str,
+    servers: &[String],
+    firewalls: Vec<String>,
+    retry: std::time::Duration,
+) -> Vec<Teardown> {
+    let mut out = Vec::with_capacity(servers.len());
+    for sid in servers {
+        let result = prov.destroy(sid).await;
+        if let Err(e) = &result {
+            tracing::error!(account = %account_id, server = %sid, error = %e,
+                "account closure: the provider could not delete the server; delete it by hand");
+        }
+        out.push(Teardown {
+            server_id: sid.clone(),
+            result,
+        });
+    }
+    if !firewalls.is_empty() {
+        let account = account_id.to_string();
+        tokio::spawn(async move {
+            for fw in firewalls {
+                for attempt in 1..=6u32 {
+                    match prov.delete_firewall(&fw).await {
+                        Ok(()) => break,
+                        Err(e) if attempt == 6 => {
+                            tracing::error!(account = %account, firewall = %fw, error = %e,
+                            "account closure: could not delete the firewall; delete it by hand")
+                        }
+                        Err(_) => tokio::time::sleep(retry * attempt).await,
+                    }
+                }
+            }
+        });
+    }
+    out
+}
+
 // ---------------------------------------------------------------- Hetzner
 
 /// Hetzner Cloud API v1 (<https://docs.hetzner.cloud>).

@@ -11,7 +11,8 @@ use serde_json::{Value, json};
 
 use crate::AppState;
 use crate::auth::{
-    Scope, User, WEB_SESSION_TTL, account_for_email, clear_cookie, issue_token, session_cookie,
+    Scope, User, WEB_SESSION_TTL, WebUser, account_for_email, clear_cookie, issue_token,
+    session_cookie,
 };
 use crate::crypto::{new_token, sha256_hex};
 use crate::error::{ApiError, ApiResult};
@@ -476,4 +477,227 @@ pub async fn revoke_token(
         })
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct CloseAccount {
+    /// The account's email (or its GitHub login when it has no email), typed by the person.
+    confirm: String,
+}
+
+/// What the account holds, counted before it goes, and what the provider and
+/// billing must be told.
+struct Holdings {
+    email: Option<String>,
+    login: Option<String>,
+    /// Instances whose server is being created right now.
+    creating: Vec<String>,
+    /// `(instance id, name, provider server id)` of every live instance.
+    servers: Vec<(String, String, String)>,
+    firewalls: Vec<String>,
+    /// Subscription ids still billing.
+    subscriptions: Vec<String>,
+    counts: Value,
+}
+
+fn strings(c: &rusqlite::Connection, sql: &str, account_id: &str) -> rusqlite::Result<Vec<String>> {
+    c.prepare(sql)?
+        .query_map([account_id], |r| r.get(0))?
+        .collect()
+}
+
+fn holdings(c: &rusqlite::Connection, account_id: &str) -> ApiResult<Holdings> {
+    let (email, login): (Option<String>, Option<String>) = c.query_row(
+        "SELECT email, github_login FROM accounts WHERE id = ?1",
+        [account_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let creating = strings(
+        c,
+        "SELECT name FROM instances WHERE account_id = ?1 AND state = 'creating' AND provider_server_id IS NULL",
+        account_id,
+    )?;
+    let servers = c
+        .prepare(
+            "SELECT id, name, provider_server_id FROM instances
+             WHERE account_id = ?1 AND state NOT IN ('destroyed', 'failed') AND provider_server_id IS NOT NULL",
+        )?
+        .query_map([account_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let firewalls = strings(
+        c,
+        "SELECT provider_firewall_id FROM instances
+         WHERE account_id = ?1 AND state NOT IN ('destroyed', 'failed') AND provider_firewall_id IS NOT NULL",
+        account_id,
+    )?;
+    let subscriptions = strings(
+        c,
+        "SELECT external_id FROM billing_items WHERE account_id = ?1 AND ended_at IS NULL AND external_id IS NOT NULL",
+        account_id,
+    )?;
+    let count =
+        |sql: &str| -> rusqlite::Result<i64> { c.query_row(sql, [account_id], |r| r.get(0)) };
+    let counts = json!({
+        "instances": count("SELECT COUNT(*) FROM instances WHERE account_id = ?1 AND state != 'destroyed'")?,
+        "machines": count("SELECT COUNT(*) FROM machines WHERE account_id = ?1")?,
+        "sessions": count(
+            "SELECT COUNT(*) FROM machine_sessions s JOIN machines m ON m.id = s.machine_id WHERE m.account_id = ?1",
+        )?,
+        "session_logs": count(
+            "SELECT COUNT(*) FROM session_logs l JOIN machines m ON m.id = l.machine_id WHERE m.account_id = ?1",
+        )?,
+        "tokens": count("SELECT COUNT(*) FROM tokens WHERE account_id = ?1 AND revoked_at IS NULL")?,
+        "config_keys": count("SELECT COUNT(*) FROM config_keys WHERE account_id = ?1")?,
+        "vault_keys": count("SELECT COUNT(*) FROM vault_keys WHERE account_id = ?1")?,
+        "ssh_keys": count("SELECT COUNT(*) FROM ssh_keys WHERE account_id = ?1")?,
+        "push_subscriptions": count("SELECT COUNT(*) FROM push_subscriptions WHERE account_id = ?1")?,
+    });
+    Ok(Holdings {
+        email,
+        login,
+        creating,
+        servers,
+        firewalls,
+        subscriptions,
+        counts,
+    })
+}
+
+/// `DELETE /account {confirm}`: close the account (privacy notice §5). A
+/// browser session only: a paired device cannot close the account it is
+/// paired to. Cancels the subscriptions and deletes the servers first (best
+/// effort: each failure is logged and answered, the rest still go), then
+/// revokes every token and deletes the account row, which takes machines,
+/// sessions, logs, config, the vault key, SSH keys, push subscriptions and
+/// billing lines with it (`ON DELETE CASCADE`). Backups keep the rows until
+/// they rotate out (`cloud/README.md` "Backups").
+pub async fn close(
+    State(state): State<AppState>,
+    WebUser(p): WebUser,
+    Json(b): Json<CloseAccount>,
+) -> ApiResult<Response> {
+    let acct = p.account_id.clone();
+    let h = state.db.call(move |c| holdings(c, &acct)).await?;
+    let typed = b.confirm.trim().to_lowercase();
+    let is = |v: &Option<String>| {
+        v.as_deref()
+            .is_some_and(|v| v.trim().to_lowercase() == typed)
+    };
+    let confirmed = !typed.is_empty()
+        && if h.email.is_some() {
+            is(&h.email)
+        } else {
+            is(&h.login)
+        };
+    if !confirmed {
+        let what = if h.email.is_some() {
+            "the account's email"
+        } else {
+            "your GitHub login"
+        };
+        return Err(ApiError::bad_request(
+            "confirm_mismatch",
+            format!("type {what} exactly in `confirm` to close the account; nothing changed"),
+        ));
+    }
+    if !h.creating.is_empty() {
+        return Err(ApiError::conflict(
+            "instance_creating",
+            format!(
+                "{} is still being created: wait until it is ready or failed (a minute or two), then close the account; nothing changed",
+                h.creating.join(", ")
+            ),
+        ));
+    }
+
+    let mut failures: Vec<Value> = Vec::new();
+    // Billing first: a subscription left running charges for nothing.
+    let mut cancelled = 0;
+    for sub in &h.subscriptions {
+        match state.svc.billing.end_item(sub).await {
+            Ok(()) => cancelled += 1,
+            Err(e) => {
+                tracing::error!(account = %p.account_id, subscription = %sub, error = %e,
+                    "account closure: could not cancel the subscription; cancel it by hand");
+                failures.push(json!({ "what": "subscription", "id": sub, "error": e }));
+            }
+        }
+    }
+    let mut destroyed = 0;
+    if !h.servers.is_empty() {
+        let ids: Vec<String> = h.servers.iter().map(|(_, _, s)| s.clone()).collect();
+        match state.svc.provider.clone() {
+            Some(prov) => {
+                let done = crate::provider::destroy_all_for_account(
+                    prov,
+                    &p.account_id,
+                    &ids,
+                    h.firewalls.clone(),
+                    state.cfg.provision_poll,
+                )
+                .await;
+                for (t, (iid, name, _)) in done.iter().zip(&h.servers) {
+                    match &t.result {
+                        Ok(()) => destroyed += 1,
+                        Err(e) => failures.push(json!({
+                            "what": "instance", "id": iid, "name": name, "server_id": t.server_id, "error": e,
+                        })),
+                    }
+                }
+            }
+            None => {
+                for (iid, name, sid) in &h.servers {
+                    tracing::error!(account = %p.account_id, server = %sid,
+                        "account closure: no cloud provider configured; delete the server by hand");
+                    failures.push(json!({
+                        "what": "instance", "id": iid, "name": name, "server_id": sid,
+                        "error": "no cloud provider is configured on this server (HETZNER_TOKEN)",
+                    }));
+                }
+            }
+        }
+    }
+
+    let now = state.now();
+    let (acct, email) = (p.account_id.clone(), h.email.clone());
+    state
+        .db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            tx.execute(
+                "UPDATE tokens SET revoked_at = ?1 WHERE account_id = ?2 AND revoked_at IS NULL",
+                params![now, acct],
+            )?;
+            if let Some(e) = &email {
+                tx.execute("DELETE FROM magic_links WHERE email = ?1", [e])?;
+            }
+            tx.execute("DELETE FROM accounts WHERE id = ?1", [&acct])?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await?;
+
+    let mut counts = h.counts;
+    counts["instances_destroyed"] = json!(destroyed);
+    counts["subscriptions_cancelled"] = json!(cancelled);
+    // The audit line: ids and numbers, never the email.
+    tracing::info!(
+        target: "audit",
+        account = %p.account_id,
+        instances = destroyed,
+        subscriptions = cancelled,
+        failures = failures.len(),
+        "account closed"
+    );
+    let mut resp = Json(json!({
+        "closed": true,
+        "destroyed": counts,
+        "failures": failures,
+        "kept": "database backups keep these rows until they rotate out (14 days); invoices stay with Stripe as the law requires",
+    }))
+    .into_response();
+    if let Ok(v) = clear_cookie(&state).parse() {
+        resp.headers_mut().insert(header::SET_COOKIE, v);
+    }
+    Ok(resp)
 }

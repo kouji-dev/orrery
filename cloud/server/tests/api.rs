@@ -1880,3 +1880,499 @@ async fn rate_limit_pair_poll_and_relay_ticket() {
         "CLOUD_POLL_RATE_LIMIT",
     );
 }
+
+// ---------------------------------------------------------------- account closure
+
+use orrery_cloud::provider::{
+    CloudProvider, CreateFirewall, CreateServer, MockProvider, ServerInfo, ServerStatus,
+};
+
+/// An instance through create → ready on `mock` (the provider the app was
+/// built with); returns (instance id, node token).
+async fn ready_instance(
+    app: &TestApp,
+    mock: &MockProvider,
+    web: &str,
+    name: &str,
+) -> (String, String) {
+    let r = post(
+        app,
+        "/api/v1/instances",
+        Some(web),
+        json!({ "name": name, "size": "cx23", "region": "fsn1" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    let id = r.body["id"].as_str().unwrap().to_string();
+    wait_state(app, web, &id, "installing").await;
+    let user_data = mock
+        .created
+        .lock()
+        .unwrap()
+        .last()
+        .unwrap()
+        .user_data
+        .clone();
+    let join_token = user_data
+        .split("ORRERY_JOIN_TOKEN=")
+        .nth(1)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .trim()
+        .to_string();
+    let (_, pk) = keypair();
+    let j = post(
+        app,
+        "/api/v1/instances/join",
+        None,
+        json!({ "join_token": join_token, "public_key": pk }),
+    )
+    .await;
+    assert_eq!(j.status, StatusCode::OK, "{}", j.text);
+    let node = j.body["access_token"].as_str().unwrap().to_string();
+    heartbeat(app, &node, json!([])).await;
+    wait_state(app, web, &id, "ready").await;
+    (id, node)
+}
+
+/// `DELETE /api/v1/account` the way the browser sends it: the session cookie
+/// and, unless `csrf` is false, the matching `X-CSRF-Token`.
+async fn close_by_cookie(app: &TestApp, web: &str, confirm: &str, csrf: bool) -> Resp {
+    let mut req = Request::builder()
+        .method(Method::DELETE)
+        .uri("/api/v1/account")
+        .header(header::COOKIE, format!("orrery_session={web}"))
+        .header(header::CONTENT_TYPE, "application/json");
+    if csrf {
+        let t = orrery_cloud::web::csrf_token(&app.state.cfg.master_key, web);
+        req = req.header("x-csrf-token", t);
+    }
+    send(
+        app,
+        req.body(Body::from(json!({ "confirm": confirm }).to_string()))
+            .unwrap(),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn account_close_destroys_instances_billing_tokens_and_rows() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+    let (_, inode) = ready_instance(&app, &app.provider, &web, "cloud-ada").await;
+    let (node, _, _) = pair_node(&app, &web, "laptop").await;
+    heartbeat(
+        &app,
+        &node,
+        json!([{ "id": "s1", "title": "fix", "state": "running" }]),
+    )
+    .await;
+    let client = pair_client(&app, &web).await;
+    let put = call(
+        &app,
+        Method::PUT,
+        "/api/v1/config",
+        Some(&web),
+        Some(json!({ "key": "providers.anthropic.apiKey", "value": "sk-ant-0123456789abcdef" })),
+    )
+    .await;
+    assert!(put.status.is_success(), "{}", put.text);
+    let r = post(
+        &app,
+        "/api/v1/push/subscriptions",
+        Some(&web),
+        json!({ "endpoint": "https://push.example/abc", "keys": { "p256dh": "BPk", "auth": "xyz" } }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED);
+    // Someone else's account is left alone.
+    let other = sign_in(&app, "bob@example.com").await;
+    let (onode, _, _) = pair_node(&app, &other, "bob-box").await;
+
+    // A paired device cannot close the account; nor a wrong confirmation; nor a forged request.
+    let r = call(
+        &app,
+        Method::DELETE,
+        "/api/v1/account",
+        Some(&client),
+        Some(json!({ "confirm": "ada@example.com" })),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.text);
+    let r = close_by_cookie(&app, &web, "bob@example.com", true).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+    assert_eq!(r.body["error"], "confirm_mismatch");
+    let r = close_by_cookie(&app, &web, "ada@example.com", false).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert_eq!(r.body["error"], "csrf");
+    assert_eq!(
+        get(&app, "/api/v1/me", Some(&web)).await.status,
+        StatusCode::OK
+    );
+    assert!(app.provider.destroyed.lock().unwrap().is_empty());
+
+    // Typed right (case and spaces do not matter): everything goes.
+    let r = close_by_cookie(&app, &web, "  Ada@Example.com ", true).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.body["closed"], true);
+    let d = &r.body["destroyed"];
+    assert_eq!(d["instances"], 1);
+    assert_eq!(d["instances_destroyed"], 1);
+    assert_eq!(d["subscriptions_cancelled"], 1);
+    assert_eq!(d["machines"], 2);
+    assert_eq!(d["sessions"], 1);
+    assert_eq!(d["config_keys"], 1);
+    assert_eq!(d["vault_keys"], 1);
+    assert_eq!(d["push_subscriptions"], 1);
+    assert!(d["tokens"].as_i64().unwrap() >= 4, "{d}");
+    assert_eq!(r.body["failures"], json!([]));
+    assert!(r.body["kept"].as_str().unwrap().contains("backups"));
+    let cookie = r.headers.get(header::SET_COOKIE).unwrap().to_str().unwrap();
+    assert!(
+        cookie.contains("orrery_session=;") && cookie.contains("Max-Age=0"),
+        "{cookie}"
+    );
+
+    assert_eq!(
+        *app.provider.destroyed.lock().unwrap(),
+        vec!["1000".to_string()]
+    );
+    assert!(app.billing.items.lock().unwrap().iter().all(|i| i.ended));
+    // Every token is dead: the browser, the paired device, both nodes.
+    for t in [&web, &client] {
+        assert_eq!(
+            get(&app, "/api/v1/me", Some(t)).await.status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    for t in [&node, &inode] {
+        assert_eq!(
+            heartbeat(&app, t, json!([])).await.status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    // No row of the account is left.
+    let left: i64 = app
+        .state
+        .db
+        .call(|c| {
+            Ok(c.query_row(
+                "SELECT (SELECT COUNT(*) FROM accounts WHERE email = 'ada@example.com')
+                      + (SELECT COUNT(*) FROM machines m WHERE NOT EXISTS (SELECT 1 FROM accounts a WHERE a.id = m.account_id))
+                      + (SELECT COUNT(*) FROM tokens t WHERE NOT EXISTS (SELECT 1 FROM accounts a WHERE a.id = t.account_id))
+                      + (SELECT COUNT(*) FROM config_keys) + (SELECT COUNT(*) FROM vault_keys)
+                      + (SELECT COUNT(*) FROM push_subscriptions) + (SELECT COUNT(*) FROM instances)
+                      + (SELECT COUNT(*) FROM billing_items) + (SELECT COUNT(*) FROM machine_sessions)
+                      + (SELECT COUNT(*) FROM magic_links WHERE email = 'ada@example.com')",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    // Bob still works; Ada signing in again gets a new, empty account.
+    assert_eq!(
+        heartbeat(&app, &onode, json!([])).await.status,
+        StatusCode::OK
+    );
+    let again = sign_in(&app, "ada@example.com").await;
+    let m = get(&app, "/api/v1/machines", Some(&again)).await;
+    assert_eq!(m.body["machines"], json!([]), "{}", m.text);
+}
+
+/// The mock provider, except that it cannot delete a server.
+struct NoDelete(std::sync::Arc<MockProvider>);
+
+#[async_trait::async_trait]
+impl CloudProvider for NoDelete {
+    fn name(&self) -> &'static str {
+        "mock"
+    }
+    async fn create_server(&self, req: CreateServer) -> Result<ServerInfo, String> {
+        self.0.create_server(req).await
+    }
+    async fn server_status(&self, id: &str) -> Result<ServerStatus, String> {
+        self.0.server_status(id).await
+    }
+    async fn power_off(&self, id: &str) -> Result<(), String> {
+        self.0.power_off(id).await
+    }
+    async fn power_on(&self, id: &str) -> Result<(), String> {
+        self.0.power_on(id).await
+    }
+    async fn reboot(&self, id: &str) -> Result<(), String> {
+        self.0.reboot(id).await
+    }
+    async fn destroy(&self, _: &str) -> Result<(), String> {
+        Err("hetzner 503: service unavailable".into())
+    }
+    async fn create_firewall(&self, req: CreateFirewall) -> Result<String, String> {
+        self.0.create_firewall(req).await
+    }
+    async fn delete_firewall(&self, id: &str) -> Result<(), String> {
+        self.0.delete_firewall(id).await
+    }
+    async fn set_firewall_ssh(&self, id: &str, allow_ssh: bool) -> Result<(), String> {
+        self.0.set_firewall_ssh(id, allow_ssh).await
+    }
+}
+
+#[tokio::test]
+async fn account_close_reports_what_the_provider_could_not_delete() {
+    let mock = std::sync::Arc::new(MockProvider::default());
+    let m2 = mock.clone();
+    let app = TestApp::with(
+        |_| {},
+        move |s| s.provider = Some(std::sync::Arc::new(NoDelete(m2))),
+    );
+    let web = sign_in(&app, "ada@example.com").await;
+    let (iid, _) = ready_instance(&app, &mock, &web, "cloud-ada").await;
+    let r = close_by_cookie(&app, &web, "ada@example.com", true).await;
+    // The account still closes; the server that stayed is named, with the provider's words.
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.body["destroyed"]["instances_destroyed"], 0);
+    assert_eq!(r.body["destroyed"]["subscriptions_cancelled"], 1);
+    let f = &r.body["failures"][0];
+    assert_eq!(f["what"], "instance");
+    assert_eq!(f["id"], iid.as_str());
+    assert_eq!(f["name"], "cloud-ada");
+    assert_eq!(f["server_id"], "1000");
+    assert!(f["error"].as_str().unwrap().contains("503"));
+    assert_eq!(
+        get(&app, "/api/v1/me", Some(&web)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn account_close_waits_for_an_instance_being_created() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+    let id: String = app
+        .state
+        .db
+        .call(|c| {
+            let acct: String = c.query_row(
+                "SELECT id FROM accounts WHERE email = 'ada@example.com'",
+                [],
+                |r| r.get(0),
+            )?;
+            c.execute(
+                "INSERT INTO instances (id, account_id, name, size, region, provider, state, provider_cents, fee_cents, currency, created_at)
+                 VALUES ('i-1', ?1, 'cloud-new', 'cx23', 'fsn1', 'mock', 'creating', 599, 400, 'EUR', 0)",
+                [&acct],
+            )?;
+            Ok(acct)
+        })
+        .await
+        .unwrap();
+    let r = close_by_cookie(&app, &web, "ada@example.com", true).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text);
+    assert_eq!(r.body["error"], "instance_creating");
+    assert!(r.body["message"].as_str().unwrap().contains("cloud-new"));
+    assert!(!id.is_empty());
+    assert_eq!(
+        get(&app, "/api/v1/me", Some(&web)).await.status,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn account_close_legal_pages_render_with_the_draft_banner() {
+    let app = TestApp::new();
+    for (doc, title) in [
+        ("terms", "Terms of Service"),
+        ("privacy", "Privacy notice"),
+        ("refunds", "Refund policy"),
+    ] {
+        let r = get(&app, &format!("/legal/{doc}"), None).await;
+        assert_eq!(r.status, StatusCode::OK, "{doc}");
+        assert!(
+            r.headers[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("text/html")
+        );
+        assert!(
+            r.text
+                .contains(&format!("<title>{title} · Orrery Cloud</title>"))
+        );
+        assert!(r.text.contains("<blockquote class=\"draft\""), "{doc}");
+        assert!(r.text.contains("DRAFT — not confirmed"), "{doc}");
+        assert!(r.text.contains("<h1>Orrery Cloud — "), "{doc}");
+        assert!(r.text.contains("prefers-color-scheme: light"));
+    }
+    let terms = get(&app, "/legal/terms", None).await;
+    assert!(
+        terms
+            .text
+            .contains("<a href=\"/legal/privacy\">Privacy notice</a>")
+    );
+    let r = get(&app, "/legal/cookies", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert!(r.text.contains("/legal/terms"));
+}
+
+/// Sign `/node/auth` over a fresh challenge.
+async fn node_auth_signed(app: &TestApp, sk: &SigningKey, machine_id: &str, bearer: Option<&str>) -> (Resp, Value) {
+    let c = get(app, "/api/v1/node/auth/challenge", None).await;
+    assert_eq!(c.status, StatusCode::OK, "{}", c.text);
+    assert_eq!(c.body["expires_in"], 60);
+    let nonce = c.body["nonce"].as_str().unwrap().to_string();
+    let ts = app.state.now();
+    let sig = sk.sign(orrery_cloud::routes::machines::node_auth_message(&nonce, machine_id, ts).as_bytes());
+    let body = json!({ "machine_id": machine_id, "timestamp": ts, "nonce": nonce,
+                       "signature": b64(&sig.to_bytes()) });
+    (post(app, "/api/v1/node/auth", bearer, body.clone()).await, body)
+}
+
+/// docs/security.md §2.1: a sign-in challenge is single-use and 60 s, bound
+/// to the signature; a stale clock is named; a valid token comes back as is.
+#[tokio::test]
+async fn node_auth_nonce_is_single_use_and_fresh() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "nonce@example.com").await;
+    let (paired, machine_id, sk) = pair_node(&app, &web, "box").await;
+
+    // The token it holds is valid: it comes back unchanged.
+    let (r, body) = node_auth_signed(&app, &sk, &machine_id, Some(&paired)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.body["access_token"], paired.as_str());
+    assert_eq!(r.body["rotated"], false);
+
+    // The same signed body again: the challenge is spent.
+    let again = post(&app, "/api/v1/node/auth", None, body).await;
+    assert_eq!(again.status, StatusCode::UNAUTHORIZED, "{}", again.text);
+    assert!(again.text.contains("challenge"), "{}", again.text);
+
+    // A challenge older than 60 s is refused.
+    let c = get(&app, "/api/v1/node/auth/challenge", None).await;
+    let nonce = c.body["nonce"].as_str().unwrap().to_string();
+    app.state.clock.advance(61);
+    let ts = app.state.now();
+    let sig = sk.sign(orrery_cloud::routes::machines::node_auth_message(&nonce, &machine_id, ts).as_bytes());
+    let late = post(&app, "/api/v1/node/auth", None,
+        json!({ "machine_id": machine_id, "timestamp": ts, "nonce": nonce, "signature": b64(&sig.to_bytes()) })).await;
+    assert_eq!(late.status, StatusCode::UNAUTHORIZED, "{}", late.text);
+    assert!(late.text.contains("older than 60 s"), "{}", late.text);
+
+    // A clock 10 minutes off is told to check the machine clock.
+    let c = get(&app, "/api/v1/node/auth/challenge", None).await;
+    let nonce = c.body["nonce"].as_str().unwrap().to_string();
+    let ts = app.state.now() - 600;
+    let sig = sk.sign(orrery_cloud::routes::machines::node_auth_message(&nonce, &machine_id, ts).as_bytes());
+    let skew = post(&app, "/api/v1/node/auth", None,
+        json!({ "machine_id": machine_id, "timestamp": ts, "nonce": nonce, "signature": b64(&sig.to_bytes()) })).await;
+    assert_eq!(skew.status, StatusCode::BAD_REQUEST, "{}", skew.text);
+    assert_eq!(skew.body["error"], "clock_skew", "{}", skew.text);
+    assert!(skew.text.contains("check the machine clock"), "{}", skew.text);
+
+    // A signature over another nonce is refused.
+    let c = get(&app, "/api/v1/node/auth/challenge", None).await;
+    let ts = app.state.now();
+    let sig = sk.sign(orrery_cloud::routes::machines::node_auth_message("ona_other", &machine_id, ts).as_bytes());
+    let forged = post(&app, "/api/v1/node/auth", None,
+        json!({ "machine_id": machine_id, "timestamp": ts, "nonce": c.body["nonce"], "signature": b64(&sig.to_bytes()) })).await;
+    assert_eq!(forged.status, StatusCode::UNAUTHORIZED, "{}", forged.text);
+
+}
+
+/// docs/security.md §2.1: one live node token per machine; the pre-nonce
+/// form still signs in (one release) but never twice with one signature.
+/// (Apart from the test above: `/node/auth` allows 20 calls a minute.)
+#[tokio::test]
+async fn node_auth_keeps_one_token_per_machine_and_legacy_once() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "one@example.com").await;
+    let (paired, machine_id, sk) = pair_node(&app, &web, "box").await;
+
+    // Lost its token: a new one, and the old one stops working.
+    let (r, _) = node_auth_signed(&app, &sk, &machine_id, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.body["rotated"], true);
+    let fresh = r.body["access_token"].as_str().unwrap().to_string();
+    assert_ne!(fresh, paired);
+    assert_eq!(heartbeat(&app, &paired, json!([])).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(heartbeat(&app, &fresh, json!([])).await.status, StatusCode::OK);
+    // A revoked token presented again does not come back.
+    let (r, _) = node_auth_signed(&app, &sk, &machine_id, Some(&paired)).await;
+    assert_ne!(r.body["access_token"], paired.as_str());
+    let fresh = r.body["access_token"].as_str().unwrap().to_string();
+    // One live node token for the machine, however many sign-ins.
+    for _ in 0..3 {
+        let (r, _) = node_auth_signed(&app, &sk, &machine_id, Some(&fresh)).await;
+        assert_eq!(r.body["access_token"], fresh.as_str());
+    }
+    let mid = machine_id.clone();
+    let live: i64 = app
+        .state
+        .db
+        .call(move |c| {
+            Ok(c.query_row(
+                "SELECT COUNT(*) FROM tokens WHERE scope = 'node' AND machine_id = ?1 AND revoked_at IS NULL",
+                [mid],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(live, 1);
+
+    // The pre-nonce form (one release): accepted with a warning, once.
+    let ts = app.state.now();
+    let sig = sk.sign(format!("orrery-node-auth:{machine_id}:{ts}").as_bytes());
+    let legacy = json!({ "machine_id": machine_id, "timestamp": ts, "signature": b64(&sig.to_bytes()) });
+    let r = post(&app, "/api/v1/node/auth", Some(&fresh), legacy.clone()).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(r.body["warning"].as_str().unwrap().contains("orrery update"), "{}", r.text);
+    let replay = post(&app, "/api/v1/node/auth", None, legacy).await;
+    assert_eq!(replay.status, StatusCode::UNAUTHORIZED, "{}", replay.text);
+    assert!(replay.text.contains("already used"), "{}", replay.text);
+}
+
+/// Migration 0004 keeps, per machine, the node token used last and revokes
+/// the duplicates earlier sign-ins left behind.
+#[tokio::test]
+async fn node_auth_migration_revokes_duplicate_node_tokens() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "dups@example.com").await;
+    let (paired, machine_id, _) = pair_node(&app, &web, "box").await;
+    let mid = machine_id.clone();
+    app.state
+        .db
+        .call(move |c| {
+            let acct: String = c.query_row("SELECT account_id FROM machines WHERE id = ?1", [&mid], |r| r.get(0))?;
+            for (i, used) in [(1, Some(10)), (2, None)] {
+                c.execute(
+                    "INSERT INTO tokens (id, hash, account_id, scope, machine_id, label, created_at, last_used_at)
+                     VALUES (?1, ?2, ?3, 'node', ?4, 'node-auth', ?5, ?6)",
+                    rusqlite::params![format!("dup-{i}"), format!("hash-{i}"), acct, mid, i, used],
+                )?;
+            }
+            // The paired token is the one the node uses.
+            c.execute("UPDATE tokens SET last_used_at = 1000000 WHERE label IS NOT 'node-auth' AND machine_id = ?1", [&mid])?;
+            let sql = include_str!("../migrations/0004_node_auth.sql");
+            c.execute_batch(&sql[sql.find("UPDATE tokens").unwrap()..])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert_eq!(heartbeat(&app, &paired, json!([])).await.status, StatusCode::OK);
+    let mid = machine_id.clone();
+    let live: i64 = app
+        .state
+        .db
+        .call(move |c| {
+            Ok(c.query_row(
+                "SELECT COUNT(*) FROM tokens WHERE scope = 'node' AND machine_id = ?1 AND revoked_at IS NULL",
+                [mid],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(live, 1);
+}

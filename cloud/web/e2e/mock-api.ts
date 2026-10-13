@@ -197,6 +197,13 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
       st.signedIn = false;
       return route.fulfill({ status: 204, body: "" });
     }
+    // Close the account: the email typed exactly (any case), as cloud/server checks it.
+    if (path === "/account" && method === "DELETE") {
+      if (String(body?.["confirm"] ?? "").trim().toLowerCase() !== "kouji.dev1@example.com")
+        return err(400, "confirm_mismatch", "type the account's email exactly in `confirm` to close the account; nothing changed");
+      st.signedIn = false;
+      return json(200, { closed: true, destroyed: { instances: 1, instances_destroyed: 1, machines: 3 }, failures: [], kept: "database backups keep these rows until they rotate out (14 days)" });
+    }
     if (path === "/instances/sizes") return json(200, { ...SIZES, display_currency: st.currency, sizes: SIZES.sizes.map((z) => ({ ...z, display: shownIn(st.currency, z.total_cents) })) });
     if (!st.signedIn) return err(401, "unauthorized", "Sign in to continue.");
 

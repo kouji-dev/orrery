@@ -2,6 +2,7 @@ import { Injectable, InjectionToken, inject } from "@angular/core";
 
 import type {
   Billing,
+  CloseAccountResult,
   ConfigLayer,
   Instance,
   KeyWrite,
@@ -117,6 +118,10 @@ export class CloudApi {
   /** The display currency and the name. Answers the new `/me`. */
   updateMe(patch: { display_currency?: string; name?: string }): Promise<Me> {
     return this.call("PATCH", "/me", patch);
+  }
+  /** Close the account: `confirm` is its email (or GitHub login). The cookie is cleared in the answer. */
+  closeAccount(confirm: string): Promise<CloseAccountResult> {
+    return this.call("DELETE", "/account", { confirm });
   }
   async logout(): Promise<void> {
     await this.call("POST", "/auth/logout");

@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { Router } from "@angular/router";
 import {
   KjButtonComponent,
+  KjDialogService,
   KjOptionComponent,
   KjSelectComponent,
   KjTabComponent,
@@ -19,6 +20,7 @@ import { NOTIFY, QUIET } from "../lib/catalog";
 import { boolKey, keyMap } from "../lib/config";
 import { ago, shortDate, shownMonthly } from "../lib/format";
 import { totalMonthly } from "../lib/views";
+import { CloseAccountDialogComponent } from "../shell/close-account.component";
 import { CloudStore } from "../state/cloud.store";
 import { LayoutService } from "../state/layout";
 import { Pwa } from "../state/pwa";
@@ -63,7 +65,8 @@ export function validTime(t: string): boolean {
  * Settings (design/CloudApp-13; on the phone, design/PhoneApp-14): instances
  * and billing with the card on file, the display currency, the relay,
  * notifications and quiet hours (`notify.*`, saved in one batch), this
- * device's push and install, SSH keys, and the screens signed in.
+ * device's push and install, SSH keys, the screens signed in, and the
+ * account: the legal texts (`/legal/*`, served by cloud/server) and closing it.
  */
 @Component({
   selector: "cw-settings-page",
@@ -130,6 +133,10 @@ export function validTime(t: string): boolean {
         <div class="p-row"><span class="muted">Encryption</span><span class="push ink2">{{ secure() ? 'TLS to the relay' : 'no TLS (local)' }}</span></div>
         <div class="p-row"><span class="muted">Signed in</span><span class="push ink2 trunc">{{ signedInAs() }}</span></div>
         <div class="p-pad"><kj-button kjVariant="danger-soft" class="full big" (click)="signOut()">Sign out of this device</kj-button></div>
+        <div class="p-eyebrow">Account</div>
+        <div class="p-row legal-links"><a href="/legal/terms">Terms</a><a href="/legal/privacy">Privacy</a><a href="/legal/refunds">Refunds</a></div>
+        <div class="p-row tall"><span class="grow col"><span>Close account</span><span class="p-sub">Destroys your instances, stops billing, deletes your data</span></span>
+          <kj-button kjVariant="danger" (click)="openClose()">Close…</kj-button></div>
       </div>
     } @else {
       <div class="page-head">
@@ -243,6 +250,18 @@ export function validTime(t: string): boolean {
             </div>
           }
         </section>
+
+        <section class="cw-card set-card tight set-wide" id="account" aria-label="Account">
+          <span class="eyebrow small">Account</span>
+          <div class="set-row legal-links">
+            <i kjIcon="info" class="ico-15 muted"></i>
+            <a href="/legal/terms">Terms of Service</a><a href="/legal/privacy">Privacy notice</a><a href="/legal/refunds">Refund policy</a>
+          </div>
+          <div class="set-row tall">
+            <div class="col grow"><span>Close account</span><span class="small muted">Destroys your instances, stops billing and deletes your account data. Code on your own computers is untouched.</span></div>
+            <kj-button kjVariant="danger" (click)="openClose()">Close account…</kj-button>
+          </div>
+        </section>
       </div>
     }
   `,
@@ -258,6 +277,7 @@ export class SettingsPage {
   private readonly api = inject(CloudApi);
   private readonly toasts = inject(Toasts);
   private readonly router = inject(Router);
+  private readonly dialog = inject(KjDialogService);
   protected readonly QUIET_KEY = QUIET_KEY;
   protected readonly validTime = validTime;
   protected readonly themes: { id: ThemePref; label: string }[] = [
@@ -462,6 +482,11 @@ export class SettingsPage {
     } catch (e) {
       this.toasts.error(errorText(e));
     }
+  }
+
+  /** The close-account dialog; it signs out and goes to sign-in itself. */
+  protected openClose(): void {
+    this.dialog.open(CloseAccountDialogComponent, { alert: true });
   }
 
   async signOut(): Promise<void> {
