@@ -6,11 +6,9 @@ import {
   input,
   signal,
 } from "@angular/core";
+import { OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
-import { StatusDotComponent } from "../shared/status-dot.component";
-import { ToolBadgeComponent } from "../shared/tool-badge.component";
 import { STATUS_META } from "../utils";
 import { KjProgressBarComponent } from "@kouji-ui/components";
 
@@ -22,7 +20,7 @@ import { KjProgressBarComponent } from "@kouji-ui/components";
 @Component({
   selector: "app-agent-strip",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, StatusDotComponent, ToolBadgeComponent, KjProgressBarComponent],
+  imports: [OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent, KjProgressBarComponent],
   template: `
     @if (agent(); as ag) {
       @let m = meta();
@@ -38,7 +36,7 @@ import { KjProgressBarComponent } from "@kouji-ui/components";
       >
         <!-- row 1: badge + name + pill + enter icon -->
         <div style="display:flex;align-items:center;gap:var(--sp-3);min-width:0">
-          <app-tool-badge [tool]="ag.tool" [size]="17" />
+          <orr-tool-badge [tool]="ag.tool" [size]="17" />
           <h4 class="trunc" style="flex:0 1 auto">{{ ag.name }}</h4>
           <span
             class="chip up"
@@ -47,9 +45,9 @@ import { KjProgressBarComponent } from "@kouji-ui/components";
             [style.border]="'1px solid color-mix(in oklch, ' + m.color + ', transparent 62%)'"
             [style.background]="'color-mix(in oklch, ' + m.color + ', transparent 88%)'"
           >
-            <app-status-dot [status]="ag.status" />{{ m.label }}
+            <orr-dot [state]="ag.status" [pulse]="(ag.status) === 'running'" />{{ m.label }}
           </span>
-          <app-icon
+          <orr-icon
             name="enter"
             size="sm"
             [color]="hovered() ? m.color : 'var(--ink-4)'"
@@ -69,14 +67,14 @@ import { KjProgressBarComponent } from "@kouji-ui/components";
         <div class="tnum" style="display:flex;align-items:center;gap:var(--sp-3);color:var(--ink-3)">
           @if (ag.status === 'blocked' && ag.blockReason) {
             <span style="display:flex;align-items:center;gap:var(--sp-2);min-width:0;overflow:hidden" [style.color]="'var(--code-del-ink)'">
-              <app-icon size="md" name="flag" style="flex:none" />
+              <orr-icon size="md" name="flag" style="flex:none" />
               <span class="trunc">{{ ag.blockReason }}</span>
             </span>
           } @else {
             <span class="trunc">{{ ag.branch.replace('agent/', '') }}</span>
           }
           <span style="margin-left:auto;display:flex;gap:var(--sp-2);flex:none;color:var(--ink-4)">
-            <app-icon size="md" name="commit" />{{ ag.commits }}
+            <orr-icon size="md" name="commit" />{{ ag.commits }}
           </span>
         </div>
       </div>

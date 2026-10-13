@@ -1,6 +1,6 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, effect, inject } from "@angular/core";
 import { AgentWorkStore } from "../agents/agent-work.store";
-import { IconComponent } from "../shared/icon.component";
 import { ScopeBarComponent } from "../shared/scope-bar.component";
 import { ScopeSelection } from "../shared/scope";
 import { BranchesPanelComponent } from "./branches-panel.component";
@@ -20,7 +20,7 @@ import { KjButtonComponent, KjTabComponent, KjTabListComponent, KjTabsComponent 
 @Component({
   selector: "app-tool-window",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, CommitGraphPanelComponent, BranchesPanelComponent, LocalHistoryPanelComponent, KjButtonComponent, KjTabsComponent, KjTabListComponent, KjTabComponent, ScopeBarComponent],
+  imports: [OrrIconComponent, CommitGraphPanelComponent, BranchesPanelComponent, LocalHistoryPanelComponent, KjButtonComponent, KjTabsComponent, KjTabListComponent, KjTabComponent, ScopeBarComponent],
   providers: [ScopeSelection],
   template: `
     <!-- resize grip (absolute — sits over the top hairline) -->
@@ -32,7 +32,7 @@ import { KjButtonComponent, KjTabComponent, KjTabListComponent, KjTabsComponent 
         @for (p of panels; track p.kind) {
           @let on = p.kind === tw.panel();
           <kj-tab [value]="p.kind">
-            <app-icon [name]="p.icon" size="sm" [color]="on ? 'var(--ui-ink)' : null" />{{ p.label }}
+            <orr-icon [name]="p.icon" size="sm" [color]="on ? 'var(--ui-ink)' : null" />{{ p.label }}
           </kj-tab>
         }
       </kj-tab-list>
@@ -41,7 +41,7 @@ import { KjButtonComponent, KjTabComponent, KjTabListComponent, KjTabsComponent 
       <div style="margin-left:auto;display:flex;align-items:center;gap:var(--sp-3);padding-left:var(--sp-5)">
         <app-scope-bar [scope]="scope" />
         <button kjButton class="pane-btn" (click)="tw.close()" title="Hide tool window" style="align-self:center">
-          <app-icon name="x" size="sm" />
+          <orr-icon name="x" size="sm" />
         </button>
       </div>
     </kj-tabs>

@@ -5,7 +5,7 @@ import {
   output,
   signal,
 } from "@angular/core";
-import { IconComponent } from "../shared/icon.component";
+import { OrrIconComponent } from "@orrery/ui";
 import { KjTagComponent, KjTagRemoveComponent } from "@kouji-ui/components";
 
 /**
@@ -19,7 +19,7 @@ import { KjTagComponent, KjTagRemoveComponent } from "@kouji-ui/components";
 @Component({
   selector: "app-tag",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjTagComponent, KjTagRemoveComponent],
+  imports: [OrrIconComponent, KjTagComponent, KjTagRemoveComponent],
   template: `
     @let on = active();
     @let h = hovered() && clickable();
@@ -38,7 +38,7 @@ import { KjTagComponent, KjTagRemoveComponent } from "@kouji-ui/components";
       class="chip"
       style="flex:none;max-width: round(calc(170px * var(--density)), 1px);font-family:var(--font-mono);line-height:1;letter-spacing:0.01em;user-select:none;transition:background .12s,border-color .12s,color .12s"
     >
-      <app-icon size="sm" name="tag" style="flex:none;opacity:0.65" />
+      <orr-icon size="sm" name="tag" style="flex:none;opacity:0.65" />
       <span class="trunc">{{ name() }}</span>
       @if (removable()) {
         <kj-tag-remove
@@ -47,7 +47,7 @@ import { KjTagComponent, KjTagRemoveComponent } from "@kouji-ui/components";
           (click)="$event.stopPropagation()"
           style="display:grid;place-items:center;cursor:pointer;color:var(--ink-4);padding:0;width:var(--sp-6);height:var(--sp-6);border-radius:4px;flex:none"
         >
-          <app-icon size="sm" name="x" />
+          <orr-icon size="sm" name="x" />
         </kj-tag-remove>
       }
     </kj-tag>

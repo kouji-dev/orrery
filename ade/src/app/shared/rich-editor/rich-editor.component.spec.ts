@@ -1,8 +1,8 @@
+import { IconComponent } from "@orrery/ui";
 import { Component, SecurityContext, provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { DomSanitizer } from "@angular/platform-browser";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
-import { IconComponent } from "../icon.component";
 import {
   $createParagraphNode,
   $createTextNode,
@@ -351,7 +351,7 @@ describe("rich-editor block style + merge rule", () => {
 //     above, and the AOT app build/E2E. Sanitization is verified directly
 //     against Angular's DomSanitizer (the exact engine `[innerHTML]` uses),
 //     which needs no input wiring.
-@Component({ selector: "app-icon", template: "", inputs: ["name", "size", "px", "color"] })
+@Component({ selector: "orr-icon", template: "", inputs: ["name", "size", "px", "color"] })
 class IconStub {}
 
 // ── Editor mounts + tears down without error ──────────────────────────────────

@@ -13,12 +13,11 @@ import {
   untracked,
   viewChild,
 } from "@angular/core";
+import { OrrIconComponent, OrrDotComponent } from "@orrery/ui";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { ProjectActionsService } from "../projects/project-actions.service";
-import { IconComponent } from "../shared/icon.component";
 import { LookupScopeStore } from "../shared/scope";
 import { ScopeBarComponent } from "../shared/scope-bar.component";
-import { StatusDotComponent } from "../shared/status-dot.component";
 import { TicketsStore } from "../stores/tickets.store";
 import { ToolWindowStore } from "../tool-window/tool-window.store";
 import { UiStore } from "../ui/ui.store";
@@ -89,8 +88,8 @@ const MAX_FILE_ROOTS = 8;
   selector: "app-search-everywhere",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    IconComponent,
-    StatusDotComponent,
+    OrrIconComponent,
+    OrrDotComponent,
     OverlayShellComponent,
     OverlayFooterComponent,
     ScopeBarComponent,
@@ -100,7 +99,7 @@ const MAX_FILE_ROOTS = 8;
   template: `
     <app-overlay-shell [width]="720" top="9vh" label="Search everywhere" (closed)="registry.close()">
       <div class="pane-head" style="gap:var(--sp-5);padding:var(--sp-6) var(--sp-7)">
-        <app-icon name="search" color="var(--ui-ink)" />
+        <orr-icon name="search" color="var(--ui-ink)" />
         <input
           #inp
           [value]="q()"
@@ -141,12 +140,12 @@ const MAX_FILE_ROOTS = 8;
             <span style="color:var(--st-blocked)">{{ err }}</span>
           } @else {
             <span style="display:flex;align-items:center;gap:var(--sp-3);color:var(--st-running)">
-              <span class="dot running" style="background:var(--st-running)"></span>{{ st }}
+              <span class="o-dot o-dot--running o-dot--pulse" style="background:var(--st-running)"></span>{{ st }}
             </span>
           }
           @if (busy()) {
             <kj-button kjVariant="outline" style="margin-left:auto" (click)="stop()">
-              <app-icon size="md" name="stop" />Stop
+              <orr-icon size="md" name="stop" />Stop
             </kj-button>
           }
         </div>
@@ -165,7 +164,7 @@ const MAX_FILE_ROOTS = 8;
               style="display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-3) var(--sp-7) var(--sp-2);position:sticky;top:0;z-index:1;background:var(--panel)"
               [style.border-top]="row.first ? 'none' : '1px solid var(--hair)'"
             >
-              <app-icon size="md" [name]="row.head.icon" [color]="row.head.color" />
+              <orr-icon size="md" [name]="row.head.icon" [color]="row.head.color" />
               <span class="up" style="color:var(--ink-3)">{{ row.head.name }}</span>
               @if (row.head.path) {
                 <span class="trunc" style="font-size:var(--fs-meta);color:var(--ink-4);flex:1">{{ row.head.path }}</span>
@@ -185,7 +184,7 @@ const MAX_FILE_ROOTS = 8;
               (click)="open(i)"
               (mouseenter)="sel.set(i)"
             >
-              <app-icon [name]="r.it.icon" size="sm" />
+              <orr-icon [name]="r.it.icon" size="sm" />
               <span class="nm">
                 @for (s of r.segs; track $index) {
                   @if (s.hit) { <b style="color:var(--ui-ink);font-weight:var(--fw-medium)">{{ s.t }}</b> } @else { <span>{{ s.t }}</span> }
@@ -205,7 +204,7 @@ const MAX_FILE_ROOTS = 8;
             [style.color]="r.it.danger ? 'var(--st-blocked)' : 'inherit'"
             style="display:flex;align-items:center;gap:var(--sp-5);padding:var(--sp-3) var(--sp-7);cursor:pointer"
           >
-            <app-icon [name]="r.it.icon" size="sm" [color]="sel() === i ? 'var(--ui-ink)' : 'var(--ink-3)'" />
+            <orr-icon [name]="r.it.icon" size="sm" [color]="sel() === i ? 'var(--ui-ink)' : 'var(--ink-3)'" />
             <span class="trunc" style="flex:none;max-width:52%">
               @for (s of r.segs; track $index) {
                 @if (s.hit) { <b style="color:var(--ui-ink);font-weight:var(--fw-medium)">{{ s.t }}</b> } @else { <span>{{ s.t }}</span> }
@@ -214,7 +213,7 @@ const MAX_FILE_ROOTS = 8;
             @if (r.it.sub) {
               <span class="trunc" style="color:var(--ink-4);flex:1">{{ r.it.sub }}</span>
             }
-            @if (r.it.status) { <app-status-dot [status]="r.it.status!" /> }
+            @if (r.it.status) { <orr-dot [state]="r.it.status!" [pulse]="(r.it.status!) === 'running'" /> }
             @if (r.it.meta) { <kj-badge style="--kj-badge-font-size:var(--fs-badge)">{{ r.it.meta }}</kj-badge> }
           </div>
           }

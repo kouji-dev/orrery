@@ -8,8 +8,8 @@ import {
   signal,
   viewChild,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import { PeekOverlayComponent } from "../notifications/peek-overlay.component";
-import { IconComponent } from "../shared/icon.component";
 import { fileName } from "../utils";
 import { CommandRegistryService } from "./command-registry.service";
 import { EditorNavService } from "./editor-nav.service";
@@ -36,7 +36,7 @@ import { KjBadgeComponent, KjCommandGroupComponent, KjCommandItemComponent, KjCo
   selector: "app-command-palette",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    IconComponent,
+    OrrIconComponent,
     KjKbdComponent,
     KjCommandPaletteComponent,
     KjCommandGroupComponent,
@@ -66,7 +66,7 @@ import { KjBadgeComponent, KjCommandGroupComponent, KjCommandItemComponent, KjCo
               [kjShortcut]="it.c.kbd ?? null"
               [class.danger]="it.c.danger"
             >
-              <app-icon [name]="it.c.icon" size="sm" color="var(--ink-3)" />
+              <orr-icon [name]="it.c.icon" size="sm" color="var(--ink-3)" />
               <span class="orr-cmd-label orr-cmd-grow">
                 @for (s of it.segs; track $index) {
                   @if (s.hit) { <b>{{ s.t }}</b> } @else { <span>{{ s.t }}</span> }
@@ -158,11 +158,11 @@ export class CommandPaletteComponent {
 @Component({
   selector: "app-goto-line-overlay",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, OverlayShellComponent, KjBadgeComponent],
+  imports: [OrrIconComponent, OverlayShellComponent, KjBadgeComponent],
   template: `
     <app-overlay-shell [width]="380" top="20vh" label="Go to line" (closed)="registry.close()">
       <div style="display:flex;align-items:center;gap:var(--sp-5);padding:var(--sp-6) var(--sp-7);border-bottom:1px solid var(--hair);flex:none">
-        <app-icon name="enter" color="var(--ui-ink)" />
+        <orr-icon name="enter" color="var(--ui-ink)" />
         <input
           #inp
           [value]="v()"

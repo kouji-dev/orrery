@@ -1,8 +1,8 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from "@angular/core";
 import { AgentNotification } from "../models";
 import { NotificationService } from "./notification.service";
 import { QuestionStepperComponent } from "./question-stepper.component";
-import { IconComponent } from "../shared/icon.component";
 import { KjButtonComponent } from "@kouji-ui/components";
 
 // The adaptive presentation chosen for a card from its content + kind. The icon
@@ -32,13 +32,13 @@ interface Presentation {
 @Component({
   selector: "app-notification-card",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, QuestionStepperComponent, KjButtonComponent],
+  imports: [OrrIconComponent, QuestionStepperComponent, KjButtonComponent],
   template: `
     @let n = notification();
     @let p = presentation();
     @let pending = n.status === 'pending';
     <div [style.opacity]="pending ? 1 : 0.55" style="padding:var(--sp-5) var(--sp-6);border-bottom:1px solid var(--hair);display:flex;gap:var(--sp-4)">
-      <app-icon [name]="p.icon" size="sm" [color]="p.color" style="flex:none;margin-top:1px" />
+      <orr-icon [name]="p.icon" size="sm" [color]="p.color" style="flex:none;margin-top:1px" />
       <div style="flex:1;min-width:0">
         <!-- body: click anywhere on the text region to open the agent terminal -->
         <div style="cursor:pointer" title="Open agent terminal" (click)="openTerminal(n)">
@@ -105,19 +105,19 @@ interface Presentation {
           <div style="display:flex;flex-wrap:wrap;gap:var(--sp-3);margin-top:var(--sp-4)" (click)="$event.stopPropagation()">
             @switch (n.kind) {
               @case ('permission') {
-                <kj-button kjVariant="default" (click)="notifications.accept(n)"><app-icon name="check" size="sm" />Accept</kj-button>
-                <kj-button kjVariant="outline" (click)="notifications.reject(n)"><app-icon name="x" size="sm" />Reject</kj-button>
-                <kj-button kjVariant="outline" (click)="navigate.emit(); notifications.open(n)"><app-icon name="terminal" size="sm" />Terminal</kj-button>
+                <kj-button kjVariant="default" (click)="notifications.accept(n)"><orr-icon name="check" size="sm" />Accept</kj-button>
+                <kj-button kjVariant="outline" (click)="notifications.reject(n)"><orr-icon name="x" size="sm" />Reject</kj-button>
+                <kj-button kjVariant="outline" (click)="navigate.emit(); notifications.open(n)"><orr-icon name="terminal" size="sm" />Terminal</kj-button>
               }
               @case ('question') {
                 <!-- question with NO options to render → primary Terminal answer +
                      Dismiss. (Option-bearing questions show the stepper inline.) -->
-                <kj-button kjVariant="default" (click)="navigate.emit(); notifications.open(n)"><app-icon name="terminal" size="sm" />Answer in terminal</kj-button>
+                <kj-button kjVariant="default" (click)="navigate.emit(); notifications.open(n)"><orr-icon name="terminal" size="sm" />Answer in terminal</kj-button>
                 <kj-button kjVariant="outline" (click)="notifications.dismiss(n)">Dismiss</kj-button>
               }
               @case ('done') {
-                <kj-button kjVariant="default" (click)="notifications.push(n)"><app-icon name="push" size="sm" />Push</kj-button>
-                <kj-button kjVariant="outline" (click)="navigate.emit(); notifications.review(n)"><app-icon name="diff" size="sm" />Review diff</kj-button>
+                <kj-button kjVariant="default" (click)="notifications.push(n)"><orr-icon name="push" size="sm" />Push</kj-button>
+                <kj-button kjVariant="outline" (click)="navigate.emit(); notifications.review(n)"><orr-icon name="diff" size="sm" />Review diff</kj-button>
                 <kj-button kjVariant="outline" (click)="notifications.dismiss(n)">Dismiss</kj-button>
               }
             }

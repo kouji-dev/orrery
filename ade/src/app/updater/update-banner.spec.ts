@@ -3,17 +3,17 @@
  * the app back on a new build digests every release skipped.
  */
 
+import { OrrIconComponent } from "@orrery/ui";
 import { Component, provideZonelessChangeDetection, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { SettingsStore } from "../settings/settings.store";
-import { IconComponent } from "../shared/icon.component";
 import { ChangelogService } from "./changelog.service";
 import { UpdateBannerComponent } from "./update-banner.component";
 import { digestFrom } from "./update-digest.service";
 
-@Component({ selector: "app-icon", template: "", inputs: ["name", "size", "px", "color"] })
+@Component({ selector: "orr-icon", template: "", inputs: ["name", "size", "px", "color"] })
 class IconStub {}
 
 describe("UpdateBannerComponent", () => {
@@ -27,7 +27,7 @@ describe("UpdateBannerComponent", () => {
       updateForCard: signal({ version: "0.9.4" }),
     };
     TestBed.configureTestingModule({ imports: [UpdateBannerComponent], providers: [provideZonelessChangeDetection(), { provide: SettingsStore, useValue: store }] });
-    TestBed.overrideComponent(UpdateBannerComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(UpdateBannerComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
     const f = TestBed.createComponent(UpdateBannerComponent);
     f.detectChanges();
     return { f, store, el: f.nativeElement as HTMLElement };

@@ -5,6 +5,7 @@
  * no network, no model.
  */
 
+import { OrrIconComponent, OrrDotComponent } from "@orrery/ui";
 import type { ChatHead } from "@orrery/chat";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -15,8 +16,6 @@ import { TestBed } from "@angular/core/testing";
 import { AguiSession, type Frame, conformance } from "@orrery/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { IconComponent } from "../shared/icon.component";
-import { StatusDotComponent } from "../shared/status-dot.component";
 import { ProjectsStore } from "../stores/projects.store";
 import { UiStore } from "../ui/ui.store";
 import { HARNESS_BACKEND } from "./harness-backend";
@@ -24,7 +23,8 @@ import { HarnessChatPanelComponent } from "./harness-chat-panel.component";
 import { HarnessChatService } from "./harness-chat.service";
 import { FixtureHarnessBackend, type HarnessFixture } from "./fixture-backend";
 import { NodeIpcTransport } from "./node-transport";
-import { SessionChangesComponent, fileEdits, lineDiffRows } from "./session-changes.component";
+import { SessionChangesComponent, chatRows, fileEdits } from "./session-changes.component";
+import { diffLines } from "@orrery/ui";
 import { HarnessSessionPickerComponent } from "./session-picker.component";
 import { CloudMachinesComponent } from "../cloud/cloud-machines.component";
 import { CloudSignInComponent } from "../cloud/cloud-sign-in.component";
@@ -220,14 +220,14 @@ describe("HarnessChatService", () => {
   });
 });
 
-@Component({ selector: "app-icon", template: "" })
+@Component({ selector: "orr-icon", template: "" })
 class IconStub {
   readonly name = input<string>("");
   readonly size = input<string>("");
   readonly color = input<string | null>(null);
 }
 
-@Component({ selector: "app-status-dot", template: "" })
+@Component({ selector: "orr-dot", template: "" })
 class DotStub {
   readonly status = input<string>("idle");
 }
@@ -254,14 +254,14 @@ describe("chat panel", () => {
         },
       ],
     });
-    TestBed.overrideComponent(HarnessChatPanelComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
-    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(HarnessChatPanelComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
     TestBed.overrideComponent(HarnessSessionPickerComponent, {
-      remove: { imports: [IconComponent, StatusDotComponent] },
+      remove: { imports: [OrrIconComponent, OrrDotComponent] },
       add: { imports: [IconStub, DotStub] },
     });
-    TestBed.overrideComponent(CloudMachinesComponent, { remove: { imports: [IconComponent, StatusDotComponent] }, add: { imports: [IconStub, DotStub] } });
-    TestBed.overrideComponent(CloudSignInComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(CloudMachinesComponent, { remove: { imports: [OrrIconComponent, OrrDotComponent] }, add: { imports: [IconStub, DotStub] } });
+    TestBed.overrideComponent(CloudSignInComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
     ui = TestBed.inject(UiStore);
     const tabId = ui.openChat();
     const f = TestBed.createComponent(HarnessChatPanelComponent);
@@ -480,8 +480,8 @@ describe("chat panel", () => {
         { provide: DeckService, useValue: { changesRequest, chatHead } },
       ],
     });
-    TestBed.overrideComponent(HarnessChatPanelComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
-    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(HarnessChatPanelComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
     const f = TestBed.createComponent(HarnessChatPanelComponent);
     f.componentRef.setInput("session", { via: "local", address: "api-refactor" });
     await render(f);
@@ -506,8 +506,8 @@ describe("chat panel", () => {
         { provide: DeckService, useValue: { changesRequest, chatHead } },
       ],
     });
-    TestBed.overrideComponent(HarnessChatPanelComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
-    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(HarnessChatPanelComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
     const f = TestBed.createComponent(HarnessChatPanelComponent);
     f.componentRef.setInput("session", { via: "local", address: "api-refactor" });
     await render(f);
@@ -543,11 +543,11 @@ describe("fileEdits", () => {
   });
 });
 
-describe("lineDiffRows", () => {
+describe("chatRows", () => {
   it("draws hunks with context, numbered as a unified diff", () => {
     const before = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].join("\n") + "\n";
     const after = ["a", "b", "c", "D", "e", "f", "g", "h", "i", "j", "k"].join("\n") + "\n";
-    const rows = lineDiffRows(before, after, 1);
+    const rows = chatRows(diffLines(before, after, 1));
     expect(rows.map((r) => `${r.sign}${r.n} ${r.text}`)).toEqual([
       "@ @@ -3,3 +3,3 @@",
       " 3 c",
@@ -558,7 +558,7 @@ describe("lineDiffRows", () => {
       " 10 j",
       "+11 k",
     ]);
-    expect(lineDiffRows("x\n", "x\r\n")).toEqual([]);
-    expect(lineDiffRows("", "new\n").map((r) => r.text)).toEqual(["@@ -0,0 +1,1 @@", "new"]);
+    expect(chatRows(diffLines("x\n", "x\r\n"))).toEqual([]);
+    expect(chatRows(diffLines("", "new\n")).map((r) => r.text)).toEqual(["@@ -0,0 +1,1 @@", "new"]);
   });
 });

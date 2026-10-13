@@ -1,11 +1,9 @@
+import { OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, viewChild } from "@angular/core";
 import { KjButtonComponent, KjSkeletonComponent } from "@kouji-ui/components";
 
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { HarnessChatPanelComponent } from "../harness-chat/harness-chat-panel.component";
-import { IconComponent } from "../shared/icon.component";
-import { StatusDotComponent } from "../shared/status-dot.component";
-import { ToolBadgeComponent } from "../shared/tool-badge.component";
 import { UiStore } from "../ui/ui.store";
 import { fmtDur, fmtSince } from "../utils";
 import { TerminalComponent } from "../workspace/terminal.component";
@@ -26,7 +24,7 @@ import { DeckService } from "./deck.service";
 @Component({
   selector: "app-deck",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, StatusDotComponent, ToolBadgeComponent, KjButtonComponent, KjSkeletonComponent, TerminalComponent, HarnessChatPanelComponent, AgentChangesComponent],
+  imports: [OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent, KjButtonComponent, KjSkeletonComponent, TerminalComponent, HarnessChatPanelComponent, AgentChangesComponent],
   host: { class: "deck", "data-testid": "deck" },
   template: `
     <aside class="deck-rail" aria-label="Agents">
@@ -51,15 +49,15 @@ import { DeckService } from "./deck.service";
               (click)="deck.select(c.id)"
               (dblclick)="deck.openInIde(c)"
             >
-              <app-status-dot [status]="c.status" />
+              <orr-dot [state]="c.status" [pulse]="(c.status) === 'running'" />
               <span class="deck-body">
                 <span class="deck-top">
                   <span class="deck-name trunc">{{ c.name }}</span>
                   <span class="deck-machine" [title]="c.machine === 'local' ? 'local · this machine' : c.machine + ' · through the relay'">
-                    <app-icon [name]="c.machine === 'local' ? 'cpu' : 'globe'" size="sm" />
+                    <orr-icon [name]="c.machine === 'local' ? 'cpu' : 'globe'" size="sm" />
                     @if (c.machine !== 'local') { <span class="trunc">{{ c.machine }}</span> }
                   </span>
-                  <app-tool-badge [tool]="c.tool" [size]="13" />
+                  <orr-tool-badge [tool]="c.tool" [size]="13" />
                 </span>
                 <span class="deck-meta">
                   <span class="trunc">{{ c.model }}</span>
@@ -83,12 +81,12 @@ import { DeckService } from "./deck.service";
         } @empty {
           <div class="deck-empty">
             <span>No agents yet. Spawn one, or start a harness session.</span>
-            <kj-button kjVariant="outline" kjSize="sm" (click)="ui.openChat()"><app-icon name="chat" size="sm" /> New harness session</kj-button>
+            <kj-button kjVariant="outline" kjSize="sm" (click)="ui.openChat()"><orr-icon name="chat" size="sm" /> New harness session</kj-button>
           </div>
         }
       </div>
       <div class="deck-foot">
-        <kj-button kjVariant="default" kjSize="sm" class="deck-spawn" data-testid="deck-spawn" (click)="deck.spawn()"><app-icon name="plus" size="sm" /> Spawn</kj-button>
+        <kj-button kjVariant="default" kjSize="sm" class="deck-spawn" data-testid="deck-spawn" (click)="deck.spawn()"><orr-icon name="plus" size="sm" /> Spawn</kj-button>
         <span class="deck-hint">j / k walk · {{ altN }} next blocked</span>
       </div>
     </aside>
@@ -96,7 +94,7 @@ import { DeckService } from "./deck.service";
     <section class="deck-detail" aria-label="Conversation">
       @if (deck.current(); as c) {
         <header class="deck-head" data-testid="deck-head">
-          <app-status-dot [status]="c.status" />
+          <orr-dot [state]="c.status" [pulse]="(c.status) === 'running'" />
           <b class="deck-state">{{ label[c.status] }}</b>
           <span class="trunc deck-where">{{ c.group }}@if (c.branch) { · {{ c.branch }} }</span>
           <span class="tnum deck-el">{{ elapsed(c) }}</span>
@@ -112,23 +110,23 @@ import { DeckService } from "./deck.service";
           }
           @if (c.setup) { <span class="chip chip-sm deck-setup" [attr.data-failed]="c.setup === 'setup failed' ? '' : null">{{ c.setup }}</span> }
           <span class="chip chip-sm deck-at" [title]="c.machine === 'local' ? 'local · this machine' : c.machine + ' · through the relay'">
-            <app-icon [name]="c.machine === 'local' ? 'cpu' : 'globe'" size="sm" />{{ c.machine === 'local' ? 'local' : c.machine }}
+            <orr-icon [name]="c.machine === 'local' ? 'cpu' : 'globe'" size="sm" />{{ c.machine === 'local' ? 'local' : c.machine }}
           </span>
         </header>
         <div class="deck-tools" role="toolbar" aria-label="Agent actions">
           @if (c.agentId) {
             @let t = deck.totals(c);
             <kj-button kjVariant="outline" kjSize="sm" data-testid="deck-open-changes" [attr.aria-pressed]="deck.showsAgentChanges(c)" (click)="deck.showsAgentChanges(c) ? deck.closeAgentChanges() : deck.openAgentChanges(c)" title="Review this agent's changes here">
-              <app-icon name="diff" size="sm" /> Changes @if (t) { <span class="chip chip-sm">{{ t.files }}</span> }
+              <orr-icon name="diff" size="sm" /> Changes @if (t) { <span class="chip chip-sm">{{ t.files }}</span> }
             </kj-button>
           } @else if (c.chat) {
             @let t = deck.totals(c);
             <kj-button kjVariant="outline" kjSize="sm" data-testid="deck-open-changes" (click)="deck.openChanges(c.chat)" title="Review this session's changes here">
-              <app-icon name="diff" size="sm" /> Changes @if (t) { <span class="chip chip-sm">{{ t.files }}</span> }
+              <orr-icon name="diff" size="sm" /> Changes @if (t) { <span class="chip chip-sm">{{ t.files }}</span> }
             </kj-button>
           }
           <kj-button kjVariant="outline" kjSize="sm" data-testid="deck-open-ide" (click)="deck.openInIde(c)" title="Open this agent in the Full IDE">
-            <app-icon name="columns" size="sm" /> Full IDE
+            <orr-icon name="columns-3" size="sm" /> Full IDE
           </kj-button>
         </div>
         <div class="deck-conv">
@@ -136,7 +134,7 @@ import { DeckService } from "./deck.service";
             @if (deck.showsAgentChanges(c)) {
               <app-agent-changes [agentId]="ag.id" [path]="deck.agentChanges()?.path ?? null" (back)="deck.closeAgentChanges()" data-testid="deck-agent-changes">
                 <kj-button scActions kjVariant="ghost" kjSize="sm" data-testid="sc-open-ide" (click)="deck.openInIde(c, 'diff')" title="Blame, commits and inline review in the Full IDE">
-                  <app-icon name="columns" size="sm" /> Open in Full IDE
+                  <orr-icon name="columns-3" size="sm" /> Open in Full IDE
                 </kj-button>
               </app-agent-changes>
             }

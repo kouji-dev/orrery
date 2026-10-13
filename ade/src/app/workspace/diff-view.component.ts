@@ -7,8 +7,8 @@ import {
   input,
   signal,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import { Agent, AgentFile, BlameIntern, BlameLine, FileDiff, hydrateBlame } from "../models";
-import { IconComponent } from "../shared/icon.component";
 import { GitActionBarComponent } from "./git-action-bar.component";
 import { AgentsStore } from "../stores/agents.store";
 import { AgentWorkStore } from "../agents/agent-work.store";
@@ -29,7 +29,7 @@ const norm = (p: string): string => p.replace(/\\/g, "/");
 @Component({
   selector: "app-diff-view",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, UnifiedCodeComponent, AnnotateBlameComponent, SendReviewButtonComponent, GitActionBarComponent, KjBadgeComponent, KjButtonComponent, DiffFileListComponent, PaneResizerComponent],
+  imports: [OrrIconComponent, UnifiedCodeComponent, AnnotateBlameComponent, SendReviewButtonComponent, GitActionBarComponent, KjBadgeComponent, KjButtonComponent, DiffFileListComponent, PaneResizerComponent],
   template: `
     <div style="flex:1;display:flex;flex-direction:column;min-height:0;min-width:0">
     <div
@@ -75,7 +75,7 @@ const norm = (p: string): string => p.replace(/\\/g, "/");
                 </span>
               </div>
               <div class="diff-head-path">
-                <app-icon name="file" size="sm" color="var(--ink-3)" />
+                <orr-icon name="file" size="sm" color="var(--ink-3)" />
                 <span class="trunc" [title]="f.path">{{ f.path }}</span>
                 @if (loading()) { <kj-badge class="tnum">loading…</kj-badge> }
               </div>
@@ -87,13 +87,13 @@ const norm = (p: string): string => p.replace(/\\/g, "/");
                exactly as if clicked in the right files panel -->
           @if (canPreview()) {
             <kj-button kjVariant="outline" (click)="openPreview()" title="Preview — open the rendered file in the workspace" style="--kj-button-fg: var(--ink-3)">
-              <app-icon size="md" name="file" />
+              <orr-icon size="md" name="file" />
               Preview
             </kj-button>
           }
           @if (current(); as f) {
             <kj-button kjVariant="outline" [kjPressed]="annotate()" (click)="annotate.set(!annotate())" title="Annotate — show who last changed each line on both sides">
-              <app-icon size="md" name="git" [color]="annotate() ? 'var(--ui-ink)' : null" />
+              <orr-icon size="md" name="git" [color]="annotate() ? 'var(--ui-ink)' : null" />
               Annotate
             </kj-button>
             <app-send-review-button [agent]="agent().id" [agentName]="agent().name" />

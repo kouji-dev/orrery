@@ -1,3 +1,4 @@
+import { OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
 import { Agent, Project } from "../models";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
@@ -6,9 +7,6 @@ import { ProjectActionsService } from "../projects/project-actions.service";
 import { TicketsStore } from "../stores/tickets.store";
 import { DragService } from "../shared/drag.service";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
-import { StatusDotComponent } from "../shared/status-dot.component";
-import { ToolBadgeComponent } from "../shared/tool-badge.component";
 import { mix } from "../utils";
 import { KjButton } from "@kouji-ui/core";
 import { KjDividerComponent, KjSpinnerComponent } from "@kouji-ui/components";
@@ -21,13 +19,13 @@ import { KjDividerComponent, KjSpinnerComponent } from "@kouji-ui/components";
 @Component({
   selector: "app-compact-rail",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, StatusDotComponent, ToolBadgeComponent, KjButton, KjDividerComponent, KjSpinnerComponent],
+  imports: [OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent, KjButton, KjDividerComponent, KjSpinnerComponent],
   template: `
     <aside
       style="display:flex;flex-direction:column;align-items:center;min-height:0;width:54px;background:var(--panel);border-right:1px solid var(--hair);padding:var(--sp-4) 0;gap:var(--sp-2);position:relative"
     >
       <button kjButton class="rail-btn" (click)="ui.toggleSidebarCompact()" title="Expand sidebar" style="margin-bottom:var(--sp-1)">
-        <app-icon name="panelLeft" size="sm" color="var(--ui-ink)" />
+        <orr-icon name="panelLeft" size="sm" color="var(--ui-ink)" />
       </button>
       <kj-divider style="--kj-divider-color:var(--hair);--kj-divider-spacing:var(--sp-1)" />
 
@@ -45,7 +43,7 @@ import { KjDividerComponent, KjSpinnerComponent } from "@kouji-ui/components";
         (click)="ui.openBacklog()"
         title="Backlog"
       >
-        <app-icon name="columns" size="sm" [color]="backlogActive() ? 'var(--ui-ink)' : 'var(--ink-3)'" />
+        <orr-icon name="columns-3" size="sm" [color]="backlogActive() ? 'var(--ui-ink)' : 'var(--ink-3)'" />
         @if (openTicketCount() > 0) {
           <span
             class="tnum"
@@ -78,10 +76,10 @@ import { KjDividerComponent, KjSpinnerComponent } from "@kouji-ui/components";
               [style.border]="'1px solid ' + mix(p.color, 60)"
               style="width:var(--ctl-h-sm);height:var(--ctl-h-sm);border-radius:6px;display:grid;place-items:center"
             >
-              <app-icon size="lg" [name]="p.icon" [color]="p.color" />
+              <orr-icon size="lg" [name]="p.icon" [color]="p.color" />
             </span>
             @if (runningOf(pa) > 0) {
-              <span class="dot running" style="position:absolute;top:3px;right:3px;width:var(--sp-3);height:var(--sp-3);background:var(--st-running)"></span>
+              <span class="o-dot o-dot--running o-dot--pulse" style="position:absolute;top:3px;right:3px;width:var(--sp-3);height:var(--sp-3);background:var(--st-running)"></span>
             }
             @if (needsOf(pa) > 0) {
               <span
@@ -96,12 +94,12 @@ import { KjDividerComponent, KjSpinnerComponent } from "@kouji-ui/components";
       <!-- files section (v2) collapses to one folder icon on the rail -->
       <kj-divider style="--kj-divider-color:var(--hair);--kj-divider-spacing:var(--sp-2)" />
       <button kjButton class="rail-btn" (click)="expandFiles()" title="Files — expand sidebar">
-        <app-icon name="folderOpen" size="sm" color="var(--ink-3)" />
+        <orr-icon name="folderOpen" size="sm" color="var(--ink-3)" />
       </button>
 
       <kj-divider style="--kj-divider-color:var(--hair);--kj-divider-spacing:var(--sp-2)" />
       <button kjButton class="rail-btn" (click)="ui.openAddProject()" title="Add project">
-        <app-icon name="folder" size="sm" color="var(--ink-3)" />
+        <orr-icon name="folder" size="sm" color="var(--ink-3)" />
       </button>
       <button kjButton
         class="rail-btn"
@@ -109,7 +107,7 @@ import { KjDividerComponent, KjSpinnerComponent } from "@kouji-ui/components";
         title="Spawn agent"
         style="background:var(--ui-sel);border:1px solid var(--ui-sel-2);box-shadow:none"
       >
-        <app-icon name="bolt" size="sm" color="var(--ui-ink)" />
+        <orr-icon name="bolt" size="sm" color="var(--ui-ink)" />
       </button>
 
       @if (hoverProj(); as hp) {
@@ -126,12 +124,12 @@ import { KjDividerComponent, KjSpinnerComponent } from "@kouji-ui/components";
               [style.border]="'1px solid ' + mix(hp.color, 62)"
               style="width:17px;height:17px;flex:none;border-radius:5px;display:grid;place-items:center"
             >
-              <app-icon size="md" [name]="hp.icon" [color]="hp.color" />
+              <orr-icon size="md" [name]="hp.icon" [color]="hp.color" />
             </span>
             <span style="font-weight:var(--fw-medium)">{{ hp.name }}</span>
             <span class="tnum" style="margin-left:auto;font-size:var(--fs-meta);color:var(--ink-4)">{{ hoverAgents().length }}</span>
             <button kjButton class="pane-btn" (click)="ui.openSpawn(hp.id)" title="Spawn agent">
-              <app-icon size="lg" name="bolt" />
+              <orr-icon size="lg" name="bolt" />
             </button>
           </div>
           <div style="padding:var(--sp-2);max-height: round(calc(280px * var(--density)), 1px);overflow-y:auto">
@@ -151,13 +149,13 @@ import { KjDividerComponent, KjSpinnerComponent } from "@kouji-ui/components";
                 @if (ag.transition) {
                   <kj-spinner kjSize="xs" [kjAriaLabel]="ag.transition" />
                 } @else {
-                  <app-status-dot [status]="ag.status" />
+                  <orr-dot [state]="ag.status" [pulse]="(ag.status) === 'running'" />
                 }
                 <span class="trunc" style="flex:1">{{ ag.name }}</span>
                 @if (needsAgent(ag)) {
                   <span style="width:var(--sp-2);height:var(--sp-2);border-radius:50%;background:var(--st-blocked)"></span>
                 }
-                <app-tool-badge [tool]="ag.tool" [size]="13" />
+                <orr-tool-badge [tool]="ag.tool" [size]="13" />
               </div>
             } @empty {
               <div style="padding:var(--sp-4) var(--sp-5);font-size:var(--fs-meta);color:var(--ink-4)">no agents — spawn one</div>

@@ -1,7 +1,7 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, inject, input } from "@angular/core";
 import { KjButtonComponent, KjFieldComponent, KjFieldLabelComponent, KjInputComponent, KjSpinnerComponent } from "@kouji-ui/components";
 
-import { IconComponent } from "../shared/icon.component";
 import { CloudService } from "./cloud.service";
 
 /**
@@ -16,14 +16,14 @@ import { CloudService } from "./cloud.service";
 @Component({
   selector: "app-cloud-sign-in",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjButtonComponent, KjFieldComponent, KjFieldLabelComponent, KjInputComponent, KjSpinnerComponent],
+  imports: [OrrIconComponent, KjButtonComponent, KjFieldComponent, KjFieldLabelComponent, KjInputComponent, KjSpinnerComponent],
   host: { class: "cs", "data-testid": "cloud-sign-in" },
   template: `
     @let st = cloud.status();
     @let si = cloud.signIn();
     @if (st?.signedIn) {
       <div class="cs-row" data-testid="cloud-signed-in">
-        <app-icon name="check" size="sm" color="var(--st-done)" />
+        <orr-icon name="check" size="sm" color="var(--st-done)" />
         <span>Signed in to Orrery Cloud through <code>{{ host(st?.relayUrl) }}</code></span>
         @if (showSignOut()) {
           <kj-button kjVariant="outline" kjSize="sm" class="cs-end" data-testid="cloud-sign-out" (click)="cloud.signOut()">Sign out</kj-button>
@@ -49,7 +49,7 @@ import { CloudService } from "./cloud.service";
       <div class="cs-row">
         <span class="cs-sub">Reach your other machines' sessions through the relay. You approve this ADE once in the web app; its token stays on this machine.</span>
         <kj-button class="cs-end" data-testid="cloud-sign-in-start" [kjDisabled]="!ready() || si.phase === 'starting'" (click)="start()">
-          @if (si.phase === 'starting') { <kj-spinner kjSize="sm" /> } @else { <app-icon name="globe" size="sm" /> }
+          @if (si.phase === 'starting') { <kj-spinner kjSize="sm" /> } @else { <orr-icon name="globe" size="sm" /> }
           Sign in
         </kj-button>
       </div>

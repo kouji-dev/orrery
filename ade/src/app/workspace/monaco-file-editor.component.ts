@@ -12,6 +12,7 @@ import {
   untracked,
   viewChild,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import type * as monacoApi from "monaco-editor";
 
 import { ReviewStore } from "../agents/review.store";
@@ -36,7 +37,6 @@ import { attachReviewComments, MonacoReviewApi } from "./review/review-comments.
 import { MODEL_CACHE } from "./monaco-models";
 import { modelUri } from "./nav-providers";
 import { NavHintKind, NavProvidersService } from "./nav-providers.service";
-import { IconComponent } from "../shared/icon.component";
 import { KjButtonComponent, KjSpinnerComponent } from "@kouji-ui/components";
 
 /**
@@ -53,7 +53,7 @@ import { KjButtonComponent, KjSpinnerComponent } from "@kouji-ui/components";
 @Component({
   selector: "app-monaco-file-editor",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KjButtonComponent, KjSpinnerComponent, IconComponent],
+  imports: [KjButtonComponent, KjSpinnerComponent, OrrIconComponent],
   // .nav-hinting hides Monaco's own "No definition found" box while our chip
   // is up; data-root lets the opener find the root of a virtual doc's tab
   host: { "[class.nav-hinting]": "hint() !== null", "[attr.data-root]": "agent()", "[attr.data-readonly]": "readOnly() ? '' : null" },
@@ -70,13 +70,13 @@ import { KjButtonComponent, KjSpinnerComponent } from "@kouji-ui/components";
             <kj-spinner kjSize="xs" kjAriaLabel="language server starting" />{{ h.label || 'language server' }} starting… showing index result
           }
           @case ('jdk-missing') {
-            <app-icon name="warn" size="sm" />JDK not found — set JAVA_HOME
+            <orr-icon name="warn" size="sm" />JDK not found — set JAVA_HOME
           }
           @case ('sources-missing') {
-            <app-icon name="warn" size="sm" />sources jar not downloaded — run mvn dependency:sources
+            <orr-icon name="warn" size="sm" />sources jar not downloaded — run mvn dependency:sources
           }
           @default {
-            <app-icon name="search" size="sm" />no definition found
+            <orr-icon name="search" size="sm" />no definition found
           }
         }
       </span>

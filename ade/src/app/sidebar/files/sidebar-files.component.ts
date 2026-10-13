@@ -6,14 +6,13 @@ import {
   inject,
   signal,
 } from "@angular/core";
+import { OrrIconComponent, OrrDotComponent } from "@orrery/ui";
 import { Agent, Project } from "../../models";
 import { AgentRuntimeService } from "../../agents/agent-runtime.service";
 import { AgentWorkStore, projectRootKey } from "../../agents/agent-work.store";
 import { CommandRegistryService } from "../../commands/command-registry.service";
 import { ProjectActionsService } from "../../projects/project-actions.service";
 import { UiStore } from "../../ui/ui.store";
-import { IconComponent } from "../../shared/icon.component";
-import { StatusDotComponent } from "../../shared/status-dot.component";
 import { SidebarFileTreeComponent } from "./file-tree.component";
 import { FilesRootService } from "./files-root.service";
 
@@ -33,7 +32,7 @@ const AGENTS_MIN_ROOM = 320;
 @Component({
   selector: "app-sidebar-files",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, StatusDotComponent, SidebarFileTreeComponent],
+  imports: [OrrIconComponent, OrrDotComponent, SidebarFileTreeComponent],
   template: `
     @let open = !ui.sidebarFilesCollapsed();
     @let root = rootKey();
@@ -60,26 +59,26 @@ const AGENTS_MIN_ROOM = 320;
           style="display:inline-flex;align-items:center;gap:var(--sp-3);min-width:0;flex:0 1 auto;height:var(--ctl-h-sm);padding:0 var(--sp-4);background:var(--panel-2);border:1px solid var(--hair);border-radius:var(--r-sm);cursor:pointer;color:var(--ink);font-family:var(--font-mono);font-size:var(--fs-2xs)"
         >
           @if (rootAgent(); as ra) {
-            <app-status-dot [status]="ra.status" />
+            <orr-dot [state]="ra.status" [pulse]="(ra.status) === 'running'" />
           } @else if (rootProject(); as rp) {
-            <app-icon [name]="rp.icon" size="sm" [color]="rp.color" />
+            <orr-icon [name]="rp.icon" size="sm" [color]="rp.color" />
           } @else {
-            <app-icon name="folder" size="sm" color="var(--ink-3)" />
+            <orr-icon name="folder" size="sm" color="var(--ink-3)" />
           }
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ rootLabel() }}</span>
-          <app-icon name="chevronD" size="sm" color="var(--ink-4)" />
+          <orr-icon name="chevronD" size="sm" color="var(--ink-4)" />
         </button>
         @if (treeLoading()) {
           <span class="tnum" style="font-size:var(--fs-3xs);color:var(--ink-4);flex:none">scanning…</span>
         }
         <button class="pane-btn" (click)="openFuzzy()" [title]="'Fuzzy finder — scoped to ' + rootLabel()" style="margin-left:auto">
-          <app-icon name="search" size="sm" />
+          <orr-icon name="search" size="sm" />
         </button>
         <button class="pane-btn" (click)="refresh()" [disabled]="treeLoading()" title="Rescan worktree">
-          <app-icon name="refresh" size="sm" />
+          <orr-icon name="refresh" size="sm" />
         </button>
         <button class="pane-btn" (click)="toggleOpen()" [title]="open ? 'Collapse files' : 'Expand files'">
-          <app-icon [name]="open ? 'chevronD' : 'chevron'" size="sm" />
+          <orr-icon [name]="open ? 'chevronD' : 'chevron'" size="sm" />
         </button>
 
         <!-- root dropdown — main or any agent worktree, grouped by project -->
@@ -96,7 +95,7 @@ const AGENTS_MIN_ROOM = 320;
                 [style.background]="root === projKey(p.id) ? 'var(--ui-sel)' : null"
                 (click)="pickRoot(projKey(p.id))"
               >
-                <app-icon [name]="p.icon" size="sm" [color]="p.color" />
+                <orr-icon [name]="p.icon" size="sm" [color]="p.color" />
                 <span>main</span>
                 <span style="margin-left:auto;font-size:var(--fs-3xs);color:var(--ink-4)">repo root</span>
               </button>
@@ -106,7 +105,7 @@ const AGENTS_MIN_ROOM = 320;
                   [style.background]="root === a.id ? 'var(--ui-sel)' : null"
                   (click)="pickRoot(a.id)"
                 >
-                  <app-status-dot [status]="a.status" />
+                  <orr-dot [state]="a.status" [pulse]="(a.status) === 'running'" />
                   <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ wtName(a.worktree) }}</span>
                   <span style="margin-left:auto;font-size:var(--fs-3xs);color:var(--ink-4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ a.branch }}</span>
                 </button>

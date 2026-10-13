@@ -7,10 +7,9 @@ import {
   output,
   signal,
 } from "@angular/core";
+import { OrrIconComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { Ticket } from "../models";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
-import { ToolBadgeComponent } from "../shared/tool-badge.component";
 import { AgentStripComponent } from "./agent-strip.component";
 import { TagChipComponent } from "./tag-chip.component";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
@@ -30,7 +29,7 @@ function plainText(html: string | null | undefined): string {
 @Component({
   selector: "app-ticket-card",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, ToolBadgeComponent, AgentStripComponent, TagChipComponent, KjButtonComponent],
+  imports: [OrrIconComponent, OrrToolBadgeComponent, AgentStripComponent, TagChipComponent, KjButtonComponent],
   template: `
     @let tk = ticket();
     @let st = tk.status;
@@ -55,7 +54,7 @@ function plainText(html: string | null | undefined): string {
       <div style="display:flex;align-items:flex-start;gap:var(--sp-4)">
         @if (st === 'done') {
           <span style="flex:none;width:var(--sp-7);height:var(--sp-7);margin-top:1px;border-radius:50%;display:grid;place-items:center;background:color-mix(in oklch,var(--st-done),transparent 82%);border:1px solid color-mix(in oklch,var(--st-done),transparent 55%)">
-            <app-icon size="md" name="check" color="var(--st-done)" />
+            <orr-icon size="md" name="check" color="var(--st-done)" />
           </span>
         }
         <h3
@@ -95,7 +94,7 @@ function plainText(html: string | null | undefined): string {
             (click)="dispatch($event, tk)"
             style="display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-3) var(--sp-4);border-radius:var(--r-md);cursor:pointer;border:1px dashed var(--ui-line);color:var(--ui-ink)"
           >
-            <app-icon name="bolt" size="sm" />No agent yet — dispatch one
+            <orr-icon name="bolt" size="sm" />No agent yet — dispatch one
           </div>
         }
       }
@@ -104,7 +103,7 @@ function plainText(html: string | null | undefined): string {
       @if (st === 'todo') {
         <div style="display:flex;align-items:center;gap:var(--sp-4)">
           <span style="display:inline-flex;align-items:center;gap:var(--sp-2);min-width:0;overflow:hidden" [style.color]="chipColor()">
-            <app-icon size="md" [name]="chipIcon()" style="flex:none" />
+            <orr-icon size="md" [name]="chipIcon()" style="flex:none" />
             <span class="trunc">{{ chipName() }}</span>
           </span>
           <!-- Dispatch is the card's ONE primary action, so it reads as filled
@@ -118,10 +117,10 @@ function plainText(html: string | null | undefined): string {
             title="Edit ticket"
             kjAriaLabel="Edit ticket"
           >
-            <app-icon name="rename" size="sm" />
+            <orr-icon name="rename" size="sm" />
           </kj-button>
           <kj-button kjVariant="default" (click)="dispatch($event, tk)" style="flex:none">
-            <app-icon name="bolt" size="sm" />Dispatch
+            <orr-icon name="bolt" size="sm" />Dispatch
           </kj-button>
         </div>
       }
@@ -131,7 +130,7 @@ function plainText(html: string | null | undefined): string {
              still editable, so Edit sits at the end of the project chip's row -->
         <div style="display:flex;align-items:center;gap:var(--sp-4)">
           <span style="display:inline-flex;align-items:center;gap:var(--sp-2);min-width:0;overflow:hidden" [style.color]="chipColor()">
-            <app-icon size="md" [name]="chipIcon()" style="flex:none" />
+            <orr-icon size="md" [name]="chipIcon()" style="flex:none" />
             <span class="trunc">{{ chipName() }}</span>
           </span>
           <kj-button
@@ -141,7 +140,7 @@ function plainText(html: string | null | undefined): string {
             title="Edit ticket"
             kjAriaLabel="Edit ticket"
           >
-            <app-icon name="rename" size="sm" />
+            <orr-icon name="rename" size="sm" />
           </kj-button>
         </div>
       }
@@ -149,16 +148,16 @@ function plainText(html: string | null | undefined): string {
       @if (st === 'done') {
         <div class="tnum" style="display:flex;align-items:center;gap:var(--sp-4);font-size:var(--fs-meta);color:var(--ink-3)">
           <span style="display:inline-flex;align-items:center;gap:var(--sp-2);min-width:0;overflow:hidden" [style.color]="'var(--ink-3)'">
-            <app-icon size="md" [name]="chipIcon()" style="flex:none" />
+            <orr-icon size="md" [name]="chipIcon()" style="flex:none" />
             <span class="trunc">{{ chipName() }}</span>
           </span>
           @if (ag) {
             <span style="margin-left:auto;display:flex;align-items:center;gap:var(--sp-3);flex:none">
-              <app-tool-badge [tool]="ag.tool" [size]="14" />
+              <orr-tool-badge [tool]="ag.tool" [size]="14" />
               <span class="trunc" style="max-width: round(calc(92px * var(--density)), 1px)">{{ ag.name }}</span>
               <span style="color:var(--ink-4)">·</span>
               <span style="display:flex;align-items:center;gap:var(--sp-1);color:var(--st-done)">
-                <app-icon size="md" name="commit" />{{ ag.commits }}
+                <orr-icon size="md" name="commit" />{{ ag.commits }}
               </span>
             </span>
           }

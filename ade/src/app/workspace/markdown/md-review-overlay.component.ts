@@ -13,10 +13,10 @@ import {
   untracked,
   viewChild,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import { KjButtonComponent, KjKbdComponent } from "@kouji-ui/components";
 import { ReviewStore } from "../../agents/review.store";
 import { Agent } from "../../models";
-import { IconComponent } from "../../shared/icon.component";
 import { UiStore } from "../../ui/ui.store";
 import { fileName } from "../../utils";
 import { unwrapSelection } from "./md-highlight";
@@ -57,7 +57,7 @@ const HOVER_GRACE_MS = 260;
 @Component({
   selector: "app-md-review-overlay",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjButtonComponent, KjKbdComponent],
+  imports: [OrrIconComponent, KjButtonComponent, KjKbdComponent],
   host: {
     style: "display:contents",
     "(document:keydown.escape)": "onEscape()",
@@ -67,13 +67,13 @@ const HOVER_GRACE_MS = 260;
       @if (!compose()) {
         <button class="md-note-btn floating" [style.left.px]="p.x + 4" [style.top.px]="p.y + p.h / 2 - 10"
                 (mousedown)="startCompose($event)" title="Comment on selection" aria-label="Comment on selection">
-          <app-icon name="chat" size="sm" />
+          <orr-icon name="chat" size="sm" />
         </button>
       } @else {
         <div class="rc-composer" [style.left.px]="composerLeft()" [style.top.px]="p.y + p.h + 10"
              (mouseup)="$event.stopPropagation()" (click)="$event.stopPropagation()">
           <div class="hd">
-            <app-icon name="chat" size="sm" color="var(--ui-ink)" />
+            <orr-icon name="chat" size="sm" color="var(--ui-ink)" />
             <span>Comment on <b>selection · {{ lineLabel(p.fromLine, p.toLine) }}</b></span>
             <span class="q">review · queued for agent</span>
           </div>
@@ -99,7 +99,7 @@ const HOVER_GRACE_MS = 260;
         </div>
         <div style="white-space:pre-wrap;word-break:break-word">{{ hc.note }}</div>
         <div class="ft">
-          <kj-button kjVariant="ghost" kjSize="xs" class="btn" (click)="remove(hc.id)"><app-icon name="trash" size="sm" />Remove</kj-button>
+          <kj-button kjVariant="ghost" kjSize="xs" class="btn" (click)="remove(hc.id)"><orr-icon name="trash" size="sm" />Remove</kj-button>
         </div>
       </div>
     }

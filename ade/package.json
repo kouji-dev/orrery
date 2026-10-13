@@ -60,7 +60,6 @@
     "@xterm/addon-webgl": "0.19.0",
     "@xterm/xterm": "^6.0.0",
     "lexical": "^0.45.0",
-    "lucide-angular": "^1.0.0",
     "marked": "^18.0.5",
     "mermaid": "^11.16.1",
     "monaco-editor": "^0.55.1",

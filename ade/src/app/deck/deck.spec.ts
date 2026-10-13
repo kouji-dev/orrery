@@ -5,6 +5,7 @@
  * raised and settled. No `orrery`, no network, no model.
  */
 
+import { OrrIconComponent } from "@orrery/ui";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,7 +26,6 @@ import { type DeckCard, agentChangeRows, harnessStatus, nextBlocked, orderDeck, 
 import { DeckService } from "./deck.service";
 import { AgentChangesComponent } from "./agent-changes.component";
 import { SessionChangesComponent } from "../harness-chat/session-changes.component";
-import { IconComponent } from "../shared/icon.component";
 import { AgentsStore } from "../stores/agents.store";
 import type { AgentFile } from "../models";
 import { fold } from "./fleet-watchers";
@@ -321,7 +321,7 @@ describe("live changes and setup on the deck", () => {
   });
 });
 
-@Component({ selector: "app-icon", template: "" })
+@Component({ selector: "orr-icon", template: "" })
 class IconStub {
   readonly name = input<string>("");
   readonly size = input<string>("");
@@ -362,7 +362,7 @@ describe("an external agent's changes review in the deck", () => {
         },
       ],
     });
-    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [IconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
     const f = TestBed.createComponent(AgentChangesComponent);
     f.componentRef.setInput("agentId", "ag1");
     const render = async () => {

@@ -1,11 +1,10 @@
+import { OrrIconComponent, OrrDotComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, inject, input } from "@angular/core";
 import { KjButtonComponent } from "@kouji-ui/components";
 import { KjPopoverContent, KjPopoverTrigger } from "@kouji-ui/core";
 
 import { DeckService } from "../deck/deck.service";
 import type { AgentStatus } from "../models";
-import { IconComponent } from "../shared/icon.component";
-import { StatusDotComponent } from "../shared/status-dot.component";
 import { NEED_VERB, type NeedItem, NeedsYouService } from "./needs-you.service";
 
 /** "now", "4m", "2h". */
@@ -28,7 +27,7 @@ export function age(ts: number, now = Date.now()): string {
 @Component({
   selector: "app-needs-you-pill",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, StatusDotComponent, KjButtonComponent, KjPopoverTrigger, KjPopoverContent],
+  imports: [OrrIconComponent, OrrDotComponent, KjButtonComponent, KjPopoverTrigger, KjPopoverContent],
   template: `
     @if (needs.count()) {
       <kj-button
@@ -47,19 +46,19 @@ export function age(ts: number, now = Date.now()): string {
       <kj-popover-content [kjFor]="ny" kjSide="bottom" [kjAlign]="align()" style="--kj-popover-padding-x:0;--kj-popover-padding-y:0">
         <div class="ny-panel" role="dialog" aria-label="Needs you" data-testid="needs-you-panel">
           <div class="ny-head">
-            <app-icon name="bell" size="sm" color="var(--ui-ink)" />
+            <orr-icon name="bell" size="sm" color="var(--ui-ink)" />
             <span class="up">Needs you</span>
             <span class="chip chip-sm">{{ needs.count() }}</span>
             <span class="ny-hint">answer in the conversation</span>
             <kj-button kjSize="icon" kjVariant="ghost" kjAriaLabel="Close" title="Close · Esc" (click)="ny.controller.close()">
-              <app-icon name="x" size="sm" />
+              <orr-icon name="x" size="sm" />
             </kj-button>
           </div>
           <div class="ny-list scroll-y">
             @for (it of needs.items(); track it.key) {
               <div class="ny-row" data-testid="needs-you-row" [attr.data-source]="it.source">
                 <button type="button" class="ny-open" (click)="ny.controller.close(); needs.open(it)" [title]="'Open ' + it.agentName + ' in the deck'">
-                  <app-status-dot [status]="statusOf(it)" />
+                  <orr-dot [state]="statusOf(it)" [pulse]="(statusOf(it)) === 'running'" />
                   <span class="ny-text">
                     <span class="ny-who"><b>{{ it.agentName }}</b><span class="ny-verb"> {{ verb[it.kind] }}</span></span>
                     <span class="ny-what">{{ it.title }}</span>

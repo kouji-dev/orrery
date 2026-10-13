@@ -7,12 +7,12 @@ import {
   input,
   signal,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import { Agent, AgentFile } from "../models";
 import { AgentActionsService } from "../agents/agent-actions.service";
 import { AgentWorkStore } from "../agents/agent-work.store";
 import { ProjectActionsService } from "../projects/project-actions.service";
 import { EstimateInput } from "../cost/estimate.service";
-import { IconComponent } from "../shared/icon.component";
 import { GitActionButtonComponent } from "../shared/git/git-action-button.component";
 import { KjButtonComponent } from "@kouji-ui/components";
 
@@ -27,7 +27,7 @@ import { KjButtonComponent } from "@kouji-ui/components";
 @Component({
   selector: "app-git-action-bar",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, GitActionButtonComponent, KjButtonComponent],
+  imports: [OrrIconComponent, GitActionButtonComponent, KjButtonComponent],
   template: `
     @let ag = agent();
     @let dirty = changes().length > 0;
@@ -53,7 +53,7 @@ import { KjButtonComponent } from "@kouji-ui/components";
         [style.--kj-button-border-color]="dirty && staged() ? 'var(--ui-line)' : null"
         [style.--kj-button-fg]="dirty && staged() ? 'var(--ink)' : null"
       >
-        <app-icon name="stage" size="sm" [color]="dirty && staged() ? 'var(--ui-ink)' : null" />
+        <orr-icon name="stage" size="sm" [color]="dirty && staged() ? 'var(--ui-ink)' : null" />
         {{ dirty ? (staged() ? 'Staged all · ' + changes().length : 'Unstaged') : 'Stage all' }}
       </kj-button>
       <app-git-action-button
@@ -69,7 +69,7 @@ import { KjButtonComponent } from "@kouji-ui/components";
         (ai)="agentActions.aiAction(ag.id, 'commit')"
       />
       <kj-button kjVariant="outline" kjSize="xs" [kjDisabled]="!ahead" (click)="agentActions.pushAgent(ag.id)" title="Push to origin">
-        <app-icon name="push" size="sm" />Push
+        <orr-icon name="push" size="sm" />Push
         @if (ahead) { <span class="chip tnum" style="font-size:var(--fs-badge);padding:0 var(--sp-3)">{{ ag.commits }}↑</span> }
       </kj-button>
       <!-- rebase/merge are branch-integration verbs — a project tab (the v2
@@ -101,7 +101,7 @@ import { KjButtonComponent } from "@kouji-ui/components";
       }
       <span style="width:1px;height:var(--sp-8);background:var(--hair);margin:0 var(--sp-1);flex:none"></span>
       <kj-button kjVariant="danger" kjSize="xs" [kjDisabled]="!dirty" (click)="discard()">
-        <app-icon name="discard" size="sm" />Discard
+        <orr-icon name="discard" size="sm" />Discard
       </kj-button>
     </div>
   `,

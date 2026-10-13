@@ -10,11 +10,11 @@ import {
   signal,
   viewChild,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import { Agent, ConflictFile } from "../../models";
 import { AgentActionsService } from "../../agents/agent-actions.service";
 import { ConflictStore } from "../../agents/conflict.store";
 import { AgentsStore } from "../../stores/agents.store";
-import { IconComponent } from "../../shared/icon.component";
 import {
   GitActionButtonComponent,
   GitActionAiEvent,
@@ -101,7 +101,7 @@ function resultLines(seg: Extract<ConflictSegment, { type: "conflict" }>, r: Sid
 @Component({
   selector: "app-conflict-view",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, GitActionButtonComponent, KjButtonComponent, KjBadgeComponent, KjTextareaComponent],
+  imports: [OrrIconComponent, GitActionButtonComponent, KjButtonComponent, KjBadgeComponent, KjTextareaComponent],
   template: `
     @if (session(); as s) {
       <div class="split-pane cf-grid">
@@ -109,7 +109,7 @@ function resultLines(seg: Extract<ConflictSegment, { type: "conflict" }>, r: Sid
         <div class="split-pane-side cf-side">
           <div class="pane-head cf-side-head" style="display:block">
             <div style="display:flex;align-items:center;gap:var(--sp-3)">
-              <app-icon name="branch" size="sm" color="var(--vcs-conflicted)" />
+              <orr-icon name="branch" size="sm" color="var(--vcs-conflicted)" />
               <span style="font-weight:var(--fw-medium);color:var(--ink)">Merge {{ s.theirs }} → {{ s.ours }}</span>
             </div>
             <div class="tnum" style="display:flex;align-items:center;gap:var(--sp-4);margin-top:var(--sp-4);font-size:var(--fs-meta);color:var(--ink-4)">
@@ -133,7 +133,7 @@ function resultLines(seg: Extract<ConflictSegment, { type: "conflict" }>, r: Sid
               @let done = rc === conflictCount(f);
               <div class="cf-file list-row" [class.sel]="f.path === activePath()" (click)="selectFile(f.path)">
                 <span class="cf-dot" [class.done]="done">
-                  @if (done) { <app-icon size="sm" name="check" color="var(--ui-on-fill)" /> } @else { <span class="pip"></span> }
+                  @if (done) { <orr-icon size="sm" name="check" color="var(--ui-on-fill)" /> } @else { <span class="pip"></span> }
                 </span>
                 <div style="flex:1;min-width:0">
                   <div class="trunc" style="color:var(--ink)">{{ fname(f.path) }}</div>
@@ -147,10 +147,10 @@ function resultLines(seg: Extract<ConflictSegment, { type: "conflict" }>, r: Sid
           <div class="cf-actions">
             <kj-button class="kj-center" [kjVariant]="allDone() ? 'default' : 'outline'" [kjDisabled]="!allDone() || busy()"
               (click)="commitMerge()">
-              <app-icon name="commit" size="sm" />Commit merge
+              <orr-icon name="commit" size="sm" />Commit merge
             </kj-button>
             <kj-button class="kj-center" kjVariant="danger" [kjDisabled]="busy()" (click)="abort()">
-              <app-icon name="discard" size="sm" />Abort
+              <orr-icon name="discard" size="sm" />Abort
             </kj-button>
           </div>
         </div>
@@ -159,7 +159,7 @@ function resultLines(seg: Extract<ConflictSegment, { type: "conflict" }>, r: Sid
         @if (activeFile(); as f) {
           <div class="split-pane-main cf-main">
             <div class="pane-head cf-main-head">
-              <app-icon size="lg" name="merge" color="var(--vcs-conflicted)" />
+              <orr-icon size="lg" name="merge" color="var(--vcs-conflicted)" />
               <span style="color:var(--ink-4)">{{ fdir(f.path) }}</span><span style="margin-left:calc(-1 * var(--sp-2))">{{ fname(f.path) }}</span>
               <kj-badge class="tnum" style="font-size:var(--fs-badge);padding:1px var(--sp-3);color:var(--vcs-conflicted);border-color:color-mix(in oklch, var(--vcs-conflicted), transparent 55%)">3-way merge</kj-badge>
               <div style="margin-left:auto;display:flex;align-items:center;gap:var(--sp-3)">
@@ -182,13 +182,13 @@ function resultLines(seg: Extract<ConflictSegment, { type: "conflict" }>, r: Sid
                   <kj-badge class="tnum" style="font-size:var(--fs-badge);color:var(--st-done);border-color:color-mix(in oklch, var(--st-done), transparent 55%)">staged</kj-badge>
                 } @else {
                   <kj-button kjVariant="outline" [kjDisabled]="resolvedCount(f) !== conflictCount(f) || busy()" title="Write the chosen result and stage this file" (click)="stageFile(f)">
-                    <app-icon size="md" name="check" />Stage file
+                    <orr-icon size="md" name="check" />Stage file
                   </kj-button>
                 }
                 <div class="cf-nav">
-                  <button kjButton class="pane-btn" (click)="gotoConf(-1)" title="Previous conflict"><app-icon size="lg" name="chevron" style="transform:rotate(180deg)" /></button>
+                  <button kjButton class="pane-btn" (click)="gotoConf(-1)" title="Previous conflict"><orr-icon size="lg" name="chevron" style="transform:rotate(180deg)" /></button>
                   <span class="tnum" style="font-size:var(--fs-meta);color:var(--ink-3);padding:0 var(--sp-2)">{{ cursor() + 1 }}/{{ confIdxs().length }}</span>
-                  <button kjButton class="pane-btn" (click)="gotoConf(1)" title="Next conflict"><app-icon size="lg" name="chevron" /></button>
+                  <button kjButton class="pane-btn" (click)="gotoConf(1)" title="Next conflict"><orr-icon size="lg" name="chevron" /></button>
                 </div>
               </div>
             </div>
@@ -211,7 +211,7 @@ function resultLines(seg: Extract<ConflictSegment, { type: "conflict" }>, r: Sid
                       <div style="margin-left:auto;display:flex;gap:var(--sp-3)">
                         <kj-button kjVariant="outline" (click)="resolveSeg(idx, 'both')">Both</kj-button>
                         <kj-button kjVariant="outline" [style.--kj-button-fg]="baseOpen()[idx] ? 'var(--ink)' : 'var(--ink-3)'" (click)="toggleBase(idx)">
-                          <app-icon size="md" [name]="baseOpen()[idx] ? 'chevronD' : 'chevron'" />Base
+                          <orr-icon size="md" [name]="baseOpen()[idx] ? 'chevronD' : 'chevron'" />Base
                         </kj-button>
                       </div>
                     </div>
@@ -230,7 +230,7 @@ function resultLines(seg: Extract<ConflictSegment, { type: "conflict" }>, r: Sid
                           <span style="font-weight:var(--fw-medium);color:var(--ink)">Ours</span>
                           <span class="tnum" style="font-size:var(--fs-badge);color:var(--ink-4)">{{ s.ours }}</span>
                           <kj-button kjVariant="outline" [kjPressed]="res.res === 'ours'" (click)="resolveSeg(idx, 'ours')">
-                            @if (res.res === 'ours') { <app-icon size="md" name="check" />accepted } @else { accept }
+                            @if (res.res === 'ours') { <orr-icon size="md" name="check" />accepted } @else { accept }
                           </kj-button>
                         </div>
                         <pre class="side-code">@for (l of seg.ours; track $index) {<div class="ln"><span class="g">{{ res.res === 'ours' ? '✓' : '·' }}</span><code>{{ l }}</code></div>}</pre>
@@ -241,7 +241,7 @@ function resultLines(seg: Extract<ConflictSegment, { type: "conflict" }>, r: Sid
                           <span style="font-weight:var(--fw-medium);color:var(--ink)">Theirs</span>
                           <span class="tnum" style="font-size:var(--fs-badge);color:var(--ink-4)">{{ s.theirs }}</span>
                           <kj-button kjVariant="outline" [kjPressed]="res.res === 'theirs'" (click)="resolveSeg(idx, 'theirs')">
-                            @if (res.res === 'theirs') { <app-icon size="md" name="check" />accepted } @else { accept }
+                            @if (res.res === 'theirs') { <orr-icon size="md" name="check" />accepted } @else { accept }
                           </kj-button>
                         </div>
                         <pre class="side-code">@for (l of seg.theirs; track $index) {<div class="ln"><span class="g">{{ res.res === 'theirs' ? '✓' : '·' }}</span><code>{{ l }}</code></div>}</pre>
@@ -250,11 +250,11 @@ function resultLines(seg: Extract<ConflictSegment, { type: "conflict" }>, r: Sid
 
                     <div style="border-top:1px solid var(--hair);background:var(--bg)">
                       <div style="display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-2) var(--sp-5)">
-                        <app-icon size="md" name="enter" [color]="done ? 'var(--st-done)' : 'var(--ink-4)'" />
+                        <orr-icon size="md" name="enter" [color]="done ? 'var(--st-done)' : 'var(--ink-4)'" />
                         <span class="up" style="color:var(--ink-4)">Result</span>
                         @if (done) {
                           <kj-button kjVariant="ghost" [style.--kj-button-fg]="editing() === idx ? 'var(--ui-ink)' : 'var(--ink-3)'" (click)="editing.set(editing() === idx ? null : idx)">
-                            <app-icon size="md" name="rename" />{{ editing() === idx ? 'done' : 'edit' }}
+                            <orr-icon size="md" name="rename" />{{ editing() === idx ? 'done' : 'edit' }}
                           </kj-button>
                         }
                       </div>
@@ -269,7 +269,7 @@ function resultLines(seg: Extract<ConflictSegment, { type: "conflict" }>, r: Sid
                         }
                       } @else {
                         <div style="padding:var(--sp-4) var(--sp-6);color:var(--ink-4);border-top:1px dashed var(--hair-2);display:flex;align-items:center;gap:var(--sp-3)">
-                          <app-icon size="md" name="flag" color="var(--st-blocked)" />pick a side above, or accept both, to resolve
+                          <orr-icon size="md" name="flag" color="var(--st-blocked)" />pick a side above, or accept both, to resolve
                         </div>
                       }
                     </div>

@@ -8,7 +8,7 @@ import {
   Output,
   signal,
 } from "@angular/core";
-import { IconComponent } from "../../shared/icon.component";
+import { OrrIconComponent } from "@orrery/ui";
 import { isBlock, ReviewComment, ReviewStore } from "../../agents/review.store";
 import { AgentReviewService } from "../../agents/agent-review.service";
 import { fileName, fileDir } from "../../utils";
@@ -48,7 +48,7 @@ export function groupByFile(comments: ReviewComment[]): FileGroup[] {
 @Component({
   selector: "app-send-review-modal",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjButtonComponent, KjBadgeComponent, KjTextareaComponent],
+  imports: [OrrIconComponent, KjButtonComponent, KjBadgeComponent, KjTextareaComponent],
   template: `
     <!-- backdrop -->
     <div
@@ -64,7 +64,7 @@ export function groupByFile(comments: ReviewComment[]): FileGroup[] {
       >
         <!-- header -->
         <div style="padding:14px 18px;border-bottom:1px solid var(--hair);display:flex;align-items:center;gap:9px;flex:none">
-          <app-icon name="chat" style="color:var(--ui-ink)" />
+          <orr-icon name="chat" style="color:var(--ui-ink)" />
           <h3>Send review</h3>
           <span class="tnum" style="font-size:var(--fs-badge);color:var(--ink-3)">
             {{ comments().length }} comment{{ comments().length !== 1 ? 's' : '' }} · {{ groups().length }} file{{ groups().length !== 1 ? 's' : '' }}
@@ -74,7 +74,7 @@ export function groupByFile(comments: ReviewComment[]): FileGroup[] {
             (click)="close.emit()"
             style="background:transparent;border:none;color:var(--ink-4);cursor:pointer;display:flex;padding:3px;border-radius:4px"
           >
-            <app-icon name="x" size="sm" />
+            <orr-icon name="x" size="sm" />
           </button>
         </div>
 
@@ -87,7 +87,7 @@ export function groupByFile(comments: ReviewComment[]): FileGroup[] {
               <div style="margin-bottom:4px">
                 <!-- file header -->
                 <div style="display:flex;align-items:center;gap:7px;padding:7px 18px;position:sticky;top:0;background:var(--panel);z-index:1">
-                  <app-icon name="file" size="sm" style="color:var(--ink-3)" />
+                  <orr-icon name="file" size="sm" style="color:var(--ink-3)" />
                   <span style="font-size:var(--fs-badge);color:var(--ink-4)">{{ dirOf(g.file) }}</span>
                   <span style="font-size:var(--fs-badge);color:var(--ink);margin-left:-3px">{{ nameOf(g.file) }}</span>
                   <span class="tnum" style="margin-left:auto;font-size:var(--fs-micro);color:var(--ink-4)">{{ g.items.length }}</span>
@@ -113,7 +113,7 @@ export function groupByFile(comments: ReviewComment[]): FileGroup[] {
                       title="Delete comment"
                       style="flex:none;background:transparent;border:none;color:var(--ink-4);cursor:pointer;display:flex;padding:3px;border-radius:3px;align-self:flex-start"
                     >
-                      <app-icon name="trash" size="sm" />
+                      <orr-icon name="trash" size="sm" />
                     </button>
                   </div>
                 }
@@ -144,7 +144,7 @@ export function groupByFile(comments: ReviewComment[]): FileGroup[] {
           <div style="margin-left:auto;display:flex;gap:8px">
             <kj-button kjVariant="outline" (click)="close.emit()">Cancel</kj-button>
             <kj-button kjVariant="default" (click)="send()" [kjDisabled]="!comments().length">
-              <app-icon name="enter" size="sm" />Send to agent
+              <orr-icon name="enter" size="sm" />Send to agent
             </kj-button>
           </div>
         </div>
@@ -220,11 +220,11 @@ export class SendReviewModalComponent {
 @Component({
   selector: "app-send-review-button",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, SendReviewModalComponent, KjButtonComponent],
+  imports: [OrrIconComponent, SendReviewModalComponent, KjButtonComponent],
   template: `
     @if (count() > 0) {
       <kj-button kjVariant="ghost" (click)="open.set(true)" title="Review all pending comments and send them to this agent" style="--kj-button-fg: var(--ink); --kj-button-bg: var(--ui-sel)">
-        <app-icon name="chat" size="sm" style="color:var(--ui-ink)" />Send review
+        <orr-icon name="chat" size="sm" style="color:var(--ui-ink)" />Send review
         <span
           class="tnum"
           style="font-size:var(--fs-micro);font-weight:var(--fw-strong);color:var(--ui-on-fill);background:var(--ui-fill);border-radius:999px;padding:1px 6px;margin-left:2px"

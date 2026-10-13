@@ -9,11 +9,10 @@ import {
   signal,
   untracked,
 } from "@angular/core";
+import { OrrIconComponent, OrrAddDelComponent } from "@orrery/ui";
 import { BlameLine, FileDiff } from "../../models";
 import { GitInspectStore } from "../../agents/git-inspect.store";
 import { fileDir, fileName, langId } from "../../utils";
-import { IconComponent } from "../../shared/icon.component";
-import { AddDelComponent } from "../../shared/git/add-del.component";
 import { CodeDiffComponent } from "../code-diff.component";
 import { KjBadgeComponent, KjButtonComponent } from "@kouji-ui/components";
 
@@ -29,13 +28,13 @@ import { KjBadgeComponent, KjButtonComponent } from "@kouji-ui/components";
 @Component({
   selector: "app-diff-or-blame",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, AddDelComponent, CodeDiffComponent, KjButtonComponent, KjBadgeComponent],
+  imports: [OrrIconComponent, OrrAddDelComponent, CodeDiffComponent, KjButtonComponent, KjBadgeComponent],
   template: `
     <div style="flex:1;display:flex;flex-direction:column;min-height:0;background:var(--bg)">
 
       <!-- ---- sticky file header ---- -->
       <div class="pane-head" style="position:sticky;top:0;gap:var(--sp-3);padding:var(--sp-3) var(--sp-5);background:var(--panel);z-index:2">
-        <app-icon name="file" size="sm" style="color:var(--ink-3)" />
+        <orr-icon name="file" size="sm" style="color:var(--ink-3)" />
         @if (dirPart()) {
           <span style="color:var(--ink-4)">{{ dirPart() }}</span>
         }
@@ -43,12 +42,12 @@ import { KjBadgeComponent, KjButtonComponent } from "@kouji-ui/components";
 
         <!-- add/del from the parent via content projection (passed as @Input) -->
         @if (add() !== null && del() !== null) {
-          <app-add-del [add]="add() ?? 0" [del]="del() ?? 0" />
+          <orr-addel [add]="add() ?? 0" [del]="del() ?? 0" />
         }
 
         <!-- annotate toggle -->
         <kj-button kjVariant="outline" [kjPressed]="blame()" (click)="blame.set(!blame())" title="Annotate — show who last changed each line on both sides">
-          <app-icon size="md" name="git" [color]="blame() ? 'var(--ui-ink)' : null" />
+          <orr-icon size="md" name="git" [color]="blame() ? 'var(--ui-ink)' : null" />
           Annotate
         </kj-button>
 

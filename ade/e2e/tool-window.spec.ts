@@ -114,7 +114,7 @@ test("graph panel: real scope, filter chrome, and the branch context row", async
   await expect(panel.getByRole("button", { name: "Fetch" })).toBeVisible();
   await expect(panel.getByRole("button", { name: "Update" })).toBeVisible();
 
-  // the scope cluster shows the seeded project + worktree — <app-select> is a
+  // the scope cluster shows the seeded project + worktree — <orr-select> is a
   // kouji <kj-select> now, so the trigger LABEL is what's assertable (not a value)
   const dock = page.locator("app-tool-window");
   await expect(dock.getByTitle("Project the panels read from")).toContainText("e2e-proj");
@@ -128,7 +128,7 @@ test("branches panel: live A3.2 chrome with honest no-backend states", async ({ 
 
   // the scope select leads with the MAIN checkout now — pick the seeded agent
   // worktree, since checkout/merge row ops need an agent target
-  await page.locator("app-tool-window kj-tabs app-select").last().locator(".kj-select-trigger").click();
+  await page.locator("app-tool-window kj-tabs orr-select").last().locator(".kj-select-trigger").click();
   await page.getByRole("option", { name: "e2e-tw", exact: true }).click();
 
   // REAL data: detected project branches + the seeded worktree branch

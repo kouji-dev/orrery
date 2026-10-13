@@ -1,3 +1,4 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { Component, provideZonelessChangeDetection, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -5,10 +6,9 @@ import { WhatsNewModalComponent } from "./whats-new-modal.component";
 import { SettingsStore } from "../settings/settings.store";
 import { VersionService } from "../shared/version.service";
 import { ChangelogService, ChangelogRelease } from "../updater/changelog.service";
-import { IconComponent } from "../shared/icon.component";
 
-// Stub IconComponent (signal input.required → NG0950 under JIT).
-@Component({ selector: "app-icon", template: "", inputs: ["name", "size", "px", "color"] })
+// Stub OrrIconComponent (signal input.required → NG0950 under JIT).
+@Component({ selector: "orr-icon", template: "", inputs: ["name", "size", "px", "color"] })
 class IconStub {}
 
 function makeStore() {
@@ -49,7 +49,7 @@ describe("WhatsNewModalComponent", () => {
       ],
     });
     TestBed.overrideComponent(WhatsNewModalComponent, {
-      remove: { imports: [IconComponent] },
+      remove: { imports: [OrrIconComponent] },
       add: { imports: [IconStub] },
     });
   });

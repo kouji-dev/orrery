@@ -1,3 +1,4 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { Component, provideZonelessChangeDetection } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
@@ -6,7 +7,6 @@ import { Bridge, BRIDGE } from "../data-source/bridge";
 import { SetRowComponent } from "../modals/settings-modal.component";
 import { ExtPack, ExtRegistryView } from "../models";
 import { SettingsStore } from "../settings/settings.store";
-import { IconComponent } from "../shared/icon.component";
 import { WorkspaceStore } from "../stores/workspace.store";
 import { UiStore } from "../ui/ui.store";
 import { ExtensionsModalComponent } from "./extensions-modal.component";
@@ -22,9 +22,9 @@ beforeAll(() => {
 
 afterEach(() => TestBed.resetTestingModule());
 
-// app-icon uses signal inputs, which raw vitest JIT cannot wire (NG0950) —
+// orr-icon uses signal inputs, which raw vitest JIT cannot wire (NG0950) —
 // a same-selector stub keeps the modal's own template fully exercised.
-@Component({ selector: "app-icon", template: "", inputs: ["name", "size", "px", "color"] })
+@Component({ selector: "orr-icon", template: "", inputs: ["name", "size", "px", "color"] })
 class IconStub {}
 
 const MB = 1024 * 1024;
@@ -111,11 +111,11 @@ async function setup(view: ExtRegistryView = VIEW): Promise<Setup> {
     ],
   });
   TestBed.overrideComponent(ExtensionsModalComponent, {
-    remove: { imports: [IconComponent] },
+    remove: { imports: [OrrIconComponent] },
     add: { imports: [IconStub] },
   });
   TestBed.overrideComponent(SetRowComponent, {
-    remove: { imports: [IconComponent] },
+    remove: { imports: [OrrIconComponent] },
     add: { imports: [IconStub] },
   });
   const settings = TestBed.inject(SettingsStore);

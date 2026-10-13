@@ -7,7 +7,7 @@ import {
   output,
   signal,
 } from "@angular/core";
-import { IconComponent } from "../shared/icon.component";
+import { OrrIconComponent } from "@orrery/ui";
 import { KjButtonComponent, KjCheckboxComponent, KjDividerComponent } from "@kouji-ui/components";
 import { DismissDirective } from "../shared/dismiss.directive";
 
@@ -19,14 +19,14 @@ import { DismissDirective } from "../shared/dismiss.directive";
   selector: "app-tag-filter",
   changeDetection: ChangeDetectionStrategy.OnPush,
   hostDirectives: [DismissDirective],
-  imports: [IconComponent, KjButtonComponent, KjCheckboxComponent, KjDividerComponent],
+  imports: [OrrIconComponent, KjButtonComponent, KjCheckboxComponent, KjDividerComponent],
   template: `
     @let n = selected().length;
     <div style="position:relative">
       <kj-button kjVariant="outline" (click)="open.set(!open())" style="--kj-button-font-size: var(--fs-label)" [style.--kj-button-fg]="n ? 'var(--ui-ink)' : 'var(--ink-2)'" [style.--kj-button-border-color]="n ? 'var(--ui-line)' : 'var(--hair)'">
-        <app-icon name="tag" size="sm" [color]="n ? 'var(--ui-ink)' : 'var(--ink-3)'" />
+        <orr-icon name="tag" size="sm" [color]="n ? 'var(--ui-ink)' : 'var(--ink-3)'" />
         {{ n ? n + ' tag' + (n > 1 ? 's' : '') : 'Tags' }}
-        <app-icon name="chevronD" size="sm" color="var(--ink-4)" />
+        <orr-icon name="chevronD" size="sm" color="var(--ink-4)" />
       </kj-button>
       @if (open()) {
         <div
@@ -39,7 +39,7 @@ import { DismissDirective } from "../shared/dismiss.directive";
           }
           @if (n > 0) {
             <button kjButton type="button" class="tag-row" (click)="clear()" style="color:var(--ink-3)">
-              <app-icon name="x" size="sm" style="flex:none" />Clear filter<span class="tag-count">{{ n }} on</span>
+              <orr-icon name="x" size="sm" style="flex:none" />Clear filter<span class="tag-count">{{ n }} on</span>
             </button>
           }
           @if (n > 0 && allTags().length > 0) {

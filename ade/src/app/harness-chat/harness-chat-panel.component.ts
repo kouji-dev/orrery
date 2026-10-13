@@ -1,3 +1,4 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from "@angular/core";
 import { KjButtonComponent, KjSkeletonComponent } from "@kouji-ui/components";
 import { session } from "@orrery/cells";
@@ -6,7 +7,6 @@ import { type ChatState, type ChatTheme, OrreryChatComponent, OrrerySessionRailC
 import { DeckService } from "../deck/deck.service";
 import { setupLabel } from "../deck/deck-model";
 import type { ChatTabTarget } from "../models";
-import { IconComponent } from "../shared/icon.component";
 import { UiStore } from "../ui/ui.store";
 import { HarnessChatService, type OpenedChat, message } from "./harness-chat.service";
 import { SessionChangesComponent } from "./session-changes.component";
@@ -27,14 +27,14 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
 @Component({
   selector: "app-harness-chat-panel",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjButtonComponent, KjSkeletonComponent, OrreryChatComponent, OrrerySessionRailComponent, HarnessSessionPickerComponent, SessionChangesComponent],
+  imports: [OrrIconComponent, KjButtonComponent, KjSkeletonComponent, OrreryChatComponent, OrrerySessionRailComponent, HarnessSessionPickerComponent, SessionChangesComponent],
   host: { class: "hc-panel", "[attr.data-via]": "target()?.via ?? null" },
   template: `
     @if (target(); as t) {
       <!-- the deck draws its own header for a fixed session -->
       @if (!session()) {
       <header class="hc-bar" aria-label="Chat session">
-        <app-icon [name]="t.via === 'local' ? 'cpu' : 'globe'" size="sm" />
+        <orr-icon [name]="t.via === 'local' ? 'cpu' : 'globe'" size="sm" />
         <span class="hc-addr" data-testid="hc-address">{{ t.address }}</span>
         <span class="chip chip-sm">{{ t.via === "local" ? "local node" : (t.machineName ?? "relay") }}</span>
         @if (t.repo) { <span class="hc-repo" [title]="t.repo">{{ repoName(t.repo) }}</span> }
@@ -42,12 +42,12 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
         @if (setupWord(); as w) { <span class="chip chip-sm hc-setup" data-testid="hc-setup" [attr.data-failed]="w === 'setup failed' ? '' : null">{{ w }}</span> }
         @if (chat()) {
           <kj-button kjVariant="outline" kjSize="sm" data-testid="hc-open-changes" [attr.aria-pressed]="view() === 'changes'" (click)="toggleChanges()" title="Review this session's changes here">
-            <app-icon name="diff" size="sm" /> Changes @if (changeCount() > 0) { <span class="chip chip-sm">{{ changeCount() }}</span> }
+            <orr-icon name="diff" size="sm" /> Changes @if (changeCount() > 0) { <span class="chip chip-sm">{{ changeCount() }}</span> }
           </kj-button>
         }
         @if (!session()) {
           <kj-button kjVariant="ghost" kjSize="sm" class="hc-switch" data-testid="hc-switch" (click)="switchSession()">
-            <app-icon name="chevronD" size="sm" /> Switch session
+            <orr-icon name="chevronD" size="sm" /> Switch session
           </kj-button>
         }
       </header>

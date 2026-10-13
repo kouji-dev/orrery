@@ -8,12 +8,11 @@ import {
   signal,
   untracked,
 } from "@angular/core";
+import { OrrIconComponent, OrrAddDelComponent } from "@orrery/ui";
 import { Agent, FileHistoryEntry, FileDiff } from "../../models";
 import { GitInspectStore } from "../../agents/git-inspect.store";
-import { IconComponent } from "../../shared/icon.component";
 import { AuthorAvatarComponent } from "../../shared/git/author-avatar.component";
 import { ShaChipComponent } from "../../shared/git/sha-chip.component";
-import { AddDelComponent } from "../../shared/git/add-del.component";
 import { CodeDiffComponent } from "../code-diff.component";
 import { fileDir, fileName, langId } from "../../utils";
 import { KjButtonComponent, KjEmptyStateComponent, KjEmptyStateTitleComponent, KjSkeletonComponent } from "@kouji-ui/components";
@@ -45,7 +44,7 @@ function relTime(when: number): string {
 @Component({
   selector: "app-file-history-view",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, AuthorAvatarComponent, ShaChipComponent, AddDelComponent, CodeDiffComponent, KjButtonComponent, KjEmptyStateComponent, KjEmptyStateTitleComponent, KjSkeletonComponent],
+  imports: [OrrIconComponent, AuthorAvatarComponent, ShaChipComponent, OrrAddDelComponent, CodeDiffComponent, KjButtonComponent, KjEmptyStateComponent, KjEmptyStateTitleComponent, KjSkeletonComponent],
   template: `
     <div class="split-pane fh-grid">
 
@@ -56,7 +55,7 @@ function relTime(when: number): string {
         <!-- header -->
         <div class="pane-head fh-left-head" style="display:block">
           <div style="display:flex;align-items:center;gap:var(--sp-3)">
-            <app-icon name="clock" size="sm" style="color:var(--ink-3)" />
+            <orr-icon name="clock" size="sm" style="color:var(--ink-3)" />
             <span style="color:var(--ink-4)">{{ dir() }}</span>
             <span style="color:var(--ink);margin-left:calc(-1 * var(--sp-2))">{{ name() }}</span>
           </div>
@@ -109,7 +108,7 @@ function relTime(when: number): string {
                     <app-author-avatar [author]="r.author" [size]="15" />
                     <span style="color:var(--ink-3)">{{ r.author }}</span>
                     <app-sha-chip [sha]="r.sha" [dim]="true" />
-                    <app-add-del [add]="r.add" [del]="r.del" />
+                    <orr-addel [add]="r.add" [del]="r.del" />
                     <span style="margin-left:auto">{{ rel(r.when) }}</span>
                   </div>
                 </div>
@@ -125,13 +124,13 @@ function relTime(when: number): string {
       <div class="split-pane-main fh-right">
         <!-- diff header -->
         <div class="pane-head fh-diff-head">
-          <app-icon name="diff" size="sm" style="color:var(--ink-3)" />
+          <orr-icon name="diff" size="sm" style="color:var(--ink-3)" />
           <span style="color:var(--ink-2)">{{ name() }} across revisions</span>
           <div style="margin-left:auto;display:flex;align-items:center;gap:var(--sp-3)" class="tnum">
             <span class="fh-rev-label fh-rev-label-base up">A</span>
             @if (baseSha(); as a) { <app-sha-chip [sha]="a" /> } @else { <span style="color:var(--ink-4)">—</span> }
             <kj-button kjSize="icon" kjVariant="ghost" title="Swap A↔B" (click)="swap()">
-              <app-icon size="xl" name="swap" />
+              <orr-icon size="xl" name="swap" />
             </kj-button>
             <span class="fh-rev-label fh-rev-label-compare up">B</span>
             @if (compareSha(); as b) { <app-sha-chip [sha]="b" /> } @else { <span style="color:var(--ink-4)">—</span> }

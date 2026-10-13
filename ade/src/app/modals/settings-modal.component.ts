@@ -10,6 +10,7 @@ import {
   signal,
   ViewEncapsulation,
 } from "@angular/core";
+import { OrrIconComponent, OrrSelectComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { AGENT_TOOLS, effortLevelsFor, modelOption } from "../data";
 import { BRIDGE } from "../data-source/bridge";
 import { AutoApprovePolicy, CostRate, SettingsEvents, ToolDetection } from "../models";
@@ -28,9 +29,6 @@ import {
   SettingsStore,
   SOUND_OPTIONS,
 } from "../settings/settings.store";
-import { IconComponent } from "../shared/icon.component";
-import { SelectComponent } from "../shared/select.component";
-import { ToolBadgeComponent } from "../shared/tool-badge.component";
 import { RuntimeRowComponent } from "./runtime-row.component";
 import { NotificationAlertService } from "../notifications/notification-alert.service";
 import { VersionService } from "../shared/version.service";
@@ -65,7 +63,7 @@ import {
 // SettingsStore; per-row reset pills compare against the backend defaults.
 //
 // Controls are kouji primitives (kj-toggle / kj-button / kj-combobox /
-// kj-number-input / kj-slider / app-select); only SetRowComponent remains a
+// kj-number-input / kj-slider / orr-select); only SetRowComponent remains a
 // local primitive. It uses classic @Input/@Output (not signal inputs) ON
 // PURPOSE: the vitest JIT compiler can't wire signal inputs (NG0950), and it's
 // a component the modal's DOM specs render for real.
@@ -82,7 +80,7 @@ interface SegOption {
   selector: "app-set-row",
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
-  imports: [IconComponent, KjButtonComponent],
+  imports: [OrrIconComponent, KjButtonComponent],
   styles: [
     `
 .set-row{display:flex;align-items:flex-start;gap:var(--sp-7);padding:var(--sp-5) 0;}
@@ -116,7 +114,7 @@ interface SegOption {
           <ng-content select="[row-label]" />
           @if (dirty && !disabled) {
             <kj-button kjVariant="ghost" class="set-reset" title="Reset to default" (click)="reset.emit()">
-              <app-icon name="refresh" size="sm" />reset
+              <orr-icon name="refresh" size="sm" />reset
             </kj-button>
           }
         </div>
@@ -185,9 +183,9 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
   // pixel-level CSS working verbatim (everything is namespaced under .set-).
   encapsulation: ViewEncapsulation.None,
   imports: [
-    IconComponent,
-    ToolBadgeComponent,
-    SelectComponent,
+    OrrIconComponent,
+    OrrToolBadgeComponent,
+    OrrSelectComponent,
     SetRowComponent,
     RuntimeRowComponent,
     KjBadgeComponent,
@@ -216,7 +214,7 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
       <!-- nav -->
       <nav class="set-nav">
         <div class="set-brand">
-          <span class="gi glyph-plate"><app-icon name="settings" size="sm" /></span>
+          <span class="gi glyph-plate"><orr-icon name="settings" size="sm" /></span>
           <div style="min-width:0">
             <h1 class="bt">Settings</h1>
             <p class="bs">Orrery preferences</p>
@@ -239,7 +237,7 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
               [active]="section() === sec.id"
               (click)="selectSection(sec.id)"
             >
-              <app-icon [name]="sec.icon" size="sm" />
+              <orr-icon [name]="sec.icon" size="sm" />
               <span class="lb trunc">{{ sec.label }}</span>
               @if (sec.id === 'updates' && store.updateKnown()) { <span class="set-nav-dot" title="Update available"></span> }
             </kj-list-item>
@@ -254,7 +252,7 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
             <h2 class="ht">{{ current().label }}</h2>
             <p class="hs">{{ subs[section()] }}</p>
           </div>
-          <kj-button kjSize="icon" class="set-x" kjAriaLabel="Close settings" (click)="close()"><app-icon name="x" size="sm" /></kj-button>
+          <kj-button kjSize="icon" class="set-x" kjAriaLabel="Close settings" (click)="close()"><orr-icon name="x" size="sm" /></kj-button>
         </div>
 
         <div class="set-body">
@@ -276,7 +274,7 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                 </app-set-row>
                 @if (s.channel === 'beta') {
                   <div class="set-warn" style="margin-top:var(--sp-1)">
-                    <app-icon name="flag" size="sm" />
+                    <orr-icon name="flag" size="sm" />
                     Pre-release builds — may be unstable or break worktrees. Roll back from this panel anytime.
                   </div>
                 }
@@ -307,7 +305,7 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                       @if (store.checking()) {
                         <kj-spinner kjAriaLabel="Checking for updates" />
                       } @else {
-                        <app-icon name="refresh" size="sm" />
+                        <orr-icon name="refresh" size="sm" />
                       }
                       {{ store.checking() ? 'Checking…' : 'Check now' }}
                     </kj-button>
@@ -324,18 +322,18 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                     <ng-container row-help>A newer build is ready to install.</ng-container>
                     <div class="set-upd">
                       <div class="set-upd-top">
-                        <span class="set-upd-ic glyph-plate"><app-icon name="stage" /></span>
+                        <span class="set-upd-ic glyph-plate"><orr-icon name="stage" /></span>
                         <div class="set-upd-tt">
                           <div class="u1">Orrery <span class="set-upd-ver">v{{ upd.version }}</span></div>
                           <div class="u2">@if (upd.date) { released {{ upd.date }} · } upgrades from v{{ version.version() || '—' }}</div>
                         </div>
                       </div>
                       <a class="set-upd-notes" [href]="releasesUrl" (click)="openWhatsNew($event)">
-                        <app-icon name="file" size="sm" />Read release notes<app-icon name="ext" size="sm" />
+                        <orr-icon name="file" size="sm" />Read release notes<orr-icon name="ext" size="sm" />
                       </a>
                       <div class="set-upd-act">
                         <kj-button kjVariant="default" [kjDisabled]="store.installing()" (click)="store.install()">
-                          <app-icon name="stage" size="sm" />
+                          <orr-icon name="stage" size="sm" />
                           {{ !store.installing() ? 'Install & relaunch' : store.installPhase() === 'installing' ? 'Installing…' : 'Downloading ' + installPct() + '%' }}
                         </kj-button>
                       </div>
@@ -360,7 +358,7 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                     Orrery appends a rolling diagnostics log — orchestrator, updater, git and IPC events. Open it when something needs a closer look.
                   </ng-container>
                   <kj-button kjVariant="outline" (click)="openLog()">
-                    <app-icon name="ext" size="sm" />Open log file
+                    <orr-icon name="ext" size="sm" />Open log file
                   </kj-button>
                 </app-set-row>
               </div>
@@ -375,11 +373,11 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                   <ng-container row-help>Tokens: <code>{{ '{name}' }}</code> <code>{{ '{tool}' }}</code> <code>{{ '{date}' }}</code></ng-container>
                   <div style="display:flex;flex-direction:column;gap:0;width:100%">
                     <div class="set-text" style="max-width: round(calc(320px * var(--density)), 1px)">
-                      <app-icon name="branch" size="sm" />
+                      <orr-icon name="branch" size="sm" />
                       <input [value]="s.branchTemplate" spellcheck="false" (input)="store.set({ branchTemplate: $any($event.target).value })" />
                     </div>
                     <div class="set-preview">
-                      <span class="arr">preview</span><app-icon size="md" name="chevron" /><b>{{ branchPreview() }}</b>
+                      <span class="arr">preview</span><orr-icon size="md" name="chevron" /><b>{{ branchPreview() }}</b>
                     </div>
                   </div>
                 </app-set-row>
@@ -388,8 +386,8 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                   <ng-container row-label>Worktree root</ng-container>
                   <ng-container row-help>Where new agent worktrees are created on disk.</ng-container>
                   <div style="display:flex;align-items:center;gap:var(--sp-4);width: round(calc(300px * var(--density)), 1px)">
-                    <div class="set-path"><app-icon name="folder" size="sm" /><span class="pt trunc">{{ s.worktreeRoot || 'app data · worktrees' }}</span></div>
-                    <kj-button kjVariant="outline" (click)="browse()"><app-icon name="folderOpen" size="sm" />Browse</kj-button>
+                    <div class="set-path"><orr-icon name="folder" size="sm" /><span class="pt trunc">{{ s.worktreeRoot || 'app data · worktrees' }}</span></div>
+                    <kj-button kjVariant="outline" (click)="browse()"><orr-icon name="folderOpen" size="sm" />Browse</kj-button>
                   </div>
                 </app-set-row>
 
@@ -412,8 +410,8 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                   <ng-container row-label>Projects folder</ng-container>
                   <ng-container row-help>Where the folder picker opens when adding a project.</ng-container>
                   <div style="display:flex;align-items:center;gap:var(--sp-4);width: round(calc(300px * var(--density)), 1px)">
-                    <div class="set-path"><app-icon name="folder" size="sm" /><span class="pt trunc">{{ s.projectsRoot || 'OS default' }}</span></div>
-                    <kj-button kjVariant="outline" (click)="browseProjects()"><app-icon name="folderOpen" size="sm" />Browse</kj-button>
+                    <div class="set-path"><orr-icon name="folder" size="sm" /><span class="pt trunc">{{ s.projectsRoot || 'OS default' }}</span></div>
+                    <kj-button kjVariant="outline" (click)="browseProjects()"><orr-icon name="folderOpen" size="sm" />Browse</kj-button>
                   </div>
                 </app-set-row>
               </div>
@@ -463,13 +461,13 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                         [class.on]="on" [class.warn]="on && !runnable && !checking" [class.off]="!runnable && !on && !checking"
                         [title]="checking ? 'Checking your PATH for this binary…' : (runnable ? e?.path : (broken ? reasonOf(e) : 'Not installed — locate it below'))"
                         (click)="store.set({ defaultTool: tl.id })">
-                        <app-tool-badge [tool]="tl.id" [size]="22" />
+                        <orr-tool-badge [tool]="tl.id" [size]="22" />
                         <div class="tn">{{ tl.name }}</div>
                         <div class="ts">
                           @if (checking) {
                             <kj-spinner kjSize="xs" [kjAriaLabel]="'Checking whether ' + tl.name + ' is installed'" />checking…
                           } @else if (runnable) {
-                            <span class="dot done" style="width:var(--sp-2);height:var(--sp-2)"></span>detected{{ e?.version ? ' · v' + e?.version : '' }}
+                            <span class="o-dot o-dot--done" style="width:var(--sp-2);height:var(--sp-2)"></span>detected{{ e?.version ? ' · v' + e?.version : '' }}
                           } @else if (broken) {
                             <span style="color:var(--set-amber)">can’t run</span>
                           } @else { not installed }
@@ -480,7 +478,7 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                              the reason is on the tile; the tooltip keeps the
                              untruncated text for the tail a 3-line clamp eats. -->
                         @if (broken) { <div class="ts rz" [title]="reasonOf(e)">{{ reasonOf(e) }}</div> }
-                        @if (on) { <span class="pick"><app-icon size="md" name="check" /></span> }
+                        @if (on) { <span class="pick"><orr-icon size="md" name="check" /></span> }
                         @if (checking) {
                           <span class="nf">checking</span>
                         } @else if (!runnable && !on) {
@@ -532,7 +530,7 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                       </kj-tab-list>
                     </kj-tabs>
                   } @else {
-                    <span class="set-muted"><app-icon name="dots" size="sm" />not supported</span>
+                    <span class="set-muted"><orr-icon name="dots" size="sm" />not supported</span>
                   }
                 </app-set-row>
 
@@ -598,7 +596,7 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                           [title]="cmd.terminal
                             ? 'Fires inside a focused terminal (stolen from the shell/TUI) — click to hand it back'
                             : 'Flows to the shell/TUI inside a terminal — click to make it fire in the app instead'"
-                        ><app-icon name="terminal" size="sm" />tty</kj-button>
+                        ><orr-icon name="terminal" size="sm" />tty</kj-button>
                       }
                       <kj-button kjVariant="outline" class="set-kbd"
                         (click)="startCapture(cmd.id)"
@@ -634,14 +632,14 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                   @let val = approveOf(tl.id);
                   <app-set-row [dirty]="val !== 'off'" (reset)="resetApprove(tl.id)">
                     <ng-container row-label>
-                      <span style="display:inline-flex;align-items:center;gap:var(--sp-4)"><app-tool-badge [tool]="tl.id" [size]="16" />{{ tl.name }}</span>
+                      <span style="display:inline-flex;align-items:center;gap:var(--sp-4)"><orr-tool-badge [tool]="tl.id" [size]="16" />{{ tl.name }}</span>
                     </ng-container>
                     <ng-container row-help>{{ approveHelp(val) }}</ng-container>
                     <kj-tabs variant="pills" class="set-seg" [value]="val" (valueChange)="pickPolicy(tl.id, $any($event))">
                       <kj-tab-list aria-label="Auto-approve policy">
                         @for (o of approveOptions; track o.value) {
                           <kj-tab [value]="o.value" [class.dgr]="o.value === 'everything'">
-                            @if (o.value === 'everything') { <app-icon name="flag" size="sm" /> }
+                            @if (o.value === 'everything') { <orr-icon name="flag" size="sm" /> }
                             {{ o.label }}
                           </kj-tab>
                         }
@@ -650,7 +648,7 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                   </app-set-row>
                   @if (confirm()?.tool === tl.id) {
                     <div class="set-danger">
-                      <div class="set-danger-h"><app-icon name="flag" />Allow {{ tl.name }} to run <b style="color:inherit">everything</b>?</div>
+                      <div class="set-danger-h"><orr-icon name="flag" />Allow {{ tl.name }} to run <b style="color:inherit">everything</b>?</div>
                       <div class="set-danger-b">
                         Auto-approving <b>every</b> command lets {{ tl.name }} run destructive operations —
                         <code>rm&nbsp;-rf</code>, force-push, network calls — with no prompt.
@@ -658,7 +656,7 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                       </div>
                       <div class="set-danger-act">
                         <kj-button kjVariant="outline" (click)="cancelEverything(tl.id)">Cancel</kj-button>
-                        <kj-button kjVariant="danger" (click)="confirm.set(null)"><app-icon name="flag" size="sm" />Enable “Everything”</kj-button>
+                        <kj-button kjVariant="danger" (click)="confirm.set(null)"><orr-icon name="flag" size="sm" />Enable “Everything”</kj-button>
                       </div>
                     </div>
                   }
@@ -723,11 +721,11 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                   <ng-container row-label>Cue &amp; volume</ng-container>
                   <ng-container row-help>Notification tone and loudness.</ng-container>
                   <div style="display:flex;align-items:center;gap:var(--sp-5)">
-                    <app-select [value]="s.soundName" [options]="soundOptions" (valueChange)="store.set({ soundName: $event })" />
+                    <orr-select [value]="s.soundName" [options]="soundOptions" (valueChange)="store.set({ soundName: $event })" />
                     <kj-button kjVariant="ghost" class="set-play" title="Send a test notification" kjAriaLabel="Send a test notification" (click)="previewCue()">
                       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z" /></svg>
                     </kj-button>
-                    <app-icon name="volume" size="sm" color="var(--ink-4)" />
+                    <orr-icon name="volume" size="sm" color="var(--ink-4)" />
                     <kj-slider class="set-slider" [kjMin]="0" [kjMax]="100" [kjValue]="s.volume" (kjValueChange)="store.set({ volume: $event })" kjAriaLabel="Notification volume" />
                     <span class="tnum" style="font-size:var(--fs-meta);color:var(--ink-3);width:30px;text-align:right">{{ s.volume }}%</span>
                   </div>
@@ -739,12 +737,12 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
 
         <div class="set-foot">
           @if (store.anyDirty()) {
-            <kj-button class="reset-all" kjVariant="quiet" (click)="resetAll()"><app-icon name="refresh" size="sm" />Reset all to defaults</kj-button>
+            <kj-button class="reset-all" kjVariant="quiet" (click)="resetAll()"><orr-icon name="refresh" size="sm" />Reset all to defaults</kj-button>
           } @else {
             <span class="fl"><span class="fd"></span>Changes apply instantly</span>
           }
           <kj-button class="set-foot-cancel" kjVariant="outline" (click)="close()">Cancel</kj-button>
-          <kj-button kjVariant="default" (click)="close()"><app-icon name="check" size="sm" />Done</kj-button>
+          <kj-button kjVariant="default" (click)="close()"><orr-icon name="check" size="sm" />Done</kj-button>
         </div>
       </div>
     </div>

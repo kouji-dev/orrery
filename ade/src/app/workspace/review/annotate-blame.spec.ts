@@ -1,12 +1,12 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { Component, provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AnnotateBlameComponent, blameToRows } from "./annotate-blame.component";
-import { IconComponent } from "../../shared/icon.component";
 import { BlameLine } from "../../models";
 
 // signal input.required components fail under vitest JIT — stub the icon
-@Component({ selector: "app-icon", template: "", inputs: ["name", "size", "px", "color"] })
+@Component({ selector: "orr-icon", template: "", inputs: ["name", "size", "px", "color"] })
 class IconStub {}
 
 const bl = (n: number, sha: string, when: number, line: string): BlameLine => ({ n, sha, author: "Ann", when, summary: "msg", line });
@@ -40,7 +40,7 @@ describe("AnnotateBlameComponent scoped find (B3.3)", () => {
       providers: [provideZonelessChangeDetection()],
     });
     TestBed.overrideComponent(AnnotateBlameComponent, {
-      remove: { imports: [IconComponent] },
+      remove: { imports: [OrrIconComponent] },
       add: { imports: [IconStub] },
     });
   });

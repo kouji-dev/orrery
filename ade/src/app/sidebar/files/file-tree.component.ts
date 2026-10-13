@@ -1,3 +1,4 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { ScrollingModule } from "@angular/cdk/scrolling";
 import {
   ChangeDetectionStrategy,
@@ -17,7 +18,6 @@ import { ScrollStateService } from "../../workspace/scroll-state.service";
 import { UiStore } from "../../ui/ui.store";
 import { tokenPx } from "../../ui/density";
 import { CommandRegistryService } from "../../commands/command-registry.service";
-import { IconComponent } from "../../shared/icon.component";
 import { KjButtonComponent } from "@kouji-ui/components";
 import { MenuPanelComponent } from "../../context-menu/menu-panel.component";
 import { revealLabelFor } from "../../utils";
@@ -42,7 +42,7 @@ function msgOf(e: unknown): string {
 @Component({
   selector: "app-sidebar-file-tree",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, MenuPanelComponent, ScrollingModule, KjButtonComponent],
+  imports: [OrrIconComponent, MenuPanelComponent, ScrollingModule, KjButtonComponent],
   template: `
     <!-- root-scoped context menu anywhere in the panel — empty space below the
          rows included. Row handlers stop propagation, so node menus win. -->
@@ -71,10 +71,10 @@ function msgOf(e: unknown): string {
             [title]="row.node.isDir ? null : row.node.path + ' — click: preview · double-click: pin · Alt+click: split'"
           >
             @if (row.node.isDir) {
-              <app-icon name="chevron" size="xs" color="var(--ink-4)" [style.transform]="isOpen(row.node) ? 'rotate(90deg)' : null" style="transition:transform 0.12s" />
-              <app-icon name="folder" size="sm" color="var(--ink-4)" />
+              <orr-icon name="chevron" size="xs" color="var(--ink-4)" [style.transform]="isOpen(row.node) ? 'rotate(90deg)' : null" style="transition:transform 0.12s" />
+              <orr-icon name="folder" size="sm" color="var(--ink-4)" />
             } @else {
-              <app-icon name="file" size="sm" color="var(--ink-4)" />
+              <orr-icon name="file" size="sm" color="var(--ink-4)" />
             }
             <span class="tree-name">{{ row.node.name }}{{ row.node.isDir ? '/' : '' }}</span>
             @if (!row.node.isDir && isModified(row.node.path)) {
@@ -94,15 +94,15 @@ function msgOf(e: unknown): string {
       <app-menu-panel [x]="m.x" [y]="m.y" (closed)="closeMenu()">
         @switch (menuMode()) {
           @case ("actions") {
-            <button class="menu-item" (click)="startInput('create-file')"><app-icon name="file" size="sm" />New File…</button>
-            <button class="menu-item" (click)="startInput('create-dir')"><app-icon name="folder" size="sm" />New Folder…</button>
+            <button class="menu-item" (click)="startInput('create-file')"><orr-icon name="file" size="sm" />New File…</button>
+            <button class="menu-item" (click)="startInput('create-dir')"><orr-icon name="folder" size="sm" />New Folder…</button>
             @if (m.node) {
-              <button class="menu-item" (click)="startRename()"><app-icon name="rename" size="sm" />Rename…</button>
+              <button class="menu-item" (click)="startRename()"><orr-icon name="rename" size="sm" />Rename…</button>
               <div class="menu-sep"></div>
-              <button class="menu-item" (click)="openExternal(m.node)"><app-icon name="ext" size="sm" />Open in Default App</button>
-              <button class="menu-item" (click)="reveal(m.node)"><app-icon name="folderOpen" size="sm" />{{ revealLabel }}</button>
+              <button class="menu-item" (click)="openExternal(m.node)"><orr-icon name="ext" size="sm" />Open in Default App</button>
+              <button class="menu-item" (click)="reveal(m.node)"><orr-icon name="folderOpen" size="sm" />{{ revealLabel }}</button>
               <div class="menu-sep"></div>
-              <button class="menu-item danger" (click)="menuMode.set('delete')"><app-icon name="trash" size="sm" />Delete</button>
+              <button class="menu-item danger" (click)="menuMode.set('delete')"><orr-icon name="trash" size="sm" />Delete</button>
             }
           }
           @case ("delete") {

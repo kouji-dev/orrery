@@ -1,3 +1,4 @@
+import { OrrIconComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { Component, provideZonelessChangeDetection, signal } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
@@ -9,8 +10,6 @@ import { Bridge, BRIDGE } from "../data-source/bridge";
 import { Settings, ToolDetection } from "../models";
 import { RuntimeRowComponent } from "./runtime-row.component";
 import { SettingsStore } from "../settings/settings.store";
-import { IconComponent } from "../shared/icon.component";
-import { ToolBadgeComponent } from "../shared/tool-badge.component";
 import { VersionService } from "../shared/version.service";
 import { UiStore } from "../ui/ui.store";
 import { SetRowComponent, SettingsModalComponent } from "./settings-modal.component";
@@ -28,9 +27,9 @@ afterEach(() => TestBed.resetTestingModule());
 // The shared icon/badge components use signal inputs, which raw vitest JIT
 // cannot wire (NG0950) — same-selector stubs keep the modal's own templates
 // (rows, segs, toggles, combo) fully exercised.
-@Component({ selector: "app-icon", template: "", inputs: ["name", "size", "px", "color"] })
+@Component({ selector: "orr-icon", template: "", inputs: ["name", "size", "px", "color"] })
 class IconStub {}
-@Component({ selector: "app-tool-badge", template: "", inputs: ["tool", "size"] })
+@Component({ selector: "orr-tool-badge", template: "", inputs: ["tool", "size"] })
 class ToolBadgeStub {}
 
 interface Setup {
@@ -91,15 +90,15 @@ async function setup(
     ],
   });
   TestBed.overrideComponent(SettingsModalComponent, {
-    remove: { imports: [IconComponent, ToolBadgeComponent] },
+    remove: { imports: [OrrIconComponent, OrrToolBadgeComponent] },
     add: { imports: [IconStub, ToolBadgeStub] },
   });
   TestBed.overrideComponent(RuntimeRowComponent, {
-    remove: { imports: [IconComponent, ToolBadgeComponent] },
+    remove: { imports: [OrrIconComponent, OrrToolBadgeComponent] },
     add: { imports: [IconStub, ToolBadgeStub] },
   });
   TestBed.overrideComponent(SetRowComponent, {
-    remove: { imports: [IconComponent] },
+    remove: { imports: [OrrIconComponent] },
     add: { imports: [IconStub] },
   });
   const store = TestBed.inject(SettingsStore);

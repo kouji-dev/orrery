@@ -7,10 +7,10 @@ import {
   output,
   signal,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import { CostEstimate } from "../../models";
 import { COST_FEATURES_ENABLED } from "../../cost/cost-flags";
 import { EstimateService, EstimateInput, fmtTok, fmtUsd } from "../../cost/estimate.service";
-import { IconComponent } from "../icon.component";
 import { KjButtonComponent, KjButtonGroupComponent } from "@kouji-ui/components";
 import { KjDropdownMenuContent, KjDropdownMenuItem, KjDropdownMenuTrigger } from "@kouji-ui/core";
 
@@ -46,7 +46,7 @@ export interface GitActionAiEvent {
 @Component({
   selector: "app-git-action-button",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjButtonComponent, KjButtonGroupComponent, KjDropdownMenuItem, KjDropdownMenuTrigger, KjDropdownMenuContent],
+  imports: [OrrIconComponent, KjButtonComponent, KjButtonGroupComponent, KjDropdownMenuItem, KjDropdownMenuTrigger, KjDropdownMenuContent],
   template: `
     @if (!variants().length) {
       <kj-button [kjVariant]="variant()" [kjSize]="size()"
@@ -55,7 +55,7 @@ export interface GitActionAiEvent {
         (click)="pressNative()"
         style="--kj-button-min-width: 0; --kj-button-justify: flex-start"
       >
-        @if (icon()) { <app-icon [name]="icon()!" size="sm" /> }
+        @if (icon()) { <orr-icon [name]="icon()!" size="sm" /> }
         <span class="trunc">{{ label() }}</span>
       </kj-button>
     } @else {
@@ -65,7 +65,7 @@ export interface GitActionAiEvent {
           [title]="primaryTitle()"
           (click)="pressPrimary()"
         >
-          @if (icon()) { <app-icon [name]="icon()!" size="sm" [color]="aiOnly() ? 'var(--ui-ink)' : null" /> }
+          @if (icon()) { <orr-icon [name]="icon()!" size="sm" [color]="aiOnly() ? 'var(--ui-ink)' : null" /> }
           <span class="trunc">{{ primaryConfirming() && primaryEstimate() ? 'Confirm ≈' + usd(primaryEstimate()!.usdHigh) + ' — click again' : label() }}</span>
           @if (costEnabled && aiOnly() && primaryEstimate(); as pe) {
             <span class="tnum est-inline">~{{ tok(pe.tokensHigh) }} tok · ≈{{ usd(pe.usdHigh) }}</span>
@@ -76,7 +76,7 @@ export interface GitActionAiEvent {
           [kjDisabled]="disabled()"
           [title]="costEnabled ? 'AI path — shows its price first' : 'AI path'"
                   >
-          <app-icon size="md" name="chevronD" />
+          <orr-icon size="md" name="chevronD" />
         </kj-button>
 
         <kj-dropdown-menu-content
@@ -87,7 +87,7 @@ export interface GitActionAiEvent {
           kjAlign="end"
         >
           <div class="menu-head">
-            <app-icon size="md" name="sparkles" color="var(--ui-ink)" />
+            <orr-icon size="md" name="sparkles" color="var(--ui-ink)" />
             <span class="up" style="color:var(--ink-3)">{{ costEnabled ? 'AI path · spends tokens' : 'AI path' }}</span>
             @if (costEnabled && est.capUsd() > 0) {
               <span class="tnum" style="margin-left:auto;font-size:var(--fs-meta);color:var(--ink-4)">
@@ -102,7 +102,7 @@ export interface GitActionAiEvent {
               (click)="pressVariant(v.variant, v.estimate)"
               [style.opacity]="v.overCap ? 0.45 : 1"
             >
-              <app-icon size="md" [name]="v.variant.icon || 'sparkles'" color="var(--ink-3)" />
+              <orr-icon size="md" [name]="v.variant.icon || 'sparkles'" color="var(--ink-3)" />
               <span class="row-lbl trunc">
                 {{ confirming() === v.variant.id ? 'Confirm ≈' + usd(v.estimate.usdHigh) + ' — click again' : v.variant.label }}
               </span>

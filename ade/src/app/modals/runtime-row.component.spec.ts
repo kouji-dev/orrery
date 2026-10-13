@@ -1,3 +1,4 @@
+import { OrrIconComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { Component, provideZonelessChangeDetection } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
@@ -6,8 +7,6 @@ import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { BRIDGE } from "../data-source/bridge";
 import { ToolDetection } from "../models";
 import { SettingsStore } from "../settings/settings.store";
-import { IconComponent } from "../shared/icon.component";
-import { ToolBadgeComponent } from "../shared/tool-badge.component";
 import { RuntimeRowComponent } from "./runtime-row.component";
 
 beforeAll(() => {
@@ -20,9 +19,9 @@ beforeAll(() => {
 afterEach(() => TestBed.resetTestingModule());
 
 // Real icon/badge use signal inputs (NG0950 under raw vitest JIT) — stub them.
-@Component({ selector: "app-icon", template: "", inputs: ["name", "size", "px", "color"] })
+@Component({ selector: "orr-icon", template: "", inputs: ["name", "size", "px", "color"] })
 class IconStub {}
-@Component({ selector: "app-tool-badge", template: "", inputs: ["tool", "size"] })
+@Component({ selector: "orr-tool-badge", template: "", inputs: ["tool", "size"] })
 class ToolBadgeStub {}
 
 function det(p: Partial<ToolDetection> & { status: ToolDetection["status"] }): ToolDetection {
@@ -81,7 +80,7 @@ function mount(detection: ToolDetection | null, pending = false): {
     ],
   });
   TestBed.overrideComponent(RuntimeRowComponent, {
-    remove: { imports: [IconComponent, ToolBadgeComponent] },
+    remove: { imports: [OrrIconComponent, OrrToolBadgeComponent] },
     add: { imports: [IconStub, ToolBadgeStub] },
   });
   const fixture = TestBed.createComponent(RuntimeRowComponent);

@@ -19,7 +19,7 @@ import {
   SearchMatchEntry,
   SearchResultsPayload,
 } from "../data-source/bridge";
-import { IconComponent } from "../shared/icon.component";
+import { OrrIconComponent } from "@orrery/ui";
 import { LookupScopeStore } from "../shared/scope";
 import { ScopeBarComponent } from "../shared/scope-bar.component";
 import { UiStore } from "../ui/ui.store";
@@ -67,7 +67,7 @@ function lineSegments(m: SearchMatchEntry): { t: string; hit: boolean }[] {
 @Component({
   selector: "app-find-in-files",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, OverlayShellComponent, OverlayFooterComponent, KjButtonComponent, KjBadgeComponent, KjCheckboxComponent, KjInputComponent, ScopeBarComponent, KjTabsComponent, KjTabListComponent, KjTabComponent],
+  imports: [OrrIconComponent, OverlayShellComponent, OverlayFooterComponent, KjButtonComponent, KjBadgeComponent, KjCheckboxComponent, KjInputComponent, ScopeBarComponent, KjTabsComponent, KjTabListComponent, KjTabComponent],
   template: `
     <app-overlay-shell [width]="860" top="9vh" label="Find in files" (closed)="registry.close()">
       <!-- query row -->
@@ -118,7 +118,7 @@ function lineSegments(m: SearchMatchEntry): { t: string; hit: boolean }[] {
           <span style="color:var(--st-blocked)">{{ err }}</span>
         } @else if (busy()) {
           <span style="display:flex;align-items:center;gap:var(--sp-3);color:var(--st-running)">
-            <span class="dot running" style="background:var(--st-running)"></span>streaming results… {{ filesScanned() }} files
+            <span class="o-dot o-dot--running o-dot--pulse" style="background:var(--st-running)"></span>streaming results… {{ filesScanned() }} files
           </span>
         } @else {
           <span class="tnum">
@@ -128,7 +128,7 @@ function lineSegments(m: SearchMatchEntry): { t: string; hit: boolean }[] {
         <kj-badge style="margin-left:auto;font-size:var(--fs-badge)">grep · {{ scope.label() }}</kj-badge>
         @if (busy()) {
           <kj-button kjVariant="outline" (click)="stop()">
-            <app-icon size="md" name="stop" />Stop
+            <orr-icon size="md" name="stop" />Stop
           </kj-button>
         }
       </div>
@@ -147,7 +147,7 @@ function lineSegments(m: SearchMatchEntry): { t: string; hit: boolean }[] {
               @if (mode() === 'replace') {
                 <kj-checkbox size="sm" [checked]="fileIncluded(g)" (checkedChange)="toggleFile(g)" (click)="$event.stopPropagation()" title="Include / exclude this file" style="flex:none" />
               }
-              <app-icon name="file" size="sm" color="var(--ink-3)" />
+              <orr-icon name="file" size="sm" color="var(--ink-3)" />
               <span>{{ fname(g.path) }}</span>
               <span class="trunc" style="font-size:var(--fs-meta);color:var(--ink-4);flex:1">{{ fdir(g.path) }}</span>
               @if (g.root) {

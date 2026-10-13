@@ -8,13 +8,12 @@ import {
   signal,
   untracked,
 } from "@angular/core";
+import { OrrIconComponent, OrrAddDelComponent } from "@orrery/ui";
 import { Agent, Commit, CommitFile, CommitsFile, FileDiff, RangeFiles } from "../../models";
 import { GitInspectStore } from "../../agents/git-inspect.store";
 import { AgentWorkStore } from "../../agents/agent-work.store";
 import { UiStore } from "../../ui/ui.store";
-import { IconComponent } from "../../shared/icon.component";
 import { ShaChipComponent } from "../../shared/git/sha-chip.component";
-import { AddDelComponent } from "../../shared/git/add-del.component";
 import { DiffSplitComponent } from "./diff-split.component";
 
 /** Unix-seconds → compact "X ago" label. */
@@ -58,9 +57,9 @@ function relTime(when: number): string {
   selector: "app-range-diff-view",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    IconComponent,
+    OrrIconComponent,
     ShaChipComponent,
-    AddDelComponent,
+    OrrAddDelComponent,
     DiffSplitComponent,
   ],
   template: `
@@ -73,11 +72,11 @@ function relTime(when: number): string {
            the header as soon as a selection grew past a handful. -->
       <div class="pane-head cmp-head">
         <div class="cmp-title">
-          <app-icon name="diff" size="sm" style="color:var(--ui-ink)" />
+          <orr-icon name="diff" size="sm" style="color:var(--ui-ink)" />
           <h2>Comparing {{ shas().length }} {{ shas().length === 1 ? 'commit' : 'commits' }}</h2>
           <span class="cmp-stats tnum">
             <span>{{ files().length }} {{ files().length === 1 ? 'file' : 'files' }}</span>
-            <app-add-del [add]="totalAdd()" [del]="totalDel()" />
+            <orr-addel [add]="totalAdd()" [del]="totalDel()" />
           </span>
         </div>
 
@@ -95,7 +94,7 @@ function relTime(when: number): string {
             @if (newest() !== oldest()) {
               @if (hidden() > 0) {
                 <button type="button" class="cmp-more" [attr.aria-expanded]="false" (click)="expanded.set(true)">
-                  <app-icon name="chevron" size="sm" />
+                  <orr-icon name="chevron" size="sm" />
                   show all {{ shas().length }} commits
                 </button>
               } @else {
@@ -112,7 +111,7 @@ function relTime(when: number): string {
         } @else {
           <div class="cmp-ends">
             <button type="button" class="cmp-more" [attr.aria-expanded]="true" (click)="expanded.set(false)">
-              <app-icon name="chevronD" size="sm" />
+              <orr-icon name="chevronD" size="sm" />
               hide the {{ shas().length }} commits
             </button>
           </div>

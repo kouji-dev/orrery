@@ -1,3 +1,4 @@
+import { OrrIconComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { Component, provideZonelessChangeDetection, signal } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
@@ -7,8 +8,6 @@ import { Agent, ToolDetection } from "../models";
 import { AgentActionsService } from "../agents/agent-actions.service";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { ModelCatalogService } from "../agents/model-catalog.service";
-import { IconComponent } from "../shared/icon.component";
-import { ToolBadgeComponent } from "../shared/tool-badge.component";
 import { AgentToolControlsComponent } from "../shared/agent-tool-controls.component";
 import { UiStore } from "../ui/ui.store";
 import { EditAgentModalComponent } from "./edit-agent-modal.component";
@@ -25,9 +24,9 @@ afterEach(() => TestBed.resetTestingModule());
 
 // signal-input shared components can't be JIT-compiled by raw vitest (NG0950) —
 // same-selector stubs keep the dialog's own template fully exercised.
-@Component({ selector: "app-icon", template: "", inputs: ["name", "size", "px", "color"] })
+@Component({ selector: "orr-icon", template: "", inputs: ["name", "size", "px", "color"] })
 class IconStub {}
-@Component({ selector: "app-tool-badge", template: "", inputs: ["tool", "size"] })
+@Component({ selector: "orr-tool-badge", template: "", inputs: ["tool", "size"] })
 class ToolBadgeStub {}
 
 function makeAgent(patch: Partial<Agent> = {}): Agent {
@@ -99,11 +98,11 @@ function setup(opts: { agent?: Partial<Agent>; discovered?: Record<string, strin
     ],
   });
   TestBed.overrideComponent(EditAgentModalComponent, {
-    remove: { imports: [IconComponent] },
+    remove: { imports: [OrrIconComponent] },
     add: { imports: [IconStub] },
   });
   TestBed.overrideComponent(AgentToolControlsComponent, {
-    remove: { imports: [ToolBadgeComponent] },
+    remove: { imports: [OrrToolBadgeComponent] },
     add: { imports: [ToolBadgeStub] },
   });
   const fixture = TestBed.createComponent(EditAgentModalComponent);

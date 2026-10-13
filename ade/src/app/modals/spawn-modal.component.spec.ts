@@ -1,6 +1,6 @@
+import { OrrSelectComponent, SelectGroup, OrrIconComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { Component, provideZonelessChangeDetection, signal } from "@angular/core";
 import { By } from "@angular/platform-browser";
-import { SelectComponent, SelectGroup } from "../shared/select.component";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -12,8 +12,6 @@ import { Settings, ToolDetection, Ticket } from "../models";
 import { ProjectActionsService } from "../projects/project-actions.service";
 import { settingsDefaults, SettingsStore } from "../settings/settings.store";
 import { TicketsStore } from "../stores/tickets.store";
-import { IconComponent } from "../shared/icon.component";
-import { ToolBadgeComponent } from "../shared/tool-badge.component";
 import { UiStore } from "../ui/ui.store";
 import { AgentToolControlsComponent } from "../shared/agent-tool-controls.component";
 import { SpawnModalComponent } from "./spawn-modal.component";
@@ -30,9 +28,9 @@ afterEach(() => TestBed.resetTestingModule());
 
 // signal-input shared components can't be JIT-compiled by raw vitest (NG0950) —
 // same-selector stubs keep the modal's own template fully exercised.
-@Component({ selector: "app-icon", template: "", inputs: ["name", "size", "px", "color"] })
+@Component({ selector: "orr-icon", template: "", inputs: ["name", "size", "px", "color"] })
 class IconStub {}
-@Component({ selector: "app-tool-badge", template: "", inputs: ["tool", "size"] })
+@Component({ selector: "orr-tool-badge", template: "", inputs: ["tool", "size"] })
 class ToolBadgeStub {}
 
 /** Bodies of every rule in the injected sheets whose selector matches — the
@@ -175,14 +173,14 @@ function setup(
     ],
   });
   TestBed.overrideComponent(SpawnModalComponent, {
-    remove: { imports: [IconComponent, ToolBadgeComponent] },
+    remove: { imports: [OrrIconComponent, OrrToolBadgeComponent] },
     add: { imports: [IconStub, ToolBadgeStub] },
   });
   // The tiles / model picker / effort pills moved into the shared control group
   // (app-agent-tool-controls), which this dialog renders — so its own brand
   // badge needs the same stub, or every tile throws NG0950 under JIT.
   TestBed.overrideComponent(AgentToolControlsComponent, {
-    remove: { imports: [ToolBadgeComponent] },
+    remove: { imports: [OrrToolBadgeComponent] },
     add: { imports: [ToolBadgeStub] },
   });
   const fixture = TestBed.createComponent(SpawnModalComponent);
@@ -288,7 +286,7 @@ describe("SpawnModal — pi's discovered model catalog", () => {
     cmp.setTool("pi");
     await fixture.whenStable();
     expect(cmp.discoveredModels()).toEqual(DISCOVERED);
-    // the dynamic tool swaps the app-select for the free-text kouji combobox
+    // the dynamic tool swaps the orr-select for the free-text kouji combobox
     expect(fixture.nativeElement.querySelector("kj-combobox")).toBeTruthy();
   });
 
@@ -507,7 +505,7 @@ describe("SpawnModal — Ticket field", () => {
     expect(ui.spawnTicketId()).toBeNull();
   });
 
-  /* The Ticket field is an <app-select> now, not a native <select>: the To do /
+  /* The Ticket field is an <orr-select> now, not a native <select>: the To do /
      In progress split that <optgroup> carried rides in as option GROUPS. Under
      raw vitest JIT the control's signal inputs are inert, so what is asserted
      here is the model it is fed; that the trigger then paints the ticket TITLE
@@ -565,7 +563,7 @@ describe("SpawnModal — Ticket field", () => {
 });
 
 describe("SpawnModal — source branch", () => {
-  /** The branch picker is an <app-select> (a kouji listbox, not a native
+  /** The branch picker is an <orr-select> (a kouji listbox, not a native
    *  <select>). Two constraints shape this helper:
    *   - signal INPUTS are not wired under raw vitest JIT, so the control cannot
    *     be identified by its options, nor can its trigger label be asserted —
@@ -576,12 +574,12 @@ describe("SpawnModal — source branch", () => {
    *  below so a template reshuffle fails loudly instead of silently testing the
    *  wrong one. */
   function branchPicker(fixture: ComponentFixture<SpawnModalComponent>) {
-    const selects = fixture.debugElement.queryAll(By.directive(SelectComponent));
+    const selects = fixture.debugElement.queryAll(By.directive(OrrSelectComponent));
     expect(
       selects,
       "spawn modal renders project + branch + ticket + model pickers",
     ).toHaveLength(4);
-    return selects[1].componentInstance as SelectComponent;
+    return selects[1].componentInstance as OrrSelectComponent;
   }
 
   it("defaults to the repo's defaultBranch, not the first branch in the list", () => {
@@ -609,7 +607,7 @@ describe("SpawnModal — source branch", () => {
     expect(branchPicker(fixture)).toBeTruthy(); // the picker is rendered and bound
     // NOTE: the DOM-driven half of this regression now lives in e2e
     // (spawn-dialog.spec.ts). Under raw vitest JIT the modal's bindings to
-    // <app-select> are inert — neither its inputs nor its outputs are wired —
+    // <orr-select> are inert — neither its inputs nor its outputs are wired —
     // so a click on the real control cannot be simulated here. What IS still
     // worth guarding at this level is the second half: a non-default branch
     // must survive into the spawn payload rather than being re-defaulted.
@@ -720,7 +718,7 @@ describe("SpawnModal — ticket + name row", () => {
     expect(cols.map((c) => c.tagName.toLowerCase())).toEqual(["kj-field", "kj-field"]);
     expect(cols.every((c) => c.classList.contains("spawn-field"))).toBe(true);
     expect(row(fixture).querySelector(".field-label")).toBeNull();
-    expect(cols[0].querySelectorAll("app-select").length).toBe(1); // Ticket's picker
+    expect(cols[0].querySelectorAll("orr-select").length).toBe(1); // Ticket's picker
     expect(cols[1].querySelector(".spawn-name")).toBeTruthy(); // Name's input group
   });
 

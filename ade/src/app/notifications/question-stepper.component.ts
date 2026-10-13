@@ -7,11 +7,11 @@ import {
   output,
   signal,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import { AgentNotification, PermissionQuestion } from "../models";
 import { AgentsStore } from "../stores/agents.store";
 import { NotificationStore } from "../stores/notifications.store";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
 import { KjBadgeComponent, KjButtonComponent, KjCheckboxComponent, KjRadioComponent, KjRadioGroupComponent, KjTextareaComponent } from "@kouji-ui/components";
 
 /**
@@ -41,7 +41,7 @@ import { KjBadgeComponent, KjButtonComponent, KjCheckboxComponent, KjRadioCompon
 @Component({
   selector: "app-question-stepper",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjBadgeComponent, KjButtonComponent, KjCheckboxComponent, KjRadioComponent, KjRadioGroupComponent, KjTextareaComponent],
+  imports: [OrrIconComponent, KjBadgeComponent, KjButtonComponent, KjCheckboxComponent, KjRadioComponent, KjRadioGroupComponent, KjTextareaComponent],
   styles: [
     `
       /* the option chip is the shared .opt / .opt:hover / .opt.sel recipe */
@@ -154,25 +154,25 @@ import { KjBadgeComponent, KjButtonComponent, KjCheckboxComponent, KjRadioCompon
         <div class="nav">
           @if (i > 0) {
             <kj-button kjVariant="outline" (click)="back()">
-              <app-icon name="chevron" size="sm" style="transform:rotate(180deg)" />Back
+              <orr-icon name="chevron" size="sm" style="transform:rotate(180deg)" />Back
             </kj-button>
           }
           @if (i < qs.length - 1) {
             <kj-button kjVariant="outline" (click)="next()">
-              Next<app-icon name="chevron" size="sm" />
+              Next<orr-icon name="chevron" size="sm" />
             </kj-button>
           } @else {
             <kj-button kjVariant="default" [kjDisabled]="sending()" (click)="submit()">
-              <app-icon name="check" size="sm" />{{ sending() ? "Sending…" : "Submit" }}
+              <orr-icon name="check" size="sm" />{{ sending() ? "Sending…" : "Submit" }}
             </kj-button>
           }
           <!-- Terminal: the RELIABLE fallback for every question -->
           <kj-button kjVariant="outline" (click)="terminal()">
-            <app-icon name="terminal" size="sm" />Terminal
+            <orr-icon name="terminal" size="sm" />Terminal
           </kj-button>
           <!-- Reject: Esc cancels the numbered select -->
           <kj-button kjVariant="outline" (click)="reject()">
-            <app-icon name="x" size="sm" />Reject
+            <orr-icon name="x" size="sm" />Reject
           </kj-button>
         </div>
       </div>

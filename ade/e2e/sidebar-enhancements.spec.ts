@@ -127,7 +127,7 @@ test("clearing the filter brings every project back", async ({ page }) => {
   await boot(page);
   await filter(page).fill("alpha");
   await expect(groups(page)).toHaveCount(1);
-  await page.locator("app-sidebar kj-input-group-addon app-icon[name='x']").click();
+  await page.locator("app-sidebar kj-input-group-addon orr-icon[name='x']").click();
   await expect(groups(page)).toHaveCount(2);
   await expect(rows(page)).toHaveCount(3);
 });

@@ -1,9 +1,9 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, inject } from "@angular/core";
 import { AgentStatus, VizMode } from "../models";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { ProjectActionsService } from "../projects/project-actions.service";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
 import { GraphViewComponent } from "./graph-view.component";
 import { GridViewComponent } from "./grid-view.component";
 import { KanbanViewComponent } from "./kanban-view.component";
@@ -20,7 +20,7 @@ interface VizDef {
 @Component({
   selector: "app-overview",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [StatBlockComponent, IconComponent, GridViewComponent, KanbanViewComponent, GraphViewComponent, TimelineViewComponent, KjButtonComponent, KjTabsComponent, KjTabListComponent, KjTabComponent],
+  imports: [StatBlockComponent, OrrIconComponent, GridViewComponent, KanbanViewComponent, GraphViewComponent, TimelineViewComponent, KjButtonComponent, KjTabsComponent, KjTabListComponent, KjTabComponent],
   template: `
     <div style="display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--panel-2)">
       <!-- stat header — the stat group and the view controls wrap to their own
@@ -46,12 +46,12 @@ interface VizDef {
               @for (v of viz; track v.key) {
                 @let on = ui.viz() === v.key;
                 <kj-tab [value]="v.key">
-                  <app-icon [name]="v.icon" size="sm" [color]="on ? 'var(--ui-ink)' : null" />{{ v.label }}
+                  <orr-icon [name]="v.icon" size="sm" [color]="on ? 'var(--ui-ink)' : null" />{{ v.label }}
                 </kj-tab>
               }
             </kj-tab-list>
           </kj-tabs>
-          <kj-button kjVariant="default" (click)="ui.openSpawn(null)"><app-icon name="bolt" size="sm" />Spawn</kj-button>
+          <kj-button kjVariant="default" (click)="ui.openSpawn(null)"><orr-icon name="bolt" size="sm" />Spawn</kj-button>
         </div>
       </div>
 
@@ -74,7 +74,7 @@ export class OverviewComponent {
   readonly ui = inject(UiStore);
   readonly viz: VizDef[] = [
     { key: "grid", icon: "grid", label: "Grid" },
-    { key: "kanban", icon: "columns", label: "Board" },
+    { key: "kanban", icon: "columns-3", label: "Board" },
     { key: "graph", icon: "graph", label: "Graph" },
     { key: "timeline", icon: "timeline", label: "Timeline" },
   ];

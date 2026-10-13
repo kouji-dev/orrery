@@ -4,11 +4,11 @@ import {
   computed,
   inject,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { CommandRegistryService } from "../commands/command-registry.service";
 import { ProjectActionsService } from "../projects/project-actions.service";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
 import { MetricsStore } from "../metrics/metrics.store";
 import { CostStore } from "../metrics/cost.store";
 import { TelemetryStore } from "../metrics/telemetry.store";
@@ -28,13 +28,13 @@ import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
 @Component({
   selector: "app-status-bar",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, VersionBadgeComponent, IndexChipComponent, LspChipComponent, KjButton, KjTooltipContent, KjTooltipTrigger],
+  imports: [OrrIconComponent, VersionBadgeComponent, IndexChipComponent, LspChipComponent, KjButton, KjTooltipContent, KjTooltipTrigger],
   template: `
     <footer
       style="display:flex;align-items:center;gap:var(--sp-6);padding:0 round(calc(14px * var(--density)), 1px);background:var(--panel);border-top:1px solid var(--hair);color:var(--ink-3);font-size:var(--fs-badge)"
     >
       <span style="display:flex;gap:var(--sp-3);align-items:center">
-        <span class="dot running" style="background:var(--st-running)"></span
+        <span class="o-dot o-dot--running o-dot--pulse" style="background:var(--st-running)"></span
         >{{ running() }} running
       </span>
       @if (blocked() > 0) {
@@ -45,7 +45,7 @@ import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
           title="Work the unblock queue · Alt+N"
           style="color:var(--st-blocked)"
         >
-          <span class="dot" style="background:var(--st-blocked)"></span
+          <span class="o-dot" style="background:var(--st-blocked)"></span
           >{{ blocked() }} need attention
         </button>
       }
@@ -54,7 +54,7 @@ import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
         {{ runtime.agents().length }} agents</span
       >
       <span style="display:flex;gap:var(--sp-2)"
-        ><app-icon size="md" name="folder" />{{
+        ><orr-icon size="md" name="folder" />{{
           worktreeRoot()
         }}</span
       >
@@ -69,7 +69,7 @@ import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
         (click)="toolWindow.toggle('graph')"
         title="Git Graph (tool window)"
       >
-        <app-icon size="md" name="branch" />Git Graph
+        <orr-icon size="md" name="branch" />Git Graph
       </button>
       <!-- right cluster: the first member that actually renders carries
            margin-left:auto — no always-rendered spacer span needed -->
@@ -90,7 +90,7 @@ import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
 
       <!-- open the rolling diagnostics log file -->
       <button kjButton type="button" class="sb-link" [style.margin-left]="ui.toast() || telemetry.traceActive() ? null : 'auto'" (click)="diag.openLog()" title="Open log file">
-        <app-icon size="md" name="file" />logs
+        <orr-icon size="md" name="file" />logs
       </button>
 
       <!-- total Claude cost (ccusage); hover → rich kouji tooltip. hidden when unavailable -->
@@ -101,7 +101,7 @@ import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
           #costTip="kjTooltipTrigger"
           style="display:flex;gap:var(--sp-2);align-items:center;cursor:default"
         >
-          <app-icon size="md"
+          <orr-icon size="md"
             name="sparkles"
             [color]="'var(--ui-ink)'"
           />\${{ cost.cost()!.totalCost.toFixed(2) }}
@@ -147,7 +147,7 @@ import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
         title="Open Resources (dev console)"
         style="display:flex;align-items:center;gap:var(--sp-3);border:none;background:transparent;cursor:pointer;font-family:inherit;padding:0;color:var(--ink-3)"
       >
-        <app-icon size="md" name="cpu" [color]="'var(--ui-ink)'" />
+        <orr-icon size="md" name="cpu" [color]="'var(--ui-ink)'" />
         <!-- A0.6 agents-only readout: what the footer answers is "what are the
              AGENTS costing me" — Orrery's own footprint (and the full recursive
              tree) lives in the Resources tab this deep-links to -->
@@ -177,7 +177,7 @@ import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
         (click)="ui.tweaksOpen.set(!ui.tweaksOpen())"
         title="Tweaks — theme, layout, motion"
       >
-        <app-icon size="md" name="spark" />Tweaks
+        <orr-icon size="md" name="spark" />Tweaks
       </button>
       <button kjButton
         type="button"

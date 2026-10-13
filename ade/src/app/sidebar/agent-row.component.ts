@@ -1,3 +1,4 @@
+import { OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, inject, input } from "@angular/core";
 import { Agent } from "../models";
 import { AgentActionsService } from "../agents/agent-actions.service";
@@ -5,16 +6,13 @@ import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { AgentWorkStore } from "../agents/agent-work.store";
 import { DragService } from "../shared/drag.service";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
-import { StatusDotComponent } from "../shared/status-dot.component";
-import { ToolBadgeComponent } from "../shared/tool-badge.component";
 import { KjSpinnerComponent } from "@kouji-ui/components";
 import { fmtDur } from "../utils";
 
 @Component({
   selector: "app-agent-row",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [StatusDotComponent, ToolBadgeComponent, IconComponent, KjSpinnerComponent],
+  imports: [OrrDotComponent, OrrToolBadgeComponent, OrrIconComponent, KjSpinnerComponent],
   template: `
     @let ag = agent();
     <div
@@ -36,17 +34,17 @@ import { fmtDur } from "../utils";
         @if (ag.transition) {
           <kj-spinner kjSize="xs" [kjAriaLabel]="ag.transition" />
         } @else {
-          <app-status-dot [status]="ag.status" />
+          <orr-dot [state]="ag.status" [pulse]="(ag.status) === 'running'" />
         }
         <span class="trunc" style="color:var(--ink);font-weight:var(--fw-medium)">{{ ag.name }}</span>
         @if (needs()) {
           <span style="width:var(--sp-2);height:var(--sp-2);border-radius:50%;background:var(--st-blocked);flex:none"></span>
         }
-        <app-tool-badge [tool]="ag.tool" [size]="14" />
+        <orr-tool-badge [tool]="ag.tool" [size]="14" />
         <span class="tnum" style="margin-left:auto;font-size:var(--fs-meta);color:var(--ink-4)">{{ elapsed() ? fmt(elapsed()) : '—' }}</span>
       </div>
       <div style="display:flex;align-items:center;gap:var(--sp-3);padding-left:var(--sp-7)">
-        <app-icon size="md" name="branch" color="var(--ink-4)" />
+        <orr-icon size="md" name="branch" color="var(--ink-4)" />
         <span class="trunc" style="font-size:var(--fs-meta);color:var(--ink-3)">{{ transitionLabel() ?? ag.branch.replace('agent/', '') }}</span>
         @if (tot(); as t) {
           @if (t.files > 0) {

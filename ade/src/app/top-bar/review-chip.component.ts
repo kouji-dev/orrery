@@ -1,3 +1,4 @@
+import { OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
 import { KjButtonComponent } from "@kouji-ui/components";
 import { Agent } from "../models";
@@ -5,9 +6,6 @@ import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { AgentReviewService } from "../agents/agent-review.service";
 import { isBlock, ReviewComment, ReviewStore } from "../agents/review.store";
 import { DismissDirective } from "../shared/dismiss.directive";
-import { IconComponent } from "../shared/icon.component";
-import { StatusDotComponent } from "../shared/status-dot.component";
-import { ToolBadgeComponent } from "../shared/tool-badge.component";
 import { UiStore } from "../ui/ui.store";
 import { fileDir, fileName } from "../utils";
 import { FileGroup, groupByFile } from "../workspace/review/send-review.component";
@@ -31,7 +29,7 @@ interface AgentGroup {
 @Component({
   selector: "app-review-chip",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KjButtonComponent, IconComponent, StatusDotComponent, ToolBadgeComponent, DismissDirective],
+  imports: [KjButtonComponent, OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent, DismissDirective],
   template: `
     @if (total() > 0) {
       <div style="position:relative;display:flex;align-items:center">
@@ -48,7 +46,7 @@ interface AgentGroup {
           kjAriaLabel="Feedback"
           style="display:flex"
         >
-          <app-icon name="chat" size="sm" style="color:var(--ui-ink)" />
+          <orr-icon name="chat" size="sm" style="color:var(--ui-ink)" />
           <span
             class="tnum"
             style="font-size:var(--fs-badge);font-weight:var(--fw-strong);color:var(--ui-on-fill);background:var(--ui-fill);border-radius:999px;padding:0 var(--sp-3);line-height:16px"
@@ -58,13 +56,13 @@ interface AgentGroup {
         @if (open()) {
           <div class="fb-pop rise" role="dialog" aria-label="Feedback" (appDismiss)="open.set(false)">
             <div class="hd">
-              <app-icon name="chat" style="color:var(--ui-ink)" />
+              <orr-icon name="chat" style="color:var(--ui-ink)" />
               <span class="disp" style="font-size:var(--fs-body);font-weight:var(--fw-strong)">Feedback</span>
               <span class="tnum" style="font-size:var(--fs-meta);color:var(--ink-3)">
                 {{ total() }} comment{{ total() !== 1 ? 's' : '' }} · {{ groups().length }} agent{{ groups().length !== 1 ? 's' : '' }}
               </span>
               <button class="pane-btn" style="margin-left:auto" title="Close" (click)="open.set(false)">
-                <app-icon name="x" size="sm" />
+                <orr-icon name="x" size="sm" />
               </button>
             </div>
 
@@ -72,9 +70,9 @@ interface AgentGroup {
               @for (g of groups(); track g.agentId) {
                 <div>
                   <div class="agent">
-                    <app-status-dot [status]="g.agent?.status ?? 'idle'" />
+                    <orr-dot [state]="g.agent?.status ?? 'idle'" [pulse]="(g.agent?.status ?? 'idle') === 'running'" />
                     <span class="name">{{ g.agent?.name ?? g.agentId }}</span>
-                    @if (g.agent) { <app-tool-badge [tool]="g.agent.tool" [size]="14" /> }
+                    @if (g.agent) { <orr-tool-badge [tool]="g.agent.tool" [size]="14" /> }
                     <span class="tnum" style="font-size:var(--fs-badge);color:var(--ink-4)">{{ g.comments.length }}</span>
                     <kj-button
                       kjVariant="ghost"
@@ -84,13 +82,13 @@ interface AgentGroup {
                       title="Discard this agent's comments"
                       (click)="review.clear(g.agentId)"
                     >
-                      <app-icon name="trash" size="sm" />Discard
+                      <orr-icon name="trash" size="sm" />Discard
                     </kj-button>
                   </div>
                   @for (f of g.files; track f.file) {
                     <div>
                       <div class="file">
-                        <app-icon name="file" size="sm" style="width:round(calc(12px * var(--density)), 1px);height:round(calc(12px * var(--density)), 1px);color:var(--ink-4)" />
+                        <orr-icon name="file" size="sm" style="width:round(calc(12px * var(--density)), 1px);height:round(calc(12px * var(--density)), 1px);color:var(--ink-4)" />
                         <span>{{ dirOf(f.file) }}</span>
                         <span class="name" style="margin-left:calc(-1 * var(--sp-3))">{{ nameOf(f.file) }}</span>
                       </div>
@@ -111,10 +109,10 @@ interface AgentGroup {
               <span class="hint">OK sends each agent its comments as one message</span>
               <div style="margin-left:auto;display:flex;gap:var(--sp-4)">
                 <kj-button kjVariant="outline" kjSize="sm" class="btn" (click)="open.set(false)" title="Close — comments stay queued">
-                  <app-icon name="x" size="sm" />Cancel
+                  <orr-icon name="x" size="sm" />Cancel
                 </kj-button>
                 <kj-button kjVariant="default" kjSize="sm" class="btn" (click)="sendAll()">
-                  <app-icon name="enter" size="sm" />OK
+                  <orr-icon name="enter" size="sm" />OK
                 </kj-button>
               </div>
             </div>

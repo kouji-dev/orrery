@@ -9,16 +9,24 @@ import {
   signal,
 } from "@angular/core";
 import { Agent } from "../../models";
-import { fileDir, fileName, revealLabelFor } from "../../utils";
-import { IconComponent } from "../../shared/icon.component";
+import { fileName, revealLabelFor } from "../../utils";
 import { MenuPanelComponent } from "../../context-menu/menu-panel.component";
-import { StateBadgeComponent } from "../../shared/git/state-badge.component";
-import { AddDelComponent } from "../../shared/git/add-del.component";
 import { BRIDGE, Commands } from "../../data-source/bridge";
 import { EditsStore } from "../../stores/edits.store";
 import { UiStore } from "../../ui/ui.store";
 import { ScrollStateService } from "../scroll-state.service";
-import { buildDiffTree, DiffEntry, DiffRow, flattenTree } from "./diff-tree";
+import { type ChangedFile, OrrFileTreeComponent, OrrIconComponent } from "@orrery/ui";
+
+/** The minimum a list row needs. `AgentFile`, `CommitFile` and `CommitsFile`
+ *  all satisfy it, which is what lets the three surfaces share one list. */
+export interface DiffEntry {
+  path: string;
+  state: string;
+  add: number;
+  del: number;
+  /** R only: the pre-move path. */
+  oldPath?: string;
+}
 import {
   KjButtonComponent,
   KjConfirmPopupActionComponent,
@@ -28,9 +36,6 @@ import {
   KjConfirmPopupContentComponent,
   KjConfirmPopupMessageComponent,
   KjDividerComponent,
-  KjTabComponent,
-  KjTabListComponent,
-  KjTabsComponent,
 } from "@kouji-ui/components";
 import { KjConfirmPopupTrigger } from "@kouji-ui/core";
 
@@ -72,10 +77,9 @@ interface MenuTarget {
   selector: "app-diff-file-list",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    IconComponent,
+    OrrIconComponent,
     MenuPanelComponent,
-    StateBadgeComponent,
-    AddDelComponent,
+    OrrFileTreeComponent,
     KjButtonComponent,
     KjDividerComponent,
     KjConfirmPopupComponent,
@@ -85,97 +89,26 @@ interface MenuTarget {
     KjConfirmPopupActionsComponent,
     KjConfirmPopupActionComponent,
     KjConfirmPopupCancelComponent,
-    KjTabsComponent,
-    KjTabListComponent,
-    KjTabComponent,
   ],
   template: `
-    <div style="display:flex;flex-direction:column;min-height:0;height:100%;background:var(--panel)">
-
-      <!-- header: label · count, ±total, tree/flat toggle, optional rescan -->
-      <div class="pane-head" style="gap:var(--sp-4);padding:var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-5)">
-        <!-- the label never wraps: at the column's minimum width a two-word
-             title used to break onto a second line and grow the header -->
-        <span class="up trunc" style="color:var(--ink-3);flex:none">{{ title() || 'Changed' }} · {{ files().length }}</span>
-        <app-add-del [add]="totalAdd()" [del]="totalDel()" />
-        <kj-tabs variant="pills" class="tabs-xs" style="margin-left:auto"
-                 [value]="treeMode() ? 'tree' : 'flat'" (valueChange)="setTreeMode($event === 'tree')">
-          <kj-tab-list aria-label="File list layout">
-            <kj-tab value="tree" title="Tree view">
-              <app-icon size="md" name="graph" [color]="treeMode() ? 'var(--ui-ink)' : null" />Tree
-            </kj-tab>
-            <kj-tab value="flat" title="Flat view">
-              <app-icon size="md" name="dots" [color]="!treeMode() ? 'var(--ui-ink)' : null" />Flat
-            </kj-tab>
-          </kj-tab-list>
-        </kj-tabs>
-        @if (canRefresh()) {
-          <kj-button kjSize="icon" kjVariant="ghost" (click)="refresh.emit()" title="Rescan changes"><app-icon size="md" name="refresh" /></kj-button>
-        }
-      </div>
-
-      <!-- The listing is also the root-scoped menu surface (worktree lists
-           only): row handlers stop propagation, so a right-click on the empty
-           space below them creates at the worktree root. -->
-      <div class="scroll-y" style="flex:1;padding:var(--sp-2) 0" (contextmenu)="onRootContext($event)">
-        @if (!files().length) {
-          <div style="padding:var(--sp-5) var(--sp-6);color:var(--ink-4)">{{ emptyLabel() }}</div>
-        } @else if (treeMode()) {
-          @for (row of rows(); track row.path) {
-            @if (row.dir) {
-              <div
-                class="diff-dir list-row"
-                [class.gone]="row.state === 'D'"
-                (click)="toggleDir(row.path)"
-                (contextmenu)="onDirContext($event, row)"
-                [style.padding-left.px]="8 + row.depth * 13"
-              >
-                <app-icon [name]="isDirOpen(row.path) ? 'chevronD' : 'chevron'" size="sm" color="var(--ink-4)" />
-                <app-icon [name]="isDirOpen(row.path) ? 'folderOpen' : 'folder'" size="sm" color="var(--ink-4)" />
-                <span class="dname">{{ row.name }}</span>
-                @if (row.state) {
-                  <app-state-badge [state]="row.state" />
-                }
-                <app-add-del class="counts-chip" [add]="row.add ?? 0" [del]="row.del ?? 0" />
-              </div>
-            } @else {
-              <div
-                class="diff-file list-row"
-                [class.sel]="selPath() === row.path"
-                (click)="select.emit(row.path)"
-                (contextmenu)="onFileContext($event, row.file!)"
-                [style.padding-left.px]="12 + row.depth * 13"
-              >
-                <app-state-badge [state]="row.file!.state" />
-                <span [title]="rowTitle(row.file!)" class="fname trunc">{{ row.name }}</span>
-                <app-add-del class="counts-chip" [add]="row.file!.add" [del]="row.file!.del" />
-              </div>
-            }
-          }
-        } @else {
-          <!-- flat view: the SAME single-line row as the tree — the directory
-               (or rename origin) rides inline, muted, so both modes share
-               --row-h -->
-          @for (f of files(); track f.path) {
-            <div
-              class="diff-file list-row"
-              [class.sel]="selPath() === f.path"
-              (click)="select.emit(f.path)"
-              (contextmenu)="onFileContext($event, f)"
-            >
-              <app-state-badge [state]="f.state" />
-              <span [title]="rowTitle(f)" class="fname trunc">{{ fname(f.path) }}</span>
-              @if (f.state === 'R' && f.oldPath) {
-                <span class="fdir trunc" style="color:var(--vcs-renamed)">← {{ f.oldPath }}</span>
-              } @else if (fdir(f.path)) {
-                <span class="fdir trunc">{{ fdir(f.path) }}</span>
-              }
-              <app-add-del class="counts-chip" [add]="f.add" [del]="f.del" />
-            </div>
-          }
-        }
-      </div>
-    </div>
+    <!-- One changed-file list (@orrery/ui orr-filetree): VCS letters, ±counts,
+         Tree / Flat. Right-click is delegated by row (data-path), so the menu
+         keeps its file / folder / root targets. -->
+    <orr-filetree
+      class="dfl-tree"
+      [files]="changed()"
+      [selected]="selPath() ?? null"
+      [mode]="treeMode() ? 'tree' : 'flat'"
+      (modeChange)="setTreeMode($event === 'tree')"
+      [heading]="title() || 'Changed'"
+      [emptyText]="emptyLabel()"
+      (fileOpen)="select.emit($event)"
+      (contextmenu)="onContext($event)"
+    >
+      @if (canRefresh()) {
+        <kj-button orrTreeActions kjSize="icon" kjVariant="ghost" (click)="refresh.emit()" title="Rescan changes"><orr-icon size="sm" name="refresh" /></kj-button>
+      }
+    </orr-filetree>
 
     <!-- context menu: file/folder CRUD + the OS hand-offs. A deleted file has
          nothing left on disk to open or show, so both hand-offs disable. -->
@@ -184,17 +117,17 @@ interface MenuTarget {
         @switch (menuMode()) {
           @case ("actions") {
             @if (allowCreate()) {
-              <kj-button kjVariant="ghost" [kjFullWidth]="true" class="menu-item" (click)="startInput('create-file')"><app-icon size="md" name="file" />New File…</kj-button>
-              <kj-button kjVariant="ghost" [kjFullWidth]="true" class="menu-item" (click)="startInput('create-dir')"><app-icon size="md" name="folder" />New Folder…</kj-button>
+              <kj-button kjVariant="ghost" [kjFullWidth]="true" class="menu-item" (click)="startInput('create-file')"><orr-icon size="md" name="file" />New File…</kj-button>
+              <kj-button kjVariant="ghost" [kjFullWidth]="true" class="menu-item" (click)="startInput('create-dir')"><orr-icon size="md" name="folder" />New Folder…</kj-button>
             }
             @if (m.target; as t) {
-              <kj-button kjVariant="ghost" [kjFullWidth]="true" class="menu-item" (click)="startRename()"><app-icon size="md" name="rename" />Rename…</kj-button>
+              <kj-button kjVariant="ghost" [kjFullWidth]="true" class="menu-item" (click)="startRename()"><orr-icon size="md" name="rename" />Rename…</kj-button>
               <kj-divider />
-              <kj-button kjVariant="ghost" [kjFullWidth]="true" class="menu-item" [kjDisabled]="t.state === 'D'" (click)="openExternal(t)"><app-icon size="md" name="ext" />Open in Default App</kj-button>
-              <kj-button kjVariant="ghost" [kjFullWidth]="true" class="menu-item" [kjDisabled]="t.state === 'D'" (click)="reveal(t)"><app-icon size="md" name="folderOpen" />{{ revealLabel }}</kj-button>
+              <kj-button kjVariant="ghost" [kjFullWidth]="true" class="menu-item" [kjDisabled]="t.state === 'D'" (click)="openExternal(t)"><orr-icon size="md" name="ext" />Open in Default App</kj-button>
+              <kj-button kjVariant="ghost" [kjFullWidth]="true" class="menu-item" [kjDisabled]="t.state === 'D'" (click)="reveal(t)"><orr-icon size="md" name="folderOpen" />{{ revealLabel }}</kj-button>
               <kj-divider />
               <kj-confirm-popup [kjDestructive]="true" (kjConfirmed)="confirmDelete()">
-                <kj-button kjConfirmPopupTrigger #delTrig="kjConfirmPopupTrigger" kjVariant="danger" [kjFullWidth]="true" class="menu-item"><app-icon size="md" name="trash" />Delete</kj-button>
+                <kj-button kjConfirmPopupTrigger #delTrig="kjConfirmPopupTrigger" kjVariant="danger" [kjFullWidth]="true" class="menu-item"><orr-icon size="md" name="trash" />Delete</kj-button>
                 <kj-confirm-popup-content [kjFor]="delTrig">
                   <kj-confirm-popup-message>Delete <b>{{ t.name }}</b>{{ t.isDir ? ' and its contents' : '' }}?</kj-confirm-popup-message>
                   <kj-confirm-popup-actions>
@@ -259,23 +192,10 @@ export class DiffFileListComponent {
 
   private readonly agentId = computed(() => this.agent().id);
 
-  readonly tree = computed(() => buildDiffTree(this.files()));
-  private readonly dirOpen = computed<Record<string, boolean>>(() =>
-    this.ui.diffDirOpenFor(this.agentId()),
+  /** The rows as @orrery/ui reads them (status / from). */
+  readonly changed = computed<ChangedFile[]>(() =>
+    this.files().map((f) => ({ path: f.path, status: f.state, add: f.add, del: f.del, from: f.oldPath })),
   );
-  /** The visible rows — collapsed folders keep their children off screen. */
-  readonly rows = computed<DiffRow[]>(() =>
-    flattenTree(this.tree(), (path) => this.dirOpen()[path] !== false),
-  );
-  isDirOpen(path: string): boolean {
-    return this.dirOpen()[path] !== false;
-  }
-  toggleDir(path: string): void {
-    this.ui.toggleDiffDir(this.agentId(), path);
-  }
-
-  readonly totalAdd = computed(() => this.files().reduce((s, f) => s + f.add, 0));
-  readonly totalDel = computed(() => this.files().reduce((s, f) => s + f.del, 0));
 
   // ----- row context menu: file/folder CRUD + the OS hand-offs -----
   readonly menu = signal<{ x: number; y: number; target: MenuTarget | null } | null>(null);
@@ -304,18 +224,21 @@ export class DiffFileListComponent {
     this.menuMode.set("actions");
     this.nameInput.set("");
   }
-  /** File rows: the file's state drives the OS hand-offs. */
-  onFileContext(e: MouseEvent, file: DiffEntry): void {
-    this.open(e, { path: file.path, name: fileName(file.path), isDir: false, state: file.state });
-  }
-  /** Folder rows carry no file — build the target from the tree row. Only a
-   *  worktree list acts on folders. */
-  onDirContext(e: MouseEvent, row: DiffRow): void {
-    if (!this.allowCreate()) return;
-    this.open(e, { path: row.path, name: row.name, isDir: true, state: null });
-  }
-  /** Empty space below the rows = the worktree root: creates only. */
-  onRootContext(e: MouseEvent): void {
+  /** Right-click inside the list: a file row, a folder row (worktree lists
+   *  only), or the empty space below them (the worktree root, creates only). */
+  onContext(e: MouseEvent): void {
+    const row = (e.target as HTMLElement | null)?.closest?.(".o-changes__row") as HTMLElement | null;
+    const path = row?.dataset["path"];
+    if (row && path) {
+      const file = this.files().find((f) => f.path === path);
+      if (file) {
+        this.open(e, { path: file.path, name: fileName(file.path), isDir: false, state: file.state });
+        return;
+      }
+      if (!this.allowCreate()) return;
+      this.open(e, { path, name: fileName(path), isDir: true, state: null });
+      return;
+    }
     if (!this.allowCreate()) return;
     this.open(e, null);
   }
@@ -415,11 +338,4 @@ export class DiffFileListComponent {
     }
   }
 
-  /** A renamed row says where it came from; every other row says its path. */
-  rowTitle(f: DiffEntry): string {
-    return f.state === "R" && f.oldPath ? `renamed from ${f.oldPath}` : f.path;
-  }
-
-  readonly fname = fileName;
-  readonly fdir = fileDir;
 }

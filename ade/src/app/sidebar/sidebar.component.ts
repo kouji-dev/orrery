@@ -1,3 +1,4 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
 import { Agent, Project } from "../models";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
@@ -6,7 +7,6 @@ import { ProjectActionsService } from "../projects/project-actions.service";
 import { AgentsStore } from "../stores/agents.store";
 import { TicketsStore } from "../stores/tickets.store";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
 import { ProjectGroupComponent } from "./project-group.component";
 import { KjBadgeComponent, KjButtonComponent, KjInputComponent, KjInputGroupAddonComponent, KjInputGroupComponent } from "@kouji-ui/components";
 import { SidebarFilesComponent } from "./files/sidebar-files.component";
@@ -15,7 +15,7 @@ import { FilesRootService } from "./files/files-root.service";
 @Component({
   selector: "app-sidebar",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, ProjectGroupComponent, SidebarFilesComponent, KjButtonComponent, KjBadgeComponent, KjInputComponent, KjInputGroupAddonComponent, KjInputGroupComponent],
+  imports: [OrrIconComponent, ProjectGroupComponent, SidebarFilesComponent, KjButtonComponent, KjBadgeComponent, KjInputComponent, KjInputGroupAddonComponent, KjInputGroupComponent],
   template: `
     <aside style="display:flex;flex-direction:column;min-height:0;background:var(--panel);border-right:1px solid var(--hair)">
       <!-- nav section (App-02): Orchestrator + Backlog NavRows on an 8px pad.
@@ -36,7 +36,7 @@ import { FilesRootService } from "./files/files-root.service";
               (click)="openNav(n.kind)"
               style="display:flex"
             >
-              <app-icon [name]="n.icon" size="sm" [color]="on ? 'var(--ui-ink)' : 'var(--ink-3)'" />
+              <orr-icon [name]="n.icon" size="sm" [color]="on ? 'var(--ui-ink)' : 'var(--ink-3)'" />
               <span style="font-weight:var(--fw-medium)">{{ n.label }}</span>
               @if (n.kind === 'backlog' && openTicketCount() > 0) {
                 <kj-badge class="tnum">{{ openTicketCount() }}</kj-badge>
@@ -49,21 +49,21 @@ import { FilesRootService } from "./files/files-root.service";
         <!-- nowrap + the collapse button owning the auto-margin keeps it pinned
              to the far right of THIS row whatever the counts do -->
         <div style="display:flex;align-items:center;flex-wrap:nowrap;gap:var(--sp-3);margin-bottom:var(--sp-4);min-width:0">
-          <app-icon name="layers" size="sm" color="var(--ui-ink)" />
+          <orr-icon name="layers" size="sm" color="var(--ui-ink)" />
           <span class="up trunc" style="color:var(--ink-3)">Projects</span>
           <kj-badge class="tnum">{{ projects.all().length }}</kj-badge>
           <kj-badge class="tnum">
-            <span class="dot running" style="background:var(--st-running);width:var(--sp-3);height:var(--sp-3)"></span>{{ totalRunning() }}/5
+            <span class="o-dot o-dot--running o-dot--pulse" style="background:var(--st-running);width:var(--sp-3);height:var(--sp-3)"></span>{{ totalRunning() }}/5
           </kj-badge>
           <kj-button kjSize="icon" class="pane-act kj-push" kjVariant="ghost" (click)="toggleAll()"
             [title]="allCollapsed() ? 'Expand all projects' : 'Collapse all projects'"
             [kjAriaLabel]="allCollapsed() ? 'Expand all projects' : 'Collapse all projects'"
             style="flex:none;--kj-button-padding-x:var(--sp-1);--kj-button-padding-y:var(--sp-1);--kj-button-height:auto;--kj-button-radius:4px">
-            <app-icon size="sm" [name]="allCollapsed() ? 'chevsDown' : 'chevsUp'" />
+            <orr-icon size="sm" [name]="allCollapsed() ? 'chevsDown' : 'chevsUp'" />
           </kj-button>
           <kj-button kjSize="icon" class="pane-act" kjVariant="ghost" (click)="ui.toggleSidebarCompact()" title="Collapse sidebar" kjAriaLabel="Collapse sidebar"
             style="flex:none;--kj-button-padding-x:var(--sp-1);--kj-button-padding-y:var(--sp-1);--kj-button-height:auto;--kj-button-radius:4px">
-            <app-icon size="sm" name="panelLeft" />
+            <orr-icon size="sm" name="panelLeft" />
           </kj-button>
         </div>
         <!-- kj-input-group does NOT cascade kjSize to the child input (it stays
@@ -71,7 +71,7 @@ import { FilesRootService } from "./files/files-root.service";
              inherit down to the input that reads them. -->
         <kj-input-group style="--kj-input-font-family:var(--font-mono)">
           <kj-input-group-addon kjPosition="start" kjAriaHidden="true">
-            <app-icon name="search" size="sm" color="var(--ink-4)" />
+            <orr-icon name="search" size="sm" color="var(--ink-4)" />
           </kj-input-group-addon>
           <kj-input
             [value]="ui.query()"
@@ -80,7 +80,7 @@ import { FilesRootService } from "./files/files-root.service";
           />
           @if (ui.query()) {
             <kj-input-group-addon kjPosition="end">
-              <app-icon name="x" size="sm" color="var(--ink-4)" style="cursor:pointer" (click)="ui.query.set('')" />
+              <orr-icon name="x" size="sm" color="var(--ink-4)" style="cursor:pointer" (click)="ui.query.set('')" />
             </kj-input-group-addon>
           }
         </kj-input-group>
@@ -90,10 +90,10 @@ import { FilesRootService } from "./files/files-root.service";
            section owns the sidebar's bottom edge, so a footer would be buried -->
       <div class="sb-actions" style="padding:var(--sp-4) var(--sp-5);border-bottom:1px solid var(--hair);display:flex;gap:var(--sp-4)">
         <kj-button kjVariant="outline" (click)="ui.openAddProject()">
-          <app-icon name="folder" size="sm" />Add project
+          <orr-icon name="folder" size="sm" />Add project
         </kj-button>
         <kj-button kjVariant="default" (click)="ui.openSpawn(null)" title="Spawn agent">
-          <app-icon name="bolt" size="sm" />Agent
+          <orr-icon name="bolt" size="sm" />Agent
         </kj-button>
       </div>
 
@@ -184,7 +184,7 @@ export class SidebarComponent {
   /** The sidebar's NavRows (App-02): the two fixed tabs. */
   readonly navRows = [
     { kind: "orchestrator", label: "Orchestrator", icon: "grid" },
-    { kind: "backlog", label: "Backlog", icon: "columns" },
+    { kind: "backlog", label: "Backlog", icon: "columns-3" },
   ] as const;
   openNav(kind: "orchestrator" | "backlog") {
     if (kind === "backlog") this.ui.openBacklog();

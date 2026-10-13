@@ -232,7 +232,7 @@ describe("AgentActionsService — applyAgentEdit", () => {
     const items = svc.agentMenu("a1");
     const edit = items.find((i) => i.label === "Edit agent")!;
     expect(edit).toBeTruthy();
-    // project rule: every context-menu item leads with an app-icon then its text
+    // project rule: every context-menu item leads with an orr-icon then its text
     expect(edit.icon).toBeTruthy();
     edit.onClick!();
     expect(openEditAgent).toHaveBeenCalledWith("a1");

@@ -9,10 +9,10 @@ import {
   signal,
   viewChild,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import { PROJECT_COLORS, PROJECT_ICONS } from "../data";
 import { ProjectActionsService } from "../projects/project-actions.service";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
 import { ProjectsStore } from "../stores/projects.store";
 import { SettingsStore } from "../settings/settings.store";
 import { mix } from "../utils";
@@ -27,14 +27,14 @@ import { KjDialog } from "@kouji-ui/core";
 @Component({
   selector: "app-add-project-modal",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjButtonComponent, KjDialogComponent, KjInputComponent, KjTabsComponent, KjTabListComponent, KjTabComponent, KjRadioGroupComponent, KjRadioComponent],
+  imports: [OrrIconComponent, KjButtonComponent, KjDialogComponent, KjInputComponent, KjTabsComponent, KjTabListComponent, KjTabComponent, KjRadioGroupComponent, KjRadioComponent],
   host: { role: "dialog", "aria-modal": "true", "aria-label": "Add project" },
   template: `
     <kj-dialog-shell>
       <div class="kj-dialog rise">
         <div class="pane-head" style="padding:var(--sp-6) var(--sp-7)">
           <span class="head-icon" [style.--head-accent]="color()">
-            <app-icon [name]="icon()" [color]="color()" />
+            <orr-icon [name]="icon()" [color]="color()" />
           </span>
           <h1 style="white-space:nowrap">Add project</h1>
         </div>
@@ -47,7 +47,7 @@ import { KjDialog } from "@kouji-ui/core";
             <kj-tab-list aria-label="Project source">
               @for (s of sources; track s.key) {
                 <kj-tab [value]="s.key">
-                  <app-icon [name]="s.icon" [color]="source() === s.key ? 'var(--ink)' : 'var(--ink-3)'" />{{ s.label }}
+                  <orr-icon [name]="s.icon" [color]="source() === s.key ? 'var(--ink)' : 'var(--ink-3)'" />{{ s.label }}
                 </kj-tab>
               }
             </kj-tab-list>
@@ -58,7 +58,7 @@ import { KjDialog } from "@kouji-ui/core";
             <div>
               <label class="field-label">Repository URL</label>
               <div style="display:flex;align-items:center;gap:var(--sp-4);background:var(--panel-2);border:1px solid var(--hair);border-radius:var(--r-md);padding:0 var(--sp-5)">
-                <app-icon name="git" color="var(--ink-4)" />
+                <orr-icon name="git" color="var(--ink-4)" />
                 <kj-input
                   #urlEl
                   class="bare-input"
@@ -74,7 +74,7 @@ import { KjDialog } from "@kouji-ui/core";
               <label class="field-label">Clone into</label>
               <div style="display:flex;gap:var(--sp-4)">
                 <div style="flex:1;display:flex;align-items:center;gap:var(--sp-4);background:var(--panel-2);border:1px solid var(--hair);border-radius:var(--r-md);padding:0 var(--sp-5)">
-                  <app-icon name="folder" color="var(--ink-4)" />
+                  <orr-icon name="folder" color="var(--ink-4)" />
                   <kj-input
                     class="bare-input"
                     [value]="dir()"
@@ -82,7 +82,7 @@ import { KjDialog } from "@kouji-ui/core";
                     placeholder="~/code"
                   />
                 </div>
-                <kj-button kjVariant="outline" (click)="browse()"><app-icon name="folderOpen" />Browse…</kj-button>
+                <kj-button kjVariant="outline" (click)="browse()"><orr-icon name="folderOpen" />Browse…</kj-button>
               </div>
               @if (destination()) {
                 <small style="margin-top:var(--sp-3)">clones to → <code style="color:var(--ink-2)">{{ destination() }}</code></small>
@@ -102,7 +102,7 @@ import { KjDialog } from "@kouji-ui/core";
                     [style.background]="cloneMode() === m.key ? 'var(--ui-fill)' : 'transparent'"
                     style="flex:none;width:var(--sp-7);height:var(--sp-7);border-radius:50%;display:grid;place-items:center"
                   >
-                    @if (cloneMode() === m.key) { <app-icon size="md" name="check" color="var(--ui-on-fill)" /> }
+                    @if (cloneMode() === m.key) { <orr-icon size="md" name="check" color="var(--ui-on-fill)" /> }
                   </span>
                   <div style="flex:1">
                     <div style="color:var(--ink)">{{ m.label }}</div>
@@ -122,13 +122,13 @@ import { KjDialog } from "@kouji-ui/core";
                 [style.background]="shallow() ? 'var(--ui-fill)' : 'transparent'"
                 style="flex:none;width:var(--sp-7);height:var(--sp-7);border-radius:4px;display:grid;place-items:center"
               >
-                @if (shallow()) { <app-icon size="md" name="check" color="var(--ui-on-fill)" /> }
+                @if (shallow()) { <orr-icon size="md" name="check" color="var(--ui-on-fill)" /> }
               </span>
               <div style="flex:1">
                 <div style="color:var(--ink)">Shallow clone (depth 1)</div>
                 <small style="margin-top:var(--sp-1)">fetches only the default branch at its tip — fastest</small>
               </div>
-              <app-icon name="bolt" color="var(--ui-ink)" />
+              <orr-icon name="bolt" color="var(--ui-ink)" />
             </div>
           } @else {
           <!-- working directory -->
@@ -136,7 +136,7 @@ import { KjDialog } from "@kouji-ui/core";
             <label class="field-label">Working directory</label>
             <div style="display:flex;gap:var(--sp-4)">
               <div style="flex:1;display:flex;align-items:center;gap:var(--sp-4);background:var(--panel-2);border:1px solid var(--hair);border-radius:var(--r-md);padding:0 var(--sp-5)">
-                <app-icon name="folder" color="var(--ink-4)" />
+                <orr-icon name="folder" color="var(--ink-4)" />
                 <kj-input
                   #dirEl
                   class="bare-input"
@@ -145,7 +145,7 @@ import { KjDialog } from "@kouji-ui/core";
                   placeholder="~/code/my-repo"
                 />
               </div>
-              <kj-button kjVariant="outline" (click)="browse()"><app-icon name="folderOpen" />Browse…</kj-button>
+              <kj-button kjVariant="outline" (click)="browse()"><orr-icon name="folderOpen" />Browse…</kj-button>
             </div>
             @if (name()) {
               <small style="margin-top:var(--sp-3)">project name → <span style="color:var(--ink-2)">{{ name() }}</span></small>
@@ -160,13 +160,13 @@ import { KjDialog } from "@kouji-ui/core";
               style="display:flex;align-items:center;gap:var(--sp-5);padding:var(--sp-5) var(--sp-6);border-radius:var(--r-md)"
             >
               <span style="flex:none;width:var(--sp-7);height:var(--sp-7);border-radius:4px;display:grid;place-items:center;background:var(--st-done)">
-                <app-icon size="md" name="check" color="var(--ui-on-fill)" />
+                <orr-icon size="md" name="check" color="var(--ui-on-fill)" />
               </span>
               <div style="flex:1">
                 <div style="color:var(--ink)">Git repository already exists</div>
                 <small style="margin-top:var(--sp-1)">agents can branch + commit right away</small>
               </div>
-              <app-icon name="git" color="var(--st-done)" />
+              <orr-icon name="git" color="var(--st-done)" />
             </div>
           } @else {
             <div
@@ -178,13 +178,13 @@ import { KjDialog } from "@kouji-ui/core";
                 [style.background]="gitInit() ? 'var(--ui-fill)' : 'transparent'"
                 style="flex:none;width:var(--sp-7);height:var(--sp-7);border-radius:4px;display:grid;place-items:center"
               >
-                @if (gitInit()) { <app-icon size="md" name="check" color="var(--ui-on-fill)" /> }
+                @if (gitInit()) { <orr-icon size="md" name="check" color="var(--ui-on-fill)" /> }
               </span>
               <div style="flex:1">
                 <div style="color:var(--ink)">Run git init (no .git found)</div>
                 <small style="margin-top:var(--sp-1)">initializes a repo so agents can branch + commit</small>
               </div>
-              <app-icon name="bolt" color="var(--ui-ink)" />
+              <orr-icon name="bolt" color="var(--ui-ink)" />
             </div>
           }
           }
@@ -204,7 +204,7 @@ import { KjDialog } from "@kouji-ui/core";
                   [style.--ap-tile-ring]="icon() === ic ? 'var(--ui-focus)' : 'var(--hair)'"
                   [style.--ap-tile-bg]="icon() === ic ? 'var(--ui-sel)' : 'var(--panel-2)'"
                 >
-                  <app-icon [name]="ic" [color]="icon() === ic ? color() : 'var(--ink-3)'" />
+                  <orr-icon [name]="ic" [color]="icon() === ic ? color() : 'var(--ink-3)'" />
                 </kj-radio>
               }
             </kj-radio-group>
@@ -229,7 +229,7 @@ import { KjDialog } from "@kouji-ui/core";
 
         <div style="padding:var(--sp-6) var(--sp-7);border-top:1px solid var(--hair);display:flex;justify-content:flex-end;gap:var(--sp-4);flex:none">
           <kj-button kjVariant="outline" (click)="ui.closeAddProject()">Cancel</kj-button>
-          <kj-button kjVariant="default" [kjDisabled]="!canSubmit()" (click)="submit()"><app-icon name="plus" />Add project</kj-button>
+          <kj-button kjVariant="default" [kjDisabled]="!canSubmit()" (click)="submit()"><orr-icon name="plus" />Add project</kj-button>
         </div>
       </div>
     </kj-dialog-shell>

@@ -35,7 +35,7 @@ function loadMermaid(): Promise<MermaidApi> {
 }
 
 /** Inline icon paths from the design (orrery-v2 `MD_ICON`) — the boxes are
- *  built outside Angular, so app-icon is not available here. */
+ *  built outside Angular, so orr-icon is not available here. */
 export const MD_ICON: Record<string, string> = {
   alert: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 8v5M12 16h.01",
   dup: "M9 9h10v10H9zM5 15V5h10",

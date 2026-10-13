@@ -1,10 +1,9 @@
+import { OrrIconComponent, OrrDotComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from "@angular/core";
 import { KjButtonComponent, KjSkeletonComponent } from "@kouji-ui/components";
 
 import type { CloudMachine, CloudSession } from "../harness-chat/harness-backend";
 import type { AgentStatus } from "../models";
-import { IconComponent } from "../shared/icon.component";
-import { StatusDotComponent } from "../shared/status-dot.component";
 import { CloudSignInComponent } from "./cloud-sign-in.component";
 import { CloudService } from "./cloud.service";
 
@@ -24,7 +23,7 @@ export interface PickedRemote {
 @Component({
   selector: "app-cloud-machines",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, StatusDotComponent, KjButtonComponent, KjSkeletonComponent, CloudSignInComponent],
+  imports: [OrrIconComponent, OrrDotComponent, KjButtonComponent, KjSkeletonComponent, CloudSignInComponent],
   host: { class: "cm", "data-testid": "cloud-machines" },
   template: `
     @let err = cloud.error();
@@ -48,12 +47,12 @@ export interface PickedRemote {
           @let off = m.presence === 'offline';
           <li class="cm-machine" data-testid="cloud-machine" [attr.data-presence]="m.presence">
             <div class="cm-head">
-              <app-status-dot [status]="dot(m)" />
+              <orr-dot [state]="dot(m)" [pulse]="(dot(m)) === 'running'" />
               <b>{{ m.name }}</b>
               <span class="cm-sub">{{ m.os || m.kind || '' }} · {{ off ? 'offline' : m.presence === 'needs' ? 'needs you' : 'online' }}</span>
               @if (attachable() && !off) {
                 <kj-button kjVariant="ghost" kjSize="sm" class="cm-new" data-testid="cloud-new-session" (click)="newOn.emit(m)">
-                  <app-icon name="plus" size="sm" /> New session
+                  <orr-icon name="plus" size="sm" /> New session
                 </kj-button>
               }
             </div>
@@ -66,7 +65,7 @@ export interface PickedRemote {
                 @for (s of rows; track s.id) {
                   <li>
                     <button type="button" class="cm-session" data-testid="cloud-session" [disabled]="off || !attachable()" (click)="attach.emit({ machine: m, session: s })">
-                      <app-status-dot [status]="sessionDot(s)" />
+                      <orr-dot [state]="sessionDot(s)" [pulse]="(sessionDot(s)) === 'running'" />
                       <span class="cm-sid">{{ s.id }}</span>
                       <span class="cm-sub" [title]="s.repo || ''">{{ s.title || s.repo || '—' }}</span>
                       <span class="cm-sub">{{ s.needs_you ? 'needs you' : s.state }}</span>

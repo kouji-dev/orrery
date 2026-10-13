@@ -109,7 +109,7 @@ export class ProjectActionsService {
       {
         // v2 project tab: pane tree + plain shell rooted at the MAIN worktree
         label: "Open project workspace",
-        icon: "columns",
+        icon: "columns-3",
         disabled: !p.folderExists,
         onClick: () => this.ui.openProject(id),
       },

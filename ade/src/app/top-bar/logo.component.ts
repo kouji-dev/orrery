@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from "@angular/core";
 import { UiStore } from "../ui/ui.store";
 
-// Orrery app-icon mark — the "Epicycle" rosette on a rounded tile, theme-aware
+// Orrery orr-icon mark — the "Epicycle" rosette on a rounded tile, theme-aware
 // per Orrery Logo Lab v2 → "App icon": the dark-theme tile (violet→teal,
 // "ai-grad") vs the light-theme tile (white→fog, "ai-light"). The tile swaps with
 // the app's manual theme toggle (UiStore.tweaks().theme); the glyph itself — the
@@ -34,7 +34,7 @@ import { UiStore } from "../ui/ui.store";
         </linearGradient>
       </defs>
 
-      <!-- rounded app-icon tile — swaps with the active theme -->
+      <!-- rounded orr-icon tile — swaps with the active theme -->
       <rect
         x="1" y="1" width="98" height="98" rx="24" ry="24"
         [attr.fill]="dark() ? 'url(#orrery-tile-dark)' : 'url(#orrery-tile-light)'"

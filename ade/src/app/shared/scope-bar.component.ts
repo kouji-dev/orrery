@@ -1,8 +1,7 @@
+import { OrrIconComponent, OrrSelectComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, input } from "@angular/core";
 import { KjButtonComponent } from "@kouji-ui/components";
-import { IconComponent } from "./icon.component";
 import { ScopeSelection } from "./scope";
-import { SelectComponent } from "./select.component";
 
 /**
  * The "scope" cluster: project + worktree (+ optional breadth) selects over a
@@ -16,14 +15,14 @@ import { SelectComponent } from "./select.component";
 @Component({
   selector: "app-scope-bar",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, SelectComponent, KjButtonComponent],
+  imports: [OrrIconComponent, OrrSelectComponent, KjButtonComponent],
   template: `
     @let s = scope();
     <span class="up" style="color:var(--ink-4);flex:none">scope</span>
     @if (s.project(); as p) {
       <span style="display:flex;align-items:center;gap:var(--sp-2);flex:none">
-        <app-icon size="md" [name]="p.icon" [color]="p.color" />
-        <app-select
+        <orr-icon size="md" [name]="p.icon" [color]="p.color" />
+        <orr-select
           title="Project the panels read from"
           size="xs"
           [value]="p.id"
@@ -33,7 +32,7 @@ import { SelectComponent } from "./select.component";
         />
       </span>
     }
-    <app-select
+    <orr-select
       title="Worktree the panel reads from"
       size="xs"
       [value]="s.agent()?.id ?? ''"
@@ -42,7 +41,7 @@ import { SelectComponent } from "./select.component";
       style="width: round(calc(150px * var(--density)), 1px);flex:none"
     />
     @if (showKind()) {
-      <app-select
+      <orr-select
         title="How wide the search runs"
         size="xs"
         [value]="s.kind()"
@@ -53,7 +52,7 @@ import { SelectComponent } from "./select.component";
     }
     @if (showFollow() && s.outOfSync()) {
       <kj-button kjVariant="toolbar" [title]="'Follow the focused agent · ' + s.focus()!.name" (click)="s.follow()">
-        <app-icon size="md" name="link" />{{ s.focus()!.name }}
+        <orr-icon size="md" name="link" />{{ s.focus()!.name }}
       </kj-button>
     }
   `,

@@ -7,16 +7,15 @@ import {
   input,
   signal,
 } from "@angular/core";
+import { OrrIconComponent, OrrSelectComponent } from "@orrery/ui";
 import { Agent, Commit, Project } from "../models";
 import { AgentWorkStore } from "../agents/agent-work.store";
 import { BranchesStore } from "../agents/branches.store";
-import { IconComponent } from "../shared/icon.component";
 import { AuthorAvatarComponent } from "../shared/git/author-avatar.component";
 import { ShaChipComponent } from "../shared/git/sha-chip.component";
 import { UiStore } from "../ui/ui.store";
 import { rowHeight } from "../ui/density";
 import { KjBadgeComponent, KjButtonComponent, KjInputComponent } from "@kouji-ui/components";
-import { SelectComponent } from "../shared/select.component";
 
 /* The lane SVG is sized in JS while the row is sized in CSS, and the two MUST
    agree to the pixel or the lane lines break between rows. Both now read the
@@ -33,7 +32,7 @@ import { SelectComponent } from "../shared/select.component";
 @Component({
   selector: "app-commit-graph-panel",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, AuthorAvatarComponent, ShaChipComponent, KjButtonComponent, KjBadgeComponent, KjInputComponent, SelectComponent],
+  imports: [OrrIconComponent, AuthorAvatarComponent, ShaChipComponent, KjButtonComponent, KjBadgeComponent, KjInputComponent, OrrSelectComponent],
   template: `
     @if (!agent()) {
       <div class="pane-empty pad">select a worktree to see its commit graph</div>
@@ -47,17 +46,17 @@ import { SelectComponent } from "../shared/select.component";
           (input)="q.set($any($event.target).value)"
           placeholder="Filter by message or sha…"
         />
-        <app-select [value]="author()" [options]="authorOptions()" (valueChange)="author.set($event)" style="width: round(calc(132px * var(--density)), 1px);flex:none" />
-        <app-select [value]="when()" [options]="whenOptions" (valueChange)="when.set($event)" style="width: round(calc(108px * var(--density)), 1px);flex:none" />
+        <orr-select [value]="author()" [options]="authorOptions()" (valueChange)="author.set($event)" style="width: round(calc(132px * var(--density)), 1px);flex:none" />
+        <orr-select [value]="when()" [options]="whenOptions" (valueChange)="when.set($event)" style="width: round(calc(108px * var(--density)), 1px);flex:none" />
         @if (sel().length >= 2) {
           <kj-button kjVariant="default" [kjAriaLabel]="'Compare ' + sel().length + ' commits'" (click)="openRange()">
-            <app-icon name="diff" size="sm" />Compare {{ sel().length }} commits
+            <orr-icon name="diff" size="sm" />Compare {{ sel().length }} commits
           </kj-button>
         }
         @if (sel().length) {
           <span class="tnum" style="font-size:var(--fs-badge);color:var(--ink-4);flex:none">{{ sel().length }} selected</span>
           <kj-button kjVariant="toolbar" kjAriaLabel="Clear selection" title="Clear the commit selection" (click)="clearSel()">
-            <app-icon name="x" size="sm" />
+            <orr-icon name="x" size="sm" />
           </kj-button>
         } @else {
           <span style="font-size:var(--fs-badge);color:var(--ink-4);flex:none">click, shift-click a run, ctrl-click to add</span>
@@ -68,7 +67,7 @@ import { SelectComponent } from "../shared/select.component";
            Ahead/behind come from the LOCAL remote-tracking ref, so they are only
            as fresh as the last fetch — hence Fetch sitting right next to them. -->
       <div class="pane-head" style="background:var(--panel-2)">
-        <app-icon name="branch" size="sm" color="var(--ink-4)" />
+        <orr-icon name="branch" size="sm" color="var(--ink-4)" />
         <span style="color:var(--ink-2)">{{ ag.branch }}</span>
         @if (branchInfo(); as b) {
           @if (b.upstream) {
@@ -81,10 +80,10 @@ import { SelectComponent } from "../shared/select.component";
         }
         <div style="margin-left:auto;display:flex;gap:var(--sp-3);align-items:center">
           <kj-button kjVariant="toolbar" [kjDisabled]="branches.busy() || !project()" title="git fetch --all --prune — refreshes the ahead/behind counts above" (click)="fetch()">
-            <app-icon name="refresh" size="sm" />Fetch
+            <orr-icon name="refresh" size="sm" />Fetch
           </kj-button>
           <kj-button kjVariant="toolbar" [kjDisabled]="branches.busy() || !project()" [title]="pullTitle()" (click)="update()">
-            <app-icon name="stage" size="sm" />Update
+            <orr-icon name="stage" size="sm" />Update
           </kj-button>
         </div>
       </div>
@@ -122,7 +121,7 @@ import { SelectComponent } from "../shared/select.component";
             </svg>
             @if (i === 0) {
               <kj-badge style="font-size:var(--fs-badge);padding:1px var(--sp-3);flex:none;color:var(--st-done);border-color:color-mix(in oklch, var(--st-done), transparent 60%)">
-                <app-icon size="sm" name="branch" />{{ ag.branch }}
+                <orr-icon size="sm" name="branch" />{{ ag.branch }}
               </kj-badge>
             }
             <span class="trunc" style="flex:1;color:var(--ink)">{{ c.msg }}</span>

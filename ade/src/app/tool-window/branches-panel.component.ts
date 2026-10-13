@@ -7,11 +7,11 @@ import {
   input,
   signal,
 } from "@angular/core";
+import { OrrIconComponent, OrrSelectComponent } from "@orrery/ui";
 import { AgentActionsService } from "../agents/agent-actions.service";
 import { BranchesStore } from "../agents/branches.store";
 import { BranchInfo } from "../data-source/bridge";
 import { Agent, Project } from "../models";
-import { IconComponent } from "../shared/icon.component";
 import { UiStore } from "../ui/ui.store";
 import {
   KjBadgeComponent,
@@ -25,7 +25,6 @@ import {
   KjConfirmPopupTriggerComponent,
   KjInputComponent,
 } from "@kouji-ui/components";
-import { SelectComponent } from "../shared/select.component";
 
 /**
  * Bottom-dock "Branches" panel — LIVE since A3.2: fetch/pull (CLI shell-out so
@@ -37,7 +36,7 @@ import { SelectComponent } from "../shared/select.component";
   selector: "app-branches-panel",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    IconComponent,
+    OrrIconComponent,
     KjButtonComponent,
     KjBadgeComponent,
     KjConfirmPopupComponent,
@@ -48,7 +47,7 @@ import { SelectComponent } from "../shared/select.component";
     KjConfirmPopupActionComponent,
     KjConfirmPopupCancelComponent,
     KjInputComponent,
-    SelectComponent,
+    OrrSelectComponent,
   ],
   template: `
     @if (!project()) {
@@ -62,13 +61,13 @@ import { SelectComponent } from "../shared/select.component";
           <div class="scroll-y" style="flex:1;padding:var(--sp-2) 0">
             @for (r of store.remotes(); track r.name) {
               <div style="display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-3) var(--sp-6);border-bottom:1px solid var(--hair)">
-                <app-icon name="globe" size="sm" color="var(--ink-4)" />
+                <orr-icon name="globe" size="sm" color="var(--ink-4)" />
                 <div style="flex:1;min-width:0">
                   <div style="color:var(--ink-2)">{{ r.name }}</div>
                   <div class="trunc" style="font-size:var(--fs-meta);color:var(--ink-4)" [title]="r.url">{{ r.url }}</div>
                 </div>
                 <kj-button kjVariant="toolbar" [kjDisabled]="store.busy()" (click)="store.fetch(p.id, r.name)" title="git fetch --prune {{ r.name }}">
-                  <app-icon size="md" name="refresh" />Fetch
+                  <orr-icon size="md" name="refresh" />Fetch
                 </kj-button>
               </div>
             }
@@ -83,14 +82,14 @@ import { SelectComponent } from "../shared/select.component";
           <div class="pane-head">
             <span class="up" style="color:var(--ink-3)">Branches · {{ p.name }}</span>
             @if (store.busy()) {
-              <span class="dot running" style="background:var(--st-running)"></span>
+              <span class="o-dot o-dot--running o-dot--pulse" style="background:var(--st-running)"></span>
             }
             <div style="margin-left:auto;display:flex;gap:var(--sp-3);align-items:center">
               <kj-button kjVariant="toolbar" [kjDisabled]="store.busy()" title="git fetch --all --prune" (click)="store.fetch(p.id)">
-                <app-icon name="refresh" size="sm" />Fetch
+                <orr-icon name="refresh" size="sm" />Fetch
               </kj-button>
               <kj-button kjVariant="toolbar" [kjDisabled]="store.busy()" [title]="pullTitle()" (click)="pull(p.id)">
-                <app-icon name="stage" size="sm" />Pull
+                <orr-icon name="stage" size="sm" />Pull
               </kj-button>
               <kj-button
                 kjVariant="default"
@@ -99,7 +98,7 @@ import { SelectComponent } from "../shared/select.component";
                 title="name a new branch and its start point"
                 (click)="toggleNew()"
               >
-                <app-icon name="plus" size="sm" />New branch
+                <orr-icon name="plus" size="sm" />New branch
               </kj-button>
             </div>
           </div>
@@ -116,7 +115,7 @@ import { SelectComponent } from "../shared/select.component";
                 placeholder="new branch name…"
               />
               <span style="color:var(--ink-4)">from</span>
-              <app-select [value]="newFrom() ?? current()" [options]="names()" (valueChange)="newFrom.set($event)" style="width: round(calc(160px * var(--density)), 1px);flex:none" />
+              <orr-select [value]="newFrom() ?? current()" [options]="names()" (valueChange)="newFrom.set($event)" style="width: round(calc(160px * var(--density)), 1px);flex:none" />
               <kj-button kjVariant="default" [kjDisabled]="store.busy() || !newName().trim()" title="create the branch named here" (click)="create(p.id)">Create</kj-button>
               <kj-button kjVariant="toolbar" title="discard" (click)="closeNew()">Cancel</kj-button>
             </div>
@@ -128,7 +127,7 @@ import { SelectComponent } from "../shared/select.component";
                 class="pane-head"
                 [style.background]="b.current ? 'var(--ui-sel)' : 'transparent'"
               >
-                <app-icon name="branch" size="sm" [color]="b.current ? 'var(--ui-ink)' : 'var(--ink-4)'" />
+                <orr-icon name="branch" size="sm" [color]="b.current ? 'var(--ui-ink)' : 'var(--ink-4)'" />
                 <span [style.color]="b.current ? 'var(--ink)' : 'var(--ink-2)'">{{ b.name }}</span>
                 @if (b.current) {
                   <kj-badge style="font-size:var(--fs-badge);padding:0 var(--sp-2);color:var(--ui-ink);border-color:var(--ui-line)">HEAD</kj-badge>
@@ -158,33 +157,33 @@ import { SelectComponent } from "../shared/select.component";
                   <div style="margin-left:auto;display:flex;gap:var(--sp-1)">
                     @if (!b.current && agent()) {
                       <kj-button kjVariant="toolbar" kjAriaLabel="Diff" [title]="'diff ' + b.name + ' against ' + current() + ' — file list + per-file diffs in the center'" (click)="compare(b.name)">
-                        <app-icon size="md" name="diff" />
+                        <orr-icon size="md" name="diff" />
                       </kj-button>
                     }
                     @if (!b.current) {
                       <kj-button kjVariant="toolbar" kjAriaLabel="Checkout" [kjDisabled]="store.busy() || held || !agent()" [title]="checkoutTitle(b)" (click)="checkout(p.id, b.name)">
-                        <app-icon size="md" name="enter" />
+                        <orr-icon size="md" name="enter" />
                       </kj-button>
                     }
                     <kj-button kjVariant="toolbar" kjAriaLabel="Update" [kjDisabled]="store.busy()" [title]="updateTitle(b)" (click)="update(p.id, b)">
-                      <app-icon size="md" name="stage" />
+                      <orr-icon size="md" name="stage" />
                     </kj-button>
                     <kj-button kjVariant="toolbar" kjAriaLabel="Upstream" [kjDisabled]="store.busy()" [title]="upstreamTitle(b)" (click)="toggleUpstream(p.id, b)">
-                      <app-icon size="md" name="link" />
+                      <orr-icon size="md" name="link" />
                     </kj-button>
                     @if (!b.current && agent()) {
                       <kj-button kjVariant="toolbar" kjAriaLabel="Merge in" [kjDisabled]="store.busy()" [title]="'merge ' + b.name + ' into ' + agent()!.branch + ' · native (conflicts open the resolver)'" (click)="mergeIn(b.name)">
-                        <app-icon size="md" name="merge" />
+                        <orr-icon size="md" name="merge" />
                       </kj-button>
                     }
                     <kj-button kjVariant="toolbar" kjAriaLabel="Rename" [kjDisabled]="store.busy() || held" [title]="held ? 'in use — cannot rename' : 'rename branch'" (click)="startRename(b.name)">
-                      <app-icon size="md" name="rename" />
+                      <orr-icon size="md" name="rename" />
                     </kj-button>
                     @if (!b.current) {
                       <kj-confirm-popup [kjDestructive]="true">
                         <kj-confirm-popup-trigger #delTrig="kjConfirmPopupTrigger">
                           <kj-button kjVariant="danger" kjAriaLabel="Delete" [kjDisabled]="store.busy() || held" [title]="held ? 'in use — cannot delete' : 'delete branch'">
-                            <app-icon size="md" name="trash" />
+                            <orr-icon size="md" name="trash" />
                           </kj-button>
                         </kj-confirm-popup-trigger>
                         <kj-confirm-popup-content [kjFor]="delTrig">

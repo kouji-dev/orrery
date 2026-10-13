@@ -1,8 +1,8 @@
+import { type DiffLine, OrrIconComponent, diffLines } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, model, output, signal, untracked } from "@angular/core";
 import { KjButtonComponent, KjSkeletonComponent } from "@kouji-ui/components";
 import { type ChangeRow, type ChangesNote, type ChatState, type ChatTheme, type DiffRow, OrreryTranscriptItemComponent, TOKENS_CSS, type TranscriptItem } from "@orrery/chat";
 
-import { IconComponent } from "../shared/icon.component";
 import { UiStore } from "../ui/ui.store";
 
 /** Every edit of one file the conversation holds, oldest first: its diff rows, as the chat draws them. */
@@ -41,72 +41,17 @@ export function fileEdits(items: readonly TranscriptItem[], path: string): FileE
   return rows.length > 0 ? { add, del, rows } : null;
 }
 
-/**
- * Unified diff rows of `before` → `after` (line LCS), `context` lines around
- * each change, every hunk opened by its `@@` row — the rows the chat's edit
- * card draws. Empty when nothing differs. Past `limit` cells the LCS would be
- * slow: the whole file is then one replace.
- */
-export function lineDiffRows(before: string, after: string, context = 3, limit = 4_000_000): DiffRow[] {
-  const split = (t: string) => (t === "" ? [] : t.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n"));
-  const a = split(before);
-  const b = split(after);
-  type Op = { k: "context" | "add" | "remove"; t: string; o: number; n: number };
-  const ops: Op[] = [];
-  if (a.length * b.length > limit) {
-    a.forEach((t, i) => ops.push({ k: "remove", t, o: i + 1, n: 0 }));
-    b.forEach((t, j) => ops.push({ k: "add", t, o: 0, n: j + 1 }));
-  } else {
-    const w = b.length + 1;
-    const L = new Uint32Array((a.length + 1) * w);
-    for (let i = a.length - 1; i >= 0; i -= 1)
-      for (let j = b.length - 1; j >= 0; j -= 1) L[i * w + j] = a[i] === b[j] ? L[(i + 1) * w + j + 1]! + 1 : Math.max(L[(i + 1) * w + j]!, L[i * w + j + 1]!);
-    let i = 0;
-    let j = 0;
-    while (i < a.length || j < b.length) {
-      if (i < a.length && j < b.length && a[i] === b[j]) ops.push({ k: "context", t: a[i]!, o: ++i, n: ++j });
-      // removals before additions, as git draws a replaced line
-      else if (i < a.length && (j >= b.length || L[(i + 1) * w + j]! >= L[i * w + j + 1]!)) ops.push({ k: "remove", t: a[i]!, o: ++i, n: j });
-      else ops.push({ k: "add", t: b[j]!, o: i, n: ++j });
-    }
-  }
-  const rows: DiffRow[] = [];
-  let k = 0;
-  while (k < ops.length) {
-    if (ops[k]!.k === "context") {
-      k += 1;
-      continue;
-    }
-    // one hunk: from `context` lines before this change to `context` after the last change near it
-    const start = Math.max(0, k - context);
-    let end = k;
-    let quiet = 0;
-    for (let m = k; m < ops.length; m += 1) {
-      if (ops[m]!.k === "context") {
-        quiet += 1;
-        if (quiet > context * 2) break;
-      } else {
-        quiet = 0;
-        end = m;
-      }
-    }
-    const stop = Math.min(ops.length, end + context + 1);
-    const slice = ops.slice(start, stop);
-    const first = slice[0]!;
-    const oldLines = slice.filter((x) => x.k !== "add").length;
-    const newLines = slice.filter((x) => x.k !== "remove").length;
-    // an add carries the old lines before it (`o`), a remove the new ones (`n`): +1 is the first line it touches
-    const oldStart = first.k === "add" ? first.o + (oldLines ? 1 : 0) : first.o;
-    const newStart = first.k === "remove" ? first.n + (newLines ? 1 : 0) : first.n;
-    rows.push({ n: "", sign: "@", kind: "hunk", text: `@@ -${oldStart},${oldLines} +${newStart},${newLines} @@` });
-    for (const x of slice) {
-      if (x.k === "context") rows.push({ n: String(x.n), sign: " ", kind: "context", text: x.t });
-      else if (x.k === "add") rows.push({ n: String(x.n), sign: "+", kind: "add", text: x.t });
-      else rows.push({ n: String(x.o), sign: "-", kind: "remove", text: x.t });
-    }
-    k = stop;
-  }
-  return rows;
+/** @orrery/ui diff lines → the rows the chat's edit card draws (one `@@` row per hunk). */
+export function chatRows(lines: readonly DiffLine[]): DiffRow[] {
+  return lines.map((l): DiffRow =>
+    l.t === "hunk"
+      ? { n: "", sign: "@", kind: "hunk", text: l.text }
+      : l.t === "add"
+        ? { n: String(l.b ?? ""), sign: "+", kind: "add", text: l.text }
+        : l.t === "del"
+          ? { n: String(l.a ?? ""), sign: "-", kind: "remove", text: l.text }
+          : { n: String(l.b ?? ""), sign: " ", kind: "context", text: l.text },
+  );
 }
 
 /**
@@ -125,14 +70,14 @@ export function lineDiffRows(before: string, after: string, context = 3, limit =
 @Component({
   selector: "app-session-changes",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjButtonComponent, KjSkeletonComponent, OrreryTranscriptItemComponent],
+  imports: [OrrIconComponent, KjButtonComponent, KjSkeletonComponent, OrreryTranscriptItemComponent],
   host: { class: "sc", role: "region", "aria-label": "Changes", "[attr.data-orrery-theme]": "theme()", "(keydown)": "onKey($event)" },
   template: `
     <header class="sc-bar">
       <kj-button kjVariant="outline" kjSize="sm" data-testid="sc-back" (click)="back.emit()" title="Back to the conversation (Esc)">
-        <app-icon name="chat" size="sm" /> Back to chat
+        <orr-icon name="chat" size="sm" /> Back to chat
       </kj-button>
-      <app-icon name="diff" size="sm" />
+      <orr-icon name="diff" size="sm" />
       <b>Changes</b>
       <span class="chip chip-sm" data-testid="sc-count">{{ total().files }}</span>
       @if (total().files > 0) {
@@ -276,7 +221,7 @@ export class SessionChangesComponent {
       untracked(() => {
         read(p).then(
           (d) => {
-            if (this.selectedKey() === key) this.worktree.set({ key, path: p, rows: lineDiffRows(d.old, d.new) });
+            if (this.selectedKey() === key) this.worktree.set({ key, path: p, rows: chatRows(diffLines(d.old, d.new)) });
           },
           () => {
             if (this.selectedKey() === key) this.worktree.set({ key, path: p, rows: [] });

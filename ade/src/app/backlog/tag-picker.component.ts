@@ -8,7 +8,7 @@ import {
   signal,
   viewChild,
 } from "@angular/core";
-import { IconComponent } from "../shared/icon.component";
+import { OrrIconComponent } from "@orrery/ui";
 import { snakeTag } from "./tags.util";
 import { KjButton } from "@kouji-ui/core";
 import { KjInputComponent, KjInputGroupAddonComponent, KjInputGroupComponent } from "@kouji-ui/components";
@@ -21,7 +21,7 @@ import { KjInputComponent, KjInputGroupAddonComponent, KjInputGroupComponent } f
 @Component({
   selector: "app-tag-picker",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjButton, KjInputComponent, KjInputGroupAddonComponent, KjInputGroupComponent],
+  imports: [OrrIconComponent, KjButton, KjInputComponent, KjInputGroupAddonComponent, KjInputGroupComponent],
   template: `
     <div
       class="surface"
@@ -32,7 +32,7 @@ import { KjInputComponent, KjInputGroupAddonComponent, KjInputGroupComponent } f
     >
       <kj-input-group kjSize="sm" style="--kj-input-bg:var(--panel-2);--kj-input-font:var(--font-mono);--kj-input-font-size:var(--fs-body)">
         <kj-input-group-addon kjPosition="start" kjAriaHidden="true">
-          <app-icon name="search" size="sm" color="var(--ink-4)" style="flex:none" />
+          <orr-icon name="search" size="sm" color="var(--ink-4)" style="flex:none" />
         </kj-input-group-addon>
         <kj-input
           #input
@@ -52,13 +52,13 @@ import { KjInputComponent, KjInputGroupAddonComponent, KjInputGroupComponent } f
       <div class="scroll-y" style="display:flex;flex-direction:column;gap:var(--sp-1);max-height: round(calc(208px * var(--density)), 1px);overflow-y:auto">
         @if (canCreate()) {
           <button kjButton type="button" class="tag-row" (click)="attach(norm())">
-            <app-icon name="plus" size="sm" color="var(--ui-ink)" style="flex:none" />
+            <orr-icon name="plus" size="sm" color="var(--ui-ink)" style="flex:none" />
             <span>Create</span><span class="tnum" style="color:var(--ui-ink)">{{ norm() }}</span>
           </button>
         }
         @for (t of matches(); track t) {
           <button kjButton type="button" class="tag-row" (click)="attach(t)">
-            <app-icon name="tag" size="sm" color="var(--ink-4)" style="flex:none" />
+            <orr-icon name="tag" size="sm" color="var(--ink-4)" style="flex:none" />
             <span class="tnum">{{ t }}</span>
           </button>
         }

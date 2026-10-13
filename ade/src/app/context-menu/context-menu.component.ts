@@ -1,6 +1,6 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, effect, inject, untracked } from "@angular/core";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
 import { MenuItem } from "../models";
 import { MenuPanelComponent } from "./menu-panel.component";
 import { KjKbdComponent } from "@kouji-ui/components";
@@ -25,7 +25,7 @@ import { KjDividerComponent } from "@kouji-ui/components";
 @Component({
   selector: "app-context-menu",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, MenuPanelComponent, KjKbdComponent, KjDividerComponent, KjDropdownMenuItem, KjButton],
+  imports: [OrrIconComponent, MenuPanelComponent, KjKbdComponent, KjDividerComponent, KjDropdownMenuItem, KjButton],
   template: `
     @let menu = ui.contextMenu();
     @if (menu) {
@@ -55,7 +55,7 @@ import { KjDividerComponent } from "@kouji-ui/components";
               (kjSelect)="run(it)"
             >
               @if (it.icon) {
-                <app-icon [name]="it.icon" size="sm" [color]="it.danger ? 'var(--st-blocked)' : (it.accent || 'var(--ink-3)')" style="flex:none" />
+                <orr-icon [name]="it.icon" size="sm" [color]="it.danger ? 'var(--st-blocked)' : (it.accent || 'var(--ink-3)')" style="flex:none" />
               }
               <span style="flex:1">{{ it.label }}</span>
               @if (it.kbd) { <kj-kbd>{{ it.kbd }}</kj-kbd> }

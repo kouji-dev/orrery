@@ -48,7 +48,7 @@ async function openSpawn(page: Page): Promise<void> {
 
 /** The pickers in template order: project, branch, ticket, model. */
 const picker = (page: Page, i: number) =>
-  page.locator("app-spawn-modal app-select").nth(i).locator(".kj-select-trigger");
+  page.locator("app-spawn-modal orr-select").nth(i).locator(".kj-select-trigger");
 const BRANCH = 1;
 const MODEL = 3;
 

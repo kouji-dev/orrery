@@ -1,13 +1,13 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { Component, provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { SendReviewButtonComponent, SendReviewModalComponent } from "./send-review.component";
 import { ReviewStore } from "../../agents/review.store";
 import { AgentReviewService } from "../../agents/agent-review.service";
-import { IconComponent } from "../../shared/icon.component";
 
-// Stub IconComponent (uses signal input.required — NG0950 under JIT)
-@Component({ selector: "app-icon", template: "", inputs: ["name", "size", "px", "color"] })
+// Stub OrrIconComponent (uses signal input.required — NG0950 under JIT)
+@Component({ selector: "orr-icon", template: "", inputs: ["name", "size", "px", "color"] })
 class IconStub {}
 
 // Stub AgentReviewService dependency (avoid PTY / network side-effects in unit tests)
@@ -24,7 +24,7 @@ describe("SendReviewButtonComponent", () => {
       ],
     });
     TestBed.overrideComponent(SendReviewButtonComponent, {
-      remove: { imports: [IconComponent, SendReviewModalComponent] },
+      remove: { imports: [OrrIconComponent, SendReviewModalComponent] },
       add: { imports: [IconStub] },
     });
     store = TestBed.inject(ReviewStore);

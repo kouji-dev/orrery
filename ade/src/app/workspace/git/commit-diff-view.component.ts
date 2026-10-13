@@ -8,10 +8,10 @@ import {
   signal,
   untracked,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import { Agent, Commit, CommitFile, FileDiff } from "../../models";
 import { GitInspectStore } from "../../agents/git-inspect.store";
 import { AgentWorkStore } from "../../agents/agent-work.store";
-import { IconComponent } from "../../shared/icon.component";
 import { AuthorAvatarComponent } from "../../shared/git/author-avatar.component";
 import { ShaChipComponent } from "../../shared/git/sha-chip.component";
 import { DiffSplitComponent } from "./diff-split.component";
@@ -45,7 +45,7 @@ function relTime(when: number): string {
   selector: "app-commit-diff-view",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    IconComponent,
+    OrrIconComponent,
     AuthorAvatarComponent,
     ShaChipComponent,
     DiffSplitComponent,
@@ -56,7 +56,7 @@ function relTime(when: number): string {
       <!-- ---- CommitContextHeader ---- -->
       <div class="pane-head" style="display:block;padding-block:var(--sp-3);background:var(--panel)">
         <div style="display:flex;align-items:center;gap:var(--sp-3)">
-          <app-icon name="commit" size="sm" style="color:var(--ink-3)" />
+          <orr-icon name="commit" size="sm" style="color:var(--ink-3)" />
           <h2 style="text-wrap:pretty">
             {{ commit()?.msg ?? sha() }}
           </h2>

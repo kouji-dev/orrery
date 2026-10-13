@@ -7,9 +7,9 @@ import {
   inject,
   signal,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import { AgentActionsService } from "../agents/agent-actions.service";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
-import { IconComponent } from "../shared/icon.component";
 import { UiStore } from "../ui/ui.store";
 import { KjBadgeComponent, KjButtonComponent, KjDialogComponent } from "@kouji-ui/components";
 import { KjDialog } from "@kouji-ui/core";
@@ -32,20 +32,20 @@ import { KjDialog } from "@kouji-ui/core";
 @Component({
   selector: "app-delete-worktree-modal",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjBadgeComponent, KjButtonComponent, KjDialogComponent],
+  imports: [OrrIconComponent, KjBadgeComponent, KjButtonComponent, KjDialogComponent],
   host: { role: "dialog", "aria-modal": "true", "aria-label": "Delete worktree?" },
   template: `
     <kj-dialog-shell>
       <div class="kj-dialog rise">
         <div class="pane-head" style="padding:var(--sp-6) var(--sp-7)">
-          <kj-badge class="dw-badge" size="sm"><app-icon name="trash" size="sm" color="var(--st-blocked)" /></kj-badge>
+          <kj-badge class="dw-badge" size="sm"><orr-icon name="trash" size="sm" color="var(--st-blocked)" /></kj-badge>
           <h1 style="white-space:nowrap">Delete worktree?</h1>
         </div>
 
         <div style="padding:var(--sp-7);display:flex;flex-direction:column;gap:var(--sp-5)">
           @if (agent(); as ag) {
             <div style="display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-5) var(--sp-6);border-radius:var(--r-md);background:var(--panel-2);border:1px solid var(--hair)">
-              <app-icon name="branch" size="sm" color="var(--ink-4)" />
+              <orr-icon name="branch" size="sm" color="var(--ink-4)" />
               <span style="color:var(--ink);font-weight:var(--fw-medium)">{{ ag.name }}</span>
               <code style="margin-left:auto;font-size:var(--fs-meta);color:var(--ink-3)">{{ ag.branch }}</code>
             </div>
@@ -74,7 +74,7 @@ import { KjDialog } from "@kouji-ui/core";
         <div style="padding:var(--sp-6) var(--sp-7);border-top:1px solid var(--hair);display:flex;justify-content:flex-end;gap:var(--sp-4)">
           <kj-button kjVariant="outline" (click)="ui.closeDeleteWorktree()">Cancel</kj-button>
           <kj-button kjVariant="danger" (click)="confirm()">
-            <app-icon name="trash" size="sm" />{{ hard() ? "Delete worktree + folder" : "Delete worktree" }}
+            <orr-icon name="trash" size="sm" />{{ hard() ? "Delete worktree + folder" : "Delete worktree" }}
           </kj-button>
         </div>
       </div>

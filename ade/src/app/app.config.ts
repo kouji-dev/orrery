@@ -7,6 +7,8 @@ import {
 import { provideRouter } from "@angular/router";
 import { KJ_BUTTON_DEFAULTS, provideKjButton } from "@kouji-ui/core";
 
+import { provideOrreryIcons } from "@orrery/ui";
+
 import { routes } from "./app.routes";
 import { BRIDGE } from "./data-source/bridge";
 import { TauriBridge } from "./data-source/tauri-bridge";
@@ -20,6 +22,8 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideZonelessChangeDetection(),
+    // kouji's [kjIcon] and its built-in glyphs draw the same set as <orr-icon>.
+    provideOrreryIcons(),
     // Orrery's button vocabulary on top of kouji's. `danger` is red ink on a
     // transparent ground (a destructive ACTION, not a destructive surface —
     // kouji's `destructive` is a filled red button, which is far too loud for

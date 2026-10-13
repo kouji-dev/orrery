@@ -8,12 +8,11 @@ import {
   Output,
   signal,
 } from "@angular/core";
+import { OrrSelectComponent, OrrToolBadgeComponent, SelectGroup, SelectOption } from "@orrery/ui";
 import { AGENT_TOOLS, effortLevelsFor } from "../data";
 import { AgentTool } from "../models";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { modelDiscoveryHint, ModelCatalogService } from "../agents/model-catalog.service";
-import { SelectComponent, SelectGroup, SelectOption } from "./select.component";
-import { ToolBadgeComponent } from "./tool-badge.component";
 import { mix } from "../utils";
 import {
   KjComboboxComponent,
@@ -121,8 +120,8 @@ export function discoveryHintFor(
   selector: "app-agent-tool-controls",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    SelectComponent,
-    ToolBadgeComponent,
+    OrrSelectComponent,
+    OrrToolBadgeComponent,
     KjButtonComponent,
     KjComboboxComponent,
     KjComboboxEmptyComponent,
@@ -154,7 +153,7 @@ export function discoveryHintFor(
             [style.--tile-bg]="on ? mix(tl.accent, 88) : null"
             [style.--tile-fg]="on ? 'var(--ink)' : null"
           >
-            <app-tool-badge [tool]="tl.id" [size]="20" />
+            <orr-tool-badge [tool]="tl.id" [size]="20" />
             <span class="tn">{{ tl.name }}</span>
             <!-- Order matters: the pending probe wins. A tool whose probe is
                  still out has NO verdict, and stamping it "not found"
@@ -190,7 +189,7 @@ export function discoveryHintFor(
             <kj-combobox-empty>{{ discoveryHint() }}</kj-combobox-empty>
           </kj-combobox>
         } @else {
-          <app-select [value]="modelId()" [options]="modelOptions()" (valueChange)="pickModel($event)" />
+          <orr-select [value]="modelId()" [options]="modelOptions()" (valueChange)="pickModel($event)" />
         }
       </kj-field>
       @if (effortLevels(); as levels) {

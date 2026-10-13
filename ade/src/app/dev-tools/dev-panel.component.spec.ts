@@ -1,3 +1,4 @@
+import { OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { Component, provideZonelessChangeDetection, signal } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
@@ -5,9 +6,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { ProjectsStore } from "../stores/projects.store";
 import { LibSrcStore } from "../extensions/libsrc.store";
-import { IconComponent } from "../shared/icon.component";
-import { StatusDotComponent } from "../shared/status-dot.component";
-import { ToolBadgeComponent } from "../shared/tool-badge.component";
 import { PerfRow, PerfStore } from "../perf/perf.store";
 import {
   resetTerminalSchedulerForTests,
@@ -53,11 +51,11 @@ afterEach(() => {
 // The real shared components use signal inputs (input.required), which raw
 // vitest JIT cannot wire (NG0950 — needs the CLI's signal-input transform).
 // Same-selector stubs keep the dev-panel template itself fully exercised.
-@Component({ selector: "app-icon", template: "", inputs: ["name", "size", "px", "color"] })
+@Component({ selector: "orr-icon", template: "", inputs: ["name", "size", "px", "color"] })
 class IconStub {}
-@Component({ selector: "app-status-dot", template: "", inputs: ["status"] })
+@Component({ selector: "orr-dot", template: "", inputs: ["status"] })
 class StatusDotStub {}
-@Component({ selector: "app-tool-badge", template: "", inputs: ["tool", "size"] })
+@Component({ selector: "orr-tool-badge", template: "", inputs: ["tool", "size"] })
 class ToolBadgeStub {}
 
 /** Real TestBed render (not a bare `new`): this is what catches a non-callable
@@ -98,7 +96,7 @@ function setup(rows: PerfRow[] = [], metrics: SystemMetrics | null = null, tree:
     ],
   });
   TestBed.overrideComponent(DevPanelComponent, {
-    remove: { imports: [IconComponent, StatusDotComponent, ToolBadgeComponent] },
+    remove: { imports: [OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent] },
     add: { imports: [IconStub, StatusDotStub, ToolBadgeStub] },
   });
   const fixture = TestBed.createComponent(DevPanelComponent);

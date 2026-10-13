@@ -216,7 +216,7 @@ export class CommandRegistryService {
       c({ id: "deck.next", label: "Deck: Next Agent", group: "Deck", icon: "chevronD", kbd: "j", scope: "deck", active: face === "deck", run: () => this.deck.walk(1) }),
       c({ id: "deck.prev", label: "Deck: Previous Agent", group: "Deck", icon: "chevsUp", kbd: "k", scope: "deck", active: face === "deck", run: () => this.deck.walk(-1) }),
       c({ id: "deck.nextBlocked", label: "Deck: Next Blocked Agent", group: "Deck", icon: "bell", kbd: "Alt+n", scope: "deck", active: face === "deck", run: () => this.deck.nextBlocked() }),
-      c({ id: "deck.openIde", label: "Deck: Open in Full IDE", group: "Deck", icon: "columns", scope: "deck", active: face === "deck", enabled: !!this.deck.current(), run: () => this.deck.openInIde() }),
+      c({ id: "deck.openIde", label: "Deck: Open in Full IDE", group: "Deck", icon: "columns-3", scope: "deck", active: face === "deck", enabled: !!this.deck.current(), run: () => this.deck.openInIde() }),
 
       // ---- search ----
       c({ id: "find.inFiles", label: "Find in Files", group: "Search", icon: "search", kbd: "Ctrl+Shift+f", enabled: !!ag || this.projects.all().length > 0, run: () => this.open("find") }),
@@ -249,7 +249,7 @@ export class CommandRegistryService {
       c({ id: "project.add", label: "Add Project…", group: "Agents", icon: "folderOpen", run: () => this.ui.openAddProject() }),
       // v2 project tab: the main worktree as a workspace (shell + diff + files)
       c({
-        id: "project.workspace", label: "Open Project Workspace", group: "Agents", icon: "columns",
+        id: "project.workspace", label: "Open Project Workspace", group: "Agents", icon: "columns-3",
         enabled: this.projects.all().length > 0,
         run: () => { this.deck.setFace("ide"); this.ui.openProject(ag?.projectId ?? this.projects.all()[0].id); },
       }),
@@ -267,7 +267,7 @@ export class CommandRegistryService {
       // ---- workspace ----
       c({ id: "ws.splitRight", label: "Split Terminal Right", group: "Workspace", icon: "splitCol", kbd: "Ctrl+\\", active: face === "ide", enabled: !!ag && tabKind !== "orchestrator", run: () => ag && this.ui.splitTerminal(ag.id, "v") }),
       c({ id: "ws.splitDown", label: "Split Terminal Down", group: "Workspace", icon: "splitRow", active: face === "ide", enabled: !!ag && tabKind !== "orchestrator", run: () => ag && this.ui.splitTerminal(ag.id, "h") }),
-      c({ id: "ws.sidebar", label: "Toggle Compact Sidebar", group: "Workspace", icon: "columns", kbd: "Ctrl+b", run: () => this.ui.toggleSidebarCompact() }),
+      c({ id: "ws.sidebar", label: "Toggle Compact Sidebar", group: "Workspace", icon: "columns-3", kbd: "Ctrl+b", run: () => this.ui.toggleSidebarCompact() }),
       c({ id: "ws.theme", label: `Switch to ${theme === "dark" ? "Light" : "Dark"} Theme`, group: "Workspace", icon: theme === "dark" ? "sun" : "moon", run: () => this.ui.toggleTheme() }),
 
       // ---- tools ----

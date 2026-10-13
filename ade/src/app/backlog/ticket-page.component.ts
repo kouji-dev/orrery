@@ -8,21 +8,18 @@ import {
   linkedSignal,
   signal,
 } from "@angular/core";
+import { OrrIconComponent, OrrDotComponent, OrrSelectComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { Comment, TicketStatus } from "../models";
 import { TicketsStore } from "../stores/tickets.store";
 import { UiStore } from "../ui/ui.store";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { ProjectActionsService } from "../projects/project-actions.service";
-import { IconComponent } from "../shared/icon.component";
 import { RichEditorComponent } from "../shared/rich-editor/rich-editor.component";
 import { RichViewComponent } from "../shared/rich-editor/rich-view.component";
-import { ToolBadgeComponent } from "../shared/tool-badge.component";
-import { StatusDotComponent } from "../shared/status-dot.component";
 import { STATUS_META } from "../utils";
 import { TagBarComponent } from "./tag-bar.component";
 import { allTagsOf } from "./tags.util";
 import { KjBadgeComponent, KjButtonComponent } from "@kouji-ui/components";
-import { SelectComponent } from "../shared/select.component";
 
 // ── Status token map (mirrors design TICKET_COL) ─────────────────────────────
 export interface TicketStatusMeta {
@@ -89,14 +86,14 @@ export function fmtCreated(ts: number): string {
 @Component({
   selector: "app-ticket-comment",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RichViewComponent, ToolBadgeComponent, KjBadgeComponent],
+  imports: [RichViewComponent, OrrToolBadgeComponent, KjBadgeComponent],
   template: `
     @let c = comment();
     @let isAgent = c.role === 'agent';
     <div style="display:flex;gap:var(--sp-5)">
       <!-- avatar / tool badge -->
       @if (isAgent && c.tool) {
-        <app-tool-badge [tool]="$any(c.tool)" [size]="28" style="flex:none" />
+        <orr-tool-badge [tool]="$any(c.tool)" [size]="28" style="flex:none" />
       } @else {
         <span
           [style.width.px]="28"
@@ -145,7 +142,7 @@ export class TicketCommentComponent {
 @Component({
   selector: "app-ticket-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, RichEditorComponent, RichViewComponent, ToolBadgeComponent, StatusDotComponent, TicketCommentComponent, TagBarComponent, KjButtonComponent, KjBadgeComponent, SelectComponent],
+  imports: [OrrIconComponent, RichEditorComponent, RichViewComponent, OrrToolBadgeComponent, OrrDotComponent, TicketCommentComponent, TagBarComponent, KjButtonComponent, KjBadgeComponent, OrrSelectComponent],
   template: `
     @let tk = ticket();
     @let isDraft = ticketId() === 'draft';
@@ -160,9 +157,9 @@ export class TicketCommentComponent {
 
         <!-- breadcrumb + status pill -->
         <div style="display:flex;align-items:center;gap:var(--sp-4);font-size:var(--fs-meta);color:var(--ink-3);margin-bottom:var(--sp-4)">
-          <app-icon name="layers" size="sm" [color]="'var(--ui-ink)'" />
+          <orr-icon name="layers" size="sm" [color]="'var(--ui-ink)'" />
           <span>Backlog</span>
-          <app-icon name="chevron" size="sm" style="width:var(--sp-5);height:var(--sp-5)" [color]="'var(--ink-4)'" />
+          <orr-icon name="chevron" size="sm" style="width:var(--sp-5);height:var(--sp-5)" [color]="'var(--ink-4)'" />
           <span class="tnum">{{ isDraft ? 'New ticket' : '#' + (tk ? shortId(tk.id) : '') }}</span>
           <span
             class="up"
@@ -172,7 +169,7 @@ export class TicketCommentComponent {
             class="chip up kj-push"
             style="gap:var(--sp-3);padding:var(--sp-1) var(--sp-4);"
           >
-            <span class="dot" [style.background]="sm.color" style="animation:none"></span>
+            <span class="o-dot" [style.background]="sm.color" style="animation:none"></span>
             {{ sm.label }}
           </span>
         </div>
@@ -197,26 +194,26 @@ export class TicketCommentComponent {
         <div style="display:flex;align-items:center;gap:var(--sp-4);margin-top:var(--sp-6)">
           @if (isEditing) {
             <kj-button kjVariant="default" [kjDisabled]="!draftTitle().trim()" (click)="save()">
-              <app-icon [name]="isDraft ? 'plus' : 'check'" size="sm" />
+              <orr-icon [name]="isDraft ? 'plus' : 'check'" size="sm" />
               {{ isDraft ? 'Create ticket' : 'Save' }}
             </kj-button>
             <kj-button kjVariant="outline" (click)="cancel()">Cancel</kj-button>
           } @else if (tk) {
             @if (tk.status === 'todo') {
               <kj-button kjVariant="default" (click)="dispatch()">
-                <app-icon name="bolt" size="sm" />Dispatch agent
+                <orr-icon name="bolt" size="sm" />Dispatch agent
               </kj-button>
             }
             @if (ag) {
               <kj-button kjVariant="outline" (click)="openAgent()">
-                <app-icon name="enter" size="sm" />Open agent
+                <orr-icon name="enter" size="sm" />Open agent
               </kj-button>
             }
             <kj-button kjVariant="outline" (click)="editing.set(true)">
-              <app-icon name="rename" size="sm" />Edit
+              <orr-icon name="rename" size="sm" />Edit
             </kj-button>
             <kj-button kjVariant="outline" (click)="deleteTicket()" [style.--kj-button-fg]="deleteHovered() ? 'var(--st-blocked)' : 'var(--ink-3)'" (mouseenter)="deleteHovered.set(true)" (mouseleave)="deleteHovered.set(false)">
-              <app-icon name="trash" size="sm" />Delete
+              <orr-icon name="trash" size="sm" />Delete
             </kj-button>
           }
         </div>
@@ -253,7 +250,7 @@ export class TicketCommentComponent {
               <div style="display:flex;flex-direction:column;gap:var(--sp-6)">
                 <!-- section header -->
                 <div class="up" style="color:var(--ink-3);display:flex;align-items:center;gap:var(--sp-3)">
-                  <app-icon name="chat" size="sm" />
+                  <orr-icon name="chat" size="sm" />
                   Comments
                   <kj-badge class="tnum">{{ comments().length }}</kj-badge>
                 </div>
@@ -286,7 +283,7 @@ export class TicketCommentComponent {
                     />
                     <div style="display:flex;justify-content:flex-end">
                       <kj-button kjVariant="default" [kjDisabled]="!composerHasContent()" (click)="postComment()">
-                        <app-icon name="chat" size="sm" />Comment
+                        <orr-icon name="chat" size="sm" />Comment
                       </kj-button>
                     </div>
                   </div>
@@ -306,7 +303,7 @@ export class TicketCommentComponent {
                   @let sm2 = ticketStatusMeta(s);
                   @let on = (isDraft ? 'todo' : (tk?.status ?? 'todo')) === s;
                   <kj-button kjVariant="ghost" [kjFullWidth]="true" (click)="moveStatus(s)" class="kj-center" [style.--kj-button-bg]="on ? 'color-mix(in oklch,' + sm2.color + ',transparent 86%)' : 'transparent'" [style.--kj-button-fg]="on ? sm2.color : 'var(--ink-3)'" [style.box-shadow]="on ? '0 0 0 1px color-mix(in oklch,' + sm2.color + ',transparent 60%)' : 'none'">
-                    <span class="dot" [style.background]="sm2.color" style="animation:none;width:var(--sp-3);height:var(--sp-3)"></span>
+                    <span class="o-dot" [style.background]="sm2.color" style="animation:none;width:var(--sp-3);height:var(--sp-3)"></span>
                     {{ sm2.label }}
                   </kj-button>
                 }
@@ -317,7 +314,7 @@ export class TicketCommentComponent {
             <div style="display:flex;flex-direction:column;gap:var(--sp-3)">
               <span class="field-label" style="margin:0">Project</span>
               @if (isEditing) {
-                <app-select [value]="draftProjectId()" [options]="projectOptions()" (valueChange)="draftProjectId.set($event)" />
+                <orr-select [value]="draftProjectId()" [options]="projectOptions()" (valueChange)="draftProjectId.set($event)" />
               } @else {
                 @let proj = resolvedProject();
                 @if (proj) {
@@ -327,7 +324,7 @@ export class TicketCommentComponent {
                       [style.background]="'color-mix(in oklch,' + proj.color + ',transparent 82%)'"
                       [style.border]="'1px solid color-mix(in oklch,' + proj.color + ',transparent 62%)'"
                     >
-                      <app-icon [name]="proj.icon" size="sm" [color]="proj.color" style="width:var(--sp-6);height:var(--sp-6)" />
+                      <orr-icon [name]="proj.icon" size="sm" [color]="proj.color" style="width:var(--sp-6);height:var(--sp-6)" />
                     </span>
                     {{ proj.name }}
                   </span>
@@ -358,18 +355,18 @@ export class TicketCommentComponent {
                   style="display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-4) var(--sp-5);border-radius:var(--r-md);background:var(--panel);cursor:pointer;transition:border-color .15s"
                   [style.border]="agentHovered() ? '1px solid var(--hair-2)' : '1px solid var(--hair)'"
                 >
-                  <app-tool-badge [tool]="ag.tool" [size]="20" />
+                  <orr-tool-badge [tool]="ag.tool" [size]="20" />
                   <div style="min-width:0;flex:1">
                     <h4 class="trunc">{{ ag.name }}</h4>
                     <div style="display:flex;align-items:center;gap:var(--sp-2);margin-top:var(--sp-1)" [style.color]="agentMeta().color">
-                      <app-status-dot [status]="ag.status" />{{ agentMeta().label }}
+                      <orr-dot [state]="ag.status" [pulse]="(ag.status) === 'running'" />{{ agentMeta().label }}
                     </div>
                   </div>
-                  <app-icon name="enter" size="sm" [color]="'var(--ink-4)'" style="flex:none" />
+                  <orr-icon name="enter" size="sm" [color]="'var(--ink-4)'" style="flex:none" />
                 </div>
               } @else if (tk?.status === 'todo') {
                 <kj-button kjVariant="outline" class="kj-center" style="--kj-button-fg: var(--ui-ink); --kj-button-border-color: var(--ui-line)" (click)="dispatch()">
-                  <app-icon name="bolt" size="sm" />Dispatch an agent
+                  <orr-icon name="bolt" size="sm" />Dispatch an agent
                 </kj-button>
               } @else {
                 <span style="color:var(--ink-4)">None attached</span>
@@ -381,7 +378,7 @@ export class TicketCommentComponent {
               <div style="display:flex;flex-direction:column;gap:var(--sp-3)">
                 <span class="field-label" style="margin:0">Branch</span>
                 <span style="display:inline-flex;align-items:center;gap:var(--sp-3);color:var(--ink-2)">
-                  <app-icon name="branch" size="sm" style="width:var(--sp-6);height:var(--sp-6)" [color]="'var(--ink-3)'" />
+                  <orr-icon name="branch" size="sm" style="width:var(--sp-6);height:var(--sp-6)" [color]="'var(--ink-3)'" />
                   {{ ag.branch.replace('agent/', '') }}
                 </span>
               </div>

@@ -8,12 +8,12 @@ import {
   signal,
   untracked,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import { AGENT_TOOLS, defaultEffortFor, effortLevelsFor } from "../data";
 import { Agent, AgentTool } from "../models";
 import { AgentActionsService } from "../agents/agent-actions.service";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { ModelCatalogService } from "../agents/model-catalog.service";
-import { IconComponent } from "../shared/icon.component";
 import {
   AgentToolControlsComponent,
   modelChoicesFor,
@@ -53,7 +53,7 @@ function toolIdOf(ag: Agent): AgentTool["id"] {
   selector: "app-edit-agent-modal",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    IconComponent,
+    OrrIconComponent,
     AgentToolControlsComponent,
     KjBadgeComponent,
     KjButtonComponent,
@@ -65,7 +65,7 @@ function toolIdOf(ag: Agent): AgentTool["id"] {
       <kj-dialog-shell>
         <div class="kj-dialog rise">
           <div class="pane-head" style="padding:var(--sp-6) var(--sp-7)">
-            <kj-badge class="ea-badge" size="sm"><app-icon name="rename" size="sm" color="var(--ui-ink)" /></kj-badge>
+            <kj-badge class="ea-badge" size="sm"><orr-icon name="rename" size="sm" color="var(--ui-ink)" /></kj-badge>
             <h1 style="white-space:nowrap">Edit agent</h1>
           </div>
 
@@ -74,14 +74,14 @@ function toolIdOf(ag: Agent): AgentTool["id"] {
                  confirm leads with, so both agent-scoped dialogs name their
                  target the same way -->
             <div style="display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-5) var(--sp-6);border-radius:var(--r-md);background:var(--panel-2);border:1px solid var(--hair)">
-              <app-icon name="agent" size="sm" color="var(--ink-4)" />
+              <orr-icon name="agent" size="sm" color="var(--ink-4)" />
               <span style="color:var(--ink);font-weight:var(--fw-medium)">{{ ag.name }}</span>
               <code style="margin-left:auto;font-size:var(--fs-meta);color:var(--ink-3)">{{ ag.branch }}</code>
             </div>
 
             @if (confirming()) {
               <div class="ea-warn">
-                <app-icon name="warn" size="sm" color="var(--sem-attn)" />
+                <orr-icon name="warn" size="sm" color="var(--sem-attn)" />
                 <div>
                   Switching to <b style="color:var(--ink)">{{ nextToolName() }}</b> closes the
                   <b style="color:var(--ink)">running</b> {{ currentToolName() }} agent and starts
@@ -108,7 +108,7 @@ function toolIdOf(ag: Agent): AgentTool["id"] {
                    and "it lands next time". -->
               @if (ag.status === "running" && !toolChanged() && dirty()) {
                 <div class="ea-note">
-                  <app-icon name="clock" size="sm" color="var(--ink-4)" />
+                  <orr-icon name="clock" size="sm" color="var(--ink-4)" />
                   {{ ag.name }} is running — the new model applies the next time it starts.
                 </div>
               }
@@ -119,12 +119,12 @@ function toolIdOf(ag: Agent): AgentTool["id"] {
             @if (confirming()) {
               <kj-button kjVariant="outline" (click)="confirming.set(false)">Cancel</kj-button>
               <kj-button kjVariant="danger" (click)="save()">
-                <app-icon name="refresh" size="sm" />Restart on {{ nextToolName() }}
+                <orr-icon name="refresh" size="sm" />Restart on {{ nextToolName() }}
               </kj-button>
             } @else {
               <kj-button kjVariant="outline" (click)="ui.closeEditAgent()">Cancel</kj-button>
               <kj-button kjVariant="default" [kjDisabled]="!dirty()" (click)="save()">
-                <app-icon name="check" size="sm" />Save
+                <orr-icon name="check" size="sm" />Save
               </kj-button>
             }
           </div>
@@ -172,7 +172,7 @@ function toolIdOf(ag: Agent): AgentTool["id"] {
         color: var(--ink-2);
         line-height: 1.55;
       }
-      .ea-warn app-icon {
+      .ea-warn orr-icon {
         flex: none;
         margin-top: var(--sp-1);
       }

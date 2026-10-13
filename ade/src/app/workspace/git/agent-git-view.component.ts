@@ -1,6 +1,6 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, input, output } from "@angular/core";
 import { Agent, GitView } from "../../models";
-import { IconComponent } from "../../shared/icon.component";
 import { CommitDiffViewComponent } from "./commit-diff-view.component";
 import { RangeDiffViewComponent } from "./range-diff-view.component";
 import { FileHistoryViewComponent } from "./file-history-view.component";
@@ -17,16 +17,16 @@ import { KjButtonComponent } from "@kouji-ui/components";
 @Component({
   selector: "app-agent-git-view",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, CommitDiffViewComponent, RangeDiffViewComponent, FileHistoryViewComponent, ConflictViewComponent, KjButtonComponent],
+  imports: [OrrIconComponent, CommitDiffViewComponent, RangeDiffViewComponent, FileHistoryViewComponent, ConflictViewComponent, KjButtonComponent],
   template: `
     @let ag = agent();
     @let gv = gitView();
     <div style="flex:1;display:flex;flex-direction:column;min-height:0">
       <div class="pane-head" style="gap:var(--sp-3);padding:var(--sp-2) var(--sp-4);background:var(--panel)">
         <kj-button kjVariant="outline" (click)="close.emit()" title="Back to working changes">
-          <app-icon size="md" name="chevron" />Working changes
+          <orr-icon size="md" name="chevron" />Working changes
         </kj-button>
-        <app-icon size="md" name="branch" color="var(--ink-3)" />
+        <orr-icon size="md" name="branch" color="var(--ink-3)" />
         <span class="trunc" style="color:var(--ink-4)">{{ ag.branch }}</span>
       </div>
       @switch (gv.kind) {

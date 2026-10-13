@@ -1,5 +1,5 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, inject } from "@angular/core";
-import { IconComponent } from "../shared/icon.component";
 import { SettingsStore } from "../settings/settings.store";
 import { VersionService } from "../shared/version.service";
 import { KjButtonComponent, KjMuted, KjToastComponent } from "@kouji-ui/components";
@@ -21,13 +21,13 @@ import { KjButtonComponent, KjMuted, KjToastComponent } from "@kouji-ui/componen
 @Component({
   selector: "app-update-toast",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjButtonComponent, KjMuted, KjToastComponent],
+  imports: [OrrIconComponent, KjButtonComponent, KjMuted, KjToastComponent],
   template: `
     <!-- ADE-12: accepting swaps the toast for the installer banner -->
     @if (!store.open() && !store.installing() && store.updateForToast(); as upd) {
       <div class="ut">
         <kj-toast>
-          <span class="ut-ic glyph-plate"><app-icon name="rocket" /></span>
+          <span class="ut-ic glyph-plate"><orr-icon name="rocket" /></span>
           <div class="ut-col">
             <h2 class="ut-t1">Update available · <b>v{{ upd.version }}</b></h2>
             <!-- no size segment: the updater metadata (UpdateInfo / UpdateHandle)
@@ -38,7 +38,7 @@ import { KjButtonComponent, KjMuted, KjToastComponent } from "@kouji-ui/componen
             <kj-button kjVariant="quiet" (click)="store.openWhatsNew()" title="See what's new">What's new</kj-button>
             <kj-button kjVariant="quiet" (click)="store.dismissUpdateToast()">Later</kj-button>
             <kj-button kjVariant="default" (click)="store.install()">
-              <app-icon name="stage" size="sm" />
+              <orr-icon name="stage" size="sm" />
               Install
             </kj-button>
           </div>

@@ -1,3 +1,4 @@
+import { OrrIconComponent, OrrDotComponent, OrrSelectComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, inject, output, signal } from "@angular/core";
 import {
   KjButtonComponent,
@@ -13,9 +14,6 @@ import { CloudService } from "../cloud/cloud.service";
 import type { CloudMachine } from "./harness-backend";
 
 import type { ChatTabTarget } from "../models";
-import { IconComponent } from "../shared/icon.component";
-import { SelectComponent } from "../shared/select.component";
-import { StatusDotComponent } from "../shared/status-dot.component";
 import type { AgentStatus } from "../models";
 import { ProjectsStore } from "../stores/projects.store";
 import { HarnessChatService, message } from "./harness-chat.service";
@@ -39,9 +37,9 @@ export interface PickedSession {
   selector: "app-harness-session-picker",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    IconComponent,
-    SelectComponent,
-    StatusDotComponent,
+    OrrIconComponent,
+    OrrSelectComponent,
+    OrrDotComponent,
     KjButtonComponent,
     KjFieldComponent,
     KjFieldLabelComponent,
@@ -53,7 +51,7 @@ export interface PickedSession {
   host: { class: "hc-picker", role: "region", "aria-label": "Pick a session" },
   template: `
     <header class="hc-head">
-      <app-icon name="chat" />
+      <orr-icon name="chat" />
       <div>
         <b>Chat on the harness</b>
         <span>Pick a session, or start one. A session on another machine looks the same as one here.</span>
@@ -63,29 +61,29 @@ export interface PickedSession {
     @if (newOpen()) {
       <section class="hc-card hc-new" role="dialog" aria-label="New session" (keydown)="onNewKey($event)">
         <div class="hc-card-head">
-          <app-icon name="plus" />
+          <orr-icon name="plus" />
           <b>New session</b>
           <span>Pick a repository, then where it runs.</span>
         </div>
         <kj-field>
           <kj-field-label>Repository</kj-field-label>
-          <app-select data-testid="hc-repo" [value]="repo()" [options]="repoOptions()" [placeholder]="repoPlaceholder()" (valueChange)="repo.set($event)" />
+          <orr-select data-testid="hc-repo" [value]="repo()" [options]="repoOptions()" [placeholder]="repoPlaceholder()" (valueChange)="repo.set($event)" />
         </kj-field>
         <div class="hc-where" role="radiogroup" aria-label="Run on">
           <span class="hc-label">Run on</span>
           <button type="button" role="radio" class="hc-where-opt" data-testid="hc-where-local" [attr.aria-checked]="where() === 'local'" (click)="runOn('local')">
-            <app-icon name="cpu" />
+            <orr-icon name="cpu" />
             <span><b>This machine</b><small>{{ nodeLine() }}</small></span>
           </button>
           @for (m of onlineMachines(); track m.id) {
             <button type="button" role="radio" class="hc-where-opt" data-testid="hc-where-machine" [attr.aria-checked]="where() === m.id" (click)="runOn(m.id)">
-              <app-icon name="globe" />
+              <orr-icon name="globe" />
               <span><b>{{ m.name }}</b><small>through the relay · {{ m.os || m.kind || 'machine' }}</small></span>
             </button>
           }
           @if (!cloud.signedIn()) {
             <button type="button" role="radio" class="hc-where-opt" disabled title="Sign in to Orrery Cloud to start sessions on your other machines">
-              <app-icon name="globe" />
+              <orr-icon name="globe" />
               <span><b>Another machine</b><small>sign in to Orrery Cloud to reach your other machines</small></span>
             </button>
           }
@@ -98,7 +96,7 @@ export interface PickedSession {
           <span class="hc-hint"><kj-kbd>Ctrl</kj-kbd><kj-kbd>Enter</kj-kbd> start</span>
           <kj-button kjVariant="ghost" (click)="newOpen.set(false)">Cancel</kj-button>
           <kj-button data-testid="hc-start" [kjDisabled]="starting()" (click)="startNew()">
-            @if (starting()) { <kj-spinner kjSize="sm" /> } @else { <app-icon name="play" size="sm" /> }
+            @if (starting()) { <kj-spinner kjSize="sm" /> } @else { <orr-icon name="play" size="sm" /> }
             Start session
           </kj-button>
         </div>
@@ -108,7 +106,7 @@ export interface PickedSession {
       <div class="hc-cols">
         <section class="hc-card" aria-label="This machine" data-testid="hc-local">
           <div class="hc-card-head">
-            <app-status-dot [status]="dot()" />
+            <orr-dot [state]="dot()" [pulse]="(dot()) === 'running'" />
             <b>This machine</b>
             <span>{{ nodeLine() }}</span>
           </div>
@@ -140,14 +138,14 @@ export interface PickedSession {
           }
           <div class="hc-actions">
             <kj-button data-testid="hc-new" [kjDisabled]="harness.nodeState() === 'starting'" (click)="openNew()">
-              <app-icon name="plus" size="sm" /> New session
+              <orr-icon name="plus" size="sm" /> New session
             </kj-button>
           </div>
         </section>
 
         <section class="hc-card" aria-label="Through the relay" data-testid="hc-relay">
           <div class="hc-card-head">
-            <app-icon name="globe" />
+            <orr-icon name="globe" />
             <b>Another machine</b>
             <span>through the relay</span>
           </div>

@@ -18,6 +18,7 @@ import {
   INSERT_UNORDERED_LIST_COMMAND,
   registerList,
 } from "@lexical/list";
+import { OrrIconComponent } from "@orrery/ui";
 import { $createCodeNode } from "@lexical/code";
 import { createEmptyHistoryState, registerHistory } from "@lexical/history";
 import { $createQuoteNode, registerRichText } from "@lexical/rich-text";
@@ -30,7 +31,6 @@ import {
   type LexicalEditor,
   type TextFormatType,
 } from "lexical";
-import { IconComponent } from "../icon.component";
 import {
   applyLinkToSelection,
   applyTextFormat,
@@ -64,7 +64,7 @@ import { KjButtonComponent, KjButtonGroupComponent } from "@kouji-ui/components"
   // makes these rules global — safe because every selector is rte-/.rte-content
   // scoped.
   encapsulation: ViewEncapsulation.None,
-  imports: [IconComponent, KjButtonComponent, KjButtonGroupComponent],
+  imports: [OrrIconComponent, KjButtonComponent, KjButtonGroupComponent],
   template: `
     <div class="rte" [class.compact]="compact()">
       <div class="pane-head rte-toolbar">
@@ -99,18 +99,18 @@ import { KjButtonComponent, KjButtonGroupComponent } from "@kouji-ui/components"
         <span class="rte-div"></span>
         <kj-button-group kjVariant="toolbar" kjAriaLabel="Block formatting">
           <kj-button kjSize="icon" kjVariant="toolbar" class="rte-btn" title="Bulleted list" [class.on]="state().block === 'ul'"
-            (mousedown)="list($event, 'ul')"><app-icon name="dots" size="sm" /></kj-button>
+            (mousedown)="list($event, 'ul')"><orr-icon name="dots" size="sm" /></kj-button>
           <kj-button kjVariant="toolbar" class="rte-btn" title="Numbered list" [class.on]="state().block === 'ol'"
             (mousedown)="list($event, 'ol')"><span class="num">1.</span></kj-button>
           <kj-button kjVariant="toolbar" class="rte-btn" title="Quote" [class.on]="state().block === 'quote'"
             (mousedown)="quote($event)"><span class="quo">"</span></kj-button>
           <kj-button kjSize="icon" kjVariant="toolbar" class="rte-btn" title="Code block" [class.on]="state().block === 'code'"
-            (mousedown)="codeblock($event)"><app-icon name="terminal" size="sm" /></kj-button>
+            (mousedown)="codeblock($event)"><orr-icon name="terminal" size="sm" /></kj-button>
         </kj-button-group>
         <span class="rte-div"></span>
         <div class="rte-link-wrap">
           <kj-button kjSize="icon" kjVariant="toolbar" class="rte-btn" [class.on]="linkOpen()" title="Link (⌘K)"
-            (mousedown)="openLink($event)"><app-icon name="link" size="sm" /></kj-button>
+            (mousedown)="openLink($event)"><orr-icon name="link" size="sm" /></kj-button>
           @if (linkOpen()) {
             <div class="popover rte-link-pop" (mousedown)="$event.stopPropagation()">
               <input #linkInput class="rte-link-input" [value]="linkUrl()"

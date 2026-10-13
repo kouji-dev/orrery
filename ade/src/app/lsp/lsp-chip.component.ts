@@ -1,9 +1,9 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, signal, viewChild } from "@angular/core";
 import { KjBadgeComponent, KjButtonComponent, KjSpinnerComponent } from "@kouji-ui/components";
 import { KjButton, KjPopoverContent, KjPopoverTrigger } from "@kouji-ui/core";
 import { ExtensionsStore } from "../extensions/extensions.store";
 import { LspServer } from "../models";
-import { IconComponent } from "../shared/icon.component";
 import { fmtDur, fmtMem } from "../utils";
 import { isError, isSyncable, LspStatusStore } from "./lsp-status.store";
 
@@ -73,7 +73,7 @@ export function uptimeOf(s: LspServer, now: number): string {
 @Component({
   selector: "app-lsp-chip",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjBadgeComponent, KjButtonComponent, KjSpinnerComponent, KjButton, KjPopoverTrigger, KjPopoverContent],
+  imports: [OrrIconComponent, KjBadgeComponent, KjButtonComponent, KjSpinnerComponent, KjButton, KjPopoverTrigger, KjPopoverContent],
   host: { style: "display:contents" },
   template: `
   <button kjButton type="button" kjPopoverTrigger #lt="kjPopoverTrigger"
@@ -84,7 +84,7 @@ export function uptimeOf(s: LspServer, now: number): string {
       @if (store.aggregate() === 'starting') {
         <kj-spinner kjSize="xs" kjAriaLabel="A language server is starting" />
       } @else {
-        <app-icon [name]="one() ? 'server' : 'layers'" size="sm" />
+        <orr-icon [name]="one() ? 'server' : 'layers'" size="sm" />
       }
       <span class="mono">{{ label() }}</span>
     </button>
@@ -92,11 +92,11 @@ export function uptimeOf(s: LspServer, now: number): string {
     <kj-popover-content [kjFor]="lt" kjSide="top" kjAlign="end" style="--kj-popover-padding-x:0;--kj-popover-padding-y:0">
       <div class="lsp-pop static" role="dialog" aria-label="Language servers" data-testid="lsp-popover">
         <div class="lsp-pop-h">
-          <app-icon name="layers" size="sm" />
+          <orr-icon name="layers" size="sm" />
           <span class="nm">Language servers</span>
           <span class="tot">{{ store.running().length }}@if (anyLive()) { · {{ mem() }}}</span>
           @if (anyLive()) {
-            <kj-button kjVariant="outline" [kjDisabled]="store.busy().has('*')" (click)="stopAll(lt)"><app-icon name="stop" size="sm" />Stop all</kj-button>
+            <kj-button kjVariant="outline" [kjDisabled]="store.busy().has('*')" (click)="stopAll(lt)"><orr-icon name="stop" size="sm" />Stop all</kj-button>
           }
         </div>
         <div class="lsp-list">
@@ -111,12 +111,12 @@ export function uptimeOf(s: LspServer, now: number): string {
             </div>
           }
           @for (g of store.byProject(); track g.projectId) {
-            <div class="lsp-g" [attr.data-project]="g.projectId"><app-icon name="box" size="sm" />{{ g.projectName }}<span class="n">{{ g.rows.length }}</span></div>
+            <div class="lsp-g" [attr.data-project]="g.projectId"><orr-icon name="box" size="sm" />{{ g.projectName }}<span class="n">{{ g.rows.length }}</span></div>
             @for (s of g.rows; track s.id) {
               @let live = liveOf(s);
               <div class="lsp-row" [class.dim]="s.state === 'idle' || s.state === 'stopped'" [class.err]="isError(s)" [attr.data-server]="s.id">
                 <div class="lsp-row-m" [title]="rowTitle(s)">
-                  <app-icon name="server" size="sm" />
+                  <orr-icon name="server" size="sm" />
                   <span class="nm">{{ shortLabel(s) }}</span>
                   <kj-badge class="ext-badge sm" [class.live]="live.tone === 'live'" [class.idle]="live.tone === 'idle'" [class.err]="live.tone === 'err'" variant="outline" [dot]="!live.spin">
                     @if (live.spin) { <kj-spinner kjSize="xs" kjAriaLabel="starting" /> }{{ live.label }}
@@ -125,9 +125,9 @@ export function uptimeOf(s: LspServer, now: number): string {
                   <span class="fig sub">{{ s.cpu != null ? s.cpu.toFixed(2) + '%' : '—' }} · {{ uptime(s) }}</span>
                   <span class="acts">
                     @if (isSyncable(s)) {
-                      <kj-button kjSize="icon" kjVariant="ghost" title="Stop" kjAriaLabel="Stop" [kjDisabled]="store.busy().has(s.id)" (click)="store.stop(s)"><app-icon name="stop" size="sm" /></kj-button>
+                      <kj-button kjSize="icon" kjVariant="ghost" title="Stop" kjAriaLabel="Stop" [kjDisabled]="store.busy().has(s.id)" (click)="store.stop(s)"><orr-icon name="stop" size="sm" /></kj-button>
                     }
-                    <kj-button kjSize="icon" kjVariant="ghost" title="Restart" kjAriaLabel="Restart" [kjDisabled]="store.busy().has(s.id)" (click)="store.restart(s)"><app-icon name="refresh" size="sm" /></kj-button>
+                    <kj-button kjSize="icon" kjVariant="ghost" title="Restart" kjAriaLabel="Restart" [kjDisabled]="store.busy().has(s.id)" (click)="store.restart(s)"><orr-icon name="refresh" size="sm" /></kj-button>
                   </span>
                 </div>
                 @if (!isSyncable(s) && s.lastError) { <div class="lsp-err">{{ s.lastError }}</div> }

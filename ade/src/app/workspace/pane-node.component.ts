@@ -9,6 +9,7 @@ import {
   signal,
   viewChild,
 } from "@angular/core";
+import { OrrIconComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { Agent } from "../models";
 import { AgentActionsService } from "../agents/agent-actions.service";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
@@ -17,8 +18,6 @@ import { ScrollStateService } from "./scroll-state.service";
 import { DiagnosticsService } from "../shared/diagnostics.service";
 import { FileSaveService } from "./file-save.service";
 import { DragService } from "../shared/drag.service";
-import { IconComponent } from "../shared/icon.component";
-import { ToolBadgeComponent } from "../shared/tool-badge.component";
 import { fileName, STATUS_META } from "../utils";
 import { DiffViewComponent } from "./diff-view.component";
 import { FileViewComponent } from "./file-view.component";
@@ -39,7 +38,7 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
   selector: "app-pane-node",
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "(document:mousedown)": "onDocDown($event)" },
-  imports: [IconComponent, ToolBadgeComponent, TerminalComponent, DiffViewComponent, FileViewComponent, AgentGitViewComponent, KjBadgeComponent, KjButtonComponent, KjTabsComponent, KjTabListComponent, KjTabComponent],
+  imports: [OrrIconComponent, OrrToolBadgeComponent, TerminalComponent, DiffViewComponent, FileViewComponent, AgentGitViewComponent, KjBadgeComponent, KjButtonComponent, KjTabsComponent, KjTabListComponent, KjTabComponent],
   template: `
     @if (asLeaf(); as lf) {
       @let ag = agent();
@@ -58,10 +57,10 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
             @if (ag) {
               <span [style.background]="dot(ag.status)" style="width:var(--sp-3);height:var(--sp-3);border-radius:50%;flex:none"></span>
             } @else {
-              <app-icon name="agent" size="sm" color="var(--ink-4)" />
+              <orr-icon name="agent" size="sm" color="var(--ink-4)" />
             }
             <span class="trunc" style="max-width: round(calc(130px * var(--density)), 1px)">{{ ag ? ag.name : 'Assign agent' }}</span>
-            <app-icon size="md" name="chevronD" color="var(--ink-4)" />
+            <orr-icon size="md" name="chevronD" color="var(--ink-4)" />
           </kj-button>
 
           @if (pickOpen()) {
@@ -77,7 +76,7 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
                     <kj-button kjVariant="ghost" kjSize="xs" style="--kj-button-fg: var(--ink)" (click)="ctx().onAgent(lf.id, a.id); pickOpen.set(false)" [style.--kj-button-bg]="lf.agentId === a.id ? 'var(--panel-3)' : 'transparent'">
                       <span [style.background]="dot(a.status)" style="width:var(--sp-3);height:var(--sp-3);border-radius:50%;flex:none"></span>
                       <span class="trunc" style="flex:1">{{ a.name }}</span>
-                      <app-tool-badge [tool]="a.tool" [size]="13" />
+                      <orr-tool-badge [tool]="a.tool" [size]="13" />
                     </kj-button>
                   }
                 }
@@ -90,7 +89,7 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
                      [value]="lf.view" (valueChange)="ctx().onView(lf.id, $any($event))" (click)="$event.stopPropagation()">
               <kj-tab-list aria-label="Pane view">
                 @for (v of views; track v.k) {
-                  <kj-tab [value]="v.k" [title]="v.k"><app-icon size="md" [name]="v.icon" [color]="lf.view === v.k ? 'var(--ui-ink)' : null" /></kj-tab>
+                  <kj-tab [value]="v.k" [title]="v.k"><orr-icon size="md" [name]="v.icon" [color]="lf.view === v.k ? 'var(--ui-ink)' : null" /></kj-tab>
                 }
               </kj-tab-list>
             </kj-tabs>
@@ -119,12 +118,12 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
                   (dblclick)="$event.stopPropagation(); ctx().onFilePin(lf.id, f)"
                   (contextmenu)="onFileTabContext($event, lf, f)"
                 >
-                  <app-icon size="md" [name]="virt ? 'box' : 'file'" [color]="onf ? 'var(--ui-ink)' : 'var(--ink-4)'" />
+                  <orr-icon size="md" [name]="virt ? 'box' : 'file'" [color]="onf ? 'var(--ui-ink)' : 'var(--ink-4)'" />
                   <span class="fn trunc">{{ virt ? vname(f) : fname(f) }}</span>
                   @if (virt) { <kj-badge class="lib-badge" variant="outline">library</kj-badge> }
                   <span class="fdot" aria-label="unsaved changes"></span>
                   <kj-button kjSize="icon" class="fx" kjVariant="ghost" title="Close file" (click)="$event.stopPropagation(); requestFileClose(lf, f)">
-                    <app-icon size="sm" name="x" />
+                    <orr-icon size="sm" name="x" />
                   </kj-button>
                 </div>
               }
@@ -132,7 +131,7 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
           }
           @if (ag) {
             @if (ag.worktree) {
-              <kj-button kjSize="xs" kjVariant="ghost" (click)="$event.stopPropagation(); diagnostics.openWorktree(ag.worktree)" title="Open worktree folder"><app-icon size="lg" name="folderOpen" /></kj-button>
+              <kj-button kjSize="xs" kjVariant="ghost" (click)="$event.stopPropagation(); diagnostics.openWorktree(ag.worktree)" title="Open worktree folder"><orr-icon size="lg" name="folderOpen" /></kj-button>
             }
             <!-- the agent's tool/model/effort were frozen at spawn and every
                  launch AND resume forwarded them; this is the one place in the
@@ -141,17 +140,17 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
                  has no stored record to patch, and its "tool" is a plain shell
                  with no model or effort to choose. -->
             @if (ag.tool !== 'shell') {
-              <kj-button kjSize="xs" kjVariant="ghost" (click)="$event.stopPropagation(); ui.openEditAgent(ag.id)" [title]="'Edit agent · ' + ag.tool + ' / ' + ag.model"><app-icon size="lg" name="rename" /></kj-button>
+              <kj-button kjSize="xs" kjVariant="ghost" (click)="$event.stopPropagation(); ui.openEditAgent(ag.id)" [title]="'Edit agent · ' + ag.tool + ' / ' + ag.model"><orr-icon size="lg" name="rename" /></kj-button>
             }
             @if (ag.sessionId && ag.status !== 'running') {
-              <kj-button kjSize="xs" kjVariant="ghost" (click)="$event.stopPropagation(); continueSession(ag.id)" [title]="'Continue last session · ' + ag.tool + ' (' + ag.sessionId + ')'"><app-icon size="lg" name="refresh" /></kj-button>
+              <kj-button kjSize="xs" kjVariant="ghost" (click)="$event.stopPropagation(); continueSession(ag.id)" [title]="'Continue last session · ' + ag.tool + ' (' + ag.sessionId + ')'"><orr-icon size="lg" name="refresh" /></kj-button>
             }
-            <kj-button kjSize="xs" kjVariant="default" (click)="$event.stopPropagation(); toggleRun(ag)" [kjDisabled]="ag.status === 'done'" [title]="runTitle(ag)"><app-icon size="lg" [name]="ag.status === 'running' ? 'pause' : 'play'" /></kj-button>
+            <kj-button kjSize="xs" kjVariant="default" (click)="$event.stopPropagation(); toggleRun(ag)" [kjDisabled]="ag.status === 'done'" [title]="runTitle(ag)"><orr-icon size="lg" [name]="ag.status === 'running' ? 'pause' : 'play'" /></kj-button>
           }
-          <kj-button kjSize="xs" kjVariant="ghost" style="margin-left:auto" (click)="$event.stopPropagation(); ctx().onSplit(lf.id, 'v')" title="Split right"><app-icon size="lg" name="splitCol" /></kj-button>
-          <kj-button kjSize="xs" kjVariant="ghost" (click)="$event.stopPropagation(); ctx().onSplit(lf.id, 'h')" title="Split down"><app-icon size="lg" name="splitRow" /></kj-button>
+          <kj-button kjSize="xs" kjVariant="ghost" style="margin-left:auto" (click)="$event.stopPropagation(); ctx().onSplit(lf.id, 'v')" title="Split right"><orr-icon size="lg" name="splitCol" /></kj-button>
+          <kj-button kjSize="xs" kjVariant="ghost" (click)="$event.stopPropagation(); ctx().onSplit(lf.id, 'h')" title="Split down"><orr-icon size="lg" name="splitRow" /></kj-button>
           @if (ctx().canClose()) {
-            <kj-button kjSize="xs" kjVariant="ghost" (click)="$event.stopPropagation(); ctx().onClose(lf.id)" title="Close pane"><app-icon size="lg" name="x" /></kj-button>
+            <kj-button kjSize="xs" kjVariant="ghost" (click)="$event.stopPropagation(); ctx().onClose(lf.id)" title="Close pane"><orr-icon size="lg" name="x" /></kj-button>
           }
         </div>
 
@@ -159,7 +158,7 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
         <div style="flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden">
           @if (!ag) {
             <div class="pane-empty">
-              <kj-button kjVariant="outline" (click)="$event.stopPropagation(); pickOpen.set(true)"><app-icon name="plus" size="sm" />Assign an agent</kj-button>
+              <kj-button kjVariant="outline" (click)="$event.stopPropagation(); pickOpen.set(true)"><orr-icon name="plus" size="sm" />Assign an agent</kj-button>
             </div>
           } @else if (lf.view === 'file' && lf.activeFile) {
             <app-file-view [agent]="ag" [path]="lf.activeFile" />
@@ -202,7 +201,7 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
             [style.height]="zone()[5]"
           >
             <div class="drop-label">
-              <app-icon size="md" [name]="side === 'center' ? 'swap' : (side === 'left' || side === 'right') ? 'splitCol' : 'splitRow'" color="var(--ui-on-fill)" />
+              <orr-icon size="md" [name]="side === 'center' ? 'swap' : (side === 'left' || side === 'right') ? 'splitCol' : 'splitRow'" color="var(--ui-on-fill)" />
               {{ side === 'center' ? 'Replace' : 'Split ' + side }}
             </div>
           </div>

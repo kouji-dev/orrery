@@ -1,17 +1,16 @@
+import { OrrIconComponent, OrrSelectComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, inject } from "@angular/core";
 import { VizMode } from "../models";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
 import { KjButton } from "@kouji-ui/core";
 import { KjToggleComponent, KjTabComponent, KjTabListComponent, KjTabsComponent } from "@kouji-ui/components";
 import { DismissDirective } from "../shared/dismiss.directive";
-import { SelectComponent } from "../shared/select.component";
 
 @Component({
   selector: "app-tweaks-panel",
   changeDetection: ChangeDetectionStrategy.OnPush,
   hostDirectives: [DismissDirective],
-  imports: [IconComponent, KjButton, KjToggleComponent, SelectComponent, KjTabsComponent, KjTabListComponent, KjTabComponent],
+  imports: [OrrIconComponent, KjButton, KjToggleComponent, OrrSelectComponent, KjTabsComponent, KjTabListComponent, KjTabComponent],
   template: `
     @let t = ui.tweaks();
     <!-- design orrery-v2: the FAB rail is gone — the launcher is the Tweaks
@@ -19,9 +18,9 @@ import { SelectComponent } from "../shared/select.component";
     @if (open()) {
       <section class="corner-panel tweak-panel" aria-label="Tweaks">
         <header class="pane-head tweak-head">
-          <span class="tweak-brand"><app-icon name="spark" size="sm" [color]="'var(--ui-ink)'" /></span>
+          <span class="tweak-brand"><orr-icon name="spark" size="sm" [color]="'var(--ui-ink)'" /></span>
           <h2>Tweaks</h2>
-          <button kjButton class="pane-btn kj-push" (click)="open.set(false)" title="Close"><app-icon name="x" size="sm" /></button>
+          <button kjButton class="pane-btn kj-push" (click)="open.set(false)" title="Close"><orr-icon name="x" size="sm" /></button>
         </header>
         <div class="tweak-body">
 
@@ -54,7 +53,7 @@ import { SelectComponent } from "../shared/select.component";
         <div class="up tweak-section">Orchestrator</div>
         <div class="tweak-row">
           <span class="tweak-label">Agent visualization</span>
-          <app-select style="display:inline-block;width: round(calc(120px * var(--density)), 1px)" [value]="t.defaultViz" [options]="vizOptions" (valueChange)="ui.setTweak('defaultViz', $any($event))" />
+          <orr-select style="display:inline-block;width: round(calc(120px * var(--density)), 1px)" [value]="t.defaultViz" [options]="vizOptions" (valueChange)="ui.setTweak('defaultViz', $any($event))" />
         </div>
         <div class="tweak-row">
           <span class="tweak-label">Live motion</span>

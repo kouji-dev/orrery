@@ -9,13 +9,11 @@ import {
   isDevMode,
   signal,
 } from "@angular/core";
+import { OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { ProjectsStore } from "../stores/projects.store";
 import { LibSrcStore } from "../extensions/libsrc.store";
-import { IconComponent } from "../shared/icon.component";
 import { fmtCompact, fmtN } from "../utils";
-import { StatusDotComponent } from "../shared/status-dot.component";
-import { ToolBadgeComponent } from "../shared/tool-badge.component";
 import { PerfStore, PerfRow, PERF_WINDOW_MS } from "../perf/perf.store";
 import { setSchedulerStatsEnabled, terminalSchedulerStats } from "../terminal-output-scheduler";
 import { MetricsStore } from "../metrics/metrics.store";
@@ -62,9 +60,9 @@ type Sort = { key: string; dir: number };
   encapsulation: ViewEncapsulation.None,
   hostDirectives: [DismissDirective],
   imports: [
-    IconComponent,
-    StatusDotComponent,
-    ToolBadgeComponent,
+    OrrIconComponent,
+    OrrDotComponent,
+    OrrToolBadgeComponent,
     KjBadgeComponent,
     KjButtonComponent,
     KjEmptyStateComponent,
@@ -79,22 +77,22 @@ type Sort = { key: string; dir: number };
     @if (open()) {
       <section class="corner-panel dvcon" aria-label="Dev console">
         <header class="pane-head dvc-head">
-          <span class="dvc-brand"><app-icon name="cpu" size="sm" /></span>
+          <span class="dvc-brand"><orr-icon name="cpu" size="sm" /></span>
           <div class="dvc-tabs scroll-hide">
-            <kj-button kjVariant="ghost" class="dvc-tab" [kjPressed]="tab() === 'perf'" (click)="tab.set('perf')"><app-icon name="spark" size="sm" />Perf</kj-button>
-            <kj-button kjVariant="ghost" class="dvc-tab" [kjPressed]="tab() === 'agents'" (click)="tab.set('agents')"><app-icon name="agent" size="sm" />Agents<span class="dvc-cnt">{{ agents().length }}</span></kj-button>
-            <kj-button kjVariant="ghost" class="dvc-tab" [kjPressed]="tab() === 'projects'" (click)="tab.set('projects')"><app-icon name="box" size="sm" />Projects<span class="dvc-cnt">{{ projects().length }}</span></kj-button>
-            <kj-button kjVariant="ghost" class="dvc-tab" [kjPressed]="tab() === 'resources'" (click)="tab.set('resources')"><app-icon name="cpu" size="sm" />Resources<span class="dvc-cnt">{{ treeProcCount() }}</span></kj-button>
-            <kj-button kjVariant="ghost" class="dvc-tab" [kjPressed]="tab() === 'emits'" (click)="tab.set('emits')"><app-icon name="spark" size="sm" />Emits<span class="dvc-cnt">{{ emitRows().length }}</span></kj-button>
+            <kj-button kjVariant="ghost" class="dvc-tab" [kjPressed]="tab() === 'perf'" (click)="tab.set('perf')"><orr-icon name="spark" size="sm" />Perf</kj-button>
+            <kj-button kjVariant="ghost" class="dvc-tab" [kjPressed]="tab() === 'agents'" (click)="tab.set('agents')"><orr-icon name="agent" size="sm" />Agents<span class="dvc-cnt">{{ agents().length }}</span></kj-button>
+            <kj-button kjVariant="ghost" class="dvc-tab" [kjPressed]="tab() === 'projects'" (click)="tab.set('projects')"><orr-icon name="box" size="sm" />Projects<span class="dvc-cnt">{{ projects().length }}</span></kj-button>
+            <kj-button kjVariant="ghost" class="dvc-tab" [kjPressed]="tab() === 'resources'" (click)="tab.set('resources')"><orr-icon name="cpu" size="sm" />Resources<span class="dvc-cnt">{{ treeProcCount() }}</span></kj-button>
+            <kj-button kjVariant="ghost" class="dvc-tab" [kjPressed]="tab() === 'emits'" (click)="tab.set('emits')"><orr-icon name="spark" size="sm" />Emits<span class="dvc-cnt">{{ emitRows().length }}</span></kj-button>
           </div>
           <span class="dvc-live on"><span class="dvc-ld"></span>live</span>
           @if (tab() === 'perf') {
             @if (hasCalls()) {
-              <kj-button class="dvc-ic" [class.ok]="copied()" (click)="copyPerf()" [title]="copied() ? 'Copied to clipboard' : 'Copy perf data as JSON'"><app-icon [name]="copied() ? 'check' : 'dup'" size="sm" />{{ copied() ? 'Copied' : 'Copy' }}</kj-button>
+              <kj-button class="dvc-ic" [class.ok]="copied()" (click)="copyPerf()" [title]="copied() ? 'Copied to clipboard' : 'Copy perf data as JSON'"><orr-icon [name]="copied() ? 'check' : 'dup'" size="sm" />{{ copied() ? 'Copied' : 'Copy' }}</kj-button>
             }
-            <kj-button class="dvc-ic" (click)="perf.clear()" title="Clear counters"><app-icon name="refresh" size="sm" />Reset</kj-button>
+            <kj-button class="dvc-ic" (click)="perf.clear()" title="Clear counters"><orr-icon name="refresh" size="sm" />Reset</kj-button>
           }
-          <kj-button kjSize="icon" class="dvc-x" (click)="open.set(false)" title="Close" kjAriaLabel="Close"><app-icon name="x" size="sm" /></kj-button>
+          <kj-button kjSize="icon" class="dvc-x" (click)="open.set(false)" title="Close" kjAriaLabel="Close"><orr-icon name="x" size="sm" /></kj-button>
         </header>
 
         <div class="dvc-body">
@@ -111,7 +109,7 @@ type Sort = { key: string; dir: number };
                 <tbody>
                   @for (s of sortedPerf(); track s.cmd) {
                     <tr class="dvc-row row-hover" [class.open]="openCmd() === s.cmd" [class.stale]="s.stale" (click)="openCmd.set(openCmd() === s.cmd ? null : s.cmd)">
-                      <td><span class="dvc-lead"><app-icon class="dvc-tw" name="chevron" size="sm" /><span class="dvc-nm trunc">{{ s.cmd }}</span>@if (s.stale) { <span class="dvc-stale">(stale)</span> }</span></td>
+                      <td><span class="dvc-lead"><orr-icon class="dvc-tw" name="chevron" size="sm" /><span class="dvc-nm trunc">{{ s.cmd }}</span>@if (s.stale) { <span class="dvc-stale">(stale)</span> }</span></td>
                       <td class="tnum" style="color:var(--ink-2)">{{ s.calls10s }}</td>
                       <td [class]="'dvc-lat ' + lat(s.avgRt) + ' tnum'"><span class="v">{{ ms(s.avgRt) }}</span></td>
                       <td [class]="'dvc-lat ' + lat(s.avgExec) + ' tnum'"><span class="v">{{ ms(s.avgExec) }}</span></td>
@@ -141,7 +139,7 @@ type Sort = { key: string; dir: number };
               </div>
             } @else {
               <kj-empty-state style="flex:1">
-                <kj-empty-state-icon><span class="dvc-ring"><app-icon name="spark" /></span></kj-empty-state-icon>
+                <kj-empty-state-icon><span class="dvc-ring"><orr-icon name="spark" /></span></kj-empty-state-icon>
                 <kj-empty-state-title>No calls yet</kj-empty-state-title>
                 <kj-empty-state-description>Invoke metrics populate as the frontend dispatches Tauri commands. Counters reset on a rolling 10-second window.</kj-empty-state-description>
                 <span class="dvc-hint"><span class="dvc-ld"></span>listening for invokes…</span>
@@ -150,9 +148,9 @@ type Sort = { key: string; dir: number };
             @if (hasCalls()) {
               <div class="dvc-feed">
                 <kj-button kjVariant="ghost" class="dvc-fh" [class.open]="feedOpen()" (click)="feedOpen.set(!feedOpen())">
-                  <app-icon class="dvc-tw" [class.open]="feedOpen()" name="chevron" size="sm" />
+                  <orr-icon class="dvc-tw" [class.open]="feedOpen()" name="chevron" size="sm" />
                   <span class="up lbl">Recent calls</span>
-                  <app-icon name="timeline" size="sm" [color]="'var(--ink-4)'" />
+                  <orr-icon name="timeline" size="sm" [color]="'var(--ink-4)'" />
                   <span class="ct">last {{ feed().length }}</span>
                 </kj-button>
                 @if (feedOpen()) {
@@ -178,10 +176,10 @@ type Sort = { key: string; dir: number };
               <tbody>
                 @for (ag of sortedAgents(); track ag.id) {
                   <tr class="dvc-row row-hover" [class.open]="openAg() === ag.id" (click)="openAg.set(openAg() === ag.id ? null : ag.id)">
-                    <td><span class="dvc-lead"><app-icon class="dvc-tw" name="chevron" size="sm" /><span class="dvc-id">{{ ag.id.slice(0, 8) }}</span><span class="dvc-nm trunc">{{ ag.name }}</span>@if (attn(ag)) { <span class="dvc-needs" title="needs you"></span> }</span></td>
-                    <td><span class="dvc-stat"><span class="lb" [style.color]="statusColor(ag.status)">{{ ag.status }}</span><app-status-dot [status]="ag.status" /></span></td>
-                    <td><span class="dvc-tool" style="vertical-align:middle" [title]="ag.tool + ' · ' + ag.model"><app-tool-badge [tool]="ag.tool" [size]="17" /></span></td>
-                    <td><kj-badge variant="outline"><span class="dvc-pn trunc">{{ proj(ag.projectId).name }}</span><span class="dvc-pi" [style.background]="'color-mix(in oklch,' + proj(ag.projectId).color + ',transparent 82%)'"><app-icon size="md" [name]="proj(ag.projectId).icon" [color]="proj(ag.projectId).color" /></span></kj-badge></td>
+                    <td><span class="dvc-lead"><orr-icon class="dvc-tw" name="chevron" size="sm" /><span class="dvc-id">{{ ag.id.slice(0, 8) }}</span><span class="dvc-nm trunc">{{ ag.name }}</span>@if (attn(ag)) { <span class="dvc-needs" title="needs you"></span> }</span></td>
+                    <td><span class="dvc-stat"><span class="lb" [style.color]="statusColor(ag.status)">{{ ag.status }}</span><orr-dot [state]="ag.status" [pulse]="(ag.status) === 'running'" /></span></td>
+                    <td><span class="dvc-tool" style="vertical-align:middle" [title]="ag.tool + ' · ' + ag.model"><orr-tool-badge [tool]="ag.tool" [size]="17" /></span></td>
+                    <td><kj-badge variant="outline"><span class="dvc-pn trunc">{{ proj(ag.projectId).name }}</span><span class="dvc-pi" [style.background]="'color-mix(in oklch,' + proj(ag.projectId).color + ',transparent 82%)'"><orr-icon size="md" [name]="proj(ag.projectId).icon" [color]="proj(ag.projectId).color" /></span></kj-badge></td>
                     <td><span class="dvc-branch trunc">{{ ag.branch.replace('agent/', '') }}</span></td>
                     <td class="tnum">{{ ag.commits }}</td>
                     <td class="tnum" style="color:var(--ink-3)">{{ elapsed(ag) ? fmtDur(elapsed(ag)) : '—' }}</td>
@@ -190,7 +188,7 @@ type Sort = { key: string; dir: number };
                   @if (openAg() === ag.id) {
                     <tr class="dvc-detail"><td [attr.colspan]="ACOLS.length"><div class="dvc-din">
                       <div class="dvc-task">{{ ag.task }}</div>
-                      @if (attn(ag) && note(ag)) { <div class="dvc-attn"><app-icon name="flag" size="sm" />{{ note(ag) }}</div> }
+                      @if (attn(ag) && note(ag)) { <div class="dvc-attn"><orr-icon name="flag" size="sm" />{{ note(ag) }}</div> }
                       <div class="dvc-kv">
                         <div class="r"><span class="k">id</span><span class="vv trunc"><b>{{ ag.id }}</b></span></div>
                         <div class="r"><span class="k">tool</span><span class="vv trunc">{{ ag.tool }} · {{ ag.model }}{{ ag.effort ? ' · ' + ag.effort : '' }}</span></div>
@@ -221,7 +219,7 @@ type Sort = { key: string; dir: number };
               <tbody>
                 @for (p of sortedProjects(); track p.id) {
                   <tr class="dvc-row row-hover" [class.open]="openPr() === p.id" (click)="openPr.set(openPr() === p.id ? null : p.id)">
-                    <td><span class="dvc-lead"><app-icon class="dvc-tw" name="chevron" size="sm" /><span class="dvc-pi" style="width:var(--sp-7);height:var(--sp-7);border-radius:5px" [style.background]="'color-mix(in oklch,' + p.color + ',transparent 82%)'"><app-icon size="md" [name]="p.icon" [color]="p.color" /></span><span class="dvc-nm trunc" [style.color]="p.color">{{ p.name }}</span></span></td>
+                    <td><span class="dvc-lead"><orr-icon class="dvc-tw" name="chevron" size="sm" /><span class="dvc-pi" style="width:var(--sp-7);height:var(--sp-7);border-radius:5px" [style.background]="'color-mix(in oklch,' + p.color + ',transparent 82%)'"><orr-icon size="md" [name]="p.icon" [color]="p.color" /></span><span class="dvc-nm trunc" [style.color]="p.color">{{ p.name }}</span></span></td>
                     <td class="dvc-id tnum">{{ p.id.slice(0, 8) }}</td>
                     <td class="tnum" style="color:var(--ink-3)">{{ p.head ?? '—' }}</td>
                     <td style="color:var(--ink-3)">{{ p.branch ?? '—' }}</td>
@@ -240,9 +238,9 @@ type Sort = { key: string; dir: number };
                         <div class="r"><span class="k">folderExists</span><span class="vv trunc">{{ p.folderExists }}</span></div>
                       </div>
                       @if ((p.branches ?? []).length) {
-                        <div><div class="up dvc-sl">branches · {{ (p.branches ?? []).length }}</div><div style="display:flex;flex-wrap:wrap;gap:var(--sp-3)">@for (b of p.branches ?? []; track b) { <span class="chip"><app-icon size="md" name="branch" />{{ b }}</span> }</div></div>
+                        <div><div class="up dvc-sl">branches · {{ (p.branches ?? []).length }}</div><div style="display:flex;flex-wrap:wrap;gap:var(--sp-3)">@for (b of p.branches ?? []; track b) { <span class="chip"><orr-icon size="md" name="branch" />{{ b }}</span> }</div></div>
                       }
-                      <div><div class="up dvc-sl">agents · {{ agentsIn(p.id).length }}</div><div class="dvc-files">@for (a of agentsIn(p.id); track a.id) { <div class="dvc-frow" style="grid-template-columns:9px 1fr auto"><app-status-dot [status]="a.status" /><span class="dvc-fp trunc">{{ a.id.slice(0, 8) }} · {{ a.name }}</span><span class="chip"><app-tool-badge [tool]="a.tool" [size]="13" />{{ a.status }}</span></div>} @empty { <div class="dvc-dim">no agents</div> }</div></div>
+                      <div><div class="up dvc-sl">agents · {{ agentsIn(p.id).length }}</div><div class="dvc-files">@for (a of agentsIn(p.id); track a.id) { <div class="dvc-frow" style="grid-template-columns:9px 1fr auto"><orr-dot [state]="a.status" [pulse]="(a.status) === 'running'" /><span class="dvc-fp trunc">{{ a.id.slice(0, 8) }} · {{ a.name }}</span><span class="chip"><orr-tool-badge [tool]="a.tool" [size]="13" />{{ a.status }}</span></div>} @empty { <div class="dvc-dim">no agents</div> }</div></div>
                     </div></td></tr>
                   }
                 }
@@ -252,11 +250,11 @@ type Sort = { key: string; dir: number };
                  Cargo.lock crates / pom.xml jars) — automatic elsewhere,
                  inspectable here -->
             <div class="dvc-lib" data-testid="lib-index">
-              <div class="up dvc-sl dvc-lib-h">library index · {{ libsrc.sources().length }}<kj-button kjVariant="ghost" class="dvc-lib-btn" [kjDisabled]="libsrc.busy().has('*')" (click)="libsrc.rescan()"><app-icon name="refresh" size="sm" />Re-scan projects</kj-button></div>
+              <div class="up dvc-sl dvc-lib-h">library index · {{ libsrc.sources().length }}<kj-button kjVariant="ghost" class="dvc-lib-btn" [kjDisabled]="libsrc.busy().has('*')" (click)="libsrc.rescan()"><orr-icon name="refresh" size="sm" />Re-scan projects</kj-button></div>
               @for (s of libsrc.sources(); track s.id) {
                 <div class="dvc-lib-row" [attr.data-src-id]="s.id" [attr.data-state]="s.state">
                   <span class="dvc-fp trunc" [title]="s.path">{{ libLine(s) }}</span>
-                  <kj-button kjVariant="ghost" class="dvc-lib-btn" [kjDisabled]="libsrc.busy().has(s.id) || s.state === 'indexing'" (click)="libsrc.reindex(s.id)"><app-icon name="refresh" size="sm" />Re-index</kj-button>
+                  <kj-button kjVariant="ghost" class="dvc-lib-btn" [kjDisabled]="libsrc.busy().has(s.id) || s.state === 'indexing'" (click)="libsrc.reindex(s.id)"><orr-icon name="refresh" size="sm" />Re-index</kj-button>
                 </div>
               } @empty {
                 <div class="dvc-dim">no library sources for your projects — a project needs a Cargo.lock or pom.xml, or a JDK for Java</div>
@@ -274,7 +272,7 @@ type Sort = { key: string; dir: number };
               <div class="dvc-res-top">
                 <div class="dvc-gauge">
                   <div class="g-top">
-                    <span class="up g-lab"><app-icon name="cpu" size="sm" />CPU</span>
+                    <span class="up g-lab"><orr-icon name="cpu" size="sm" />CPU</span>
                     <span class="g-val tnum">{{ totalCpu().toFixed(1) }}<small>%</small></span>
                   </div>
                   <kj-progress-bar kjSize="sm" [kjValue]="barClamp(totalCpu())" kjAriaLabel="CPU usage" [style.--kj-progress-bar-fill]="latColor(gaugeCpuC())" style="--kj-progress-bar-track:var(--hair);--kj-progress-bar-radius:4px;--kj-progress-bar-height:var(--sp-3)" />
@@ -282,7 +280,7 @@ type Sort = { key: string; dir: number };
                 </div>
                 <div class="dvc-gauge">
                   <div class="g-top">
-                    <span class="up g-lab"><app-icon name="database" size="sm" />Memory</span>
+                    <span class="up g-lab"><orr-icon name="database" size="sm" />Memory</span>
                     <span class="g-val tnum">{{ memGb() }}<small> GB</small></span>
                   </div>
                   <kj-progress-bar kjSize="sm" [kjValue]="barClamp(memPct())" kjAriaLabel="Memory usage" [style.--kj-progress-bar-fill]="latColor(gaugeMemC())" style="--kj-progress-bar-track:var(--hair);--kj-progress-bar-radius:4px;--kj-progress-bar-height:var(--sp-3)" />
@@ -304,7 +302,7 @@ type Sort = { key: string; dir: number };
               </div>
               @for (al of treeAlerts(); track al.id) {
                 <div class="dvc-palert">
-                  <app-icon name="flag" size="sm" [color]="'var(--st-blocked)'" />
+                  <orr-icon name="flag" size="sm" [color]="'var(--st-blocked)'" />
                   <span>agent <b>{{ al.label }}</b> subtree <b>{{ fmtMem(al.priv) }}</b> — {{ fmtMem(al.childPriv) }} of it is {{ al.childNames }} it started</span>
                 </div>
               }
@@ -323,13 +321,13 @@ type Sort = { key: string; dir: number };
                       <td><span class="dvc-lead" [style.padding-left]="r.n.children.length ? (r.depth * 15) + 'px' : 'calc(' + (r.depth * 15) + 'px + var(--sp-5) + var(--sp-4))'">
                         @if (r.n.children.length) {
                           <kj-button kjSize="icon" kjVariant="ghost" class="dvc-twbtn" (click)="toggleNode(r.key)" kjAriaLabel="Toggle subtree">
-                            <app-icon class="dvc-tw" [class.open]="expanded(r.key)" name="chevron" size="sm" />
+                            <orr-icon class="dvc-tw" [class.open]="expanded(r.key)" name="chevron" size="sm" />
                           </kj-button>
                         }
                         @if (r.agentRoot && agentOf(r.rootId); as ag) {
-                          <span class="dvc-kind" style="background:transparent"><app-tool-badge [tool]="ag.tool" [size]="15" /></span>
+                          <span class="dvc-kind" style="background:transparent"><orr-tool-badge [tool]="ag.tool" [size]="15" /></span>
                         } @else if (isServerRoot(r.rootId)) {
-                          <span class="dvc-kind" style="background:transparent" title="language server"><app-icon name="server" size="sm" /></span>
+                          <span class="dvc-kind" style="background:transparent" title="language server"><orr-icon name="server" size="sm" /></span>
                         } @else {
                           <span class="dvc-pdot" [style.background]="nodeDot(r.n)"></span>
                         }
@@ -348,7 +346,7 @@ type Sort = { key: string; dir: number };
               </div>
             } @else {
               <kj-empty-state style="flex:1">
-                <kj-empty-state-icon><span class="dvc-ring"><app-icon name="cpu" /></span></kj-empty-state-icon>
+                <kj-empty-state-icon><span class="dvc-ring"><orr-icon name="cpu" /></span></kj-empty-state-icon>
                 <kj-empty-state-title>No process tree yet</kj-empty-state-title>
                 <kj-empty-state-description>The process sampler only runs while this tab is open (known pids + their discovered descendants — never a machine-wide sweep per poll).</kj-empty-state-description>
                 <span class="dvc-hint"><span class="dvc-ld"></span>sampling…</span>
@@ -368,7 +366,7 @@ type Sort = { key: string; dir: number };
                   </span>
                 }
                 <kj-button kjVariant="ghost" class="dvc-ic" [style.color]="telemetry.traceActive() ? 'var(--lat-r)' : null" (click)="toggleTrace()" [title]="telemetry.traceActive() ? 'Stop the raw emit trace' : 'Raw trace: one ts·name·key·bytes line per emit — auto-off after 30min or 200MB'">
-                  <app-icon [name]="telemetry.traceActive() ? 'stop' : 'play'" size="sm" />{{ telemetry.traceActive() ? 'Stop raw trace' : 'Start raw trace' }}
+                  <orr-icon [name]="telemetry.traceActive() ? 'stop' : 'play'" size="sm" />{{ telemetry.traceActive() ? 'Stop raw trace' : 'Start raw trace' }}
                 </kj-button>
               </span>
             </div>
@@ -397,7 +395,7 @@ type Sort = { key: string; dir: number };
               </div>
             } @else {
               <kj-empty-state style="flex:1">
-                <kj-empty-state-icon><span class="dvc-ring"><app-icon name="spark" /></span></kj-empty-state-icon>
+                <kj-empty-state-icon><span class="dvc-ring"><orr-icon name="spark" /></span></kj-empty-state-icon>
                 <kj-empty-state-title>No emits recorded yet</kj-empty-state-title>
                 <kj-empty-state-description>Every backend event goes through the emit_tracked funnel — rows appear as soon as anything is pushed to the UI.</kj-empty-state-description>
                 <span class="dvc-hint"><span class="dvc-ld"></span>listening…</span>

@@ -4,7 +4,7 @@ import { DIFF_LIST_MAX, DIFF_LIST_MIN, UiStore } from "../../ui/ui.store";
 import { PaneResizerComponent } from "../../shared/pane-resizer.component";
 import { DiffFileListComponent } from "./diff-file-list.component";
 import { DiffOrBlameComponent } from "./diff-or-blame.component";
-import { DiffEntry } from "./diff-tree";
+import type { DiffEntry } from "./diff-file-list.component";
 
 /**
  * The body every git-inspection view shares: the changed-file list, the drag

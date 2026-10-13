@@ -6,8 +6,8 @@ import {
   output,
   signal,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import { DismissDirective } from "../shared/dismiss.directive";
-import { IconComponent } from "../shared/icon.component";
 import { TagChipComponent } from "./tag-chip.component";
 import { TagPickerComponent } from "./tag-picker.component";
 import { KjButtonComponent } from "@kouji-ui/components";
@@ -21,7 +21,7 @@ import { KjButtonComponent } from "@kouji-ui/components";
   selector: "app-tag-bar",
   changeDetection: ChangeDetectionStrategy.OnPush,
   hostDirectives: [DismissDirective],
-  imports: [IconComponent, TagChipComponent, TagPickerComponent, KjButtonComponent],
+  imports: [OrrIconComponent, TagChipComponent, TagPickerComponent, KjButtonComponent],
   template: `
     <div style="display:flex;flex-wrap:wrap;gap:var(--sp-3);align-items:center">
       @for (t of tags(); track t) {
@@ -29,7 +29,7 @@ import { KjButtonComponent } from "@kouji-ui/components";
       }
       <div style="position:relative">
         <kj-button kjVariant="outline" style="--kj-button-fg: var(--ink-3)" (click)="open.set(!open())">
-          <app-icon size="md" name="plus" />{{ tags().length ? 'Add' : 'Add tag' }}
+          <orr-icon size="md" name="plus" />{{ tags().length ? 'Add' : 'Add tag' }}
         </kj-button>
         @if (open()) {
           <app-tag-picker

@@ -9,6 +9,7 @@ import {
   signal,
   viewChild,
 } from "@angular/core";
+import { OrrIconComponent, OrrSelectComponent, SelectGroup, SelectOption } from "@orrery/ui";
 import { AGENT_TOOLS, defaultEffortFor, effortLevelsFor } from "../data";
 import { AgentTool, Project, Ticket } from "../models";
 import { AgentActionsService } from "../agents/agent-actions.service";
@@ -18,8 +19,6 @@ import { ProjectActionsService } from "../projects/project-actions.service";
 import { effectiveModel, SettingsStore, worktreeRootLabel } from "../settings/settings.store";
 import { TicketsStore } from "../stores/tickets.store";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
-import { SelectComponent, SelectGroup, SelectOption } from "../shared/select.component";
 import {
   AgentToolControlsComponent,
   discoveryHintFor,
@@ -84,8 +83,8 @@ function slugName(title: string): string {
   selector: "app-spawn-modal",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    IconComponent,
-    SelectComponent,
+    OrrIconComponent,
+    OrrSelectComponent,
     AgentToolControlsComponent,
     KjButtonComponent,
     KjDialogComponent,
@@ -105,7 +104,7 @@ function slugName(title: string): string {
       <div class="kj-dialog rise">
         <div class="pane-head" style="padding:var(--sp-6) var(--sp-7)">
           <!-- the shared .head-icon square, same as Add project's -->
-          <span class="head-icon"><app-icon name="agent" color="var(--ui-ink)" /></span>
+          <span class="head-icon"><orr-icon name="agent" color="var(--ui-ink)" /></span>
           <h1 style="white-space:nowrap">Spawn agent</h1>
         </div>
 
@@ -117,7 +116,7 @@ function slugName(title: string): string {
                  widen the column past the card instead of being clipped -->
             <div style="flex:1;min-width:0">
               <label class="field-label">Project</label>
-              <app-select [value]="projectId()" [options]="projectOptions()" (valueChange)="setProject($event)" />
+              <orr-select [value]="projectId()" [options]="projectOptions()" (valueChange)="setProject($event)" />
               <div class="trunc" style="font-size:var(--fs-meta);color:var(--ink-4);margin-top:var(--sp-3)">{{ proj.path }}</div>
             </div>
             <div style="flex:1;min-width:0">
@@ -130,10 +129,10 @@ function slugName(title: string): string {
                   (click)="refreshBranches()"
                   style="margin-left:auto"
                 >
-                  <app-icon name="refresh" size="sm" />
+                  <orr-icon name="refresh" size="sm" />
                 </button>
               </div>
-              <app-select [value]="branch()" [options]="proj.branches ?? []" (valueChange)="branch.set($event)" />
+              <orr-select [value]="branch()" [options]="proj.branches ?? []" (valueChange)="branch.set($event)" />
               @if (!proj.branches?.length) {
                 <div style="font-size:var(--fs-meta);color:var(--st-blocked);margin-top:var(--sp-3)">no branch found — project git is not initialized</div>
               } @else {
@@ -151,12 +150,12 @@ function slugName(title: string): string {
                label→control gap, and therefore one baseline per row, which is
                what the old pairing could not give. -->
           <div class="spawn-split">
-            <!-- Same <app-select> as Project / Source branch / Model: the To do /
+            <!-- Same <orr-select> as Project / Source branch / Model: the To do /
                  In progress split rides in as option GROUPS, which is what the
                  native <optgroup> was here for. -->
             <kj-field class="spawn-field">
               <kj-field-label>Ticket</kj-field-label>
-              <app-select
+              <orr-select
                 [value]="ticketSelection()"
                 [options]="ticketOptions()"
                 (valueChange)="selectTicket($event)"
@@ -167,7 +166,7 @@ function slugName(title: string): string {
                    inside the picker, and it held a line of height under every
                    dialog open to do it. -->
               @if (linked) {
-                <kj-field-help class="spawn-linked"><app-icon name="link" size="sm" />Name linked · the ticket is prepended to the prompt on spawn</kj-field-help>
+                <kj-field-help class="spawn-linked"><orr-icon name="link" size="sm" />Name linked · the ticket is prepended to the prompt on spawn</kj-field-help>
               }
             </kj-field>
 
@@ -175,7 +174,7 @@ function slugName(title: string): string {
             <kj-field class="spawn-field">
               <kj-field-label>Name</kj-field-label>
               <kj-input-group class="spawn-name" [style.--kj-input-group-border-color]="linked ? 'var(--ui-focus)' : null">
-                <kj-input-group-addon><app-icon name="agent" size="sm" color="var(--ink-4)" /></kj-input-group-addon>
+                <kj-input-group-addon><orr-icon name="agent" size="sm" color="var(--ink-4)" /></kj-input-group-addon>
                 <kj-input
                   [value]="name()"
                   (input)="onNameInput($any($event.target).value)"
@@ -222,8 +221,8 @@ function slugName(title: string): string {
         <div style="padding:var(--sp-6) var(--sp-7);border-top:1px solid var(--hair);display:flex;align-items:center;gap:var(--sp-4);flex:none">
           <span class="trunc" style="color:var(--ink-4)">→ {{ worktreeDest() }}</span>
           <kj-button class="spawn-cancel" kjVariant="outline" (click)="ui.closeSpawn()">Cancel</kj-button>
-          <kj-button kjVariant="outline" [kjDisabled]="!name().trim() || !branch()" (click)="submit(false)"><app-icon name="plus" size="sm" />Create</kj-button>
-          <kj-button kjVariant="default" [kjDisabled]="!name().trim() || !branch()" (click)="submit(true)"><app-icon name="bolt" size="sm" />Spawn</kj-button>
+          <kj-button kjVariant="outline" [kjDisabled]="!name().trim() || !branch()" (click)="submit(false)"><orr-icon name="plus" size="sm" />Create</kj-button>
+          <kj-button kjVariant="default" [kjDisabled]="!name().trim() || !branch()" (click)="submit(true)"><orr-icon name="bolt" size="sm" />Spawn</kj-button>
         </div>
       </div>
     </kj-dialog-shell>
@@ -270,7 +269,7 @@ function slugName(title: string): string {
         gap: var(--sp-2);
         color: var(--ink-2);
       }
-      .spawn-linked ::ng-deep app-icon { flex: none; }
+      .spawn-linked ::ng-deep orr-icon { flex: none; }
       /* name input group: one panel-2 box, addon + input share the (linkable) border */
       .spawn-name { width: 100%; border-radius: var(--r-md); }
       .spawn-name ::ng-deep .kj-input-group__addon {
@@ -358,7 +357,7 @@ export class SpawnModalComponent {
   readonly project = computed(
     () => this.projects.all().find((p) => p.id === this.projectId()) || this.projects.all()[0],
   );
-  /** Projects as app-select options (id → display name). */
+  /** Projects as orr-select options (id → display name). */
   readonly projectOptions = computed(() => this.projects.all().map((p) => ({ value: p.id, label: p.name })));
   // mirror the backend slug so the user sees the worktree name they'll get
   readonly worktreePreview = computed(
@@ -433,7 +432,7 @@ export class SpawnModalComponent {
     this.openTickets().filter((t) => t.status === "inprogress"),
   );
 
-  /** Tickets as app-select options: the "None" escape hatch loose at the top,
+  /** Tickets as orr-select options: the "None" escape hatch loose at the top,
    *  then one group per open status. An empty status contributes no group, so
    *  the listbox never shows a heading with nothing under it. */
   readonly ticketOptions = computed<(SelectOption | SelectGroup)[]>(() => {

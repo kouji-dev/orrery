@@ -1,5 +1,5 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject } from "@angular/core";
-import { IconComponent } from "../shared/icon.component";
 import { SettingsStore } from "../settings/settings.store";
 import { VersionService } from "../shared/version.service";
 import { ChangelogService, ChangelogCommit } from "../updater/changelog.service";
@@ -20,14 +20,14 @@ import { KjDialog } from "@kouji-ui/core";
 @Component({
   selector: "app-whats-new-modal",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjBadgeComponent, KjButtonComponent, KjDialogComponent, KjSkeletonComponent],
+  imports: [OrrIconComponent, KjBadgeComponent, KjButtonComponent, KjDialogComponent, KjSkeletonComponent],
   host: { role: "dialog", "aria-modal": "true", "aria-label": "What's new" },
   template: `
     @if (store.whatsNewOpen()) {
       <kj-dialog-shell>
         <div class="wn-modal">
           <div class="wn-hero">
-            <kj-button kjSize="icon" class="wn-x" kjAriaLabel="Close" (click)="store.closeWhatsNew()"><app-icon name="x" size="sm" /></kj-button>
+            <kj-button kjSize="icon" class="wn-x" kjAriaLabel="Close" (click)="store.closeWhatsNew()"><orr-icon name="x" size="sm" /></kj-button>
             <div class="up wn-eyebrow"><span class="d"></span>{{ store.digestFrom() ? 'Updated' : store.updateKnown() ? 'Update available' : "What's new" }}</div>
             <div class="wn-h1">What's new in Orrery</div>
             <div class="wn-verline">
@@ -70,9 +70,9 @@ import { KjDialog } from "@kouji-ui/core";
 
           <div class="wn-foot">
             <kj-button kjVariant="ghost" class="wn-link" kjVariant="quiet" (click)="openChangelog()">
-              <app-icon name="file" size="sm" />View full changelog<app-icon name="ext" size="sm" />
+              <orr-icon name="file" size="sm" />View full changelog<orr-icon name="ext" size="sm" />
             </kj-button>
-            <kj-button class="wn-continue" kjVariant="default" (click)="store.closeWhatsNew()"><app-icon name="check" size="sm" />Continue</kj-button>
+            <kj-button class="wn-continue" kjVariant="default" (click)="store.closeWhatsNew()"><orr-icon name="check" size="sm" />Continue</kj-button>
           </div>
         </div>
       </kj-dialog-shell>

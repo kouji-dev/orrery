@@ -1,8 +1,8 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, inject } from "@angular/core";
 import { KjProgressBarComponent, KjSpinnerComponent } from "@kouji-ui/components";
 
 import { SettingsStore } from "../settings/settings.store";
-import { IconComponent } from "../shared/icon.component";
 
 const STEPS = [
   { id: "downloading", label: "Preparing" },
@@ -20,16 +20,16 @@ const STEPS = [
 @Component({
   selector: "app-update-banner",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjProgressBarComponent, KjSpinnerComponent],
+  imports: [OrrIconComponent, KjProgressBarComponent, KjSpinnerComponent],
   template: `
     @if (store.installing()) {
       <div class="ub" role="status" aria-live="polite" data-testid="update-banner">
-        <app-icon name="rocket" size="sm" color="var(--ui-ink)" />
+        <orr-icon name="rocket" size="sm" color="var(--ui-ink)" />
         <b>Updating to v{{ store.updateForCard()?.version ?? '…' }}</b>
         <ol class="ub-steps">
           @for (s of steps; track s.id; let i = $index) {
             <li [class.on]="i === at()" [class.past]="i < at()">
-              @if (i === at()) { <kj-spinner kjSize="xs" /> } @else if (i < at()) { <app-icon name="check" size="sm" /> }
+              @if (i === at()) { <kj-spinner kjSize="xs" /> } @else if (i < at()) { <orr-icon name="check" size="sm" /> }
               {{ s.label }}@if (s.id === 'downloading' && i === at()) { <span class="tnum"> · {{ pct() }}%</span> }
             </li>
           }

@@ -7,11 +7,11 @@ import {
   input,
   signal,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import { CodeDiffComponent } from "../workspace/code-diff.component";
 import { HistorySnapshot } from "../data-source/bridge";
 import { Agent, FileDiff } from "../models";
 import { AgentsStore } from "../stores/agents.store";
-import { IconComponent } from "../shared/icon.component";
 import { LocalHistoryStore } from "./local-history.store";
 import {
   KjButtonComponent,
@@ -35,7 +35,7 @@ import {
   selector: "app-local-history-panel",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    IconComponent,
+    OrrIconComponent,
     CodeDiffComponent,
     KjButtonComponent,
     KjConfirmPopupComponent,
@@ -55,11 +55,11 @@ import {
         <!-- snapshots -->
         <div style="display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--hair)">
           <div class="pane-head">
-            <app-icon name="clock" size="sm" color="var(--ui-ink)" />
+            <orr-icon name="clock" size="sm" color="var(--ui-ink)" />
             <span class="up" style="color:var(--ink-3)">Snapshots</span>
             <span class="tnum" style="margin-left:auto;font-size:var(--fs-meta);color:var(--ink-4)">{{ store.snapshots().length }}</span>
             <kj-button kjSize="icon" kjVariant="ghost" (click)="refresh()" title="Refresh">
-              <app-icon size="md" name="refresh" />
+              <orr-icon size="md" name="refresh" />
             </kj-button>
           </div>
           <div class="scroll-y" style="flex:1;padding:var(--sp-2) 0">
@@ -70,7 +70,7 @@ import {
                 style="display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-3) var(--sp-6);cursor:pointer;border-bottom:1px solid var(--hair)"
                 [style.background]="on ? 'var(--ui-sel)' : 'transparent'"
               >
-                <app-icon size="md" [name]="s.trigger === 'before-restore' ? 'discard' : 'clock'" [color]="on ? 'var(--ui-ink)' : 'var(--ink-4)'" />
+                <orr-icon size="md" [name]="s.trigger === 'before-restore' ? 'discard' : 'clock'" [color]="on ? 'var(--ui-ink)' : 'var(--ink-4)'" />
                 <div style="flex:1;min-width:0">
                   <div class="tnum" [style.color]="on ? 'var(--ink)' : 'var(--ink-2)'">{{ when(s.ts) }}</div>
                   <div style="font-size:var(--fs-meta);color:var(--ink-4)">
@@ -96,7 +96,7 @@ import {
               <kj-confirm-popup [kjDestructive]="true" (kjConfirmed)="doRestoreAll()">
                 <kj-confirm-popup-trigger #revertTrig="kjConfirmPopupTrigger">
                   <kj-button kjVariant="danger" [kjDisabled]="!sel() || store.busy()" title="restore every file of this snapshot (a guard snapshot makes this undoable)">
-                    <app-icon name="discard" size="sm" />Revert to this point
+                    <orr-icon name="discard" size="sm" />Revert to this point
                   </kj-button>
                 </kj-confirm-popup-trigger>
                 <kj-confirm-popup-content [kjFor]="revertTrig">
@@ -120,10 +120,10 @@ import {
                     style="display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-2) var(--sp-6);cursor:pointer"
                     [style.background]="fon ? 'var(--panel-3)' : 'transparent'"
                   >
-                    <app-icon size="md" name="file" [color]="fon ? 'var(--ui-ink)' : 'var(--ink-4)'" />
+                    <orr-icon size="md" name="file" [color]="fon ? 'var(--ui-ink)' : 'var(--ink-4)'" />
                     <span class="trunc" style="flex:1" [style.color]="fon ? 'var(--ink)' : 'var(--ink-3)'" [title]="f.path">{{ f.path }}</span>
                     <kj-button kjSize="icon" kjVariant="toolbar" [kjDisabled]="store.busy()" title="restore only this file" (click)="$event.stopPropagation(); restoreFile(f.path)">
-                      <app-icon size="sm" name="discard" />
+                      <orr-icon size="sm" name="discard" />
                     </kj-button>
                   </div>
                 }
@@ -132,7 +132,7 @@ import {
               <div style="display:flex;flex-direction:column;min-height:0">
                 @if (diff(); as d) {
                   <div class="pane-head" style="font-size:var(--fs-meta);color:var(--ink-4)">
-                    <span>snapshot</span><app-icon size="sm" name="chevron" /><span>current</span>
+                    <span>snapshot</span><orr-icon size="sm" name="chevron" /><span>current</span>
                   </div>
                   <app-code-diff [oldText]="d.old" [newText]="d.new" [lang]="d.lang" />
                 } @else if (selFile()) {
@@ -145,7 +145,7 @@ import {
           } @else {
             <div class="pane-empty pad">
               <div style="text-align:center">
-                <app-icon name="clock" size="lg" color="var(--hair-2)" />
+                <orr-icon name="clock" size="lg" color="var(--hair-2)" />
                 <div style="font-size:var(--fs-meta);color:var(--ink-3);margin-top:var(--sp-4)">select a snapshot to inspect or restore</div>
               </div>
             </div>

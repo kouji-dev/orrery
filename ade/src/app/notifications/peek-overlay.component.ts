@@ -7,6 +7,7 @@ import {
   OnInit,
   signal,
 } from "@angular/core";
+import { OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { ActivityKind, AgentNotification } from "../models";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { AgentsStore } from "../stores/agents.store";
@@ -15,9 +16,6 @@ import { NotificationService } from "./notification.service";
 import { NotificationCardComponent } from "./notification-card.component";
 import { ProjectActionsService } from "../projects/project-actions.service";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
-import { StatusDotComponent } from "../shared/status-dot.component";
-import { ToolBadgeComponent } from "../shared/tool-badge.component";
 import { mix } from "../utils";
 
 /**
@@ -31,7 +29,7 @@ import { mix } from "../utils";
 @Component({
   selector: "app-peek-overlay",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, StatusDotComponent, ToolBadgeComponent, NotificationCardComponent],
+  imports: [OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent, NotificationCardComponent],
   template: `
     @let cur = current();
     <!-- light scrim — the workspace stays legible behind the queue -->
@@ -47,13 +45,13 @@ import { mix } from "../utils";
     >
       <!-- header -->
       <div style="display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-5) round(calc(14px * var(--density)), 1px);border-bottom:1px solid var(--hair);flex:none">
-        <app-icon name="bell" size="sm" color="var(--ui-ink)" />
+        <orr-icon name="bell" size="sm" color="var(--ui-ink)" />
         <span class="up" style="color:var(--ink-3)">Needs you</span>
         <span class="chip tnum" style="font-size:var(--fs-3xs)">{{ items().length ? (index() + 1) + ' of ' + items().length : '0 pending' }}</span>
         <span style="margin-left:auto;display:inline-flex;align-items:center;gap:var(--sp-3);font-size:var(--fs-2xs);color:var(--ink-4)">
           <span class="kbd">⇧N</span>prev<span class="kbd">N</span>next
         </span>
-        <button class="pane-btn" (click)="registry.close()"><app-icon name="x" size="sm" /></button>
+        <button class="pane-btn" (click)="registry.close()"><orr-icon name="x" size="sm" /></button>
       </div>
 
       <!-- body -->
@@ -62,15 +60,15 @@ import { mix } from "../utils";
           @let ag = agentOf(cur);
           <!-- agent identity -->
           <div style="display:flex;align-items:center;gap:var(--sp-4);flex-wrap:wrap">
-            <app-status-dot [status]="ag?.status ?? 'idle'" />
+            <orr-dot [state]="ag?.status ?? 'idle'" [pulse]="(ag?.status ?? 'idle') === 'running'" />
             <span style="font-size:var(--fs-ui);font-weight:500">{{ cur.agentName }}</span>
-            @if (ag) { <app-tool-badge [tool]="ag.tool" [size]="14" /> }
+            @if (ag) { <orr-tool-badge [tool]="ag.tool" [size]="14" /> }
             @if (projectOf(cur); as proj) {
               <span class="chip" [style.color]="proj.color" [style.border-color]="mix(proj.color, 65)" style="font-size:var(--fs-3xs);padding:1px var(--sp-3)">{{ proj.name }}</span>
             }
             @if (ag) {
               <span style="display:inline-flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-2xs);color:var(--ink-3)">
-                <app-icon name="branch" size="sm" />{{ ag.branch }}
+                <orr-icon name="branch" size="sm" />{{ ag.branch }}
               </span>
             }
             <span class="tnum" style="margin-left:auto;font-size:var(--fs-2xs);color:var(--ink-4)">{{ ago(cur.createdAt) }}</span>
@@ -96,7 +94,7 @@ import { mix } from "../utils";
 
           <!-- reply straight into the PTY -->
           <div style="display:flex;align-items:center;gap:var(--sp-4);height:var(--ctl-h-lg);padding:0 var(--sp-5);background:var(--panel-2);border:1px solid var(--hair);border-radius:var(--r-sm);flex:none">
-            <app-icon name="terminal" size="sm" color="var(--ink-4)" />
+            <orr-icon name="terminal" size="sm" color="var(--ink-4)" />
             <input
               [value]="reply()"
               (input)="reply.set($any($event.target).value)"

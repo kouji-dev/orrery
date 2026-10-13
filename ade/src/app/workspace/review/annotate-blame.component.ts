@@ -10,8 +10,8 @@ import {
   inject,
   signal,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import { BlameLine } from "../../models";
-import { IconComponent } from "../../shared/icon.component";
 import { ShaChipComponent } from "../../shared/git/sha-chip.component";
 import { KjBadgeComponent, KjButtonComponent } from "@kouji-ui/components";
 import { ageBg as ageBgA, authorColor, initials, relTime } from "./blame-format";
@@ -89,13 +89,13 @@ interface Popup {
     "(mouseleave)": "onHostLeave()",
     "(document:keydown)": "onDocKey($event)",
   },
-  imports: [IconComponent, ShaChipComponent, KjButtonComponent, KjBadgeComponent],
+  imports: [OrrIconComponent, ShaChipComponent, KjButtonComponent, KjBadgeComponent],
   template: `
     <div class="scroll-y" style="flex:1;position:relative;background:var(--bg)">
       <!-- scoped find (B3.3): Ctrl+F while the pointer is over the blame view -->
       @if (findOpen()) {
         <div class="bf-bar" (mousedown)="$event.stopPropagation()">
-          <app-icon size="md" name="search" color="var(--ink-4)" />
+          <orr-icon size="md" name="search" color="var(--ink-4)" />
           <input
             class="bf-input"
             [value]="query()"
@@ -107,9 +107,9 @@ interface Popup {
             spellcheck="false"
           />
           <span class="tnum bf-count">{{ matches().length ? activeIdx() + 1 : 0 }}/{{ matches().length }}</span>
-          <kj-button kjSize="icon" kjVariant="ghost" (click)="prev()" title="Previous match (Shift+Enter)"><app-icon size="sm" name="chevronD" style="display:inline-flex;transform:rotate(180deg)" /></kj-button>
-          <kj-button kjSize="icon" kjVariant="ghost" (click)="next()" title="Next match (Enter)"><app-icon size="sm" name="chevronD" /></kj-button>
-          <kj-button kjSize="icon" kjVariant="ghost" (click)="closeFind()" title="Close (Esc)"><app-icon size="sm" name="x" /></kj-button>
+          <kj-button kjSize="icon" kjVariant="ghost" (click)="prev()" title="Previous match (Shift+Enter)"><orr-icon size="sm" name="chevronD" style="display:inline-flex;transform:rotate(180deg)" /></kj-button>
+          <kj-button kjSize="icon" kjVariant="ghost" (click)="next()" title="Next match (Enter)"><orr-icon size="sm" name="chevronD" /></kj-button>
+          <kj-button kjSize="icon" kjVariant="ghost" (click)="closeFind()" title="Close (Esc)"><orr-icon size="sm" name="x" /></kj-button>
         </div>
       }
       <div class="blm-lines">
@@ -163,7 +163,7 @@ interface Popup {
           </div>
           <div style="font-size:var(--fs-micro);color:var(--ink-2);line-height:1.45">{{ p.row.summary }}</div>
           <div style="font-size:var(--fs-micro);color:var(--ink-2);margin-top:7px;display:flex;align-items:center;gap:5px">
-            <app-icon name="enter" size="md"></app-icon>
+            <orr-icon name="enter" size="md"></orr-icon>
             click → open commit diff
           </div>
         </div>

@@ -91,7 +91,7 @@ for (const mode of ["tree", "flat"] as const) {
     }
     await expect(m.locator("button", { hasText: /^Reveal in / })).toBeVisible();
     // every item leads with its icon (locked rule)
-    await expect(m.locator("button app-icon")).toHaveCount(6);
+    await expect(m.locator("button orr-icon")).toHaveCount(6);
   });
 }
 

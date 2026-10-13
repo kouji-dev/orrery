@@ -1,8 +1,8 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, inject } from "@angular/core";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { ProjectActionsService } from "../projects/project-actions.service";
 import { ToolWindowStore } from "./tool-window.store";
-import { IconComponent } from "../shared/icon.component";
 import { KjKbdComponent } from "@kouji-ui/components";
 
 /**
@@ -14,7 +14,7 @@ import { KjKbdComponent } from "@kouji-ui/components";
 @Component({
   selector: "app-graph-strip",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, KjKbdComponent],
+  imports: [OrrIconComponent, KjKbdComponent],
   template: `
     @let ag = agent();
     <button
@@ -22,8 +22,8 @@ import { KjKbdComponent } from "@kouji-ui/components";
       (click)="toolWindow.open('graph')"
       title="Expand the commit graph · Ctrl+Shift+G"
     >
-      <app-icon name="chevron" size="sm" color="var(--ink-4)" />
-      <app-icon name="branch" size="sm" />
+      <orr-icon name="chevron" size="sm" color="var(--ink-4)" />
+      <orr-icon name="branch" size="sm" />
       <span style="color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none;max-width:round(calc(280px * var(--density)), 1px)">{{ branch() }}</span>
       @if (ag) {
         <span class="tnum">{{ ag.commits }} commit{{ ag.commits === 1 ? '' : 's' }} ahead of {{ base() }}</span>

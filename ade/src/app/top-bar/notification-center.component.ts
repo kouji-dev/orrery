@@ -1,8 +1,8 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, inject } from "@angular/core";
 import { CommandRegistryService } from "../commands/command-registry.service";
 import { NotificationService } from "../notifications/notification.service";
 import { NotificationCardComponent } from "../notifications/notification-card.component";
-import { IconComponent } from "../shared/icon.component";
 import { KjButtonComponent } from "@kouji-ui/components";
 import { KjPopoverContent, KjPopoverTrigger } from "@kouji-ui/core";
 
@@ -13,11 +13,11 @@ import { KjPopoverContent, KjPopoverTrigger } from "@kouji-ui/core";
 @Component({
   selector: "app-notification-center",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, NotificationCardComponent, KjButtonComponent, KjPopoverTrigger, KjPopoverContent],
+  imports: [OrrIconComponent, NotificationCardComponent, KjButtonComponent, KjPopoverTrigger, KjPopoverContent],
   template: `
     <div style="position:relative">
       <kj-button kjVariant="outline" kjPopoverTrigger #np="kjPopoverTrigger" title="Notifications">
-        <app-icon name="bell" size="sm" />
+        <orr-icon name="bell" size="sm" />
         @if (unread()) {
           <span
             class="tnum"
@@ -35,7 +35,7 @@ import { KjPopoverContent, KjPopoverTrigger } from "@kouji-ui/core";
             @if (unread()) {
               <!-- v2: the ACT path — the peek queue opens over the workspace -->
               <kj-button kjVariant="outline" style="margin-left:auto;color:var(--ui-ink)" (click)="np.controller.close(); workQueue()" title="Walk the pending queue · Alt+N">
-                <app-icon name="bolt" size="sm" />Work the queue · {{ unread() }}
+                <orr-icon name="bolt" size="sm" />Work the queue · {{ unread() }}
               </kj-button>
             }
             @if (items().length) {

@@ -1,8 +1,8 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from "@angular/core";
 import { Agent, AgentStatus, Project } from "../models";
 import { ProjectActionsService } from "../projects/project-actions.service";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
 import { mix } from "../utils";
 import { AgentRowComponent } from "./agent-row.component";
 import { KjButton } from "@kouji-ui/core";
@@ -19,7 +19,7 @@ const STATUS_PRIORITY: Record<AgentStatus, number> = {
 @Component({
   selector: "app-project-group",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, AgentRowComponent, KjButton],
+  imports: [OrrIconComponent, AgentRowComponent, KjButton],
   template: `
     @let p = project();
     <div style="margin-bottom:var(--sp-1)">
@@ -29,13 +29,13 @@ const STATUS_PRIORITY: Record<AgentStatus, number> = {
         (contextmenu)="ui.openMenu($event, projects.projectMenu(p.id))"
         style="display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-3) var(--sp-5);cursor:pointer;position:relative;margin:0 var(--sp-3);border-radius:var(--r-md)"
       >
-        <app-icon size="md" [name]="collapsed() ? 'chevron' : 'chevronD'" color="var(--ink-4)" />
+        <orr-icon size="md" [name]="collapsed() ? 'chevron' : 'chevronD'" color="var(--ink-4)" />
         <span
           [style.background]="mix(p.color, 82)"
           [style.border]="'1px solid ' + mix(p.color, 62)"
           style="width:19px;height:19px;flex:none;border-radius:5px;display:grid;place-items:center"
         >
-          <app-icon size="md" [name]="p.icon" [color]="p.color" />
+          <orr-icon size="md" [name]="p.icon" [color]="p.color" />
         </span>
         <span
           [style.color]="p.folderExists ? 'var(--ink)' : 'var(--ink-3)'"
@@ -43,7 +43,7 @@ const STATUS_PRIORITY: Record<AgentStatus, number> = {
           style="font-weight:var(--fw-medium)"
         >{{ p.name }}</span>
         @if (!p.folderExists) {
-          <app-icon size="md" name="flag" color="var(--st-blocked)" title="folder not found — right-click to relocate" />
+          <orr-icon size="md" name="flag" color="var(--st-blocked)" title="folder not found — right-click to relocate" />
         }
         @if (needs() > 0) {
           <span class="tnum" style="font-size:var(--fs-meta);font-weight:var(--fw-strong);color:var(--st-blocked)">{{ needs() }}!</span>
@@ -55,7 +55,7 @@ const STATUS_PRIORITY: Record<AgentStatus, number> = {
           (click)="spawnHere($event)"
           style="background:transparent;border:none;color:var(--ink-3);cursor:pointer;display:flex;padding:var(--sp-1);border-radius:4px;flex:none"
         >
-          <app-icon name="bolt" size="sm" />
+          <orr-icon name="bolt" size="sm" />
         </button>
       </div>
       @if (!collapsed()) {

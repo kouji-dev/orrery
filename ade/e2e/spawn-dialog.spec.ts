@@ -54,7 +54,7 @@ async function openSpawn(page: Page): Promise<void> {
 
 /** The four pickers in template order: project, branch, ticket, model. */
 const picker = (page: Page, i: number) =>
-  page.locator("app-spawn-modal app-select").nth(i).locator(".kj-select-trigger");
+  page.locator("app-spawn-modal orr-select").nth(i).locator(".kj-select-trigger");
 
 /** kouji portals the open listbox out of the modal, to the overlay container.
  *  Every picker keeps a panel mounted there, so match only the OPEN one. */
@@ -157,7 +157,7 @@ test("the header opens with the shared tinted icon square, and no worktree chip"
   // the same .head-icon square Add project uses — a bare glyph read as a
   // different class of dialog
   await expect(head.locator(".head-icon")).toBeVisible();
-  await expect(head.locator(".head-icon app-icon")).toBeVisible();
+  await expect(head.locator(".head-icon orr-icon")).toBeVisible();
   // the square is actually PAINTED — a .head-icon that resolved no accent
   // would pass the presence check above while still looking like a bare glyph
   const painted = await head.locator(".head-icon").evaluate((el) => {
@@ -200,7 +200,7 @@ test("Agent picker renders one equal tile per agent, badge stacked over the name
 
   const geom = await tiles.evaluateAll((els) =>
     els.map((el) => {
-      const badge = el.querySelector("app-tool-badge")!.getBoundingClientRect();
+      const badge = el.querySelector("orr-tool-badge")!.getBoundingClientRect();
       const label = el.querySelector(":scope > span")!.getBoundingClientRect();
       const box = el.getBoundingClientRect();
       return { w: Math.round(box.width), h: Math.round(box.height), badge: badge.bottom, label: label.top };

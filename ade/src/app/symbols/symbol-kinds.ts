@@ -1,5 +1,5 @@
 /**
- * Grammar kind → app-icon name (design orrery-v2 `SYM_KIND_ICON`, plus the
+ * Grammar kind → orr-icon name (design orrery-v2 `SYM_KIND_ICON`, plus the
  * kinds the tags.scm captures emit that the mockup did not list). Unknown
  * kinds fall back to the spark glyph, exactly as the design does.
  */

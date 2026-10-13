@@ -1,13 +1,11 @@
+import { OrrIconComponent, OrrPillComponent, OrrRingComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, inject, input } from "@angular/core";
 import { Agent, Project } from "../models";
 import { AgentActionsService } from "../agents/agent-actions.service";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { AgentWorkStore } from "../agents/agent-work.store";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
 import { DiagnosticsService } from "../shared/diagnostics.service";
-import { RingComponent } from "../shared/ring.component";
-import { StatusPillComponent } from "../shared/status-pill.component";
 import { fmtDur, mix, STATUS_META } from "../utils";
 import { MiniTermComponent } from "./mini-term.component";
 import { KjButtonComponent } from "@kouji-ui/components";
@@ -15,7 +13,7 @@ import { KjButtonComponent } from "@kouji-ui/components";
 @Component({
   selector: "app-agent-card",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RingComponent, StatusPillComponent, IconComponent, MiniTermComponent, KjButtonComponent],
+  imports: [OrrRingComponent, OrrPillComponent, OrrIconComponent, MiniTermComponent, KjButtonComponent],
   template: `
     @let ag = agent();
     <div
@@ -25,23 +23,23 @@ import { KjButtonComponent } from "@kouji-ui/components";
     >
       <div style="display:flex;align-items:flex-start;gap:var(--sp-5)">
         <div style="position:relative;flex:none" [class.working]="ag.working">
-          <app-ring [value]="ringValue()" [size]="36" [stroke]="3" [color]="meta().color" />
+          <orr-ring [value]="ringValue()" [size]="36" [stroke]="3" [color]="meta().color" />
           <span class="tnum" style="position:absolute;inset:0;display:grid;place-items:center;font-size:var(--fs-meta);color:var(--ink-2)">{{ centerLabel() }}</span>
         </div>
         <div style="flex:1;min-width:0">
           <div style="display:flex;align-items:center;gap:var(--sp-3);min-width:0">
             <h3 class="trunc" style="flex:0 1 auto">{{ ag.name }}</h3>
-            <app-status-pill [status]="ag.status" [filled]="true" style="flex:none" />
+            <orr-pill [state]="ag.status" style="flex:none">{{ meta().label }}</orr-pill>
           </div>
           <div style="font-size:var(--fs-meta);color:var(--ink-3);margin-top:var(--sp-1);display:flex;gap:var(--sp-3);align-items:center;min-width:0">
             @if (proj()) {
               <span [style.color]="proj()!.color" style="display:flex;align-items:center;gap:var(--sp-2);min-width:0;overflow:hidden">
-                <app-icon size="md" [name]="proj()!.icon" />
+                <orr-icon size="md" [name]="proj()!.icon" />
                 <span class="trunc">{{ proj()!.name }}</span>
               </span>
             }
             <span style="color:var(--ink-4);flex:none">·</span>
-            <app-icon size="md" name="branch" />
+            <orr-icon size="md" name="branch" />
             <span class="trunc">{{ ag.branch.replace('agent/', '') }}</span>
           </div>
         </div>
@@ -57,7 +55,7 @@ import { KjButtonComponent } from "@kouji-ui/components";
           [style.border]="'1px solid ' + mix('var(--st-blocked)', 70)"
           style="display:flex;gap:var(--sp-3);padding:var(--sp-3) var(--sp-4);border-radius:var(--r-sm)"
         >
-          <app-icon name="flag" size="sm" color="var(--st-blocked)" style="flex:none;margin-top:1px" />
+          <orr-icon name="flag" size="sm" color="var(--st-blocked)" style="flex:none;margin-top:1px" />
           <!-- single-line clamp keeps blocked cards the same height as the rest -->
           <span class="trunc" [title]="ag.blockReason" style="color:var(--code-del-ink);line-height:1.45">{{ ag.blockReason }}</span>
         </div>
@@ -66,40 +64,40 @@ import { KjButtonComponent } from "@kouji-ui/components";
       <app-mini-term [agentId]="ag.id" />
 
       <div class="tnum" style="display:flex;align-items:center;gap:var(--sp-5);color:var(--ink-3)">
-        <span style="display:flex;gap:var(--sp-2)"><app-icon size="md" name="file" />{{ ch().data.length }}</span>
+        <span style="display:flex;gap:var(--sp-2)"><orr-icon size="md" name="file" />{{ ch().data.length }}</span>
         @if (ch().status === 'loading') { <span style="opacity:.5" title="scanning…">·</span> }
         <span style="color:var(--code-add-ink)">+{{ totAdd() }}</span>
         <span style="color:var(--code-del-ink)">−{{ totDel() }}</span>
-        <span style="display:flex;gap:var(--sp-2)"><app-icon size="md" name="commit" />{{ ag.commits }}</span>
+        <span style="display:flex;gap:var(--sp-2)"><orr-icon size="md" name="commit" />{{ ag.commits }}</span>
         <span style="margin-left:auto;display:flex;gap:var(--sp-2);color:var(--ink-4)">
-          <app-icon size="md" name="clock" />{{ elapsed() ? fmt(elapsed()) : '—' }}
+          <orr-icon size="md" name="clock" />{{ elapsed() ? fmt(elapsed()) : '—' }}
         </span>
       </div>
 
       <div class="card-actions" style="display:flex;gap:var(--sp-3)" (click)="$event.stopPropagation()">
         @switch (ag.status) {
           @case ('done') {
-            <kj-button kjVariant="default" class="kj-center" [kjFullWidth]="true" (click)="agentActions.act(ag.id, 'merge')"><app-icon name="merge" size="sm" />Merge</kj-button>
+            <kj-button kjVariant="default" class="kj-center" [kjFullWidth]="true" (click)="agentActions.act(ag.id, 'merge')"><orr-icon name="merge" size="sm" />Merge</kj-button>
           }
           @case ('blocked') {
-            <kj-button kjVariant="default" class="kj-center" [kjFullWidth]="true" (click)="ui.openAgent(ag.id)"><app-icon name="chat" size="sm" />Answer</kj-button>
+            <kj-button kjVariant="default" class="kj-center" [kjFullWidth]="true" (click)="ui.openAgent(ag.id)"><orr-icon name="chat" size="sm" />Answer</kj-button>
           }
           @case ('queued') {
-            <kj-button kjVariant="outline" class="kj-center" [kjFullWidth]="true" (click)="agentActions.act(ag.id, 'start')"><app-icon name="play" size="sm" />Start now</kj-button>
+            <kj-button kjVariant="outline" class="kj-center" [kjFullWidth]="true" (click)="agentActions.act(ag.id, 'start')"><orr-icon name="play" size="sm" />Start now</kj-button>
           }
           @default {
             @if (ag.status === 'running') {
               <kj-button kjVariant="outline" class="kj-center" [kjFullWidth]="true" (click)="agentActions.act(ag.id, 'pause')">
-                <app-icon name="pause" size="sm" />Pause
+                <orr-icon name="pause" size="sm" />Pause
               </kj-button>
             } @else {
               <!-- Start/Resume + a visible Continue button that resumes the captured CLI session -->
               <kj-button kjVariant="outline" class="kj-center" [kjFullWidth]="true" (click)="agentActions.act(ag.id, ag.started ? 'resume' : 'start')">
-                <app-icon name="play" size="sm" />{{ ag.started ? 'Resume' : 'Start' }}
+                <orr-icon name="play" size="sm" />{{ ag.started ? 'Resume' : 'Start' }}
               </kj-button>
               @if (ag.sessionId) {
                 <kj-button class="fixed" kjVariant="outline" (click)="continueSession(ag.id)" [title]="'continue last session · ' + ag.tool + ' (' + ag.sessionId + ')'">
-                  <app-icon name="refresh" size="sm" />Continue
+                  <orr-icon name="refresh" size="sm" />Continue
                 </kj-button>
               }
             }
@@ -109,9 +107,9 @@ import { KjButtonComponent } from "@kouji-ui/components";
           <!-- .kj-icon, not kjSize="icon": that size step drops the control
                height (see styles.css) and rendered this glyph ~20px tall beside
                its 32px siblings. -->
-          <kj-button class="kj-icon" kjVariant="outline" (click)="diagnostics.openWorktree(ag.worktree)" title="Open worktree folder" kjAriaLabel="Open worktree folder"><app-icon name="folderOpen" size="sm" /></kj-button>
+          <kj-button class="kj-icon" kjVariant="outline" (click)="diagnostics.openWorktree(ag.worktree)" title="Open worktree folder" kjAriaLabel="Open worktree folder"><orr-icon name="folderOpen" size="sm" /></kj-button>
         }
-        <kj-button class="fixed" kjVariant="outline" (click)="ui.openAgent(ag.id)"><app-icon name="terminal" size="sm" />Open</kj-button>
+        <kj-button class="fixed" kjVariant="outline" (click)="ui.openAgent(ag.id)"><orr-icon name="terminal" size="sm" />Open</kj-button>
       </div>
     </div>
   `,

@@ -1,3 +1,4 @@
+import { OrrIconComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { Component, provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -8,8 +9,6 @@ import { BRIDGE } from "../data-source/bridge";
 import { DiagnosticsService } from "../shared/diagnostics.service";
 import { EditsStore } from "../stores/edits.store";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
-import { ToolBadgeComponent } from "../shared/tool-badge.component";
 import { TerminalComponent } from "./terminal.component";
 import { DiffViewComponent } from "./diff-view.component";
 import { FileViewComponent } from "./file-view.component";
@@ -19,9 +18,9 @@ import { PaneCtx, PaneLeaf } from "./pane-model";
 
 // Stubs — signal input.required components fail under JIT, and the real pane
 // bodies (xterm, codemirror) are irrelevant to the header buttons under test.
-@Component({ selector: "app-icon", template: "", inputs: ["name", "size", "px", "color"] })
+@Component({ selector: "orr-icon", template: "", inputs: ["name", "size", "px", "color"] })
 class IconStub {}
-@Component({ selector: "app-tool-badge", template: "", inputs: ["tool", "size"] })
+@Component({ selector: "orr-tool-badge", template: "", inputs: ["tool", "size"] })
 class ToolBadgeStub {}
 @Component({ selector: "app-terminal", template: "", inputs: ["agent"] })
 class TerminalStub {}
@@ -138,7 +137,7 @@ describe("PaneNodeComponent header actions", () => {
       ],
     });
     TestBed.overrideComponent(PaneNodeComponent, {
-      remove: { imports: [IconComponent, ToolBadgeComponent, TerminalComponent, DiffViewComponent, FileViewComponent, AgentGitViewComponent] },
+      remove: { imports: [OrrIconComponent, OrrToolBadgeComponent, TerminalComponent, DiffViewComponent, FileViewComponent, AgentGitViewComponent] },
       add: { imports: [IconStub, ToolBadgeStub, TerminalStub, DiffViewStub, FileViewStub, AgentGitViewStub] },
     });
   });

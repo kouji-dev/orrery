@@ -1,3 +1,4 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { Component, provideZonelessChangeDetection } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
@@ -5,7 +6,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Bridge, BRIDGE } from "../data-source/bridge";
 import { LibSrcStore } from "../extensions/libsrc.store";
 import { IndexStatus, LibSource, LibSrcStatus } from "../models";
-import { IconComponent } from "../shared/icon.component";
 import { UiStore } from "../ui/ui.store";
 import { IndexChipComponent } from "./index-chip.component";
 import { IndexStatusStore } from "./index-status.store";
@@ -20,8 +20,8 @@ beforeAll(() => {
 
 afterEach(() => TestBed.resetTestingModule());
 
-// app-icon uses signal inputs, which raw vitest JIT cannot wire (NG0950)
-@Component({ selector: "app-icon", template: "", inputs: ["name", "size", "px", "color", "cls"] })
+// orr-icon uses signal inputs, which raw vitest JIT cannot wire (NG0950)
+@Component({ selector: "orr-icon", template: "", inputs: ["name", "size", "px", "color", "cls"] })
 class IconStub {}
 
 const root = (over: Partial<IndexStatus> & { root: string }): IndexStatus => ({
@@ -76,7 +76,7 @@ async function setup(sources: LibSource[] = []): Promise<Setup> {
     providers: [provideZonelessChangeDetection(), { provide: BRIDGE, useValue: bridge }, { provide: UiStore, useValue: { flash: vi.fn() } }],
   });
   TestBed.overrideComponent(IndexChipComponent, {
-    remove: { imports: [IconComponent] },
+    remove: { imports: [OrrIconComponent] },
     add: { imports: [IconStub] },
   });
   TestBed.inject(IndexStatusStore);

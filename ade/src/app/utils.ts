@@ -244,14 +244,6 @@ export function toolMeta(id: string) {
   );
 }
 
-export const TOOL_GLYPH: Record<string, string> = {
-  claude: "✳",
-  codex: "◆",
-  cursor: "▸",
-  gemini: "✦",
-  pi: "π",
-};
-
 // color-mix helper to keep templates terse
 export function mix(color: string, transparentPct: number): string {
   return `color-mix(in oklch, ${color}, transparent ${transparentPct}%)`;

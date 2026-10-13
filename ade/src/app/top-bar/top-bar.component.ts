@@ -5,6 +5,7 @@ import {
   inject,
   signal,
 } from "@angular/core";
+import { OrrIconComponent, OrrDotComponent } from "@orrery/ui";
 import { Agent, MenuItem, Tab } from "../models";
 import { AgentActionsService } from "../agents/agent-actions.service";
 import { CommandRegistryService } from "../commands/command-registry.service";
@@ -15,8 +16,6 @@ import { SettingsStore } from "../settings/settings.store";
 import { ExtensionsStore } from "../extensions/extensions.store";
 import { DragService } from "../shared/drag.service";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
-import { StatusDotComponent } from "../shared/status-dot.component";
 import { treeAgentIds } from "../workspace/pane-model";
 import { TabCloseGuardService } from "../workspace/tab-close-guard.service";
 import { LogoComponent } from "./logo.component";
@@ -34,7 +33,7 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
 @Component({
   selector: "app-top-bar",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LogoComponent, IconComponent, StatusDotComponent, ReviewChipComponent, NotificationCenterComponent, WindowControlsComponent, VersionBadgeComponent, KjButtonComponent, KjKbdComponent, KjTabsComponent, KjTabListComponent, KjTabComponent, NeedsYouPillComponent],
+  imports: [LogoComponent, OrrIconComponent, OrrDotComponent, ReviewChipComponent, NotificationCenterComponent, WindowControlsComponent, VersionBadgeComponent, KjButtonComponent, KjKbdComponent, KjTabsComponent, KjTabListComponent, KjTabComponent, NeedsYouPillComponent],
   template: `
     <header
       data-tauri-drag-region
@@ -70,7 +69,7 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
       @if (deck.face() === 'deck') {
         <!-- App-01: in the deck the strip is a crumb — the deck, its agents, who needs you -->
         <div class="tab-strip deck-crumb" data-tauri-drag-region data-testid="deck-crumb" style="display:flex;align-items:center;gap:var(--sp-4);flex:1;min-width:0;overflow:hidden;padding:0 var(--sp-6);color:var(--ink-3);white-space:nowrap">
-          <app-icon name="layers" size="sm" color="var(--ui-ink)" />
+          <orr-icon name="layers" size="sm" color="var(--ui-ink)" />
           <span style="color:var(--ink)">Deck</span>
           <span class="tnum">{{ deck.cards().length }} agents</span>
           @if (needsCount()) { <span aria-hidden="true">·</span> }
@@ -126,36 +125,36 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
             }
 
             @if (isOrch) {
-              <app-icon name="layers" size="sm" [color]="active ? 'var(--ui-ink)' : null" />
+              <orr-icon name="layers" size="sm" [color]="active ? 'var(--ui-ink)' : null" />
               <span>Orchestrator</span>
             } @else if (tab.kind === 'backlog') {
-              <app-icon name="layers" size="sm" [color]="active ? 'var(--ui-ink)' : null" />
+              <orr-icon name="layers" size="sm" [color]="active ? 'var(--ui-ink)' : null" />
               <span>Backlog</span>
             } @else if (tab.kind === 'chat') {
               <!-- platform plan 05: a chat on the harness (local node or relay) -->
-              <app-icon name="chat" size="sm" [color]="active ? 'var(--ui-ink)' : null" />
+              <orr-icon name="chat" size="sm" [color]="active ? 'var(--ui-ink)' : null" />
               <span class="trunc" style="max-width: round(calc(160px * var(--density)), 1px)">{{ tab.chat ? (tab.chat.address === 'new' ? 'New session' : tab.chat.address) : 'Chat' }}</span>
             } @else if (tab.kind === 'ticket') {
-              <app-icon name="file" size="sm" [color]="active ? 'var(--ui-ink)' : null" />
+              <orr-icon name="file" size="sm" [color]="active ? 'var(--ui-ink)' : null" />
               <span class="trunc" style="max-width: round(calc(140px * var(--density)), 1px)">{{ ticketTabLabel(tab) }}</span>
             } @else if (tab.kind === 'project') {
               <!-- v2 project tab: project chip where an agent tab has a status dot -->
               @let pp = projects.projectOf(tab.projectId ?? '');
               @if (pp) {
                 <span [style.background]="mixc(pp.color, 82)" [style.border]="'1px solid ' + mixc(pp.color, 62)" style="width:var(--sp-7);height:var(--sp-7);flex:none;border-radius:4px;display:grid;place-items:center">
-                  <app-icon [name]="pp.icon" size="sm" [color]="pp.color" />
+                  <orr-icon [name]="pp.icon" size="sm" [color]="pp.color" />
                 </span>
               }
               <span>{{ pp?.name ?? 'project' }}</span>
               <span class="chip tnum" style="padding:0 var(--sp-3)">{{ pp?.branch ?? 'main' }}</span>
             } @else if (isGroup) {
-              <app-icon name="columns" size="sm" [color]="active ? 'var(--ui-ink)' : 'var(--ink-3)'" />
+              <orr-icon name="columns-3" size="sm" [color]="active ? 'var(--ui-ink)' : 'var(--ink-3)'" />
               <span style="display:flex;gap:var(--sp-1)">
-                @for (a of tas.slice(0, 3); track a.id) { <app-status-dot [status]="a.status" /> }
+                @for (a of tas.slice(0, 3); track a.id) { <orr-dot [state]="a.status" [pulse]="(a.status) === 'running'" /> }
               </span>
               <span>{{ tas[0]?.name }} <span style="color:var(--ink-4)">+{{ ids.length - 1 }}</span></span>
             } @else {
-              <app-status-dot [status]="tas[0] ? tas[0].status : 'idle'" />
+              <orr-dot [state]="tas[0] ? tas[0].status : 'idle'" [pulse]="(tas[0] ? tas[0].status : 'idle') === 'running'" />
               @if (proj) {
                 <span [style.background]="proj.color" [title]="proj.name" style="width:var(--sp-3);height:var(--sp-3);border-radius:2px;flex:none"></span>
               }
@@ -170,14 +169,14 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
                 kjAriaLabel="Close tab"
                 style="display:flex;margin-left:var(--sp-1);--kj-button-padding-x:1px;--kj-button-padding-y:1px;--kj-button-height:auto;--kj-button-radius:3px"
               >
-                <app-icon name="x" size="sm" />
+                <orr-icon name="x" size="sm" />
               </kj-button>
             }
           </div>
         }
         @if (agentTabCount() >= 2) {
           <div style="display:flex;align-items:center;gap:var(--sp-3);padding:0 var(--sp-6);color:var(--ink-4);white-space:nowrap">
-            <app-icon size="md" name="columns" />drag a tab onto another to tile them
+            <orr-icon size="md" name="columns-3" />drag a tab onto another to tile them
           </div>
         }
       </div>
@@ -188,7 +187,7 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
            scrolling strip so overflowing tabs never push it away. -->
       <kj-button class="tb-search" kjVariant="outline" (click)="commands.open('search')" [title]="'Search Everywhere · ' + searchKbd" kjAriaLabel="Search Everywhere"
         style="display:flex;align-items:center;padding:0 var(--sp-6);flex:none">
-        <app-icon name="search" size="sm" />
+        <orr-icon name="search" size="sm" />
         @for (k of searchKeys; track $index) {
           <kj-kbd>{{ k }}</kj-kbd>
         }
@@ -229,23 +228,23 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
               [title]="running ? 'Pause all agents' : 'Run all agents'"
               [kjAriaLabel]="running ? 'Pause all' : 'Run all'"
             >
-              <app-icon [name]="running ? 'pause' : 'play'" size="sm" />
+              <orr-icon [name]="running ? 'pause' : 'play'" size="sm" />
             </kj-button>
             <span class="pill-div"></span>
             <kj-button kjSize="icon" kjVariant="ghost" class="pill-seg" (click)="ui.toggleTheme()" title="Toggle theme" kjAriaLabel="Toggle theme">
-              <app-icon [name]="ui.tweaks().theme === 'dark' ? 'sun' : 'moon'" size="sm" />
+              <orr-icon [name]="ui.tweaks().theme === 'dark' ? 'sun' : 'moon'" size="sm" />
             </kj-button>
             <span class="pill-div"></span>
             <!-- Extensions sits immediately left of the gear, behind the same
                  hairline. The dot is the Settings update dot (amber, glow):
                  updates available OR a restart pending. -->
             <kj-button kjSize="icon" kjVariant="ghost" class="pill-seg tb-extensions" (click)="extensions.openModal()" [title]="extensionsTitle" kjAriaLabel="Extensions">
-              <app-icon name="puzzle" size="sm" />
+              <orr-icon name="puzzle" size="sm" />
               @if (extensions.dot()) { <span class="ext-dot" [title]="extensions.restartPending() ? 'Restart pending' : 'Updates available'"></span> }
             </kj-button>
             <span class="pill-div"></span>
             <kj-button kjVariant="ghost" class="pill-seg tb-settings" (click)="settings.openModal()" title="Settings" kjAriaLabel="Settings">
-              <app-icon name="settings" size="sm" />
+              <orr-icon name="settings" size="sm" />
               @if (settings.updateKnown()) { <span class="tb-upd-dot" title="Update available"></span> }
             </kj-button>
           </div>
@@ -513,7 +512,7 @@ export class TopBarComponent {
       onClick: () => this.ui.detachAgent(tab.id, a.id),
     }));
     items.push({ sep: true });
-    items.push({ label: "Ungroup all", icon: "columns", accent: "var(--ui-ink)", onClick: () => this.ui.ungroupTab(tab.id) });
+    items.push({ label: "Ungroup all", icon: "columns-3", accent: "var(--ui-ink)", onClick: () => this.ui.ungroupTab(tab.id) });
     items.push({ label: "Close group", icon: "x", danger: true, onClick: () => this.closeGuard.requestClose(tab.id) });
     this.ui.openMenu(e, items);
   }

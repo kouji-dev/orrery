@@ -103,7 +103,7 @@ test("file-tab right-click menu: icon-led items, Close All to the Right works", 
   await expect(items.nth(0)).toContainText("Close");
   await expect(items.nth(1)).toBeDisabled(); // nothing to the left of the first tab
   // every item leads with an icon
-  await expect(menu.locator(".menu-item app-icon")).toHaveCount(4);
+  await expect(menu.locator(".menu-item orr-icon")).toHaveCount(4);
 
   await items.nth(2).click(); // Close All to the Right
   await expect(page.locator(".file-tab")).toHaveCount(1);

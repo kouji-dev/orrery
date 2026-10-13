@@ -5,11 +5,11 @@ import {
   inject,
   signal,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import { Ticket, TicketStatus } from "../models";
 import { TicketsStore } from "../stores/tickets.store";
 import { UiStore } from "../ui/ui.store";
 import { ProjectActionsService } from "../projects/project-actions.service";
-import { IconComponent } from "../shared/icon.component";
 import { TicketCardComponent } from "./ticket-card.component";
 import { TagChipComponent } from "./tag-chip.component";
 import { TagFilterComponent } from "./tag-filter.component";
@@ -30,7 +30,7 @@ const COLS: ColDef[] = [
 @Component({
   selector: "app-backlog",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, TicketCardComponent, TagChipComponent, TagFilterComponent, KjButtonComponent, KjBadgeComponent, KjEmptyStateComponent, KjEmptyStateActionsComponent, KjEmptyStateDescriptionComponent, KjEmptyStateIconComponent, KjEmptyStateTitleComponent],
+  imports: [OrrIconComponent, TicketCardComponent, TagChipComponent, TagFilterComponent, KjButtonComponent, KjBadgeComponent, KjEmptyStateComponent, KjEmptyStateActionsComponent, KjEmptyStateDescriptionComponent, KjEmptyStateIconComponent, KjEmptyStateTitleComponent],
   template: `
     <div style="display:flex;flex-direction:column;min-height:0;background:var(--panel-2)">
       <!-- header -->
@@ -45,9 +45,9 @@ const COLS: ColDef[] = [
           <!-- project filter dropdown -->
           <div style="position:relative">
             <kj-button kjVariant="outline" style="--kj-button---kj-button-fg: var(--ink-2)" (click)="filterOpen.set(!filterOpen())">
-              <app-icon name="folder" size="sm" color="var(--ink-3)" />
+              <orr-icon name="folder" size="sm" color="var(--ink-3)" />
               {{ filterLabel() }}
-              <app-icon name="chevronD" size="sm" color="var(--ink-4)" />
+              <orr-icon name="chevronD" size="sm" color="var(--ink-4)" />
             </kj-button>
             @if (filterOpen()) {
               <div
@@ -62,7 +62,7 @@ const COLS: ColDef[] = [
                     [style.color]="activeFilter() === p.id ? 'var(--ink)' : 'var(--ink-2)'"
                     style="display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-3) var(--sp-4);border-radius:var(--r-sm);cursor:pointer"
                   >
-                    <app-icon [name]="p.icon" size="sm" [color]="p.color" />
+                    <orr-icon [name]="p.icon" size="sm" [color]="p.color" />
                     {{ p.name }}
                   </div>
                 }
@@ -76,7 +76,7 @@ const COLS: ColDef[] = [
             (selectedChange)="tagSel.set($event)"
           />
           <kj-button kjVariant="default" (click)="ui.openTicketDraft()">
-            <app-icon name="plus" size="sm" />New ticket
+            <orr-icon name="plus" size="sm" />New ticket
           </kj-button>
         </div>
       </div>
@@ -102,7 +102,7 @@ const COLS: ColDef[] = [
           <kj-empty-state style="min-height:100%;--kj-empty-state-gap:var(--sp-6);--kj-empty-state-padding-y:var(--sp-11);--kj-empty-state-padding-x:var(--sp-8)">
             <kj-empty-state-icon>
               <span class="glyph-plate" style="width:52px;height:52px;border-radius:14px">
-                <app-icon name="layers" size="lg" color="var(--ui-ink)" />
+                <orr-icon name="layers" size="lg" color="var(--ui-ink)" />
               </span>
             </kj-empty-state-icon>
             <kj-empty-state-title>No tickets yet</kj-empty-state-title>
@@ -113,7 +113,7 @@ const COLS: ColDef[] = [
             </kj-empty-state-description>
             <kj-empty-state-actions>
               <kj-button kjVariant="default" (click)="ui.openTicketDraft()">
-                <app-icon name="plus" size="sm" />New ticket
+                <orr-icon name="plus" size="sm" />New ticket
               </kj-button>
             </kj-empty-state-actions>
           </kj-empty-state>
@@ -158,7 +158,7 @@ const COLS: ColDef[] = [
                     (click)="ui.openTicketDraft()"
                     style="display:flex;justify-content:center;align-items:center;gap:var(--sp-3);padding:var(--sp-4);border-radius:var(--r-md);border:1px dashed var(--hair-2);color:var(--ink-3);font-size:var(--fs-meta);background:transparent;cursor:pointer"
                   >
-                    <app-icon name="plus" size="sm" />New ticket
+                    <orr-icon name="plus" size="sm" />New ticket
                   </button>
                 } @else if (!colTickets.length) {
                   <div style="padding:var(--sp-6);text-align:center;color:var(--ink-4);border:1px dashed var(--hair);border-radius:var(--r-md)">empty</div>

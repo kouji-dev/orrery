@@ -1,9 +1,8 @@
+import { OrrIconComponent, OrrDotComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, inject, input } from "@angular/core";
 import { Agent, AgentStatus } from "../models";
 import { AgentWorkStore } from "../agents/agent-work.store";
 import { UiStore } from "../ui/ui.store";
-import { IconComponent } from "../shared/icon.component";
-import { StatusDotComponent } from "../shared/status-dot.component";
 import { STATUS_META } from "../utils";
 import { KjBadgeComponent } from "@kouji-ui/components";
 
@@ -16,7 +15,7 @@ interface Col {
 @Component({
   selector: "app-kanban-view",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [StatusDotComponent, IconComponent, KjBadgeComponent],
+  imports: [OrrDotComponent, OrrIconComponent, KjBadgeComponent],
   template: `
     <!-- columns keep a readable floor; past that the overview body scrolls sideways -->
     <div style="display:grid;grid-template-columns:repeat(4,minmax(180px,1fr));gap:var(--sp-6);padding:var(--sp-7);align-items:start;min-height:0">
@@ -34,7 +33,7 @@ interface Col {
               style="padding:var(--sp-5);cursor:pointer;display:flex;flex-direction:column;gap:var(--sp-3)"
             >
               <div style="display:flex;align-items:center;gap:var(--sp-3)">
-                <app-status-dot [status]="ag.status" />
+                <orr-dot [state]="ag.status" [pulse]="(ag.status) === 'running'" />
                 <h4>{{ ag.name }}</h4>
               </div>
               <!-- two-line clamp keeps kanban cards a uniform height -->
@@ -43,7 +42,7 @@ interface Col {
                 <div class="activity"></div>
               }
               <div class="tnum" style="display:flex;align-items:center;gap:var(--sp-4);color:var(--ink-3)">
-                <app-icon size="sm" name="branch" />
+                <orr-icon size="sm" name="branch" />
                 <span class="trunc">{{ ag.branch.replace('agent/', '') }}</span>
                 <span style="margin-left:auto;color:var(--code-add-ink)">+{{ add(ag) }}</span>
               </div>

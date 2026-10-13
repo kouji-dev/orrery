@@ -35,11 +35,3 @@ minimumReleaseAgeExclude:
   - '@ag-ui/encoder@1.0.0'
   - '@ag-ui/proto@1.0.0'
 
-# lucide-angular@1.0.0 (latest) declares a peer range of "13.x - 21.x", which
-# Angular 22 falls outside of. The library itself is version-agnostic at runtime.
-# TEMPORARY: Phase 3 replaces it with kouji-ui's provideLucideIcons(), after
-# which this block should be deleted.
-peerDependencyRules:
-  allowedVersions:
-    'lucide-angular>@angular/core': '22'
-    'lucide-angular>@angular/common': '22'

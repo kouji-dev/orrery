@@ -8,7 +8,7 @@ import { ChangeDetectionStrategy, Component, input } from "@angular/core";
       <div style="display:flex;align-items:baseline;gap:var(--sp-3)">
         <span class="disp tnum" [style.color]="color() || 'var(--ink)'" style="font-size:var(--fs-2xl);font-weight:var(--fw-medium);line-height:1">{{ n() }}</span>
         @if (pulse()) {
-          <span class="dot running" [style.background]="color()"></span>
+          <span class="o-dot o-dot--running o-dot--pulse" [style.background]="color()"></span>
         }
       </div>
       <span class="up" style="color:var(--ink-3);white-space:nowrap">{{ label() }}</span>

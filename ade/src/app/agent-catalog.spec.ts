@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_RATES } from "./cost/estimate.service";
 import { AGENT_TOOLS, defaultEffortFor, effortLevelsFor, modelOption } from "./data";
-import { TOOL_ICON } from "./shared/tool-icons";
-import { TOOL_GLYPH, toolMeta } from "./utils";
+import { TOOL_GLYPHS, TOOL_ICONS } from "@orrery/ui";
+import { toolMeta } from "./utils";
 
 /** The agent-tool catalog is the single source the spawn modal, the settings
  *  modal and the tool badge all read — an entry is "registered" only when every
@@ -41,8 +41,8 @@ describe("agent tool catalog", () => {
   });
 
   it("resolves pi's badge: drawn π glyph on a neutral (non-brand) accent", () => {
-    expect(TOOL_ICON["pi"]).toMatch(/^M[\d.]/);
-    expect(TOOL_GLYPH["pi"]).toBe("π");
+    expect(TOOL_ICONS["pi"]).toMatch(/^M[\d.]/);
+    expect(TOOL_GLYPHS["pi"]).toBe("π");
     // pi ships no brand mark or colour, so the accent is the neutral ink token
     expect(toolMeta("pi").accent).toBe("var(--tool-pi)");
   });
@@ -55,7 +55,7 @@ describe("agent tool catalog", () => {
 
   it("keeps every tool's badge lookup resolvable", () => {
     for (const t of AGENT_TOOLS) {
-      expect(TOOL_ICON[t.id], `icon for ${t.id}`).toBeTruthy();
+      expect(TOOL_ICONS[t.id], `icon for ${t.id}`).toBeTruthy();
       expect(toolMeta(t.id).name).toBe(t.name);
     }
   });

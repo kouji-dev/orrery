@@ -1,3 +1,4 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { NgTemplateOutlet } from "@angular/common";
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal, ViewEncapsulation } from "@angular/core";
 import {
@@ -24,7 +25,6 @@ import { SetRowComponent } from "../modals/settings-modal.component";
 import { ExtPack, LspServer } from "../models";
 import { fmtMem } from "../utils";
 import { settingsDefaults, SettingsStore } from "../settings/settings.store";
-import { IconComponent } from "../shared/icon.component";
 import { ExtSection, ExtensionsStore, isExtUpdate } from "./extensions.store";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -59,7 +59,7 @@ function fmtMb(bytes: number): string {
   encapsulation: ViewEncapsulation.None,
   imports: [
     NgTemplateOutlet,
-    IconComponent,
+    OrrIconComponent,
     SetRowComponent,
     KjBadgeComponent,
     KjButtonComponent,
@@ -85,7 +85,7 @@ function fmtMb(bytes: number): string {
       <!-- nav -->
       <nav class="set-nav">
         <div class="set-brand">
-          <span class="gi glyph-plate"><app-icon name="puzzle" size="sm" /></span>
+          <span class="gi glyph-plate"><orr-icon name="puzzle" size="sm" /></span>
           <div style="min-width:0">
             <h1 class="bt">Extensions</h1>
             <p class="bs">Grammars and servers</p>
@@ -94,13 +94,13 @@ function fmtMb(bytes: number): string {
         <kj-list class="set-nav-list" as="ul" [arrowNavigation]="true" [hoverable]="true" ariaLabel="Extension sections">
           @for (sec of sections; track sec.id) {
             <kj-list-item class="set-nav-item" [active]="store.section() === sec.id" (click)="selectSection(sec.id)">
-              <app-icon [name]="sec.icon" size="sm" />
+              <orr-icon [name]="sec.icon" size="sm" />
               <span class="lb trunc">{{ sec.label }}</span>
               @if (sec.id === 'updates' && store.updateCount() > 0) { <span class="ext-count">{{ store.updateCount() }}</span> }
             </kj-list-item>
           }
         </kj-list>
-        <div class="set-nav-foot"><app-icon name="server" size="sm" />{{ runningCount() }} running · {{ packCount() }} packs</div>
+        <div class="set-nav-foot"><orr-icon name="server" size="sm" />{{ runningCount() }} running · {{ packCount() }} packs</div>
       </nav>
 
       <!-- main -->
@@ -110,7 +110,7 @@ function fmtMb(bytes: number): string {
             <h2 class="ht">{{ current().label }}</h2>
             <p class="hs">{{ current().sub }}</p>
           </div>
-          <kj-button kjSize="icon" class="set-x" kjAriaLabel="Close extensions" (click)="close()"><app-icon name="x" size="sm" /></kj-button>
+          <kj-button kjSize="icon" class="set-x" kjAriaLabel="Close extensions" (click)="close()"><orr-icon name="x" size="sm" /></kj-button>
         </div>
 
         <div class="set-body">
@@ -119,10 +119,10 @@ function fmtMb(bytes: number): string {
             @case ("grammars") {
               @if (!store.grammars().length) {
                 <div class="ext-empty">
-                  <app-icon name="code" size="lg" />
+                  <orr-icon name="code" size="lg" />
                   <span class="h">No grammar packs installed</span>
                   <span>Files open as plain text until a grammar for their language is added.</span>
-                  <kj-button kjVariant="outline" (click)="store.refresh()"><app-icon name="search" size="sm" />Browse registry</kj-button>
+                  <kj-button kjVariant="outline" (click)="store.refresh()"><orr-icon name="search" size="sm" />Browse registry</kj-button>
                 </div>
               } @else {
                 <div class="set-grp">
@@ -161,10 +161,10 @@ function fmtMb(bytes: number): string {
               </div>
               @if (!serversEnabled().length) {
                 <div class="ext-empty">
-                  <app-icon name="server" size="lg" />
+                  <orr-icon name="server" size="lg" />
                   <span class="h">No language servers enabled</span>
                   <span>The symbol index still answers go-to-definition; servers add references, hovers and diagnostics.</span>
-                  <kj-button kjVariant="outline" (click)="store.refresh()"><app-icon name="search" size="sm" />Browse registry</kj-button>
+                  <kj-button kjVariant="outline" (click)="store.refresh()"><orr-icon name="search" size="sm" />Browse registry</kj-button>
                 </div>
               } @else {
                 <div class="set-grp">
@@ -197,7 +197,7 @@ function fmtMb(bytes: number): string {
             @case ("updates") {
               @if (!store.updates().length) {
                 <div class="ext-empty">
-                  <app-icon name="check" size="lg" />
+                  <orr-icon name="check" size="lg" />
                   <span class="h">Everything is up to date</span>
                   <span>Registry checked {{ ago() }}.</span>
                 </div>
@@ -219,16 +219,16 @@ function fmtMb(bytes: number): string {
               <span class="fl"><kj-spinner kjSize="xs" kjAriaLabel="Refreshing the registry" />registry · refreshing…</span>
             }
             @case ("offline") {
-              <span class="fl ext-off"><app-icon name="warn" size="sm" />registry offline — showing the cached list</span>
-              <kj-button class="reset-all" kjVariant="quiet" (click)="store.refresh()"><app-icon name="refresh" size="sm" />Retry</kj-button>
+              <span class="fl ext-off"><orr-icon name="warn" size="sm" />registry offline — showing the cached list</span>
+              <kj-button class="reset-all" kjVariant="quiet" (click)="store.refresh()"><orr-icon name="refresh" size="sm" />Retry</kj-button>
             }
             @default {
               <span class="fl" [title]="store.view()?.registryUrl ?? ''"><span class="fd"></span>{{ registryLabel() }} · updated {{ ago() }}</span>
-              <kj-button class="reset-all" kjVariant="quiet" (click)="store.refresh()"><app-icon name="refresh" size="sm" />Refresh</kj-button>
+              <kj-button class="reset-all" kjVariant="quiet" (click)="store.refresh()"><orr-icon name="refresh" size="sm" />Refresh</kj-button>
             }
           }
           <span class="sp"></span>
-          <kj-button kjVariant="default" (click)="close()"><app-icon name="check" size="sm" />Done</kj-button>
+          <kj-button kjVariant="default" (click)="close()"><orr-icon name="check" size="sm" />Done</kj-button>
         </div>
       </div>
     </div>
@@ -241,7 +241,7 @@ function fmtMb(bytes: number): string {
       <div class="ext-row" [class.dim]="(p.installed && !p.enabled && !runtime) || st === 'incompatible'" [class.err]="st === 'error'"
         [attr.data-ext-id]="p.id" [attr.data-state]="st">
         <div class="ext-top">
-          <span class="ext-ic"><app-icon [name]="runtime ? 'cube' : 'code'" size="sm" /></span>
+          <span class="ext-ic"><orr-icon [name]="runtime ? 'cube' : 'code'" size="sm" /></span>
           <div class="ext-id">
             <div class="ext-name">{{ p.name }}
               @if ((st === 'installed' || st === 'pendingRestart') && p.installedVersion) {
@@ -263,7 +263,7 @@ function fmtMb(bytes: number): string {
           <div class="ext-act">
             @switch (st) {
               @case ("available") {
-                <kj-button kjVariant="default" [kjDisabled]="store.busy().has(p.id)" (click)="store.install(p.id)"><app-icon name="download" size="sm" />Install</kj-button>
+                <kj-button kjVariant="default" [kjDisabled]="store.busy().has(p.id)" (click)="store.install(p.id)"><orr-icon name="download" size="sm" />Install</kj-button>
               }
               @case ("installed") {
                 @if (!runtime) {
@@ -272,10 +272,10 @@ function fmtMb(bytes: number): string {
                 <ng-container *ngTemplateOutlet="uninstall; context: { $implicit: p }" />
               }
               @case ("update") {
-                <kj-button kjVariant="default" [kjDisabled]="store.busy().has(p.id)" (click)="store.install(p.id)"><app-icon name="refresh" size="sm" />Update</kj-button>
+                <kj-button kjVariant="default" [kjDisabled]="store.busy().has(p.id)" (click)="store.install(p.id)"><orr-icon name="refresh" size="sm" />Update</kj-button>
               }
               @case ("error") {
-                <kj-button kjVariant="outline" [kjDisabled]="store.busy().has(p.id)" (click)="store.install(p.id)"><app-icon name="refresh" size="sm" />Retry</kj-button>
+                <kj-button kjVariant="outline" [kjDisabled]="store.busy().has(p.id)" (click)="store.install(p.id)"><orr-icon name="refresh" size="sm" />Retry</kj-button>
               }
               @case ("pendingRestart") {
                 <kj-button class="ext-link" kjVariant="quiet" (click)="store.restartNow()">Restart now</kj-button>
@@ -294,7 +294,7 @@ function fmtMb(bytes: number): string {
       <div class="ext-row" [class.dim]="(p.installed && !p.enabled) || st === 'incompatible'" [class.err]="st === 'error' || hasCrash(inst)"
         [attr.data-ext-id]="p.id" [attr.data-state]="st">
         <div class="ext-top">
-          <span class="ext-ic"><app-icon name="server" size="sm" /></span>
+          <span class="ext-ic"><orr-icon name="server" size="sm" /></span>
           <div class="ext-id">
             <div class="ext-name">{{ p.name }}
               @if (p.installed && p.installedVersion && st !== 'update') {
@@ -315,20 +315,20 @@ function fmtMb(bytes: number): string {
           <div class="ext-act">
             @switch (st) {
               @case ("available") {
-                <kj-button kjVariant="default" [kjDisabled]="store.busy().has(p.id)" (click)="store.install(p.id)"><app-icon name="download" size="sm" />{{ installLabel(p) }}</kj-button>
+                <kj-button kjVariant="default" [kjDisabled]="store.busy().has(p.id)" (click)="store.install(p.id)"><orr-icon name="download" size="sm" />{{ installLabel(p) }}</kj-button>
               }
               @case ("update") {
-                <kj-button kjVariant="default" [kjDisabled]="store.busy().has(p.id)" (click)="store.install(p.id)"><app-icon name="refresh" size="sm" />Update</kj-button>
+                <kj-button kjVariant="default" [kjDisabled]="store.busy().has(p.id)" (click)="store.install(p.id)"><orr-icon name="refresh" size="sm" />Update</kj-button>
               }
               @case ("error") {
-                <kj-button kjVariant="outline" [kjDisabled]="store.busy().has(p.id)" (click)="store.install(p.id)"><app-icon name="refresh" size="sm" />Retry</kj-button>
+                <kj-button kjVariant="outline" [kjDisabled]="store.busy().has(p.id)" (click)="store.install(p.id)"><orr-icon name="refresh" size="sm" />Retry</kj-button>
               }
               @case ("pendingRestart") {
                 <kj-button class="ext-link" kjVariant="quiet" (click)="store.restartNow()">Restart now</kj-button>
               }
             }
             @if (p.installed && inst.length >= 2) {
-              <kj-button kjVariant="outline" [kjDisabled]="lsp.busy().has('*')" (click)="lsp.stopPack(p.id)"><app-icon name="stop" size="sm" />Stop all</kj-button>
+              <kj-button kjVariant="outline" [kjDisabled]="lsp.busy().has('*')" (click)="lsp.stopPack(p.id)"><orr-icon name="stop" size="sm" />Stop all</kj-button>
             }
             @if (p.installed && st !== 'downloading') {
               <span class="ext-enabled">Enabled<kj-toggle class="set-tgl" appearance="switch" size="sm" [ariaLabel]="'Enable ' + p.name" [pressed]="p.enabled" [disabled]="store.busy().has(p.id)" (pressedChange)="store.setEnabled(p.id, $event)" /></span>
@@ -340,7 +340,7 @@ function fmtMb(bytes: number): string {
              runs from (after). System copies only count with the toggle on. -->
         @if (!p.installed && st !== 'downloading' && st !== 'error') {
           <div class="ext-line ext-bundle">
-            <app-icon name="cube" size="sm" /><span class="lb">bundled ·</span>
+            <orr-icon name="cube" size="sm" /><span class="lb">bundled ·</span>
             @if (bundleIncludes(p); as deps) { <span>includes {{ deps }}</span><span>·</span> }
             <span class="mono tnum">{{ sizeLabel(bundledSize(p)) }}</span>
           </div>
@@ -348,25 +348,25 @@ function fmtMb(bytes: number): string {
         @if (p.detection; as d) {
           @switch (detectionLine(p, d)) {
             @case ("bundled") {
-              <div class="ext-line"><app-icon name="check" size="sm" /><span class="lb">bundled ·</span><span class="mono tnum" [title]="d.path ?? ''">v{{ p.installedVersion }}</span></div>
+              <div class="ext-line"><orr-icon name="check" size="sm" /><span class="lb">bundled ·</span><span class="mono tnum" [title]="d.path ?? ''">v{{ p.installedVersion }}</span></div>
             }
             @case ("system") {
               <div class="ext-line" [class.warn]="d.status === 'missing'">
-                <app-icon [name]="d.status === 'missing' ? 'warn' : d.status === 'configured' ? 'settings' : 'check'" size="sm" />
+                <orr-icon [name]="d.status === 'missing' ? 'warn' : d.status === 'configured' ? 'settings' : 'check'" size="sm" />
                 @switch (d.status) {
                   @case ("found") { <span class="lb">found ·</span><span class="mono">{{ d.path }}</span> }
                   @case ("configured") { <span class="lb">configured ·</span><span class="mono">{{ d.path }}</span> }
                   @case ("missing") { <span>not found — install or <kj-button class="ext-link" kjVariant="quiet" (click)="store.locate(p.id)">Locate…</kj-button></span> }
                 }
                 <span class="sp"></span>
-                <kj-button kjVariant="outline" (click)="store.locate(p.id)"><app-icon name="crosshair" size="sm" />Locate…</kj-button>
+                <kj-button kjVariant="outline" (click)="store.locate(p.id)"><orr-icon name="crosshair" size="sm" />Locate…</kj-button>
               </div>
             }
             @case ("ignored") {
-              <div class="ext-line mute" [title]="d.path ?? ''"><app-icon name="lock" size="sm" /><span>system copy ignored — enable ‘Use system servers’</span></div>
+              <div class="ext-line mute" [title]="d.path ?? ''"><orr-icon name="lock" size="sm" /><span>system copy ignored — enable ‘Use system servers’</span></div>
             }
           }
-          @if (d.hint && detectionLine(p, d) !== null) { <div class="ext-line warn"><app-icon name="warn" size="sm" /><span>{{ d.hint }}</span></div> }
+          @if (d.hint && detectionLine(p, d) !== null) { <div class="ext-line warn"><orr-icon name="warn" size="sm" /><span>{{ d.hint }}</span></div> }
         }
         <!-- live instances (M3): one sub-row per project; past three, a
              one-line summary that expands -->
@@ -374,13 +374,13 @@ function fmtMb(bytes: number): string {
           <div class="ext-insts">
             @if (inst.length > 3 && !expanded().has(p.id)) {
               <button kjButton type="button" class="ext-inst sum" (click)="toggleExpanded(p.id)">
-                <app-icon name="layers" size="sm" /><span class="pj">{{ instSummary(inst) }}</span><span class="sp"></span><span class="more">expand<app-icon name="chevronD" size="sm" /></span>
+                <orr-icon name="layers" size="sm" /><span class="pj">{{ instSummary(inst) }}</span><span class="sp"></span><span class="more">expand<orr-icon name="chevronD" size="sm" /></span>
               </button>
             } @else {
               @for (i of inst; track i.id) {
                 @let live = liveOf(i);
                 <div class="ext-inst" [class.dim]="i.state === 'idle' || i.state === 'stopped'" [class.err]="i.state === 'crashed' || i.state === 'missing'" [attr.data-server]="i.id" [title]="instRowTitle(i)">
-                  <app-icon name="server" size="sm" />
+                  <orr-icon name="server" size="sm" />
                   <span class="pj">{{ i.projectName }}</span>
                   <kj-badge class="ext-badge" [class.live]="live.tone === 'live'" [class.idle]="live.tone === 'idle'" [class.err]="live.tone === 'err'" variant="outline" [dot]="!live.spin">
                     @if (live.spin) { <kj-spinner kjSize="xs" kjAriaLabel="starting" /> }{{ live.label }}
@@ -389,15 +389,15 @@ function fmtMb(bytes: number): string {
                   <span class="fig">up {{ uptime(i) }}</span>
                   <span class="sp"></span>
                   @if (i.state === 'starting' || i.state === 'ready' || i.state === 'idle') {
-                    <kj-button kjVariant="outline" [kjDisabled]="lsp.busy().has(i.id)" (click)="lsp.stop(i)"><app-icon name="stop" size="sm" />Stop</kj-button>
+                    <kj-button kjVariant="outline" [kjDisabled]="lsp.busy().has(i.id)" (click)="lsp.stop(i)"><orr-icon name="stop" size="sm" />Stop</kj-button>
                   }
-                  <kj-button kjVariant="outline" [kjDisabled]="lsp.busy().has(i.id)" (click)="lsp.restart(i)"><app-icon name="refresh" size="sm" />Restart</kj-button>
-                  @if ((i.state === 'crashed' || i.state === 'missing' || i.state === 'stopped') && i.lastError) { <div class="ext-line err ie"><app-icon name="warn" size="sm" /><span class="mono">{{ i.lastError }}</span></div> }
+                  <kj-button kjVariant="outline" [kjDisabled]="lsp.busy().has(i.id)" (click)="lsp.restart(i)"><orr-icon name="refresh" size="sm" />Restart</kj-button>
+                  @if ((i.state === 'crashed' || i.state === 'missing' || i.state === 'stopped') && i.lastError) { <div class="ext-line err ie"><orr-icon name="warn" size="sm" /><span class="mono">{{ i.lastError }}</span></div> }
                 </div>
               }
               @if (inst.length > 3) {
                 <button kjButton type="button" class="ext-inst sum" (click)="toggleExpanded(p.id)">
-                  <app-icon name="layers" size="sm" /><span class="pj">{{ inst.length }} instances</span><span class="sp"></span><span class="more">collapse<app-icon name="chevsUp" size="sm" /></span>
+                  <orr-icon name="layers" size="sm" /><span class="pj">{{ inst.length }} instances</span><span class="sp"></span><span class="more">collapse<orr-icon name="chevsUp" size="sm" /></span>
                 </button>
               }
             }
@@ -415,7 +415,7 @@ function fmtMb(bytes: number): string {
           <span class="ext-fig">{{ fig(p.id) }}</span>
         </div>
       }
-      @if (st === 'error' && p.error) { <div class="ext-line err"><app-icon name="warn" size="sm" /><span>{{ p.error }}</span></div> }
+      @if (st === 'error' && p.error) { <div class="ext-line err"><orr-icon name="warn" size="sm" /><span>{{ p.error }}</span></div> }
     </ng-template>
 
     <!-- language chips: first four, then "+n" -->
@@ -430,20 +430,20 @@ function fmtMb(bytes: number): string {
          runtime an installed server still needs is locked with the reason -->
     <ng-template #uninstall let-p>
       @if (uninstallLock(p); as lock) {
-        <span class="ext-lock" [title]="lock"><kj-button kjVariant="outline" [kjDisabled]="true"><app-icon name="trash" size="sm" />Uninstall</kj-button></span>
+        <span class="ext-lock" [title]="lock"><kj-button kjVariant="outline" [kjDisabled]="true"><orr-icon name="trash" size="sm" />Uninstall</kj-button></span>
       } @else {
       <kj-confirm-popup [kjDestructive]="true">
         <kj-confirm-popup-trigger #unTrig="kjConfirmPopupTrigger">
-          <kj-button kjVariant="outline" [kjDisabled]="store.busy().has(p.id)"><app-icon name="trash" size="sm" />Uninstall</kj-button>
+          <kj-button kjVariant="outline" [kjDisabled]="store.busy().has(p.id)"><orr-icon name="trash" size="sm" />Uninstall</kj-button>
         </kj-confirm-popup-trigger>
         <kj-confirm-popup-content [kjFor]="unTrig" kjPanelClass="ext-confirm">
           <kj-confirm-popup-message>
-            <span class="h"><app-icon name="trash" size="sm" />Uninstall {{ p.name }}?</span>
+            <span class="h"><orr-icon name="trash" size="sm" />Uninstall {{ p.name }}?</span>
             <span class="b">{{ uninstallBody(p) }}</span>
           </kj-confirm-popup-message>
           <kj-confirm-popup-actions>
             <kj-confirm-popup-cancel><kj-button kjVariant="outline">Keep</kj-button></kj-confirm-popup-cancel>
-            <kj-confirm-popup-action><kj-button kjVariant="danger" (click)="store.uninstall(p.id)"><app-icon name="trash" size="sm" />Uninstall</kj-button></kj-confirm-popup-action>
+            <kj-confirm-popup-action><kj-button kjVariant="danger" (click)="store.uninstall(p.id)"><orr-icon name="trash" size="sm" />Uninstall</kj-button></kj-confirm-popup-action>
           </kj-confirm-popup-actions>
         </kj-confirm-popup-content>
       </kj-confirm-popup>

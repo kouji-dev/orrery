@@ -1,6 +1,6 @@
+import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, inject } from "@angular/core";
 import { LibSrcStore } from "../extensions/libsrc.store";
-import { IconComponent } from "../shared/icon.component";
 import { fmtN } from "../utils";
 import { IndexStatusStore } from "./index-status.store";
 
@@ -24,12 +24,12 @@ export type IndexChipMode = "symbols" | "library" | "both";
 @Component({
   selector: "app-index-chip",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent],
+  imports: [OrrIconComponent],
   host: { style: "display:contents" },
   template: `
     @if (visible()) {
       <span class="lsp-chip idx" [class.error]="error()" [title]="title()" [attr.data-mode]="mode()" data-testid="index-chip">
-        <app-icon name="search" size="sm" />
+        <orr-icon name="search" size="sm" />
         @if (error()) {
           symbols · index failed
         } @else {

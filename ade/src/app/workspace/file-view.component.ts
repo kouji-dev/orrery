@@ -10,11 +10,11 @@ import {
   signal,
   untracked,
 } from "@angular/core";
+import { OrrIconComponent } from "@orrery/ui";
 import { DomSanitizer, SafeResourceUrl } from "@angular/platform-browser";
 import { Agent, BlameIntern, BlameLine, hydrateBlame, VirtualDoc } from "../models";
 import { AgentsStore } from "../stores/agents.store";
 import { EditsStore } from "../stores/edits.store";
-import { IconComponent } from "../shared/icon.component";
 import { UiStore } from "../ui/ui.store";
 import { fileDir, fileName, isMarkdownPath, langId, langTag } from "../utils";
 import { BRIDGE, Commands, FileHunk } from "../data-source/bridge";
@@ -39,7 +39,7 @@ const MAX_CHARS = 1_500_000;
 @Component({
   selector: "app-file-view",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, MarkdownPreviewComponent, MonacoFileEditorComponent, SendReviewButtonComponent, KjButtonComponent, KjBadgeComponent, KjTabsComponent, KjTabListComponent, KjTabComponent],
+  imports: [OrrIconComponent, MarkdownPreviewComponent, MonacoFileEditorComponent, SendReviewButtonComponent, KjButtonComponent, KjBadgeComponent, KjTabsComponent, KjTabListComponent, KjTabComponent],
   template: `
     @if (kind() === 'virtual') {
       <!-- M3 virtual read-only doc (design LibDocToolbar + LibBanner): the
@@ -47,9 +47,9 @@ const MAX_CHARS = 1_500_000;
            no reload, no review. M4: a library entry shows its crumbs
            ("JDK 21 · java.base · java.util") before the file name. -->
       <div class="lib-bar" data-testid="lib-bar">
-        <app-icon name="box" size="sm" class="ch" />
+        <orr-icon name="box" size="sm" class="ch" />
         @for (c of vcrumbs().crumbs; track $index) {
-          <span class="c">{{ c }}</span><app-icon name="chevron" size="sm" class="ch" />
+          <span class="c">{{ c }}</span><orr-icon name="chevron" size="sm" class="ch" />
         }
         <span class="c on trunc" [title]="vtitle()">{{ vcrumbs().name }}</span>
         <div class="r">
@@ -60,7 +60,7 @@ const MAX_CHARS = 1_500_000;
     } @else {
     <!-- slim toolbar: path · changed-state · (md toggle) · annotate · lang · refresh -->
     <div class="pane-head" style="gap:var(--sp-3);padding-block:var(--sp-2);background:var(--panel);min-width:0">
-      <app-icon size="md" name="file" color="var(--ink-3)" />
+      <orr-icon size="md" name="file" color="var(--ink-3)" />
       <span class="trunc" [title]="path()">
         <span style="color:var(--ink-4)">{{ fdir(path()) }}</span>{{ fname(path()) }}
       </span>
@@ -76,13 +76,13 @@ const MAX_CHARS = 1_500_000;
         }
         @if (kind() === 'text') {
         <kj-button kjVariant="outline" [kjPressed]="annotate()" (click)="annotate.set(!annotate())" title="Annotate — show who last changed each line">
-          <app-icon size="md" name="git" [color]="annotate() ? 'var(--ui-ink)' : null" />
+          <orr-icon size="md" name="git" [color]="annotate() ? 'var(--ui-ink)' : null" />
           Annotate
         </kj-button>
         }
         @if (tag()) { <kj-badge class="tnum" style="font-size:var(--fs-meta);padding:0 var(--sp-3)">{{ tag() }}</kj-badge> }
         <kj-button kjSize="icon" kjVariant="ghost" (click)="reload()" title="Reload from the worktree">
-          <app-icon size="md" name="refresh" [class.set-spin]="loading()" />
+          <orr-icon size="md" name="refresh" [class.set-spin]="loading()" />
         </kj-button>
         <app-send-review-button [agent]="agent().id" [agentName]="agent().name" />
       </div>
@@ -93,7 +93,7 @@ const MAX_CHARS = 1_500_000;
          this buffer holds unsaved edits -->
     @if (conflict() !== null) {
       <div class="ec-banner">
-        <app-icon size="md" name="refresh" color="var(--code-del-ink)" />
+        <orr-icon size="md" name="refresh" color="var(--code-del-ink)" />
         <p>Changed on disk — an agent or another program modified this file.</p>
         <kj-button kjVariant="outline" style="margin-left:auto" (click)="acceptDisk()" title="Discard my edits and load the disk version">Reload</kj-button>
         <kj-button kjVariant="outline" (click)="keepMine()" title="Keep my edits — saving will overwrite the disk version">Keep mine</kj-button>
@@ -106,7 +106,7 @@ const MAX_CHARS = 1_500_000;
         <div class="pane-empty pad" style="text-align:center">{{ n }}</div>
       } @else {
         <div class="lib-banner" data-testid="lib-banner">
-          <app-icon name="lock" size="sm" />This file comes from a library source and cannot be edited.<span class="mono">{{ path() }}</span>
+          <orr-icon name="lock" size="sm" />This file comes from a library source and cannot be edited.<span class="mono">{{ path() }}</span>
         </div>
         <app-monaco-file-editor [agent]="agent().id" [file]="path()" [newText]="content() ?? ''" [lang]="vlang()" [readOnly]="true" />
       }
