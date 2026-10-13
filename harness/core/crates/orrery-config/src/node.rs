@@ -13,6 +13,8 @@
 //! image = "ghcr.io/kouji-dev/orrery-universal:2026.10"
 //! orrery_binary = "/usr/local/bin/orrery"   # the Linux binary mounted at /opt/orrery
 //! workspaces = "~/.orrery/node/workspaces"  # where repositories and worktrees go
+//! allowed_origins = []     # browser origins let past the listener's Origin
+//!                          # check; they still need a token (default: none)
 //! ```
 //!
 //! Cloud-init sets `sessions = "container"` on an instance; a computer keeps
@@ -59,6 +61,10 @@ pub struct NodeSettings {
     /// `node.retain_days`: a hibernated session is removed after this long
     /// (never one with unpushed commits).
     pub retain_days: u64,
+    /// `node.allowed_origins`: browser origins (`https://app.example`) the
+    /// node's HTTP/WebSocket listener lets past its `Origin` check. They are
+    /// held to a token all the same. Default: none (security review H1).
+    pub allowed_origins: Vec<String>,
 }
 
 /// How long an idle container session waits before it hibernates.
@@ -130,6 +136,7 @@ impl Default for NodeSettings {
             max_sessions: None,
             reserve_memory: None,
             retain_days: DEFAULT_RETAIN_DAYS,
+            allowed_origins: Vec::new(),
         }
     }
 }
@@ -204,6 +211,24 @@ impl NodeSettings {
                 })
                 .transpose()
         };
+        if let Some(v) = node.get("allowed_origins") {
+            out.allowed_origins = v
+                .as_array()
+                .and_then(|a| {
+                    a.iter()
+                        .map(|o| {
+                            o.as_str()
+                                .map(|o| o.trim().trim_end_matches('/').to_owned())
+                                .filter(|o| o.contains("://"))
+                        })
+                        .collect::<Option<Vec<_>>>()
+                })
+                .ok_or_else(|| {
+                    format!(
+                        "`node.allowed_origins = {v}`: write a list of origins, e.g. [\"https://app.example\"]"
+                    )
+                })?;
+        }
         out.image = path("image")?;
         out.orrery_binary = path("orrery_binary")?.map(|p| expand_home(&p));
         out.workspaces = path("workspaces")?.map(|p| expand_home(&p));
@@ -241,6 +266,16 @@ mod tests {
 
     fn read(text: &str) -> Result<NodeSettings, String> {
         NodeSettings::from_config(&toml::from_str(text).unwrap())
+    }
+
+    #[test]
+    fn allowed_origins_default_to_none() {
+        assert!(read("").unwrap().allowed_origins.is_empty());
+        let s = read("[node]\nallowed_origins = [\"https://app.example/\"]\n").unwrap();
+        assert_eq!(s.allowed_origins, vec!["https://app.example".to_owned()]);
+        let why = read("[node]\nallowed_origins = \"*\"\n").unwrap_err();
+        assert!(why.contains("node.allowed_origins"), "{why}");
+        assert!(read("[node]\nallowed_origins = [\"evil\"]\n").is_err());
     }
 
     #[test]

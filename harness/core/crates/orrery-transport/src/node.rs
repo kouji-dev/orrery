@@ -212,6 +212,9 @@ pub struct Sessions {
     /// What the node is called on its account (its machine id), for the
     /// answer to `sessions.new`.
     machine: Mutex<Option<String>>,
+    /// The browser origins a socket listener lets past its `Origin` check
+    /// (`[node] allowed_origins`, default none). Held to a token all the same.
+    allowed_origins: Vec<String>,
 }
 
 impl std::fmt::Debug for Sessions {
@@ -253,6 +256,20 @@ impl Sessions {
     pub fn with_auth(mut self, auth: Arc<dyn Authenticator>) -> Self {
         self.auth = Some(auth);
         self
+    }
+
+    /// Let browser pages from `origins` past the `Origin` check
+    /// ([`crate::auth::Peer`]); they still need a token.
+    #[must_use]
+    pub fn with_allowed_origins(mut self, origins: Vec<String>) -> Self {
+        self.allowed_origins = origins;
+        self
+    }
+
+    /// The browser origins let past the `Origin` check.
+    #[must_use]
+    pub fn allowed_origins(&self) -> &[String] {
+        &self.allowed_origins
     }
 
     /// Stop the node with `stop` when `node.stop` arrives from its own

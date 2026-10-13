@@ -16,7 +16,11 @@
 //! A node ([`serve_node`]) holds to [`crate::auth`]'s rule: a request from a
 //! loopback peer needs no token, a request that carries one
 //! (`Authorization: Bearer <token>`) is held to it, and any other is refused
-//! with a `401` whose body says how to get one (`orrery node token`). The
+//! with a `401` whose body says how to get one (`orrery node token`). A
+//! browser page is not the local user: a request with an `Origin` not on
+//! `[node] allowed_origins` is a `403`, and one with `Origin`,
+//! `Sec-Fetch-Site` or a `Host` that is not loopback needs a token
+//! ([`crate::auth::Peer`], security review H1). The
 //! single-session [`serve`] keeps its fixed bearer token
 //! ([`HttpConfig::token`]) as before. Recorded as limitations rather than
 //! dressed up: a token is good for every session on the node (no
@@ -185,6 +189,8 @@ impl Default for HttpConfig {
 struct AppState {
     sessions: Arc<Sessions>,
     config: HttpConfig,
+    /// Where the listener is bound, for the `Host` check.
+    bound: Option<SocketAddr>,
 }
 
 /// A running HTTP listener.
@@ -244,8 +250,14 @@ pub async fn serve_node(
     sessions: Arc<Sessions>,
     config: HttpConfig,
 ) -> Result<HttpServer, TransportError> {
-    let ws = crate::listener::ws::router(Arc::clone(&sessions), config.tick);
-    let state = AppState { sessions, config };
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    let addr = listener.local_addr()?;
+    let ws = crate::listener::ws::router_bound(Arc::clone(&sessions), config.tick, Some(addr));
+    let state = AppState {
+        sessions,
+        config,
+        bound: Some(addr),
+    };
     let app = Router::new()
         .route("/run", post(run))
         .route("/events", get(events))
@@ -253,8 +265,6 @@ pub async fn serve_node(
         .with_state(state)
         // The same sessions as a WebSocket (harness decision 0045).
         .merge(ws);
-    let listener = tokio::net::TcpListener::bind(addr).await?;
-    let addr = listener.local_addr()?;
     let task = tokio::spawn(async move {
         let _ = axum::serve(
             listener,
@@ -273,20 +283,24 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
         .and_then(|v| v.strip_prefix("Bearer "))
 }
 
-/// Whether a request may go on: `Some` is the `401` to send instead.
-fn refused(state: &AppState, headers: &HeaderMap, peer: SocketAddr) -> Option<Response> {
+/// Whether a request may go on: `Err` is the `403` or `401` to send
+/// instead, `Ok` says whether the peer is the local user.
+fn admitted(
+    state: &AppState,
+    headers: &HeaderMap,
+    peer: SocketAddr,
+) -> Result<crate::auth::Peer, Box<Response>> {
+    let peer =
+        crate::auth::Peer::classify(peer, headers, state.bound, state.sessions.allowed_origins())
+            .map_err(|why| Box::new((StatusCode::FORBIDDEN, why).into_response()))?;
     if let Some(expected) = state.config.token.as_deref()
         && bearer(headers) != Some(expected)
     {
-        return Some(StatusCode::UNAUTHORIZED.into_response());
+        return Err(Box::new(StatusCode::UNAUTHORIZED.into_response()));
     }
-    crate::auth::admit(
-        state.sessions.auth(),
-        bearer(headers),
-        peer.ip().is_loopback(),
-    )
-    .err()
-    .map(|why| (StatusCode::UNAUTHORIZED, why).into_response())
+    crate::auth::admit(state.sessions.auth(), bearer(headers), peer.is_local())
+        .map(|()| peer)
+        .map_err(|why| Box::new((StatusCode::UNAUTHORIZED, why).into_response()))
 }
 
 /// `POST /run` — AG-UI's run invocation in, `text/event-stream` out.
@@ -296,8 +310,8 @@ async fn run(
     headers: HeaderMap,
     body: axum::Json<RunAgentInput>,
 ) -> Response {
-    if let Some(refusal) = refused(&state, &headers, peer) {
-        return refusal;
+    if let Err(refusal) = admitted(&state, &headers, peer) {
+        return *refusal;
     }
     let input = body.0;
     let session = match input.session() {
@@ -393,8 +407,8 @@ async fn events(
     headers: HeaderMap,
     Query(query): Query<EventsQuery>,
 ) -> Response {
-    if let Some(refusal) = refused(&state, &headers, peer) {
-        return refusal;
+    if let Err(refusal) = admitted(&state, &headers, peer) {
+        return *refusal;
     }
     let session = match state.sessions.select(query.session.as_deref()).await {
         Ok(session) => session,
@@ -446,9 +460,10 @@ async fn control_rpc(
     headers: HeaderMap,
     body: axum::Json<serde_json::Value>,
 ) -> Response {
-    if let Some(refusal) = refused(&state, &headers, peer) {
-        return refusal;
-    }
+    let peer = match admitted(&state, &headers, peer) {
+        Ok(peer) => peer,
+        Err(refusal) => return *refusal,
+    };
     // The node's own questions, answered by the table rather than a session.
     if let Some(reply) = state.sessions.node_request(&body.0).await {
         return if reply.ok {
@@ -464,7 +479,7 @@ async fn control_rpc(
     match body.0.get("t").and_then(serde_json::Value::as_str) {
         // Only from the node's own machine: a token lets a client in, it does
         // not make it the node's owner.
-        Some(NODE_STOP) if peer.ip().is_loopback() => {
+        Some(NODE_STOP) if peer.is_local() => {
             return if state.sessions.stop() {
                 axum::Json(serde_json::json!({ "stopping": true })).into_response()
             } else {

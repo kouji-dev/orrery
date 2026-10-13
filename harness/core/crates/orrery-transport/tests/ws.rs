@@ -195,6 +195,84 @@ async fn ws_a_bad_token_is_refused_a_good_one_admitted() {
     server.shutdown();
 }
 
+/// A browser page on this machine is not the local user (security review
+/// H1): an upgrade with an `Origin` the node does not allow is a `403`; an
+/// allowed origin, or a `Sec-Fetch-Site`, still needs a token; the plain
+/// loopback client keeps coming in without one.
+#[tokio::test]
+async fn ws_a_browser_on_loopback_needs_an_allowed_origin_and_a_token() {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
+    let key = NodeKey::generate().unwrap();
+    let table = Arc::new(
+        Sessions::new()
+            .with_auth(Arc::new(key.verifier()))
+            .with_allowed_origins(vec!["https://app.example".to_owned()]),
+    );
+    table.insert(session());
+    let server = ws::serve_node("127.0.0.1:0".parse().unwrap(), table, Duration::ZERO)
+        .await
+        .expect("listen");
+    let with = |pairs: &[(&'static str, &str)]| {
+        let mut request = server.url().into_client_request().unwrap();
+        for (k, v) in pairs {
+            request.headers_mut().insert(*k, v.parse().unwrap());
+        }
+        request
+    };
+    // An origin nobody allowed: refused before the upgrade, naming the key.
+    match tokio_tungstenite::connect_async(with(&[("origin", "https://evil.example")])).await {
+        Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {
+            assert_eq!(response.status(), 403);
+            let body = String::from_utf8_lossy(response.body().as_deref().unwrap_or_default())
+                .into_owned();
+            assert!(body.contains("node.allowed_origins"), "{body}");
+        }
+        other => panic!("a page on another site is refused: {other:?}"),
+    }
+    // An allowed origin, or any browser request, without a token: refused at
+    // the handshake, saying how to get one.
+    for headers in [
+        &[("origin", "https://app.example")][..],
+        &[("sec-fetch-site", "cross-site")][..],
+        &[("host", "attacker.example")][..],
+    ] {
+        let (mut socket, _) = tokio_tungstenite::connect_async(with(headers))
+            .await
+            .expect("upgraded");
+        let hello = serde_json::to_string(&Hello::default()).unwrap();
+        socket.send(Message::Text(hello)).await.unwrap();
+        let ack = loop {
+            if let Message::Text(t) = socket.next().await.unwrap().unwrap() {
+                break serde_json::from_str::<serde_json::Value>(&t).unwrap();
+            }
+        };
+        let why = ack["refused"].as_str().unwrap_or_default();
+        assert!(why.contains("orrery node token"), "{headers:?}: {ack}");
+    }
+    // The allowed origin with the node's token: in.
+    let (mut socket, _) =
+        tokio_tungstenite::connect_async(with(&[("origin", "https://app.example")]))
+            .await
+            .expect("upgraded");
+    let hello = serde_json::to_string(&Hello {
+        token: Some(key.issue("page", 1)),
+        ..Hello::default()
+    })
+    .unwrap();
+    socket.send(Message::Text(hello)).await.unwrap();
+    let ack = loop {
+        if let Message::Text(t) = socket.next().await.unwrap().unwrap() {
+            break serde_json::from_str::<serde_json::Value>(&t).unwrap();
+        }
+    };
+    assert!(ack.get("refused").is_none(), "{ack}");
+    // `orrery attach` on this machine: no headers, no token, still in.
+    ws::connect(&server.url(), Hello::default(), None)
+        .await
+        .expect("loopback needs none");
+    server.shutdown();
+}
+
 struct Factory;
 impl SessionFactory for Factory {
     fn create(&self) -> Result<NodeSession, String> {

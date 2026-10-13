@@ -24,6 +24,19 @@
 //! to fix the environment and propose `.orrery/environment.toml`. Idle for
 //! `[node] idle_minutes`, the container hibernates; the next message resumes
 //! it.
+//!
+//! # What a container session is told (security review H2)
+//!
+//! Never the node's whole `config.toml`. Each time its `serve` starts, the
+//! node renders a configuration for that session alone
+//! ([`render_session_config`]): the provider in use (`[provider]`, or
+//! `[providers] default` and the ones `--provider` names), and every other
+//! table but `[cloud]` and `[node]`. No other provider's table reaches the
+//! container. Each key the rendered file keeps is taken out of it and handed
+//! to the `serve` process as an environment variable, the file saying only
+//! `apiKey = "$ORRERY_KEY_…"` (decision 0003's secret rule). The file is
+//! written owner-only to the container user's `~/.orrery/config.toml` when
+//! `serve` starts, after the setup's cache commit, and holds no secret.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -47,9 +60,13 @@ pub const SERVE_PORT: u16 = 7700;
 /// Where the node's binary is mounted in a session container.
 pub const BINARY_DIR: &str = "/opt/orrery";
 
-/// Where the node's user configuration is mounted (read-only) in a session
-/// container; it is copied to `~/.orrery/config.toml` before `serve` starts.
-pub const CONFIG_DIR: &str = "/opt/orrery-config";
+/// The variable a session's rendered configuration rides into its container
+/// on; `serve`'s shell line writes it to `~/.orrery/config.toml` (0600) and
+/// unsets it. It holds no secret ([`render_session_config`]).
+pub const SESSION_CONFIG_ENV: &str = "ORRERY_SESSION_CONFIG";
+
+/// The prefix of the variables a session's provider keys ride on.
+pub const KEY_ENV_PREFIX: &str = "ORRERY_KEY_";
 
 /// Where a fixture stream the node was started with is mounted.
 pub const FIXTURE_DIR: &str = "/opt/orrery-fixture";
@@ -590,8 +607,6 @@ pub struct Containers {
     /// event, so a client joining after setup (past the ring, or after the
     /// node restarted) still sees how its environment was made.
     setup_dir: PathBuf,
-    /// The copy of the user's `config.toml` mounted into every container.
-    session_config: PathBuf,
     workspaces: PathBuf,
     /// The node's own `--provider` flags, rewritten for inside the container.
     serve_args: Vec<String>,
@@ -653,18 +668,11 @@ pub fn containers(
         target: BINARY_DIR.to_owned(),
         read_only: true,
     }];
-    // A directory of its own, so the agent sees the configuration and
-    // nothing else of `~/.orrery` (no node key, no tokens). Copied again
-    // before each session starts ([`Containers::refresh_config`]): the
-    // cloud's keys change while the node runs.
-    let session_config = node_dir.join("session-config");
-    if refresh_session_config(&session_config) {
-        mounts.push(orrery_runner::ExtraMount {
-            source: session_config.clone(),
-            target: CONFIG_DIR.to_owned(),
-            read_only: true,
-        });
-    }
+    // No configuration is mounted: each session's is rendered when its
+    // `serve` starts ([`render_session_config`], security review H2), so the
+    // cloud's keys reach it as they change and no other provider's do.
+    // What an older node left on disk (the whole decrypted file) goes.
+    let _ = std::fs::remove_dir_all(node_dir.join("session-config"));
     let mut serve_args = Vec::new();
     let mut fixture_dirs: Vec<PathBuf> = Vec::new();
     for p in providers {
@@ -746,7 +754,6 @@ pub fn containers(
         rt: Arc::new(rt),
         registry: node_dir.join("sessions.json"),
         setup_dir: node_dir.join("setup"),
-        session_config,
         workspaces,
         serve_args,
         held: Mutex::new(Vec::new()),
@@ -839,8 +846,6 @@ impl Containers {
                 "preparing its workspace"
             },
         );
-        // What the cloud set since the node started reaches this session.
-        refresh_session_config(&self.session_config);
         let prepared = match prepare_as(spec, &self.workspaces, &id, None, true) {
             Ok(p) => p,
             Err(why) => {
@@ -1327,8 +1332,11 @@ impl Boxed {
         };
         let inner = self.inner.lock().expect("inner").clone();
         let line = serve_line(&self.host.serve_args, inner.as_deref());
+        // Rendered now, not at node start: what the cloud set since reaches
+        // the session, and a resumed one gets it too.
+        let env = session_config_now(&self.host.serve_args).env();
         runner
-            .spawn(&c, &["sh".to_owned(), "-lc".to_owned(), line], &[])
+            .spawn(&c, &["sh".to_owned(), "-lc".to_owned(), line], &env)
             .await
             .map_err(|e| format!("`orrery serve` did not start in the container: {e}"))?;
         let deadline = tokio::time::Instant::now() + SERVE_WAIT;
@@ -1887,7 +1895,7 @@ impl Boxed {
 /// keeps it across hibernation, so `--resume` finds it.
 fn serve_line(serve_args: &[String], inner: Option<&str>) -> String {
     let mut line = format!(
-        "mkdir -p \"$HOME/.orrery/state\"; cp {CONFIG_DIR}/config.toml \"$HOME/.orrery/config.toml\" 2>/dev/null; git config --global --add safe.directory '*' 2>/dev/null; ORRERY_NO_WATCH=1 exec {BINARY_DIR}/orrery --state-dir \"$HOME/.orrery/state\""
+        "umask 077; mkdir -p \"$HOME/.orrery/state\"; printf '%s' \"${SESSION_CONFIG_ENV}\" > \"$HOME/.orrery/config.toml\"; unset {SESSION_CONFIG_ENV}; umask 022; git config --global --add safe.directory '*' 2>/dev/null; ORRERY_NO_WATCH=1 exec {BINARY_DIR}/orrery --state-dir \"$HOME/.orrery/state\""
     );
     for a in serve_args {
         line.push(' ');
@@ -1907,18 +1915,186 @@ fn fixture_mount(n: usize) -> String {
     format!("{FIXTURE_DIR}/{n}")
 }
 
-/// Copy the user's `config.toml` into `dir` (what containers mount). False
-/// when there is none to copy.
-fn refresh_session_config(dir: &Path) -> bool {
-    let Some(cfg) = orrery_config::layer::user_dir().map(|u| u.join(orrery_config::CONFIG_FILE))
-    else {
-        return false;
-    };
-    if !cfg.is_file() {
-        return false;
+/// A container session's configuration: the file, holding no secret, and
+/// the variables its keys ride on (security review H2).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SessionConfig {
+    /// The rendered `config.toml`.
+    pub toml: String,
+    /// `NAME=value`, one per key the file references.
+    pub secrets: Vec<String>,
+}
+
+impl SessionConfig {
+    /// What `serve` is started with: the secrets, and the file in
+    /// [`SESSION_CONFIG_ENV`].
+    #[must_use]
+    pub fn env(&self) -> Vec<String> {
+        let mut env = self.secrets.clone();
+        env.push(format!("{SESSION_CONFIG_ENV}={}", self.toml));
+        env
     }
-    let _ = std::fs::create_dir_all(dir);
-    std::fs::copy(&cfg, dir.join(orrery_config::CONFIG_FILE)).is_ok()
+}
+
+/// The node's user `config.toml`, rendered for one container session now.
+/// Nothing (an empty file) when there is none or it does not read.
+fn session_config_now(serve_args: &[String]) -> SessionConfig {
+    let Some(path) = orrery_config::layer::user_dir().map(|u| u.join(orrery_config::CONFIG_FILE))
+    else {
+        return SessionConfig::default();
+    };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return SessionConfig::default();
+    };
+    match toml::from_str::<toml::Table>(&text) {
+        Ok(user) => render_session_config(&user, &provider_flags(serve_args), |name| {
+            std::env::var(name).ok()
+        }),
+        Err(e) => {
+            tracing::warn!(file = %path.display(), %e, "the user config does not read; a container session gets none");
+            SessionConfig::default()
+        }
+    }
+}
+
+/// The values of `--provider` in a `serve` line's arguments, fixtures aside.
+fn provider_flags(serve_args: &[String]) -> Vec<String> {
+    serve_args
+        .windows(2)
+        .filter(|w| w[0] == "--provider" && !w[1].starts_with("fixture:"))
+        .map(|w| w[1].clone())
+        .collect()
+}
+
+/// Render the configuration one container session gets from the node's user
+/// layer (`user`), security review H2:
+///
+/// - `[cloud]` and `[node]` are the node's own: dropped.
+/// - `[providers]` keeps `default` and only the tables in use: the default,
+///   each profile's default, and each `--provider` the node runs with
+///   (`flags`). A single `[provider]` table is in use by construction.
+/// - Every `apiKey` left is moved out: a literal becomes
+///   `apiKey = "$ORRERY_KEY_<PATH>"` with the key in [`SessionConfig::secrets`];
+///   a `$VAR` stays as written, with `VAR`'s value from `lookup` (the node's
+///   environment) when it has one.
+/// - Everything else (`[permissions]`, `[budget]`, agents, extensions) is
+///   kept as written.
+#[must_use]
+pub fn render_session_config(
+    user: &toml::Table,
+    flags: &[String],
+    lookup: impl Fn(&str) -> Option<String>,
+) -> SessionConfig {
+    let mut out = user.clone();
+    out.remove("cloud");
+    out.remove("node");
+    let mut chosen: Vec<String> = Vec::new();
+    let mut choose = |id: &str| {
+        let id = id.trim();
+        if !id.is_empty() && !chosen.iter().any(|c| c == id) {
+            chosen.push(id.to_owned());
+        }
+    };
+    if let Some(d) = user
+        .get("providers")
+        .and_then(|p| p.get("default"))
+        .and_then(toml::Value::as_str)
+    {
+        choose(d);
+    }
+    if let Some(profiles) = user.get("profile").and_then(toml::Value::as_table) {
+        for profile in profiles.values() {
+            if let Some(d) = profile
+                .get("providers")
+                .and_then(|p| p.get("default"))
+                .and_then(toml::Value::as_str)
+            {
+                choose(d);
+            }
+        }
+    }
+    for flag in flags {
+        // A flag is an instance's name, or `<provider>:<setting>`.
+        let named = user
+            .get("providers")
+            .and_then(|p| p.get(flag.as_str()))
+            .is_some();
+        choose(if named {
+            flag.as_str()
+        } else {
+            flag.split(':').next().unwrap_or_default()
+        });
+    }
+    let keep_chosen = |table: &mut toml::Table| {
+        table.retain(|k, v| k == "default" || !v.is_table() || chosen.iter().any(|c| c == k));
+    };
+    if let Some(providers) = out.get_mut("providers").and_then(toml::Value::as_table_mut) {
+        keep_chosen(providers);
+    }
+    if let Some(profiles) = out.get_mut("profile").and_then(toml::Value::as_table_mut) {
+        for (_, profile) in profiles.iter_mut() {
+            if let Some(providers) = profile
+                .get_mut("providers")
+                .and_then(toml::Value::as_table_mut)
+            {
+                keep_chosen(providers);
+            }
+        }
+    }
+    let mut secrets = Vec::new();
+    externalise_keys(&mut out, &mut Vec::new(), &mut secrets, &lookup);
+    SessionConfig {
+        toml: toml::to_string(&out).unwrap_or_default(),
+        secrets,
+    }
+}
+
+/// Move every `apiKey` under `table` out to a variable (see
+/// [`render_session_config`]). `path` is where `table` is.
+fn externalise_keys(
+    table: &mut toml::Table,
+    path: &mut Vec<String>,
+    secrets: &mut Vec<String>,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) {
+    for (key, value) in table.iter_mut() {
+        if let Some(inner) = value.as_table_mut() {
+            path.push(key.clone());
+            externalise_keys(inner, path, secrets, lookup);
+            path.pop();
+            continue;
+        }
+        if !orrery_config::explain::is_secret_key(key) {
+            continue;
+        }
+        let Some(written) = value.as_str().map(str::trim).filter(|v| !v.is_empty()) else {
+            continue;
+        };
+        if let Some(var) = written.strip_prefix('$') {
+            let var = var.trim_matches(|c| c == '{' || c == '}');
+            if let Some(v) = lookup(var) {
+                secrets.push(format!("{var}={v}"));
+            }
+            continue;
+        }
+        let segs: Vec<String> = path
+            .iter()
+            .map(|seg| {
+                seg.chars()
+                    .map(|c| {
+                        if c.is_ascii_alphanumeric() {
+                            c.to_ascii_uppercase()
+                        } else {
+                            '_'
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        let name = format!("{KEY_ENV_PREFIX}{}", segs.join("_"));
+        secrets.push(format!("{name}={written}"));
+        *value = toml::Value::String(format!("${name}"));
+    }
 }
 
 /// One `orrery.session.setup` event.
@@ -2787,6 +2963,127 @@ mod gap_tests {
         );
         assert!(!line.contains("/work/.orrery"), "{line}");
         assert!(line.contains("--resume"), "{line}");
+    }
+
+    #[test]
+    fn the_serve_line_writes_the_rendered_config_owner_only_and_forgets_it() {
+        let line = serve_line(&[], None);
+        assert!(line.starts_with("umask 077;"), "{line}");
+        assert!(
+            line.contains(&format!(
+                "printf '%s' \"${SESSION_CONFIG_ENV}\" > \"$HOME/.orrery/config.toml\""
+            )),
+            "{line}"
+        );
+        assert!(
+            line.contains(&format!("unset {SESSION_CONFIG_ENV}")),
+            "{line}"
+        );
+        assert!(
+            !line.contains("/opt/orrery-config"),
+            "nothing is mounted: {line}"
+        );
+    }
+
+    const USER: &str = r#"
+[providers]
+default = "anthropic"
+
+[providers.anthropic]
+model = "claude-x"
+apiKey = "sk-ant-secret"
+
+[providers.openai]
+model = "gpt-x"
+apiKey = "sk-openai-secret"
+
+[providers.gateway]
+kind = "generic"
+apiKey = "$GATEWAY_KEY"
+
+[permissions]
+deny = ["Bash(rm -rf *)"]
+
+[budget]
+maxTurns = 40
+
+[cloud]
+token = "cloud-token"
+
+[node]
+sessions = "container"
+"#;
+
+    fn rendered(flags: &[&str]) -> (SessionConfig, toml::Table) {
+        let user: toml::Table = toml::from_str(USER).unwrap();
+        let flags: Vec<String> = flags.iter().map(|f| (*f).to_owned()).collect();
+        let out = render_session_config(&user, &flags, |name| {
+            (name == "GATEWAY_KEY").then(|| "gw-secret".to_owned())
+        });
+        let table = toml::from_str(&out.toml).expect("the rendered file reads");
+        (out, table)
+    }
+
+    #[test]
+    fn a_session_config_holds_the_provider_in_use_and_no_secret() {
+        let (out, table) = rendered(&[]);
+        assert!(
+            !out.toml.contains("sk-"),
+            "no key in the file: {}",
+            out.toml
+        );
+        assert!(!out.toml.contains("cloud-token"), "{}", out.toml);
+        let providers = table["providers"].as_table().unwrap();
+        assert_eq!(providers["default"].as_str(), Some("anthropic"));
+        assert_eq!(
+            providers["anthropic"]["apiKey"].as_str(),
+            Some("$ORRERY_KEY_PROVIDERS_ANTHROPIC")
+        );
+        assert_eq!(providers["anthropic"]["model"].as_str(), Some("claude-x"));
+        assert!(
+            providers.get("openai").is_none(),
+            "another provider: {}",
+            out.toml
+        );
+        assert!(providers.get("gateway").is_none(), "{}", out.toml);
+        assert!(table.get("cloud").is_none() && table.get("node").is_none());
+        assert_eq!(table["budget"]["maxTurns"].as_integer(), Some(40));
+        assert!(table["permissions"]["deny"].is_array());
+        assert_eq!(
+            out.secrets,
+            vec!["ORRERY_KEY_PROVIDERS_ANTHROPIC=sk-ant-secret".to_owned()],
+            "only the key in use rides the environment"
+        );
+        let env = out.env();
+        assert!(
+            env.iter()
+                .any(|e| e.starts_with(&format!("{SESSION_CONFIG_ENV}=")))
+        );
+        assert!(!env.iter().any(|e| e.contains("sk-openai-secret")));
+    }
+
+    #[test]
+    fn a_provider_flag_and_a_variable_reference_are_carried() {
+        let (out, table) = rendered(&["gateway"]);
+        let providers = table["providers"].as_table().unwrap();
+        assert_eq!(
+            providers["gateway"]["apiKey"].as_str(),
+            Some("$GATEWAY_KEY")
+        );
+        assert!(out.secrets.contains(&"GATEWAY_KEY=gw-secret".to_owned()));
+        assert!(providers.get("openai").is_none());
+        // Nothing configured at all: an empty file, no secrets.
+        let empty = render_session_config(&toml::Table::new(), &[], |_| None);
+        assert!(empty.secrets.is_empty());
+        assert_eq!(
+            provider_flags(&[
+                "--provider".into(),
+                "fixture:/x.jsonl".into(),
+                "--provider".into(),
+                "gateway".into(),
+            ]),
+            vec!["gateway".to_owned()]
+        );
     }
 
     #[test]

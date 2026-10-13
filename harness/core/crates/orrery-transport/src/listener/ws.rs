@@ -7,7 +7,9 @@
 //! [`Reply`](crate::reply::Reply). JSON text only. A browser cannot put a
 //! header on a WebSocket, so the token rides the `Hello` (`token`); an
 //! `Authorization: Bearer` header or `?token=` works too, for clients that
-//! can. The rule is [`crate::auth`]'s: a loopback peer needs none.
+//! can. The rule is [`crate::auth`]'s: a loopback peer needs none, unless it
+//! is a browser page ([`crate::auth::Peer`]): an upgrade carrying an `Origin`
+//! not on `[node] allowed_origins` is refused with a `403` before it upgrades.
 //!
 //! The node mounts `/ws` on its HTTP listener ([`router`]), so one port
 //! serves `/run`, `/events`, `/control` and `/ws`. [`serve_node`] binds a
@@ -30,7 +32,7 @@ use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Query, State};
 use axum::http::HeaderMap;
-use axum::response::Response;
+use axum::response::{IntoResponse as _, Response};
 use axum::routing::get;
 use futures_util::{SinkExt, StreamExt};
 use orrery_agui::Frame;
@@ -56,6 +58,8 @@ const OUT_BUFFER: usize = 256;
 struct WsState {
     sessions: Arc<Sessions>,
     tick: Duration,
+    /// Where the listener is bound, for the `Host` check.
+    bound: Option<SocketAddr>,
 }
 
 /// What `GET /ws` accepts in its query.
@@ -69,9 +73,17 @@ struct WsQuery {
 
 /// `/ws` for every session a node holds, to merge into another router.
 pub fn router(sessions: Arc<Sessions>, tick: Duration) -> Router {
-    Router::new()
-        .route(PATH, get(upgrade))
-        .with_state(WsState { sessions, tick })
+    router_bound(sessions, tick, None)
+}
+
+/// [`router`] on a listener bound to `bound`: a `Host` naming that address
+/// counts as local as loopback does ([`crate::auth::Peer`]).
+pub fn router_bound(sessions: Arc<Sessions>, tick: Duration, bound: Option<SocketAddr>) -> Router {
+    Router::new().route(PATH, get(upgrade)).with_state(WsState {
+        sessions,
+        tick,
+        bound,
+    })
 }
 
 /// A running WebSocket listener.
@@ -110,9 +122,9 @@ pub async fn serve_node(
     sessions: Arc<Sessions>,
     tick: Duration,
 ) -> Result<WsServer, TransportError> {
-    let app = router(sessions, tick);
     let listener = tokio::net::TcpListener::bind(addr).await?;
     let addr = listener.local_addr()?;
+    let app = router_bound(sessions, tick, Some(addr));
     let task = tokio::spawn(async move {
         let _ = axum::serve(
             listener,
@@ -138,9 +150,20 @@ async fn upgrade(
     Query(query): Query<WsQuery>,
     ws: WebSocketUpgrade,
 ) -> Response {
+    let peer = match crate::auth::Peer::classify(
+        peer,
+        &headers,
+        state.bound,
+        state.sessions.allowed_origins(),
+    ) {
+        Ok(peer) => peer,
+        Err(why) => {
+            return (axum::http::StatusCode::FORBIDDEN, why).into_response();
+        }
+    };
     let opts = ChannelOpts {
         tick: state.tick,
-        admission: if peer.ip().is_loopback() {
+        admission: if peer.is_local() {
             Admission::Local
         } else {
             Admission::Remote

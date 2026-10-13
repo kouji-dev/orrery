@@ -14,6 +14,25 @@
 //! [`EVENT`], whose value is a [`Batch`]: the files that changed in this
 //! flush, and the whole change set so a client that joins late is current
 //! after one event.
+//!
+//! # What the watcher reads (security review M6)
+//!
+//! The watcher runs as the node's user (root on an instance) over a
+//! directory the session writes, so it reads nothing the session could aim
+//! elsewhere and nothing without bound:
+//!
+//! - A symlink is never followed: it is reported as a change with
+//!   `symlink: true`, compared with the index by its target text alone
+//!   (`readlink`), no line counts.
+//! - Anything not a regular file (a FIFO, a socket, a device) is skipped. A
+//!   file is opened with `O_NOFOLLOW | O_NONBLOCK` on Unix and checked to be
+//!   the regular file `lstat` saw, so a swap between the two is not read.
+//! - A file over [`MAX_READ`] bytes is not read: it is reported by size
+//!   (`size`, `binary: true`, no line counts), and so is an indexed blob over
+//!   it. Binary detection is only ever run on what was read.
+//! - At most [`MAX_TRACKED`] paths are held per session, and at most
+//!   [`MAX_PENDING`] wait for their quiet period; past either, new paths are
+//!   dropped (said once in the log) until the set shrinks.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -32,6 +51,16 @@ pub const EVENT: &str = "orrery.session.changes";
 
 /// The default quiet period before a path is reported.
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
+
+/// The most the watcher reads of one file (or one indexed blob) to diff it.
+/// Larger files are reported by size only.
+pub const MAX_READ: u64 = 1024 * 1024;
+
+/// The most paths one session's change set holds.
+pub const MAX_TRACKED: usize = 10_000;
+
+/// The most paths waiting for their quiet period at once.
+pub const MAX_PENDING: usize = 50_000;
 
 /// The user-written files under `.orrery/`: configuration (harness decision
 /// 0003) and the environment file the agent may propose (platform decision
@@ -90,6 +119,12 @@ pub struct FileChanged {
     /// Binary content: no line counts.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub binary: bool,
+    /// A symbolic link, compared by its target and never followed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub symlink: bool,
+    /// Its size in bytes, when it was over [`MAX_READ`] and not read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
 }
 
 /// Every file that currently differs from the index, with totals.
@@ -101,13 +136,17 @@ pub struct ChangeSet {
 }
 
 impl ChangeSet {
-    /// Fold one change in: a clean file leaves the set.
-    pub fn apply(&mut self, change: &FileChanged) {
+    /// Fold one change in: a clean file leaves the set. False when the set
+    /// is full ([`MAX_TRACKED`]) and the path is new to it: it is dropped.
+    pub fn apply(&mut self, change: &FileChanged) -> bool {
         if change.kind == ChangeKind::Clean {
             self.files.remove(&change.path);
+        } else if self.files.len() >= MAX_TRACKED && !self.files.contains_key(&change.path) {
+            return false;
         } else {
             self.files.insert(change.path.clone(), change.clone());
         }
+        true
     }
     /// Lines added across the set.
     #[must_use]
@@ -172,7 +211,9 @@ impl Batch {
             },
             add: f.add,
             del: f.del,
-            binary: f.binary,
+            // A symlink or a file too big to read has no line counts; the
+            // wire says so the way it says it for binary content.
+            binary: f.binary || f.symlink || f.size.is_some(),
         };
         orrery_proto::SessionChanges {
             pushed: None,
@@ -287,12 +328,22 @@ pub fn watch(
         std::thread::spawn(move || {
             let mut pending: HashMap<PathBuf, Instant> = HashMap::new();
             let tick = (debounce / 5).max(Duration::from_millis(10));
+            let mut said_full = false;
             loop {
                 match rx.recv_timeout(tick) {
                     Ok(Ok(event)) => {
                         let now = Instant::now();
                         for p in event.paths {
-                            pending.insert(p, now);
+                            if pending.len() < MAX_PENDING || pending.contains_key(&p) {
+                                pending.insert(p, now);
+                            } else if !said_full {
+                                said_full = true;
+                                eprintln!(
+                                    "orrery: {} paths changed at once in {}; the rest are not tracked",
+                                    MAX_PENDING,
+                                    root.display()
+                                );
+                            }
                         }
                     }
                     Ok(Err(_)) | Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -316,10 +367,23 @@ pub fn watch(
                     let mut guard = set.lock().expect("change set lock");
                     let changed = flush(&root, &ready, &guard);
                     if !changed.is_empty() {
-                        for c in &changed {
-                            guard.apply(c);
+                        let mut kept = Vec::with_capacity(changed.len());
+                        for c in changed {
+                            if guard.apply(&c) {
+                                kept.push(c);
+                            } else if !said_full {
+                                said_full = true;
+                                eprintln!(
+                                    "orrery: {} changed files tracked in {}; the rest are not",
+                                    MAX_TRACKED,
+                                    root.display()
+                                );
+                            }
                         }
-                        let batch = Batch::new(changed, &guard);
+                        if kept.is_empty() {
+                            continue;
+                        }
+                        let batch = Batch::new(kept, &guard);
                         drop(guard);
                         sink(batch);
                     }
@@ -379,10 +443,20 @@ impl Repo {
         })
     }
 
-    fn blob(&self, rel: &str) -> Option<Vec<u8>> {
+    /// The indexed content, unless it is over [`MAX_READ`] (then its size).
+    fn blob(&self, rel: &str) -> Option<Indexed> {
         let entry = self.index.entry_by_path(BStr::new(rel))?;
+        let symlink = entry.mode == gix::index::entry::Mode::SYMLINK;
+        let header = self.repo.find_header(entry.id).ok()?;
+        if header.size() > MAX_READ {
+            return Some(Indexed::Big(header.size()));
+        }
         let obj = self.repo.find_object(entry.id).ok()?;
-        Some(obj.data.clone())
+        Some(if symlink {
+            Indexed::Link(obj.data.clone())
+        } else {
+            Indexed::Bytes(obj.data.clone())
+        })
     }
 
     fn ignored(&mut self, rel: &str) -> bool {
@@ -420,10 +494,12 @@ fn flush(root: &Path, paths: &[PathBuf], current: &ChangeSet) -> Vec<FileChanged
             continue;
         }
         let abs = root.join(&rel);
-        if abs.is_dir() {
+        // `lstat`, never `stat`: a link to a directory is a link.
+        let meta = std::fs::symlink_metadata(&abs).ok();
+        if meta.as_ref().is_some_and(std::fs::Metadata::is_dir) {
             continue;
         }
-        if !abs.exists() {
+        if meta.is_none() {
             // A removed directory: every tracked or reported file under it.
             let mut under: Vec<String> = repo.as_ref().map(|r| r.under(&rel)).unwrap_or_default();
             let prefix = format!("{rel}/");
@@ -447,10 +523,11 @@ fn flush(root: &Path, paths: &[PathBuf], current: &ChangeSet) -> Vec<FileChanged
     rels.sort();
     let mut out = Vec::new();
     for rel in rels {
-        if let Some(r) = repo.as_mut() {
-            if r.ignored(&rel) && r.blob(&rel).is_none() {
-                continue;
-            }
+        if let Some(r) = repo.as_mut()
+            && r.ignored(&rel)
+            && r.index.entry_by_path(BStr::new(&rel)).is_none()
+        {
+            continue;
         }
         if let Some(change) = diff_against(repo.as_ref(), root, &rel) {
             // Only report what moves the view: a path already clean and still
@@ -475,23 +552,140 @@ pub fn diff_file(root: &Path, rel: &str) -> Option<FileChanged> {
     diff_against(Repo::open(root).as_ref(), root, rel)
 }
 
+/// What the index holds for a path.
+enum Indexed {
+    /// A file's content.
+    Bytes(Vec<u8>),
+    /// A symlink's target.
+    Link(Vec<u8>),
+    /// A blob over [`MAX_READ`], by size.
+    Big(u64),
+}
+
+/// What the disk holds for a path, read without following a link and
+/// without bound ([`MAX_READ`]).
+enum OnDisk {
+    /// Nothing, or nothing a change can be (a FIFO, a socket, a device).
+    Missing,
+    /// Not a regular file: skipped altogether.
+    Special,
+    /// A regular file's content.
+    Bytes(Vec<u8>),
+    /// A symlink's target text.
+    Link(Vec<u8>),
+    /// A regular file over [`MAX_READ`], by size.
+    Big(u64),
+}
+
+fn read_disk(path: &Path) -> OnDisk {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return OnDisk::Missing;
+    };
+    let kind = meta.file_type();
+    if kind.is_symlink() {
+        return std::fs::read_link(path).map_or(OnDisk::Missing, |t| {
+            OnDisk::Link(t.to_string_lossy().replace('\\', "/").into_bytes())
+        });
+    }
+    if !kind.is_file() {
+        return OnDisk::Special;
+    }
+    if meta.len() > MAX_READ {
+        return OnDisk::Big(meta.len());
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        // Swapped for a link or a FIFO since the `lstat`: refuse, never block.
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let Ok(file) = options.open(path) else {
+        return OnDisk::Missing;
+    };
+    let Ok(opened) = file.metadata() else {
+        return OnDisk::Missing;
+    };
+    if !opened.is_file() || !same_file(&meta, &opened) {
+        return OnDisk::Special;
+    }
+    if opened.len() > MAX_READ {
+        return OnDisk::Big(opened.len());
+    }
+    let mut bytes = Vec::new();
+    // Bounded even if it grows while read.
+    match std::io::Read::read_to_end(&mut std::io::Read::take(file, MAX_READ + 1), &mut bytes) {
+        Ok(_) if bytes.len() as u64 > MAX_READ => OnDisk::Big(bytes.len() as u64),
+        Ok(_) => OnDisk::Bytes(bytes),
+        Err(_) => OnDisk::Missing,
+    }
+}
+
+/// Whether two metadata are of one file (Unix: device and inode).
+#[cfg(unix)]
+fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+#[cfg(not(unix))]
+fn same_file(_: &std::fs::Metadata, _: &std::fs::Metadata) -> bool {
+    true
+}
+
 fn diff_against(repo: Option<&Repo>, root: &Path, rel: &str) -> Option<FileChanged> {
     let indexed = repo.and_then(|r| r.blob(rel));
-    let disk = std::fs::read(root.join(rel)).ok();
-    let (kind, old, new): (ChangeKind, &[u8], &[u8]) = match (&indexed, &disk) {
-        (None, None) => {
-            return Some(FileChanged {
-                path: rel.to_owned(),
-                kind: ChangeKind::Clean,
-                add: 0,
-                del: 0,
-                binary: false,
-            });
+    let disk = read_disk(&root.join(rel));
+    let change = |kind, add, del, binary, symlink, size| FileChanged {
+        path: rel.to_owned(),
+        kind,
+        add,
+        del,
+        binary,
+        symlink,
+        size,
+    };
+    let kind_of = |indexed: bool, same: bool| match (indexed, same) {
+        (false, _) => ChangeKind::Added,
+        (true, true) => ChangeKind::Clean,
+        (true, false) => ChangeKind::Modified,
+    };
+    let (old, new, kind): (&[u8], &[u8], ChangeKind) = match (&indexed, &disk) {
+        (_, OnDisk::Special) => return None,
+        (None, OnDisk::Missing) => {
+            return Some(change(ChangeKind::Clean, 0, 0, false, false, None));
         }
-        (None, Some(d)) => (ChangeKind::Added, b"", d),
-        (Some(i), None) => (ChangeKind::Deleted, i, b""),
-        (Some(i), Some(d)) if i == d => (ChangeKind::Clean, i, d),
-        (Some(i), Some(d)) => (ChangeKind::Modified, i, d),
+        // A link: compared by its target, never read through.
+        (i, OnDisk::Link(target)) => {
+            let same = matches!(i, Some(Indexed::Link(t)) if t == target);
+            return Some(change(kind_of(i.is_some(), same), 0, 0, false, true, None));
+        }
+        (Some(Indexed::Link(_)), OnDisk::Missing) => {
+            return Some(change(ChangeKind::Deleted, 0, 0, false, true, None));
+        }
+        // Too big to read on either side: by size alone.
+        (i, OnDisk::Big(size)) => {
+            let same = matches!(i, Some(Indexed::Big(s)) if s == size);
+            return Some(change(
+                kind_of(i.is_some(), same),
+                0,
+                0,
+                true,
+                false,
+                Some(*size),
+            ));
+        }
+        (Some(Indexed::Big(size)), OnDisk::Missing) => {
+            return Some(change(ChangeKind::Deleted, 0, 0, true, false, Some(*size)));
+        }
+        (Some(Indexed::Big(size)), OnDisk::Bytes(_)) => {
+            return Some(change(ChangeKind::Modified, 0, 0, true, false, Some(*size)));
+        }
+        (None, OnDisk::Bytes(d)) => (b"", d, ChangeKind::Added),
+        (Some(Indexed::Bytes(i)), OnDisk::Missing) => (i, b"", ChangeKind::Deleted),
+        (Some(Indexed::Link(i)), OnDisk::Bytes(d)) => (i, d, ChangeKind::Modified),
+        (Some(Indexed::Bytes(i)), OnDisk::Bytes(d)) => (i, d, kind_of(true, i == d)),
     };
     let binary = old.contains(&0) || new.contains(&0);
     let (add, del) = if binary || kind == ChangeKind::Clean {
@@ -499,13 +693,7 @@ fn diff_against(repo: Option<&Repo>, root: &Path, rel: &str) -> Option<FileChang
     } else {
         counts(old, new)
     };
-    Some(FileChanged {
-        path: rel.to_owned(),
-        kind,
-        add,
-        del,
-        binary,
-    })
+    Some(change(kind, add, del, binary, false, None))
 }
 
 fn counts(old: &[u8], new: &[u8]) -> (u32, u32) {

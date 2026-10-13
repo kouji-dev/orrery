@@ -594,6 +594,7 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
         Sessions::new()
             .with_factory(Arc::new(NewSessions(Arc::clone(&hosting))))
             .with_auth(Arc::new(key.verifier()))
+            .with_allowed_origins(hosting.node.allowed_origins.clone())
             .with_stop({
                 let stop = Arc::clone(&stop);
                 Arc::new(move || stop.notify_one())

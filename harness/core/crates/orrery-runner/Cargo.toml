@@ -31,6 +31,10 @@ clap = { workspace = true }
 bollard = "0.19"
 notify = "6.1.1"
 
+[target.'cfg(unix)'.dependencies]
+# `O_NOFOLLOW | O_NONBLOCK` for the watcher's reads (security review M6).
+libc = { workspace = true }
+
 [dev-dependencies]
 tempfile = { workspace = true }
 orrery-agui = { path = "../orrery-agui" }

@@ -133,3 +133,95 @@ fn watch_ignores_the_harness_own_state() {
     assert_eq!(paths, [".orrery/environment.toml", "work.rs"], "{b:?}");
     w.stop();
 }
+
+/// Security review M6: the watcher (the node's user, root on an instance)
+/// never reads through a link the session made, never reads a file without
+/// bound, and holds a bounded set.
+#[test]
+fn watch_never_follows_a_symlink() {
+    let r = repo();
+    let outside = tempfile::tempdir().unwrap();
+    let secret = outside.path().join("secret.txt");
+    std::fs::write(&secret, "one\ntwo\nthree\n").unwrap();
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(&secret, r.path().join("peek.txt"));
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(&secret, r.path().join("peek.txt"));
+    if made.is_err() {
+        eprintln!("skipped: this account cannot make symlinks");
+        return;
+    }
+    let c = watch::diff_file(r.path(), "peek.txt").expect("a change");
+    assert!(c.symlink, "{c:?}");
+    assert_eq!(c.kind, ChangeKind::Added);
+    assert_eq!((c.add, c.del), (0, 0), "the target was not read: {c:?}");
+    // A dangling link is a link, not a removed directory.
+    std::fs::remove_file(&secret).unwrap();
+    let c = watch::diff_file(r.path(), "peek.txt").expect("a change");
+    assert!(c.symlink && c.kind == ChangeKind::Added, "{c:?}");
+    // On the wire it has no line counts, as binary content has none.
+    let mut set = watch::ChangeSet::default();
+    assert!(set.apply(&c));
+}
+
+#[test]
+fn watch_reports_a_big_file_by_size_without_reading_it() {
+    let r = repo();
+    let big = vec![b'x'; usize::try_from(watch::MAX_READ).unwrap() + 10];
+    std::fs::write(r.path().join("big.txt"), &big).unwrap();
+    let c = watch::diff_file(r.path(), "big.txt").expect("a change");
+    assert_eq!(c.kind, ChangeKind::Added);
+    assert_eq!(c.size, Some(watch::MAX_READ + 10));
+    assert!(c.binary && c.add == 0 && c.del == 0, "{c:?}");
+    // A tracked file grown past the cap: modified, by size.
+    std::fs::write(r.path().join("a.txt"), &big).unwrap();
+    let c = watch::diff_file(r.path(), "a.txt").expect("a change");
+    assert_eq!(
+        (c.kind, c.size),
+        (ChangeKind::Modified, Some(watch::MAX_READ + 10))
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn watch_skips_what_is_not_a_regular_file() {
+    let r = repo();
+    let fifo = r.path().join("pipe");
+    let ok = Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .is_ok_and(|s| s.success());
+    if !ok {
+        eprintln!("skipped: no mkfifo");
+        return;
+    }
+    // Would block forever if it were opened for reading.
+    assert!(watch::diff_file(r.path(), "pipe").is_none());
+}
+
+#[test]
+fn watch_holds_a_bounded_set() {
+    let mut set = watch::ChangeSet::default();
+    let change = |n: usize| watch::FileChanged {
+        path: format!("f{n}"),
+        kind: ChangeKind::Added,
+        add: 1,
+        del: 0,
+        binary: false,
+        symlink: false,
+        size: None,
+    };
+    for n in 0..watch::MAX_TRACKED {
+        assert!(set.apply(&change(n)));
+    }
+    assert!(
+        !set.apply(&change(watch::MAX_TRACKED)),
+        "full: a new path is dropped"
+    );
+    assert!(set.apply(&change(0)), "a path it holds still updates");
+    let mut clean = change(1);
+    clean.kind = ChangeKind::Clean;
+    assert!(set.apply(&clean));
+    assert!(set.apply(&change(watch::MAX_TRACKED)), "room again");
+    assert_eq!(set.files.len(), watch::MAX_TRACKED);
+}

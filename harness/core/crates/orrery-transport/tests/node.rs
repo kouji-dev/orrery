@@ -255,6 +255,89 @@ async fn node_token_refused_names_how_to_get_one() {
     server.shutdown();
 }
 
+/// HTTP holds browsers to the same rule as `/ws` (security review H1): an
+/// `Origin` not allowed is a `403`; `Sec-Fetch-Site` or a foreign `Host`
+/// (DNS rebinding) on loopback needs a token; `node.stop` from a browser is
+/// refused; the local client without headers is let in.
+#[tokio::test]
+async fn node_http_refuses_browser_requests_on_loopback() {
+    let key = NodeKey::generate().expect("a key");
+    let asked = Arc::new(AtomicUsize::new(0));
+    let table = Arc::new(Sessions::new().with_auth(Arc::new(key.verifier())));
+    table.insert(session(&asked));
+    let server = http::serve_node(
+        "127.0.0.1:0".parse().unwrap(),
+        Arc::clone(&table),
+        HttpConfig::default(),
+    )
+    .await
+    .expect("bind");
+    let client = http_client();
+    let url = format!("{}/control", server.base_url());
+    let list = serde_json::json!({ "t": "sessions.list" });
+
+    let page = client
+        .post(&url)
+        .header("origin", "https://evil.example")
+        .json(&list)
+        .send()
+        .await
+        .expect("answered");
+    assert_eq!(page.status(), 403);
+    let body = page.text().await.unwrap();
+    assert!(body.contains("node.allowed_origins"), "{body}");
+    // Even with a good token, an origin nobody allowed stays out.
+    let page = client
+        .post(&url)
+        .header("origin", "https://evil.example")
+        .bearer_auth(key.issue("x", 1))
+        .json(&list)
+        .send()
+        .await
+        .expect("answered");
+    assert_eq!(page.status(), 403);
+
+    for (name, value) in [
+        ("sec-fetch-site", "same-site"),
+        ("host", "attacker.example"),
+    ] {
+        let answer = client
+            .post(&url)
+            .header(name, value)
+            .json(&list)
+            .send()
+            .await
+            .expect("answered");
+        assert_eq!(answer.status(), 401, "{name}: {value}");
+        let events = client
+            .get(format!("{}/events", server.base_url()))
+            .header(name, value)
+            .send()
+            .await
+            .expect("answered");
+        assert_eq!(events.status(), 401, "GET /events with {name}: {value}");
+    }
+    // A browser cannot stop the node, token or not.
+    let stop = client
+        .post(&url)
+        .header("sec-fetch-site", "same-origin")
+        .bearer_auth(key.issue("x", 1))
+        .json(&serde_json::json!({ "t": "node.stop" }))
+        .send()
+        .await
+        .expect("answered");
+    assert_eq!(stop.status(), 403);
+
+    let ok = client
+        .post(&url)
+        .json(&list)
+        .send()
+        .await
+        .expect("answered");
+    assert_eq!(ok.status(), 200, "the local client needs no token");
+    server.shutdown();
+}
+
 /// `sessions.list` on `/control`, in both spellings.
 #[tokio::test]
 async fn node_sessions_list_on_control() {
