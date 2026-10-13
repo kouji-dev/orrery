@@ -922,7 +922,9 @@ impl Runner {
                 Err(e) => {
                     on_line(OutputLine {
                         stream: Stream::Stderr,
-                        text: format!("orrery: the cache layer was not saved ({e}); the next session runs setup again"),
+                        text: format!(
+                            "orrery: the cache layer was not saved ({e}); the next session runs setup again"
+                        ),
                     });
                     None
                 }

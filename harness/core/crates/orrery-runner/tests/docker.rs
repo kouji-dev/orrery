@@ -292,15 +292,26 @@ async fn docker_setup_with_nothing_to_run_commits_nothing() {
             std::fs::write(workspace.path().join("README.md"), "hello\n").unwrap();
             let manifest = EnvironmentManifest::default();
             let c = runner
-                .start("t-empty-setup", workspace.path(), &manifest, &Limits::default())
+                .start(
+                    "t-empty-setup",
+                    workspace.path(),
+                    &manifest,
+                    &Limits::default(),
+                )
                 .await
                 .unwrap();
             let report = runner.setup(&c, &manifest, &mut |_| {}).await.unwrap();
             assert!(report.ok && report.steps.is_empty());
             assert_eq!(report.committed, None, "nothing ran, nothing committed");
-            assert!(!runner.has_image(&c.cache_image).await.unwrap(), "no cache image");
+            assert!(
+                !runner.has_image(&c.cache_image).await.unwrap(),
+                "no cache image"
+            );
             let (code, _) = collect(&runner, &c, "true").await;
-            assert_eq!(code, 0, "the container still takes an exec (not left paused)");
+            assert_eq!(
+                code, 0,
+                "the container still takes an exec (not left paused)"
+            );
             runner.destroy(&c).await.unwrap();
         })
     };

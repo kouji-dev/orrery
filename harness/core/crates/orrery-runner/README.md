@@ -121,7 +121,10 @@ gitoxide's blob diff; `.gitignore`d files and `.git/` are silent. Proposed (not 
   until then they behave as `open`.
 - Cache layer: after a successful `setup`, `docker commit` to `orrery-cache:<repo>-<lock>`; the next
   `start` with the same repo, lockfiles, toolchains, installs and base image starts from it and
-  `setup` runs nothing.
+  `setup` runs nothing. A setup that ran no step commits nothing. The commit has its own deadline
+  (`COMMIT_TIMEOUT`, 15 min): on the containerd image store a commit walks the whole image (~2–3 min
+  for `orrery-universal`), longer than bollard's 120 s default. A failed commit is a stderr line on
+  the setup stream and costs the cache, not the session.
 
 ## Wiring into `orrery node` (done: harness decision 0046, `orrery-cli` `cmd::node_sessions`)
 
@@ -153,7 +156,9 @@ ORRERY_RUNNER_DOCKER=1 cargo test -p orrery-runner docker    # real Docker; buil
 
 The Docker test uses `ghcr.io/kouji-dev/orrery-universal:latest` when present, else builds the
 alpine stand-in in `tests/docker/`. It labels everything `orrery.runner.test=<run>` and removes it
-all at the end, pass or fail.
+all at the end, pass or fail. Both Docker tests (`docker_session_lifecycle`,
+`docker_setup_with_nothing_to_run_commits_nothing`) pass against the real image (2026-10-13, a
+local build tagged `:latest`, 101 s).
 
 ## Open issues
 

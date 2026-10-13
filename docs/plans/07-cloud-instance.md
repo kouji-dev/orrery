@@ -28,7 +28,7 @@ was a bullet of plan [03](03-cloud.md) and moves here.
 ## Work
 
 - [x] Provisioner: create / destroy an instance; cloud-init; join the relay; show state and price — server: `cloud/server` (Hetzner behind `CloudProvider`, one-time join token; `orrery node join --env-file` is assumed from plan 01)
-- [x] Universal image: Dockerfile, CI build, version list, pre-pull on join — `cloud/image/` (Ubuntu 24.04 + mise, versions in `mise.toml`), `.github/workflows/universal-image.yml` builds and pushes `ghcr.io/kouji-dev/orrery-universal:<YYYY.MM>`; the provisioner's cloud-init pulls it on first boot
+- [x] Universal image: Dockerfile, CI build, version list, pre-pull on join — `cloud/image/` (Ubuntu 24.04 + mise, versions in `mise.toml`), `.github/workflows/universal-image.yml` builds and pushes `ghcr.io/kouji-dev/orrery-universal:<YYYY.MM>`; the provisioner's cloud-init pulls it on first boot. Built and smoke-tested locally 2026-10-13 (10.6 GB, every toolchain runs; `release-readiness.md` §6, entry 89); the CI push has not run
 - [x] Session runner in the node: start a container per session, mount the workspace, memory/CPU/PID/disk limits — `orrery-runner` wired into `orrery node` by harness [decision 0046](../../harness/docs/decisions/0046-sessions-in-containers-changes-git-permissions.md): `[node] sessions = "container"`, `orrery serve` inside from the node's binary at `/opt/orrery`, bridged to the node's hub; hibernate after `node.idle_minutes`, resume on the next message, destroy on `sessions.end`; `orrery-cli --test node_container` passes on Docker 29 with a glibc stand-in
 - [x] Detection → environment manifest; `.orrery/environment.toml` documented as config — `orrery-runner` `detect` + `manifest` (keys in its README; file over detection entry by entry, `detect = false` opts out; `propose()` writes the commented file)
 - [x] Setup order: repo file → detected → agent self-heal on first run, proposing the file — a failed setup seeds the first turn with a brief (failure output + `propose()`), announced as `orrery.session.setup {phase: "self-heal"}`; the agent's write of `.orrery/environment.toml` reaches the person as an edit
@@ -46,7 +46,8 @@ Integration pass 2026-10-13 (harness decision 0047, [`docs/stack-walkthrough.md`
 cloud-init now writes `/root/.orrery/config.toml` (`[node] sessions = "container"`, `image`), pulls the
 image and pipes the install script with `ORRERY_JOIN_ENV` (the script joins and starts the node); a
 container session ran end to end through the real cloud and relay on the glibc stand-in (setup, turn,
-changes drawn in ratatui, hibernate, resume, stop). Not yet on the universal image or a real server: see
+changes drawn in ratatui, hibernate, resume, stop), and again on the real universal image (15/15, after
+the runner's cache-commit fix, readiness entry 90). Not yet on a real server: see
 `release-readiness.md` "Blockers for a real instance".
 
 ## Depends on

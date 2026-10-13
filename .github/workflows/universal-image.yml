@@ -43,4 +43,4 @@ jobs:
       - name: Smoke the image
         run: |
           docker run --rm ghcr.io/kouji-dev/orrery-universal:${{ steps.tag.outputs.tag }} mise ls --installed
-          docker run --rm ghcr.io/kouji-dev/orrery-universal:${{ steps.tag.outputs.tag }} bash -lc 'node -v && python3 --version && java -version 2>&1 | head -1 && cargo --version && go version'
+          docker run --rm ghcr.io/kouji-dev/orrery-universal:${{ steps.tag.outputs.tag }} bash -lc 'node -v && python3 --version && java -version 2>&1 | head -1 && cargo --version && go version && dotnet --version && ruby --version && php --version | head -1 && bun --version && deno --version | head -1 && pnpm --version && uv --version && just --version && ! command -v docker'

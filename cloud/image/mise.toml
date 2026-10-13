@@ -17,5 +17,5 @@ gradle = ["8"]
 
 [settings]
 experimental = true
-legacy_version_file = true   # .nvmrc, .python-version, .ruby-version, .java-version
-idiomatic_version_file_enable_tools = ["node", "python", "ruby", "java", "go"]
+
+idiomatic_version_file_enable_tools = ["node", "python", "ruby", "java", "go"]   # .nvmrc, .python-version, .ruby-version, .java-version, .go-version
