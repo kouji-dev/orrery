@@ -130,6 +130,7 @@ describe("transcript", () => {
   it("words a fallback and another screen's answer", () => {
     expect(settledLine({ id: "p", reason: "", deadline_ms: 30_000, resolved: { answer: "deny", by: "fallback" } })!.text).toBe("denied — no answer in 30 s");
     expect(settledLine({ id: "p", reason: "", deadline_ms: 0, resolved: { answer: "allow-once", by: "phone" } })!.text).toBe("Allowed once · by phone · first answer wins");
+    expect(settledLine({ id: "p", reason: "", deadline_ms: 60_000, resolved: { answer: "deny", by: "cancelled" } })).toEqual({ text: "denied — the run was stopped", tone: "warn" });
     expect(pendingPrompts(state("text-only"))).toEqual([]);
   });
 

@@ -207,6 +207,13 @@ impl orrery_policy::Prompter for HubPrompter {
         let hub = self.publisher.hub().clone();
         let id = prompt.id.to_string();
         self.publisher.consent_request(prompt.clone(), deadline_ms);
+        // A run stopped while this waits drops this future: the guard then
+        // settles the prompt as denied by `cancelled`, live, on every client.
+        let mut open = CancelOnDrop {
+            hub: hub.clone(),
+            id: id.clone(),
+            armed: true,
+        };
         let gave_up = hub.clock().now_ms().saturating_add(deadline_ms.saturating_mul(2));
         loop {
             let now = hub.clock().now_ms();
@@ -214,6 +221,7 @@ impl orrery_policy::Prompter for HubPrompter {
                 && let Some((kind, by)) = entry.resolution(now)
             {
                 // Every client drops its bar now, not when it next attaches.
+                open.armed = false;
                 hub.consent_resolved(&id);
                 return if by == "fallback" {
                     orrery_policy::Asked::TimedOut
@@ -224,10 +232,28 @@ impl orrery_policy::Prompter for HubPrompter {
             // The ledger always knows a prompt the hub sent; if it does not,
             // the frame never went out, and the deadline still holds.
             if now >= gave_up {
+                open.armed = false;
                 hub.consent_resolved(&id);
                 return orrery_policy::Asked::TimedOut;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
+}
+
+/// Settles an open prompt as cancelled when the wait on it is dropped — the
+/// run that asked was stopped (decision 0005 §3: Esc on a consent bar denies
+/// and stops).
+struct CancelOnDrop {
+    hub: Hub,
+    id: String,
+    armed: bool,
+}
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        if self.armed {
+            self.hub.consent_cancelled(&self.id);
         }
     }
 }
@@ -2668,6 +2694,49 @@ mod agents_panel {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         assert!(hub.needs_you(), "the prompt is open while nobody is attached");
         assert_eq!(asking.await.unwrap(), Asked::TimedOut);
+    }
+
+    /// Found in the real-app run: a run cancelled while its consent prompt
+    /// was open left the bar up on every client until the deadline. The
+    /// kernel drops the wait (a `select!` on the call's token); dropping it
+    /// settles the prompt as denied by `cancelled`, announced live.
+    #[tokio::test]
+    async fn a_cancel_while_asking_settles_the_prompt_as_cancelled() {
+        use orrery_policy::Prompter;
+        let publisher = Arc::new(Publisher::new(Hub::new("t")));
+        let mut client = publisher.hub().subscribe(std::time::Duration::ZERO);
+        let prompter = HubPrompter::new(publisher.clone(), "interactive");
+        let hub = publisher.hub().clone();
+        let p = prompt();
+        let id = p.id.to_string();
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let stop = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            stop.cancel();
+        });
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => {}
+            _ = prompter.ask(&p, 60_000) => panic!("the prompt waits for an answer"),
+        }
+        let entry = hub.consent_state(&id).expect("the prompt is on the ledger");
+        assert_eq!(
+            entry.answer,
+            Some((orrery_proto::ConsentAnswerKind::Deny, "cancelled"))
+        );
+        assert!(!hub.needs_you(), "nothing is open once the run stopped");
+        let mut seen = String::new();
+        while !client.is_idle() {
+            for f in client.next_batch().await.unwrap() {
+                seen.push_str(&serde_json::to_string(&f).unwrap());
+            }
+        }
+        assert!(
+            seen.contains("orrery.consent.resolved") && seen.contains("\"by\":\"cancelled\""),
+            "{seen}"
+        );
+        assert!(hub.consent_cancelled(&id).is_none(), "settled once");
     }
 
     /// Decision 0041 §3: a `run` and an empty `serve` have nobody to answer.

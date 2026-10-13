@@ -115,7 +115,7 @@ function prefersDark(): boolean {
               <div class="overlay-keys">esc closes</div>
             </section>
           }
-          <div class="thread" #thread role="log" aria-label="Transcript" aria-live="off" [attr.data-empty]="s.items().length === 0" (scroll)="onScroll()">
+          <div class="thread" #thread role="log" tabindex="0" aria-label="Transcript" aria-live="off" [attr.data-empty]="s.items().length === 0" (scroll)="onScroll()">
             <div class="column">
               @if (!s.connected() && !s.error()) {
                 <div class="state-note" role="status">connecting to {{ address() || "the session" }}…</div>
@@ -392,6 +392,8 @@ export class OrreryChatComponent {
   protected readonly firstPending = computed(() => this._state()?.pending()[0]?.id ?? null);
   protected readonly markTheme = computed(() => animTheme(this.theme(), prefersDark()));
 
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
   constructor() {
     const destroy = inject(DestroyRef);
     destroy.onDestroy(() => this.owned?.stop());
@@ -503,9 +505,14 @@ export class OrreryChatComponent {
     this.following.set(true);
   }
 
-  /** Esc stops a turn in flight, or closes the overlay (decision 0005). */
+  /**
+   * Esc stops a turn in flight, or closes the overlay (decision 0005) — in
+   * the chat the person is in: its composer or transcript holds the focus,
+   * and it is on screen. A host app embeds several chats (one per tab); Esc
+   * elsewhere in the app, or in another chat, leaves this one running.
+   */
   private onKey(e: KeyboardEvent): void {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || !this.ownsFocus()) return;
     const s = this._state();
     if (!s) return;
     if (this.overlay().length > 0) {
@@ -514,5 +521,14 @@ export class OrreryChatComponent {
       return;
     }
     if (s.live()) void s.cancel();
+  }
+
+  /** Whether the focus is inside this chat and the chat is shown. */
+  private ownsFocus(): boolean {
+    const host = this.host.nativeElement;
+    const active = typeof document === "undefined" ? null : document.activeElement;
+    if (!active || active === document.body || !host.contains(active)) return false;
+    if (!host.isConnected || host.closest("[hidden], [inert], [aria-hidden='true']")) return false;
+    return typeof host.checkVisibility !== "function" || host.checkVisibility();
   }
 }

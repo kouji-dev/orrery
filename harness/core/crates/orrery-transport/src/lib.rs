@@ -609,7 +609,11 @@ impl Hub {
                 .is_some_and(|e| e.resolution(now).is_none())
                 && ledger.cancelled(prompt)
         };
-        if open { self.consent_resolved(prompt) } else { None }
+        if open {
+            self.consent_resolved(prompt)
+        } else {
+            None
+        }
     }
 
     /// How a prompt stands right now.

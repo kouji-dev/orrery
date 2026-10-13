@@ -191,3 +191,67 @@ describe("orrery-chat", () => {
     expect(el.querySelector(".banner .state")!.textContent).toBe("disconnected");
   });
 });
+
+@Component({
+  standalone: true,
+  imports: [OrreryChatComponent],
+  template: `
+    <orrery-chat id="a" [connection]="a()" />
+    <div [hidden]="bHidden()"><orrery-chat id="b" [connection]="b()" /></div>
+    <button id="outside">elsewhere</button>
+  `,
+})
+class TwoChats {
+  readonly a = signal<ChatConnection | null>(null);
+  readonly b = signal<ChatConnection | null>(null);
+  readonly bHidden = signal(false);
+}
+
+describe("orrery-chat Esc", () => {
+  function esc(): void {
+    (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  }
+
+  async function two() {
+    const a = new FixtureConnection(apiRefactor().frames);
+    const b = new FixtureConnection(apiRefactor().frames);
+    const fixture = TestBed.createComponent(TwoChats);
+    fixture.componentInstance.a.set(a);
+    fixture.componentInstance.b.set(b);
+    document.body.appendChild(fixture.nativeElement as HTMLElement);
+    fixture.detectChanges();
+    await settle();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const cancels = (c: FixtureConnection) => c.sent.filter((x) => x.t === "cancel").length;
+    return { fixture, el, a, b, cancels };
+  }
+
+  it("stops only the chat whose composer or transcript holds the focus", async () => {
+    const { el, a, b, cancels } = await two();
+    el.querySelector<HTMLTextAreaElement>("#a textarea")!.focus();
+    esc();
+    expect([cancels(a), cancels(b)]).toEqual([1, 0]);
+    el.querySelector<HTMLElement>("#b .thread")!.focus();
+    esc();
+    expect([cancels(a), cancels(b)]).toEqual([1, 1]);
+  });
+
+  it("does nothing when the focus is elsewhere in the host app", async () => {
+    const { el, a, b, cancels } = await two();
+    el.querySelector<HTMLButtonElement>("#outside")!.focus();
+    esc();
+    (document.activeElement as HTMLElement).blur();
+    esc();
+    expect([cancels(a), cancels(b)]).toEqual([0, 0]);
+  });
+
+  it("never stops a hidden chat, even one that kept the focus", async () => {
+    const { fixture, el, b, cancels } = await two();
+    el.querySelector<HTMLTextAreaElement>("#b textarea")!.focus();
+    fixture.componentInstance.bHidden.set(true);
+    fixture.detectChanges();
+    esc();
+    expect(cancels(b)).toBe(0);
+  });
+});

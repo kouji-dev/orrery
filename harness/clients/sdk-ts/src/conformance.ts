@@ -99,7 +99,7 @@ export function framesOf(scenario: Scenario): Frame[] {
  * not AG-UI scenarios for a renderer, and `loadAll` is deliberately not
  * recursive.
  */
-export const SCENARIO_COUNT = 34;
+export const SCENARIO_COUNT = 35;
 
 /** Every checkpoint in a scenario, with the store as it stood at each. */
 export function checkpoints(

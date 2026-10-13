@@ -105,6 +105,8 @@ export function settledLine(p: PromptView): { text: string; tone: Tone } | null 
     const what = r.answer.startsWith("deny") ? "denied" : answerLabel(r.answer).toLowerCase();
     return { text: `${what} — no answer in ${s} s`, tone: r.answer.startsWith("deny") ? "err" : "warn" };
   }
+  // The run was stopped while the prompt was open: nobody answered it.
+  if (r.by === "cancelled") return { text: "denied — the run was stopped", tone: "warn" };
   const who = r.by === "user" ? "by you" : `by ${r.by}`;
   return { text: `${answerLabel(r.answer)} · ${who} · first answer wins`, tone: r.answer.startsWith("deny") ? "err" : "ok" };
 }
