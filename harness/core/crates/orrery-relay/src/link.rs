@@ -24,7 +24,7 @@ use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use orrery_transport::TransportError;
 use orrery_transport::auth::NodeKey;
-use orrery_transport::listener::channel::{Admission, ChannelOpts, serve_channel};
+use orrery_transport::listener::channel::{Admission, ChannelOpts, serve_channel, serve_node_only};
 use orrery_transport::node::Sessions;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
@@ -338,7 +338,7 @@ async fn serve_relayed(
         .map(|s| s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()));
     match named {
         Some(None) if sessions.find(None).is_err() => {
-            node_only(&sessions, rest.boxed(), &to_client).await;
+            serve_node_only(&sessions, rest.boxed(), &to_client).await;
             return;
         }
         Some(Some(id)) if id != orrery_transport::node::NEW => {
@@ -426,50 +426,5 @@ pub async fn hold_for_within(
             });
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-}
-
-/// A client let in on no session (the node holds none): node requests only,
-/// until it hangs up.
-async fn node_only(
-    sessions: &Sessions,
-    mut inbound: futures_util::stream::BoxStream<'static, String>,
-    out: &mpsc::Sender<String>,
-) {
-    use orrery_transport::reply::Reply;
-    let ack = orrery_transport::listener::pipe::HelloAck {
-        format: orrery_transport::WireFormat::Json,
-        protocol: orrery_agui::AGUI_PROTOCOL_VERSION.to_owned(),
-        last_seq: None,
-        replay_too_old: None,
-        session: None,
-        machine: sessions.machine(),
-        refused: None,
-    };
-    let Ok(text) = serde_json::to_string(&ack) else {
-        return;
-    };
-    if out.send(text).await.is_err() {
-        return;
-    }
-    while let Some(text) = inbound.next().await {
-        let reply = match serde_json::from_str::<serde_json::Value>(&text) {
-            Ok(raw) => match sessions.node_request(&raw).await {
-                Some(reply) => reply,
-                None => Reply::err(
-                    raw.get("id")
-                        .and_then(serde_json::Value::as_str)
-                        .map(str::to_owned),
-                    "this machine holds no session yet, so this connection is on none: start one with `sessions.new`, then attach to its id",
-                ),
-            },
-            Err(e) => Reply::err(None, format!("not JSON: {e}")),
-        };
-        let Ok(text) = serde_json::to_string(&reply) else {
-            continue;
-        };
-        if out.send(text).await.is_err() {
-            return;
-        }
     }
 }

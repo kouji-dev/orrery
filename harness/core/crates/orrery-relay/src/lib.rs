@@ -27,6 +27,13 @@ pub mod link;
 pub mod protocol;
 pub mod server;
 
+/// The message a node signs to sign in to the control plane (`/node/auth`)
+/// over its challenge.
+#[must_use]
+pub fn node_auth_message(nonce: &str, machine_id: &str, timestamp: i64) -> String {
+    format!("orrery-node-auth:v2:{nonce}:{machine_id}:{timestamp}")
+}
+
 /// The message a node signs to answer the relay's challenge.
 #[must_use]
 pub fn challenge_message(machine_id: &str, nonce: &str) -> String {

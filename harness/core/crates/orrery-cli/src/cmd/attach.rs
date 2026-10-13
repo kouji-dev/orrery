@@ -47,6 +47,16 @@
 //! frame per message, so the same TUI (or the same one-run watch) works
 //! over it unchanged.
 //!
+//! # A machine that holds no session
+//!
+//! A node (or a relayed machine) that holds no session, reached without
+//! naming one, lets the connection in on no session (`orrery-transport`
+//! `channel::serve_node_only`): there is nothing to stream. At a terminal
+//! `attach` lists what `sessions.list` answers and asks which one, `new`
+//! (the default) starting one, then attaches to it. Anywhere else (`-p`,
+//! `--json`, a pipe) it refuses, naming the forms that work, and exits 2:
+//! with `--json` the refusal is a JSON object on stdout.
+//!
 //! Implementation plan: `harness/docs/plans/17-cli.md` task 4, and platform
 //! `docs/plans/01-node.md`, `02-relay.md`, `04-tui.md`.
 
@@ -61,6 +71,7 @@ use orrery_proto::{ReqId, Request, SessionId, TurnId, UserInput};
 use orrery_transport::frame::Hello;
 use orrery_transport::listener::pipe::{self, PipeClient};
 use orrery_transport::listener::ws;
+use orrery_transport::node::{SESSIONS_LIST, SessionInfo};
 
 use crate::args::Cli;
 use crate::exit::{Exit, fail, fail_with};
@@ -338,6 +349,7 @@ pub fn dispatch(
     };
 
     let submit = submit.map(str::to_owned);
+    let json = cli.json;
     let code = runtime.block_on(async move {
         let hello = Hello {
             since,
@@ -345,13 +357,16 @@ pub fn dispatch(
             token,
             ..Hello::default()
         };
-        let source = match &conn {
-            Conn::Ws(route) => ws_watch(route, hello, submit.as_deref()).await,
+        let (source, history) = match &conn {
+            Conn::Ws(route) => ws_watch(route, hello, submit.as_deref(), json).await,
             Conn::Pipe(name) => pipe_watch(name, hello, submit.as_deref()).await,
         };
         let mut frames = Attached {
             source,
             done: false,
+            // With a turn submitted, the run watched is that one: the
+            // history replayed first ends in earlier runs' ends.
+            replayed: if submit.is_some() { history } else { 0 },
         };
         match renderer.render(&mut frames, &NoControl).await {
             Ok(()) => Exit::Ok,
@@ -374,10 +389,12 @@ fn refuse_target(why: &str) -> ! {
 ///
 /// The frames stop at the end of the run: `attach` watches one turn, and a
 /// renderer that kept waiting after it would hold a terminal open for a session
-/// that already said it was finished.
+/// that already said it was finished. A run ends finished or in an error; an
+/// end replayed from the history (`seq <= replayed`) is not the run's.
 struct Attached {
     source: Source,
     done: bool,
+    replayed: u64,
 }
 
 #[async_trait]
@@ -387,7 +404,7 @@ impl Frames for Attached {
             return None;
         }
         let frame = self.source.next().await?;
-        if render::is_run_finished(&frame) {
+        if ends_the_watch(&frame, self.replayed) {
             self.done = true;
         }
         Some(frame)
@@ -395,8 +412,9 @@ impl Frames for Attached {
 }
 
 /// Watch one run over a pipe, submitting first if asked.
-async fn pipe_watch(name: &str, hello: Hello, submit: Option<&str>) -> Source {
+async fn pipe_watch(name: &str, hello: Hello, submit: Option<&str>) -> (Source, u64) {
     let mut client = pipe_connect(name, hello).await;
+    let history = client.ack().last_seq.unwrap_or(0);
     if let Some(prompt) = submit {
         let request = Request::TurnSubmit {
             id: ReqId::new(),
@@ -409,7 +427,7 @@ async fn pipe_watch(name: &str, hello: Hello, submit: Option<&str>) -> Source {
             fail(Exit::Kernel, format!("could not submit the turn: {e}"));
         }
     }
-    Source::Pipe(Box::new(client))
+    (Source::Pipe(Box::new(client)), history)
 }
 
 /// Connect over a pipe, or exit saying why not: refused (no token, a bad
@@ -486,9 +504,32 @@ fn interactive(
             (session, LiveFrames::Pipe(frames))
         }
         Conn::Ws(route) => {
-            let client = runtime.block_on(ws_connect(route, hello));
-            let session = ack_session(client.ack());
-            let (frames, requests) = client.into_split();
+            let client = runtime.block_on(ws_connect(route, hello.clone()));
+            let mut ack = client.ack().clone();
+            let (mut frames, mut requests) = client.into_split();
+            // On no session: ask which, then attach to that one.
+            if let Some(list) = runtime.block_on(no_session(&ack, &requests)) {
+                let stdin = std::io::stdin();
+                let Some(choice) = pick(
+                    &route.label,
+                    &list,
+                    &mut stdin.lock(),
+                    &mut std::io::stderr(),
+                ) else {
+                    Exit::Ok.exit()
+                };
+                drop((frames, requests));
+                let client = runtime.block_on(ws_connect(
+                    route,
+                    Hello {
+                        session: Some(choice),
+                        ..hello
+                    },
+                ));
+                ack = client.ack().clone();
+                (frames, requests) = client.into_split();
+            }
+            let session = ack_session(&ack);
             runtime.spawn(async move {
                 while let Some(request) = rx.recv().await {
                     if requests.send(&request).is_err() {
@@ -671,20 +712,143 @@ async fn ws_connect(route: &WsRoute, hello: Hello) -> ws::WsClient {
     }
 }
 
-/// Watch one run over a WebSocket, submitting first if asked.
-async fn ws_watch(route: &WsRoute, hello: Hello, submit: Option<&str>) -> Source {
+/// Watch one run over a WebSocket, submitting first if asked. A connection
+/// on no session is refused here (module docs).
+async fn ws_watch(
+    route: &WsRoute,
+    hello: Hello,
+    submit: Option<&str>,
+    json: bool,
+) -> (Source, u64) {
     let client = ws_connect(route, hello).await;
+    let ack = client.ack().clone();
+    let (frames, requests) = client.into_split();
+    if no_session(&ack, &requests).await.is_some() {
+        refuse_no_session(route, &ack, json);
+    }
     if let Some(prompt) = submit {
         let request = Request::TurnSubmit {
             id: ReqId::new(),
-            session: ack_session(client.ack()),
+            session: ack_session(&ack),
             input: UserInput::text(prompt),
         };
-        if let Err(e) = client.request(&request).await {
+        if let Err(e) = requests.request(&request).await {
             fail(Exit::Kernel, format!("could not submit the turn: {e}"));
         }
     }
-    Source::Ws(Box::new(client))
+    // The requests half is kept: dropping it would close the socket.
+    (Source::Ws(frames, requests), ack.last_seq.unwrap_or(0))
+}
+
+/// The sessions the machine holds, when the handshake put this connection on
+/// no session (module docs); `None` when it is on one.
+///
+/// A single-session `serve` acks no id either, but lists its one session, so
+/// "no session" is an ack without one *and* an empty `sessions.list`.
+async fn no_session(
+    ack: &orrery_transport::listener::pipe::HelloAck,
+    requests: &ws::WsRequests,
+) -> Option<Vec<SessionInfo>> {
+    if ack.session.is_some() {
+        return None;
+    }
+    let reply = requests
+        .raw(serde_json::json!({ "t": SESSIONS_LIST, "id": format!("attach-{}", ReqId::new()) }))
+        .await
+        .ok()?;
+    let list: Vec<SessionInfo> =
+        serde_json::from_value(reply.get("sessions").cloned().unwrap_or_default()).ok()?;
+    list.is_empty().then_some(list)
+}
+
+/// The way to start a session on what `route` reaches, and attach to it.
+fn start_one(route: &WsRoute) -> String {
+    if route.label.contains("://") {
+        let sep = if route.label.contains('?') { '&' } else { '?' };
+        format!("orrery attach '{}{sep}session=new'", route.label)
+    } else {
+        format!("orrery attach {}/new", route.label)
+    }
+}
+
+/// What a connection on no session is told.
+fn no_session_why(label: &str) -> String {
+    format!("`{label}` holds no session yet, so there is nothing to attach to")
+}
+
+/// Refuse a connection on no session where nobody can be asked which one
+/// (`-p`, `--json`, a pipe): the forms that work, exit 2. `--json` prints
+/// the refusal as a JSON object on stdout.
+fn refuse_no_session(
+    route: &WsRoute,
+    ack: &orrery_transport::listener::pipe::HelloAck,
+    json: bool,
+) -> ! {
+    let why = no_session_why(&route.label);
+    let start = start_one(route);
+    if json {
+        let mut accepted =
+            vec![serde_json::json!({ "what": "start one and attach to it", "how": start })];
+        accepted.extend(
+            FORMS
+                .iter()
+                .map(|(what, how)| serde_json::json!({ "what": what, "how": how })),
+        );
+        let body = serde_json::json!({
+            "refused": why,
+            "reason": "no_session",
+            "machine": ack.machine,
+            "accepted": accepted,
+        });
+        println!("{body}");
+        Exit::Usage.exit()
+    }
+    let mut report = Report::failure(why).step("start one and attach to it", start);
+    for (what, how) in FORMS {
+        report = report.step(what, how);
+    }
+    fail_with(Exit::Usage, &report)
+}
+
+/// Ask which session to attach to, on a connection that is on none: the
+/// rows `sessions.list` answered, numbered, and `new`. Empty input (or
+/// `new`) starts one; a number or an id picks that one; `q` or end of input
+/// leaves (`None`).
+fn pick(
+    label: &str,
+    list: &[SessionInfo],
+    input: &mut dyn std::io::BufRead,
+    out: &mut dyn std::io::Write,
+) -> Option<String> {
+    if list.is_empty() {
+        let _ = writeln!(out, "{}", no_session_why(label));
+    } else {
+        let _ = writeln!(out, "sessions on `{label}`:");
+        for (n, row) in list.iter().enumerate() {
+            let about = row.label.as_deref().unwrap_or("");
+            let _ = writeln!(out, "  {:>3}  {}  {}  {about}", n + 1, row.id, row.state);
+        }
+    }
+    let _ = writeln!(out, "  new  start one");
+    let _ = write!(out, "attach to [new] (q leaves): ");
+    let _ = out.flush();
+    let mut line = String::new();
+    if input.read_line(&mut line).ok()? == 0 {
+        return None;
+    }
+    let choice = line.trim();
+    match choice {
+        "" | "new" | "n" => Some(orrery_transport::node::NEW.to_owned()),
+        "q" | "quit" => None,
+        _ => Some(
+            choice
+                .parse::<usize>()
+                .ok()
+                .and_then(|n| n.checked_sub(1))
+                .and_then(|i| list.get(i))
+                .map_or_else(|| choice.to_owned(), |row| row.id.clone()),
+        ),
+    }
 }
 
 /// A node session's frames, noting the run in flight so Esc can name it.
@@ -791,12 +955,23 @@ impl Control for Remote {
     }
 }
 
+/// Whether `frame` ends the run `attach` watches: a run's end (finished, or
+/// an error) that is not history replayed up to `replayed`. Found on the
+/// stack: `attach <machine>/<session> -p …` on a session with a finished
+/// turn exited at the replayed end, before its own turn ran; and a turn that
+/// failed never ended the watch.
+fn ends_the_watch(frame: &Frame, replayed: u64) -> bool {
+    let live = frame.seq == 0 || frame.seq > replayed;
+    live && (render::is_run_finished(frame) || matches!(frame.event, AguiEvent::RunError { .. }))
+}
+
 /// A connected renderer's frames, whichever transport carried them.
 enum Source {
     /// A named pipe or UDS.
     Pipe(Box<PipeClient<interprocess::local_socket::tokio::Stream>>),
-    /// A WebSocket: a node's `/ws`, or through the relay.
-    Ws(Box<ws::WsClient>),
+    /// A WebSocket: a node's `/ws`, or through the relay. Its requests half
+    /// is held so the socket stays open.
+    Ws(ws::WsFrames, #[allow(dead_code)] ws::WsRequests),
 }
 
 impl Source {
@@ -804,7 +979,7 @@ impl Source {
     async fn next(&mut self) -> Option<Frame> {
         match self {
             Source::Pipe(client) => client.next_frame().await,
-            Source::Ws(client) => client.next_frame().await,
+            Source::Ws(frames, _) => frames.next_frame().await,
         }
     }
 }
@@ -812,6 +987,28 @@ impl Source {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_submitted_turn_is_watched_past_the_replayed_ends() {
+        let at = Frame::new;
+        let finished = || AguiEvent::RunFinished {
+            thread_id: "t".into(),
+            run_id: "r".into(),
+            result: None,
+        };
+        let error = || AguiEvent::RunError {
+            message: "authentication: refused".into(),
+            code: Some("turn:auth".into()),
+        };
+        // History up to 16: its RUN_FINISHED is an earlier turn's.
+        assert!(!ends_the_watch(&at(16, finished()), 16));
+        assert!(ends_the_watch(&at(17, finished()), 16));
+        // A run that fails ends the watch too.
+        assert!(ends_the_watch(&at(20, error()), 16));
+        assert!(!ends_the_watch(&at(3, error()), 16));
+        // Nothing submitted: the history's last end is the run watched.
+        assert!(ends_the_watch(&at(16, finished()), 0));
+    }
 
     #[test]
     fn attach_target_reads_sessions_endpoints_and_machines() {
@@ -909,5 +1106,90 @@ mod tests {
         assert!(bare.contains("http://127.0.0.1:7400"), "{bare}");
         let hostless = target(Some("ws:///ws")).unwrap_err();
         assert!(hostless.contains("no host"), "{hostless}");
+    }
+
+    fn row(id: &str) -> SessionInfo {
+        SessionInfo {
+            id: id.into(),
+            label: None,
+            clients: 0,
+            last_seq: None,
+            started_ms: 0,
+            state: "idle".into(),
+            needs_you: false,
+            repo: None,
+        }
+    }
+
+    fn picked(list: &[SessionInfo], typed: &str) -> (Option<String>, String) {
+        let mut out = Vec::new();
+        let choice = pick("box", list, &mut typed.as_bytes(), &mut out);
+        (choice, String::from_utf8(out).expect("utf-8"))
+    }
+
+    #[test]
+    fn attach_picker_on_no_session_offers_new_and_reads_the_choice() {
+        let (choice, said) = picked(
+            &[],
+            "
+",
+        );
+        assert_eq!(choice.as_deref(), Some("new"));
+        assert!(
+            said.contains("holds no session") && said.contains("new"),
+            "{said}"
+        );
+        assert_eq!(
+            picked(
+                &[],
+                "q
+"
+            )
+            .0,
+            None
+        );
+        assert_eq!(picked(&[], "").0, None, "end of input leaves");
+        let list = [row("s-1"), row("s-2")];
+        let (choice, said) = picked(
+            &list, "2
+",
+        );
+        assert_eq!(choice.as_deref(), Some("s-2"));
+        assert!(said.contains("s-1") && said.contains("s-2"), "{said}");
+        assert_eq!(
+            picked(
+                &list, "s-1
+"
+            )
+            .0
+            .as_deref(),
+            Some("s-1")
+        );
+        assert_eq!(
+            picked(
+                &list, "new
+"
+            )
+            .0
+            .as_deref(),
+            Some("new")
+        );
+    }
+
+    #[test]
+    fn attach_no_session_names_how_to_start_one_for_the_route() {
+        let url = WsRoute {
+            url: "ws://h:1/ws".into(),
+            token: None,
+            label: "http://h:1".into(),
+            relayed: false,
+        };
+        assert_eq!(start_one(&url), "orrery attach 'http://h:1?session=new'");
+        let machine = WsRoute {
+            label: "box".into(),
+            relayed: true,
+            ..url
+        };
+        assert_eq!(start_one(&machine), "orrery attach box/new");
     }
 }

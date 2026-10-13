@@ -5910,6 +5910,7 @@ dependencies = [
  "orrery-session",
  "orrery-skills",
  "orrery-transport",
+ "ring",
  "serde",
  "serde_json",
  "sysinfo 0.33.1",
