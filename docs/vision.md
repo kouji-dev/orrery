@@ -73,6 +73,7 @@ What every part keeps. Changing one takes a decision that names it.
 | [0007](decisions/0007-providers-configured-centrally.md) | Providers configured in Orrery Cloud, delivered to the user's nodes | accepted |
 | [0008](decisions/0008-sign-in-network-relay.md) | Sign-in, the instance's network, a TLS-only relay | accepted |
 | [0009](decisions/0009-session-limits.md) | Session limits, automatic diagnosis and isolation on an instance | accepted |
+| [0010](decisions/0010-one-design-system-library.md) | One design system, shipped as `@orrery/styles` + `@orrery/ui`, used by every front end | accepted |
 
 ## 6 · Open questions
 
