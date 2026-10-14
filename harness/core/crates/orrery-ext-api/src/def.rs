@@ -95,6 +95,79 @@ impl ProviderSettings {
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         self.values.iter().map(|(k, v)| (k.as_str(), v.as_str()))
     }
+
+    /// `reasoning`: how hard the model thinks (decision 0049). `None` when
+    /// unset, which leaves it to the provider's own default or its older key.
+    ///
+    /// The capability is named here; which wire parameter a level becomes is
+    /// each provider's.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderError::BadRequest`] for anything but the four levels, naming
+    /// them and the key, so a typo fails when the provider is built rather
+    /// than as a 400 from the first turn.
+    pub fn reasoning(&self) -> Result<Option<Reasoning>, ProviderError> {
+        let Some(raw) = self
+            .get(REASONING)
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        else {
+            return Ok(None);
+        };
+        Reasoning::parse(raw).map(Some).ok_or_else(|| {
+            ProviderError::BadRequest(format!(
+                "`reasoning = \"{raw}\"` is not a level: use {} in [providers.<name>], \
+                 or leave it unset",
+                Reasoning::CHOICES.join(", ")
+            ))
+        })
+    }
+}
+
+/// The settings key every provider reads for [`Reasoning`] (decision 0049).
+pub const REASONING: &str = "reasoning";
+
+/// How hard a model thinks before it answers: the `reasoning` key.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Reasoning {
+    /// No reasoning, or as little as the model allows.
+    Off,
+    /// A little.
+    Low,
+    /// Some.
+    Medium,
+    /// A lot.
+    High,
+}
+
+impl Reasoning {
+    /// The values the key accepts, in the order a picker shows them.
+    pub const CHOICES: &'static [&'static str] = &["off", "low", "medium", "high"];
+
+    /// One level, case-insensitive; `none` reads as `off`.
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        Some(match raw.trim().to_ascii_lowercase().as_str() {
+            "off" | "none" => Self::Off,
+            "low" => Self::Low,
+            "medium" => Self::Medium,
+            "high" => Self::High,
+            _ => return None,
+        })
+    }
+
+    /// The word, as written in `config.toml`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
 }
 
 impl<K: Into<String>, V: Into<String>> FromIterator<(K, V)> for ProviderSettings {
@@ -215,6 +288,13 @@ impl SettingSpec {
     pub fn one_of(mut self, choices: &[&str]) -> Self {
         self.choices = choices.iter().map(|c| (*c).to_owned()).collect();
         self
+    }
+
+    /// The `reasoning` setting (decision 0049), with this provider's own line
+    /// on what a level becomes.
+    #[must_use]
+    pub fn reasoning(help: impl Into<String>) -> Self {
+        Self::new(REASONING, "Reasoning", help).one_of(Reasoning::CHOICES)
     }
 }
 
@@ -631,5 +711,30 @@ impl GraderDef {
             label: label.into(),
             build,
         }
+    }
+}
+
+#[cfg(test)]
+mod reasoning_tests {
+    use super::*;
+
+    #[test]
+    fn reasoning_is_four_levels_or_unset() {
+        assert_eq!(ProviderSettings::new().reasoning().unwrap(), None);
+        let of = |v: &str| ProviderSettings::new().with(REASONING, v).reasoning();
+        assert_eq!(of("high").unwrap(), Some(Reasoning::High));
+        assert_eq!(of(" Medium ").unwrap(), Some(Reasoning::Medium));
+        assert_eq!(of("none").unwrap(), Some(Reasoning::Off));
+        assert_eq!(of("").unwrap(), None);
+        let err = of("max").unwrap_err().to_string();
+        assert!(err.contains("off, low, medium, high"), "{err}");
+        assert!(err.contains("reasoning"), "{err}");
+    }
+
+    #[test]
+    fn the_setting_offers_the_four_levels() {
+        let spec = SettingSpec::reasoning("how hard it thinks");
+        assert_eq!(spec.key, "reasoning");
+        assert_eq!(spec.choices, ["off", "low", "medium", "high"]);
     }
 }

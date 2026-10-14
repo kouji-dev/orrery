@@ -264,3 +264,56 @@ Done, except the open items at the end.
 - OpenAI has no OAuth method: it publishes no user OAuth for its API.
 - Ink's dock still draws a one-field form's row (Ink's form takes its own
   keys; the ratatui composer answers it).
+
+---
+
+## Addendum · Reasoning is one key (decision [0049](../decisions/0049-reasoning-is-one-key.md), 2026-10-14)
+
+Every provider had its own word for how hard the model thinks (`thinking`,
+`effort`, `think`), so a client that sets it — Cloud's Agent defaults, the
+`/providers` page — had to know each vendor's vocabulary. One key now:
+`[providers.<name>] reasoning = "off" | "low" | "medium" | "high"`.
+
+### Impact check
+
+- **Levels:** Providers (each crate maps the key to its own parameter),
+  Config (a new `[providers.<name>]` key), UI (Cloud's Agent defaults).
+- **Invariant 4 (core names a capability, not an implementation):** kept.
+  `orrery-ext-api` names the capability (`reasoning`, four levels); which
+  wire parameter it becomes is each provider crate's.
+- **Invariant 10 (stable extension API):** kept. `ProviderSettings::reasoning`
+  and `SettingSpec::reasoning` are additions; nothing changes meaning.
+- **Decision 0003 (configuration is the setup):** applied. The key is in
+  `config.toml`; the `/providers` page offers it under "advanced" (declared
+  `SettingSpec`), Cloud writes it through the pending change, and writing it by
+  hand does the same. The older keys stay read (`thinking`, `effort`, `think`)
+  so no existing file changes meaning; `reasoning` wins over its alias.
+- **Decision 0001 / 0009:** untouched; the loop does not change.
+- **UX:** Cloud shows a select (default · off · low · medium · high) on the
+  Agents tab, with the key line under it; a provider kind with no reasoning
+  parameter shows the note "no reasoning parameter: the key is ignored" in
+  place of the control. TUI: the provider page lists it like `contextLength`.
+  A bad value fails at provider build with the accepted values in the message.
+- **DX:** `settings.reasoning()?` and `SettingSpec::reasoning(help)` are the
+  whole of it for a third-party provider; a test per provider pins the
+  mapping.
+- **ADE:** its Settings "Reasoning effort" is per external CLI (Claude Code's
+  `--effort`, Codex's config override). There is no harness-session tool in
+  that list, so it does not map to this key and is left alone.
+
+### Mapping
+
+| Kind | `reasoning` becomes | Alias still read |
+|---|---|---|
+| `anthropic` | `thinking{type:"enabled", budget_tokens}` (1024 / 8192 / 32768); `off` sends none | `thinking`; `effort` (adaptive) still wins over both |
+| `openai` | `reasoning.effort` (`off` → `none`) | `effort` |
+| `gemini` | `thinkingConfig` level/budget (`off` → the model's lowest) | `thinking` |
+| `ollama` | `think: true` for low/medium/high, `false` for off | `think` |
+| `openai-compat`, `vllm`, `fixture` | nothing: no parameter on the generic wire. Accepted and ignored; the docs and Cloud say so | — |
+
+### Status
+
+- [x] `ProviderSettings::reasoning`, `SettingSpec::reasoning` (`orrery-ext-api`).
+- [x] Anthropic, OpenAI, Gemini, Ollama read it and declare it.
+- [x] Cloud Agent defaults: a real control through the pending change.
+- [x] `running-locally.md` documents the key.

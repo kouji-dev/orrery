@@ -532,14 +532,14 @@ impl NativeExtension for OpenAi {
 /// The one [`ProviderDef`] this crate contributes.
 ///
 /// A fixed endpoint (never asked; `baseUrl` still overrides it by hand), a
-/// required key under its own grant, and one advanced setting: `effort`.
+/// required key under its own grant, and one advanced setting: `reasoning`.
 #[must_use]
 pub fn def() -> ProviderDef {
     ProviderDef::new(
         ID,
         "OpenAI",
         Arc::new(|settings: &ProviderSettings, ctx: &ProviderCtx| {
-            let effort = settings.get(EFFORT).map(Effort::parse).transpose()?;
+            let effort = effort_of(settings)?;
             let base_url = settings.base_url().unwrap_or(BASE_URL);
             Ok(Arc::new(connect(base_url, ctx.creds())?.with_effort(effort)) as Arc<dyn Provider>)
         }),
@@ -549,15 +549,27 @@ pub fn def() -> ProviderDef {
     .with_endpoint(Endpoint::Fixed(BASE_URL.to_owned()))
     .with_key_help(KEY_HELP)
     .with_prices(prices::sheet())
-    .with_setting(
-        SettingSpec::new(
-            EFFORT,
-            "Reasoning effort",
-            "How hard a reasoning model thinks before it answers; unset leaves the model's \
-             default. `none` turns reasoning off.",
-        )
-        .one_of(Effort::CHOICES),
-    )
+    .with_setting(SettingSpec::reasoning(
+        "How hard a reasoning model thinks before it answers (`reasoning.effort`); unset \
+         leaves the model's default, `off` sends `none`. `effort` is the older name.",
+    ))
+}
+
+/// The reasoning effort the settings ask for: `reasoning` (decision 0049),
+/// else `effort`, its older name.
+///
+/// # Errors
+///
+/// [`ProviderError::BadRequest`] for a value outside either key's set.
+pub fn effort_of(settings: &ProviderSettings) -> Result<Option<Effort>, ProviderError> {
+    use orrery_ext_api::def::Reasoning;
+    Ok(match settings.reasoning()? {
+        Some(Reasoning::Off) => Some(Effort::None),
+        Some(Reasoning::Low) => Some(Effort::Low),
+        Some(Reasoning::Medium) => Some(Effort::Medium),
+        Some(Reasoning::High) => Some(Effort::High),
+        Some(_) | None => settings.get(EFFORT).map(Effort::parse).transpose()?,
+    })
 }
 
 fn build_auth() -> BuildAuth {

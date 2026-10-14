@@ -44,14 +44,30 @@ test("Agent defaults: provider + model join the pending change and save as confi
   await group.getByRole("button", { name: "anthropic" }).click();
   await page.getByRole("option", { name: "openai" }).click();
   await group.getByLabel("Default model").fill("gpt-5.1");
-  await expect(pending).toContainText("2 changes to save");
-  await expect(pending.locator(".o-diff__line")).toContainText(["[providers]", '+default = "openai"', "[providers.openai]", '+model = "gpt-5.1"']);
+  await expect(group).toContainText("providers.openai.reasoning");
+  await group.getByRole("button", { name: "default" }).click();
+  await page.getByRole("option", { name: "high" }).click();
+  await expect(pending).toContainText("3 changes to save");
+  await expect(pending.locator(".o-diff__line")).toContainText([
+    "[providers]",
+    '+default = "openai"',
+    "[providers.openai]",
+    '+model = "gpt-5.1"',
+    "[providers.openai]",
+    '+reasoning = "high"',
+  ]);
 
   await pending.getByRole("button", { name: "Save to cloud-orrery-1" }).click();
   await expect(pending).toContainText("No unsaved changes");
   expect(st.writes).toContainEqual({
     method: "PUT",
     path: "/machines/m-cloud1/config",
-    body: { keys: [{ key: "providers.default", value: "openai" }, { key: "providers.openai.model", value: "gpt-5.1" }] },
+    body: {
+      keys: [
+        { key: "providers.default", value: "openai" },
+        { key: "providers.openai.model", value: "gpt-5.1" },
+        { key: "providers.openai.reasoning", value: "high" },
+      ],
+    },
   });
 });

@@ -21,7 +21,7 @@ fn the_endpoint_is_never_asked_and_the_key_step_says_where_to_get_one() {
     };
     assert_eq!(client_id.key, "oauthClientId");
     assert_eq!(client_secret.key, "oauthClientSecret");
-    assert_eq!(thinking.key, "thinking");
+    assert_eq!(thinking.key, "reasoning");
     assert_eq!(thinking.choices, ["off", "low", "medium", "high"]);
     let vars: Vec<&str> = def.vars.iter().map(|v| v.name).collect();
     assert_eq!(vars, ["GEMINI_API_KEY", "GOOGLE_API_KEY"]);
@@ -71,4 +71,28 @@ fn the_manifest_asks_for_one_host_and_one_credential() {
         ]
     );
     assert_eq!(asks(Aspect::Creds), ["gemini"]);
+}
+
+#[test]
+fn reasoning_is_the_thinking_level_and_wins_over_its_older_name() {
+    use orrery_ext_provider_gemini::request::Thinking;
+    use orrery_ext_provider_gemini::thinking_of;
+    assert_eq!(thinking_of(&ProviderSettings::new()).unwrap(), Thinking::Dynamic);
+    assert_eq!(
+        thinking_of(&ProviderSettings::new().with("reasoning", "high")).unwrap(),
+        Thinking::High
+    );
+    assert_eq!(
+        thinking_of(
+            &ProviderSettings::new()
+                .with("thinking", "high")
+                .with("reasoning", "off")
+        )
+        .unwrap(),
+        Thinking::Off
+    );
+    assert_eq!(
+        thinking_of(&ProviderSettings::new().with("thinking", "low")).unwrap(),
+        Thinking::Low
+    );
 }

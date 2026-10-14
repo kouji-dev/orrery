@@ -257,12 +257,40 @@ fn the_def_declares_its_own_setup() {
         d.vars.iter().map(|v| v.name).collect::<Vec<_>>(),
         ["OPENAI_API_KEY"]
     );
-    let effort = d
+    let reasoning = d
         .settings
         .iter()
-        .find(|s| s.key == "effort")
-        .expect("effort is offered");
-    assert_eq!(effort.choices, ["none", "low", "medium", "high"]);
+        .find(|s| s.key == "reasoning")
+        .expect("reasoning is offered");
+    assert_eq!(reasoning.choices, ["off", "low", "medium", "high"]);
+}
+
+#[test]
+fn reasoning_is_the_effort_and_wins_over_its_older_name() {
+    use orrery_ext_provider_openai::effort_of;
+    use orrery_ext_provider_openai::request::Effort;
+    assert_eq!(effort_of(&ProviderSettings::new()).unwrap(), None);
+    assert_eq!(
+        effort_of(&ProviderSettings::new().with("reasoning", "high")).unwrap(),
+        Some(Effort::High)
+    );
+    assert_eq!(
+        effort_of(&ProviderSettings::new().with("reasoning", "off")).unwrap(),
+        Some(Effort::None)
+    );
+    assert_eq!(
+        effort_of(&ProviderSettings::new().with("effort", "low")).unwrap(),
+        Some(Effort::Low)
+    );
+    assert_eq!(
+        effort_of(
+            &ProviderSettings::new()
+                .with("effort", "low")
+                .with("reasoning", "medium")
+        )
+        .unwrap(),
+        Some(Effort::Medium)
+    );
 }
 
 #[tokio::test]

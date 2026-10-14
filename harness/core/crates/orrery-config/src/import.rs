@@ -409,7 +409,7 @@ pub fn codex(path: impl AsRef<Path>, text: &str) -> Result<Imported, ConfigError
         .and_then(toml::Value::as_str)
     {
         out.notes.push(format!(
-            "`model_reasoning_effort = \"{effort}\"` is a provider parameter; set it on the agent that uses the model"
+            "`model_reasoning_effort = \"{effort}\"` is `reasoning` on a provider: set `reasoning = \"{effort}\"` under `[providers.openai]` (off, low, medium or high)"
         ));
     }
     if root.get("sandbox_mode").is_some() {

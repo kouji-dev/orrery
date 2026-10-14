@@ -106,12 +106,21 @@ fn context_length(settings: &ProviderSettings) -> u64 {
         .unwrap_or(DEFAULT_CONTEXT)
 }
 
-/// The `think` setting: `on` or `off`, or unset to leave it to the server.
+/// Whether a thinking model thinks: `reasoning` (decision 0049) — `off` is
+/// `false`, any level `true`, since Ollama's `think` is a switch for most
+/// models — else `think`, its older name (`on` or `off`); unset leaves it to
+/// the server.
 ///
 /// # Errors
 ///
 /// [`ProviderError::BadRequest`] for anything else, naming the choices.
 fn think(settings: &ProviderSettings) -> Result<Option<bool>, ProviderError> {
+    use orrery_ext_api::def::Reasoning;
+    match settings.reasoning()? {
+        Some(Reasoning::Off) => return Ok(Some(false)),
+        Some(_) => return Ok(Some(true)),
+        None => {}
+    }
     let Some(raw) = settings
         .get("think")
         .map(str::trim)
@@ -179,14 +188,10 @@ pub fn def() -> ProviderDef {
         "The window models are run in, in tokens (options.num_ctx). Default 16384, \
          or OLLAMA_CONTEXT_LENGTH when set.",
     ))
-    .with_setting(
-        SettingSpec::new(
-            "think",
-            "Thinking",
-            "Whether a thinking model thinks before it answers. Unset leaves it to the model.",
-        )
-        .one_of(&["on", "off"]),
-    )
+    .with_setting(SettingSpec::reasoning(
+        "Whether a thinking model thinks before it answers (`think`): off, or on at any \
+         level. Unset leaves it to the model. `think = on|off` is the older name.",
+    ))
 }
 
 #[cfg(test)]
@@ -211,11 +216,28 @@ mod tests {
     }
 
     #[test]
+    fn reasoning_switches_think_and_wins_over_its_older_name() {
+        let of = |k: &str, v: &str| think(&ProviderSettings::new().with(k, v)).unwrap();
+        assert_eq!(of("reasoning", "off"), Some(false));
+        assert_eq!(of("reasoning", "low"), Some(true));
+        assert_eq!(of("reasoning", "high"), Some(true));
+        assert_eq!(
+            think(
+                &ProviderSettings::new()
+                    .with("think", "on")
+                    .with("reasoning", "off")
+            )
+            .unwrap(),
+            Some(false)
+        );
+    }
+
+    #[test]
     fn the_setup_offers_the_endpoint_and_both_settings_under_advanced() {
         let def = def();
         assert_eq!(def.endpoint, Endpoint::Default(BASE_URL.to_owned()));
         let keys: Vec<&str> = def.settings.iter().map(|s| s.key.as_str()).collect();
-        assert_eq!(keys, ["contextLength", "think"]);
+        assert_eq!(keys, ["contextLength", "reasoning"]);
         assert!(def.auth.is_none(), "a local server needs no login");
     }
 

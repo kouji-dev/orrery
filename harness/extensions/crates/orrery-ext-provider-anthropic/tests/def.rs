@@ -39,7 +39,7 @@ fn the_setup_is_declared() {
         Some("https://console.anthropic.com/settings/keys")
     );
     let keys: Vec<&str> = def.settings.iter().map(|s| s.key.as_str()).collect();
-    assert_eq!(keys, ["thinking", "effort", "cacheTtl", "oauthClientId"]);
+    assert_eq!(keys, ["reasoning", "effort", "cacheTtl", "oauthClientId"]);
     let names: Vec<&str> = def.vars.iter().map(|v| v.name).collect();
     assert_eq!(names, ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]);
     assert_eq!(def.vars[1].grant_name("anthropic"), "anthropic.token");
@@ -80,4 +80,36 @@ fn a_bad_setting_fails_the_build_with_the_fix() {
         "{err}"
     );
     assert!((def.build)(&ProviderSettings::new().with("effort", "high"), &ctx()).is_ok());
+}
+
+#[test]
+fn reasoning_is_the_thinking_budget_and_wins_over_its_older_name() {
+    use orrery_ext_provider_anthropic::request::{Options, Thinking};
+    let of = |s: ProviderSettings| Options::from_settings(&s).unwrap().thinking;
+    assert_eq!(of(ProviderSettings::new()), Thinking::Off);
+    assert_eq!(
+        of(ProviderSettings::new().with("reasoning", "medium")),
+        Thinking::Budget(8_192)
+    );
+    assert_eq!(
+        of(ProviderSettings::new().with("thinking", "high")),
+        Thinking::Budget(32_768)
+    );
+    assert_eq!(
+        of(ProviderSettings::new()
+            .with("thinking", "high")
+            .with("reasoning", "off")),
+        Thinking::Off
+    );
+    assert_eq!(
+        of(ProviderSettings::new()
+            .with("reasoning", "low")
+            .with("effort", "max")),
+        Thinking::Adaptive("max")
+    );
+    let err = (def().build)(&ProviderSettings::new().with("reasoning", "lots"), &ctx())
+        .err()
+        .expect("refused")
+        .to_string();
+    assert!(err.contains("reasoning") && err.contains("off, low, medium, high"), "{err}");
 }

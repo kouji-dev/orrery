@@ -4,10 +4,11 @@
 //! dependency would buy us a second opinion about serde versions and a
 //! translation layer to debug when the API adds a field.
 //!
-//! The provider's own settings shape it too ([`Options`]): `thinking`
-//! (a budget), `effort` (adaptive thinking), `cacheTtl`.
+//! The provider's own settings shape it too ([`Options`]): `reasoning`
+//! (a budget; `thinking` is its older name), `effort` (adaptive thinking),
+//! `cacheTtl`.
 
-use orrery_ext_api::def::ProviderSettings;
+use orrery_ext_api::def::{ProviderSettings, Reasoning};
 use orrery_proto::{ContentBlock, Message, MessageRole, Outcome};
 use orrery_provider::{Capabilities, ModelRequest, ProviderError};
 use serde_json::{Map, Value, json};
@@ -66,8 +67,9 @@ pub const THINKING_LEVELS: &[(&str, u64)] = &[("low", 1_024), ("medium", 8_192),
 pub const EFFORTS: &[&str] = &["low", "medium", "high", "max"];
 
 impl Options {
-    /// Read `thinking`, `effort` and `cache_ttl` (`cacheTtl`). `effort` wins
-    /// over `thinking`: it is the adaptive form, for models that take it.
+    /// Read `reasoning` (or its older name `thinking`), `effort` and
+    /// `cache_ttl` (`cacheTtl`). `effort` wins over both: it is the adaptive
+    /// form, for models that take it.
     ///
     /// # Errors
     ///
@@ -75,7 +77,16 @@ impl Options {
     /// naming the key and the values it takes.
     pub fn from_settings(settings: &ProviderSettings) -> Result<Self, ProviderError> {
         let value = |k: &str| settings.get(k).map(str::trim).filter(|v| !v.is_empty());
-        let mut thinking = match value("thinking") {
+        // `reasoning` (decision 0049) wins over `thinking`, its older name.
+        let level = match settings.reasoning()? {
+            Some(Reasoning::Off) => Some("off"),
+            Some(Reasoning::Low) => Some("low"),
+            Some(Reasoning::Medium) => Some("medium"),
+            Some(Reasoning::High) => Some("high"),
+            Some(_) => None,
+            None => value("thinking"),
+        };
+        let mut thinking = match level {
             None | Some("off") => Thinking::Off,
             Some(level) => THINKING_LEVELS
                 .iter()

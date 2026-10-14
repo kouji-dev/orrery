@@ -65,12 +65,17 @@ export function defaultsDiff(changes: readonly KeyChange[]): DiffLine[] {
     const name = c.key.slice(at + 1);
     const out: DiffLine[] = [{ t: "ctx", text: `[${table}]` }];
     if (c.from) out.push({ t: "del", text: `${name} = ${JSON.stringify(c.from)}` });
-    out.push({ t: "add", text: `${name} = ${JSON.stringify(c.to)}` });
+    if (c.to) out.push({ t: "add", text: `${name} = ${JSON.stringify(c.to)}` });
     return out;
   });
 }
 
-/** The key writes the Agent defaults changes make. */
+/** The key writes the Agent defaults changes make. An empty `to` is a removal, not a write. */
 export function defaultsWrites(changes: readonly KeyChange[]): { key: string; value: string }[] {
-  return changes.map((c) => ({ key: c.key, value: c.to }));
+  return changes.filter((c) => c.to).map((c) => ({ key: c.key, value: c.to }));
+}
+
+/** The keys the Agent defaults changes remove (`to` empty: back to the provider's default). */
+export function defaultsRemovals(changes: readonly KeyChange[]): string[] {
+  return changes.filter((c) => !c.to).map((c) => c.key);
 }

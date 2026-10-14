@@ -170,7 +170,7 @@ impl NativeExtension for Gemini {
 /// though `baseUrl` may still point it at a proxy or a test server. Its key is
 /// **required**, so a missing one is
 /// [`AuthState::NeedsLogin`](orrery_provider::AuthState::NeedsLogin) rather
-/// than the `Anonymous` a local server reports. `thinking` is its one extra
+/// than the `Anonymous` a local server reports. `reasoning` is its one extra
 /// setting.
 #[must_use]
 pub fn def() -> ProviderDef {
@@ -178,7 +178,7 @@ pub fn def() -> ProviderDef {
         ID,
         "Google Gemini",
         Arc::new(|settings: &ProviderSettings, ctx: &ProviderCtx| {
-            let thinking = Thinking::parse(settings.get("thinking"))?;
+            let thinking = thinking_of(settings)?;
             let base_url = settings.base_url().unwrap_or(BASE_URL);
             Ok(Arc::new(
                 GeminiProvider::new(base_url, connect()?, ctx.creds())
@@ -192,14 +192,10 @@ pub fn def() -> ProviderDef {
     .with_endpoint(Endpoint::Fixed(BASE_URL.to_owned()))
     .with_key_help(KEY_HELP)
     .with_prices(prices::sheet())
-    .with_setting(
-        SettingSpec::new(
-            "thinking",
-            "Thinking",
-            "How much the model thinks before it answers. Unset lets the model decide.",
-        )
-        .one_of(Thinking::CHOICES),
-    )
+    .with_setting(SettingSpec::reasoning(
+        "How much the model thinks before it answers (`thinkingConfig`). Unset lets the \
+         model decide; `off` is the least the model allows. `thinking` is the older name.",
+    ))
     .with_setting(SettingSpec::new(
         "oauthClientId",
         "OAuth client id",
@@ -210,6 +206,23 @@ pub fn def() -> ProviderDef {
         "OAuth client secret",
         "The secret of that desktop client, when Google issued one. `$VAR` reads it from the environment.",
     ))
+}
+
+/// How much the model thinks: `reasoning` (decision 0049), else `thinking`,
+/// its older name.
+///
+/// # Errors
+///
+/// [`ProviderError::BadRequest`] for a value outside either key's set.
+pub fn thinking_of(settings: &ProviderSettings) -> Result<Thinking, ProviderError> {
+    use orrery_ext_api::def::Reasoning;
+    Ok(match settings.reasoning()? {
+        Some(Reasoning::Off) => Thinking::Off,
+        Some(Reasoning::Low) => Thinking::Low,
+        Some(Reasoning::Medium) => Thinking::Medium,
+        Some(Reasoning::High) => Thinking::High,
+        Some(_) | None => Thinking::parse(settings.get("thinking"))?,
+    })
 }
 
 /// Gemini's login: a key under the [`GRANT`], or Google OAuth with the

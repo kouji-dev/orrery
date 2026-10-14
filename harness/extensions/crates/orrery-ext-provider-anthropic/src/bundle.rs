@@ -81,18 +81,16 @@ pub fn def() -> ProviderDef {
         .with_key_help("https://console.anthropic.com/settings/keys")
         .with_prices(crate::prices::sheet())
         .with_setting(
-            SettingSpec::new(
-                "thinking",
-                "Thinking",
-                "Extended thinking with a token budget: low 1024, medium 8192, high 32768. Default off.",
-            )
-            .one_of(&["off", "low", "medium", "high"]),
+            SettingSpec::reasoning(
+                "Extended thinking with a token budget: low 1024, medium 8192, high 32768. \
+                 Default off. `thinking` is the older name.",
+            ),
         )
         .with_setting(
             SettingSpec::new(
                 "effort",
                 "Effort",
-                "Adaptive thinking at this effort, for models that support it. Overrides `thinking`. Default unset.",
+                "Adaptive thinking at this effort, for models that support it. Overrides `reasoning`. Default unset.",
             )
             .one_of(crate::request::EFFORTS),
         )

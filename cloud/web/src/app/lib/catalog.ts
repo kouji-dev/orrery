@@ -28,13 +28,18 @@ export interface ProviderDef {
   /** The key under `providers.<id>` the credential is written to. */
   field: "apiKey" | "auth" | "baseUrl";
   placeholder: string;
+  /** Whether the kind maps `providers.<id>.reasoning` to a parameter (harness decision 0049). */
+  reasoning: boolean;
 }
 
+/** The levels `providers.<id>.reasoning` takes (harness decision 0049). */
+export const REASONING_LEVELS = ["off", "low", "medium", "high"] as const;
+
 export const PROVIDERS: readonly ProviderDef[] = [
-  { id: "anthropic", name: "Anthropic", models: "claude-sonnet-4.6 · claude-opus-4.6", auth: "API key", field: "apiKey", placeholder: "sk-…" },
-  { id: "gemini", name: "Gemini", models: "gemini-2.5-pro · 2.5-flash", auth: "OAuth", field: "auth", placeholder: "oauth" },
-  { id: "openai", name: "OpenAI", models: "gpt-5.1 · gpt-5.1-codex", auth: "API key", field: "apiKey", placeholder: "sk-…" },
-  { id: "ollama", name: "Ollama", models: "qwen3 · local", auth: "URL", field: "baseUrl", placeholder: "http://127.0.0.1:11434" },
+  { id: "anthropic", name: "Anthropic", models: "claude-sonnet-4.6 · claude-opus-4.6", auth: "API key", field: "apiKey", placeholder: "sk-…", reasoning: true },
+  { id: "gemini", name: "Gemini", models: "gemini-2.5-pro · 2.5-flash", auth: "OAuth", field: "auth", placeholder: "oauth", reasoning: true },
+  { id: "openai", name: "OpenAI", models: "gpt-5.1 · gpt-5.1-codex", auth: "API key", field: "apiKey", placeholder: "sk-…", reasoning: true },
+  { id: "ollama", name: "Ollama", models: "qwen3 · local", auth: "URL", field: "baseUrl", placeholder: "http://127.0.0.1:11434", reasoning: true },
 ];
 
 export type PermissionValue = "ask" | "allow" | "deny";
