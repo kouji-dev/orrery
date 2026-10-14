@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use portable_pty::CommandBuilder;
@@ -107,11 +107,6 @@ pub trait AgentAdapter: Send + Sync {
 
     /// Executable name for `which`-detection and spawning.
     fn binary(&self) -> &str;
-
-    /// Is this tool installed on the user's machine? (PATH lookup, never spawns.)
-    fn is_installed(&self) -> bool {
-        which(self.binary())
-    }
 
     /// Program + any fixed leading subcommand, WITHOUT the task prompt and
     /// without run flags — the bare launch every other argv is built from.
@@ -654,17 +649,12 @@ pub fn run_probe_for(path: &str, args: &[&str], timeout: Duration) -> Result<Str
     // launch (Windows) — e.g. npm's bare `claude` shim → `cmd.exe /c call
     // claude.cmd`. Without this, probing such a path fails os error 193.
     let (program, prefix) = launch_prefix(path);
-    let mut cmd = Command::new(&program);
+    let mut cmd = crate::core::proc::cmd(&program);
     cmd.args(&prefix)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW — no console flash
-    }
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(cmd.output());
@@ -829,11 +819,6 @@ fn command_from(argv: Vec<String>) -> CommandBuilder {
         cmd.arg(a);
     }
     cmd
-}
-
-/// Is `cmd` an executable on PATH? Pure filesystem check — never spawns.
-pub fn which(cmd: &str) -> bool {
-    which_path(cmd).is_some()
 }
 
 /// Resolve an executable PATH to the (program, leading-args) pair an OS process

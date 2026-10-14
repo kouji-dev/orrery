@@ -530,6 +530,7 @@ impl LspService {
         self.0.pinned.lock().unwrap().remove(&project_id);
     }
 
+    #[cfg(test)]
     pub fn is_pinned(&self, project_id: Uuid) -> bool {
         self.0.pinned.lock().unwrap().contains(&project_id)
     }

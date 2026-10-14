@@ -1,32 +1,22 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum TicketStatus {
+    #[default]
     Todo,
     #[serde(rename = "inprogress")]
     InProgress,
     Done,
 }
 
-impl Default for TicketStatus {
-    fn default() -> Self {
-        TicketStatus::Todo
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum CommentRole {
+    #[default]
     User,
     Agent,
-}
-
-impl Default for CommentRole {
-    fn default() -> Self {
-        CommentRole::User
-    }
 }
 
 /// Persisted shape — mirrors a row in the `tickets` table exactly.

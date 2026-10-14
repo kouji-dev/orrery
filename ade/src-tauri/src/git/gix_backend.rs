@@ -1932,7 +1932,7 @@ impl GitBackend for GixBackend {
         }
         // 3. the current HEAD branch, but only when it's a genuine local branch
         if let Some((b, _)) = self.head_info(path) {
-            if locals.iter().any(|x| *x == b) {
+            if locals.contains(&b) {
                 return Some(b);
             }
         }

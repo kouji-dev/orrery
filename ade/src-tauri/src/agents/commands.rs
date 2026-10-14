@@ -305,6 +305,7 @@ pub async fn agent_diff(
 /// normal launch when there's no session id (or the tool has no resume flow), so
 /// the existing Start/Resume button (resume=false) is unchanged.
 #[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
 pub fn agent_start<R: Runtime>(
     app: AppHandle<R>,
     rt: State<'_, RuntimeService>,

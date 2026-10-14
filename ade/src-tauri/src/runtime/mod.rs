@@ -522,12 +522,6 @@ impl RuntimeService {
         mux().set_interest(entries)
     }
 
-    /// Current interest mode for one agent (`None` when unsubscribed). Free
-    /// function twin below for callers without the service handle.
-    pub fn interest_mode(&self, id: Uuid) -> output_mux::Mode {
-        interest_mode(id)
-    }
-
     /// A1.2: current scrollback snapshot for an agent — the renderer's
     /// recovery source (stale/hidden terminal shown again, webview reload,
     /// none→stream resubscribe). Empty default when the agent never ran.

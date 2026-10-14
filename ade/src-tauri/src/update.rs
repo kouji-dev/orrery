@@ -11,6 +11,7 @@
 //! The stub shows the design-system banner while installing SILENTLY —
 //!   * MSI:  in-process Windows Installer API → real 0→100% progress;
 //!   * NSIS: `<setup.exe> /S` → indeterminate bar (NSIS emits no progress) —
+//!
 //! then relaunches the app (also after a failure, so the user is never left
 //! app-less). Installer kind is detected from the downloaded bytes.
 //!

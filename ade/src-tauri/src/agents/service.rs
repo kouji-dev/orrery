@@ -363,6 +363,7 @@ impl AgentService {
     /// A missing agent (mid-removal race) scans empty — its watcher is about to
     /// be dropped anyway. Composition of tested pieces; covered end-to-end by
     /// the watch integration test.
+    #[cfg(test)]
     pub fn scan(&self, id: Uuid) -> crate::watch::ScanResult {
         self.scan_detail(id, true)
     }
@@ -685,6 +686,7 @@ impl AgentService {
         Ok(n)
     }
 
+    #[allow(clippy::type_complexity)]
     fn records(&self) -> AppResult<Vec<AgentRecord>> {
         let raw: Vec<(
             String,
@@ -780,6 +782,7 @@ impl AgentService {
             .collect()
     }
 
+    #[allow(clippy::type_complexity)]
     fn record(&self, id: Uuid) -> AppResult<AgentRecord> {
         let row: Option<(
             String,

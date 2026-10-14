@@ -143,6 +143,7 @@ impl MetricsSampler {
     /// the A7.7 tree, which carves). Per-row cpu% is normalized by the logical core
     /// count (machine-relative, like Task Manager). Totals are the SUM of the rows —
     /// the cpu/memory used by orrery + its agents.
+    #[cfg(test)]
     pub fn sample(&self, app_pid: u32, agents: &[(Uuid, u32)]) -> SystemMetrics {
         self.sample_with(app_pid, agents, &[])
     }

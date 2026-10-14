@@ -93,6 +93,7 @@ impl GitService {
     }
 
     /// Wrap any backend (tests, or a future second implementation).
+    #[cfg(test)]
     pub fn from_backend(backend: Arc<dyn GitBackend>) -> Self {
         Self(backend)
     }

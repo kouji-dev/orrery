@@ -144,6 +144,7 @@ fn adjacency(map: &HashMap<u32, ProcInfo>) -> HashMap<u32, Vec<u32>> {
 /// excluded from rollups. True only for direct children of the app root (and
 /// app-root job strays) — a browser inside an AGENT's subtree is that agent's
 /// workload (MCP browser automation, Playwright runs) and always counts.
+#[allow(clippy::too_many_arguments)]
 fn build_node(
     pid: u32,
     map: &HashMap<u32, ProcInfo>,
@@ -174,7 +175,7 @@ fn build_node(
         }
     }
     // Stable order: biggest subtree first — that's what the eye hunts for.
-    kids.sort_by(|a, b| b.subtree_priv_bytes.cmp(&a.subtree_priv_bytes));
+    kids.sort_by_key(|k| std::cmp::Reverse(k.subtree_priv_bytes));
     // Excluded (external-browser) children keep their OWN subtree numbers for
     // display, but contribute nothing to this node's rollup — their memory is
     // not Orrery's story even though the ppid chain is real.

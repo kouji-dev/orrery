@@ -129,7 +129,7 @@ fn post(endpoint: &str, token: &str, body: &str) -> Option<String> {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(595)));
     let req = format!(
         "POST / HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.as_bytes().len()
+        body.len()
     );
     stream.write_all(req.as_bytes()).ok()?;
     stream.flush().ok()?;

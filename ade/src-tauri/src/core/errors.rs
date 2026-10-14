@@ -5,10 +5,6 @@ use thiserror::Error;
 pub enum DbError {
     #[error("sqlite: {0}")]
     Sqlite(#[from] rusqlite::Error), // rusqlite::Error -> DbError automatically
-    #[error("not found: {0}")]
-    NotFound(String),
-    #[error("insert error: {0}")]
-    InsertError(String),
 }
 
 // ---- domain error: X (e.g. Project) ----
@@ -27,8 +23,6 @@ pub enum ProjectError {
 // ---- domain error: Ticket ----
 #[derive(Debug, Error)]
 pub enum TicketError {
-    #[error("invalid ticket: {0}")]
-    Invalid(String),
     #[error("required field missing: {0}")]
     Required(String),
     #[error("not found: {0}")]
@@ -42,8 +36,6 @@ pub enum AgentError {
     Required(String),
     #[error("not found: {0}")]
     NotFound(String),
-    #[error("invalid agent: {0}")]
-    Invalid(String),
 }
 
 // ---- base error: everything rolls up into this ----

@@ -132,6 +132,7 @@ impl TicketService {
         Ok(records.into_iter().map(Ticket::from).collect())
     }
 
+    #[cfg(test)]
     pub fn get(&self, id: Uuid) -> AppResult<Ticket> {
         Ok(Ticket::from(self.record(id)?))
     }
@@ -334,6 +335,7 @@ impl TicketService {
 
     // ---- record readers ----
 
+    #[allow(clippy::type_complexity)]
     fn records(&self) -> AppResult<Vec<TicketRecord>> {
         let raw: Vec<(String, String, String, String, Option<String>, Option<String>, String, i64, i64)> = {
             let c = self.db.lock().unwrap();
@@ -388,6 +390,7 @@ impl TicketService {
             .collect()
     }
 
+    #[allow(clippy::type_complexity)]
     fn record(&self, id: Uuid) -> AppResult<TicketRecord> {
         let row: Option<(String, String, String, Option<String>, Option<String>, String, i64, i64)> = {
             let c = self.db.lock().unwrap();

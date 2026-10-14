@@ -129,6 +129,7 @@ impl ProjectService {
         Ok(records.into_iter().map(|r| self.enrich(r)).collect())
     }
 
+    #[cfg(test)]
     pub fn get(&self, id: Uuid) -> AppResult<Project> {
         Ok(self.enrich(self.record(id)?))
     }

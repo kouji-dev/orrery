@@ -258,6 +258,7 @@ impl OutputMux {
     /// End the drain + digest loops: each final-drains whatever is pending,
     /// emits it, and returns. (Tests join on this; the app never calls it —
     /// the threads live for the process.)
+    #[cfg(test)]
     pub fn shutdown(&self) {
         self.state.lock().unwrap().shutdown = true;
         self.cv.notify_all();

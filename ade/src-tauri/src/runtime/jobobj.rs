@@ -34,7 +34,7 @@ impl JobGuard {
     pub fn pids(&self) -> Option<Vec<u32>> {
         #[cfg(windows)]
         {
-            return self._job.pids();
+            self._job.pids()
         }
         #[cfg(not(windows))]
         {

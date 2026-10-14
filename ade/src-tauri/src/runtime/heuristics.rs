@@ -141,8 +141,7 @@ fn is_awaiting_input(tail: &str) -> bool {
     }
     tail.lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .next_back()
+        .rfind(|l| !l.is_empty())
         .map(|l| l.trim_end().ends_with('?'))
         .unwrap_or(false)
 }

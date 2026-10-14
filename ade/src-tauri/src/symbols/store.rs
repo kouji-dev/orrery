@@ -214,11 +214,13 @@ pub fn split_fq(fq: &str) -> (Option<&str>, u8, &str) {
 
 /// `fq_name` minus its last segment (`java.util.Map$Entry` → `java.util.Map`,
 /// `serde::de::Deserialize` → `serde::de`).
+#[cfg(test)]
 pub fn container_of(fq: &str) -> Option<String> {
     split_fq(fq).0.map(str::to_string)
 }
 
 /// Last segment of a fully-qualified name — the `lib_names` lookup key.
+#[cfg(test)]
 pub fn simple_of(fq: &str) -> &str {
     split_fq(fq).2
 }
@@ -795,7 +797,7 @@ impl SymbolStore {
     fn source_clause(sources: Option<&[String]>, first_param: usize) -> String {
         match sources {
             None => String::new(),
-            Some(ids) if ids.is_empty() => " AND 0".into(),
+            Some([]) => " AND 0".into(),
             Some(ids) => {
                 let ph: Vec<String> = (0..ids.len()).map(|i| format!("?{}", first_param + i)).collect();
                 format!(" AND s.id IN ({})", ph.join(", "))

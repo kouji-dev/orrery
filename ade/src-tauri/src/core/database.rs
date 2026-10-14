@@ -8,7 +8,6 @@ use tauri::Manager;
 pub struct Database {}
 
 pub type DB = Arc<Mutex<Connection>>;
-pub type ID = uuid::Uuid;
 
 impl Database {
     pub fn get(app: &tauri::App) -> DB {

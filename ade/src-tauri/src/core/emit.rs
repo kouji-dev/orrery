@@ -396,10 +396,8 @@ fn prune(dir: &std::path::Path) {
             .duration_since(*modified)
             .map(|d| d.as_secs() > KEEP_DAYS * 86_400)
             .unwrap_or(false);
-        if too_old || total > DISK_CAP_BYTES {
-            if fs::remove_file(path).is_ok() {
-                total = total.saturating_sub(*size);
-            }
+        if (too_old || total > DISK_CAP_BYTES) && fs::remove_file(path).is_ok() {
+            total = total.saturating_sub(*size);
         }
     }
 }

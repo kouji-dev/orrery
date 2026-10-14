@@ -96,6 +96,7 @@ impl HookBridge {
 
     /// Bind + serve with an event sink only — session capture is a no-op. Kept for
     /// the tests that don't exercise session persistence.
+    #[cfg(test)]
     fn serve(emit: Emit) -> std::io::Result<Self> {
         Self::serve_with_session(emit, Arc::new(|_, _| {}))
     }

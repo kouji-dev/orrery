@@ -293,7 +293,7 @@ pub fn run() {
                         || metrics_app
                             .try_state::<lsp::LspService>()
                             .is_some_and(|l| l.any_running());
-                    if !active && tick % 4 != 0 {
+                    if !active && !tick.is_multiple_of(4) {
                         continue;
                     }
                     // timed so the recurring sweep shows in the perf table —
