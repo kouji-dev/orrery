@@ -22,8 +22,14 @@ import { IndexStatusStore } from "../symbols/index-status.store";
 import { LibSrcStore } from "../extensions/libsrc.store";
 import { LspChipComponent } from "../lsp/lsp-chip.component";
 import { LspStatusStore } from "../lsp/lsp-status.store";
+import { DeckService } from "../deck/deck.service";
 import { OrchestratorHealthStore } from "./orchestrator-health.store";
-import { fmtMem } from "../utils";
+
+/** T00 footer figures: whole MB below a GB ("206 MB"), two decimals past it ("1.96 GB"). */
+const fmtFoot = (bytes: number): string => {
+  const mb = bytes / 1048576;
+  return mb < 1024 ? `${Math.round(mb)} MB` : `${(mb / 1024).toFixed(2)} GB`;
+};
 import { KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
 
 @Component({
@@ -51,92 +57,68 @@ import { KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
         }}</span
       >
 
-      <!-- right cluster: the first member that actually renders carries
-           margin-left:auto — no always-rendered spacer span needed -->
-      @if (ui.toast()) {
-        <span class="tnum" style="margin-left:auto;display:flex;gap:var(--sp-2);align-items:center">
+      <!-- right cluster, T00 order: selected agent tok·$ · orchestrator · LSP cluster
+           (language servers + symbol index with its 3px bar) · Logs · memory · Dev · version -->
+      <span class="sb-right">
+        @if (ui.toast()) {
           <span class="grad-ink" style="font-weight:var(--fw-medium)">{{ ui.toast() }}</span>
-          <span style="color:var(--ink-4)">·</span>
-        </span>
-      }
+          <span class="sb-sep">·</span>
+        }
 
-      <!-- A0.7 visible indicator: the raw emit trace is recording (opt-in,
-           auto-off after 30min/200MB) — click opens the Emits tab -->
-      @if (telemetry.traceActive()) {
-        <button type="button" class="sb-link sb-rec" [style.margin-left]="ui.toast() ? null : 'auto'" (click)="devPanel.openEmits()" title="Raw emit trace is recording (auto-off after 30min or 200MB) — click to open the Emits panel">
-          <span class="sb-recdot"></span>TRACE
-        </button>
-      }
+        <!-- A0.7 visible indicator: the raw emit trace is recording (opt-in,
+             auto-off after 30min/200MB) — click opens the Emits tab -->
+        @if (telemetry.traceActive()) {
+          <button type="button" class="sb-link sb-rec" (click)="devPanel.openEmits()" title="Raw emit trace is recording (auto-off after 30min or 200MB) — click to open the Emits panel">
+            <span class="sb-recdot"></span>TRACE
+          </button>
+          <span class="sb-sep">·</span>
+        }
 
-      <!-- open the rolling diagnostics log file -->
-      <button type="button" class="sb-link" [style.margin-left]="ui.toast() || telemetry.traceActive() ? null : 'auto'" (click)="diag.openLog()" title="Open log file">
-        <orr-icon [size]="13" name="file" />Logs
-      </button>
-      <span class="sb-sep">·</span>
+        <!-- the selected agent's "12.3k tok · $0.42" (rail card data). The total
+             Claude cost (ccusage) moved into its tooltip. Nothing without a count. -->
+        @if (agentCost(); as ac) {
+          <span class="cost-readout tnum" data-testid="sb-agent-cost" kjTooltipTrigger #costTip="kjTooltipTrigger" style="cursor:default">{{ ac }}</span>
+          <kj-tooltip-content [kjFor]="costTip" kjSide="top" kjAlign="end">
+            <span style="display:block;text-align:right">
+              <span class="up" style="display:block;color:var(--ink-3)">Tokens and cost · selected agent</span>
+              <span class="tnum" style="display:block;font-size:var(--fs-xl);font-weight:var(--fw-medium);color:var(--ink);line-height:1.35">{{ ac }}</span>
+              @if (cost.cost()?.available) {
+                <span class="tnum" data-testid="sb-total-cost" style="display:block;font-size:var(--fs-meta);color:var(--ink-3)">Total Claude cost \${{ cost.cost()!.totalCost.toFixed(2) }} · all usage via ccusage</span>
+              }
+            </span>
+          </kj-tooltip-content>
+          <span class="sb-sep">·</span>
+        }
 
-      <!-- total Claude cost (ccusage); hover → rich kouji tooltip. hidden when unavailable -->
-      @if (cost.cost()?.available) {
-        <span
-          class="cost-readout tnum"
-          kjTooltipTrigger
-          #costTip="kjTooltipTrigger"
-          style="display:flex;gap:var(--sp-2);align-items:center;cursor:default"
-        >
-          <orr-icon size="md"
-            name="sparkles"
-            [color]="'var(--ui-ink)'"
-          />\${{ cost.cost()!.totalCost.toFixed(2) }}
-        </span>
-        <kj-tooltip-content [kjFor]="costTip" kjSide="top" kjAlign="end">
-          <span style="display:block;text-align:right">
-            <span
-              class="up"
-              style="display:block;color:var(--ink-3)"
-              >Total Claude cost</span
-            >
-            <span
-              class="tnum"
-              style="display:block;font-size:var(--fs-xl);font-weight:var(--fw-medium);color:var(--ink);line-height:1.35"
-              >\${{ cost.cost()!.totalCost.toFixed(2) }}</span
-            >
-            <span style="display:block;font-size:var(--fs-meta);color:var(--ink-3)"
-              >all usage · via ccusage</span
-            >
+        <!-- T00 "orchestrator: healthy": the agent runtime answering + the process-tree
+             job alive. Informational only; the reason for degraded / down rides in the tooltip. -->
+        @if (orchestrator.health(); as h) {
+          <span class="sb-orch" [class.sb-orch--degraded]="h.status === 'degraded'" [class.sb-orch--down]="h.status === 'down'" [attr.data-status]="h.status" [title]="h.reason ?? 'The agent runtime is responding · ' + h.agents + ' agent' + (h.agents === 1 ? '' : 's') + ' live'">
+            <orr-icon [size]="13" name="link" />orchestrator: {{ h.status }}
           </span>
-        </kj-tooltip-content>
-      }
+          <span class="sb-sep">·</span>
+        }
 
-      <!-- T00 "orchestrator: healthy": the agent runtime answering + the process-tree
-           job alive. Informational only (the template makes it a plain span); the
-           reason for degraded / down rides in the tooltip. -->
-      @if (orchestrator.health(); as h) {
-        @if (cost.cost()?.available) { <span class="sb-sep">·</span> }
-        <span class="sb-orch" [class.sb-orch--degraded]="h.status === 'degraded'" [class.sb-orch--down]="h.status === 'down'" [attr.data-status]="h.status" [title]="h.reason ?? 'The agent runtime is responding · ' + h.agents + ' agent' + (h.agents === 1 ? '' : 's') + ' live'">
-          <orr-icon [size]="13" name="link" />orchestrator: {{ h.status }}
+        <!-- the language-server marker is PERMANENT (user, 2026-09-12); the index chip
+             (symbols indexing n/m + meter) renders only while an index runs -->
+        <span class="lsp-wrap">
+          <app-lsp-chip />
+          <app-index-chip />
         </span>
         <span class="sb-sep">·</span>
-      }
 
-      <!-- M2/M3 chips (design LspCluster): the aggregate language-server chip
-           + the transient symbol-index chip. The language-server marker is
-           PERMANENT (user, 2026-09-12) and so is this cluster: a marker that
-           disappears hides exactly the states worth seeing — a crash, a server
-           that never came up. The index chip still renders only while an index
-           runs. Sits between "logs" and the resources gauge (user, 2026-09-15:
-           right next to resources, fit-content only) — the logs button is the
-           right cluster's first member and carries the margin-left:auto. -->
-      <span class="lsp-wrap">
-        <app-lsp-chip />
-        <app-index-chip />
-      </span>
+        <!-- open the rolling diagnostics log file -->
+        <button type="button" class="sb-link" (click)="diag.openLog()" title="Open log file">
+          <orr-icon [size]="13" name="file" />Logs
+        </button>
+        <span class="sb-sep">·</span>
 
-      <span class="sb-sep">·</span>
-      <!-- T00: Orrery's memory · the agents' memory · CPU; the process tree lives in the dev console's Resources tab -->
-      <button type="button" class="sb-link sb-mem mono tnum" (click)="devPanel.openResources()" [title]="'Orrery ' + appMem() + ' · agents ' + agentsMem() + ' · CPU ' + totalCpu() + '% — open the process tree'">
-        <orr-icon [size]="13" name="cpu" />
-        <span>{{ appMem() }}<span class="sb-sep"> · </span>{{ agentsMem() }}<span class="sb-sep"> · </span><span style="color:var(--ink-2)">{{ totalCpu() }}%</span></span>
-      </button>
-      <span class="sb-sep">·</span>
+        <!-- T00: Orrery's memory · the agents' memory · CPU; the process tree lives in the dev console's Resources tab -->
+        <button type="button" class="sb-link sb-mem mono tnum" (click)="devPanel.openResources()" [title]="'Orrery ' + appMem() + ' · agents ' + agentsMem() + ' · CPU ' + totalCpu() + '% — open the process tree'">
+          <orr-icon [size]="13" name="cpu" />
+          <span>{{ appMem() }}<span class="sb-sep"> · </span>{{ agentsMem() }}<span class="sb-sep"> · </span><span style="color:var(--ink-2)">{{ totalCpu() }}%</span></span>
+        </button>
+        <span class="sb-sep">·</span>
 
       <!-- the Dev console launches from here (Tweaks is a command: Show All Commands → Tweaks).
            data-dismiss-ignore keeps its mousedown from light-dismissing the panel it toggles. -->
@@ -156,10 +138,10 @@ import { KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
       </button>
 
       <!-- app version + channel tag (DEV / BETA) → opens the release changelog -->
-      <span class="sb-sep">·</span>
       <button type="button" class="sb-link" (click)="settings.openWhatsNew()" title="Release changelog · what's new">
         <app-version-badge variant="chip" class="tnum" />
       </button>
+      </span>
     </footer>
   `,
   styles: [
@@ -184,6 +166,7 @@ import { KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
         font-weight: var(--fw-strong);
         line-height: 1;
       }
+      .sb-right { margin-left: auto; display: flex; align-items: center; gap: var(--sp-6); }
       .sb-sep { color: var(--ink-4); }
       .sb-attn { color: var(--sem-del); }
       .sb-orch { display: flex; align-items: center; gap: var(--sp-2); }
@@ -252,6 +235,9 @@ export class StatusBarComponent {
   readonly index = inject(IndexStatusStore);
   readonly lsp = inject(LspStatusStore);
   readonly libsrc = inject(LibSrcStore);
+  private readonly deck = inject(DeckService);
+  /** The selected harness session's "12.3k tok · $0.42" (chat head); "" until it has a count. */
+  readonly agentCost = computed(() => this.deck.chatHead()?.head.cost ?? "");
 
   readonly running = computed(
     () => this.runtime.agents().filter((a) => a.status === "running").length,
@@ -275,9 +261,9 @@ export class StatusBarComponent {
   readonly agentsMemBytes = computed(() =>
     this.agentProcs().reduce((a, p) => a + p.memBytes, 0),
   );
-  readonly agentsMem = computed(() => fmtMem(this.agentsMemBytes()));
+  readonly agentsMem = computed(() => fmtFoot(this.agentsMemBytes()));
   private readonly appProc = computed(() => (this.metrics.metrics()?.procs ?? []).find((p) => p.id === "app") ?? null);
-  readonly appMem = computed(() => fmtMem(this.appProc()?.memBytes ?? 0));
-  /** Orrery + its agents, machine-relative, one decimal. */
-  readonly totalCpu = computed(() => Math.round(((this.appProc()?.cpu ?? 0) + this.agentsCpu()) * 10) / 10);
+  readonly appMem = computed(() => fmtFoot(this.appProc()?.memBytes ?? 0));
+  /** Orrery + its agents, machine-relative, whole percent (T00 "17%"). */
+  readonly totalCpu = computed(() => Math.round((this.appProc()?.cpu ?? 0) + this.agentsCpu()));
 }
