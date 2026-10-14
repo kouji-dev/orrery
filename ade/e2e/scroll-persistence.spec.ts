@@ -141,7 +141,7 @@ test("diff tab keeps its selected file and scroll after switching tabs and back"
 
   // default selection is the first changed file; pick the second one
   await expect(page.locator(".diff-head-path")).toContainText("src/a.ts");
-  await page.locator(".diff-file", { hasText: "b.ts" }).click();
+  await page.locator(".o-changes__row:not(.o-changes__row--dir)", { hasText: "b.ts" }).click();
   await expect(page.locator(".diff-head-path")).toContainText("src/b.ts");
 
   // scroll the Monaco diff once it's live (the editor arrives as a lazy chunk —

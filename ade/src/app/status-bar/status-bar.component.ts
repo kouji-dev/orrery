@@ -174,7 +174,7 @@ import { KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
       }
       .sb-sep { color: var(--ink-4); }
       .sb-attn { color: var(--sem-del); }
-      .sb-dev { --btn-r: var(--r-pill); background: var(--panel-2); gap: 5px; }
+      .sb-dev { --btn-r: var(--r-pill); background: var(--panel-2); gap: round(calc(5px * var(--density)), 1px); }
       .sb-link {
         display: flex;
         align-items: center;

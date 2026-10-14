@@ -581,15 +581,17 @@ export class TerminalService {
   private theme(): ITheme {
     const root = document.documentElement;
     const cs = getComputedStyle(root);
-    const light = root.getAttribute("data-theme") === "orrery-light";
+    const theme = root.getAttribute("data-theme");
+    const light = theme === "orrery-light" || theme === "paper";
     const v = (name: string, fallback: string) =>
       cs.getPropertyValue(name).trim() || fallback;
     const accentRgb = v("--accent-rgb", light ? "141, 77, 204" : "168, 85, 247");
     return {
-      background: v("--bg", light ? "#dedede" : "#121315"),
-      foreground: v("--ink-2", light ? "#515151" : "#b0b1b3"),
+      // T00: the terminal sits on --term-bg with --term-body ink (@orrery/styles)
+      background: v("--term-bg", light ? "#f2f2f2" : "#0d0e10"),
+      foreground: v("--term-body", light ? "#3b3b3b" : "#c9cacc"),
       cursor: v("--accent", light ? "#8d4dcc" : "#a855f7"),
-      cursorAccent: v("--bg", light ? "#dedede" : "#121315"),
+      cursorAccent: v("--term-bg", light ? "#f2f2f2" : "#0d0e10"),
       selectionBackground: `rgba(${accentRgb}, ${light ? 0.22 : 0.28})`,
       ...(light ? TerminalService.ANSI_LIGHT : TerminalService.ANSI_DARK),
     };

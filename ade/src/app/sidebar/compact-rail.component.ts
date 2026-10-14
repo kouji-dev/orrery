@@ -9,7 +9,7 @@ import { DragService } from "../shared/drag.service";
 import { UiStore } from "../ui/ui.store";
 import { mix } from "../utils";
 import { KjButton } from "@kouji-ui/core";
-import { KjDividerComponent, KjSpinnerComponent } from "@kouji-ui/components";
+import { KjSpinnerComponent } from "@kouji-ui/components";
 
 /**
  * Collapsed sidebar: a 54px rail of project icons. Hovering a project pops a
@@ -19,7 +19,7 @@ import { KjDividerComponent, KjSpinnerComponent } from "@kouji-ui/components";
 @Component({
   selector: "app-compact-rail",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent, KjButton, KjDividerComponent, KjSpinnerComponent],
+  imports: [OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent, KjButton, KjSpinnerComponent],
   template: `
     <aside
       style="display:flex;flex-direction:column;align-items:center;min-height:0;width:54px;background:var(--panel);border-right:1px solid var(--hair);padding:var(--sp-4) 0;gap:var(--sp-2);position:relative"
@@ -27,7 +27,7 @@ import { KjDividerComponent, KjSpinnerComponent } from "@kouji-ui/components";
       <button kjButton class="rail-btn" (click)="ui.toggleSidebarCompact()" title="Expand sidebar" style="margin-bottom:var(--sp-1)">
         <orr-icon name="panelLeft" size="sm" color="var(--ui-ink)" />
       </button>
-      <kj-divider style="--kj-divider-color:var(--hair);--kj-divider-spacing:var(--sp-1)" />
+      <hr class="cr-div" style="margin:var(--sp-1) 0" />
 
       <!-- Backlog entry: the count badge sits inside the button — .rail-btn is
            already position:relative + grid (styles.css), so no wrapper needed.
@@ -51,7 +51,7 @@ import { KjDividerComponent, KjSpinnerComponent } from "@kouji-ui/components";
           >{{ openTicketCount() }}</span>
         }
       </button>
-      <kj-divider style="--kj-divider-color:var(--hair);--kj-divider-spacing:var(--sp-1)" />
+      <hr class="cr-div" style="margin:var(--sp-1) 0" />
 
       <div class="scroll-y" style="flex:1;width:100%;display:flex;flex-direction:column;align-items:center;gap:var(--sp-2)">
         @for (p of projects.all(); track p.id) {
@@ -92,12 +92,12 @@ import { KjDividerComponent, KjSpinnerComponent } from "@kouji-ui/components";
       </div>
 
       <!-- files section (v2) collapses to one folder icon on the rail -->
-      <kj-divider style="--kj-divider-color:var(--hair);--kj-divider-spacing:var(--sp-2)" />
+      <hr class="cr-div" style="margin:var(--sp-2) 0" />
       <button kjButton class="rail-btn" (click)="expandFiles()" title="Files — expand sidebar">
         <orr-icon name="folderOpen" size="sm" color="var(--ink-3)" />
       </button>
 
-      <kj-divider style="--kj-divider-color:var(--hair);--kj-divider-spacing:var(--sp-2)" />
+      <hr class="cr-div" style="margin:var(--sp-2) 0" />
       <button kjButton class="rail-btn" (click)="ui.openAddProject()" title="Add project">
         <orr-icon name="folder" size="sm" color="var(--ink-3)" />
       </button>

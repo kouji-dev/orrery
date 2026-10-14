@@ -8,14 +8,13 @@ import { AgentsStore } from "../stores/agents.store";
 import { TicketsStore } from "../stores/tickets.store";
 import { UiStore } from "../ui/ui.store";
 import { ProjectGroupComponent } from "./project-group.component";
-import { KjBadgeComponent, KjButtonComponent, KjInputComponent, KjInputGroupAddonComponent, KjInputGroupComponent } from "@kouji-ui/components";
 import { SidebarFilesComponent } from "./files/sidebar-files.component";
 import { FilesRootService } from "./files/files-root.service";
 
 @Component({
   selector: "app-sidebar",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, ProjectGroupComponent, SidebarFilesComponent, KjButtonComponent, KjBadgeComponent, KjInputComponent, KjInputGroupAddonComponent, KjInputGroupComponent],
+  imports: [OrrIconComponent, ProjectGroupComponent, SidebarFilesComponent],
   template: `
     <aside style="display:flex;flex-direction:column;min-height:0;background:var(--panel);border-right:1px solid var(--hair)">
       <!-- nav section (App-02): Orchestrator + Backlog NavRows on an 8px pad.
@@ -24,25 +23,14 @@ import { FilesRootService } from "./files/files-root.service";
       <div class="sb-nav" style="padding:var(--sp-4);border-bottom:1px solid var(--hair);display:flex;flex-direction:column;gap:var(--sp-1)">
         @for (n of navRows; track n.kind) {
           @let on = ui.activeTabKind() === n.kind;
-          <div style="position:relative">
-            @if (on) {
-              <span style="position:absolute;left:calc(-1 * var(--sp-4));top:7px;bottom:7px;width:2.5px;border-radius:3px;background:var(--ui-ind)"></span>
+          <!-- design NavRow = .o-item--bar: panel-3 + hair-2 ring + 2.5px --ui-ind bar when current -->
+          <button type="button" class="o-item o-item--bar sb-navrow" [attr.aria-current]="on ? 'page' : null" (click)="openNav(n.kind)">
+            <orr-icon [name]="n.icon" [size]="13" />
+            <span class="o-item__text"><span class="o-item__title">{{ n.label }}</span></span>
+            @if (n.kind === 'backlog' && openTicketCount() > 0) {
+              <span class="o-badge o-badge--neutral tnum">{{ openTicketCount() }}</span>
             }
-            <kj-button
-              class="nav-row"
-              [class.active]="on"
-              kjVariant="ghost"
-              [kjFullWidth]="true"
-              (click)="openNav(n.kind)"
-              style="display:flex"
-            >
-              <orr-icon [name]="n.icon" size="sm" [color]="on ? 'var(--ui-ink)' : 'var(--ink-3)'" />
-              <span style="font-weight:var(--fw-medium)">{{ n.label }}</span>
-              @if (n.kind === 'backlog' && openTicketCount() > 0) {
-                <kj-badge class="tnum">{{ openTicketCount() }}</kj-badge>
-              }
-            </kj-button>
-          </div>
+          </button>
         }
       </div>
       <div style="padding:var(--sp-5) var(--sp-6) var(--sp-4);border-bottom:1px solid var(--hair)">
@@ -51,50 +39,37 @@ import { FilesRootService } from "./files/files-root.service";
         <div style="display:flex;align-items:center;flex-wrap:nowrap;gap:var(--sp-3);margin-bottom:var(--sp-4);min-width:0">
           <orr-icon name="layers" size="sm" color="var(--ui-ink)" />
           <span class="up trunc" style="color:var(--ink-3)">Projects</span>
-          <kj-badge class="tnum">{{ projects.all().length }}</kj-badge>
-          <kj-badge class="tnum">
-            <span class="o-dot o-dot--running o-dot--pulse" style="background:var(--st-running);width:var(--sp-3);height:var(--sp-3)"></span>{{ totalRunning() }}/5
-          </kj-badge>
-          <kj-button kjSize="icon" class="pane-act kj-push" kjVariant="ghost" (click)="toggleAll()"
+          <span class="o-badge o-badge--neutral tnum">{{ projects.all().length }}</span>
+          <span class="o-badge o-badge--neutral tnum" title="Running agents · at most 5 at once">
+            <span class="o-dot o-dot--running o-dot--sm"></span>{{ totalRunning() }}/5
+          </span>
+          <button type="button" class="o-btn o-btn--ghost sb-act push" (click)="toggleAll()"
             [title]="allCollapsed() ? 'Expand all projects' : 'Collapse all projects'"
-            [kjAriaLabel]="allCollapsed() ? 'Expand all projects' : 'Collapse all projects'"
-            style="flex:none;--kj-button-padding-x:var(--sp-1);--kj-button-padding-y:var(--sp-1);--kj-button-height:auto;--kj-button-radius:4px">
-            <orr-icon size="sm" [name]="allCollapsed() ? 'chevsDown' : 'chevsUp'" />
-          </kj-button>
-          <kj-button kjSize="icon" class="pane-act" kjVariant="ghost" (click)="ui.toggleSidebarCompact()" title="Collapse sidebar" kjAriaLabel="Collapse sidebar"
-            style="flex:none;--kj-button-padding-x:var(--sp-1);--kj-button-padding-y:var(--sp-1);--kj-button-height:auto;--kj-button-radius:4px">
-            <orr-icon size="sm" name="panelLeft" />
-          </kj-button>
+            [attr.aria-label]="allCollapsed() ? 'Expand all projects' : 'Collapse all projects'">
+            <orr-icon [size]="13" [name]="allCollapsed() ? 'chevrons-down' : 'chevrons-up'" />
+          </button>
+          <button type="button" class="o-btn o-btn--ghost sb-act" (click)="ui.toggleSidebarCompact()" title="Collapse sidebar" aria-label="Collapse sidebar">
+            <orr-icon [size]="13" name="panel-left" />
+          </button>
         </div>
-        <!-- kj-input-group does NOT cascade kjSize to the child input (it stays
-             data-size-less), so the xs metrics are set as knobs here — they
-             inherit down to the input that reads them. -->
-        <kj-input-group style="--kj-input-font-family:var(--font-mono)">
-          <kj-input-group-addon kjPosition="start" kjAriaHidden="true">
-            <orr-icon name="search" size="sm" color="var(--ink-4)" />
-          </kj-input-group-addon>
-          <kj-input
-            [value]="ui.query()"
-            (input)="ui.query.set($any($event.target).value)"
-            placeholder="filter projects, agents…"
-          />
+        <label class="sb-filter">
+          <orr-icon name="search" [size]="13" />
+          <input [value]="ui.query()" (input)="ui.query.set($any($event.target).value)" placeholder="filter agents…" aria-label="Filter agents" spellcheck="false" />
           @if (ui.query()) {
-            <kj-input-group-addon kjPosition="end">
-              <orr-icon name="x" size="sm" color="var(--ink-4)" style="cursor:pointer" (click)="ui.query.set('')" />
-            </kj-input-group-addon>
+            <button type="button" class="o-btn o-btn--ghost sb-act" aria-label="Clear the filter" (click)="ui.query.set('')"><orr-icon name="x" [size]="13" /></button>
           }
-        </kj-input-group>
+        </label>
       </div>
 
       <!-- panel actions sit ABOVE the list (design/orrery-v2.html): the files
            section owns the sidebar's bottom edge, so a footer would be buried -->
       <div class="sb-actions" style="padding:var(--sp-4) var(--sp-5);border-bottom:1px solid var(--hair);display:flex;gap:var(--sp-4)">
-        <kj-button kjVariant="outline" (click)="ui.openAddProject()">
-          <orr-icon name="folder" size="sm" />Add project
-        </kj-button>
-        <kj-button kjVariant="default" (click)="ui.openSpawn(null)" title="Spawn agent">
-          <orr-icon name="bolt" size="sm" />Agent
-        </kj-button>
+        <button type="button" class="o-btn o-btn--outline" style="flex:1" (click)="ui.openAddProject()">
+          <orr-icon name="folder" [size]="13" />Add project
+        </button>
+        <button type="button" class="o-btn o-btn--default" (click)="ui.openSpawn(null)" title="Spawn agent">
+          <orr-icon name="plus" [size]="13" />Spawn
+        </button>
       </div>
 
       <!-- agents section: empty space below the groups still offers the
@@ -118,44 +93,14 @@ import { FilesRootService } from "./files/files-root.service";
   `,
   styles: [
     `
-      /* mockup NavRow/pane-btn hovers: neutral panel tints, no lift.
-         Unlayered component styles outrank kouji's @layer kj.component,
-         which otherwise tints ghost hover with a fg mix + translateY. */
-      kj-button.pane-act {
-        --kj-button-fg: var(--ink-3);
-      }
-      /* NavRow active (design/app.html:4569): the knobs have to land on the
-         INNER .kj-button — the global ghost-variant rules declare them there,
-         so a host-level value would lose the cascade. */
-      /* The count pill is the design's neutral .chip (app.html:4578), not a
-         bold accent pill: kouji declares the badge knobs ON .kj-badge, so the
-         size + the push have to be set there — a host-level value (the host is
-         display:contents) never reaches the box. */
-      kj-button.nav-row kj-badge ::ng-deep .kj-badge {
-        --kj-badge-font-size: var(--fs-badge);
-        --kj-badge-padding-x: var(--sp-3);
-        margin-left: auto;
-      }
-      kj-button.nav-row ::ng-deep .kj-button {
-        --kj-button-gap: var(--sp-3);
-        --kj-button-padding-y: round(calc(7px * var(--density)), 1px);
-        --kj-button-padding-x: round(calc(9px * var(--density)), 1px);
-        --kj-button-radius: var(--r-md);
-        --kj-button-height: auto;
-        --kj-button-justify: flex-start;
-      }
-      kj-button.nav-row:not(.active) ::ng-deep .kj-button:hover {
-        --kj-button-bg: var(--panel-2);
-      }
-      kj-button.nav-row.active ::ng-deep .kj-button {
-        --kj-button-fg: var(--ink);
-        --kj-button-bg: var(--panel-3);
-        --kj-button-border-color: var(--hair-2);
-      }
-      kj-button.pane-act:hover {
-        --kj-button-bg: var(--panel-3);
-        --kj-button-fg: var(--ink);
-      }
+      .sb-navrow { min-height: 0; padding: round(calc(7px * var(--density)), 1px) round(calc(9px * var(--density)), 1px); gap: var(--sp-3); border-radius: var(--r-md); color: var(--ink-2); font-weight: var(--fw-medium); }
+      .sb-navrow[aria-current="page"]::before { left: calc(-1 * var(--sp-4)); }
+      .sb-act { width: round(calc(19px * var(--density)), 1px); height: round(calc(19px * var(--density)), 1px); padding: 0; border-radius: 4px; flex: none; color: var(--ink-3); }
+      /* T00 filter: one bordered panel-2 box, icon inline, mono 13 */
+      .sb-filter { display: flex; align-items: center; gap: round(calc(7px * var(--density)), 1px); padding: round(calc(5px * var(--density)), 1px) var(--sp-4); background: var(--panel-2); border: 1px solid var(--hair); border-radius: var(--r-sm); color: var(--ink-4); }
+      .sb-filter:focus-within { border-color: var(--ui-focus); box-shadow: var(--ui-ring); }
+      .sb-filter input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: var(--fs-meta) / 1.3 var(--font-mono); }
+      .sb-filter input::placeholder { color: var(--ink-4); }
     `,
   ],
 })
@@ -261,7 +206,7 @@ export class SidebarComponent {
   onEmptyContext(e: MouseEvent): void {
     this.ui.openMenu(e, [
       { label: "Add Project…", icon: "folderOpen", onClick: () => this.ui.openAddProject() },
-      { label: "Spawn Agent…", icon: "bolt", onClick: () => this.ui.openSpawn(null) },
+      { label: "Spawn Agent…", icon: "plus", onClick: () => this.ui.openSpawn(null) },
     ]);
   }
 }

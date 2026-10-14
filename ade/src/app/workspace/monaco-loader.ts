@@ -72,9 +72,10 @@ export function applyMonacoTheme(monaco: MonacoApi, appTheme: "dark" | "light"):
     const v = tokenHex(styles, token);
     if (v) colors[key] = v;
   };
-  put("editor.background", "--panel");
+  // T00 / decision 0010: code (editor and diff) sits on the darker --well ground.
+  put("editor.background", "--well");
   put("editor.foreground", "--ink");
-  put("editorGutter.background", "--panel");
+  put("editorGutter.background", "--well");
   put("editorLineNumber.foreground", "--ink-4");
   put("editorLineNumber.activeForeground", "--ink-2");
   put("diffEditor.insertedTextBackground", "--code-add-bg");
@@ -98,11 +99,23 @@ export function applyMonacoTheme(monaco: MonacoApi, appTheme: "dark" | "light"):
   // any surface that leaves the rule on gets the app hairline rather than
   // Monaco's default, which is a hard seam against --panel.
   put("editorOverviewRuler.border", "--hair-2");
+  // Syntax colours come from the shared --syn-* tokens (@orrery/styles), the same
+  // ones orr-code / orr-diff paint with, so every code surface reads alike.
+  const rules: { token: string; foreground: string }[] = [];
+  const syn = (tokens: string[], token: string): void => {
+    const v = tokenHex(styles, token);
+    if (v) for (const t of tokens) rules.push({ token: t, foreground: v.slice(1, 7) });
+  };
+  syn(["keyword", "keyword.control", "storage", "storage.type"], "--syn-kw");
+  syn(["string", "string.escape", "attribute.value"], "--syn-str");
+  syn(["number", "number.hex", "number.float"], "--syn-num");
+  syn(["comment", "comment.doc"], "--syn-com");
+  syn(["type", "type.identifier", "entity.name.type"], "--syn-type");
   const name = `orrery-${appTheme}`;
   monaco.editor.defineTheme(name, {
     base: appTheme === "dark" ? "vs-dark" : "vs",
     inherit: true,
-    rules: [],
+    rules,
     colors,
   });
   monaco.editor.setTheme(name);
