@@ -110,3 +110,28 @@ test("file-tab right-click menu: icon-led items, Close All to the Right works", 
   await expect(page.locator(".file-tab")).toHaveCount(1);
   await expect(page.locator(".file-tab")).toContainText("a.ts");
 });
+
+test("closing a dirty file tab raises the sm guard dialog: Cancel keeps it, Discard closes it", async ({ page }) => {
+  await openFiles(page, "e2e-sg3", ["src/demo.ts"]);
+  await page.evaluate(dirty("e2e-sg3", "src/demo.ts"));
+  await expect(page.locator(".file-tab.dirty")).toHaveCount(1);
+
+  await page.locator(".file-tab").hover();
+  await page.locator(".file-tab .fx").click({ force: true });
+  const card = page.getByRole("alertdialog", { name: "Unsaved changes" });
+  await expect(card).toBeVisible();
+  await expect(card.locator(".o-dialog--sm")).toHaveCount(1); // orr-dialog-shell size sm, not a hand popover
+  await expect(card).toContainText("src/demo.ts");
+  await expect(card).toContainText("Save before closing this tab?");
+  await expect(card.getByRole("button", { name: "Close" })).toBeVisible(); // the × far right
+  await expect(card.getByRole("button", { name: "Save", exact: true })).toBeVisible();
+
+  await card.getByRole("button", { name: "Cancel" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator(".file-tab")).toHaveCount(1);
+
+  await page.locator(".file-tab").hover();
+  await page.locator(".file-tab .fx").click({ force: true });
+  await card.getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(page.locator(".file-tab")).toHaveCount(0);
+});

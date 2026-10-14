@@ -1,5 +1,6 @@
 import { inject, Injectable, signal } from "@angular/core";
 
+import { UnsavedGuardService } from "../modals/unsaved-guard-dialog.component";
 import { EditsStore } from "../stores/edits.store";
 import { UiStore } from "../ui/ui.store";
 import { FileSaveService } from "./file-save.service";
@@ -17,7 +18,7 @@ export interface PendingTabClose {
  * Closing a WORKSPACE tab tears down its whole pane tree — file tabs and their
  * close-confirm never get a say. Every user-facing closeTab path routes here:
  * clean tabs close immediately, dirty ones raise a Save all / Discard / Cancel
- * dialog (rendered by the top bar, which owns the tab strip).
+ * dialog (`app-unsaved-guard-dialog`, an `orr-dialog-shell` sm).
  */
 @Injectable({ providedIn: "root" })
 export class TabCloseGuardService {
@@ -25,6 +26,7 @@ export class TabCloseGuardService {
   private readonly edits = inject(EditsStore);
   private readonly saver = inject(FileSaveService);
   private readonly scroll = inject(ScrollStateService);
+  private readonly dialog = inject(UnsavedGuardService);
 
   readonly pending = signal<PendingTabClose | null>(null);
 
@@ -44,7 +46,17 @@ export class TabCloseGuardService {
       this.ui.closeTab(tabId);
       return;
     }
-    this.pending.set({ tabId, files });
+    const p: PendingTabClose = { tabId, files };
+    this.pending.set(p);
+    this.dialog.ask({
+      paths: files.map((f) => f.path),
+      note: "Closing this tab discards edits that were never saved.",
+      discardLabel: "Discard all",
+      saveLabel: "Save all & close",
+      onSave: () => void this.saveAndClose(),
+      onDiscard: () => this.discardAndClose(),
+      onCancel: () => this.cancel(),
+    });
   }
 
   async saveAndClose(): Promise<void> {

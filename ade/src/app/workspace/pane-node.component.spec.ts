@@ -15,6 +15,7 @@ import { FileViewComponent } from "./file-view.component";
 import { AgentGitViewComponent } from "./git/agent-git-view.component";
 import { Agent } from "../models";
 import { PaneCtx, PaneLeaf } from "./pane-model";
+import { UnsavedGuardRequest, UnsavedGuardService } from "../modals/unsaved-guard-dialog.component";
 
 // Stubs — signal input.required components fail under JIT, and the real pane
 // bodies (xterm, codemirror) are irrelevant to the header buttons under test.
@@ -122,8 +123,10 @@ describe("PaneNodeComponent header actions", () => {
       `kj-button[title^="${title}"], button[title^="${title}"]`,
     );
 
+  const asked: UnsavedGuardRequest[] = [];
   beforeEach(() => {
     vi.clearAllMocks();
+    asked.length = 0;
     menuState = null;
     TestBed.configureTestingModule({
       imports: [PaneNodeComponent],
@@ -134,6 +137,7 @@ describe("PaneNodeComponent header actions", () => {
         { provide: DiagnosticsService, useValue: diagnostics },
         { provide: UiStore, useValue: ui },
         { provide: BRIDGE, useValue: bridge },
+        { provide: UnsavedGuardService, useValue: { ask: (r: UnsavedGuardRequest) => asked.push(r) } },
       ],
     });
     TestBed.overrideComponent(PaneNodeComponent, {
@@ -249,7 +253,7 @@ describe("PaneNodeComponent header actions", () => {
     expect(edits.get("a1", "src/a.ts")).toBeUndefined();
   });
 
-  it("closing a dirty tab opens the confirm dialog instead", () => {
+  it("closing a dirty tab opens the unsaved-changes guard instead", () => {
     const edits = TestBed.inject(EditsStore);
     edits.open("a1", "src/a.ts", "one");
     edits.update("a1", "src/a.ts", "one!");
@@ -258,7 +262,13 @@ describe("PaneNodeComponent header actions", () => {
     f.nativeElement.querySelector<HTMLButtonElement>(".fx")!.click();
     f.detectChanges();
     expect(ctx.onFileClose).not.toHaveBeenCalled();
-    expect(f.nativeElement.querySelector(".cc-card")).not.toBeNull();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({
+      paths: ["src/a.ts"],
+      note: "Save before closing this tab?",
+      discardLabel: "Discard",
+      saveLabel: "Save",
+    });
   });
 
   it("Discard resets the buffer and closes; Cancel keeps everything", () => {
@@ -267,21 +277,13 @@ describe("PaneNodeComponent header actions", () => {
     edits.update("a1", "src/a.ts", "one!");
     const ctx = makeCtx([makeAgent()]);
     const f = renderFileLeaf(ctx);
-    f.componentInstance.confirmClose.set({ leafId: "pane1", agentId: "a1", paths: ["src/a.ts"], dirty: ["src/a.ts"] });
-    f.detectChanges();
+    f.componentInstance.requestFileClose(FILE_LEAF, "src/a.ts");
 
-    const buttons = [...f.nativeElement.querySelectorAll<HTMLButtonElement>(".cc-actions button")];
-    const cancel = buttons.find((b) => b.textContent?.includes("Cancel"))!;
-    cancel.click();
-    f.detectChanges();
+    asked[0].onCancel();
     expect(ctx.onFileClose).not.toHaveBeenCalled();
-    expect(f.nativeElement.querySelector(".cc-card")).toBeNull();
+    expect(edits.get("a1", "src/a.ts")).toBeDefined();
 
-    f.componentInstance.confirmClose.set({ leafId: "pane1", agentId: "a1", paths: ["src/a.ts"], dirty: ["src/a.ts"] });
-    f.detectChanges();
-    const discard = [...f.nativeElement.querySelectorAll<HTMLButtonElement>(".cc-actions button")]
-      .find((b) => b.textContent?.includes("Discard"))!;
-    discard.click();
+    asked[0].onDiscard();
     expect(ctx.onFileClose).toHaveBeenCalledWith("pane1", "src/a.ts");
     expect(edits.get("a1", "src/a.ts")).toBeUndefined();
   });
@@ -371,12 +373,11 @@ describe("PaneNodeComponent header actions", () => {
     f.detectChanges();
     // nothing closed yet; the dialog names only the dirty file
     expect(ctx.onFileClose).not.toHaveBeenCalled();
-    const cc = f.componentInstance.confirmClose()!;
-    expect(cc.paths).toEqual(["src/a.ts", "src/b.ts", "src/c.ts"]);
-    expect(cc.dirty).toEqual(["src/b.ts"]);
+    expect(asked).toHaveLength(1);
+    expect(asked[0].paths).toEqual(["src/b.ts"]);
 
     // Discard closes every tab in the set
-    f.componentInstance.discardAndClose(cc);
+    asked[0].onDiscard();
     expect(ctx.onFileClose).toHaveBeenCalledTimes(3);
     expect(edits.get("a1", "src/b.ts")).toBeUndefined();
   });

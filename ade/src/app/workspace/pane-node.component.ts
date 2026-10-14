@@ -26,6 +26,7 @@ import { TerminalComponent } from "./terminal.component";
 import { AgentGitViewComponent } from "./git/agent-git-view.component";
 import { isVirtualUri, virtualFileName } from "./virtual-doc";
 import { UiStore } from "../ui/ui.store";
+import { UnsavedGuardService } from "../modals/unsaved-guard-dialog.component";
 import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent, KjTabsComponent } from "@kouji-ui/components";
 
 /**
@@ -34,6 +35,14 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
  * its two children side-by-side (dir "v") or stacked (dir "h") with a draggable
  * divider. All mutations go through the injected `ctx` (the PaneManager).
  */
+/** One pending file-tab close: the tabs asked for and the dirty subset. */
+interface CloseConfirm {
+  leafId: string;
+  agentId: string;
+  paths: string[];
+  dirty: string[];
+}
+
 @Component({
   selector: "app-pane-node",
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -168,34 +177,6 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
           }
         </div>
 
-        <!-- close-confirm for a dirty file tab (B1.1) -->
-        @if (confirmClose(); as cc) {
-          <!-- the same o-dialog sm guard as the top bar's, scoped to this pane
-               (.o-scrim--local) -->
-          <div class="o-scrim o-scrim--local cc-scrim" (mousedown)="$event.stopPropagation(); confirmClose.set(null)">
-            <div class="o-dialog o-dialog--sm cc-card" role="alertdialog" aria-label="Unsaved changes" (mousedown)="$event.stopPropagation()">
-              <div class="o-dialog__head">
-                <span class="o-dialog__ico o-dialog__ico--danger"><orr-icon name="alert" size="sm" /></span>
-                <span class="o-dialog__title">Unsaved changes</span>
-                <button type="button" class="o-btn o-btn--ghost o-btn--sm o-btn--icon o-dialog__close" aria-label="Close" (click)="confirmClose.set(null)"><orr-icon name="x" size="sm" /></button>
-              </div>
-              <div class="o-dialog__body">
-                <div>
-                  @for (p of cc.dirty; track p) {
-                    <div class="cc-path">{{ p }}</div>
-                  }
-                </div>
-                <span>Save before closing {{ cc.dirty.length === 1 ? 'this tab' : 'these tabs' }}?</span>
-              </div>
-              <div class="o-dialog__foot cc-actions">
-                <kj-button kjVariant="danger" style="margin-right:auto" (click)="discardAndClose(cc)">Discard</kj-button>
-                <kj-button kjVariant="outline" (click)="confirmClose.set(null)">Cancel</kj-button>
-                <kj-button kjVariant="default" (click)="saveAndClose(cc)">{{ cc.dirty.length === 1 ? 'Save' : 'Save all' }}</kj-button>
-              </div>
-            </div>
-          </div>
-        }
-
         <!-- drag drop preview -->
         @if (dropSide(); as side) {
           <div
@@ -325,8 +306,6 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
       }
       /* close-confirm for a dirty file tab: the top bar's o-dialog sm guard;
          .o-scrim--local dims this PANE, not the whole window */
-      .cc-scrim { z-index: 30; }
-      .cc-path { font-family: var(--font-mono); color: var(--ink-2); overflow-wrap: anywhere; }
       .pane-divider {
         position: relative;
         background: transparent;
@@ -389,7 +368,8 @@ export class PaneNodeComponent {
   /** Pending dirty-tab close awaiting Save / Discard / Cancel. `paths` is the
    *  full close set (bulk actions include clean tabs); `dirty` the subset the
    *  dialog is really about. */
-  readonly confirmClose = signal<{ leafId: string; agentId: string; paths: string[]; dirty: string[] } | null>(null);
+  /** Unsaved-changes guard for a dirty file tab: `app-unsaved-guard-dialog` (orr-dialog-shell sm). */
+  private readonly guard = inject(UnsavedGuardService);
   readonly fname = fileName;
   readonly vname = virtualFileName;
   readonly isVirtual = isVirtualUri;
@@ -540,29 +520,36 @@ export class PaneNodeComponent {
     if (paths.length === 0) return;
     const dirty = lf.agentId ? paths.filter((p) => this.edits.isDirty(lf.agentId!, p)) : [];
     if (dirty.length > 0 && lf.agentId) {
-      this.confirmClose.set({ leafId: lf.id, agentId: lf.agentId, paths, dirty });
+      const cc: CloseConfirm = { leafId: lf.id, agentId: lf.agentId, paths, dirty };
+      this.guard.ask({
+        paths: dirty,
+        note: `Save before closing ${dirty.length === 1 ? "this tab" : "these tabs"}?`,
+        discardLabel: "Discard",
+        saveLabel: dirty.length === 1 ? "Save" : "Save all",
+        onSave: () => this.saveAndClose(cc),
+        onDiscard: () => this.discardAndClose(cc),
+        onCancel: () => undefined,
+      });
       return;
     }
     for (const p of paths) this.closeTab(lf.id, lf.agentId, p);
   }
 
-  saveAndClose(cc: { leafId: string; agentId: string; paths: string[]; dirty: string[] }): void {
+  saveAndClose(cc: CloseConfirm): void {
     void Promise.all(cc.dirty.map((p) => this.saver.save(cc.agentId, p, cc.dirty.length === 1))).then(
       (results) => {
         if (results.some((ok) => !ok)) return; // a save failed — keep tabs + dialog's edits
         if (cc.dirty.length > 1) this.ui.flash(`Saved ${cc.dirty.length} files`);
-        this.confirmClose.set(null);
         for (const p of cc.paths) this.closeTab(cc.leafId, cc.agentId, p);
       },
     );
   }
 
-  discardAndClose(cc: { leafId: string; agentId: string; paths: string[]; dirty: string[] }): void {
+  discardAndClose(cc: CloseConfirm): void {
     for (const p of cc.dirty) {
       const buf = this.edits.get(cc.agentId, p);
       if (buf) this.edits.discard(cc.agentId, p, buf.baseText);
     }
-    this.confirmClose.set(null);
     for (const p of cc.paths) this.closeTab(cc.leafId, cc.agentId, p);
   }
 

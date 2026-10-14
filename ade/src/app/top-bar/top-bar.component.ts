@@ -220,35 +220,6 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
       <div class="vdiv"></div>
       <app-window-controls />
     </header>
-
-    <!-- unsaved-changes guard for closing a whole workspace tab (o-dialog sm) -->
-    @if (closeGuard.pending(); as p) {
-      <div class="o-scrim tcg-scrim" (mousedown)="closeGuard.cancel()">
-        <div class="o-dialog o-dialog--sm" role="alertdialog" aria-labelledby="tcg-title" (mousedown)="$event.stopPropagation()">
-          <div class="o-dialog__head">
-            <span class="o-dialog__ico o-dialog__ico--danger"><orr-icon name="alert" size="sm" /></span>
-            <span class="o-dialog__title" id="tcg-title">Unsaved changes</span>
-            <button type="button" class="o-btn o-btn--ghost o-btn--sm o-btn--icon o-dialog__close" aria-label="Close" (click)="closeGuard.cancel()"><orr-icon name="x" size="sm" /></button>
-          </div>
-          <div class="o-dialog__body">
-            <div>
-              @for (f of p.files.slice(0, 6); track f.agentId + ':' + f.path) {
-                <div class="tcg-path">{{ f.path }}</div>
-              }
-              @if (p.files.length > 6) {
-                <div class="tcg-path">…and {{ p.files.length - 6 }} more</div>
-              }
-            </div>
-            <span>Closing this tab discards edits that were never saved.</span>
-          </div>
-          <div class="o-dialog__foot">
-            <kj-button kjVariant="danger" style="margin-right:auto" (click)="closeGuard.discardAndClose()">Discard all</kj-button>
-            <kj-button kjVariant="outline" (click)="closeGuard.cancel()">Cancel</kj-button>
-            <kj-button kjVariant="default" (click)="closeGuard.saveAndClose()">Save all & close</kj-button>
-          </div>
-        </div>
-      </div>
-    }
   `,
   styles: [
     `
@@ -268,8 +239,6 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
       /* the update / restart dot on Extensions and Settings */
       .tb-dot { position: absolute; top: 6px; right: 6px; width: round(calc(6px * var(--density)), 1px); height: round(calc(6px * var(--density)), 1px); border-radius: 50%; background: var(--sem-attn); box-shadow: 0 0 7px -1px var(--sem-attn); pointer-events: none; }
       .tab-x { width: round(calc(18px * var(--density)), 1px); height: round(calc(18px * var(--density)), 1px); padding: 0; margin-left: var(--sp-1); border-radius: 3px; }
-      .tcg-scrim { z-index: 80; }
-      .tcg-path { font-family: var(--font-mono); color: var(--ink-2); overflow-wrap: anywhere; }
     `,
   ],
 })
