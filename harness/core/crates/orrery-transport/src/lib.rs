@@ -255,6 +255,47 @@ impl RunState {
     }
 }
 
+/// What a session has cost and how full its context is, as its footer says
+/// ([`Hub::usage`]): what `sessions.list` and the heartbeat carry.
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct SessionUsage {
+    /// What the session has cost so far, in USD, when the provider prices it.
+    pub cost_usd: Option<f64>,
+    /// How full its context window is, 0–100, when the limit is known.
+    pub ctx_pct: Option<u8>,
+}
+
+impl SessionUsage {
+    /// Read a UI document's `footer` node: `micro_usd` and `context`.
+    #[must_use]
+    pub fn of_ui(doc: &serde_json::Value) -> Self {
+        let footer = doc
+            .get("nodes")
+            .and_then(serde_json::Value::as_object)
+            .and_then(|nodes| {
+                nodes
+                    .values()
+                    .find(|n| n.get("type").and_then(serde_json::Value::as_str) == Some("footer"))
+            });
+        let Some(f) = footer else {
+            return Self::default();
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let cost_usd = f
+            .get("micro_usd")
+            .and_then(serde_json::Value::as_u64)
+            .map(|m| m as f64 / 1_000_000.0);
+        let ctx_pct = f.get("context").and_then(|c| {
+            let used = c.get("used")?.as_u64()?;
+            let limit = c.get("limit")?.as_u64().filter(|l| *l > 0)?;
+            // Rounded to the nearest percent, as the chat draws it; never past 100.
+            let pct = (u128::from(used) * 100 + u128::from(limit) / 2) / u128::from(limit);
+            u8::try_from(pct.min(100)).ok()
+        });
+        Self { cost_usd, ctx_pct }
+    }
+}
+
 /// One session's fan-out: the encoder, the seq authority, the replay ring and
 /// every connected client.
 ///
@@ -524,6 +565,21 @@ impl Hub {
     #[must_use]
     pub fn ui(&self) -> Option<serde_json::Value> {
         self.inner.ui.lock().expect("ui").clone()
+    }
+
+    /// What the session has cost and how full its context is, read off its
+    /// own frames: the Tier 1 `footer` the host keeps in the UI document
+    /// (decision 0007), the same figures every chat shows. Both `None`
+    /// until the host says (no footer, an unpriced model, no known limit).
+    #[must_use]
+    pub fn usage(&self) -> SessionUsage {
+        self.inner
+            .ui
+            .lock()
+            .expect("ui")
+            .as_ref()
+            .map(SessionUsage::of_ui)
+            .unwrap_or_default()
     }
 
     /// Put the absolute deadline on a consent prompt, and remember it.

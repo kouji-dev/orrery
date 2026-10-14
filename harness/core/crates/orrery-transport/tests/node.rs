@@ -378,6 +378,74 @@ async fn node_sessions_list_on_control() {
     server.shutdown();
 }
 
+/// Cost and context are read off the session's own frames: the footer the
+/// host keeps in its UI document, as each op moves it. Unknown until the
+/// host says; a row carries `null`, never a guess.
+#[test]
+fn hub_usage_reads_the_footer_and_the_row_carries_it() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let s = session(&asked);
+    let hub = s.hub.clone();
+    let table = Sessions::new();
+    table.insert(s);
+
+    assert_eq!(
+        hub.usage(),
+        orrery_transport::SessionUsage::default(),
+        "no screen yet"
+    );
+    hub.publish(&declared_screen());
+    assert_eq!(hub.usage().cost_usd, None, "a screen with no footer");
+
+    hub.publish(&Event::UiSnapshot {
+        seq: Seq(1),
+        doc: serde_json::from_value(serde_json::json!({
+            "root": "root",
+            "nodes": { "footer": { "type": "footer", "tokens": 823 } }
+        }))
+        .expect("a document"),
+    });
+    let row = table.list().remove(0);
+    assert_eq!(
+        (row.cost_usd, row.ctx_pct),
+        (None, None),
+        "an unpriced model, no limit"
+    );
+    let wire = serde_json::to_value(&row).unwrap();
+    assert!(
+        wire["cost_usd"].is_null() && wire["ctx_pct"].is_null(),
+        "{wire}"
+    );
+
+    hub.publish(&Event::Ui {
+        seq: Seq(1),
+        ops: vec![
+            orrery_proto::UiOp::Add {
+                path: "/nodes/footer/micro_usd".into(),
+                value: 834.into(),
+            },
+            orrery_proto::UiOp::Add {
+                path: "/nodes/footer/context".into(),
+                value: serde_json::json!({ "used": 41_250, "limit": 200_000 }),
+            },
+        ],
+    });
+    let usage = hub.usage();
+    assert_eq!(usage.cost_usd, Some(0.000_834));
+    assert_eq!(usage.ctx_pct, Some(21), "41 250 of 200 000, rounded");
+    let row = table.list().remove(0);
+    assert_eq!((row.cost_usd, row.ctx_pct), (Some(0.000_834), Some(21)));
+
+    // Never past 100, and a zero limit is no limit.
+    let over = serde_json::json!({ "nodes": { "f": { "type": "footer", "context": { "used": 9, "limit": 4 } } } });
+    assert_eq!(
+        orrery_transport::SessionUsage::of_ui(&over).ctx_pct,
+        Some(100)
+    );
+    let zero = serde_json::json!({ "nodes": { "f": { "type": "footer", "context": { "used": 9, "limit": 0 } } } });
+    assert_eq!(orrery_transport::SessionUsage::of_ui(&zero).ctx_pct, None);
+}
+
 /// Answers `workspace.read` of `ok.txt`, and refuses anything else as
 /// `too_large`.
 struct Files;

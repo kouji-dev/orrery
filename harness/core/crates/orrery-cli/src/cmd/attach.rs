@@ -1135,6 +1135,8 @@ mod tests {
             started_ms: 0,
             state: "idle".into(),
             needs_you: false,
+            cost_usd: None,
+            ctx_pct: None,
             repo: None,
         }
     }

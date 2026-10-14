@@ -583,6 +583,46 @@ async fn restart_a_node_or_reboot_an_instance() {
     assert_eq!(r.status, StatusCode::NOT_FOUND);
 }
 
+/// `ctx_pct` passes through to `/sessions`: as the node said it, kept when a
+/// later report leaves it out, refused past 100.
+#[tokio::test]
+async fn heartbeat_ctx_pct_is_served_on_sessions() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ctx@example.com").await;
+    let (node, _mid) = pair_node(&app, &web, "pc").await;
+    heartbeat(
+        &app,
+        &node,
+        json!({ "sessions": [{ "id": "s1", "state": "running", "cost_usd": 0.42, "ctx_pct": 63 }] }),
+    )
+    .await;
+    let s = get(&app, "/api/v1/sessions", Some(&web)).await;
+    let row = &s.body["sessions"][0];
+    assert_eq!(
+        (row["cost_usd"].clone(), row["ctx_pct"].clone()),
+        (json!(0.42), json!(63)),
+        "{}",
+        s.text
+    );
+    heartbeat(
+        &app,
+        &node,
+        json!({ "sessions": [{ "id": "s1", "state": "done" }] }),
+    )
+    .await;
+    let s = get(&app, "/api/v1/sessions", Some(&web)).await;
+    assert_eq!(s.body["sessions"][0]["ctx_pct"], 63, "kept: {}", s.text);
+    let r = post(
+        &app,
+        "/api/v1/node/heartbeat",
+        Some(&node),
+        json!({ "sessions": [{ "id": "s1", "state": "running", "ctx_pct": 140 }] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+    assert!(r.text.contains("ctx_pct"), "{}", r.text);
+}
+
 #[tokio::test]
 async fn heartbeat_metadata_extensions_and_session_fields_are_served() {
     let app = TestApp::new();

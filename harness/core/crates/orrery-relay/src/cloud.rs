@@ -198,6 +198,9 @@ pub struct SessionReport {
     /// What those cost, when the provider says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost_usd: Option<f64>,
+    /// How full its context window is, 0–100, when the host knows the limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ctx_pct: Option<u8>,
     /// Turns, times, the container's CPU and memory, the last error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metrics: Option<SessionMetrics>,

@@ -129,8 +129,8 @@ to `CLOUD_METRICS_TOKEN` or loopback that no proxy forwarded; series listed in
 
 ### Session metrics and logs
 
-**Metrics** ride the heartbeat: a session report may carry `tokens`, `cost_usd` and
-`metrics {turns, started_at, last_activity_at, cpu_pct, mem_bytes, mem_limit_bytes, last_error}`
+**Metrics** ride the heartbeat: a session report may carry `tokens`, `cost_usd`, `ctx_pct`
+(0–100, served on `/sessions` as it came; absent keeps the last) and `metrics {turns, started_at, last_activity_at, cpu_pct, mem_bytes, mem_limit_bytes, last_error}`
 (unknown keys dropped, `last_error` cut to 500 characters, a report without `metrics` keeps the last).
 **Logs** use the node command channel, like a restart: `GET …/logs` queues `logs {since}` (at most
 every 2 s, never two pending, not again for 60 s after the node refused one) and hints the relay; the

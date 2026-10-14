@@ -1200,8 +1200,8 @@ pub async fn run_commands(
 }
 
 /// The sessions of a heartbeat: what each is doing, read off its frames
-/// (`running`, `waiting`, `done`, `failed`, `idle`), and whether it waits
-/// for the person.
+/// (`running`, `waiting`, `done`, `failed`, `idle`), whether it waits for
+/// the person, and what it has cost and how full its context is.
 #[must_use]
 pub fn session_reports(list: &[orrery_transport::node::SessionInfo]) -> Vec<SessionReport> {
     list.iter()
@@ -1221,7 +1221,8 @@ pub fn session_reports(list: &[orrery_transport::node::SessionInfo]) -> Vec<Sess
             },
             needs_you: s.needs_you,
             tokens: None,
-            cost_usd: None,
+            cost_usd: s.cost_usd,
+            ctx_pct: s.ctx_pct,
             metrics: None,
         })
         .collect()
@@ -1237,7 +1238,7 @@ pub fn with_activity(
     for r in &mut reports {
         if let Some((tokens, cost, metrics)) = activity.report(&r.id) {
             r.tokens = Some(tokens);
-            r.cost_usd = cost;
+            r.cost_usd = cost.or(r.cost_usd);
             r.metrics = Some(metrics);
         }
     }
@@ -1282,6 +1283,8 @@ mod tests {
             started_ms: 1,
             state: "waiting".into(),
             needs_you: true,
+            cost_usd: Some(0.25),
+            ctx_pct: Some(40),
             repo: None,
         };
         let reports = session_reports(&[info]);
@@ -1296,7 +1299,8 @@ mod tests {
         assert_eq!(
             body,
             serde_json::json!({
-                "sessions": [{ "id": "s1", "title": "/w", "state": "waiting", "needs_you": true }],
+                "sessions": [{ "id": "s1", "title": "/w", "state": "waiting", "needs_you": true,
+                    "cost_usd": 0.25, "ctx_pct": 40 }],
                 "extensions": [{ "id": "git", "version": "0.1.0", "source": "builtin" }],
             })
         );
@@ -1312,6 +1316,8 @@ mod tests {
             started_ms: 1,
             state: String::new(),
             needs_you: false,
+            cost_usd: None,
+            ctx_pct: None,
             repo: Some(orrery_transport::node::RepoInfo {
                 repo: "https://github.com/k/o".into(),
                 branch: "agent/s2".into(),
@@ -1337,6 +1343,7 @@ mod tests {
             needs_you: needs,
             tokens: None,
             cost_usd: None,
+            ctx_pct: None,
             metrics: None,
         };
         let was = |s: &str, n: bool| (s.to_owned(), n);

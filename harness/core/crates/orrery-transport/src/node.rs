@@ -194,7 +194,7 @@ pub trait SessionFactory: Send + Sync {
 }
 
 /// One row of `sessions.list` and `orrery node status --json`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, serde::Deserialize)]
 pub struct SessionInfo {
     /// The session's id.
     pub id: String,
@@ -216,6 +216,14 @@ pub struct SessionInfo {
     /// Whether a person has to answer something.
     #[serde(default)]
     pub needs_you: bool,
+    /// What it has cost so far, in USD, as its footer says
+    /// ([`crate::Hub::usage`]); `null` when the provider does not price it.
+    #[serde(default)]
+    pub cost_usd: Option<f64>,
+    /// How full its context window is, 0–100, as its footer says; `null`
+    /// when the host does not know the limit.
+    #[serde(default)]
+    pub ctx_pct: Option<u8>,
     /// The repository it works on, when it was started on one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo: Option<RepoInfo>,
@@ -407,15 +415,20 @@ impl Sessions {
             .lock()
             .expect("sessions")
             .values()
-            .map(|s| SessionInfo {
-                id: s.id.clone(),
-                label: s.label.clone(),
-                clients: s.hub.client_count(),
-                last_seq: s.hub.last_seq(),
-                started_ms: s.started_ms,
-                state: s.state(),
-                needs_you: s.hub.needs_you(),
-                repo: s.repo.clone(),
+            .map(|s| {
+                let usage = s.hub.usage();
+                SessionInfo {
+                    id: s.id.clone(),
+                    label: s.label.clone(),
+                    clients: s.hub.client_count(),
+                    last_seq: s.hub.last_seq(),
+                    started_ms: s.started_ms,
+                    state: s.state(),
+                    needs_you: s.hub.needs_you(),
+                    cost_usd: usage.cost_usd,
+                    ctx_pct: usage.ctx_pct,
+                    repo: s.repo.clone(),
+                }
             })
             .collect()
     }

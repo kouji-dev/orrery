@@ -578,3 +578,79 @@ async fn a_host_session_survives_a_node_crash() {
     let (_, seen) = attach_until(&second, &c1, Duration::from_secs(30), |f| finished(f) >= 2).await;
     assert!(says(&seen, "three crates"), "{seen:#?}");
 }
+
+/// $1 in, $2 out, per million: `text-turn` (812 in, 11 out) costs 834 micro-USD.
+const PRICED: &str = "\
+[prices.fixture]
+inputPerMillion = 1000000
+outputPerMillion = 2000000
+";
+
+/// After a turn, the session's row carries what it cost and how full its
+/// context is, read off its own frames (the footer every chat shows):
+/// `cost_usd` priced, `ctx_pct` `null` while the host knows no limit. The
+/// standalone harness prints exactly what it did before.
+#[test]
+fn a_row_reports_cost_and_context_after_a_turn() {
+    let (dir, home, repo) = (workspace(), home_with(PRICED), a_repo());
+    let node = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    let fresh = {
+        let (status, body) = post(
+            &node.http,
+            &serde_json::json!({ "t": "sessions.new", "id": "n0", "repo": repo.path().display().to_string() }),
+        )
+        .unwrap();
+        assert_eq!(status, 200, "{body}");
+        serde_json::from_str::<serde_json::Value>(&body).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let before = listed_row(&node, &fresh).expect("listed");
+    assert!(
+        before["cost_usd"].is_null() && before["ctx_pct"].is_null(),
+        "nothing ran, nothing is known: {before}"
+    );
+    assert!(
+        before.get("cost_usd").is_some() && before.get("ctx_pct").is_some(),
+        "the fields are always on the row: {before}"
+    );
+
+    let id = host_session_with_a_turn(&node, repo.path());
+    let row = listed_row(&node, &id).expect("listed");
+    assert_eq!(row["cost_usd"], 0.000_834, "{row}");
+    assert!(row["ctx_pct"].is_null(), "no limit known: {row}");
+    drop(node);
+
+    // `run -p` and `--json` are untouched by the row's new fields.
+    let base = base(dir.path(), &["text-turn.jsonl"]);
+    let plain = common::orrery_in(home.path(), &common::args(&base, &["run", "-p", "hi"]));
+    assert!(
+        plain.status.success(),
+        "{}",
+        String::from_utf8_lossy(&plain.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&plain.stdout).trim(),
+        common::FINAL_TEXT
+    );
+    let json = common::orrery_in(
+        home.path(),
+        &common::args(&base, &["run", "-p", "hi", "--json"]),
+    );
+    assert!(
+        json.status.success(),
+        "{}",
+        String::from_utf8_lossy(&json.stderr)
+    );
+    let out = String::from_utf8_lossy(&json.stdout);
+    assert!(
+        !out.contains("cost_usd") && !out.contains("ctx_pct"),
+        "{out}"
+    );
+    let finished = common::jsonl(&json.stdout)
+        .into_iter()
+        .find(|f| f["type"] == "RUN_FINISHED")
+        .expect("the run finished");
+    assert_eq!(finished["result"]["micro_usd"], 834, "{finished}");
+}
