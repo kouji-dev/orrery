@@ -1,8 +1,9 @@
-import { type ChangedFile, type DiffLine, OrrFileTreeComponent, OrrIconComponent, diffLines } from "@orrery/ui";
+import { type ChangedFile, type DiffLine, OrrFileTreeComponent, OrrIconComponent, diffLines, sameChangedFiles, sameLines } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, model, output, signal, untracked } from "@angular/core";
 import { KjButtonComponent, KjSkeletonComponent } from "@kouji-ui/components";
 import { type ChangeRow, type ChangesNote, type ChatState, type DiffRow, OrreryTranscriptItemComponent, TOKENS_CSS, type TranscriptItem } from "@orrery/chat";
 import { UiStore } from "../ui/ui.store";
+import { sameJson } from "../utils";
 
 
 /** Every edit of one file the conversation holds, oldest first: its `orr-diff` lines. */
@@ -26,6 +27,18 @@ export function fileEdits(items: readonly TranscriptItem[], path: string): FileE
     lines.push(...f.lines);
   }
   return lines.length > 0 ? { add, del, lines } : null;
+}
+
+/**
+ * The same edit card: its key, fold and lines. The chat's stream rebuilds the card on every frame;
+ * an equal one must not re-draw (and re-highlight) the diff.
+ */
+export function sameEditsItem(a: TranscriptItem | null, b: TranscriptItem | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.kind !== "edits" || b.kind !== "edits") return false;
+  const fa = a.files[0];
+  const fb = b.files[0];
+  return a.key === b.key && a.open === b.open && !!fa && !!fb && sameLines(fa.lines, fb.lines);
 }
 
 /** @orrery/ui diff lines → the rows the chat's edit card draws (one `@@` row per hunk). */
@@ -150,16 +163,21 @@ export class SessionChangesComponent {
   protected readonly ui = inject(UiStore);
   protected readonly folded = signal(false);
   /** The list as `orr-filetree` rows: the VCS letter from the change's kind. */
-  protected readonly files = computed<ChangedFile[]>(() =>
-    this.changes().map((c) => ({ path: c.path, status: c.kind === "added" ? "A" : c.kind === "deleted" ? "D" : "M", add: c.binary ? undefined : c.add, del: c.binary ? undefined : c.del })),
+  protected readonly files = computed<ChangedFile[]>(
+    () => this.changes().map((c) => ({ path: c.path, status: c.kind === "added" ? "A" : c.kind === "deleted" ? "D" : "M", add: c.binary ? undefined : c.add, del: c.binary ? undefined : c.del })),
+    { equal: sameChangedFiles },
   );
-  protected readonly changes = computed<ChangeRow[]>(() => this.rows() ?? this.state()?.rail().changes ?? []);
-  protected readonly total = computed(() => {
-    const r = this.rows();
-    if (!r) return this.state()?.rail().changesTotal ?? { files: 0, add: 0, del: 0 };
-    return { files: r.length, add: r.reduce((n, c) => n + c.add, 0), del: r.reduce((n, c) => n + c.del, 0) };
-  });
-  protected readonly note = computed<ChangesNote | null>(() => (this.rows() ? null : (this.state()?.rail().changesNote ?? null)));
+  /** Held while equal: the session's rail is rebuilt on every stream frame. */
+  protected readonly changes = computed<ChangeRow[]>(() => this.rows() ?? this.state()?.rail().changes ?? [], { equal: sameJson });
+  protected readonly total = computed(
+    () => {
+      const r = this.rows();
+      if (!r) return this.state()?.rail().changesTotal ?? { files: 0, add: 0, del: 0 };
+      return { files: r.length, add: r.reduce((n, c) => n + c.add, 0), del: r.reduce((n, c) => n + c.del, 0) };
+    },
+    { equal: sameJson },
+  );
+  protected readonly note = computed<ChangesNote | null>(() => (this.rows() ? null : (this.state()?.rail().changesNote ?? null)), { equal: sameJson });
   protected readonly selected = computed(() => {
     const p = this.path();
     const rows = this.changes();
@@ -179,20 +197,23 @@ export class SessionChangesComponent {
    * when the ADE can read it (it holds what commands changed too), else the
    * conversation's edits of it.
    */
-  protected readonly item = computed<TranscriptItem | null>(() => {
-    const p = this.selected();
-    if (!p) return null;
-    const w = this.worktree();
-    const fromTree = w && w.path === p && w.lines.length > 0 ? w.lines : null;
-    const st = this.state();
-    const e = fromTree || !st ? null : fileEdits(st.items(), p);
-    const lines = fromTree ?? e?.lines;
-    if (!lines) return null;
-    const add = lines.filter((l) => l.t === "add").length;
-    const del = lines.filter((l) => l.t === "del").length;
-    // the chat's edit card draws `files[].lines` with orr-diff (syntax-highlighted, on --well)
-    return { kind: "edits", key: `changes:${p}`, title: p, add, del, files: [{ name: p, add, del, lines }], diff: chatRows(lines), open: !this.folded() };
-  });
+  protected readonly item = computed<TranscriptItem | null>(
+    () => {
+      const p = this.selected();
+      if (!p) return null;
+      const w = this.worktree();
+      const fromTree = w && w.path === p && w.lines.length > 0 ? w.lines : null;
+      const st = this.state();
+      const e = fromTree || !st ? null : fileEdits(st.items(), p);
+      const lines = fromTree ?? e?.lines;
+      if (!lines) return null;
+      const add = lines.filter((l) => l.t === "add").length;
+      const del = lines.filter((l) => l.t === "del").length;
+      // the chat's edit card draws `files[].lines` with orr-diff (syntax-highlighted, on --well)
+      return { kind: "edits", key: `changes:${p}`, title: p, add, del, files: [{ name: p, add, del, lines }], diff: chatRows(lines), open: !this.folded() };
+    },
+    { equal: sameEditsItem },
+  );
 
   constructor() {
     effect(() => {

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked, viewChild } from "@angular/core";
-import { type DiffComment, type DiffLine, OrrChangesPanelComponent, OrrDotComponent, OrrIconComponent, type ReviewFile, fileLines } from "@orrery/ui";
+import { type DiffComment, type DiffLine, OrrChangesPanelComponent, OrrDotComponent, OrrIconComponent, type ReviewFile, fileLines, sameLines, sameReviewFiles } from "@orrery/ui";
 
 import { HARNESS_REVIEW_PREFIX } from "../agents/agent-review.service";
 import { AgentWorkStore } from "../agents/agent-work.store";
@@ -12,6 +12,37 @@ import { DeckService } from "./deck.service";
 
 /** Files read ahead of the one the Expand review shows, so N / P find the next change across files. */
 const READ_AHEAD = 3;
+
+/** A read diff: the file's lines (null when the worktree could not be read), and what they were read for. */
+export interface ReadDiff {
+  /** `fileSig` when read: a later signature means the file moved, so it is read again (the old lines stay up meanwhile). */
+  sig: string;
+  lines: DiffLine[] | null;
+}
+
+/** What a file's content is read against: its letter, its counts and the worktree's scan count. */
+export function fileSig(f: ReviewFile, rev: number): string {
+  return `${f.status ?? ""}|${f.add ?? 0}|${f.del ?? 0}|${rev}`;
+}
+
+/**
+ * The files with their lines: the worktree's when read (an older read stays up while a newer one is
+ * in flight: a scan never blanks the diff), else what the conversation holds.
+ */
+export function withReadLines(base: readonly ReviewFile[], read: ReadonlyMap<string, ReadDiff>): ReviewFile[] {
+  return base.map((f) => {
+    const lines = read.get(f.path)?.lines;
+    return lines && lines.length ? { ...f, lines } : f;
+  });
+}
+
+/** Store a finished read; the map is kept as is when nothing moved (no re-render). */
+export function adoptRead(read: ReadonlyMap<string, ReadDiff>, path: string, sig: string, lines: DiffLine[] | null): ReadonlyMap<string, ReadDiff> {
+  const prev = read.get(path);
+  const same = !!prev && (prev.lines === lines || (!!prev.lines && !!lines && sameLines(prev.lines, lines)));
+  if (prev && same && prev.sig === sig) return read;
+  return new Map(read).set(path, { sig, lines: same ? prev!.lines : lines });
+}
 
 /**
  * Agent mode's changes column (T00 `section Changes`): `orr-changes-panel`
@@ -82,45 +113,42 @@ export class DeckChangesComponent {
   /** The harness session's chat, when it is the one the detail pane shows. */
   private readonly live = computed(() => {
     const l = this.deck.chatLive();
-    const t = this.card().chat;
-    return l && t && l.address === t.address ? l : null;
+    const a = this.chatAddress();
+    return l && a && l.address === a ? l : null;
   });
 
-  /** The changed files before their diffs are read: the worktree's, or the session's (with the diffs its conversation holds). */
-  private readonly base = computed<ReviewFile[]>(() => {
-    const c = this.card();
-    if (c.agentId) return agentReviewFiles(this.work.changesFor(c.agentId).data);
-    return this.live()?.state.changes() ?? [];
-  });
+  /**
+   * The changed files before their diffs are read: the worktree's, or the session's (with the diffs
+   * its conversation holds). Held while equal: the session's chat rebuilds its list on every frame.
+   */
+  private readonly base = computed<ReviewFile[]>(
+    () => {
+      const id = this.agentId();
+      if (id) return agentReviewFiles(this.work.changesFor(id).data);
+      return this.live()?.state.changes() ?? [];
+    },
+    { equal: sameReviewFiles },
+  );
   /** Bumps when the content may have moved with unchanged counts (a worktree scan). */
   private readonly rev = computed(() => {
-    const id = this.card().agentId;
+    const id = this.agentId();
     return id ? this.work.scanSeqFor(id) : 0;
   });
   /** Where diffs come from: the worktree (an agent, or a session on this machine), else none. */
   private readonly reader = computed<((f: ReviewFile) => Promise<{ old: string; new: string }>) | null>(() => {
-    const id = this.card().agentId;
+    const id = this.agentId();
     if (id) return (f) => this.agents.diff(id, f.path, f.from);
     const read = this.live()?.readDiff;
     return read ? (f) => read(f.path) : null;
   });
 
-  /** Read diffs, by `key()`: the whole file's lines, or null when the worktree could not be read. */
-  private readonly read = signal<ReadonlyMap<string, DiffLine[] | null>>(new Map());
-  private readonly reading = signal<ReadonlySet<string>>(new Set());
-
-  private key(f: ReviewFile): string {
-    return `${this.card().id}|${f.path}|${f.status ?? ""}|${f.add ?? 0}|${f.del ?? 0}|${this.rev()}`;
-  }
+  /** Read diffs, by path, for this card: the whole file's lines, or null when the worktree could not be read. */
+  private readonly read = signal<ReadonlyMap<string, ReadDiff>>(new Map());
+  /** Reads in flight: path to the signature being read. */
+  private readonly reading = new Map<string, string>();
 
   /** The files with their lines: the worktree's whole file when read, else what the conversation holds. */
-  readonly files = computed<ReviewFile[]>(() => {
-    const read = this.read();
-    return this.base().map((f) => {
-      const lines = read.get(this.key(f));
-      return lines && lines.length ? { ...f, lines } : f;
-    });
-  });
+  readonly files = computed<ReviewFile[]>(() => withReadLines(this.base(), this.read()), { equal: sameReviewFiles });
 
   /** Commented line numbers per file, from the review queue (shown as "in review"). */
   protected readonly notes = computed(() => {
@@ -145,14 +173,18 @@ export class DeckChangesComponent {
   protected readonly emptyFor = (path: string): string | null => {
     const f = this.base().find((x) => x.path === path);
     if (!f) return null;
-    const k = this.key(f);
-    if (this.reader() && (this.reading().has(k) || !this.read().has(k))) return "Reading the diff…";
-    if (this.reader() && this.read().get(k) === null) return "No diff: the worktree could not be read.";
+    // only a file never read says so: a re-read keeps the last diff up
+    const r = this.read().get(path);
+    if (this.reader() && !r) return "Reading the diff…";
+    if (this.reader() && r && r.lines === null) return "No diff: the worktree could not be read.";
     if (!this.reader() && !f.lines.length) return "No diff: the conversation holds none, and the session's worktree is on another machine.";
     return "No line changes";
   };
 
   private readonly agentId = computed(() => this.card().agentId ?? null);
+  /** The card's id: the card object itself is rebuilt on every fleet poll and stream frame. */
+  private readonly cardId = computed(() => this.card().id);
+  private readonly chatAddress = computed(() => this.card().chat?.address ?? null);
 
   constructor() {
     // An external agent's worktree: pinned while shown (never LRU-evicted), read once if never read.
@@ -172,12 +204,13 @@ export class DeckChangesComponent {
       const read = this.reader();
       const files = this.base();
       const shown = this.deck.changesPath();
+      const rev = this.rev();
       if (!read || !files.length) return;
       untracked(() => {
         const want = new Set<string>();
         if (state === "expanded") want.add(files.some((f) => f.path === shown) ? shown! : (this.panel()?.current()?.path ?? files[0]!.path));
         for (const p of reviewing?.slice(0, READ_AHEAD + 1) ?? []) want.add(p);
-        for (const f of files) if (want.has(f.path)) this.load(f, read);
+        for (const f of files) if (want.has(f.path)) this.load(f, fileSig(f, rev), read);
       });
     });
     // E (the command): the Expand review, from anywhere in Agent mode.
@@ -192,26 +225,30 @@ export class DeckChangesComponent {
       });
     });
     // Another card: drop what was read for the last one.
+    let shownCard: string | null = null;
     effect(() => {
-      this.card().id;
+      const id = this.cardId();
+      if (shownCard === null || shownCard === id) {
+        shownCard = id; // the first card (its first reads may be in flight already)
+        return;
+      }
+      shownCard = id;
       untracked(() => {
         this.read.set(new Map());
-        this.reading.set(new Set());
+        this.reading.clear();
       });
     });
   }
 
-  private load(f: ReviewFile, read: (f: ReviewFile) => Promise<{ old: string; new: string }>): void {
-    const key = this.key(f);
-    if (this.read().has(key) || this.reading().has(key)) return;
-    this.reading.update((s) => new Set(s).add(key));
+  private load(f: ReviewFile, sig: string, read: (f: ReviewFile) => Promise<{ old: string; new: string }>): void {
+    const path = f.path;
+    if (this.read().get(path)?.sig === sig || this.reading.get(path) === sig) return;
+    this.reading.set(path, sig);
+    const card = this.cardId();
     const done = (lines: DiffLine[] | null) => {
-      this.reading.update((s) => {
-        const n = new Set(s);
-        n.delete(key);
-        return n;
-      });
-      this.read.update((m) => new Map(m).set(key, lines));
+      if (this.cardId() !== card || this.reading.get(path) !== sig) return; // another card, or a newer read
+      this.reading.delete(path);
+      this.read.set(adoptRead(this.read(), path, sig, lines));
     };
     read(f).then(
       (d) => done(fileLines(d.old, d.new)),

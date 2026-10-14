@@ -359,3 +359,11 @@ export function fileStateLabel(state: string): string {
     ] ?? "modified"
   );
 }
+
+/**
+ * Structural equality of plain JSON data (backend rows: stable key order), for a signal's `equal`:
+ * a poll that answers what it answered last time then wakes nothing downstream.
+ */
+export function sameJson(a: unknown, b: unknown): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}

@@ -1,5 +1,7 @@
 import { Injectable, computed, signal } from "@angular/core";
 
+import { sameJson } from "../utils";
+
 /** Rolling window for rate/aggregates (spec: 10s). */
 export const PERF_WINDOW_MS = 10_000;
 /** Per-command sample ring cap — enough for p95/max + a 16-point sparkline. */
@@ -83,9 +85,13 @@ export class PerfStore {
 
   /** Merge backend exec aggregates (from `perf://stats`). */
   setExec(aggs: ExecAgg[]): void {
+    // pushed every 2 s: an unchanged aggregate must not wake the status bar and the dev console
+    if (sameJson(aggs, this.lastExec)) return;
+    this.lastExec = aggs;
     this.exec.set(new Map(aggs.map((a) => [a.cmd, a])));
     this.rev.update((v) => v + 1);
   }
+  private lastExec: ExecAgg[] | null = null;
 
   /** Force `rows` to recompute so the 10s window ages out without new calls.
    *  The DevConsole calls this on a 1s timer while it's open. */
@@ -96,6 +102,7 @@ export class PerfStore {
   /** Reset all counters (the panel's Reset button). */
   clear(): void {
     this.rings.clear();
+    this.lastExec = null;
     this.exec.set(new Map());
     this.rev.update((v) => v + 1);
   }

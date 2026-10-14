@@ -146,22 +146,30 @@ export class AgentWorkStore {
   }
 
   // ---- changes (eager per agent; reloaded on watcher events) ----
-  loadChanges(id: string): void {
+  loadChanges(id: string, silent = false): void {
     this.touch(id);
     const gen = (this.changesGen[id] ?? 0) + 1;
     this.changesGen[id] = gen;
     const prev = this.changesFor(id);
-    this.patch(this.changesMap, id, { status: "loading", data: prev.data });
+    // `silent` (a background refresh of a list on screen): no `loading` flip, the rows stay put
+    if (!silent || prev.status === "idle") this.patch(this.changesMap, id, { status: "loading", data: prev.data });
     void this.bridge
       .invoke<AgentFile[]>(Commands.AgentChanges, { id })
       .then((files) => {
         if (this.changesGen[id] !== gen) return;
         this.adoptReady(this.changesMap, id, files);
-        this.bumpScan(id);
+        if (!silent) {
+          this.bumpScan(id);
+          return;
+        }
+        // the scan that asked for it already bumped; the full counts go to the sidebar too
+        const t = { add: files.reduce((n, f) => n + f.add, 0), del: files.reduce((n, f) => n + f.del, 0), files: files.length };
+        const cur = this.totalsMap()[id];
+        if (!cur || cur.add !== t.add || cur.del !== t.del || cur.files !== t.files) this.patch(this.totalsMap, id, t);
       })
       .catch(() => {
         if (this.changesGen[id] !== gen) return;
-        this.patch(this.changesMap, id, { status: "error", data: prev.data });
+        if (!silent) this.patch(this.changesMap, id, { status: "error", data: prev.data });
       });
   }
 
@@ -297,6 +305,10 @@ export class AgentWorkStore {
     this.lastHead[id] = head;
     if (moved) this.refreshCommits(id);
     if ((fileSetChanged || moved) && this.treeFor(id).status !== "idle") this.loadTree(id, true);
+    // A counts-only scan (the agent's terminal is not on screen) carries no line
+    // counts. A list on screen (pinned: the diff view, the changes column) pulls
+    // the full ones, silently, so its ± counts follow the edit it just saw.
+    if (!countsFull && this.pins.has(id)) this.loadChanges(id, true);
   }
 
   /** Agent REMOVED (not merely LRU-evicted): its sidebar counters go too. */

@@ -17,6 +17,36 @@ export interface ChangedFile {
 
 export type FileListMode = "tree" | "flat";
 
+/** Same file row data (path, letter, counts, rename source). */
+export function sameChangedFile(a: ChangedFile, b: ChangedFile): boolean {
+  return a === b || (a.path === b.path && a.status === b.status && a.add === b.add && a.del === b.del && a.from === b.from);
+}
+
+/**
+ * Two file lists with the same rows, in the same order. A host that rebuilds its list on every
+ * poll or stream frame hands the list an equal array: with this as a signal's `equal`, nothing
+ * downstream recomputes and no row re-renders.
+ */
+export function sameChangedFiles(a: readonly ChangedFile[], b: readonly ChangedFile[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!sameChangedFile(a[i]!, b[i]!)) return false;
+  return true;
+}
+
+/** Same visible rows (what `fileRows` gives): the list's `@for` then has nothing to update. */
+export function sameRows(a: readonly FileRow[], b: readonly FileRow[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!;
+    const y = b[i]!;
+    if (x.kind !== y.kind || x.path !== y.path || x.name !== y.name || x.depth !== y.depth || x.dir !== y.dir || x.state !== y.state || x.add !== y.add || x.del !== y.del) return false;
+    if ((x.file || y.file) && !(x.file && y.file && sameChangedFile(x.file, y.file))) return false;
+  }
+  return true;
+}
+
 export interface FileRow {
   kind: "dir" | "file";
   /** Folder rows: the deepest folder of a collapsed chain. */

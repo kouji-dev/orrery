@@ -4,6 +4,7 @@ import { CloudService } from "../cloud/cloud.service";
 import { HARNESS_BACKEND, type NodeSessionRow } from "../harness-chat/harness-backend";
 import type { ChatTabTarget, Project } from "../models";
 import { ProjectsStore } from "../stores/projects.store";
+import { sameJson } from "../utils";
 import type { FleetWatchers } from "./fleet-watchers";
 import type { session } from "@orrery/cells";
 
@@ -84,57 +85,64 @@ export class HarnessFleetService {
   private readonly projects = inject(ProjectsStore);
   private readonly injector = inject(Injector);
 
-  private readonly localRows = signal<NodeSessionRow[]>([]);
+  /** The node's `sessions.list`, polled: an unchanged answer keeps the array (no card, rail or column re-renders). */
+  private readonly localRows = signal<NodeSessionRow[]>([], { equal: sameJson });
   private readonly watch = signal<Record<string, WatchState>>({});
   private watchers: FleetWatchers | null = null;
   private loading: Promise<FleetWatchers> | null = null;
   private started = false;
   private timers: ReturnType<typeof setInterval>[] = [];
 
-  /** Every harness session, with what its watcher saw. */
-  readonly sessions = computed<FleetSession[]>(() => {
-    const projects = this.projects.all();
-    const watch = this.watch();
-    const out: FleetSession[] = [];
-    for (const r of this.localRows()) {
-      const key = `local:${r.id}`;
-      const proj = projectFor(projects, r.label);
-      out.push({
-        ...EMPTY,
-        ...watch[key],
-        key,
-        target: { via: "local", address: r.id, ...(proj ? { repo: proj.path } : r.label ? { repo: r.label } : {}) },
-        name: r.id,
-        group: proj?.name ?? (r.label ? baseName(r.label) : "this machine"),
-        groupKey: proj ? `project:${proj.id}` : r.label ? `repo:${baseName(r.label).toLowerCase()}` : "machine:local",
-        machine: "local",
-        startedMs: r.started_ms,
-        repo: r.label,
-      });
-    }
-    if (this.cloud.signedIn()) {
-      for (const s of this.cloud.sessions()) {
-        const machine = this.cloud.machineName(s.machine_id);
-        const address = `${s.machine_id}/${s.id}`;
-        const key = `relay:${address}`;
-        const proj = projectFor(projects, s.repo);
+  /**
+   * Every harness session, with what its watcher saw. Held while equal: the polls and the watchers
+   * rebuild it with nothing moved, and a new array would re-render every deck card and the changes column.
+   */
+  readonly sessions = computed<FleetSession[]>(
+    () => {
+      const projects = this.projects.all();
+      const watch = this.watch();
+      const out: FleetSession[] = [];
+      for (const r of this.localRows()) {
+        const key = `local:${r.id}`;
+        const proj = projectFor(projects, r.label);
         out.push({
           ...EMPTY,
           ...watch[key],
           key,
-          target: { via: "relay", address, machineName: machine, ...(s.repo ? { repo: s.repo } : {}) },
-          name: s.title || s.id,
-          group: proj?.name ?? (s.repo ? baseName(s.repo) : machine),
-          groupKey: proj ? `project:${proj.id}` : s.repo ? `repo:${baseName(s.repo).toLowerCase()}` : `machine:${s.machine_id}`,
-          machine,
-          cloudState: s.state,
-          needsYou: !!s.needs_you && !(key in watch),
-          ...(s.repo ? { repo: s.repo } : {}),
+          target: { via: "local", address: r.id, ...(proj ? { repo: proj.path } : r.label ? { repo: r.label } : {}) },
+          name: r.id,
+          group: proj?.name ?? (r.label ? baseName(r.label) : "this machine"),
+          groupKey: proj ? `project:${proj.id}` : r.label ? `repo:${baseName(r.label).toLowerCase()}` : "machine:local",
+          machine: "local",
+          startedMs: r.started_ms,
+          repo: r.label,
         });
       }
-    }
-    return out;
-  });
+      if (this.cloud.signedIn()) {
+        for (const s of this.cloud.sessions()) {
+          const machine = this.cloud.machineName(s.machine_id);
+          const address = `${s.machine_id}/${s.id}`;
+          const key = `relay:${address}`;
+          const proj = projectFor(projects, s.repo);
+          out.push({
+            ...EMPTY,
+            ...watch[key],
+            key,
+            target: { via: "relay", address, machineName: machine, ...(s.repo ? { repo: s.repo } : {}) },
+            name: s.title || s.id,
+            group: proj?.name ?? (s.repo ? baseName(s.repo) : machine),
+            groupKey: proj ? `project:${proj.id}` : s.repo ? `repo:${baseName(s.repo).toLowerCase()}` : `machine:${s.machine_id}`,
+            machine,
+            cloudState: s.state,
+            needsYou: !!s.needs_you && !(key in watch),
+            ...(s.repo ? { repo: s.repo } : {}),
+          });
+        }
+      }
+      return out;
+    },
+    { equal: sameJson },
+  );
 
   /** Every prompt waiting on a harness session. */
   readonly prompts = computed(() => this.sessions().flatMap((s) => s.prompts.map((p) => ({ session: s, prompt: p }))));
@@ -170,7 +178,10 @@ export class HarnessFleetService {
 
   /** A watcher's news about one session. */
   patch(key: string, patch: Partial<WatchState>): void {
-    this.watch.update((m) => ({ ...m, [key]: { ...EMPTY, ...m[key], ...patch } }));
+    const m = this.watch();
+    const next = { ...EMPTY, ...m[key], ...patch };
+    if (m[key] && sameJson(m[key], next)) return; // a frame that changed nothing the rail shows
+    this.watch.set({ ...m, [key]: next });
   }
 
   /** A watcher stopped: forget what it saw (the next sync opens it again). */

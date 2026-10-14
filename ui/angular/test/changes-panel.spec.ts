@@ -18,6 +18,8 @@ import {
   type ReviewFile,
   fileLines,
   nextChangesState,
+  sameLines,
+  sameReviewFiles,
 } from "../src/public-api";
 
 const lines = (n: number, change: number[]) => {
@@ -103,7 +105,66 @@ const press = (el: Element, key: string) => el.dispatchEvent(new KeyboardEvent("
 
 afterEach(() => TestBed.resetTestingModule());
 
+/** A deep copy: the same data, every array and object new (what a poll or a stream frame hands over). */
+const copy = (fs: readonly ReviewFile[]): ReviewFile[] => JSON.parse(JSON.stringify(fs)) as ReviewFile[];
+
+describe("sameReviewFiles / sameLines", () => {
+  it("equal data in new arrays is the same; a moved count, letter, line or order is not", () => {
+    expect(sameLines(FILES[0]!.lines, copy(FILES)[0]!.lines)).toBe(true);
+    expect(sameReviewFiles(FILES, copy(FILES))).toBe(true);
+    const c = copy(FILES);
+    c[1]!.add = 9;
+    expect(sameReviewFiles(FILES, c)).toBe(false);
+    const d = copy(FILES);
+    d[0]!.status = "A";
+    expect(sameReviewFiles(FILES, d)).toBe(false);
+    const e = copy(FILES);
+    (e[0]!.lines as unknown as { text: string }[])[4]!.text = "edited";
+    expect(sameReviewFiles(FILES, e)).toBe(false);
+    expect(sameReviewFiles(FILES, [...FILES].reverse())).toBe(false);
+    expect(sameReviewFiles(FILES, FILES.slice(1))).toBe(false);
+  });
+});
+
 describe("orr-changes-panel", () => {
+  it("a host's new array with the same files re-renders nothing: rows, diff and scroll stay", () => {
+    const { fixture, el, host } = mount();
+    host.state.set("expanded");
+    host.selected.set("src/b.ts");
+    fixture.detectChanges();
+    const rows = [...el.querySelectorAll(".o-changes__row")];
+    const diffLines = [...el.querySelectorAll("orr-diff .o-diff__line")];
+    const list = el.querySelector(".o-changes__list") as HTMLElement;
+    const seen: MutationRecord[] = [];
+    const mo = new MutationObserver((r) => seen.push(...r));
+    mo.observe(el, { subtree: true, childList: true, attributes: true, characterData: true });
+    for (let i = 0; i < 5; i++) {
+      host.files.set(copy(FILES));
+      fixture.detectChanges();
+    }
+    seen.push(...mo.takeRecords());
+    mo.disconnect();
+    expect(seen).toHaveLength(0);
+    expect([...el.querySelectorAll(".o-changes__row")]).toEqual(rows);
+    expect([...el.querySelectorAll("orr-diff .o-diff__line")]).toEqual(diffLines);
+    expect(list.isConnected).toBe(true);
+  });
+
+  it("a real change updates only what moved: the row's count, same row elements, folder state kept", () => {
+    const { fixture, el, host } = mount();
+    const dir = el.querySelector(".o-changes__row--dir[data-path='assets']") as HTMLElement;
+    dir.click(); // collapse a folder: it must stay collapsed across updates
+    fixture.detectChanges();
+    const row = el.querySelector(".o-changes__row[data-path='src/a.ts']");
+    const next = copy(FILES);
+    next[1]!.add = 7;
+    host.files.set(next);
+    fixture.detectChanges();
+    expect(el.querySelector(".o-changes__row[data-path='src/a.ts']")).toBe(row);
+    expect(row!.textContent).toContain("7");
+    expect(el.querySelector(".o-changes__row--dir[data-path='assets']")!.getAttribute("aria-expanded")).toBe("false");
+    expect(el.querySelector(".o-changes__row[data-path='assets/logo.png']")).toBeNull();
+  });
   it("column: the file tree only; collapsed hides the panel; the wide toggle widens it", () => {
     const { fixture, el, host, panel } = mount();
     expect(el.getAttribute("data-state")).toBe("column");

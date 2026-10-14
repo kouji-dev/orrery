@@ -11,6 +11,7 @@ import { DeckService } from "../deck/deck.service";
 import { setupLabel } from "../deck/deck-model";
 import type { ChatTabTarget } from "../models";
 import { UiStore } from "../ui/ui.store";
+import { sameJson } from "../utils";
 import { HarnessChatService, type OpenedChat, message } from "./harness-chat.service";
 import { SessionChangesComponent } from "./session-changes.component";
 import { HarnessSessionPickerComponent, type PickedSession } from "./session-picker.component";
@@ -222,6 +223,9 @@ export class HarnessChatPanelComponent {
       if (!this.session() || !t) return;
       const head = st ? chatHead(st, t.address) : null;
       untracked(() => {
+        const cur = this.deck.chatHead();
+        // every stream frame recomputes the head: publish only what moved (the deck's header re-renders on each set)
+        if (head && cur?.address === t.address && sameJson(cur.head, head)) return;
         if (head) this.deck.chatHead.set({ address: t.address, head });
         else if (this.deck.chatHead()?.address === t.address) this.deck.chatHead.set(null);
       });

@@ -17,7 +17,7 @@ import { type SyntaxToken, lang as synLang, tokenize } from "@orrery/styles/synt
 
 import { OrrIconComponent } from "../icon/icon.component";
 import { OrrAddDelComponent } from "../status/status.components";
-import { type DiffBlock, type DiffLine, changeRange, changeStarts, diffStat, foldBlocks, parseUnified } from "./diff-model";
+import { type DiffBlock, type DiffLine, changeRange, changeStarts, diffStat, foldBlocks, parseUnified, sameLines } from "./diff-model";
 
 let diffSeq = 0;
 
@@ -154,7 +154,8 @@ export class OrrDiffComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   private readonly parsed = computed(() => (this.lines() === null ? parseUnified(this.text()) : null));
-  readonly all = computed<readonly DiffLine[]>(() => this.lines() ?? this.parsed()?.lines ?? []);
+  /** Held while a new array carries the same lines: no re-fold, no re-highlight. */
+  readonly all = computed<readonly DiffLine[]>(() => this.lines() ?? this.parsed()?.lines ?? [], { equal: sameLines });
   readonly path = computed(() => this.file() || this.parsed()?.file || "");
   readonly language = computed(() => synLang(this.lang() || this.path()));
   readonly stat = computed(() => diffStat(this.all()));

@@ -113,6 +113,28 @@ describe("AgentWorkStore", () => {
     expect(store.totalsFor("a")).toEqual({ add: 5, del: 3, files: 2 });
   });
 
+  it("a counts-only scan of a list on screen pulls the full counts silently: no loading flip, totals follow", async () => {
+    store.applyScan("a", [file("x", 1, 0)], "h1", true);
+    const release = store.pin("a"); // the diff view / changes column shows it
+    const ready = store.changesFor("a");
+    const seq = store.scanSeqFor("a");
+    // an edit inside x with the terminal off screen: counts-only, rows unchanged
+    store.applyScan("a", [file("x", 0, 0)], "h1", false);
+    expect(invokes.map((i) => i.cmd)).toEqual([Commands.AgentChanges]);
+    expect(store.changesFor("a").status).toBe("ready"); // never "loading"
+    expect(store.scanSeqFor("a")).toBe(seq + 1); // the diff re-reads once
+    resolvers.shift()!([file("x", 4, 0)]);
+    await Promise.resolve();
+    expect(store.changesFor("a").data[0]!.add).toBe(4);
+    expect(store.changesFor("a")).not.toBe(ready);
+    expect(store.scanSeqFor("a")).toBe(seq + 1); // the pull itself bumps nothing more
+    expect(store.totalsFor("a")).toEqual({ add: 4, del: 0, files: 1 });
+    release();
+    // nothing on screen: a counts-only scan pulls nothing
+    store.applyScan("a", [file("x", 0, 0)], "h1", false);
+    expect(invokes.length).toBe(1);
+  });
+
   it("LRU eviction keeps totals; dropTotals (agent removal) removes them", () => {
     for (const id of ["a1", "a2", "a3", "a4", "a5", "a6", "a7"]) store.applyScan(id, [file("x", 1, 1)], "h", true);
     // a1 was evicted from the heavy maps…

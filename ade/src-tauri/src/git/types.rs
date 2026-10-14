@@ -43,6 +43,26 @@ pub struct FileChange {
     pub old_path: Option<String>,
 }
 
+/// A cheap stamp of the changed files' content: each one's size and mtime.
+/// A counts-only scan carries add/del = 0, so an edit inside a file that was
+/// already changed leaves every row identical; this stamp is what still moves,
+/// so the watcher pushes that scan (the open diff re-reads, local history
+/// snapshots) instead of dropping it as a repeat. One `stat` per changed file.
+pub fn content_stamp(root: &Path, changes: &[FileChange]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for c in changes {
+        c.path.hash(&mut h);
+        if let Ok(m) = std::fs::metadata(root.join(&c.path)) {
+            m.len().hash(&mut h);
+            if let Ok(t) = m.modified() {
+                t.hash(&mut h);
+            }
+        }
+    }
+    h.finish()
+}
+
 /// One file touched by a SET of selected commits (`commits_files`): the change
 /// SUMMED across every selected commit that touched it, plus the span of those
 /// commits.
@@ -220,3 +240,35 @@ pub struct Hunk {
     pub new_lines: u32,
 }
 
+
+#[cfg(test)]
+mod stamp_tests {
+    use super::*;
+
+    fn fc(path: &str) -> FileChange {
+        FileChange {
+            path: path.into(),
+            add: 0,
+            del: 0,
+            state: "M".into(),
+            old_path: None,
+        }
+    }
+
+    #[test]
+    fn content_stamp_moves_with_the_files_content_not_with_nothing() {
+        let dir = std::env::temp_dir().join(format!("orrery-stamp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.rs"), "fn a() {}\n").unwrap();
+        let rows = vec![fc("a.rs"), fc("gone.rs")];
+        let first = content_stamp(&dir, &rows);
+        assert_eq!(
+            first,
+            content_stamp(&dir, &rows),
+            "an unchanged tree stamps the same"
+        );
+        std::fs::write(dir.join("a.rs"), "fn a() {}\nfn b() {}\n").unwrap();
+        assert_ne!(first, content_stamp(&dir, &rows), "an edit moves the stamp");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

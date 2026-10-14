@@ -74,7 +74,7 @@ export {
 export { OrrChoiceComponent, OrrChoicesComponent } from "./lib/controls/choice.component";
 
 // changes and code
-export { type ChangedFile, type FileListMode, type FileRow, type TreeMove, fileOrder, fileRows, treeKey } from "./lib/changes/file-tree";
+export { type ChangedFile, type FileListMode, type FileRow, type TreeMove, fileOrder, fileRows, sameChangedFile, sameChangedFiles, sameRows, treeKey } from "./lib/changes/file-tree";
 export { OrrFileTreeComponent } from "./lib/changes/file-tree.component";
 export {
   type DiffBlock,
@@ -88,11 +88,12 @@ export {
   foldBlocks,
   hunks,
   parseUnified,
+  sameLines,
 } from "./lib/diff/diff-model";
 export { type DiffComment, OrrDiffComponent, lineNo, stepChange } from "./lib/diff/diff.component";
 export { OrrCodeComponent, lineSet } from "./lib/code/code.component";
 
 // composites
-export { ChangesReview, type ReviewFile } from "./lib/changes/changes-review";
+export { ChangesReview, type ReviewFile, sameReviewFiles } from "./lib/changes/changes-review";
 export { type ChangesExpandContext, OrrChangesExpandComponent, isTyping } from "./lib/changes/changes-expand.component";
 export { type ChangesState, OrrChangesPanelComponent, nextChangesState } from "./lib/changes/changes-panel.component";

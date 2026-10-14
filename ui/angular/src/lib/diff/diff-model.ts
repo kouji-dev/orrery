@@ -14,6 +14,18 @@ export interface DiffLine {
   text: string;
 }
 
+/** Same diff lines (kind, numbers, text), whatever the array's identity. */
+export function sameLines(a: readonly DiffLine[], b: readonly DiffLine[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!;
+    const y = b[i]!;
+    if (x !== y && (x.t !== y.t || x.a !== y.a || x.b !== y.b || x.text !== y.text)) return false;
+  }
+  return true;
+}
+
 /** Unified diff text → lines (`---` / `+++` / `diff` / `index` headers dropped; the `+++` path is the file). */
 export function parseUnified(text: string): { lines: DiffLine[]; file: string } {
   const out: DiffLine[] = [];

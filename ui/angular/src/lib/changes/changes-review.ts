@@ -1,11 +1,27 @@
 import { computed, signal } from "@angular/core";
 
-import { type DiffLine, changeStarts } from "../diff/diff-model";
-import { type ChangedFile, type FileListMode, fileOrder } from "./file-tree";
+import { type DiffLine, changeStarts, sameLines } from "../diff/diff-model";
+import { type ChangedFile, type FileListMode, fileOrder, sameChangedFile } from "./file-tree";
 
 /** A changed file with its diff: ideally every line of the file (`fileLines`), so a review can show it whole. */
 export interface ReviewFile extends ChangedFile {
   lines: readonly DiffLine[];
+}
+
+/**
+ * Two review lists with the same files and the same lines. The `equal` of a host's changes signal
+ * (and the panel's own): a session's stream or a worktree poll rebuilds the list with nothing
+ * changed, and an equal list must not re-render the tree or re-highlight the diff.
+ */
+export function sameReviewFiles(a: readonly ReviewFile[], b: readonly ReviewFile[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!;
+    const y = b[i]!;
+    if (x !== y && !(sameChangedFile(x, y) && sameLines(x.lines, y.lines))) return false;
+  }
+  return true;
 }
 
 /**

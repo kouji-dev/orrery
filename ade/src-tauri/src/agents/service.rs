@@ -378,6 +378,7 @@ impl AgentService {
                 changes: Vec::new(),
                 head: None,
                 full: true,
+                stamp: 0,
             };
         };
         // A RUNNING agent always scans full: it is the one actively producing
@@ -385,12 +386,14 @@ impl AgentService {
         // being on screen. Idle background agents stay on the cheap path.
         let full = full || rec.status == "running";
         let p = Path::new(&rec.worktree);
+        let changes = if full {
+            self.git.status(p)
+        } else {
+            self.git.status_counts_only(p)
+        };
         crate::watch::ScanResult {
-            changes: if full {
-                self.git.status(p)
-            } else {
-                self.git.status_counts_only(p)
-            },
+            stamp: crate::git::types::content_stamp(p, &changes),
+            changes,
             head: self.git.head_oid(p),
             full,
         }

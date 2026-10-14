@@ -8,6 +8,17 @@ function row(store: PerfStore, cmd: string) {
 afterEach(() => vi.useRealTimers());
 
 describe("PerfStore", () => {
+  it("an unchanged exec push (every 2 s) recomputes nothing; a changed one does", () => {
+    const s = new PerfStore();
+    const agg = () => [{ cmd: "git_status", calls10s: 0, avgMs: 91, p95Ms: 142, maxMs: 210 }];
+    s.setExec(agg());
+    const rows = s.rows();
+    s.setExec(agg());
+    expect(s.rows()).toBe(rows);
+    s.setExec([{ ...agg()[0]!, avgMs: 92 }]);
+    expect(s.rows()).not.toBe(rows);
+  });
+
   it("aggregates round-trip samples per command", () => {
     const s = new PerfStore();
     s.record("agent_diff", 10, true);

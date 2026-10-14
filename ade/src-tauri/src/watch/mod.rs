@@ -28,12 +28,17 @@ pub struct ScanResult {
     /// carry add/del = 0 — the frontend must not treat those as authoritative
     /// totals for the sidebar counters.
     pub full: bool,
+    /// [`crate::git::types::content_stamp`] of the changed files: moves on an
+    /// edit that changes no row (a counts-only scan, or equal counts). Part of
+    /// the fingerprint only; never sent.
+    pub stamp: u64,
 }
 
 fn fingerprint(s: &ScanResult) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     s.head.hash(&mut h);
+    s.stamp.hash(&mut h);
     for c in &s.changes {
         c.path.hash(&mut h);
         c.add.hash(&mut h);
@@ -559,6 +564,7 @@ mod tests {
             changes: paths.iter().map(|p| fc(p)).collect(),
             head: Some(head.into()),
             full: true,
+            stamp: 0,
         }
     }
 
@@ -671,6 +677,26 @@ mod tests {
         assert_eq!(scans.len(), 2, "HEAD move alone is a real change");
         assert_eq!(scans[1].head.as_deref(), Some("h2"));
         drop(scans);
+        close(&shared);
+        h.join().unwrap();
+    }
+
+    #[test]
+    fn content_only_edit_emits_through_the_stamp() {
+        // a counts-only scan: same rows (add/del = 0), only the content moved
+        let edited = ScanResult {
+            stamp: 7,
+            ..sr(&["a.txt"], "h1")
+        };
+        let (shared, id, emitted, h) = run_project_loop(vec![sr(&["a.txt"], "h1"), edited]);
+        std::thread::sleep(Duration::from_millis(80));
+        tick(&shared, id);
+        std::thread::sleep(Duration::from_millis(160));
+        assert_eq!(
+            emitted.lock().unwrap().len(),
+            2,
+            "an edit inside an already-changed file must reach the open diff"
+        );
         close(&shared);
         h.join().unwrap();
     }
@@ -826,6 +852,7 @@ mod tests {
                     changes: Vec::new(),
                     head: Some("h".into()),
                     full: true,
+                    stamp: 0,
                 }
             },
             |_s| {},
@@ -876,6 +903,7 @@ mod tests {
                 changes: Vec::new(),
                 head: None,
                 full: true,
+                stamp: 0,
             },
             move |s| e.lock().unwrap().push(s),
         );
@@ -949,6 +977,7 @@ mod tests {
                 changes: scan_git.status(&scan_path),
                 head: scan_git.head_oid(&scan_path),
                 full: true,
+                stamp: 0,
             },
             move |s| e.lock().unwrap().push(s),
         );

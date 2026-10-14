@@ -4,7 +4,7 @@ import { Component, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { type ChangedFile, type FileListMode, OrrFileTreeComponent, fileOrder, fileRows, treeKey } from "../src/public-api";
+import { type ChangedFile, type FileListMode, OrrFileTreeComponent, fileOrder, fileRows, sameChangedFiles, sameRows, treeKey } from "../src/public-api";
 
 const FILES: ChangedFile[] = [
   { path: "src/webhooks/stripe.ts", status: "M", add: 12, del: 3 },
@@ -13,6 +13,21 @@ const FILES: ChangedFile[] = [
   { path: "README.md", status: "M", add: 1, del: 1 },
   { path: "src/old.ts", status: "R", add: 0, del: 0, from: "src/legacy.ts" },
 ];
+
+describe("sameChangedFiles / sameRows", () => {
+  const copy = (fs: readonly ChangedFile[]): ChangedFile[] => fs.map((f) => ({ ...f }));
+  it("the same rows in new objects are equal; a moved count, letter, rename or order is not", () => {
+    expect(sameChangedFiles(FILES, copy(FILES))).toBe(true);
+    expect(sameRows(fileRows(FILES, "tree"), fileRows(copy(FILES), "tree"))).toBe(true);
+    const moved = copy(FILES);
+    moved[0] = { ...moved[0]!, add: 13 };
+    expect(sameChangedFiles(FILES, moved)).toBe(false);
+    expect(sameRows(fileRows(FILES, "tree"), fileRows(moved, "tree"))).toBe(false);
+    expect(sameChangedFiles(FILES, [...FILES].reverse())).toBe(false);
+    expect(sameChangedFiles(FILES, copy(FILES).map((f) => (f.path === "src/old.ts" ? { ...f, from: "src/x.ts" } : f)))).toBe(false);
+    expect(sameRows(fileRows(FILES, "tree"), fileRows(FILES, "flat"))).toBe(false);
+  });
+});
 
 describe("fileRows", () => {
   it("tree: folders first, single-child chains collapse, folders aggregate their files", () => {

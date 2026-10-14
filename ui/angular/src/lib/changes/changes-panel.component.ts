@@ -20,7 +20,7 @@ import { diffStat } from "../diff/diff-model";
 import { type DiffComment, OrrDiffComponent } from "../diff/diff.component";
 import { OrrIconComponent } from "../icon/icon.component";
 import { OrrChangesExpandComponent, isTyping } from "./changes-expand.component";
-import { ChangesReview, type ReviewFile } from "./changes-review";
+import { ChangesReview, type ReviewFile, sameReviewFiles } from "./changes-review";
 import { type FileListMode, fileOrder } from "./file-tree";
 import { OrrFileTreeComponent } from "./file-tree.component";
 
@@ -85,7 +85,7 @@ export function nextChangesState(s: ChangesState): ChangesState {
       <button type="button" class="orr-cp__ico" data-testid="cp-wide" [attr.aria-pressed]="state() === 'expanded'" [attr.aria-label]="wideLabel()" [attr.title]="wideLabel()" (click)="toggleWide()">
         <orr-icon name="panel-right" [size]="13" />
       </button>
-      <button type="button" class="orr-cp__ico" data-testid="cp-expand" aria-label="Expand · E" title="Expand · E" [disabled]="!files().length" (click)="openExpand()">
+      <button type="button" class="orr-cp__ico" data-testid="cp-expand" aria-label="Expand · E" title="Expand · E" [disabled]="!list().length" (click)="openExpand()">
         <orr-icon name="maximize" [size]="13" />
       </button>
       <button type="button" class="orr-cp__ico" data-testid="cp-collapse" aria-label="Collapse changes" title="Collapse changes" (click)="collapse()">
@@ -93,7 +93,7 @@ export function nextChangesState(s: ChangesState): ChangesState {
       </button>
     </div>
     <div class="orr-cp__body">
-      <orr-filetree [files]="files()" [heading]="treeHeading()" [selected]="state() === 'expanded' ? current()?.path ?? null : null"
+      <orr-filetree [files]="list()" [heading]="treeHeading()" [selected]="state() === 'expanded' ? current()?.path ?? null : null"
         [mode]="mode()" (modeChange)="mode.set($event)" (fileOpen)="pick($event)" />
       @if (state() === 'expanded') {
         @if (current(); as f) {
@@ -147,14 +147,19 @@ export class OrrChangesPanelComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly destroyed = inject(DestroyRef);
 
+  /** `files`, held while a new array carries the same files and lines: a host's poll or stream frame re-renders nothing. */
+  readonly list = computed(() => this.files(), { equal: sameReviewFiles });
   /** File paths in list order. */
-  readonly order = computed(() => fileOrder(this.files(), this.mode()));
+  readonly order = computed(() => fileOrder(this.list(), this.mode()));
   /** The shown file: the selection, else the first in list order. */
-  readonly current = computed<ReviewFile | null>(() => {
-    const fs = this.files();
-    const s = this.selected();
-    return fs.find((f) => f.path === s) ?? fs.find((f) => f.path === this.order()[0]) ?? null;
-  });
+  readonly current = computed<ReviewFile | null>(
+    () => {
+      const fs = this.list();
+      const s = this.selected();
+      return fs.find((f) => f.path === s) ?? fs.find((f) => f.path === this.order()[0]) ?? null;
+    },
+    { equal: (a, b) => a === b || (!!a && !!b && sameReviewFiles([a], [b])) },
+  );
   readonly stat = computed(() => diffStat(this.current()?.lines ?? []));
   readonly wideLabel = computed(() => (this.state() === "expanded" ? "Narrow to the file list" : "Show the diff beside the files") + (this.cycleKey() ? " · " + this.cycleKey() : ""));
   /** The review the Expand dialog walks while it is open: it follows `files` (diffs a host reads late land in it). */
@@ -170,7 +175,7 @@ export class OrrChangesPanelComponent {
 
   constructor() {
     effect(() => {
-      const fs = this.files();
+      const fs = this.list();
       untracked(() => this.review()?.files.set(fs));
     });
   }
@@ -217,7 +222,7 @@ export class OrrChangesPanelComponent {
 
   /** Opens the review dialog on the shown file; closing it keeps the file it ended on. */
   openExpand(): void {
-    const fs = this.files();
+    const fs = this.list();
     if (!fs.length || this.expandOpen()) return;
     const review = new ChangesReview(fs, this.mode(), this.current()?.path ?? null);
     this.review.set(review);

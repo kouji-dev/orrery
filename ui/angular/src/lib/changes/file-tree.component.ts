@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, booleanAttribute, compu
 import { OrrSegComponent, type SegOption } from "../controls/controls.components";
 import { OrrIconComponent } from "../icon/icon.component";
 import { OrrAddDelComponent, OrrStateComponent, VCS_STATE_NAMES } from "../status/status.components";
-import { type ChangedFile, type FileListMode, type FileRow, fileRows, treeKey } from "./file-tree";
+import { type ChangedFile, type FileListMode, type FileRow, fileRows, sameChangedFiles, sameRows, treeKey } from "./file-tree";
 
 const MODES: SegOption[] = [
   { value: "tree", label: "Tree", icon: "git-branch", title: "Tree view" },
@@ -25,7 +25,7 @@ const MODES: SegOption[] = [
   template: `
     @if (head()) {
       <div class="o-changes__head">
-        <span class="o-changes__title">{{ heading() }} · {{ files().length }}</span>
+        <span class="o-changes__title">{{ heading() }} · {{ list().length }}</span>
         <orr-addel [add]="totalAdd()" [del]="totalDel()" />
         @if (toggle()) {
           <orr-seg style="margin-left:auto" size="xs" label="File list layout" [options]="modes" [value]="mode()" (valueChange)="setMode($any($event))" />
@@ -87,9 +87,11 @@ export class OrrFileTreeComponent {
   private readonly focus = signal<string | null>(null);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
-  readonly rows = computed<FileRow[]>(() => fileRows(this.files(), this.mode(), this.collapsed()));
-  readonly totalAdd = computed(() => this.files().reduce((t, f) => t + (f.add ?? 0), 0));
-  readonly totalDel = computed(() => this.files().reduce((t, f) => t + (f.del ?? 0), 0));
+  /** `files`, held while a new array carries the same rows: a host's poll or stream frame re-renders nothing. */
+  protected readonly list = computed(() => this.files(), { equal: sameChangedFiles });
+  readonly rows = computed<FileRow[]>(() => fileRows(this.list(), this.mode(), this.collapsed()), { equal: sameRows });
+  readonly totalAdd = computed(() => this.list().reduce((t, f) => t + (f.add ?? 0), 0));
+  readonly totalDel = computed(() => this.list().reduce((t, f) => t + (f.del ?? 0), 0));
   /** The keyboard focus row: the last one moved to, else the selection, else the first row. */
   readonly focusPath = computed(() => {
     const rows = this.rows();

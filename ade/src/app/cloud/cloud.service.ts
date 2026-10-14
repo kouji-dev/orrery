@@ -9,6 +9,7 @@ import {
   type LoginStart,
   cloudError,
 } from "../harness-chat/harness-backend";
+import { sameJson } from "../utils";
 
 /** Where a sign-in stands. */
 export type SignInPhase =
@@ -42,10 +43,10 @@ function rememberedRelay(): string {
 export class CloudService {
   private readonly backend = inject(HARNESS_BACKEND);
 
-  readonly status = signal<CloudStatus | null>(null);
+  readonly status = signal<CloudStatus | null>(null, { equal: sameJson });
   readonly signIn = signal<SignInPhase>({ phase: "idle" });
-  readonly machines = signal<CloudMachine[]>([]);
-  readonly sessions = signal<CloudSession[]>([]);
+  readonly machines = signal<CloudMachine[]>([], { equal: sameJson });
+  readonly sessions = signal<CloudSession[]>([], { equal: sameJson });
   /** The last cloud call's failure, split into what happened and what to do. */
   readonly error = signal<CloudError | null>(null);
   readonly loading = signal(false);
