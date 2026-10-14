@@ -267,7 +267,7 @@ describe("live changes and setup on the deck", () => {
   it("a harness card carries its live changes and setup", () => {
     const { svc } = deck([
       { changes: { files: 3, add: 40, del: 2 } },
-      { setup: { phase: "install", image: null, fromCache: false, lines: [], steps: [], ok: null, brief: null, error: null, visible: true } },
+      { setup: { phase: "install", image: null, fromCache: false, lines: [], steps: [], ok: null, brief: null, error: null, diagnosis: null, visible: true } },
       { changes: { files: 0, add: 0, del: 0 } },
     ]);
     const [a, b, c] = svc.cards();
