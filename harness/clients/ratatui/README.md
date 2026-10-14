@@ -48,7 +48,7 @@ and it reads `SurfaceStore`, never kernel state.
 | `src/terminal.rs` | raw mode, bracketed paste, the real `insert_before` |
 | `src/composer.rs` | input, history, `^C`/`^D`/`^L` |
 | `src/footer.rs` | one line of cost and keys |
-| `src/theme.rs` | a small palette of its own, not the ADE's CSS tokens |
+| `src/theme.rs` | its palette, built by `build.rs` from `ui/styles/tokens.json` |
 | `src/widgets/` | one widget per `SurfaceKind`, each a pure function |
 
 ## Degradation, as asserted

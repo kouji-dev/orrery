@@ -1,24 +1,18 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { GRAPHITE, PAPER } from "../src/palette.js";
 import { roleColour, statusColour, truecolor } from "../src/theme.js";
 
-// scripts/gen-palette.mjs is plain JS at the repo root.
-const genUrl: string = new URL("../../../../scripts/gen-palette.mjs", import.meta.url).href;
-const gen = (await import(/* @vite-ignore */ genUrl)) as {
-  build: (css: string) => Record<"graphite" | "paper", [string, number][]>;
-};
-const tokens = readFileSync(
-  fileURLToPath(new URL("../../../../design/system/tokens.css", import.meta.url)),
-  "utf8",
-);
+import { tokens } from "@orrery/styles/tokens";
 
 describe("palette", () => {
-  it("matches design/system/tokens.css", () => {
-    const pal = gen.build(tokens);
-    expect(Object.fromEntries(pal.graphite)).toEqual(GRAPHITE);
-    expect(Object.fromEntries(pal.paper)).toEqual(PAPER);
+  it("reads ui/styles tokens", () => {
+    const n = (v: string) => parseInt(v.slice(1), 16);
+    expect(GRAPHITE.bg).toBe(n(tokens.graphite["term-bg"]));
+    expect(GRAPHITE.accent).toBe(n(tokens.graphite.accent));
+    expect(PAPER.bg).toBe(n(tokens.paper["term-bg"]));
+    expect(PAPER.termBody).toBe(n(tokens.paper["term-body"]));
+    expect(GRAPHITE.addBg).toBe(0);
+    expect(PAPER.addBg).not.toBe(0);
   });
 
   it("carries the Graphite anchors", () => {

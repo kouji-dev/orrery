@@ -1,7 +1,7 @@
 //! The inline widgets' palette: roles, not colours.
 //!
 //! On a truecolor terminal each role is a Graphite design-system token
-//! (`GRAPHITE`, generated below from `design/system/tokens.css`, decision 0010
+//! (`GRAPHITE`, built by `build.rs` from `ui/styles/tokens.json`, decision 0010
 //! §4); on a terminal with sixteen colours it is the named ANSI colour it has
 //! always been, and with no colour at all the widgets say it with glyphs.
 
@@ -139,8 +139,8 @@ impl Theme {
     }
 }
 
-// <generated from design/system/tokens.css>
-// Do not edit; run `node scripts/gen-palette.mjs` (decision 0010 §4).
+// The palettes below are built by `build.rs` from `ui/styles/tokens.json`
+// (decision 0010 §4); there is no committed copy of the colours.
 
 /// A truecolor palette: 0xRRGGBB per role.
 #[derive(Clone, Copy, Debug)]
@@ -227,94 +227,7 @@ pub struct Rgb {
     pub term_body: u32,
 }
 
-/// The graphite palette.
-pub const GRAPHITE: Rgb = Rgb {
-    bg: 0x0d0e10,
-    ink: 0xdee0e2,
-    ink2: 0xb0b1b3,
-    ink3: 0x8a8b8c,
-    ink4: 0x68696b,
-    ok: 0x57c98a,
-    er: 0xe06c7a,
-    at: 0xd9a441,
-    lv: 0x3fb6c4,
-    ch: 0x5e9cf5,
-    ac: 0xc39afc,
-    panel2: 0x1d1e20,
-    panel3: 0x232427,
-    accent: 0xa855f7,
-    fill: 0xb082f7,
-    on: 0x0d0d0f,
-    add_bg: 0x000000,
-    add_ink: 0x7fd7a5,
-    del_bg: 0x000000,
-    del_ink: 0xef8a95,
-    st_running: 0x3fb6c4,
-    st_blocked: 0xe06c7a,
-    st_waiting: 0xd9a441,
-    st_done: 0x57c98a,
-    st_idle: 0x8a8b8c,
-    st_offline: 0x68696b,
-    vcs_added: 0x57c98a,
-    vcs_modified: 0x5e9cf5,
-    vcs_deleted: 0x8a8b8c,
-    vcs_conflicted: 0xd9a441,
-    vcs_untracked: 0x8a8b8c,
-    vcs_ignored: 0x68696b,
-    syn_kw: 0x569cd6,
-    syn_str: 0xce9178,
-    syn_num: 0xb5cea8,
-    syn_com: 0x6a9955,
-    syn_type: 0x4ec9b0,
-    syn_fn: 0xdee0e2,
-    syn_punc: 0xb0b1b3,
-    term_body: 0xc9cacc,
-};
-
-/// The paper palette.
-pub const PAPER: Rgb = Rgb {
-    bg: 0xf2f2f2,
-    ink: 0x3b3b3b,
-    ink2: 0x515151,
-    ink3: 0x6e6e6e,
-    ink4: 0x8c8c8c,
-    ok: 0x1e7d3e,
-    er: 0xbf4240,
-    at: 0x996100,
-    lv: 0x00788b,
-    ch: 0x1c6dc8,
-    ac: 0x8d4dcc,
-    panel2: 0xf2f2f2,
-    panel3: 0xe4e4e4,
-    accent: 0x8d4dcc,
-    fill: 0x752cb3,
-    on: 0xffffff,
-    add_bg: 0xdde6e0,
-    add_ink: 0x146b33,
-    del_bg: 0xe9d2d2,
-    del_ink: 0xa83234,
-    st_running: 0x00788b,
-    st_blocked: 0xbf4240,
-    st_waiting: 0x996100,
-    st_done: 0x1e7d3e,
-    st_idle: 0x6e6e6e,
-    st_offline: 0x8c8c8c,
-    vcs_added: 0x1e7d3e,
-    vcs_modified: 0x1c6dc8,
-    vcs_deleted: 0x6e6e6e,
-    vcs_conflicted: 0x996100,
-    vcs_untracked: 0x6e6e6e,
-    vcs_ignored: 0x8c8c8c,
-    syn_kw: 0x0000ff,
-    syn_str: 0xa31515,
-    syn_num: 0x098658,
-    syn_com: 0x008000,
-    syn_type: 0x267f99,
-    syn_fn: 0x3b3b3b,
-    syn_punc: 0x515151,
-    term_body: 0x3b3b3b,
-};
-// </generated>
+include!(concat!(env!("OUT_DIR"), "/palette.rs"));
 
 #[cfg(test)]
 mod tests {
@@ -322,7 +235,7 @@ mod tests {
 
     #[test]
     fn graphite_matches_tokens_file() {
-        let css = include_str!("../../../../design/system/tokens.css");
+        let css = include_str!("../../../../ui/styles/tokens.css");
         assert!(css.contains("--accent: #a855f7;"));
         assert_eq!(GRAPHITE.accent, 0xa855f7);
         assert!(css.contains("--sem-add: #57c98a;"));
