@@ -391,6 +391,7 @@ pub fn run() {
             cloud::cloud_login_poll,
             cloud::cloud_logout,
             cloud::cloud_machines,
+            cloud::cloud_machine_has_provider,
             cloud::cloud_sessions,
             cloud::cloud_relay_ticket,
             projects::commands::project_list,

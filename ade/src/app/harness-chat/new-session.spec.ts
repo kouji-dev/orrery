@@ -163,7 +163,12 @@ describe("New session", () => {
     expect(flow.steps()).toEqual(["machine", "repo", "prompt"]);
     // its own repositories, never this machine's paths
     expect(flow.repoOptions().map((r) => r.value)).toEqual(["https://github.com/o/api.git", ""]);
-    expect(flow.remoteProviderNote()).toBe("Set providers for gpu-box in Orrery Cloud → Agent defaults.");
+    // the fixture backend cannot ask Cloud: the note says where providers come from
+    expect(flow.remoteProviderNote()).toBe("gpu-box uses the providers set in Orrery Cloud → Agent defaults (or its own config.toml).");
+    flow.remoteProvider.set(false);
+    expect(flow.remoteProviderNote()).toBe("gpu-box has no provider: set one in Orrery Cloud → Agent defaults.");
+    flow.remoteProvider.set(true);
+    expect(flow.remoteProviderNote()).toBeNull();
     expect(flow.agentDefaultsUrl()).toBe("https://cloud.fixture/extensions?machine=m-gpu&tab=agents");
     flow.gitUrl.set("https://github.com/o/web.git");
     flow.step.set("prompt");

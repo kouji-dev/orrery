@@ -178,6 +178,8 @@ export interface HarnessBackend {
   cloudLogout(): Promise<void>;
   cloudMachines(): Promise<{ machines: CloudMachine[] }>;
   cloudSessions(): Promise<{ sessions: CloudSession[] }>;
+  /** Whether Orrery Cloud gives `machine` a default provider (account or machine layer). Absent: unknown. */
+  cloudMachineHasProvider?(machine: string): Promise<boolean>;
   relayTicket(machine: string, session?: string | null): Promise<RelayTicket>;
   /**
    * One file of a local session's workspace against its HEAD (`harness_file_diff`):
@@ -246,6 +248,9 @@ export class TauriHarnessBackend implements HarnessBackend {
   }
   cloudSessions(): Promise<{ sessions: CloudSession[] }> {
     return invoke("cloud_sessions");
+  }
+  cloudMachineHasProvider(machine: string): Promise<boolean> {
+    return invoke("cloud_machine_has_provider", { machine });
   }
   relayTicket(machine: string, session?: string | null): Promise<RelayTicket> {
     return invoke<RelayTicket>("cloud_relay_ticket", { machine, session: session ?? null });

@@ -448,6 +448,35 @@ pub async fn cloud_sessions(app: tauri::AppHandle) -> Result<serde_json::Value, 
     get_json(&format!("{}/sessions", api_base(&s.cloud_url)), &s.token).await
 }
 
+/// Whether Orrery Cloud gives `machine` a default provider: `providers.default`
+/// in the account's user layer or in the machine's own layer (platform decision
+/// 0007). A machine set up by hand may have one Cloud does not know of; the
+/// picker words its note for that.
+#[tauri::command]
+pub async fn cloud_machine_has_provider(
+    app: tauri::AppHandle,
+    machine: String,
+) -> Result<bool, String> {
+    if machine.is_empty() || !machine.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(format!("not a machine id: {machine}"));
+    }
+    let s = signed_in(&app)?;
+    let base = api_base(&s.cloud_url);
+    let user = get_json(&format!("{base}/config"), &s.token).await?;
+    let own = get_json(&format!("{base}/machines/{machine}/config"), &s.token).await?;
+    Ok(names_default_provider(&user) || names_default_provider(&own))
+}
+
+/// A `GET /config` body (`{ keys: [{ key, value, secret }] }`) sets `providers.default`.
+fn names_default_provider(layer: &serde_json::Value) -> bool {
+    layer["keys"].as_array().is_some_and(|keys| {
+        keys.iter().any(|k| {
+            k["key"] == "providers.default"
+                && (k["value"].as_str().is_some_and(|v| !v.is_empty()) || k["secret"] == true)
+        })
+    })
+}
+
 /// Where to open the relay's socket for `machine[/session]`, and a relay
 /// ticket for its `Hello`: minted here (`POST /relay/ticket`), single use and
 /// 60 s, bound to that machine (and session). The webview never sees the
@@ -481,6 +510,18 @@ fn ticket_of(text: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_layer_names_the_default_provider() {
+        use serde_json::json;
+        let set = json!({ "keys": [{ "key": "providers.default", "value": "anthropic", "secret": false }] });
+        let other = json!({ "keys": [{ "key": "providers.anthropic.model", "value": "x", "secret": false }] });
+        let blank = json!({ "keys": [{ "key": "providers.default", "value": "", "secret": false }] });
+        assert!(super::names_default_provider(&set));
+        assert!(!super::names_default_provider(&other));
+        assert!(!super::names_default_provider(&blank));
+        assert!(!super::names_default_provider(&json!({})));
+    }
+
     use super::*;
 
     #[test]

@@ -201,7 +201,25 @@ export class NewSessionFlow {
     if (!base || this.isLocal()) return null;
     return `${base}/extensions?machine=${encodeURIComponent(this.machine())}&tab=agents`;
   });
-  readonly remoteProviderNote = computed(() => (this.isLocal() ? null : `Set providers for ${this.machineName()} in Orrery Cloud → Agent defaults.`));
+  /** Whether Orrery Cloud gives the picked machine a default provider: null while unknown. */
+  readonly remoteProvider = signal<boolean | null>(null);
+  readonly remoteProviderNote = computed(() => {
+    if (this.isLocal()) return null;
+    const has = this.remoteProvider();
+    if (has) return null;
+    return has === false
+      ? `${this.machineName()} has no provider: set one in Orrery Cloud → Agent defaults.`
+      : `${this.machineName()} uses the providers set in Orrery Cloud → Agent defaults (or its own config.toml).`;
+  });
+
+  /** Ask Orrery Cloud whether the picked machine has a default provider; a later pick wins. */
+  private async checkRemoteProvider(id: string): Promise<void> {
+    this.remoteProvider.set(null);
+    const ask = this.backend.cloudMachineHasProvider?.bind(this.backend);
+    if (!ask || id === LOCAL) return;
+    const has = await ask(id).catch(() => null);
+    if (this.machine() === id) this.remoteProvider.set(has);
+  }
 
   // ---------- open ----------
 
@@ -212,7 +230,10 @@ export class NewSessionFlow {
     await Promise.all([cloud, this.loadProviders()]);
     if (this.missing() && this.machine() === LOCAL) {
       const first = this.machines().find((m) => !m.off);
-      if (first) this.machine.set(first.id);
+      if (first) {
+        this.machine.set(first.id);
+        void this.checkRemoteProvider(first.id);
+      }
     }
     this.pickDefaultRepo();
   }
@@ -246,6 +267,7 @@ export class NewSessionFlow {
       this.gitUrl.set("");
       this.startError.set(null);
       this.pickDefaultRepo();
+      void this.checkRemoteProvider(id);
     }
   }
 
