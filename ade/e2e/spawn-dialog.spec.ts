@@ -126,8 +126,8 @@ test("a long source-branch name stays on one line with an ellipsis, and the dial
   expect(geom.clipped).toBe(true);
   // one line: the trigger is nowhere near two lines tall
   expect(geom.height).toBeLessThan(geom.lineH * 2);
-  // the card did not stretch past its fixed width (600px on the density ramp since 2e21eeb)
-  expect(geom.dialogW).toBeLessThanOrEqual(620);
+  // the card did not stretch past its fixed width (640px on the density ramp, T00 Spawn agent)
+  expect(geom.dialogW).toBeLessThanOrEqual(660);
 });
 
 test("Ticket is the same kouji picker as Model, with its status groups intact", async ({ page }) => {
@@ -277,7 +277,7 @@ test("opening the dialog kicks off a branch refresh", async ({ page }) => {
 
 test("the refresh button re-reads branches and keeps a still-valid selection", async ({ page }) => {
   await openSpawn(page);
-  const refresh = page.locator('app-spawn-modal button[title="Refresh branches from disk"]');
+  const refresh = page.locator("app-spawn-modal").getByRole("button", { name: "Refresh branches from disk" });
   await expect(refresh).toBeVisible();
   await expect(refresh).toBeEnabled();
 
