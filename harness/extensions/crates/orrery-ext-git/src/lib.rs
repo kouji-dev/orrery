@@ -38,12 +38,22 @@
 //! (the marker is a directory, or does not exist) does not, because the probe
 //! is asking "may I", not "is it there".
 //!
+//! # The person's own actions are a library, not tools
+//!
+//! [`workspace`] holds what the node does when the **person** reads a file,
+//! commits or pushes on a session's workspace (`workspace.read`,
+//! `workspace.commit`, `workspace.push`, harness decision 0051). Plain
+//! functions the node reaches through `orrery-harness`, not verbs of this
+//! bundle: no policy token and no consent, because nobody is asking the
+//! person's permission; the node audits each as the person's.
+//!
 //! Implementation plan: `harness/docs/plans/06-extension-host.md`
 
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
 pub mod repo;
+pub mod workspace;
 
 use std::path::{Path, PathBuf};
 

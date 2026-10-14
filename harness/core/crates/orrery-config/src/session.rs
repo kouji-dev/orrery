@@ -9,7 +9,14 @@
 //! disk = "10g"           # writable layer + workspace, measured
 //! stall_minutes = 10     # a run with no frame this long is cancelled
 //! network = "open"       # "open" | "trusted" | "none" | ["host", ...]
+//! worktree = true        # false: a host session works in the repo in place
 //! ```
+//!
+//! `worktree` (harness decision 0051) is for host sessions started on a
+//! repository (`sessions.new {repo}`): `true` gives each its own worktree on
+//! `agent/<session>` (decision 0046 §2), `false` works in the repository named
+//! as it is, on its current branch. A container session always gets a clone
+//! of its own.
 //!
 //! Unset means "derived from the machine" (`orrery-runner`
 //! `Limits::from_config`). A repo's `[resources]` in
@@ -65,6 +72,9 @@ pub struct SessionSettings {
     pub stall_minutes: u64,
     /// `session.network`.
     pub network: NetworkPolicy,
+    /// `session.worktree`: a host session on a repository gets a worktree
+    /// of its own (`true`, the default) or works in it in place (`false`).
+    pub worktree: bool,
 }
 
 impl Default for SessionSettings {
@@ -76,6 +86,7 @@ impl Default for SessionSettings {
             disk: None,
             stall_minutes: DEFAULT_STALL_MINUTES,
             network: NetworkPolicy::Open,
+            worktree: true,
         }
     }
 }
@@ -132,6 +143,13 @@ impl SessionSettings {
         }
         if let Some(v) = t.get("network") {
             out.network = network(v)?;
+        }
+        if let Some(v) = t.get("worktree") {
+            out.worktree = v.as_bool().ok_or_else(|| {
+                format!(
+                    "`session.worktree = {v}`: write true (each session on a repository gets a worktree of its own, the default) or false (it works in the repository in place)"
+                )
+            })?;
         }
         Ok(out)
     }
@@ -227,6 +245,37 @@ mod tests {
         assert_eq!(s.memory, None);
         assert_eq!(s.stall_minutes, 10);
         assert_eq!(s.network, NetworkPolicy::Open);
+        assert!(s.worktree, "a worktree per session by default");
+    }
+
+    #[test]
+    fn session_worktree_reads_and_a_wrong_value_names_the_key() {
+        assert!(
+            !read(
+                "[session]
+worktree = false
+"
+            )
+            .unwrap()
+            .worktree
+        );
+        assert!(
+            read(
+                "[session]
+worktree = true
+"
+            )
+            .unwrap()
+            .worktree
+        );
+        let why = read(
+            "[session]
+worktree = \"no\"
+",
+        )
+        .unwrap_err();
+        assert!(why.contains("session.worktree"), "{why}");
+        assert!(why.contains("true") && why.contains("false"), "{why}");
     }
 
     #[test]

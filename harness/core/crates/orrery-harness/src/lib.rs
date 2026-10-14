@@ -48,6 +48,7 @@ pub mod skills;
 pub mod steps;
 pub mod surfaces;
 pub mod tasks;
+pub mod workspace;
 
 
 use std::sync::Arc;

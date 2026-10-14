@@ -328,7 +328,51 @@ pub fn prepare_as(
     if let Some(branch) = spec.branch.as_deref() {
         check_branch(branch)?;
     }
-    let (source, base) = if is_url(repo) {
+    let (source, base) = source_for(spec, repo, root)?;
+    if clone {
+        return clone_for(repo, &source, spec.branch.as_deref(), root, tag);
+    }
+    let workspace = root.join("worktrees").join(tag);
+    std::fs::create_dir_all(root.join("worktrees"))
+        .map_err(|e| format!("{}: {e}", root.display()))?;
+    let branch = branch_for(tag);
+    let had_branch = has_branch(&source, &branch);
+    let had_dir = workspace.exists();
+    if let Err(e) = git(
+        Some(&source),
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            &branch,
+            "--",
+            &workspace.display().to_string(),
+            &base,
+        ],
+    ) {
+        // git makes the branch before the checkout: a failed checkout (a path
+        // too long, a hook) left `agent/<tag>` and a half-made worktree behind.
+        undo_worktree(&source, &workspace, &branch, had_branch, had_dir);
+        return Err(why_not_made(&e, &base, &workspace));
+    }
+    Ok(Prepared {
+        repo: Some(RepoInfo {
+            repo: repo.to_owned(),
+            branch,
+            workspace: workspace.display().to_string(),
+        }),
+        workspace,
+        source: Some(source),
+        made: true,
+    })
+}
+
+/// The repository a session on `repo` comes from, and where its branch
+/// starts: a URL cloned (or fetched) under `<root>/repos/`, a path checked to
+/// be the top of a repository.
+fn source_for(spec: &NewSession, repo: &str, root: &Path) -> Result<(PathBuf, String), String> {
+    Ok(if is_url(repo) {
         let dir = root.join("repos").join(clone_dir_name(repo));
         if dir.join(".git").exists() {
             git(Some(&dir), &["fetch", "--prune", "-q", "origin"])?;
@@ -369,43 +413,58 @@ pub fn prepare_as(
             dir,
             spec.branch.clone().unwrap_or_else(|| "HEAD".to_owned()),
         )
+    })
+}
+
+/// `session.worktree = false` (harness decision 0051): the session works in
+/// the repository named, **in place** — a path where it is, a URL in the
+/// node's clone of it — on whatever is checked out. No worktree, no branch
+/// made or switched, and ending the session removes nothing. With no
+/// repository named, as [`prepare`] (the node's own workspace).
+///
+/// # Errors
+///
+/// As [`prepare`], and a `branch` that is not the one checked out there.
+pub fn prepare_in_place(
+    spec: &NewSession,
+    root: &Path,
+    tag: &str,
+    fallback: Option<&Path>,
+) -> Result<Prepared, String> {
+    let Some(repo) = spec
+        .repo
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+    else {
+        return prepare(spec, root, tag, fallback);
     };
-    if clone {
-        return clone_for(repo, &source, spec.branch.as_deref(), root, tag);
+    check_repo(repo)?;
+    if let Some(branch) = spec.branch.as_deref() {
+        check_branch(branch)?;
     }
-    let workspace = root.join("worktrees").join(tag);
-    std::fs::create_dir_all(root.join("worktrees"))
-        .map_err(|e| format!("{}: {e}", root.display()))?;
-    let branch = branch_for(tag);
-    let had_branch = has_branch(&source, &branch);
-    let had_dir = workspace.exists();
-    if let Err(e) = git(
-        Some(&source),
-        &[
-            "worktree",
-            "add",
-            "-q",
-            "-b",
-            &branch,
-            "--",
-            &workspace.display().to_string(),
-            &base,
-        ],
-    ) {
-        // git makes the branch before the checkout: a failed checkout (a path
-        // too long, a hook) left `agent/<tag>` and a half-made worktree behind.
-        undo_worktree(&source, &workspace, &branch, had_branch, had_dir);
-        return Err(why_not_made(&e, &base, &workspace));
+    let (source, _) = source_for(spec, repo, root)?;
+    let current = git(Some(&source), &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    if let Some(branch) = spec
+        .branch
+        .as_deref()
+        .map(str::trim)
+        .filter(|b| !b.is_empty())
+        && branch != current
+    {
+        return Err(format!(
+            "`session.worktree = false` works in `{repo}` as it is, on `{current}`; it does not switch branches: check out `{branch}` there, leave `branch` out, or set `session.worktree = true` for a worktree of its own"
+        ));
     }
     Ok(Prepared {
         repo: Some(RepoInfo {
             repo: repo.to_owned(),
-            branch,
-            workspace: workspace.display().to_string(),
+            branch: current,
+            workspace: source.display().to_string(),
         }),
-        workspace,
-        source: Some(source),
-        made: true,
+        workspace: source,
+        source: None,
+        made: false,
     })
 }
 
@@ -1274,6 +1333,7 @@ impl Boxed {
             Arc::new(Control(Arc::clone(self))) as Arc<dyn ControlHandler>,
         );
         node.label = Some(self.prepared.workspace.display().to_string());
+        node.workspace = Some(self.prepared.workspace.clone());
         node.repo.clone_from(&self.prepared.repo);
         node.cold = Some(Arc::new(SetupHistory(self.setup_log.clone())));
         let ending = Arc::clone(self);

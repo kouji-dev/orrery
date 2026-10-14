@@ -14,7 +14,8 @@ use std::process::Command;
 
 use orrery_proto::{
     Budget, Event, Grant, LoadOutcome, Message, Request, Surface, SurfacePatch, ToolDescriptor,
-    AnimDef, SessionChanges, UiDoc, Usage,
+    AnimDef, SessionChanges, UiDoc, Usage, WorkspaceCommitted, WorkspaceFailure, WorkspaceFile,
+    WorkspacePushed, WorkspaceRequest,
 };
 
 /// The version of the TypeScript emitter, pinned.
@@ -50,6 +51,11 @@ struct Protocol {
     ui: UiDoc,
     anim: AnimDef,
     session_changes: SessionChanges,
+    workspace_request: WorkspaceRequest,
+    workspace_file: WorkspaceFile,
+    workspace_committed: WorkspaceCommitted,
+    workspace_pushed: WorkspacePushed,
+    workspace_failure: WorkspaceFailure,
 }
 
 /// The file names written into `harness/protocol`.

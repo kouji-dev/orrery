@@ -41,6 +41,7 @@ pub mod task;
 pub mod tool;
 pub mod ui;
 pub mod verdict;
+pub mod workspace;
 
 pub use authvar::AuthVar;
 pub use budget::{Budget, BudgetKind, TokenBudget, Usage};
@@ -73,3 +74,7 @@ pub use ui::{
     NodeId, NodeKind, TIER1_ELEMENTS, TurnMeta, UiDoc, UiError, UiOp, ViewState,
 };
 pub use verdict::Verdict;
+pub use workspace::{
+    WorkspaceCommitted, WorkspaceErrorCode, WorkspaceFailure, WorkspaceFile, WorkspacePushed,
+    WorkspaceRequest,
+};

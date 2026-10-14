@@ -302,6 +302,24 @@ fn line(record: &AuditRecord) -> String {
         AuditEvent::Content { action, .. } => {
             format!("{} {}", kind("content"), style::id(&action.to_string()))
         }
+        // The person's own action on a session's workspace (decision 0051).
+        AuditEvent::PersonAction {
+            action,
+            session,
+            outcome,
+            code,
+            ..
+        } => format!(
+            "{} {} {} {}",
+            kind("person"),
+            style::id(action),
+            style::quiet(session),
+            style::quiet(
+                &code
+                    .as_ref()
+                    .map_or_else(|| format!("{outcome:?}"), |c| format!("{outcome:?} ({c})"))
+            )
+        ),
         // `AuditEvent` is `#[non_exhaustive]`. A variant this build does not
         // know how to render is still evidence; print its tag.
         other => format!(

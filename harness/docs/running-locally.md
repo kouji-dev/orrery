@@ -1062,6 +1062,7 @@ pids = 4096
 disk = "10g"                            # layer + workspace; measured where the driver refuses a quota
 stall_minutes = 10                      # a run with no frame this long is cancelled
 network = "open"                        # "open" | "trusted" | "none" | ["host", ...]
+worktree = true                         # false: a host session on a repo works in it in place (decision 0051)
 ```
 
 The limits keys are platform decision 0009 (`docs/limits.md` §3). Unset

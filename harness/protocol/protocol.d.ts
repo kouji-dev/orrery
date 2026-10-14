@@ -1537,6 +1537,78 @@ export type QueryOf =
  * How a file differs from the index.
  */
 export type ChangeKind = "added" | "modified" | "deleted" | "clean";
+/**
+ * Why a workspace request was refused: stable, for a client to branch on.
+ */
+export type WorkspaceErrorCode =
+  | "bad_request"
+  | "no_session"
+  | "no_workspace"
+  | "unavailable"
+  | "outside_workspace"
+  | "not_found"
+  | "not_a_file"
+  | "too_large"
+  | "binary"
+  | "not_a_repository"
+  | "nothing_to_commit"
+  | "no_identity"
+  | "no_remote"
+  | "git_missing"
+  | "git"
+  | "io";
+/**
+ * A request on a session's workspace (module docs).
+ */
+export type WorkspaceRequest =
+  | {
+      /**
+       * The request's id, echoed as the reply's `reqId`.
+       */
+      id?: string;
+      /**
+       * The file, relative to the workspace (an absolute path inside it is taken too). Never outside it.
+       */
+      path: string;
+      /**
+       * The session whose workspace it reads.
+       */
+      session: string;
+      t: "workspace.read";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The request's id.
+       */
+      id?: string;
+      /**
+       * The commit message.
+       */
+      message: string;
+      /**
+       * Only these paths, relative to the workspace. Absent: every change (new, modified and deleted files).
+       */
+      paths?: string[] | null;
+      /**
+       * The session whose workspace it commits.
+       */
+      session: string;
+      t: "workspace.commit";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The request's id.
+       */
+      id?: string;
+      /**
+       * The session whose workspace it pushes.
+       */
+      session: string;
+      t: "workspace.push";
+      [k: string]: unknown;
+    };
 
 /**
  * The root the schema is generated from.
@@ -1557,6 +1629,11 @@ export interface Protocol {
   tool_descriptor: ToolDescriptor;
   ui: UiDoc;
   usage: Usage;
+  workspace_committed: WorkspaceCommitted;
+  workspace_failure: WorkspaceFailure;
+  workspace_file: WorkspaceFile;
+  workspace_pushed: WorkspacePushed;
+  workspace_request: WorkspaceRequest;
   [k: string]: unknown;
 }
 /**
@@ -2312,5 +2389,61 @@ export interface ToolDescriptor {
    * The form the model should emit: the short name where it is unambiguous within this scope, the full `ext.name` where it is not.
    */
   name: string;
+  [k: string]: unknown;
+}
+/**
+ * The answer to `workspace.commit`.
+ */
+export interface WorkspaceCommitted {
+  /**
+   * The new commit, in full.
+   */
+  sha: string;
+  [k: string]: unknown;
+}
+/**
+ * A refused workspace request: its code and what to do.
+ */
+export interface WorkspaceFailure {
+  /**
+   * Why, for a program.
+   */
+  code: WorkspaceErrorCode;
+  /**
+   * Why, for a person, with the fix.
+   */
+  message: string;
+  [k: string]: unknown;
+}
+/**
+ * The answer to `workspace.read`.
+ */
+export interface WorkspaceFile {
+  /**
+   * Its size on disk, in bytes.
+   */
+  bytes: number;
+  /**
+   * The path as asked.
+   */
+  path: string;
+  /**
+   * The file's text (UTF-8).
+   */
+  text: string;
+  [k: string]: unknown;
+}
+/**
+ * The answer to `workspace.push`: git ran, and this is what it said.
+ */
+export interface WorkspacePushed {
+  /**
+   * Whether the push went through. `false` when the remote refused it (rejected, no access, timed out): `output` says why.
+   */
+  ok: boolean;
+  /**
+   * What `git push` printed.
+   */
+  output: string;
   [k: string]: unknown;
 }

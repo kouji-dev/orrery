@@ -501,6 +501,7 @@ impl Hosting {
         );
         node.gate = Some(Arc::new(SleepingGate(Arc::clone(&asleep))));
         node.label = Some(record.prepared.workspace.display().to_string());
+        node.workspace = Some(record.prepared.workspace.clone());
         node.repo.clone_from(&record.prepared.repo);
         node.started_ms = record.started_ms;
         let me = Arc::downgrade(&asleep);
@@ -632,6 +633,7 @@ impl Hosting {
             profile: self.setup.profile.clone(),
         }));
         node.label = Some(workspace.display().to_string());
+        node.workspace = Some(workspace.to_path_buf());
         self.kept
             .lock()
             .expect("kept sessions")
@@ -790,12 +792,23 @@ impl SessionFactory for NewSessions {
         let tag = chosen
             .clone()
             .unwrap_or_else(|| orrery_proto::SessionId::new().to_string());
-        let mut prepared = crate::cmd::node_sessions::prepare(
-            spec,
-            &self.0.workspaces_root(),
-            &tag,
-            Some(&self.0.setup.workspace),
-        )?;
+        // `session.worktree = false` (decision 0051): the repository named,
+        // as it is, with no worktree of its own.
+        let mut prepared = if self.0.session.worktree {
+            crate::cmd::node_sessions::prepare(
+                spec,
+                &self.0.workspaces_root(),
+                &tag,
+                Some(&self.0.setup.workspace),
+            )?
+        } else {
+            crate::cmd::node_sessions::prepare_in_place(
+                spec,
+                &self.0.workspaces_root(),
+                &tag,
+                Some(&self.0.setup.workspace),
+            )?
+        };
         let mut setup = self.0.setup.clone();
         setup.session = orrery_harness::resume::SessionChoice::New;
         setup.workspace.clone_from(&prepared.workspace);
@@ -845,6 +858,65 @@ impl SessionFactory for NewSessions {
             });
         }
         Ok(node)
+    }
+}
+
+/// The file the person's own workspace actions are audited in, under the
+/// audit directory (`orrery ledger` reads every `*.jsonl` there).
+pub(crate) const PERSON_AUDIT: &str = "person.jsonl";
+
+/// The person's own actions on a session's workspace (harness decision
+/// 0051): `workspace.read`, `workspace.commit`, `workspace.push`. The work is
+/// `orrery-ext-git`'s, reached through `orrery-harness` (invariant 5); this
+/// records each as the person's (`person.action`), never as a tool call:
+/// no token was minted and no consent asked.
+pub(crate) struct PersonActions {
+    audit_dir: PathBuf,
+    sink: OnceLock<Option<orrery_audit::FileSink>>,
+}
+
+impl PersonActions {
+    /// Audit into `<state_dir>/audit/person.jsonl`.
+    pub(crate) fn new(state_dir: &Path) -> Self {
+        Self {
+            audit_dir: crate::session::audit_dir(state_dir),
+            sink: OnceLock::new(),
+        }
+    }
+
+    fn record(&self, event: orrery_audit::AuditEvent) {
+        let sink = self.sink.get_or_init(|| {
+            orrery_audit::FileSink::open(self.audit_dir.join(PERSON_AUDIT))
+                .map_err(|e| tracing::warn!(error = %e, "the person's workspace actions are not audited"))
+                .ok()
+        });
+        if let Some(sink) = sink {
+            orrery_audit::AuditSink::append(sink, event);
+        }
+    }
+}
+
+impl orrery_transport::node::WorkspaceOps for PersonActions {
+    fn answer(
+        &self,
+        session: &str,
+        workspace: &Path,
+        request: &orrery_proto::WorkspaceRequest,
+    ) -> Result<serde_json::Value, orrery_proto::WorkspaceFailure> {
+        let answered = orrery_harness::workspace::answer(workspace, request);
+        let input = serde_json::to_value(request).unwrap_or_default();
+        self.record(orrery_audit::AuditEvent::PersonAction {
+            action: request.tag().to_owned(),
+            session: session.to_owned(),
+            input: orrery_audit::Digest::of_json(&input),
+            outcome: if answered.is_ok() {
+                orrery_audit::CallOutcome::Ok
+            } else {
+                orrery_audit::CallOutcome::Failed
+            },
+            code: answered.as_ref().err().map(|f| f.code.as_str().to_owned()),
+        });
+        answered
     }
 }
 
@@ -899,6 +971,7 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
     let table = Arc::new(
         Sessions::new()
             .with_factory(Arc::new(NewSessions(Arc::clone(&hosting))))
+            .with_workspace(Arc::new(PersonActions::new(&hosting.setup.state_dir)))
             .with_auth(Arc::new(key.verifier()))
             .with_allowed_origins(hosting.node.allowed_origins.clone())
             .with_stop({

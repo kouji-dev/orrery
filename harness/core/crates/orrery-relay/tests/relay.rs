@@ -727,6 +727,65 @@ async fn sessions_new_through_the_relay_on_a_node_with_no_session() {
     );
 }
 
+/// Answers `workspace.*` with what it was asked and where.
+struct Workspaces;
+impl orrery_transport::node::WorkspaceOps for Workspaces {
+    fn answer(
+        &self,
+        session: &str,
+        workspace: &std::path::Path,
+        request: &orrery_proto::WorkspaceRequest,
+    ) -> Result<serde_json::Value, orrery_proto::WorkspaceFailure> {
+        if matches!(request, orrery_proto::WorkspaceRequest::Push { .. }) {
+            return Err(orrery_proto::WorkspaceFailure::new(
+                orrery_proto::WorkspaceErrorCode::NoRemote,
+                "no remote: `git remote add origin <url>`",
+            ));
+        }
+        Ok(serde_json::json!({ "t": request.tag(), "session": session, "workspace": workspace }))
+    }
+}
+
+/// `workspace.read` / `workspace.commit` / `workspace.push` reach the
+/// session's node through the relay (harness decision 0051), and a refusal
+/// keeps its code on the way back.
+#[tokio::test]
+async fn workspace_requests_through_the_relay_reach_the_node() {
+    let sessions = Arc::new(Sessions::new().with_workspace(Arc::new(Workspaces)));
+    let mut held = asking_session();
+    held.workspace = Some("/w/held".into());
+    let id = held.id.clone();
+    sessions.insert(held);
+    let (relay, _link) = linked(Arc::clone(&sessions), None).await;
+    let url = format!(
+        "{}/client/{MACHINE}",
+        orrery_relay::cloud::ws_url(&relay.url())
+    );
+    let client = ws::connect(&url, Hello::default(), Some(ALICE))
+        .await
+        .expect("attached");
+    let (_frames, requests) = client.into_split();
+    let read = requests
+        .raw(serde_json::json!({ "t": "workspace.read", "id": "w1", "session": id, "path": "a.txt" }))
+        .await
+        .expect("answered through the relay");
+    assert_eq!(read["t"], "workspace.read");
+    assert_eq!(read["workspace"], "/w/held");
+    let commit = requests
+        .raw(serde_json::json!({ "t": "workspace.commit", "id": "w2", "session": id, "message": "m" }))
+        .await
+        .expect("answered through the relay");
+    assert_eq!(commit["t"], "workspace.commit");
+    let why = requests
+        .raw(serde_json::json!({ "t": "workspace.push", "id": "w3", "session": id }))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&why, TransportError::Refused(w) if w.contains("git remote add")),
+        "{why:?}"
+    );
+}
+
 /// An attach that arrives before the node holds its session (the control
 /// plane queued the start a moment ago) is held, then served.
 #[tokio::test]

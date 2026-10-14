@@ -16,7 +16,12 @@
     "surface_patch",
     "tool_descriptor",
     "ui",
-    "usage"
+    "usage",
+    "workspace_committed",
+    "workspace_failure",
+    "workspace_file",
+    "workspace_pushed",
+    "workspace_request"
   ],
   "properties": {
     "anim": {
@@ -57,6 +62,21 @@
     },
     "usage": {
       "$ref": "#/definitions/Usage"
+    },
+    "workspace_committed": {
+      "$ref": "#/definitions/WorkspaceCommitted"
+    },
+    "workspace_failure": {
+      "$ref": "#/definitions/WorkspaceFailure"
+    },
+    "workspace_file": {
+      "$ref": "#/definitions/WorkspaceFile"
+    },
+    "workspace_pushed": {
+      "$ref": "#/definitions/WorkspacePushed"
+    },
+    "workspace_request": {
+      "$ref": "#/definitions/WorkspaceRequest"
     }
   },
   "definitions": {
@@ -5325,6 +5345,301 @@
           "enum": [
             "stopped"
           ]
+        }
+      ]
+    },
+    "WorkspaceCommitted": {
+      "description": "The answer to `workspace.commit`.",
+      "type": "object",
+      "required": [
+        "sha"
+      ],
+      "properties": {
+        "sha": {
+          "description": "The new commit, in full.",
+          "type": "string"
+        }
+      }
+    },
+    "WorkspaceErrorCode": {
+      "description": "Why a workspace request was refused: stable, for a client to branch on.",
+      "oneOf": [
+        {
+          "description": "A field is missing or empty.",
+          "type": "string",
+          "enum": [
+            "bad_request"
+          ]
+        },
+        {
+          "description": "The node holds no such session.",
+          "type": "string",
+          "enum": [
+            "no_session"
+          ]
+        },
+        {
+          "description": "The session has no workspace on this node.",
+          "type": "string",
+          "enum": [
+            "no_workspace"
+          ]
+        },
+        {
+          "description": "This listener or build does not do workspace actions.",
+          "type": "string",
+          "enum": [
+            "unavailable"
+          ]
+        },
+        {
+          "description": "The path is outside the session's workspace.",
+          "type": "string",
+          "enum": [
+            "outside_workspace"
+          ]
+        },
+        {
+          "description": "No file there.",
+          "type": "string",
+          "enum": [
+            "not_found"
+          ]
+        },
+        {
+          "description": "A directory, not a file.",
+          "type": "string",
+          "enum": [
+            "not_a_file"
+          ]
+        },
+        {
+          "description": "Larger than [`READ_CAP_BYTES`].",
+          "type": "string",
+          "enum": [
+            "too_large"
+          ]
+        },
+        {
+          "description": "Not UTF-8 text.",
+          "type": "string",
+          "enum": [
+            "binary"
+          ]
+        },
+        {
+          "description": "The workspace is not a git repository.",
+          "type": "string",
+          "enum": [
+            "not_a_repository"
+          ]
+        },
+        {
+          "description": "No change to commit.",
+          "type": "string",
+          "enum": [
+            "nothing_to_commit"
+          ]
+        },
+        {
+          "description": "git does not know who is committing.",
+          "type": "string",
+          "enum": [
+            "no_identity"
+          ]
+        },
+        {
+          "description": "The workspace has no remote to push to.",
+          "type": "string",
+          "enum": [
+            "no_remote"
+          ]
+        },
+        {
+          "description": "git is not installed on the node's machine.",
+          "type": "string",
+          "enum": [
+            "git_missing"
+          ]
+        },
+        {
+          "description": "git refused, for a reason in the message.",
+          "type": "string",
+          "enum": [
+            "git"
+          ]
+        },
+        {
+          "description": "The file system refused.",
+          "type": "string",
+          "enum": [
+            "io"
+          ]
+        }
+      ]
+    },
+    "WorkspaceFailure": {
+      "description": "A refused workspace request: its code and what to do.",
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "description": "Why, for a program.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/WorkspaceErrorCode"
+            }
+          ]
+        },
+        "message": {
+          "description": "Why, for a person, with the fix.",
+          "type": "string"
+        }
+      }
+    },
+    "WorkspaceFile": {
+      "description": "The answer to `workspace.read`.",
+      "type": "object",
+      "required": [
+        "bytes",
+        "path",
+        "text"
+      ],
+      "properties": {
+        "bytes": {
+          "description": "Its size on disk, in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "path": {
+          "description": "The path as asked.",
+          "type": "string"
+        },
+        "text": {
+          "description": "The file's text (UTF-8).",
+          "type": "string"
+        }
+      }
+    },
+    "WorkspacePushed": {
+      "description": "The answer to `workspace.push`: git ran, and this is what it said.",
+      "type": "object",
+      "required": [
+        "ok",
+        "output"
+      ],
+      "properties": {
+        "ok": {
+          "description": "Whether the push went through. `false` when the remote refused it (rejected, no access, timed out): `output` says why.",
+          "type": "boolean"
+        },
+        "output": {
+          "description": "What `git push` printed.",
+          "type": "string"
+        }
+      }
+    },
+    "WorkspaceRequest": {
+      "description": "A request on a session's workspace (module docs).",
+      "oneOf": [
+        {
+          "description": "One file's text.",
+          "type": "object",
+          "required": [
+            "path",
+            "session",
+            "t"
+          ],
+          "properties": {
+            "id": {
+              "description": "The request's id, echoed as the reply's `reqId`.",
+              "default": "",
+              "type": "string"
+            },
+            "path": {
+              "description": "The file, relative to the workspace (an absolute path inside it is taken too). Never outside it.",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session whose workspace it reads.",
+              "type": "string"
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "workspace.read"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Commit the workspace's changes.",
+          "type": "object",
+          "required": [
+            "message",
+            "session",
+            "t"
+          ],
+          "properties": {
+            "id": {
+              "description": "The request's id.",
+              "default": "",
+              "type": "string"
+            },
+            "message": {
+              "description": "The commit message.",
+              "type": "string"
+            },
+            "paths": {
+              "description": "Only these paths, relative to the workspace. Absent: every change (new, modified and deleted files).",
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "string"
+              }
+            },
+            "session": {
+              "description": "The session whose workspace it commits.",
+              "type": "string"
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "workspace.commit"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Push the workspace's branch to its remote.",
+          "type": "object",
+          "required": [
+            "session",
+            "t"
+          ],
+          "properties": {
+            "id": {
+              "description": "The request's id.",
+              "default": "",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session whose workspace it pushes.",
+              "type": "string"
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "workspace.push"
+              ]
+            }
+          }
         }
       ]
     }

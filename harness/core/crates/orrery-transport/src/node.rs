@@ -75,6 +75,10 @@ pub struct NodeSession {
     /// session after a node restart, a container session gone idle). `None`,
     /// or a `None` answer, and the listing reads the hub's run state.
     pub status: Option<Arc<dyn Fn() -> Option<&'static str> + Send + Sync>>,
+    /// The directory it works in, on this node's disk: what `workspace.read`,
+    /// `workspace.commit` and `workspace.push` act on (harness decision
+    /// 0051). `None`: those are refused with `no_workspace`.
+    pub workspace: Option<std::path::PathBuf>,
 }
 
 /// The repository a session was started on.
@@ -112,6 +116,7 @@ impl NodeSession {
             repo: None,
             on_end: None,
             status: None,
+            workspace: None,
         }
     }
 
@@ -216,6 +221,27 @@ pub struct SessionInfo {
     pub repo: Option<RepoInfo>,
 }
 
+/// Carries out the person's own actions on a session's workspace
+/// (`workspace.read`, `workspace.commit`, `workspace.push`; harness decision
+/// 0051). The node supplies it ([`Sessions::with_workspace`]): the git and
+/// file work is an extension's, reached through the composition root, and
+/// this crate names none.
+///
+/// Called on a blocking thread, never on the listener's runtime.
+pub trait WorkspaceOps: Send + Sync {
+    /// Answer `request` for `session`, whose workspace is `workspace`.
+    ///
+    /// # Errors
+    ///
+    /// The refusal, with its stable code and the fix.
+    fn answer(
+        &self,
+        session: &str,
+        workspace: &std::path::Path,
+        request: &orrery_proto::WorkspaceRequest,
+    ) -> Result<serde_json::Value, orrery_proto::WorkspaceFailure>;
+}
+
 /// Every session a node holds.
 #[derive(Default)]
 pub struct Sessions {
@@ -233,6 +259,8 @@ pub struct Sessions {
     /// The browser origins a socket listener lets past its `Origin` check
     /// (`[node] allowed_origins`, default none). Held to a token all the same.
     allowed_origins: Vec<String>,
+    /// What answers `workspace.*`, when anything does.
+    workspace: Option<Arc<dyn WorkspaceOps>>,
 }
 
 impl std::fmt::Debug for Sessions {
@@ -281,6 +309,15 @@ impl Sessions {
     #[must_use]
     pub fn with_allowed_origins(mut self, origins: Vec<String>) -> Self {
         self.allowed_origins = origins;
+        self
+    }
+
+    /// Answer `workspace.read`, `workspace.commit` and `workspace.push` with
+    /// `ops` (harness decision 0051). Without it they are refused,
+    /// `unavailable`.
+    #[must_use]
+    pub fn with_workspace(mut self, ops: Arc<dyn WorkspaceOps>) -> Self {
+        self.workspace = Some(ops);
         self
     }
 
@@ -469,7 +506,8 @@ impl Sessions {
     }
 
     /// Answer a node-level request the table owns (`sessions.list`,
-    /// `sessions.new`, `sessions.end`), or `None` when it is a session's.
+    /// `sessions.new`, `sessions.end`, `workspace.*`), or `None` when it is a
+    /// session's.
     ///
     /// `node.stop` is not here: who may ask for it depends on where the
     /// client is, which each listener knows.
@@ -503,8 +541,76 @@ impl Sessions {
                     Err(why) => Reply::err(req_id, why),
                 })
             }
+            t if orrery_proto::WorkspaceRequest::is_tag(t) => {
+                Some(match self.workspace_request(raw).await {
+                    Ok(value) => Reply::ok(req_id, value),
+                    Err(f) => Reply::failed(req_id, f.code.as_str(), f.message),
+                })
+            }
             _ => None,
         }
+    }
+
+    /// `workspace.read`, `workspace.commit`, `workspace.push` (harness
+    /// decision 0051): the person's own action on a session's workspace.
+    ///
+    /// # Errors
+    ///
+    /// The refusal: a malformed request, no such session, no workspace, or
+    /// what the action said.
+    pub async fn workspace_request(
+        &self,
+        raw: &serde_json::Value,
+    ) -> Result<serde_json::Value, orrery_proto::WorkspaceFailure> {
+        use orrery_proto::{WorkspaceErrorCode as Code, WorkspaceFailure as Failure};
+        let t = raw
+            .get("t")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let request: orrery_proto::WorkspaceRequest = serde_json::from_value(raw.clone())
+            .map_err(|e| {
+                Failure::new(
+                    Code::BadRequest,
+                    format!("{t}: {e}; it names the `session` (and for a read the `path`, for a commit the `message`)"),
+                )
+            })?;
+        let named = request.session().trim().to_owned();
+        if named.is_empty() {
+            return Err(Failure::new(
+                Code::BadRequest,
+                format!(
+                    "{t} names the `session` whose workspace it acts on; `sessions.list` names them"
+                ),
+            ));
+        }
+        let session = self
+            .table
+            .lock()
+            .expect("sessions")
+            .get(&named)
+            .cloned()
+            .ok_or_else(|| {
+                Failure::new(
+                    Code::NoSession,
+                    format!("this node has no session `{named}`; `sessions.list` names them"),
+                )
+            })?;
+        let Some(workspace) = session.workspace.clone() else {
+            return Err(Failure::new(
+                Code::NoWorkspace,
+                format!("session `{named}` has no workspace on this node to act on"),
+            ));
+        };
+        let Some(ops) = self.workspace.clone() else {
+            return Err(Failure::new(
+                Code::Unavailable,
+                "this listener does not act on workspaces: `orrery node` (or `orrery serve`) does",
+            ));
+        };
+        tokio::task::spawn_blocking(move || ops.answer(&named, &workspace, &request))
+            .await
+            .map_err(|e| Failure::new(Code::Io, format!("{t} stopped before it finished: {e}")))?
     }
 
     /// The answer to `sessions.new`: `{ id, machine, repo, branch, workspace }`.
@@ -775,6 +881,108 @@ mod tests {
                 .await
                 .is_none()
         );
+    }
+
+    /// Answers every workspace request with what it was asked, and where.
+    struct Echo;
+    impl WorkspaceOps for Echo {
+        fn answer(
+            &self,
+            session: &str,
+            workspace: &std::path::Path,
+            request: &orrery_proto::WorkspaceRequest,
+        ) -> Result<serde_json::Value, orrery_proto::WorkspaceFailure> {
+            if let orrery_proto::WorkspaceRequest::Read { path, .. } = request
+                && path == "big.bin"
+            {
+                return Err(orrery_proto::WorkspaceFailure::new(
+                    orrery_proto::WorkspaceErrorCode::TooLarge,
+                    "too large: open it on the machine",
+                ));
+            }
+            Ok(serde_json::json!({
+                "t": request.tag(), "session": session, "workspace": workspace,
+            }))
+        }
+    }
+
+    #[tokio::test]
+    async fn workspace_requests_reach_the_session_workspace_or_say_why_not() {
+        let id = SessionId::new().to_string();
+        let mut held = session(&id, "a");
+        held.workspace = Some("/w/one".into());
+        let bare = SessionId::new().to_string();
+        async fn ask(table: &Sessions, raw: serde_json::Value) -> crate::reply::Reply {
+            table
+                .node_request(&raw)
+                .await
+                .expect("the table answers it")
+        }
+
+        // No ops: refused, `unavailable`.
+        let without = Sessions::new();
+        without.insert(held.clone());
+        let r = ask(
+            &without,
+            serde_json::json!({ "t": "workspace.push", "id": "p0", "session": id }),
+        )
+        .await;
+        assert_eq!(r.code.as_deref(), Some("unavailable"), "{r:?}");
+
+        let table = Sessions::new().with_workspace(Arc::new(Echo));
+        table.insert(held);
+        table.insert(session(&bare, "b"));
+        let r = ask(&table, serde_json::json!({ "t": "workspace.read", "id": "r1", "session": id, "path": "a.txt" })).await;
+        assert!(r.ok, "{r:?}");
+        assert_eq!(r.req_id.as_deref(), Some("r1"));
+        let v = r.value.unwrap();
+        assert_eq!(v["t"], "workspace.read");
+        assert_eq!(v["session"], id.as_str());
+        assert_eq!(v["workspace"], "/w/one");
+
+        let r = ask(&table, serde_json::json!({ "t": "workspace.commit", "id": "c1", "session": id, "message": "m", "paths": ["a"] })).await;
+        assert!(r.ok, "{r:?}");
+        let r = ask(
+            &table,
+            serde_json::json!({ "t": "workspace.push", "id": "p1", "session": id }),
+        )
+        .await;
+        assert!(r.ok, "{r:?}");
+
+        let r = ask(&table, serde_json::json!({ "t": "workspace.read", "id": "r2", "session": id, "path": "big.bin" })).await;
+        assert!(!r.ok);
+        assert_eq!(r.code.as_deref(), Some("too_large"));
+        assert!(r.error.unwrap().contains("open it"));
+        let wire = serde_json::to_value(crate::reply::Reply::failed(
+            Some("x".into()),
+            "too_large",
+            "w",
+        ))
+        .unwrap();
+        assert_eq!(wire["code"], "too_large", "the code is on the wire: {wire}");
+
+        let r = ask(&table, serde_json::json!({ "t": "workspace.read", "id": "r3", "session": SessionId::new().to_string(), "path": "a" })).await;
+        assert_eq!(r.code.as_deref(), Some("no_session"), "{r:?}");
+        assert!(r.error.unwrap().contains("sessions.list"));
+        let r = ask(
+            &table,
+            serde_json::json!({ "t": "workspace.read", "id": "r4", "session": bare, "path": "a" }),
+        )
+        .await;
+        assert_eq!(r.code.as_deref(), Some("no_workspace"), "{r:?}");
+        let r = ask(
+            &table,
+            serde_json::json!({ "t": "workspace.read", "id": "r5", "session": id }),
+        )
+        .await;
+        assert_eq!(r.code.as_deref(), Some("bad_request"), "{r:?}");
+        assert!(r.error.unwrap().contains("`path`"));
+        let r = ask(
+            &table,
+            serde_json::json!({ "t": "workspace.push", "id": "r6", "session": " " }),
+        )
+        .await;
+        assert_eq!(r.code.as_deref(), Some("bad_request"), "{r:?}");
     }
 
     #[tokio::test]

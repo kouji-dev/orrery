@@ -14,6 +14,7 @@ import type { Frame } from "./events.js";
 import {
   AGUI_PROTOCOL_VERSION,
   type CloseListener,
+  ControlError,
   FrameHub,
   type FrameListener,
   type Hello,
@@ -91,7 +92,10 @@ export class HttpSseTransport implements Transport {
     // The host's refusal says what was wrong ("no state `theme.history`
     // visible here"): keep it, rather than a bare status.
     if (!response.ok) {
-      throw new Error(`POST /control: ${response.status} ${await response.text().catch(() => "")}`.trim());
+      throw new ControlError(
+        `POST /control: ${response.status} ${await response.text().catch(() => "")}`.trim(),
+        response.headers.get("x-orrery-code") ?? undefined,
+      );
     }
     return response.json();
   }

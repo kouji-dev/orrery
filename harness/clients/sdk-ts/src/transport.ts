@@ -57,6 +57,21 @@ export interface HelloAck {
   replay_too_old?: number;
 }
 
+/**
+ * A control request the server refused. `message` is the server's words (what
+ * to do); `code` is the stable reason when the request has one
+ * (`workspace.*`, harness decision 0051): the reply's `code` on a WebSocket,
+ * the `x-orrery-code` header over HTTP.
+ */
+export class ControlError extends Error {
+  readonly code: string | undefined;
+  constructor(message: string, code?: string) {
+    super(message);
+    this.name = "ControlError";
+    this.code = code;
+  }
+}
+
 /** Called with every frame, in order. */
 export type FrameListener = (frame: Frame) => void;
 

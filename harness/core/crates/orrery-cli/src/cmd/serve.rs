@@ -51,9 +51,13 @@ pub fn dispatch(cli: &Cli, listen: Option<&str>) -> ! {
     let id = session.id();
     let harness = session.harness();
     let first = hosting.host(session);
-    let mut table = Sessions::new().with_factory(Arc::new(crate::cmd::node::NewSessions(
-        Arc::clone(&hosting),
-    )));
+    let mut table = Sessions::new()
+        .with_factory(Arc::new(crate::cmd::node::NewSessions(Arc::clone(
+            &hosting,
+        ))))
+        .with_workspace(Arc::new(crate::cmd::node::PersonActions::new(
+            &hosting.setup().state_dir,
+        )));
     if let Some(key) = crate::cmd::node::existing_key() {
         table = table.with_auth(Arc::new(key.verifier()));
     }

@@ -28,6 +28,7 @@
 import type { Frame } from "./events.js";
 import {
   type CloseListener,
+  ControlError,
   FrameHub,
   type FrameListener,
   type Hello,
@@ -140,7 +141,7 @@ export class WebSocketTransport implements Transport {
           resolve({ format: "json", ...ack } as HelloAck);
           return;
         }
-        const reply = value as { t?: unknown; reqId?: unknown; ok?: unknown; value?: unknown; error?: unknown };
+        const reply = value as { t?: unknown; reqId?: unknown; ok?: unknown; value?: unknown; error?: unknown; code?: unknown };
         if (typeof reply === "object" && reply !== null && reply.t === "reply") {
           if (typeof reply.reqId !== "string") return;
           const waiting = this.pending.get(reply.reqId);
@@ -148,7 +149,13 @@ export class WebSocketTransport implements Transport {
           this.pending.delete(reply.reqId);
           clearTimeout(waiting.timer);
           if (reply.ok === true) waiting.resolve(reply.value ?? null);
-          else waiting.reject(new Error(typeof reply.error === "string" ? reply.error : "the server refused the request"));
+          else
+            waiting.reject(
+              new ControlError(
+                typeof reply.error === "string" ? reply.error : "the server refused the request",
+                typeof reply.code === "string" ? reply.code : undefined,
+              ),
+            );
           return;
         }
         const frame = value as Frame;

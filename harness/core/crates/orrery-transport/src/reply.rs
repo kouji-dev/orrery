@@ -9,7 +9,11 @@
 //! ```json
 //! {"t":"reply","reqId":"<the request's id>","ok":true,"value":{...}}
 //! {"t":"reply","reqId":"<the request's id>","ok":false,"error":"what to do"}
+//! {"t":"reply","reqId":"<the request's id>","ok":false,"error":"what to do","code":"too_large"}
 //! ```
+//!
+//! `code` is there when the request has stable codes (`workspace.*`, harness
+//! decision 0051).
 //!
 //! One per request, after the request has been handled, on the same stream as
 //! the frames. A frame always has a `seq` and never a `t`; a reply always has
@@ -46,6 +50,11 @@ pub struct Reply {
     /// Why not, in words that say what to do, when not `ok`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Why not, as a stable code a client can branch on, when the request
+    /// has one (`workspace.*`, harness decision 0051). Over HTTP it is the
+    /// `x-orrery-code` header of the refusal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 impl Reply {
@@ -58,6 +67,7 @@ impl Reply {
             ok: true,
             value: Some(value),
             error: None,
+            code: None,
         }
     }
 
@@ -70,6 +80,20 @@ impl Reply {
             ok: false,
             value: None,
             error: Some(error.into()),
+            code: None,
+        }
+    }
+
+    /// A request refused, with a stable code.
+    #[must_use]
+    pub fn failed(
+        req_id: Option<String>,
+        code: impl Into<String>,
+        error: impl Into<String>,
+    ) -> Self {
+        Self {
+            code: Some(code.into()),
+            ..Self::err(req_id, error)
         }
     }
 }

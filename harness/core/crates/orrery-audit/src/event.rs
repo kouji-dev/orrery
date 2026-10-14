@@ -176,6 +176,26 @@ pub enum AuditEvent {
         /// How much thinking the provider exposed, in characters.
         thinking_chars: u64,
     },
+    /// Something the **person** did on a session's workspace (harness
+    /// decision 0051): `workspace.read`, `workspace.commit`,
+    /// `workspace.push`. Not a tool call and not a capability decision: no
+    /// policy token was involved, because nobody asked the person's
+    /// permission. Recorded so the stream says who did what all the same.
+    #[serde(rename = "person.action")]
+    PersonAction {
+        /// `workspace.read`, `workspace.commit` or `workspace.push`.
+        action: String,
+        /// The session whose workspace it acted on.
+        session: String,
+        /// The digest of the request. Never the request: a commit message
+        /// or a path is the person's content.
+        input: Digest,
+        /// How it went.
+        outcome: CallOutcome,
+        /// The refusal's code, when it was refused.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+    },
     /// Something recorded by reference: a memory entry, a surface payload, a
     /// prompt body. Never the content itself.
     #[serde(rename = "content.ref")]

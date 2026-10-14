@@ -378,6 +378,81 @@ async fn node_sessions_list_on_control() {
     server.shutdown();
 }
 
+/// Answers `workspace.read` of `ok.txt`, and refuses anything else as
+/// `too_large`.
+struct Files;
+impl orrery_transport::node::WorkspaceOps for Files {
+    fn answer(
+        &self,
+        _session: &str,
+        workspace: &std::path::Path,
+        request: &orrery_proto::WorkspaceRequest,
+    ) -> Result<serde_json::Value, orrery_proto::WorkspaceFailure> {
+        match request {
+            orrery_proto::WorkspaceRequest::Read { path, .. } if path == "ok.txt" => Ok(
+                serde_json::json!({ "path": path, "text": workspace.display().to_string(), "bytes": 1 }),
+            ),
+            _ => Err(orrery_proto::WorkspaceFailure::new(
+                orrery_proto::WorkspaceErrorCode::TooLarge,
+                "too large: open it on the machine",
+            )),
+        }
+    }
+}
+
+/// `workspace.*` on `POST /control` (harness decision 0051): the answer in
+/// the body; a refusal's words in the body and its code in `x-orrery-code`.
+#[tokio::test]
+async fn node_workspace_requests_on_control_carry_their_code() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let table = Arc::new(Sessions::new().with_workspace(Arc::new(Files)));
+    let mut held = session(&asked);
+    held.workspace = Some("/w/held".into());
+    let id = held.id.clone();
+    table.insert(held);
+    let server = http::serve_node(
+        "127.0.0.1:0".parse().unwrap(),
+        Arc::clone(&table),
+        HttpConfig::default(),
+    )
+    .await
+    .expect("bind");
+    let client = http_client();
+    let url = format!("{}/control", server.base_url());
+    let read = client
+        .post(&url)
+        .json(&serde_json::json!({ "t": "workspace.read", "id": "r1", "session": id, "path": "ok.txt" }))
+        .send()
+        .await
+        .expect("answered");
+    assert_eq!(read.status(), 200);
+    let file: serde_json::Value = read.json().await.unwrap();
+    assert_eq!(file["text"], "/w/held");
+    let refused = client
+        .post(&url)
+        .json(
+            &serde_json::json!({ "t": "workspace.read", "id": "r2", "session": id, "path": "big" }),
+        )
+        .send()
+        .await
+        .expect("answered");
+    assert_eq!(refused.status(), 422);
+    assert_eq!(
+        refused
+            .headers()
+            .get(http::CODE_HEADER)
+            .and_then(|v| v.to_str().ok()),
+        Some("too_large")
+    );
+    assert!(refused.text().await.unwrap().contains("open it"));
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        0,
+        "never reached the session's kernel"
+    );
+    server.shutdown();
+}
+
 /// Records who is on the board, as the CLI's gate does with `Answerers`.
 #[derive(Debug, Default)]
 struct Board {

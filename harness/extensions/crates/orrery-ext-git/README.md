@@ -63,3 +63,19 @@ because a test that built its commits with the library under test could not catc
 a library that writes and reads its own mistake consistently.
 
 No network, and nothing outside the temp directory.
+
+## The person's own actions (`workspace`)
+
+`orrery_ext_git::workspace` is a library, not tools: `read`, `commit` and
+`push` are what the node runs when the **person** opens a file, commits or
+pushes on a session's workspace (`workspace.read`, `workspace.commit`,
+`workspace.push`; harness decision 0051). The node reaches them through
+`orrery-harness` (invariant 5); there is no policy token and no consent
+prompt, and the node audits each as the person's (`person.action`). Errors
+are `WorkspaceError` values with a stable `code()`.
+
+| Function | Does |
+|---|---|
+| `read(root, path)` | the file's text: inside `root` only (symlinks out refused), at most 1 MiB, UTF-8 only |
+| `commit(root, message, paths?)` | `git add -A [-- paths]` then `git commit -m` → the new sha; every change when `paths` is absent |
+| `push(root)` | `git push`, or `git push --set-upstream origin HEAD` with no upstream → `{ok, output}` |

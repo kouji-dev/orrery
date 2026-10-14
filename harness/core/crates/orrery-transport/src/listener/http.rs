@@ -515,11 +515,20 @@ async fn control_rpc(
         return if reply.ok {
             axum::Json(reply.value.unwrap_or_default()).into_response()
         } else {
-            (
+            let mut refused = (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 reply.error.unwrap_or_default(),
             )
-                .into_response()
+                .into_response();
+            // The stable code, beside the words (`workspace.*`, decision 0051).
+            if let Some(code) = reply
+                .code
+                .as_deref()
+                .and_then(|c| axum::http::HeaderValue::from_str(c).ok())
+            {
+                refused.headers_mut().insert(CODE_HEADER, code);
+            }
+            refused
         };
     }
     match body.0.get("t").and_then(serde_json::Value::as_str) {
@@ -560,3 +569,8 @@ pub use crate::node::{SESSIONS_END, SESSIONS_LIST, SESSIONS_NEW};
 
 /// The node-level control request that stops the node: loopback only.
 pub const NODE_STOP: &str = "node.stop";
+
+/// The header a `POST /control` refusal carries its stable code in, when the
+/// request has one (`workspace.*`, harness decision 0051). The body stays the
+/// words.
+pub const CODE_HEADER: &str = "x-orrery-code";
