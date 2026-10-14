@@ -92,7 +92,7 @@ function plainText(html: string | null | undefined): string {
         } @else {
           <div
             (click)="dispatch($event, tk)"
-            style="display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-3) var(--sp-4);border-radius:var(--r-md);cursor:pointer;border:1px dashed var(--ui-line);color:var(--ui-ink)"
+            style="display:inline-flex;align-items:center;align-self:flex-start;gap:var(--sp-3);height:calc(26px * var(--density));padding:0 round(calc(9px * var(--density)), 1px);border-radius:var(--r-sm);cursor:pointer;border:1px dashed var(--ui-line);color:var(--ui-ink);font-size:var(--fs-badge);white-space:nowrap"
           >
             <orr-icon name="bolt" size="sm" />No agent yet — dispatch one
           </div>

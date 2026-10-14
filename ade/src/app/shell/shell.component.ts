@@ -9,6 +9,7 @@ import { ContextMenuComponent } from '../context-menu/context-menu.component';
 import { AddProjectModalComponent } from '../modals/add-project-modal.component';
 import { DeleteWorktreeModalComponent } from '../modals/delete-worktree-modal.component';
 import { EditAgentModalComponent } from '../modals/edit-agent-modal.component';
+import { NewTicketModalComponent } from '../modals/new-ticket-modal.component';
 import { SettingsModalComponent } from '../modals/settings-modal.component';
 import { SpawnModalComponent } from '../modals/spawn-modal.component';
 import { UpdateToastComponent } from '../modals/update-toast.component';
@@ -166,6 +167,7 @@ export class ShellComponent {
     // of truth for what's open (every existing call site keeps working).
     this.bindModal(() => this.ui.spawning(), SpawnModalComponent);
     this.bindModal(() => this.ui.addingProject(), AddProjectModalComponent);
+    this.bindModal(() => this.ui.creatingTicket(), NewTicketModalComponent);
     this.bindModal(() => this.ui.deletingWorktree(), DeleteWorktreeModalComponent);
     this.bindModal(() => this.ui.editingAgent(), EditAgentModalComponent);
     this.bindModal(() => this.settings.open(), SettingsModalComponent);

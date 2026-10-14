@@ -1,4 +1,4 @@
-import { OrrIconComponent } from "@orrery/ui";
+import { OrrIconComponent, OrrSegComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, inject } from "@angular/core";
 import { AgentStatus, VizMode } from "../models";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
@@ -9,10 +9,10 @@ import { GridViewComponent } from "./grid-view.component";
 import { KanbanViewComponent } from "./kanban-view.component";
 import { StatBlockComponent } from "./stat-block.component";
 import { TimelineViewComponent } from "./timeline-view.component";
-import { KjButtonComponent, KjTabComponent, KjTabListComponent, KjTabsComponent } from "@kouji-ui/components";
+import { KjButtonComponent } from "@kouji-ui/components";
 
 interface VizDef {
-  key: VizMode;
+  value: VizMode;
   icon: string;
   label: string;
 }
@@ -20,15 +20,15 @@ interface VizDef {
 @Component({
   selector: "app-overview",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [StatBlockComponent, OrrIconComponent, GridViewComponent, KanbanViewComponent, GraphViewComponent, TimelineViewComponent, KjButtonComponent, KjTabsComponent, KjTabListComponent, KjTabComponent],
+  imports: [StatBlockComponent, OrrIconComponent, OrrSegComponent, GridViewComponent, KanbanViewComponent, GraphViewComponent, TimelineViewComponent, KjButtonComponent],
   template: `
     <div style="display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--panel-2)">
       <!-- stat header — the stat group and the view controls wrap to their own
            rows when the pane is narrow, so content never widens the layout -->
       <div class="pane-head" style="flex-wrap:wrap;gap:var(--sp-5) 0;padding:var(--sp-6) var(--sp-7);background:var(--panel);min-width:0">
         <div style="margin-right:var(--sp-9);min-width:0">
-          <h1>Orchestrator</h1>
-          <span style="color:var(--ink-3)">
+          <h1 style="font-size:var(--fs-sm);font-weight:var(--fw-strong);letter-spacing:-0.02em">Orchestrator</h1>
+          <span style="color:var(--ink-3);font-size:var(--fs-badge)">
             {{ runtime.agents().length }} agents across {{ projects.all().length }} projects · {{ ui.org }}
           </span>
         </div>
@@ -39,18 +39,7 @@ interface VizDef {
           <app-stat-block [n]="count('done')" label="Done" color="var(--st-done)" />
         </div>
         <div style="margin-left:auto;display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:var(--sp-4);padding-left:var(--sp-6)">
-          <!-- a view switcher IS a tab strip: the body below is its panel.
-               pills is the tray shape (design/app.html:5090). -->
-          <kj-tabs variant="pills" [value]="ui.viz()" (valueChange)="ui.viz.set($any($event))">
-            <kj-tab-list aria-label="Visualization" style="flex-wrap:wrap">
-              @for (v of viz; track v.key) {
-                @let on = ui.viz() === v.key;
-                <kj-tab [value]="v.key">
-                  <orr-icon [name]="v.icon" size="sm" [color]="on ? 'var(--ui-ink)' : null" />{{ v.label }}
-                </kj-tab>
-              }
-            </kj-tab-list>
-          </kj-tabs>
+          <orr-seg label="Visualization" [options]="viz" [value]="ui.viz()" (valueChange)="ui.viz.set($any($event))" />
           <kj-button kjVariant="default" (click)="ui.openSpawn(null)"><orr-icon name="bolt" size="sm" />Spawn</kj-button>
         </div>
       </div>
@@ -73,10 +62,10 @@ export class OverviewComponent {
   readonly projects = inject(ProjectActionsService);
   readonly ui = inject(UiStore);
   readonly viz: VizDef[] = [
-    { key: "grid", icon: "grid", label: "Grid" },
-    { key: "kanban", icon: "columns-3", label: "Board" },
-    { key: "graph", icon: "graph", label: "Graph" },
-    { key: "timeline", icon: "timeline", label: "Timeline" },
+    { value: "grid", icon: "grid", label: "Grid" },
+    { value: "kanban", icon: "columns-3", label: "Board" },
+    { value: "graph", icon: "graph", label: "Graph" },
+    { value: "timeline", icon: "timeline", label: "Timeline" },
   ];
 
   count(s: AgentStatus): number {

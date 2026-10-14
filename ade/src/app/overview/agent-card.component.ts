@@ -109,7 +109,7 @@ import { KjButtonComponent } from "@kouji-ui/components";
                its 32px siblings. -->
           <kj-button class="kj-icon" kjVariant="outline" (click)="diagnostics.openWorktree(ag.worktree)" title="Open worktree folder" kjAriaLabel="Open worktree folder"><orr-icon name="folderOpen" size="sm" /></kj-button>
         }
-        <button type="button" class="o-btn o-btn--outline fixed" (click)="ui.openAgent(ag.id)"><orr-icon name="terminal" size="sm" />Open</button>
+        <button type="button" class="o-btn o-btn--ghost fixed" (click)="ui.openAgent(ag.id)"><orr-icon name="terminal" size="sm" />Open</button>
       </div>
     </div>
   `,

@@ -396,6 +396,15 @@ export class UiStore {
     this.activeTab.set(id);
   }
 
+  /** The "New ticket" dialog (Title, Notes, Project). */
+  readonly creatingTicket = signal<boolean>(false);
+  openNewTicket() {
+    this.creatingTicket.set(true);
+  }
+  closeNewTicket() {
+    this.creatingTicket.set(false);
+  }
+
   /** Open a draft (new) ticket tab. */
   openTicketDraft() {
     const id = this.newTabId();

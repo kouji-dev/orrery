@@ -75,7 +75,7 @@ const COLS: ColDef[] = [
             [selected]="activeTagSel()"
             (selectedChange)="tagSel.set($event)"
           />
-          <kj-button kjVariant="default" (click)="ui.openTicketDraft()">
+          <kj-button kjVariant="default" (click)="ui.openNewTicket()">
             <orr-icon name="plus" size="sm" />New ticket
           </kj-button>
         </div>
@@ -112,7 +112,7 @@ const COLS: ColDef[] = [
               </span>
             </kj-empty-state-description>
             <kj-empty-state-actions>
-              <kj-button kjVariant="default" (click)="ui.openTicketDraft()">
+              <kj-button kjVariant="default" (click)="ui.openNewTicket()">
                 <orr-icon name="plus" size="sm" />New ticket
               </kj-button>
             </kj-empty-state-actions>
@@ -155,7 +155,7 @@ const COLS: ColDef[] = [
                 <!-- todo empty: show "New ticket" button -->
                 @if (col.key === 'todo') {
                   <button kjButton
-                    (click)="ui.openTicketDraft()"
+                    (click)="ui.openNewTicket()"
                     style="display:flex;justify-content:center;align-items:center;gap:var(--sp-3);padding:var(--sp-4);border-radius:var(--r-md);border:1px dashed var(--hair-2);color:var(--ink-3);font-size:var(--fs-meta);background:transparent;cursor:pointer"
                   >
                     <orr-icon name="plus" size="sm" />New ticket
