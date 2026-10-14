@@ -29,4 +29,4 @@ Claude Design export (2026-10-11):
 
 When a generator moves to reading the canvas, its frozen copy goes.
 
-Synced 2026-10-14 from canvas version `1791928110-55e8`.
+Synced 2026-10-14 from canvas version `1791963008-6fd0`.
