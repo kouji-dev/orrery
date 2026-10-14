@@ -13,6 +13,7 @@ import { SettingsModalComponent } from '../modals/settings-modal.component';
 import { SpawnModalComponent } from '../modals/spawn-modal.component';
 import { UpdateToastComponent } from '../modals/update-toast.component';
 import { WhatsNewModalComponent } from '../modals/whats-new-modal.component';
+import { FeedbackModalComponent } from '../feedback/feedback-modal.component';
 import { SettingsStore } from '../settings/settings.store';
 import { ExtensionsModalComponent } from '../extensions/extensions-modal.component';
 import { ExtensionsStore } from '../extensions/extensions.store';
@@ -138,6 +139,7 @@ export class ShellComponent {
     this.bindModal(() => this.settings.open(), SettingsModalComponent);
     this.bindModal(() => this.settings.whatsNewOpen(), WhatsNewModalComponent);
     this.bindModal(() => this.extensions.open(), ExtensionsModalComponent);
+    this.bindModal(() => this.ui.feedbackOpen(), FeedbackModalComponent);
 
     // Route OS file drops (absolute paths) into the terminal / prompt under the
     // drop point. Started here — the shell is the app's root UI surface.

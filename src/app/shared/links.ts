@@ -3,6 +3,9 @@
 /** GitHub releases page — the canonical full changelog / release history. */
 export const RELEASES_URL = "https://github.com/kouji-dev/orrery-releases/releases";
 
+/** Where the footer's "Feedback" dialog addresses its mailto: link. */
+export const FEEDBACK_EMAIL = "kouji.dev1@gmail.com";
+
 /** Single-source release history, committed to the PUBLIC orrery-releases repo
  *  (orrery itself is private). Both the app and the landing changelog page read
  *  this one file via the raw URL (raw.githubusercontent.com sends CORS `*`). */
