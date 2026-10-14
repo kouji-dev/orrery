@@ -108,4 +108,10 @@ describe("StatusBarComponent right side (T00)", () => {
   it("no harness session means no agent cost", () => {
     expect(mount(null, null).querySelector("[data-testid=sb-agent-cost]")).toBeNull();
   });
+
+  it("without a session count the total Claude cost keeps its place", () => {
+    const el = mount(null, 9.5);
+    expect(el.querySelector("[data-testid=sb-agent-cost]")).toBeNull();
+    expect(el.querySelector("[data-testid=sb-total-cost]")!.textContent!.trim()).toBe("$9.50");
+  });
 });

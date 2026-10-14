@@ -75,7 +75,7 @@ import { KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
         }
 
         <!-- the selected agent's "12.3k tok · $0.42" (rail card data). The total
-             Claude cost (ccusage) moved into its tooltip. Nothing without a count. -->
+             Claude cost (ccusage) moves into its tooltip; without a session count it shows on its own. -->
         @if (agentCost(); as ac) {
           <span class="cost-readout tnum" data-testid="sb-agent-cost" kjTooltipTrigger #costTip="kjTooltipTrigger" style="cursor:default">{{ ac }}</span>
           <kj-tooltip-content [kjFor]="costTip" kjSide="top" kjAlign="end">
@@ -87,6 +87,10 @@ import { KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
               }
             </span>
           </kj-tooltip-content>
+          <span class="sb-sep">·</span>
+        } @else if (cost.cost()?.available) {
+          <!-- no harness session selected: the total Claude cost keeps its place, as before -->
+          <span class="cost-readout tnum" data-testid="sb-total-cost" title="Total Claude cost · all usage via ccusage" style="cursor:default">\${{ cost.cost()!.totalCost.toFixed(2) }}</span>
           <span class="sb-sep">·</span>
         }
 
