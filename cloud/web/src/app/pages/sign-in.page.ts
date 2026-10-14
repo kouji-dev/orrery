@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from "@angular/core";
 import { KjButtonComponent } from "@kouji-ui/components";
-import { KjIconDirective, KjInput } from "@kouji-ui/core";
+import { KjInput } from "@kouji-ui/core";
+import { OrrIconComponent, OrrMarkComponent, OrrSpinnerComponent } from "@orrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import { rememberNext } from "../state/auth";
-import { MarkComponent } from "../ui/mark.component";
 
 /**
  * Sign in (decision 0008): GitHub first-class, or an email magic link. Both
@@ -13,11 +13,11 @@ import { MarkComponent } from "../ui/mark.component";
 @Component({
   selector: "cw-sign-in-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KjButtonComponent, KjIconDirective, KjInput, MarkComponent],
+  imports: [OrrSpinnerComponent, OrrIconComponent, OrrMarkComponent, KjButtonComponent, KjInput],
   host: { class: "auth-page" },
   template: `
     <main class="auth-card cw-card" aria-labelledby="si-title">
-      <div class="auth-brand"><cw-mark [size]="32" /><span class="word big"><span class="o">O</span>rrery</span><span class="sub">Cloud</span></div>
+      <div class="auth-brand"><orr-mark [size]="32" plate /><span class="word big"><span class="o">O</span>rrery</span><span class="sub">Cloud</span></div>
       @if (sent()) {
         <h1 id="si-title">Check your inbox</h1>
         <p class="muted lh">We sent a sign-in link to <b class="ink">{{ email() }}</b>. It works once and expires in 15 minutes. You can close this tab.</p>
@@ -31,12 +31,12 @@ import { MarkComponent } from "../ui/mark.component";
           <p class="err-line" role="status" data-testid="signed-out">{{ expired() === "1" ? "Your session expired after 30 days. Sign in again to carry on." : "You were signed out (the session was revoked). Sign in again to carry on." }}</p>
         }
         <p class="muted lh">Your machines, sessions and instances, on every screen.</p>
-        <kj-button kjVariant="default" class="full big" (click)="github()"><i kjIcon="github" class="ico-15"></i>Continue with GitHub</kj-button>
+        <button type="button" (click)="github()" class="o-btn o-btn--default o-btn--tap o-btn--block"><orr-icon name="github" size="md" />Continue with GitHub</button>
         <div class="auth-or"><span>or</span></div>
         <form class="auth-form" (submit)="$event.preventDefault(); magic()">
-          <label class="field-label" for="si-email">Email</label>
-          <input kjInput id="si-email" class="cw-field" type="email" autocomplete="email" placeholder="you@example.com" required [value]="email()" (input)="email.set($any($event.target).value)" />
-          <kj-button kjVariant="outline" kjType="submit" class="full big" [kjDisabled]="!validEmail()" [kjLoading]="busy()"><i kjIcon="mail" class="ico-15"></i>Email me a sign-in link</kj-button>
+          <label class="o-label field-label" for="si-email">Email</label>
+          <input kjInput id="si-email" class="o-input o-input--lg" type="email" autocomplete="email" placeholder="you@example.com" required [value]="email()" (input)="email.set($any($event.target).value)" />
+          <button type="submit" [disabled]="!validEmail()" [attr.aria-busy]="busy() || null" class="o-btn o-btn--outline o-btn--tap o-btn--block">@if (busy()) { <orr-spinner size="sm" /> } @else { <orr-icon name="mail" size="md" /> }Email me a sign-in link</button>
         </form>
         @if (shownError(); as e) { <div class="err-line" role="alert" data-testid="sign-in-error">{{ e }}</div> }
         <p class="small faint">Passkeys are coming. A phone, the ADE or a TUI signs in with a device code from here once you are in.</p>

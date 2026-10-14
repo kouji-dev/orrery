@@ -10,7 +10,7 @@ import { API_BASE, CSRF_COOKIE, FETCH } from "../src/app/api/cloud-api";
 import type { SessionLogLine, SessionMetrics } from "../src/app/api/types";
 import { bytes, mergeLines, metricCells, metricsLine, percent } from "../src/app/lib/activity";
 import { SessionActivityComponent } from "../src/app/ui/session-activity.component";
-import { provideCloudIcons } from "../src/app/ui/icons";
+import { provideOrreryIcons } from "@orrery/ui";
 
 const metrics: SessionMetrics = {
   state: "running",
@@ -73,7 +73,7 @@ describe("cw-session-activity", () => {
     const urls: string[] = [];
     TestBed.configureTestingModule({
       providers: [
-        provideCloudIcons(),
+        provideOrreryIcons(),
         { provide: API_BASE, useValue: "/api/v1" },
         { provide: CSRF_COOKIE, useValue: () => null },
         {

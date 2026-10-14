@@ -5,6 +5,7 @@ import { ProjectActionsService } from "../projects/project-actions.service";
 import { UiStore } from "../ui/ui.store";
 import { mix } from "../utils";
 import { AgentRowComponent } from "./agent-row.component";
+import { KjButton } from "@kouji-ui/core";
 
 const STATUS_PRIORITY: Record<AgentStatus, number> = {
   blocked: 0,
@@ -18,7 +19,7 @@ const STATUS_PRIORITY: Record<AgentStatus, number> = {
 @Component({
   selector: "app-project-group",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, AgentRowComponent],
+  imports: [OrrIconComponent, AgentRowComponent, KjButton],
   template: `
     @let p = project();
     <div style="margin-bottom:var(--sp-1)">
@@ -26,30 +27,35 @@ const STATUS_PRIORITY: Record<AgentStatus, number> = {
         class="proj-row"
         (click)="toggle.emit(p.id)"
         (contextmenu)="ui.openMenu($event, projects.projectMenu(p.id))"
-        style="display:flex;align-items:center;gap:var(--sp-4);padding:round(calc(7px * var(--density)), 1px) var(--sp-5);cursor:pointer;position:relative;margin:0 var(--sp-3);border-radius:var(--r-md)"
+        style="display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-3) var(--sp-5);cursor:pointer;position:relative;margin:0 var(--sp-3);border-radius:var(--r-md)"
       >
-        <orr-icon [size]="13" [name]="collapsed() ? 'chevron-right' : 'chevron-down'" color="var(--ink-4)" />
+        <orr-icon size="md" [name]="collapsed() ? 'chevron' : 'chevronD'" color="var(--ink-4)" />
         <span
           [style.background]="mix(p.color, 82)"
           [style.border]="'1px solid ' + mix(p.color, 62)"
-          style="width:round(calc(19px * var(--density)), 1px);height:round(calc(19px * var(--density)), 1px);flex:none;border-radius:5px;display:grid;place-items:center"
+          style="width:19px;height:19px;flex:none;border-radius:5px;display:grid;place-items:center"
         >
-          <orr-icon [size]="13" [name]="p.icon" [color]="p.color" />
+          <orr-icon size="md" [name]="p.icon" [color]="p.color" />
         </span>
         <span
           [style.color]="p.folderExists ? 'var(--ink)' : 'var(--ink-3)'"
           class="trunc"
-          style="font-weight:var(--fw-strong)"
+          style="font-weight:var(--fw-medium)"
         >{{ p.name }}</span>
         @if (!p.folderExists) {
           <orr-icon size="md" name="flag" color="var(--st-blocked)" title="folder not found — right-click to relocate" />
         }
         @if (needs() > 0) {
-          <span class="mono tnum" style="font-size:var(--fs-micro);font-weight:var(--fw-strong);color:var(--sem-del)">{{ needs() }}!</span>
+          <span class="tnum" style="font-size:var(--fs-meta);font-weight:var(--fw-strong);color:var(--st-blocked)">{{ needs() }}!</span>
         }
-        <span class="mono tnum" style="margin-left:auto;font-size:var(--fs-badge);color:var(--ink-4);flex:none">{{ agents().length }}</span>
-        <button type="button" class="o-btn o-btn--ghost proj-spawn" title="Spawn agent in this project" aria-label="Spawn agent in this project" (click)="spawnHere($event)">
-          <orr-icon name="plus" [size]="13" />
+        <span class="tnum" style="margin-left:auto;font-size:var(--fs-meta);color:var(--ink-4);flex:none">{{ agents().length }}</span>
+        <button kjButton
+          class="proj-spawn"
+          title="Spawn agent in this project"
+          (click)="spawnHere($event)"
+          style="background:transparent;border:none;color:var(--ink-3);cursor:pointer;display:flex;padding:var(--sp-1);border-radius:4px;flex:none"
+        >
+          <orr-icon name="bolt" size="sm" />
         </button>
       </div>
       @if (!collapsed()) {
@@ -68,7 +74,10 @@ const STATUS_PRIORITY: Record<AgentStatus, number> = {
   `,
   styles: [
     `
-      .proj-spawn { width: round(calc(19px * var(--density)), 1px); height: round(calc(19px * var(--density)), 1px); padding: 0; border-radius: 4px; flex: none; color: var(--ink-3); }
+      .proj-spawn:hover {
+        color: var(--ui-ink) !important;
+        background: var(--panel-3) !important;
+      }
     `,
   ],
 })

@@ -12,7 +12,7 @@ import { routes } from "./app.routes";
 import { Pwa } from "./state/pwa";
 import { RelayToken } from "./state/relay-token";
 import { ThemeService } from "./state/theme";
-import { provideCloudIcons } from "./ui/icons";
+import { provideOrreryIcons } from "@orrery/ui";
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -29,7 +29,7 @@ export const appConfig: ApplicationConfig = {
       sizes: KJ_BUTTON_DEFAULTS.sizes,
       defaults: { variant: "ghost", size: "sm" },
     }),
-    provideCloudIcons(),
+    provideOrreryIcons(),
     provideAppInitializer(() => {
       inject(ThemeService);
       // Early, so the browser's install prompt is caught when it fires.

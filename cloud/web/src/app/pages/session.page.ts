@@ -1,13 +1,13 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from "@angular/core";
 import { KjSheetRef, KjSheetService } from "@kouji-ui/components";
 import { type ChatConnection, type ChatState, OrreryChatComponent, OrrerySessionRailComponent } from "@orrery/chat";
+import { OrrDotComponent } from "@orrery/ui";
 
 import { DEFAULT_AGENT } from "../lib/catalog";
 import { ConsentSheetComponent, type ConsentItem, InfoSheetComponent } from "../shell/sheets";
 import { CloudStore } from "../state/cloud.store";
 import { LayoutService } from "../state/layout";
 import { SESSION_STREAMS } from "../state/session-streams";
-import { ThemeService } from "../state/theme";
 import { UiStore } from "../state/ui.store";
 import { SessionActivityComponent } from "../ui/session-activity.component";
 
@@ -22,17 +22,17 @@ import { SessionActivityComponent } from "../ui/session-activity.component";
 @Component({
   selector: "cw-session-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrreryChatComponent, OrrerySessionRailComponent, SessionActivityComponent],
+  imports: [OrreryChatComponent, OrrerySessionRailComponent, OrrDotComponent, SessionActivityComponent],
   host: { class: "page session-page" },
   template: `
     @if (status(); as st) {
-      <div class="session-status" role="status"><span class="live-dot"></span>{{ st }}</div>
+      <div class="session-status" role="status"><orr-dot state="running" pulse />{{ st }}</div>
     }
     @if (connection(); as c) {
-      <orrery-chat class="cw-chat" [theme]="theme.resolved()" [connection]="c" [address]="address()" [machine]="machineName()" (ready)="chat.set($event)">
+      <orrery-chat class="cw-chat" [connection]="c" [address]="address()" [machine]="machineName()" (ready)="chat.set($event)">
         @if (!layout.phone()) {
           <div class="cw-rail-col">
-            <orrery-session-rail [theme]="theme.resolved()" [state]="chat()" [openIn]="openIn()" />
+            <orrery-session-rail [state]="chat()" [openIn]="openIn()" />
             <cw-session-activity [machine]="machine()!" [session]="session()!" [live]="live()" />
           </div>
         }
@@ -49,8 +49,6 @@ export class SessionPage {
   protected readonly store = inject(CloudStore);
   protected readonly ui = inject(UiStore);
   protected readonly layout = inject(LayoutService);
-  /** Pinned, not inherited: with `inherit` the chat derives its code ground from black, dark on Paper. */
-  protected readonly theme = inject(ThemeService);
   private readonly streams = inject(SESSION_STREAMS);
   private readonly sheets = inject(KjSheetService);
 
@@ -144,7 +142,7 @@ export class SessionPage {
     this.closeSheet();
     this.sheet = this.sheets.open(InfoSheetComponent, {
       ariaLabel: "Session details",
-      data: { state: this.chat(), openIn: this.openIn(), machine: this.machine(), session: this.session(), live: this.live(), id: this.session(), dot: this.summary()?.state, theme: this.theme.resolved() },
+      data: { state: this.chat(), openIn: this.openIn(), machine: this.machine(), session: this.session(), live: this.live(), id: this.session(), dot: this.summary()?.state },
     });
     this.sheet.afterClosed$.subscribe(() => this.ui.sessionInfo.set(false));
   }

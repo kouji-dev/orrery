@@ -1,7 +1,0 @@
-/* Loaded FIRST (angular.json): this layer is declared before kouji's, so it
-   is the lowest-priority layer and never beats a kouji component's own
-   colour or font (an unlayered `button { color: inherit }` did, and turned
-   every primary button's ink white). */
-@layer cw.reset {
-  button, input, select, textarea { font: inherit; color: inherit; }
-}

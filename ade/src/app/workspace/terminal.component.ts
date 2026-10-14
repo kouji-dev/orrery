@@ -31,7 +31,7 @@ import { KjButton } from "@kouji-ui/core";
   selector: "app-terminal",
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div style="flex:1;display:flex;flex-direction:column;min-height:0;background:var(--term-bg)">
+    <div style="flex:1;display:flex;flex-direction:column;min-height:0;background:var(--bg)">
       <div style="color:var(--ink-4);padding:var(--sp-4) var(--sp-6) var(--sp-2)">── session: {{ agent().worktree }} · {{ agent().branch }} ──</div>
       <div style="flex:1;min-height:0;position:relative">
         <div #host [attr.data-agent-id]="agent().id" style="position:absolute;inset:0;padding:var(--sp-1) var(--sp-5) var(--sp-4)"></div>

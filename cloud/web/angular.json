@@ -28,15 +28,12 @@
             "tsConfig": "tsconfig.app.json",
             "inlineStyleLanguage": "css",
             "styles": [
-              "src/reset.css",
               "node_modules/@kouji-ui/themes/src/base.css",
               "node_modules/@kouji-ui/themes/src/density.css",
-              "../../ade/src/themes/orrery.css",
-              "../../ade/src/themes/orrery-light.css",
               "node_modules/@kouji-ui/core/overlay/overlay.css",
               "node_modules/@kouji-ui/core/icon/icon.css",
               "node_modules/@kouji-ui/components/src/overlay/overlay.css",
-              "src/tokens.css",
+              "node_modules/@orrery/styles/index.css",
               "src/styles.css"
             ],
             "assets": [

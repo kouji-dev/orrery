@@ -134,7 +134,7 @@ test("offline: reload shows the shell, the last list and what needs a connection
   for (const theme of ["graphite", "paper"] as const) {
     await page.evaluate((t) => {
       localStorage.setItem("orrery.cloud.theme", t);
-      document.documentElement.setAttribute("data-theme", t === "paper" ? "orrery-light" : "orrery");
+      document.documentElement.setAttribute("data-theme", t);
     }, theme);
     for (const width of [360, 430]) {
       await page.setViewportSize({ width, height: 800 });

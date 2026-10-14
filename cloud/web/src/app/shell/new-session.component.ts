@@ -13,20 +13,23 @@ import {
   KjButtonComponent,
   KjRadioComponent,
   KjRadioGroupComponent,
-  KjDialogComponent,
   KjDialogRef,
   KjDialogService,
-  KjKbdComponent,
   KjOptionComponent,
+  KjSheetRef,
+  KjSheetService,
   KjSelectComponent,
   KjTextareaComponent,
 } from "@kouji-ui/components";
-import { KjIconDirective, KjInput } from "@kouji-ui/core";
+import { KjInput } from "@kouji-ui/core";
+import { NgTemplateOutlet } from "@angular/common";
+import { OrrDialogFootDirective, OrrDialogShellComponent, OrrDotComponent, OrrIconComponent, OrrKbdComponent, OrrSegComponent, OrrSheetShellComponent } from "@orrery/ui";
 
 import { ApiError, CloudApi, errorText } from "../api/cloud-api";
 import { DEFAULT_AGENT } from "../lib/catalog";
 import { agents, keyMap } from "../lib/config";
 import { CloudStore } from "../state/cloud.store";
+import { LayoutService } from "../state/layout";
 import { Toasts } from "../state/toasts";
 import { UiStore } from "../state/ui.store";
 
@@ -48,27 +51,88 @@ export interface RunOnChoice {
 @Component({
   selector: "cw-new-session-dialog",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KjDialogComponent, KjButtonComponent, KjKbdComponent, KjSelectComponent, KjOptionComponent, KjTextareaComponent, KjRadioGroupComponent, KjRadioComponent, KjIconDirective, KjInput],
+  imports: [
+    OrrDialogShellComponent,
+    OrrDialogFootDirective,
+    OrrDotComponent,
+    OrrIconComponent,
+    OrrKbdComponent,
+    OrrSegComponent,
+    OrrSheetShellComponent,
+    NgTemplateOutlet,
+    KjButtonComponent,
+    KjSelectComponent,
+    KjOptionComponent,
+    KjTextareaComponent,
+    KjRadioGroupComponent,
+    KjRadioComponent,
+    KjInput,
+  ],
   host: { role: "dialog", "aria-modal": "true", "aria-label": "New session", "(keydown)": "onKey($event)" },
   template: `
-    <kj-dialog-shell>
-      <div class="kj-dialog new-session">
-        <div class="ns-head">
-          <span class="ns-ico"><i kjIcon="plus" class="ico-15"></i></span>
-          <div class="ns-title">
-            <b>New session</b>
-            <span>Pick a repo, then where it runs. Visible on every screen you open.</span>
-          </div>
-          <kj-button class="ns-close" kjVariant="ghost" kjSize="icon" kjAriaLabel="Close" (click)="close()"><i kjIcon="x" class="ico-14"></i></kj-button>
-        </div>
+    <ng-template #message>
+      <div class="o-field">
+        <label class="o-label" id="ns-msg-l">First message</label>
+        <kj-textarea
+          class="ns-msg"
+          aria-labelledby="ns-msg-l"
+          [kjRows]="3"
+          kjResize="none"
+          kjPlaceholder="What should the agent do?"
+          [kjValue]="prompt()"
+          (input)="prompt.set($any($event.target).value)"
+        />
+      </div>
+      @if (error(); as e) {
+        <div class="o-banner o-banner--error ns-error" role="alert">{{ e }}</div>
+      }
+    </ng-template>
 
+    @if (layout.phone()) {
+      <!-- design/PhoneApp-00 "New session": a bottom sheet of chips, at thumb reach. -->
+      <orr-sheet-shell heading="New session">
+        <div class="o-field">
+          <span class="o-label" id="ns-repo-l">Repository</span>
+          @if (repoChoices().length > 0) {
+            <div class="ns-chips" role="radiogroup" aria-labelledby="ns-repo-l">
+              @for (r of repoChoices(); track r) {
+                <button type="button" class="o-chip ns-chip" role="radio" [attr.aria-checked]="repo() === r" [attr.aria-selected]="repo() === r" (click)="repo.set(r)"><orr-icon name="repo" size="xs" />{{ short(r) }}</button>
+              }
+            </div>
+          } @else {
+            <input kjInput id="ns-repo" class="o-input o-input--tap" aria-labelledby="ns-repo-l" autocomplete="off" spellcheck="false" placeholder="https://github.com/you/repo.git" [value]="repo()" (input)="repo.set($any($event.target).value)" />
+          }
+        </div>
+        <div class="o-field">
+          <span class="o-label" id="ns-where-l">Run on</span>
+          <div class="ns-chips" role="radiogroup" aria-labelledby="ns-where-l">
+            @for (w of whereChoices(); track w.id) {
+              <button type="button" class="o-chip ns-chip" role="radio" [attr.aria-checked]="where() === w.id" [attr.aria-selected]="where() === w.id" [attr.title]="w.sub + ' · ' + w.note" (click)="where.set(w.id)">
+                @if (w.isInstance) { <orr-icon name="cloud" size="xs" /> }
+                <orr-dot [state]="w.hasRepo ? 'done' : 'idle'" size="sm" />{{ w.label }}
+              </button>
+            } @empty {
+              <span class="o-hint">No machine is online. Start <code>orrery node up</code> on one, or create an instance.</span>
+            }
+          </div>
+          <span class="o-hint">{{ envNote() }}</span>
+        </div>
+        <div class="o-field">
+          <span class="o-label">Agent</span>
+          <orr-seg class="ns-seg" label="Agent" [options]="agentOptions()" [value]="agent()" (valueChange)="agent.set($event)" />
+        </div>
+        <ng-container [ngTemplateOutlet]="message" />
+        <button orrDialogFoot type="button" class="o-btn o-btn--default o-btn--tap o-btn--block" [disabled]="!canStart()" [attr.aria-busy]="busy() || null" (click)="start()">Start session</button>
+      </orr-sheet-shell>
+    } @else {
+      <orr-dialog-shell heading="New session" sub="Pick a repo, then where it runs. Visible on every screen you open." icon="plus" size="md" (closed)="ui.closeNewSession()">
         <div class="ns-grid">
-          <div>
-            <label class="field-label" for="ns-repo">Repository</label>
+          <div class="o-field">
+            <label class="o-label" for="ns-repo">Repository</label>
             <input
               kjInput
               id="ns-repo"
-              class="cw-field mono"
+              class="o-input"
               list="ns-repos"
               autocomplete="off"
               spellcheck="false"
@@ -80,11 +144,11 @@ export interface RunOnChoice {
               @for (r of repoChoices(); track r) { <option [value]="r"></option> }
             </datalist>
             @if (repoChoices().length === 0) {
-              <span class="ns-none">A git URL is cloned on the machine; a path is used where it is.</span>
+              <span class="o-hint">A git URL is cloned on the machine; a path is used where it is.</span>
             }
           </div>
-          <div>
-            <label class="field-label" id="ns-agent-l">Agent</label>
+          <div class="o-field">
+            <label class="o-label" id="ns-agent-l">Agent</label>
             <kj-select aria-labelledby="ns-agent-l" [value]="agent()" (valueChange)="agent.set($any($event))">
               @for (a of agentChoices(); track a) {
                 <kj-option [value]="a" [kjLabel]="a">{{ a }}</kj-option>
@@ -93,62 +157,47 @@ export interface RunOnChoice {
           </div>
         </div>
 
-        <div class="ns-where">
-          <span class="field-label">Run on</span>
+        <div class="o-field">
+          <span class="o-label">Run on</span>
           <kj-radio-group class="ns-choices card-radios" ariaLabel="Run on" orientation="horizontal" [value]="where()" (valueChange)="where.set($any($event))">
             @for (w of whereChoices(); track w.id) {
               <kj-radio class="ns-choice" [value]="w.id">
-                @if (w.isInstance) { <i kjIcon="cloud" class="ico-15 accent"></i> }
-                @if (w.hasRepo) { <span class="repo-dot" title="repo already there"></span> }
+                @if (w.isInstance) { <orr-icon name="cloud" color="var(--ui-ink)" /> }
+                @if (w.hasRepo) { <orr-dot state="done" size="sm" label="repo already there" /> }
                 <span class="ns-choice-text">
                   <b>{{ w.label }}</b>
                   <span>{{ w.sub }} · {{ w.note }}</span>
                 </span>
               </kj-radio>
             } @empty {
-              <span class="ns-none">No machine is online. Start <code class="cw-code">orrery node up</code> on one, or create an instance.</span>
+              <span class="o-hint">No machine is online. Start <code>orrery node up</code> on one, or create an instance.</span>
             }
           </kj-radio-group>
-          <span class="ns-env">{{ envNote() }}</span>
+          <span class="o-hint">{{ envNote() }}</span>
         </div>
 
-        <div>
-          <label class="field-label" for="ns-branch">Branch <span class="faint">· optional</span></label>
-          <input kjInput id="ns-branch" class="cw-field mono" autocomplete="off" spellcheck="false" placeholder="the repo's default" [value]="branch()" (input)="branch.set($any($event.target).value)" />
+        <div class="o-field">
+          <label class="o-label" for="ns-branch">Branch <span class="faint">· optional</span></label>
+          <input kjInput id="ns-branch" class="o-input o-input--mono" autocomplete="off" spellcheck="false" placeholder="the repo's default" [value]="branch()" (input)="branch.set($any($event.target).value)" />
         </div>
-        <div>
-          <label class="field-label" id="ns-msg-l">First message</label>
-          <kj-textarea
-            class="ns-msg"
-            aria-labelledby="ns-msg-l"
-            [kjRows]="3"
-            kjResize="none"
-            kjPlaceholder="What should the agent do?"
-            [kjValue]="prompt()"
-            (input)="prompt.set($any($event.target).value)"
-          />
-        </div>
+        <ng-container [ngTemplateOutlet]="message" />
 
-        @if (error(); as e) {
-          <div class="ns-error" role="alert">{{ e }}</div>
-        }
-
-        <div class="ns-foot">
-          <span class="ns-hint"><kj-kbd kjSize="xs">Ctrl Enter</kj-kbd> start</span>
-          <kj-button kjVariant="ghost" (click)="close()">Cancel</kj-button>
-          <kj-button kjVariant="default" [kjDisabled]="!canStart()" [kjLoading]="busy()" (click)="start()"><i kjIcon="play" class="ico-13"></i>Start session</kj-button>
-        </div>
-      </div>
-    </kj-dialog-shell>
+        <span orrDialogFoot class="meta ns-hint"><orr-kbd keys="Ctrl Enter" [inline]="true" /> start</span>
+        <kj-button orrDialogFoot kjVariant="outline" (click)="close()">Cancel</kj-button>
+        <kj-button orrDialogFoot kjVariant="default" [kjDisabled]="!canStart()" [kjLoading]="busy()" (click)="start()"><orr-icon name="play" size="sm" />Start session</kj-button>
+      </orr-dialog-shell>
+    }
   `,
 })
 export class NewSessionDialogComponent {
   private readonly store = inject(CloudStore);
-  private readonly ui = inject(UiStore);
+  protected readonly ui = inject(UiStore);
   private readonly api = inject(CloudApi);
   private readonly toasts = inject(Toasts);
   private readonly router = inject(Router);
   private readonly ref = inject(KjDialogRef, { optional: true });
+  private readonly sheetRef = inject(KjSheetRef, { optional: true });
+  protected readonly layout = inject(LayoutService);
 
   private readonly seed = this.ui.newSession() ?? {};
 
@@ -167,6 +216,7 @@ export class NewSessionDialogComponent {
   protected readonly error = signal<string | null>(null);
 
   protected readonly agentChoices = computed(() => agents(keyMap(this.store.userConfig())).map((a) => a.name));
+  protected readonly agentOptions = computed(() => this.agentChoices().map((a) => ({ value: a, label: a })));
 
   protected readonly whereChoices = computed<RunOnChoice[]>(() =>
     runOnChoices(
@@ -209,7 +259,13 @@ export class NewSessionDialogComponent {
 
   protected close(): void {
     this.ref?.close();
+    this.sheetRef?.close();
     this.ui.closeNewSession();
+  }
+
+  /** `kouji-dev/orrery` → `orrery` (the phone's repo chips). */
+  protected short(repo: string): string {
+    return repo.split("/").pop() || repo;
   }
 
   async start(): Promise<void> {
@@ -270,14 +326,16 @@ export function runOnChoices(
 export class NewSessionComponent {
   private readonly ui = inject(UiStore);
   private readonly dialog = inject(KjDialogService);
+  private readonly sheets = inject(KjSheetService);
+  private readonly layout = inject(LayoutService);
 
   constructor() {
-    let ref: KjDialogRef<NewSessionDialogComponent> | null = null;
+    let ref: { close(): void; afterClosed$: { subscribe(f: () => void): unknown } } | null = null;
     effect(() => {
       const open = this.ui.newSession() !== null;
       untracked(() => {
         if (open && !ref) {
-          ref = this.dialog.open(NewSessionDialogComponent);
+          ref = this.layout.phone() ? this.sheets.open(NewSessionDialogComponent, { ariaLabel: "New session" }) : this.dialog.open(NewSessionDialogComponent);
           const mine = ref;
           mine.afterClosed$.subscribe(() => {
             if (ref === mine) ref = null;

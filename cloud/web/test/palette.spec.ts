@@ -12,7 +12,7 @@ import { machineView, sessionView } from "../src/app/lib/views";
 import { PaletteComponent } from "../src/app/shell/palette.component";
 import { CloudStore } from "../src/app/state/cloud.store";
 import { UiStore } from "../src/app/state/ui.store";
-import { provideCloudIcons } from "../src/app/ui/icons";
+import { provideOrreryIcons } from "@orrery/ui";
 import type { Machine } from "../src/app/api/types";
 
 const raw: Machine[] = [
@@ -28,7 +28,7 @@ function mount() {
   };
   TestBed.configureTestingModule({
     providers: [
-      provideCloudIcons(),
+      provideOrreryIcons(),
       { provide: CloudStore, useValue: store },
       { provide: Router, useValue: { navigate: async (c: unknown[]) => nav.push(c) } },
     ],

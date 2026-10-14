@@ -10,7 +10,7 @@ import type { ConsentAnswer } from "@orrery/chat";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ConsentSheetComponent, type ConsentItem, type ConsentSheetData } from "../src/app/shell/sheets";
-import { provideCloudIcons } from "../src/app/ui/icons";
+import { provideOrreryIcons } from "@orrery/ui";
 
 const item = {
   kind: "consent",
@@ -29,7 +29,7 @@ function mount() {
   const data: ConsentSheetData = { item, where: "cloud-orrery-1 · agent main", answer: (p, a) => answers.push([p, a]) };
   TestBed.configureTestingModule({
     providers: [
-      provideCloudIcons(),
+      provideOrreryIcons(),
       { provide: SHEET_DATA, useValue: data },
       { provide: KjSheetRef, useValue: { close: () => (closed += 1) } },
     ],

@@ -1,11 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
 import { Router } from "@angular/router";
-import {
-  KjCommandItemComponent,
-  KjCommandPaletteComponent,
-  KjCommandPaletteFooter,
-  KjKbdComponent,
-} from "@kouji-ui/components";
+import { KjCommandItemComponent, KjCommandPaletteComponent, KjCommandPaletteFooter } from "@kouji-ui/components";
+import { OrrKbdComponent } from "@orrery/ui";
 
 import { type PaletteItem, filterPalette, paletteItems } from "../lib/palette";
 import { CloudStore } from "../state/cloud.store";
@@ -20,7 +16,7 @@ import { UiStore } from "../state/ui.store";
 @Component({
   selector: "cw-palette",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KjCommandPaletteComponent, KjCommandItemComponent, KjCommandPaletteFooter, KjKbdComponent],
+  imports: [KjCommandPaletteComponent, KjCommandItemComponent, KjCommandPaletteFooter, OrrKbdComponent],
   host: { "(document:keydown.escape)": "ui.paletteOpen() && close()" },
   template: `
     @if (ui.paletteOpen()) {
@@ -31,22 +27,22 @@ import { UiStore } from "../state/ui.store";
         [kjOpen]="true"
         (kjOpenChange)="$event || ui.closePalette()"
         [kjShouldFilter]="false"
-        [kjEscBadge]="true"
+        [kjEscBadge]="false"
         [kjAutoCloseOnActivate]="false"
         [(kjQuery)]="query"
         (kjActivate)="pick($event.value)"
       >
         @for (r of rows(); track r.value) {
           <kj-command-item [kjValue]="r.value">
-            <span class="pal-group">{{ r.group }}</span>
-            <span class="pal-label">{{ r.label }}</span>
-            <span class="pal-sub">{{ r.sub }}</span>
+            <span class="o-palette__group">{{ r.group }}</span>
+            <span class="o-palette__label">{{ r.label }}</span>
+            <span class="o-palette__sub">{{ r.sub }}</span>
           </kj-command-item>
         }
-        <div kjCommandPaletteFooter class="pal-foot">
-          <span><kj-kbd kjSize="xs">↑</kj-kbd> <kj-kbd kjSize="xs">↓</kj-kbd> move</span>
-          <span><kj-kbd kjSize="xs">Enter</kj-kbd> open</span>
-          <span><kj-kbd kjSize="xs">Ctrl N</kj-kbd> new session</span>
+        <div kjCommandPaletteFooter class="o-palette__foot">
+          <span><orr-kbd keys="↑" [inline]="false" /> <orr-kbd keys="↓" [inline]="false" /> move</span>
+          <span><orr-kbd keys="Enter" [inline]="false" /> open</span>
+          <span><orr-kbd keys="Ctrl N" [inline]="false" /> new session</span>
         </div>
       </kj-command-palette>
     }

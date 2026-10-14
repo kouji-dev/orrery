@@ -7,9 +7,9 @@ import {
   KjRadioComponent,
   KjRadioGroupComponent,
   KjSelectComponent,
-  KjSkeletonComponent,
 } from "@kouji-ui/components";
-import { KjIconDirective, KjInput } from "@kouji-ui/core";
+import { KjInput } from "@kouji-ui/core";
+import { OrrDotComponent, OrrIconComponent, OrrSkeletonComponent } from "@orrery/ui";
 
 import { ApiError, CloudApi, errorText } from "../api/cloud-api";
 import type { Instance, PairInfo } from "../api/types";
@@ -64,28 +64,27 @@ export function normalizeCode(raw: string): string {
 @Component({
   selector: "cw-add-machine-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
+  imports: [OrrSkeletonComponent, OrrDotComponent, OrrIconComponent, 
     KjCheckboxComponent,
     KjRadioGroupComponent,
     KjRadioComponent,
-    KjSkeletonComponent,
-    KjInput,RouterLink, KjButtonComponent, KjSelectComponent, KjOptionComponent, KjIconDirective],
+    KjInput,RouterLink, KjButtonComponent, KjSelectComponent, KjOptionComponent],
   host: { class: "page" },
   template: `
     <div class="page-head">
       <div class="head-text">
         <h1>Add a machine</h1>
-        <p>A computer you own, or an instance we provision for you. Both run the same <code class="cw-code">orrery node</code>.</p>
+        <p>A computer you own, or an instance we provision for you. Both run the same <code>orrery node</code>.</p>
       </div>
       <div class="head-actions">
-        <kj-button kjVariant="ghost" routerLink="/machines"><i kjIcon="chevron-left" class="ico-13"></i>Machines</kj-button>
+        <kj-button kjVariant="ghost" routerLink="/machines"><orr-icon name="chevron-left" size="sm" />Machines</kj-button>
       </div>
     </div>
 
     <div class="cw-scroll add-grid">
       <section class="cw-card add-card" id="connect" aria-label="Connect a computer">
         <div class="add-head">
-          <i kjIcon="link" class="ico-15 accent"></i>
+          <orr-icon name="link" size="md" color="var(--ui-ink)" />
           <h2>Connect a computer</h2>
           <span class="add-note">free</span>
         </div>
@@ -102,20 +101,20 @@ export function normalizeCode(raw: string): string {
           <span class="eyebrow small">2 · type the code it prints</span>
           <div class="row-gap">
             <label class="sr-only" for="a-code">Device code</label>
-            <input kjInput id="a-code" class="cw-field code-field" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH" [value]="code()" (input)="onCode($any($event.target).value)" (keydown.enter)="approve()" />
+            <input kjInput id="a-code" class="o-input o-input--lg code-field" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH" [value]="code()" (input)="onCode($any($event.target).value)" (keydown.enter)="approve()" />
             <kj-button kjVariant="default" [kjDisabled]="code().length !== 9 || pair() === 'checking' || pair() === 'waiting'" [kjLoading]="pair() === 'checking'" (click)="approve()">Approve</kj-button>
           </div>
         </div>
         @switch (pair()) {
           @case ("idle") { <div class="muted">The code expires in 10 minutes.</div> }
           @case ("waiting") {
-            <div class="pair-wait"><span class="live-dot"></span>Waiting for {{ pairInfo()?.name ?? 'the machine' }} to answer…</div>
+            <div class="pair-wait"><orr-dot state="running" pulse />Waiting for {{ pairInfo()?.name ?? 'the machine' }} to answer…</div>
           }
           @case ("done") {
             <div class="pair-done">
-              <i kjIcon="check" class="ico-15 ok"></i>
+              <orr-icon name="check" size="md" color="var(--sem-add)" />
               <span><b class="w500">{{ pairedName() }}</b> connected@if (pairInfo()?.os) { · {{ pairInfo()!.os }}}</span>
-              <kj-button kjVariant="outline" class="push" [routerLink]="pairedId() ? ['/machines', pairedId()] : ['/machines']">Open</kj-button>
+              <kj-button kjVariant="outline" class="kj-push" [routerLink]="pairedId() ? ['/machines', pairedId()] : ['/machines']">Open</kj-button>
             </div>
           }
           @case ("failed") { <div class="err-line" role="alert">{{ pairError() }}</div> }
@@ -124,7 +123,7 @@ export function normalizeCode(raw: string): string {
 
       <section class="cw-card add-card accent-line" id="instance" aria-label="Create an instance">
         <div class="add-head">
-          <i kjIcon="cloud" class="ico-15 accent"></i>
+          <orr-icon name="cloud" size="md" color="var(--ui-ink)" />
           <h2>Create an instance</h2>
           <span class="add-note">billed monthly · cancel any time</span>
         </div>
@@ -132,7 +131,7 @@ export function normalizeCode(raw: string): string {
           <p class="muted lh">A VPS we provision and keep running for you. It is yours: same machine every time, SSH if you want it. Sessions on it run in containers from the universal image, so any repo works.</p>
           @if (store.sizeList().length === 0) {
             <div class="size-grid" aria-busy="true" aria-label="Loading sizes">
-              @for (i of [1, 2, 3]; track i) { <div class="size skel-size"><kj-skeleton kjSkeletonShape="text-block" [kjLines]="3" /></div> }
+              @for (i of [1, 2, 3]; track i) { <div class="size skel-size"><orr-skeleton [lines]="3" /></div> }
             </div>
           } @else {
             <kj-radio-group class="size-grid card-radios" ariaLabel="Size" orientation="horizontal" [value]="chosen()?.id ?? null" (valueChange)="size.set($any($event))">
@@ -147,11 +146,11 @@ export function normalizeCode(raw: string): string {
           }
           <div class="two-col">
             <div>
-              <label class="field-label" for="i-name">Name</label>
-              <input kjInput id="i-name" class="cw-field mono" [value]="name()" (input)="nameEdited.set(true); name.set($any($event.target).value)" />
+              <label class="o-label field-label" for="i-name">Name</label>
+              <input kjInput id="i-name" class="o-input o-input--mono" [value]="name()" (input)="nameEdited.set(true); name.set($any($event.target).value)" />
             </div>
             <div>
-              <label class="field-label" id="i-region-l">Region</label>
+              <label class="o-label field-label" id="i-region-l">Region</label>
               <kj-select aria-labelledby="i-region-l" [value]="region()" (valueChange)="region.set($any($event))">
                 @for (r of regions(); track r) {
                   <kj-option [value]="r" [kjLabel]="r">{{ r }}</kj-option>
@@ -169,7 +168,7 @@ export function normalizeCode(raw: string): string {
           }
           @if (store.sshKeys().length > 0) {
             <div class="d-ssh" aria-label="SSH keys">
-              <span class="field-label">SSH · optional, keys only</span>
+              <span class="o-label field-label">SSH · optional, keys only</span>
               @for (k of store.sshKeys(); track k.id) {
                 <label><kj-checkbox size="sm" [checked]="sshPick().includes(k.id)" (checkedChange)="pickSsh(k.id, $event)" /><span>{{ k.name }}</span><span class="mono faint small trunc">{{ k.fingerprint }}</span></label>
               }
@@ -182,10 +181,10 @@ export function normalizeCode(raw: string): string {
           @if (createError(); as e) { <div class="err-line" role="alert">{{ e }}</div> }
           <div class="row-end">
             <kj-button kjVariant="default" [kjDisabled]="!chosen() || !validName()" [kjLoading]="submitting()" (click)="create()">
-              <i kjIcon="cloud" class="ico-13"></i>Create {{ name() }} · {{ chosen() ? shownMonthly(chosen()!.display, chosen()!.total_cents, chosen()!.currency) : '' }}
+              <orr-icon name="cloud" size="sm" />Create {{ name() }} · {{ chosen() ? shownMonthly(chosen()!.display, chosen()!.total_cents, chosen()!.currency) : '' }}
             </kj-button>
           </div>
-          @if (!validName() && name()) { <div class="err-line">Use a–z, 0–9 and “-”, up to 48 characters, like <code class="cw-code">cloud-orrery-2</code>.</div> }
+          @if (!validName() && name()) { <div class="err-line">Use a–z, 0–9 and “-”, up to 48 characters, like <code>cloud-orrery-2</code>.</div> }
         } @else {
           <ol class="steps" aria-label="Provisioning">
             @for (s of steps(); track $index) {
@@ -199,7 +198,7 @@ export function normalizeCode(raw: string): string {
           @if (ready()) {
             <div class="row-gap">
               <kj-button kjVariant="default" [routerLink]="instance()?.machine_id ? ['/machines', instance()!.machine_id] : ['/machines']">Open {{ instance()?.name }}</kj-button>
-              <kj-button kjVariant="outline" (click)="ui.openNewSession({ machine: instance()?.machine_id ?? undefined })"><i kjIcon="plus" class="ico-13"></i>New session on it</kj-button>
+              <kj-button kjVariant="outline" (click)="ui.openNewSession({ machine: instance()?.machine_id ?? undefined })"><orr-icon name="plus" size="sm" />New session on it</kj-button>
             </div>
           }
         }

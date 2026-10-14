@@ -2,17 +2,16 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { Router } from "@angular/router";
 import {
   KjButtonComponent,
-  KjButtonGroupComponent,
   KjOptionComponent,
   KjPasswordInputComponent,
   KjSelectComponent,
-  KjSkeletonComponent,
   KjTabComponent,
   KjTabListComponent,
   KjTabsComponent,
   KjToggleComponent,
 } from "@kouji-ui/components";
-import { KjIconDirective, KjInput, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
+import { KjInput, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
+import { OrrBadgeComponent, OrrIconComponent, OrrSegComponent, OrrSkeletonComponent, OrrToolBadgeComponent, type SegOption } from "@orrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { ConfigKey, ConfigLayer } from "../api/types";
@@ -22,7 +21,6 @@ import { extensionKeyLine, pendingChanges, pendingDiff, pendingLabel, pendingWri
 import { CloudStore } from "../state/cloud.store";
 import { Toasts } from "../state/toasts";
 import { UiStore } from "../state/ui.store";
-import { ClaudeMarkComponent } from "../ui/dot.component";
 
 /** The selector's value for the user layer (every machine). */
 export const USER_LAYER = "__user__";
@@ -45,10 +43,8 @@ const TABS: { id: Tab; label: string }[] = [
 @Component({
   selector: "cw-extensions-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
+  imports: [OrrBadgeComponent, OrrSegComponent, OrrSkeletonComponent, OrrIconComponent, OrrToolBadgeComponent, 
     KjButtonComponent,
-    KjButtonGroupComponent,
-    KjSkeletonComponent,
     KjInput,
     KjTooltipContent,
     KjTooltipTrigger,
@@ -59,15 +55,13 @@ const TABS: { id: Tab; label: string }[] = [
     KjTabListComponent,
     KjTabComponent,
     KjToggleComponent,
-    KjIconDirective,
-    ClaudeMarkComponent,
   ],
   host: { class: "page" },
   template: `
     <div class="page-head">
       <div class="head-text">
         <h1>Extensions &amp; agents</h1>
-        <p>What runs on a machine. Every change writes that machine's <code class="cw-code">~/.orrery/config.toml</code>; editing it by hand does the same.</p>
+        <p>What runs on a machine. Every change writes that machine's <code>~/.orrery/config.toml</code>; editing it by hand does the same.</p>
       </div>
       <div class="head-actions">
         <div class="machine-select">
@@ -93,24 +87,24 @@ const TABS: { id: Tab; label: string }[] = [
       <div class="ext-main">
         @if (!layerReady()) {
           <div class="cw-card list-card skel-list" aria-busy="true" aria-label="Loading the machine's configuration">
-            @for (i of [1, 2, 3, 4]; track i) { <div class="ext-row"><kj-skeleton kjSkeletonShape="text-block" [kjLines]="3" /></div> }
+            @for (i of [1, 2, 3, 4]; track i) { <div class="ext-row"><orr-skeleton [lines]="3" /></div> }
           </div>
         } @else {
           @switch (tab()) {
             @case ("extensions") {
               <section class="cw-card list-card" aria-label="Extensions">
                 <div class="lc-toolbar">
-                  <input kjInput class="cw-field search-field" aria-label="Search" placeholder="Search installed and available" [value]="extQuery()" (input)="extQuery.set($any($event.target).value)" />
+                  <input kjInput class="o-input search-field" aria-label="Search" placeholder="Search installed and available" [value]="extQuery()" (input)="extQuery.set($any($event.target).value)" />
                   <span class="install-tip" kjTooltipTrigger #installTip="kjTooltipTrigger">
-                    <kj-button kjVariant="outline" (click)="copyInstall()"><i kjIcon="plus" class="ico-13"></i>Install from a source</kj-button>
+                    <kj-button kjVariant="outline" (click)="copyInstall()"><orr-icon name="plus" size="sm" />Install from a source</kj-button>
                   </span>
-                  <kj-tooltip-content [kjFor]="installTip" kjSide="bottom" kjAlign="end">Installing runs on the machine: <code class="cw-code">orrery install &lt;source&gt;</code>. Click to copy it.</kj-tooltip-content>
+                  <kj-tooltip-content [kjFor]="installTip" kjSide="bottom" kjAlign="end">Installing runs on the machine: <code>orrery install &lt;source&gt;</code>. Click to copy it.</kj-tooltip-content>
                 </div>
                 @for (e of extRows(); track e.id) {
                   <div class="ext-row" [class.changed]="e.changed">
                     <div class="ext-text">
                       <div class="ext-title"><b>{{ e.id }}</b><span class="mono faint">{{ e.ver }}</span>
-                        @if (e.changed) { <span class="tag-accent">changed</span> }
+                        @if (e.changed) { <orr-badge tone="accent">changed</orr-badge> }
                       </div>
                       <span class="muted">{{ e.desc }}</span>
                       <span class="mono faint">{{ e.keyLine }}</span>
@@ -122,7 +116,7 @@ const TABS: { id: Tab; label: string }[] = [
                   @if (extQuery()) {
                     <div class="tc-empty">Nothing matches “{{ extQuery() }}”.</div>
                   } @else {
-                    <div class="tc-empty">{{ target() === USER ? 'No machine has reported its extensions yet.' : targetName() + ' has not reported its extensions yet: its node sends them when it registers and with every heartbeat.' }} Install one on the machine with <code class="cw-code">orrery install &lt;source&gt;</code>.</div>
+                    <div class="tc-empty">{{ target() === USER ? 'No machine has reported its extensions yet.' : targetName() + ' has not reported its extensions yet: its node sends them when it registers and with every heartbeat.' }} Install one on the machine with <code>orrery install &lt;source&gt;</code>.</div>
                   }
                 }
               </section>
@@ -131,7 +125,7 @@ const TABS: { id: Tab; label: string }[] = [
               <section class="agent-grid" aria-label="Agents">
                 @for (a of agentList(); track a.name) {
                   <article class="cw-card agent-card">
-                    <div class="ag-head"><cw-claude /><b>{{ a.name }}</b><span class="mono muted push">{{ a.model ?? 'default model' }}</span></div>
+                    <div class="ag-head"><orr-tool-badge tool="claude" [size]="14" /><b>{{ a.name }}</b><span class="mono muted push">{{ a.model ?? 'default model' }}</span></div>
                     <span class="ag-desc">{{ a.prompt ?? 'No prompt set.' }}</span>
                     <div class="ag-kv">
                       <span class="k">Tools</span><span class="mono v">{{ a.tools.length ? a.tools.join(' · ') : 'all tools' }}</span>
@@ -139,8 +133,8 @@ const TABS: { id: Tab; label: string }[] = [
                     </div>
                     @if (editingAgent() === a.name) {
                       <div class="ag-edit">
-                        <label class="field-label" [attr.for]="'ag-model-' + a.name">Model · agents.{{ a.name }}.model</label>
-                        <input kjInput class="cw-field mono" [id]="'ag-model-' + a.name" [value]="agentModel()" (input)="agentModel.set($any($event.target).value)" placeholder="provider/model" />
+                        <label class="o-label field-label" [attr.for]="'ag-model-' + a.name">Model · agents.{{ a.name }}.model</label>
+                        <input kjInput class="o-input o-input--mono" [id]="'ag-model-' + a.name" [value]="agentModel()" (input)="agentModel.set($any($event.target).value)" placeholder="provider/model" />
                         <div class="row-gap">
                           <kj-button kjVariant="default" (click)="saveAgent(a)">Save to {{ targetName() }}</kj-button>
                           <kj-button kjVariant="ghost" (click)="editingAgent.set(null)">Cancel</kj-button>
@@ -154,13 +148,13 @@ const TABS: { id: Tab; label: string }[] = [
                     }
                   </article>
                 } @empty {
-                  <div class="tc-empty">No agents on {{ targetName() }}. Add one by hand as <code class="cw-code">[agents.&lt;name&gt;]</code> in its <code class="cw-code">config.toml</code>.</div>
+                  <div class="tc-empty">No agents on {{ targetName() }}. Add one by hand as <code>[agents.&lt;name&gt;]</code> in its <code>config.toml</code>.</div>
                 }
               </section>
             }
             @case ("providers") {
               <section class="cw-card list-card" aria-label="Providers">
-                <div class="prov-intro"><i kjIcon="key" class="ico-13"></i><span>Set a provider once here and it is synced into <code class="cw-code">config.toml</code> on every machine you own ({{ syncedList() || 'none online' }}). Keys are stored encrypted and only ever sent to your machines, never through the relay.</span></div>
+                <div class="prov-intro"><orr-icon name="key" size="sm" /><span>Set a provider once here and it is synced into <code>config.toml</code> on every machine you own ({{ syncedList() || 'none online' }}). Keys are stored encrypted and only ever sent to your machines, never through the relay.</span></div>
                 @for (p of providerRows(); track p.def.id) {
                   <div class="prov" [attr.data-provider]="p.def.id">
                     <div class="prov-row">
@@ -179,20 +173,20 @@ const TABS: { id: Tab; label: string }[] = [
                       <div class="prov-edit">
                         <div class="two-col">
                           <div>
-                            <label class="field-label" [attr.for]="'pk-' + p.def.id">{{ p.def.auth }}</label>
+                            <label class="o-label field-label" [attr.for]="'pk-' + p.def.id">{{ p.def.auth }}</label>
                             @if (p.def.field === 'apiKey') {
                               <kj-password-input class="key-field" [id]="'pk-' + p.def.id" [kjPlaceholder]="p.def.placeholder" [(kjValue)]="provKey" [kjShowToggle]="false" kjAutocomplete="off" />
                             } @else {
-                              <input kjInput class="cw-field mono" [id]="'pk-' + p.def.id" [placeholder]="p.def.placeholder" [value]="provKey()" (input)="provKey.set($any($event.target).value)" />
+                              <input kjInput class="o-input o-input--mono" [id]="'pk-' + p.def.id" [placeholder]="p.def.placeholder" [value]="provKey()" (input)="provKey.set($any($event.target).value)" />
                             }
                           </div>
                           <div>
-                            <label class="field-label" [attr.for]="'pm-' + p.def.id">Default model</label>
-                            <input kjInput class="cw-field mono" [id]="'pm-' + p.def.id" [value]="provModel()" (input)="provModel.set($any($event.target).value)" />
+                            <label class="o-label field-label" [attr.for]="'pm-' + p.def.id">Default model</label>
+                            <input kjInput class="o-input o-input--mono" [id]="'pm-' + p.def.id" [value]="provModel()" (input)="provModel.set($any($event.target).value)" />
                           </div>
                         </div>
                         <div class="row-gap wrap">
-                          <kj-button kjVariant="default" [kjDisabled]="!provKey().trim()" [kjLoading]="saving()" (click)="saveProvider(p.def, 'cloud')"><i kjIcon="cloud" class="ico-13"></i>Save in Orrery Cloud · sync to every machine</kj-button>
+                          <kj-button kjVariant="default" [kjDisabled]="!provKey().trim()" [kjLoading]="saving()" (click)="saveProvider(p.def, 'cloud')"><orr-icon name="cloud" size="sm" />Save in Orrery Cloud · sync to every machine</kj-button>
                           @if (target() !== USER) {
                             <kj-button kjVariant="outline" [kjDisabled]="!provKey().trim()" (click)="saveProvider(p.def, 'machine')">Save on {{ targetName() }} only</kj-button>
                           }
@@ -212,11 +206,7 @@ const TABS: { id: Tab; label: string }[] = [
                       <b>{{ p.label }}</b>
                       <span class="mono faint">{{ p.key }} = "{{ p.value }}"</span>
                     </div>
-                    <kj-button-group class="seg" [kjAriaLabel]="p.label">
-                      @for (v of permValues; track v) {
-                        <kj-button kjVariant="segmented" [kjPressed]="p.value === v" (click)="setPermission(p.key, v)">{{ v }}</kj-button>
-                      }
-                    </kj-button-group>
+                    <orr-seg [label]="p.label" [options]="permOptions" [value]="p.value" (valueChange)="setPermission(p.key, $any($event))" />
                   </div>
                 }
                 <div class="perm-note">Changes leave a session by git, exactly as on your own computer: commit and push follow these keys. Ask sends a consent prompt to every screen with the session open; the first answer wins.</div>
@@ -238,7 +228,7 @@ const TABS: { id: Tab; label: string }[] = [
             </div>
           } @else {
             <span class="eyebrow small">No unsaved changes</span>
-            <p class="muted lh">Toggle an extension to see the exact <code class="cw-code">config.toml</code> change before it is saved.</p>
+            <p class="muted lh">Toggle an extension to see the exact <code>config.toml</code> change before it is saved.</p>
           }
         </aside>
       }
@@ -256,7 +246,7 @@ export class ExtensionsPage {
   private readonly ui = inject(UiStore);
   private readonly api = inject(CloudApi);
   private readonly toasts = inject(Toasts);
-  protected readonly permValues: PermissionValue[] = ["ask", "allow", "deny"];
+  protected readonly permOptions: SegOption[] = (["ask", "allow", "deny"] as PermissionValue[]).map((v) => ({ value: v, label: v }));
 
   /** Installing runs on the machine (`orrery install <source>`): copy the command. */
   protected copyInstall(): void {

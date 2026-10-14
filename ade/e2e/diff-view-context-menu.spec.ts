@@ -70,8 +70,8 @@ async function openDiff(page: Page, mode: "tree" | "flat"): Promise<void> {
 }
 
 const menu = (page: Page) => page.locator(".menu-panel");
-const row = (page: Page, name: string) => page.locator("app-diff-view .o-changes__row:not(.o-changes__row--dir)", { hasText: name });
-const dirRow = (page: Page, name: string) => page.locator("app-diff-view .o-changes__row--dir", { hasText: name });
+const row = (page: Page, name: string) => page.locator("app-diff-view .diff-file", { hasText: name });
+const dirRow = (page: Page, name: string) => page.locator("app-diff-view .diff-dir", { hasText: name });
 const calls = (page: Page) => page.evaluate("window.__calls");
 
 /** Fill the menu's name field and confirm with OK. */

@@ -6,7 +6,7 @@ import { agents, extensionStates, keyMap, merged, mergedInventory, permission, p
 import { ago, money, monthly, shortDate } from "../src/app/lib/format";
 import { filterPalette, moveActive, paletteItems } from "../src/app/lib/palette";
 import { extensionKeyLine, pendingChanges, pendingDiff, pendingLabel, pendingWrites } from "../src/app/lib/pending";
-import { byRepo, instancesLabel, machineView, onlineLabel, sessionView } from "../src/app/lib/views";
+import { byRepo, dotPulses, instancesLabel, machineView, onlineLabel, orrDot, sessionView } from "../src/app/lib/views";
 import { nextInstanceName, normalizeCode, stepIndex } from "../src/app/pages/add-machine.page";
 import { providerKeyLine } from "../src/app/pages/extensions.page";
 import { splitSessions } from "../src/app/pages/home.page";
@@ -198,6 +198,14 @@ describe("view models", () => {
       ["narut-desktop", true, false, "repo already there"],
       ["cloud-orrery-1", false, true, "will clone it"],
     ]);
+  });
+});
+
+describe("status dot (@orrery/ui orr-dot)", () => {
+  it("maps every Cloud state onto an orr-dot state; running and waiting pulse", () => {
+    const all = ["online", "needs", "offline", "running", "waiting", "done", "failed", "idle", "hibernated"] as const;
+    expect(all.map(orrDot)).toEqual(["online", "waiting", "offline", "running", "waiting", "done", "blocked", "idle", "offline"]);
+    expect(all.filter(dotPulses)).toEqual(["needs", "running", "waiting"]);
   });
 });
 

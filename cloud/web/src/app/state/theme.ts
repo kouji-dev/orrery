@@ -4,10 +4,10 @@ export type ThemePref = "graphite" | "paper" | "system";
 
 const KEY = "orrery.cloud.theme";
 
-/** The kouji theme name for a resolved theme (ade/src/themes). */
-export function themeAttr(pref: ThemePref, prefersLight: boolean): "orrery" | "orrery-light" {
+/** The `data-theme` a preference resolves to (@orrery/styles: "graphite" | "paper"). */
+export function themeAttr(pref: ThemePref, prefersLight: boolean): "graphite" | "paper" {
   const light = pref === "paper" || (pref === "system" && prefersLight);
-  return light ? "orrery-light" : "orrery";
+  return light ? "paper" : "graphite";
 }
 
 /**
@@ -18,7 +18,7 @@ export function themeAttr(pref: ThemePref, prefersLight: boolean): "orrery" | "o
 @Injectable({ providedIn: "root" })
 export class ThemeService {
   readonly pref = signal<ThemePref>(read());
-  /** The resolved theme, for components that take one (`@orrery/chat` pins its palette to it). */
+  /** The resolved theme (also the page's `data-theme`). */
   readonly resolved = signal<"graphite" | "paper">("graphite");
   private readonly media = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: light)") : null;
 
@@ -39,14 +39,13 @@ export class ThemeService {
 
   private apply(): void {
     if (typeof document === "undefined") {
-      this.resolved.set(themeAttr(this.pref(), false) === "orrery" ? "graphite" : "paper");
+      this.resolved.set(themeAttr(this.pref(), false));
       return;
     }
     const attr = themeAttr(this.pref(), !!this.media?.matches);
     document.documentElement.setAttribute("data-theme", attr);
-    this.resolved.set(attr === "orrery" ? "graphite" : "paper");
-    document.body?.setAttribute("data-orrery-theme", this.resolved());
-    // The browser chrome takes the panel colour of the theme just applied (tokens.css --panel).
+    this.resolved.set(attr);
+    // The browser chrome takes the panel colour of the theme just applied (@orrery/styles --panel).
     const panel = getComputedStyle(document.documentElement).getPropertyValue("--panel").trim();
     if (panel) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", panel);
   }

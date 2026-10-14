@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
 import { Router } from "@angular/router";
-import { KjButtonComponent, KjDialogComponent, KjDialogRef } from "@kouji-ui/components";
-import { KjIconDirective, KjInput } from "@kouji-ui/core";
+import { KjButtonComponent, KjDialogRef } from "@kouji-ui/components";
+import { KjInput } from "@kouji-ui/core";
+import { OrrDialogFootDirective, OrrDialogShellComponent } from "@orrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import { closeSummary, confirmMatches, confirmWord, failureLine } from "../lib/close-account";
@@ -17,54 +18,42 @@ import { Toasts } from "../state/toasts";
 @Component({
   selector: "cw-close-account-dialog",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KjDialogComponent, KjButtonComponent, KjIconDirective, KjInput],
-  host: { role: "alertdialog", "aria-modal": "true", "aria-labelledby": "ca-title", "aria-describedby": "ca-what" },
+  imports: [OrrDialogShellComponent, OrrDialogFootDirective, KjButtonComponent, KjInput],
+  host: { role: "alertdialog", "aria-modal": "true", "aria-label": "Close your account", "aria-describedby": "ca-what" },
   template: `
-    <kj-dialog-shell>
-      <form class="kj-dialog close-account" (submit)="$event.preventDefault(); close()">
-        <div class="ns-head">
-          <span class="ns-ico danger"><i kjIcon="alert-triangle" class="ico-15"></i></span>
-          <div class="ns-title">
-            <b id="ca-title">Close your account</b>
-            <span>This cannot be undone.</span>
-          </div>
-          <kj-button class="ns-close" kjVariant="ghost" kjSize="icon" kjAriaLabel="Cancel" (click)="cancel()"><i kjIcon="x" class="ico-14"></i></kj-button>
-        </div>
+    <orr-dialog-shell heading="Close your account" sub="This cannot be undone." icon="alert" tone="danger" size="sm" closeLabel="Cancel">
+      <div id="ca-what" class="o-field">
+        <span class="o-label">This deletes</span>
+        <ul class="ca-list">
+          @for (l of lines(); track l) { <li>{{ l }}</li> }
+        </ul>
+        <p class="ca-note">Code on your own computers is untouched. Database backups keep a copy for up to 14 days; invoices stay with Stripe as the law requires (<a href="/legal/privacy" target="_blank" rel="noopener">Privacy notice</a> §5).</p>
+      </div>
 
-        <div id="ca-what" class="ca-what">
-          <span class="field-label">This deletes</span>
-          <ul class="ca-list">
-            @for (l of lines(); track l) { <li>{{ l }}</li> }
-          </ul>
-          <p class="small muted lh">Code on your own computers is untouched. Database backups keep a copy for up to 14 days; invoices stay with Stripe as the law requires (<a href="/legal/privacy" target="_blank" rel="noopener">Privacy notice</a> §5).</p>
-        </div>
+      <div class="o-field">
+        <label class="o-label" for="ca-confirm">Type <b class="mono word-confirm">{{ word() }}</b> to confirm</label>
+        <input
+          kjInput
+          id="ca-confirm"
+          class="o-input o-input--mono"
+          autocomplete="off"
+          spellcheck="false"
+          autocapitalize="off"
+          [attr.placeholder]="word()"
+          [value]="typed()"
+          (input)="typed.set($any($event.target).value)"
+          (keydown.enter)="$event.preventDefault(); close()"
+        />
+      </div>
 
-        <div>
-          <label class="field-label" for="ca-confirm">Type <b class="ink mono">{{ word() }}</b> to confirm</label>
-          <input
-            kjInput
-            id="ca-confirm"
-            class="cw-field mono"
-            autocomplete="off"
-            spellcheck="false"
-            autocapitalize="off"
-            [attr.placeholder]="word()"
-            [value]="typed()"
-            (input)="typed.set($any($event.target).value)"
-          />
-        </div>
+      @if (error(); as e) {
+        <div class="o-banner o-banner--error ns-error" role="alert">{{ e }}</div>
+      }
 
-        @if (error(); as e) {
-          <div class="ns-error" role="alert">{{ e }}</div>
-        }
-
-        <div class="ns-foot">
-          <span class="ns-hint">Instances and billing stop at once.</span>
-          <kj-button kjVariant="ghost" (click)="cancel()">Cancel</kj-button>
-          <kj-button kjVariant="danger-soft" kjType="submit" [kjDisabled]="!ok()" [kjLoading]="busy()">Close account</kj-button>
-        </div>
-      </form>
-    </kj-dialog-shell>
+      <span orrDialogFoot class="meta">Instances and billing stop at once.</span>
+      <kj-button orrDialogFoot kjVariant="outline" (click)="cancel()">Cancel</kj-button>
+      <kj-button orrDialogFoot kjVariant="danger-soft" [kjDisabled]="!ok()" [kjLoading]="busy()" (click)="close()">Close account</kj-button>
+    </orr-dialog-shell>
   `,
 })
 export class CloseAccountDialogComponent {

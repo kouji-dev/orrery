@@ -75,13 +75,13 @@ test("no Preview for non-previewable or deleted files", async ({ page }) => {
   await openDiff(page);
 
   // a .ts file: header actions stay, Preview does not appear
-  await page.locator(".o-changes__row:not(.o-changes__row--dir)", { hasText: "example.ts" }).click();
+  await page.locator(".diff-file", { hasText: "example.ts" }).click();
   await expect(page.locator(".diff-head-path")).toContainText("src/example.ts");
   await expect(page.locator(".diff-head").getByRole("button", { name: "Annotate" })).toBeVisible();
   await expect(previewBtn(page)).toHaveCount(0);
 
   // a deleted .md file: nothing in the worktree to render
-  await page.locator(".o-changes__row:not(.o-changes__row--dir)", { hasText: "old.md" }).click();
+  await page.locator(".diff-file", { hasText: "old.md" }).click();
   await expect(page.locator(".diff-head-path")).toContainText("docs/old.md");
   await expect(previewBtn(page)).toHaveCount(0);
 });

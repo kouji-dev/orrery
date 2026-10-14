@@ -113,10 +113,10 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
               <span style="position:absolute;left:0;right:0;top:0;height:var(--sp-1);background:var(--ui-ind)"></span>
             }
             @if (dz === 'before') {
-              <span style="position:absolute;left:-1px;top:4px;bottom:4px;width:round(calc(3px * var(--density)), 1px);border-radius:2px;background:var(--ui-fill)"></span>
+              <span style="position:absolute;left:-1px;top:4px;bottom:4px;width:3px;border-radius:2px;background:var(--ui-fill)"></span>
             }
             @if (dz === 'after') {
-              <span style="position:absolute;right:-1px;top:4px;bottom:4px;width:round(calc(3px * var(--density)), 1px);border-radius:2px;background:var(--ui-fill)"></span>
+              <span style="position:absolute;right:-1px;top:4px;bottom:4px;width:3px;border-radius:2px;background:var(--ui-fill)"></span>
             }
             @if (dz === 'merge') {
               <span style="position:absolute;inset:0;background:var(--ui-sel);pointer-events:none"></span>
@@ -253,21 +253,21 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
   styles: [
     `
       /* T00 header. Every control is an .o-* class of @orrery/styles; only this bar's own layout lives here. */
-      .tb-crumb { display: flex; align-items: center; gap: var(--sp-4); flex: 1; min-width: 0; overflow: hidden; padding: 0 round(calc(14px * var(--density)), 1px); color: var(--ink-3); font-size: var(--fs-meta); white-space: nowrap; }
+      .tb-crumb { display: flex; align-items: center; gap: var(--sp-4); flex: 1; min-width: 0; overflow: hidden; padding: 0 14px; color: var(--ink-3); font-size: var(--fs-meta); white-space: nowrap; }
       .tb-mode { flex: none; display: inline-flex; align-items: center; padding: var(--sp-1) var(--sp-3); border: 1px solid var(--ui-line); border-radius: 4px; color: var(--ui-ink); font: var(--fs-micro) / 1 var(--font-mono); }
       .tb-sep { margin: 0 1px; color: var(--ink-4); }
-      .tb-nav { display: flex; align-items: center; gap: round(calc(7px * var(--density)), 1px); padding: 0 var(--sp-6); flex: 0 1 auto; min-width: 0; }
-      .tb-nav .o-btn-group--sm { height: round(calc(26px * var(--density)), 1px); }
-      .tb-nav .o-btn-group > .o-btn { width: round(calc(27px * var(--density)), 1px); height: round(calc(24px * var(--density)), 1px); padding: 0; }
-      .tb-right { display: flex; align-items: center; justify-content: flex-end; gap: round(calc(7px * var(--density)), 1px); padding: 0 var(--sp-6); flex: none; border-left: 1px solid var(--hair); }
+      .tb-nav { display: flex; align-items: center; gap: 7px; padding: 0 var(--sp-6); flex: 0 1 auto; min-width: 0; }
+      .tb-nav .o-btn-group--sm { height: 26px; }
+      .tb-nav .o-btn-group > .o-btn { width: 27px; height: 24px; padding: 0; }
+      .tb-right { display: flex; align-items: center; justify-content: flex-end; gap: 7px; padding: 0 var(--sp-6); flex: none; border-left: 1px solid var(--hair); }
       .tb-face { --seg-px: var(--sp-4); }
       .tb-face .o-seg__opt { gap: var(--sp-3); }
-      .tb-ctl { height: round(calc(30px * var(--density)), 1px); }
-      .tb-ctl > .o-btn { position: relative; width: round(calc(33px * var(--density)), 1px); height: round(calc(28px * var(--density)), 1px); padding: 0; }
-      .tb-ctl > .tb-run { width: round(calc(37px * var(--density)), 1px); }
+      .tb-ctl { height: 30px; }
+      .tb-ctl > .o-btn { position: relative; width: 33px; height: 28px; padding: 0; }
+      .tb-ctl > .tb-run { width: 37px; }
       /* the update / restart dot on Extensions and Settings */
-      .tb-dot { position: absolute; top: 6px; right: 6px; width: round(calc(6px * var(--density)), 1px); height: round(calc(6px * var(--density)), 1px); border-radius: 50%; background: var(--sem-attn); box-shadow: 0 0 7px -1px var(--sem-attn); pointer-events: none; }
-      .tab-x { width: round(calc(18px * var(--density)), 1px); height: round(calc(18px * var(--density)), 1px); padding: 0; margin-left: var(--sp-1); border-radius: 3px; }
+      .tb-dot { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--sem-attn); box-shadow: 0 0 7px -1px var(--sem-attn); pointer-events: none; }
+      .tab-x { width: 18px; height: 18px; padding: 0; margin-left: var(--sp-1); border-radius: 3px; }
       .tcg-scrim { z-index: 80; }
       .tcg-path { font-family: var(--font-mono); color: var(--ink-2); overflow-wrap: anywhere; }
     `,

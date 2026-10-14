@@ -3,21 +3,21 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { Router } from "@angular/router";
 import {
   KjButtonComponent,
-  KjButtonGroupComponent,
   KjDialogService,
   KjOptionComponent,
   KjSelectComponent,
   KjTextareaComponent,
   KjToggleComponent,
 } from "@kouji-ui/components";
-import { KjIconDirective, KjInput } from "@kouji-ui/core";
+import { KjInput } from "@kouji-ui/core";
+import { OrrDotComponent, OrrIconComponent, OrrSegComponent } from "@orrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { Token } from "../api/types";
 import { NOTIFY, QUIET } from "../lib/catalog";
 import { boolKey, keyMap } from "../lib/config";
 import { ago, shortDate, shownMonthly } from "../lib/format";
-import { totalMonthly } from "../lib/views";
+import { totalMonthly, dotPulses, orrDot } from "../lib/views";
 import { CloseAccountDialogComponent } from "../shell/close-account.component";
 import { CloudStore } from "../state/cloud.store";
 import { LayoutService } from "../state/layout";
@@ -25,7 +25,6 @@ import { Pwa } from "../state/pwa";
 import { type ThemePref, ThemeService } from "../state/theme";
 import { Toasts } from "../state/toasts";
 import { UiStore } from "../state/ui.store";
-import { DotComponent } from "../ui/dot.component";
 
 /** The quiet-hours key the phone's toggle writes (design/PhoneApp-14). */
 export const QUIET_KEY = QUIET.key;
@@ -69,26 +68,25 @@ export function validTime(t: string): boolean {
 @Component({
   selector: "cw-settings-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
+  imports: [OrrSegComponent, 
+    OrrIconComponent,
+    OrrDotComponent,
     NgTemplateOutlet,
     KjButtonComponent,
     KjToggleComponent,
-    KjButtonGroupComponent,
     KjInput,
     KjSelectComponent,
     KjOptionComponent,
     KjTextareaComponent,
-    KjIconDirective,
-    DotComponent,
   ],
   host: { class: "page" },
   template: `
     <ng-template #quietTimes>
       <div class="quiet-times">
         <label class="small muted" for="q-start">From</label>
-        <input kjInput id="q-start" class="cw-field mono time-field" type="time" [value]="quietStart()" (change)="quietStart.set($any($event.target).value)" />
+        <input kjInput id="q-start" class="o-input o-input--mono time-field" type="time" [value]="quietStart()" (change)="quietStart.set($any($event.target).value)" />
         <label class="small muted" for="q-end">to</label>
-        <input kjInput id="q-end" class="cw-field mono time-field" type="time" [value]="quietEnd()" (change)="quietEnd.set($any($event.target).value)" />
+        <input kjInput id="q-end" class="o-input o-input--mono time-field" type="time" [value]="quietEnd()" (change)="quietEnd.set($any($event.target).value)" />
         <kj-button kjVariant="outline" [kjDisabled]="!quietDirty() || !validTime(quietStart()) || !validTime(quietEnd())" [kjLoading]="savingQuiet()" (click)="saveQuiet()">Save hours</kj-button>
       </div>
     </ng-template>
@@ -115,21 +113,17 @@ export function validTime(t: string): boolean {
           <kj-toggle appearance="switch" size="sm" ariaLabel="Quiet hours" [pressed]="quiet()" (pressedChange)="setNotify(QUIET_KEY, $event)" /></div>
         @if (quiet()) { <div class="p-pad"><ng-container [ngTemplateOutlet]="quietTimes" /></div> }
         <div class="p-eyebrow">Theme</div>
-        <kj-button-group class="seg p-seg" kjAriaLabel="Theme">
-          @for (t of themes; track t.id) {
-            <kj-button kjVariant="segmented" [kjPressed]="theme.pref() === t.id" (click)="theme.set(t.id)">{{ t.label }}</kj-button>
-          }
-        </kj-button-group>
+        <div class="p-seg"><orr-seg label="Theme" [options]="themeOptions" [value]="theme.pref()" (valueChange)="theme.set($any($event))" /></div>
         <div class="p-eyebrow">Instances &amp; billing</div>
         @for (m of instances(); track m.id) {
-          <div class="p-row inst"><cw-dot [state]="m.presence" /><span class="w500">{{ m.name }}</span><span class="push price-tag">{{ m.price }}</span></div>
+          <div class="p-row inst"><orr-dot [state]="dot(m.presence)" [pulse]="pulses(m.presence)" /><span class="w500">{{ m.name }}</span><span class="push price-tag">{{ m.price }}</span></div>
         }
         <div class="p-row small muted"><span>{{ nextInvoice() }}</span><span class="push mono ink">{{ monthlyLabel() }}</span></div>
         <div class="p-eyebrow">This device</div>
         <div class="p-row"><span class="muted">Relay</span><span class="push mono small ink2 trunc">{{ relayHost() }}</span></div>
         <div class="p-row"><span class="muted">Encryption</span><span class="push ink2">{{ secure() ? 'TLS to the relay' : 'no TLS (local)' }}</span></div>
         <div class="p-row"><span class="muted">Signed in</span><span class="push ink2 trunc">{{ signedInAs() }}</span></div>
-        <div class="p-pad"><kj-button kjVariant="danger-soft" class="full big" (click)="signOut()">Sign out of this device</kj-button></div>
+        <div class="p-pad"><button type="button" (click)="signOut()" class="o-btn o-btn--destructive o-btn--tap o-btn--block">Sign out of this device</button></div>
         <div class="p-eyebrow">Account</div>
         <div class="p-row legal-links"><a href="/legal/terms">Terms</a><a href="/legal/privacy">Privacy</a><a href="/legal/refunds">Refunds</a></div>
         <div class="p-row tall"><span class="grow col"><span>Close account</span><span class="p-sub">Destroys your instances, stops billing, deletes your data</span></span>
@@ -149,12 +143,12 @@ export function validTime(t: string): boolean {
             <div class="err-line" role="alert">The last invoice was not paid. Update your card so your instances keep running.</div>
           }
           @for (m of instances(); track m.id) {
-            <div class="set-row"><cw-dot [state]="m.presence" /><span class="w500">{{ m.name }}</span><span class="muted">{{ m.size }}</span><span class="push mono ink2">{{ m.price }}</span></div>
+            <div class="set-row"><orr-dot [state]="dot(m.presence)" [pulse]="pulses(m.presence)" /><span class="w500">{{ m.name }}</span><span class="muted">{{ m.size }}</span><span class="push mono ink2">{{ m.price }}</span></div>
           } @empty {
             <div class="set-row muted">No instances. Your own computers are free.</div>
           }
           <div class="set-row" aria-label="Card on file">
-            <i kjIcon="key" class="ico-15 muted"></i>
+            <orr-icon name="key" size="md" color="var(--ink-3)" />
             @if (store.billing()?.card; as c) {
               <span class="grow">{{ c.brand }} •••• {{ c.last4 }}</span><span class="muted small mono">exp {{ c.exp_month }}/{{ c.exp_year }}</span>
               <kj-button kjVariant="ghost" [kjLoading]="cardBusy()" (click)="addCard()">Replace</kj-button>
@@ -175,15 +169,15 @@ export function validTime(t: string): boolean {
           </div>
           <div class="set-line muted">
             <span>{{ nextInvoice() }}</span>
-            <kj-button kjVariant="outline" class="push" (click)="go('/add')"><i kjIcon="plus" class="ico-13"></i>Create an instance</kj-button>
+            <kj-button kjVariant="outline" class="kj-push" (click)="go('/add')"><orr-icon name="plus" size="sm" />Create an instance</kj-button>
           </div>
           <span class="small faint">Each instance is its provider's price plus the Orrery service, billed in EUR{{ store.displayCurrency() !== 'EUR' ? '; ' + store.displayCurrency() + ' figures are estimates at a fixed rate' : '' }}. Your own computers are free.</span>
         </section>
 
         <section class="cw-card set-card relay-card" aria-label="Relay">
           <span class="eyebrow small">Relay</span>
-          <div class="set-relay"><cw-dot [state]="store.reachable() ? 'online' : 'offline'" /><b class="w500 mono trunc">{{ relayHost() }}</b><span class="push mono small muted">{{ secure() ? 'TLS' : 'no TLS' }}@if (store.version(); as v) { · {{ v }}}</span></div>
-          <p class="muted lh">The relay carries one thing: each session's live stream, so every screen you open sees the same session. Configuration and keys go straight to your machines, never through it. Machines join it with <code class="cw-code">orrery node join {{ relayHost() }}</code>.</p>
+          <div class="set-relay"><orr-dot [state]="dot(store.reachable() ? 'online' : 'offline')" [pulse]="pulses(store.reachable() ? 'online' : 'offline')" /><b class="w500 trunc">{{ relayHost() }}</b><span class="push mono small muted">{{ secure() ? 'TLS' : 'no TLS' }}@if (store.version(); as v) { · {{ v }}}</span></div>
+          <p class="muted lh">The relay carries one thing: each session's live stream, so every screen you open sees the same session. Configuration and keys go straight to your machines, never through it. Machines join it with <code>orrery node join {{ relayHost() }}</code>.</p>
         </section>
 
         <section class="cw-card set-card tight" id="notifications" aria-label="Notifications">
@@ -193,7 +187,7 @@ export function validTime(t: string): boolean {
             @if (pwa.push() === 'on') {
               <kj-button kjVariant="ghost" (click)="pwa.disable()">Turn off</kj-button>
             } @else if (pwa.push() === 'off' || pwa.push() === 'busy') {
-              <kj-button kjVariant="outline" [kjLoading]="pwa.push() === 'busy'" (click)="pwa.enable()"><i kjIcon="bell" class="ico-13"></i>Turn on</kj-button>
+              <kj-button kjVariant="outline" [kjLoading]="pwa.push() === 'busy'" (click)="pwa.enable()"><orr-icon name="bell" size="sm" />Turn on</kj-button>
             }
           </div>
           @if (pwa.canInstall()) {
@@ -215,10 +209,10 @@ export function validTime(t: string): boolean {
 
         <section class="cw-card set-card tight" id="sign-in" aria-label="Sign-in and paired screens">
           <span class="eyebrow small">Sign-in &amp; paired screens</span>
-          <div class="set-row"><i kjIcon="user" class="ico-15 muted"></i><span>{{ signedInAs() }}</span><span class="push faint">magic link · passkeys soon</span></div>
+          <div class="set-row"><orr-icon name="user" size="md" color="var(--ink-3)" /><span>{{ signedInAs() }}</span><span class="push faint">magic link · passkeys soon</span></div>
           @for (t of screens(); track t.id) {
             <div class="set-row tall">
-              <i [kjIcon]="t.icon" class="ico-15 muted"></i>
+              <orr-icon [name]="t.icon" size="md" color="var(--ink-3)" />
               <div class="col grow"><span>{{ t.title }}</span><span class="small muted">{{ t.sub }}</span></div>
               @if (t.current) {
                 <kj-button kjVariant="ghost" (click)="signOut()">Sign out</kj-button>
@@ -233,17 +227,17 @@ export function validTime(t: string): boolean {
           <span class="eyebrow small">SSH keys · your instances</span>
           @for (k of store.sshKeys(); track k.id) {
             <div class="set-row tall">
-              <i kjIcon="key" class="ico-15 muted"></i>
+              <orr-icon name="key" size="md" color="var(--ink-3)" />
               <div class="col grow"><span>{{ k.name }}</span><span class="mono small faint trunc">{{ k.fingerprint }}</span></div>
               <kj-button kjVariant="ghost" (click)="removeKey(k.id, k.name)">Remove</kj-button>
             </div>
           } @empty {
             <div class="set-row muted">No keys. Instances accept no SSH at all until you add one and pick it on the instance.</div>
           }
-          <label class="field-label" for="ssh-new">Add a public key</label>
+          <label class="o-label field-label" for="ssh-new">Add a public key</label>
           <kj-textarea id="ssh-new" class="mono" [kjRows]="2" kjResize="none" kjPlaceholder="ssh-ed25519 AAAA… you@laptop" [kjValue]="newKey()" (input)="newKey.set($any($event.target).value)" />
           <div class="row-gap">
-            <kj-button kjVariant="outline" [kjDisabled]="!newKey().trim()" [kjLoading]="keyBusy()" (click)="addKey()"><i kjIcon="plus" class="ico-13"></i>Add key</kj-button>
+            <kj-button kjVariant="outline" [kjDisabled]="!newKey().trim()" [kjLoading]="keyBusy()" (click)="addKey()"><orr-icon name="plus" size="sm" />Add key</kj-button>
             <span class="small faint">Keys only, no passwords. Removing one takes it off every instance.</span>
           </div>
         </section>
@@ -251,7 +245,7 @@ export function validTime(t: string): boolean {
         <section class="cw-card set-card tight set-wide" id="account" aria-label="Account">
           <span class="eyebrow small">Account</span>
           <div class="set-row legal-links">
-            <i kjIcon="info" class="ico-15 muted"></i>
+            <orr-icon name="info" size="md" color="var(--ink-3)" />
             <a href="/legal/terms">Terms of Service</a><a href="/legal/privacy">Privacy notice</a><a href="/legal/refunds">Refund policy</a>
           </div>
           <div class="set-row tall">
@@ -264,6 +258,8 @@ export function validTime(t: string): boolean {
   `,
 })
 export class SettingsPage {
+  protected readonly dot = orrDot;
+  protected readonly pulses = dotPulses;
   /** `?card=added`: back from Stripe's page. */
   readonly card = input<string | undefined>(undefined);
 
@@ -277,10 +273,10 @@ export class SettingsPage {
   private readonly dialog = inject(KjDialogService);
   protected readonly QUIET_KEY = QUIET_KEY;
   protected readonly validTime = validTime;
-  protected readonly themes: { id: ThemePref; label: string }[] = [
-    { id: "graphite", label: "Graphite" },
-    { id: "paper", label: "Paper" },
-    { id: "system", label: "System" },
+  protected readonly themeOptions: { value: ThemePref; label: string }[] = [
+    { value: "graphite", label: "Graphite" },
+    { value: "paper", label: "Paper" },
+    { value: "system", label: "System" },
   ];
   /** The relay this account's machines join (`/me` → `relay.url`), else this origin. */
   protected readonly relayHost = computed(() => {

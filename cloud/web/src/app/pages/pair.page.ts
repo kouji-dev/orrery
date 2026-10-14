@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal, untracked } from "@angular/core";
 import { RouterLink } from "@angular/router";
 import { KjButtonComponent } from "@kouji-ui/components";
-import { KjIconDirective, KjInput } from "@kouji-ui/core";
+import { KjInput } from "@kouji-ui/core";
+import { OrrIconComponent, OrrMarkComponent } from "@orrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import { ago } from "../lib/format";
 import type { PairInfo } from "../api/types";
-import { MarkComponent } from "../ui/mark.component";
 import { normalizeCode } from "./add-machine.page";
 
 type Phase = "enter" | "checking" | "confirm" | "approved" | "denied" | "failed";
@@ -19,30 +19,30 @@ type Phase = "enter" | "checking" | "confirm" | "approved" | "denied" | "failed"
 @Component({
   selector: "cw-pair-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, KjButtonComponent, KjIconDirective, KjInput, MarkComponent],
+  imports: [OrrIconComponent, OrrMarkComponent, RouterLink, KjButtonComponent, KjInput],
   host: { class: "auth-page" },
   template: `
     <main class="auth-card cw-card" aria-labelledby="pair-title">
-      <div class="auth-brand"><cw-mark [size]="32" /><span class="word big"><span class="o">O</span>rrery</span><span class="sub">Cloud</span></div>
+      <div class="auth-brand"><orr-mark [size]="32" plate /><span class="word big"><span class="o">O</span>rrery</span><span class="sub">Cloud</span></div>
       <h1 id="pair-title">Pair a device</h1>
       @switch (phase()) {
         @case ("confirm") {
           @if (info(); as i) {
             <p class="muted lh">{{ i.kind === 'node' ? 'A machine' : 'A screen' }} wants to join your account:</p>
             <div class="pair-who">
-              <i [kjIcon]="i.kind === 'node' ? 'monitor' : 'phone'" class="ico-15 accent"></i>
+              <orr-icon [name]="i.kind === 'node' ? 'monitor' : 'phone'" size="md" color="var(--ui-ink)" />
               <div class="col"><b class="w500">{{ i.name }}</b><span class="small muted">{{ i.kind === 'node' ? 'machine' : 'client' }}@if (i.os) { · {{ i.os }}} · code <span class="mono">{{ code() }}</span></span></div>
             </div>
             <p class="small muted pair-origin">From {{ i.source_ip ?? 'an unknown address' }}, {{ ago(i.started_at) === 'now' ? 'just now' : ago(i.started_at) + ' ago' }}</p>
             <p class="small faint">Only approve a code you just saw on your own device, from where you are.</p>
             <div class="row-gap">
-              <kj-button kjVariant="default" [kjLoading]="busy()" (click)="decide(true)"><i kjIcon="check" class="ico-13"></i>Approve</kj-button>
+              <kj-button kjVariant="default" [kjLoading]="busy()" (click)="decide(true)"><orr-icon name="check" size="sm" />Approve</kj-button>
               <kj-button kjVariant="danger-soft" [kjDisabled]="busy()" (click)="decide(false)">Deny</kj-button>
             </div>
           }
         }
         @case ("approved") {
-          <div class="pair-done"><i kjIcon="check" class="ico-15 ok"></i><span><b class="w500">{{ info()?.name }}</b> is paired. It finishes on its own.</span></div>
+          <div class="pair-done"><orr-icon name="check" size="md" color="var(--sem-add)" /><span><b class="w500">{{ info()?.name }}</b> is paired. It finishes on its own.</span></div>
           <kj-button kjVariant="outline" routerLink="/machines">Open Machines</kj-button>
         }
         @case ("denied") {
@@ -53,7 +53,7 @@ type Phase = "enter" | "checking" | "confirm" | "approved" | "denied" | "failed"
           <p class="muted lh">Type the code your device printed.</p>
           <div class="row-gap">
             <label class="sr-only" for="pair-code">Device code</label>
-            <input kjInput id="pair-code" class="cw-field code-field" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH" [value]="code()" (input)="code.set(normalize($any($event.target).value))" (keydown.enter)="check()" />
+            <input kjInput id="pair-code" class="o-input o-input--lg code-field" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH" [value]="code()" (input)="code.set(normalize($any($event.target).value))" (keydown.enter)="check()" />
             <kj-button kjVariant="default" [kjDisabled]="code().length !== 9" [kjLoading]="phase() === 'checking'" (click)="check()">Continue</kj-button>
           </div>
           @if (phase() === 'failed') { <div class="err-line" role="alert">{{ error() }}</div> }

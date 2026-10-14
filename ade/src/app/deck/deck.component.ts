@@ -199,7 +199,7 @@ import { DeckService } from "./deck.service";
       .deck-untrusted { color: var(--st-waiting); }
       .deck-link { color: var(--ink-3); }
       .deck-link[data-state="disconnected"], .deck-link[data-state="refused"] { color: var(--sem-del); }
-      .deck-run { width: round(calc(26px * var(--density)), 1px); height: round(calc(24px * var(--density)), 1px); padding: 0; }
+      .deck-run { width: 26px; height: 24px; padding: 0; }
       .deck-tools { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-4); min-height: round(calc(34px * var(--density)), 1px); padding: 0 var(--sp-6); background: var(--panel); border-bottom: 1px solid var(--hair); flex: none; }
       .deck-conv { flex: 1; min-height: 0; display: flex; flex-direction: column; }
       .deck-conv > * { flex: 1; min-height: 0; }

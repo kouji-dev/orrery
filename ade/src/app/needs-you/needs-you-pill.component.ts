@@ -84,16 +84,16 @@ export function age(ts: number, now = Date.now()): string {
   styles: [
     `
       :host { display: contents; }
-      .ny-bell { position: relative; width: round(calc(27px * var(--density)), 1px); height: round(calc(27px * var(--density)), 1px); padding: 0; flex: none; }
-      .ny-badge { position: absolute; top: 3px; right: 3px; width: round(calc(7px * var(--density)), 1px); height: round(calc(7px * var(--density)), 1px); border-radius: 50%; background: var(--sem-del); border: 2px solid var(--panel); box-sizing: content-box; }
+      .ny-bell { position: relative; width: 27px; height: 27px; padding: 0; flex: none; }
+      .ny-badge { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--sem-del); border: 2px solid var(--panel); box-sizing: content-box; }
       .ny-scrim { position: fixed; inset: 0; z-index: 80; background: var(--scrim); }
       .ny-panel { position: fixed; top: 84px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 32px)); max-height: min(630px, calc(100vh - 120px)); z-index: 81; display: flex; flex-direction: column; overflow: hidden; padding: 0; }
-      .ny-head { display: flex; align-items: center; gap: round(calc(9px * var(--density)), 1px); padding: round(calc(10px * var(--density)), 1px) round(calc(14px * var(--density)), 1px); border-bottom: 1px solid var(--hair); flex: none; }
+      .ny-head { display: flex; align-items: center; gap: 9px; padding: 10px 14px; border-bottom: 1px solid var(--hair); flex: none; }
       .ny-title { color: var(--ink-3); font-size: var(--fs-badge); letter-spacing: 0.12em; text-transform: uppercase; }
       .ny-hint { margin-left: auto; color: var(--ink-4); font-size: var(--fs-badge); }
       .ny-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
       .ny-row { display: flex; align-items: center; gap: var(--sp-3); }
-      .ny-open { flex: 1; min-width: 0; min-height: round(calc(48px * var(--density)), 1px); }
+      .ny-open { flex: 1; min-width: 0; min-height: 48px; }
       .ny-verb { color: var(--ink-3); }
       .ny-acts { display: flex; gap: var(--sp-2); flex: none; padding-right: var(--sp-6); }
     `,

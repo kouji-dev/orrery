@@ -2,10 +2,6 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { NgTemplateOutlet } from "@angular/common";
 import { Router, RouterLink } from "@angular/router";
 import {
-  KjAlertActionsComponent,
-  KjAlertComponent,
-  KjAlertDescriptionComponent,
-  KjAlertTitleComponent,
   KjButtonComponent,
   KjCheckboxComponent,
   KjConfirmPopupActionComponent,
@@ -15,18 +11,16 @@ import {
   KjConfirmPopupContentComponent,
   KjConfirmPopupMessageComponent,
   KjConfirmPopupTriggerComponent,
-  KjSkeletonComponent,
 } from "@kouji-ui/components";
-import { KjIconDirective } from "@kouji-ui/core";
+import { OrrBadgeComponent, OrrDotComponent, OrrIconComponent, OrrSkeletonComponent } from "@orrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { Instance } from "../api/types";
-import type { MachineView } from "../lib/views";
+import { dotPulses, orrDot, type MachineView } from "../lib/views";
 import { CloudStore } from "../state/cloud.store";
 import { LayoutService } from "../state/layout";
 import { Toasts } from "../state/toasts";
 import { UiStore } from "../state/ui.store";
-import { DotComponent } from "../ui/dot.component";
 
 /**
  * Machines (design/CloudApp-01, -02): the needs-you banner, one card per
@@ -36,18 +30,11 @@ import { DotComponent } from "../ui/dot.component";
 @Component({
   selector: "cw-machines-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
+  imports: [OrrSkeletonComponent, OrrBadgeComponent, OrrIconComponent, OrrDotComponent, 
     NgTemplateOutlet,
     RouterLink,
     KjButtonComponent,
-    KjIconDirective,
-    DotComponent,
-    KjAlertComponent,
-    KjAlertTitleComponent,
-    KjAlertDescriptionComponent,
-    KjAlertActionsComponent,
     KjCheckboxComponent,
-    KjSkeletonComponent,
     KjConfirmPopupComponent,
     KjConfirmPopupTriggerComponent,
     KjConfirmPopupContentComponent,
@@ -76,16 +63,16 @@ import { DotComponent } from "../ui/dot.component";
           <div class="p-eyebrow">Sessions</div>
           @for (x of selSessions(); track x.key) {
             <a class="s-row" [routerLink]="['/sessions', x.machine, x.id]">
-              <cw-dot [state]="x.state" />
+              <orr-dot [state]="dot(x.state)" [pulse]="pulses(x.state)" />
               <span class="s-text"><span class="s-top"><b class="w500">{{ x.id }}</b><span class="st small" [attr.data-state]="x.state">{{ x.label }}</span></span>
                 <span class="s-prev">{{ x.title }}</span><span class="mono small faint">{{ x.repo }} · {{ x.agent }}</span></span>
-              <span class="mono small faint">{{ x.last }}</span><i kjIcon="chevron-right" class="ico-15 faint"></i>
+              <span class="mono small faint">{{ x.last }}</span><orr-icon name="chevron-right" size="md" color="var(--ink-4)" />
             </a>
           } @empty {
             <p class="p-empty">No sessions on this machine.</p>
           }
           @if (m.presence !== 'offline') {
-            <div class="p-pad"><kj-button kjVariant="outline" class="full big" (click)="ui.openNewSession({ machine: m.id, repo: m.repos[0] })">+ New session here</kj-button></div>
+            <div class="p-pad"><button type="button" (click)="ui.openNewSession({ machine: m.id, repo: m.repos[0] })" class="o-btn o-btn--outline o-btn--tap o-btn--block">+ New session here</button></div>
           }
         } @else {
           <div class="p-eyebrow">Yours</div>
@@ -94,22 +81,22 @@ import { DotComponent } from "../ui/dot.component";
           }
           @if (store.load() === 'loading' || store.load() === 'idle') {
             <div aria-busy="true" aria-label="Loading machines">
-              @for (i of [1, 2, 3]; track i) { <div class="s-row m-row skel-row"><kj-skeleton kjSkeletonShape="text-block" [kjLines]="2" /></div> }
+              @for (i of [1, 2, 3]; track i) { <div class="s-row m-row skel-row"><orr-skeleton [lines]="2" /></div> }
             </div>
           }
           @for (m of store.machines(); track m.id) {
             <a class="s-row m-row" [routerLink]="['/machines', m.id]">
-              <cw-dot [state]="m.presence" />
+              <orr-dot [state]="dot(m.presence)" [pulse]="pulses(m.presence)" />
               <span class="s-text">
-                <span class="s-top"><b class="w500" [class.muted]="m.presence === 'offline'">{{ m.name }}</b>@if (m.isInstance) { <span class="cw-chip small-chip">instance</span> }</span>
+                <span class="s-top"><b class="w500" [class.muted]="m.presence === 'offline'">{{ m.name }}</b>@if (m.isInstance) { <orr-badge tone="accent">instance</orr-badge> }</span>
                 <span class="s-prev">{{ m.isInstance ? m.size.split(' · ')[0] + ' · ' + m.price : m.os }} · {{ m.presence === 'offline' ? m.seen : m.sessions + (m.sessions === 1 ? ' session' : ' sessions') }}</span>
               </span>
               <span class="mc-state small" [attr.data-state]="m.presence">{{ m.stateLabel }}</span>
-              <i kjIcon="chevron-right" class="ico-15 faint"></i>
+              <orr-icon name="chevron-right" size="md" color="var(--ink-4)" />
             </a>
           } @empty {
             @if (store.load() === 'ready') {
-              <p class="p-note">No machines yet. Add one in Orrery Cloud on the web, or run <code class="cw-code">orrery node join</code> on it.</p>
+              <p class="p-note">No machines yet. Add one in Orrery Cloud on the web, or run <code>orrery node join</code> on it.</p>
             }
           }
           <p class="p-note">Instances are billed monthly. Creating one, and editing extensions or providers, happens in Orrery Cloud on the web.</p>
@@ -119,11 +106,11 @@ import { DotComponent } from "../ui/dot.component";
     <div class="page-head">
       <div class="head-text">
         <h1>Machines</h1>
-        <p>Your computers and your instances, one list. Every one runs the same <code class="cw-code">orrery node</code>.</p>
+        <p>Your computers and your instances, one list. Every one runs the same <code>orrery node</code>.</p>
       </div>
       <div class="head-actions">
-        <kj-button kjVariant="outline" routerLink="/add" fragment="connect"><i kjIcon="link" class="ico-13"></i>Connect a computer</kj-button>
-        <kj-button kjVariant="default" routerLink="/add" fragment="instance"><i kjIcon="cloud" class="ico-13"></i>Create an instance</kj-button>
+        <kj-button kjVariant="outline" routerLink="/add" fragment="connect"><orr-icon name="link" size="sm" />Connect a computer</kj-button>
+        <kj-button kjVariant="default" routerLink="/add" fragment="instance"><orr-icon name="cloud" size="sm" />Create an instance</kj-button>
       </div>
     </div>
 
@@ -134,9 +121,9 @@ import { DotComponent } from "../ui/dot.component";
             <div class="card-grid" aria-busy="true" aria-label="Loading machines">
               @for (i of [1, 2, 3]; track i) {
                 <div class="cw-card machine-card skel-card">
-                  <kj-skeleton kjSkeletonShape="text" kjWidth="60%" />
-                  <kj-skeleton kjSkeletonShape="text-block" [kjLines]="5" />
-                  <kj-skeleton kjSkeletonShape="text" kjWidth="45%" />
+                  <orr-skeleton w="60%" />
+                  <orr-skeleton [lines]="5" />
+                  <orr-skeleton w="45%" />
                 </div>
               }
             </div>
@@ -147,11 +134,11 @@ import { DotComponent } from "../ui/dot.component";
           @default {
             @for (s of store.needs(); track s.key) {
               <a class="needs-banner" [routerLink]="['/sessions', s.machine, s.id]">
-                <span class="attn-dot big"></span>
+                <orr-dot state="waiting" pulse />
                 <span class="eyebrow attn">Needs you</span>
                 <span class="nb-text"><b>{{ s.id }}</b> on {{ s.machineName }} is waiting for your answer</span>
                 <span class="nb-also">also on your phone and in the ADE</span>
-                <span class="btn-look primary">Review</span>
+                <span class="o-btn o-btn--default">Review</span>
               </a>
             }
 
@@ -165,9 +152,9 @@ import { DotComponent } from "../ui/dot.component";
                 @for (m of store.machines(); track m.id) {
                   <article class="cw-card machine-card" [class.selected]="m.id === selected()">
                     <a class="mc-name" [routerLink]="m.id === selected() ? ['/machines'] : ['/machines', m.id]" [class.offline]="m.presence === 'offline'">
-                      <cw-dot [state]="m.presence" />
+                      <orr-dot [state]="dot(m.presence)" [pulse]="pulses(m.presence)" />
                       <span>{{ m.name }}</span>
-                      @if (m.isInstance) { <span class="cw-chip">instance</span> }
+                      @if (m.isInstance) { <orr-badge>instance</orr-badge> }
                       <span class="mc-state" [attr.data-state]="m.presence">{{ m.stateLabel }}</span>
                     </a>
                     <div class="cw-kv">
@@ -182,10 +169,10 @@ import { DotComponent } from "../ui/dot.component";
                     </div>
                     <div class="mc-actions">
                       @if (m.presence !== 'offline') {
-                        <kj-button kjVariant="outline" (click)="ui.openNewSession({ machine: m.id, repo: m.repos[0] })"><i kjIcon="plus" class="ico-13"></i>New session</kj-button>
+                        <kj-button kjVariant="outline" (click)="ui.openNewSession({ machine: m.id, repo: m.repos[0] })"><orr-icon name="plus" size="sm" />New session</kj-button>
                         <kj-button kjVariant="ghost" [routerLink]="['/extensions']" [queryParams]="{ machine: m.id }">Configure</kj-button>
                       } @else {
-                        <span class="mc-off">Run <code class="cw-code">orrery node up</code> on it to bring it back.</span>
+                        <span class="mc-off">Run <code>orrery node up</code> on it to bring it back.</span>
                       }
                     </div>
                   </article>
@@ -196,7 +183,7 @@ import { DotComponent } from "../ui/dot.component";
             <section class="cw-card table-card" aria-label="Sessions">
               <div class="tc-head">
                 <span class="eyebrow small">Sessions</span>
-                <span class="cw-count mono">{{ store.sessions().length }}</span>
+                <orr-badge>{{ store.sessions().length }}</orr-badge>
                 <span class="tc-note">Open in lists every screen attached right now</span>
               </div>
               <div class="tc-row tc-cols">
@@ -204,7 +191,7 @@ import { DotComponent } from "../ui/dot.component";
               </div>
               @for (x of store.sessions(); track x.key) {
                 <a class="tc-row tc-item" [routerLink]="['/sessions', x.machine, x.id]">
-                  <span class="tc-id"><cw-dot [state]="x.state" />{{ x.id }}</span>
+                  <span class="tc-id"><orr-dot [state]="dot(x.state)" [pulse]="pulses(x.state)" />{{ x.id }}</span>
                   <span class="mono trunc">{{ x.repo }}{{ x.branch ? ' · ' + x.branch : '' }}</span>
                   <span class="tc-on trunc">{{ x.machineName }}@if (x.onInstance) {<span class="inst">instance</span>}</span>
                   <span class="mono">{{ x.agent }}</span>
@@ -213,7 +200,7 @@ import { DotComponent } from "../ui/dot.component";
                   <span class="r mono faint">{{ x.last }}</span>
                 </a>
               } @empty {
-                <div class="tc-empty">No sessions yet. Start one with <b>New session</b>, or run <code class="cw-code">orrery</code> on a machine.</div>
+                <div class="tc-empty">No sessions yet. Start one with <b>New session</b>, or run <code>orrery</code> on a machine.</div>
               }
             </section>
           }
@@ -223,11 +210,11 @@ import { DotComponent } from "../ui/dot.component";
       @if (sel(); as m) {
         <aside class="cw-detail" aria-label="Machine details">
           <div class="d-head">
-            <cw-dot [state]="m.presence" />
+            <orr-dot [state]="dot(m.presence)" [pulse]="pulses(m.presence)" />
             <b>{{ m.name }}</b>
-            @if (m.isInstance) { <span class="cw-chip">instance</span> }
+            @if (m.isInstance) { <orr-badge>instance</orr-badge> }
             <span class="mc-state" [attr.data-state]="m.presence">{{ m.stateLabel }}</span>
-            <kj-button class="d-close" kjVariant="ghost" kjSize="icon" kjAriaLabel="Close" routerLink="/machines"><i kjIcon="x" class="ico-14"></i></kj-button>
+            <kj-button class="kj-push" kjVariant="ghost" kjSize="icon" kjAriaLabel="Close" routerLink="/machines"><orr-icon name="x" size="sm" /></kj-button>
           </div>
           @if (m.isInstance) {
             <div class="d-price">
@@ -252,51 +239,51 @@ import { DotComponent } from "../ui/dot.component";
             <span class="eyebrow small">Sessions on this machine</span>
             @for (x of selSessions(); track x.key) {
               <a class="d-session" [routerLink]="['/sessions', x.machine, x.id]">
-                <cw-dot [state]="x.state" />
+                <orr-dot [state]="dot(x.state)" [pulse]="pulses(x.state)" />
                 <span class="w500">{{ x.id }}</span>
                 <span class="mono faint small">{{ x.repo }}</span>
                 <span class="st push" [attr.data-state]="x.state">{{ x.label }}</span>
-                <i kjIcon="chevron-right" class="ico-13 faint"></i>
+                <orr-icon name="chevron-right" size="sm" color="var(--ink-4)" />
               </a>
               @if (x.metrics || x.usage) {
                 <span class="d-session-metrics mono faint" [attr.title]="x.usage || null">{{ x.metrics }}{{ x.metrics && x.usage ? ' · ' : '' }}{{ x.usage }}</span>
               }
               @if (x.state === 'running' || x.state === 'waiting') {
-                <kj-button kjVariant="ghost" class="start d-stop" [kjAriaLabel]="'Stop ' + x.id" [kjLoading]="busy()" (click)="stop(m, x.id)"><i kjIcon="stop" class="ico-13"></i>Stop {{ x.id }}</kj-button>
+                <kj-button kjVariant="ghost" class="start kj-full d-stop" [kjAriaLabel]="'Stop ' + x.id" [kjLoading]="busy()" (click)="stop(m, x.id)"><orr-icon name="stop" size="sm" />Stop {{ x.id }}</kj-button>
               }
             } @empty {
               <span class="muted">No sessions yet.</span>
             }
             @if (m.presence !== 'offline') {
-              <kj-button kjVariant="outline" class="full" (click)="ui.openNewSession({ machine: m.id, repo: m.repos[0] })"><i kjIcon="plus" class="ico-13"></i>New session here</kj-button>
+              <kj-button kjVariant="outline" class="kj-full" (click)="ui.openNewSession({ machine: m.id, repo: m.repos[0] })"><orr-icon name="plus" size="sm" />New session here</kj-button>
             }
           </div>
           <div class="d-section">
             <span class="eyebrow small">Machine</span>
-            <kj-button kjVariant="ghost" class="start" [routerLink]="['/extensions']" [queryParams]="{ machine: m.id }"><i kjIcon="layers" class="ico-13"></i>Extensions, agents &amp; providers</kj-button>
+            <kj-button kjVariant="ghost" class="start kj-full" [routerLink]="['/extensions']" [queryParams]="{ machine: m.id }"><orr-icon name="layers" size="sm" />Extensions, agents &amp; providers</kj-button>
             @if (m.presence !== 'offline') {
-              <kj-button kjVariant="ghost" class="start" [kjLoading]="busy()" (click)="restart(m, false)"><i kjIcon="relay" class="ico-13"></i>{{ m.restarting ? 'Restart asked · waiting for the node' : 'Restart orrery node' }}</kj-button>
+              <kj-button kjVariant="ghost" class="start kj-full" [kjLoading]="busy()" (click)="restart(m, false)"><orr-icon name="relay" size="sm" />{{ m.restarting ? 'Restart asked · waiting for the node' : 'Restart orrery node' }}</kj-button>
             }
             @if (m.isInstance) {
               @if (m.presence === 'offline' && m.instanceState === 'ready') {
-                <kj-button kjVariant="ghost" class="start" [kjLoading]="busy()" (click)="restart(m, true)"><i kjIcon="commit" class="ico-13"></i>Reboot the server</kj-button>
+                <kj-button kjVariant="ghost" class="start kj-full" [kjLoading]="busy()" (click)="restart(m, true)"><orr-icon name="commit" size="sm" />Reboot the server</kj-button>
               }
               <div class="d-ssh" aria-label="SSH access">
                 <span class="small muted">SSH · port 22 {{ sshOpen(m) ? 'open to the keys below' : 'shut' }}</span>
                 @for (k of store.sshKeys(); track k.id) {
                   <label><kj-checkbox size="sm" [checked]="sshOn(m, k.id)" (checkedChange)="toggleSsh(m, k.id, $event)" /><span class="trunc">{{ k.name }}</span><span class="mono faint small trunc">{{ k.fingerprint }}</span></label>
                 } @empty {
-                  <kj-button kjVariant="ghost" class="start" routerLink="/settings" fragment="ssh"><i kjIcon="key" class="ico-13"></i>SSH access · add your key</kj-button>
+                  <kj-button kjVariant="ghost" class="start kj-full" routerLink="/settings" fragment="ssh"><orr-icon name="key" size="sm" />SSH access · add your key</kj-button>
                 }
               </div>
               @if (m.instanceState === 'off') {
-                <kj-button kjVariant="ghost" class="start" [kjLoading]="busy()" (click)="powerOn(m)"><i kjIcon="play" class="ico-13"></i>Power on</kj-button>
+                <kj-button kjVariant="ghost" class="start kj-full" [kjLoading]="busy()" (click)="powerOn(m)"><orr-icon name="play" size="sm" />Power on</kj-button>
               } @else {
-                <kj-button kjVariant="ghost" class="start" [kjLoading]="busy()" (click)="powerOff(m)"><i kjIcon="stop" class="ico-13"></i>Power off · disk kept</kj-button>
+                <kj-button kjVariant="ghost" class="start kj-full" [kjLoading]="busy()" (click)="powerOff(m)"><orr-icon name="stop" size="sm" />Power off · disk kept</kj-button>
               }
               <kj-confirm-popup [kjDestructive]="true" (kjConfirmed)="destroy(m)">
                 <kj-confirm-popup-trigger #delTrig="kjConfirmPopupTrigger">
-                  <kj-button kjVariant="danger-soft" class="start full"><i kjIcon="x" class="ico-13"></i>Destroy instance · stops billing</kj-button>
+                  <kj-button kjVariant="danger-soft" class="start kj-full"><orr-icon name="x" size="sm" />Destroy instance · stops billing</kj-button>
                 </kj-confirm-popup-trigger>
                 <kj-confirm-popup-content [kjFor]="delTrig">
                   <kj-confirm-popup-message>Destroy {{ m.name }}? Its server, disk and sessions are deleted and billing stops. This cannot be undone.</kj-confirm-popup-message>
@@ -314,15 +301,13 @@ import { DotComponent } from "../ui/dot.component";
     }
 
     <ng-template #failedTpl>
-      <kj-alert class="load-error" kjVariant="error" kjSize="sm" kjAlertRole="alert">
-        <kj-alert-title>Could not load your machines.</kj-alert-title>
-        <kj-alert-description>{{ store.error() }}</kj-alert-description>
-        <kj-alert-actions><kj-button kjVariant="outline" (click)="store.refresh()">Try again</kj-button></kj-alert-actions>
-      </kj-alert>
+      <div class="o-banner o-banner--error load-error" role="alert"><orr-icon name="alert" size="sm" /><div class="o-banner__body"><b>Could not load your machines.</b> {{ store.error() }}</div><kj-button kjVariant="outline" (click)="store.refresh()">Try again</kj-button></div>
     </ng-template>
   `,
 })
 export class MachinesPage {
+  protected readonly dot = orrDot;
+  protected readonly pulses = dotPulses;
   /** The route's `:id`, when a machine is selected. */
   readonly id = input<string | undefined>(undefined);
 

@@ -39,7 +39,7 @@ async function boot(page: Page): Promise<void> {
   await page.evaluate(seedAgent("p-kouji", "e2e-sbe3", "gamma", "port to orrery"));
 }
 
-const filter = (page: Page) => page.locator("app-sidebar .sb-filter input");
+const filter = (page: Page) => page.locator("app-sidebar kj-input input");
 const groups = (page: Page) => page.locator("app-sidebar app-project-group");
 const rows = (page: Page) => page.locator("app-sidebar app-agent-row");
 
@@ -47,13 +47,13 @@ test("collapse-all folds every project away, and the button flips back", async (
   await boot(page);
   await expect(rows(page)).toHaveCount(3);
 
-  const all = page.locator("app-sidebar button[title='Collapse all projects']");
+  const all = page.locator("app-sidebar kj-button[title='Collapse all projects']");
   await all.click();
   // headers stay, agent rows are gone
   await expect(groups(page)).toHaveCount(2);
   await expect(rows(page)).toHaveCount(0);
 
-  const expand = page.locator("app-sidebar button[title='Expand all projects']");
+  const expand = page.locator("app-sidebar kj-button[title='Expand all projects']");
   await expect(expand).toBeVisible();
   await expand.click();
   await expect(rows(page)).toHaveCount(3);
@@ -63,9 +63,9 @@ test("collapsing every project one at a time flips the button to expand-all", as
   await boot(page);
   // the button only reads "expand all" once NOTHING is left open
   await groups(page).first().getByText("orrery", { exact: true }).click();
-  await expect(page.locator("app-sidebar button[title='Collapse all projects']")).toBeVisible();
+  await expect(page.locator("app-sidebar kj-button[title='Collapse all projects']")).toBeVisible();
   await groups(page).last().getByText("kouji", { exact: true }).click();
-  await expect(page.locator("app-sidebar button[title='Expand all projects']")).toBeVisible();
+  await expect(page.locator("app-sidebar kj-button[title='Expand all projects']")).toBeVisible();
 });
 
 test("panel actions sit above the list, not in a footer", async ({ page }) => {
@@ -73,7 +73,7 @@ test("panel actions sit above the list, not in a footer", async ({ page }) => {
   const actions = page.locator("app-sidebar .sb-actions");
   await expect(actions).toBeVisible();
   await expect(actions.getByText("Add project")).toBeVisible();
-  await expect(actions.getByText("Spawn")).toBeVisible();
+  await expect(actions.getByText("Agent")).toBeVisible();
 
   // above the scrolling group list, and above the files section
   const actionsBox = (await actions.boundingBox())!;
@@ -127,7 +127,7 @@ test("clearing the filter brings every project back", async ({ page }) => {
   await boot(page);
   await filter(page).fill("alpha");
   await expect(groups(page)).toHaveCount(1);
-  await page.locator("app-sidebar .sb-filter button[aria-label='Clear the filter']").click();
+  await page.locator("app-sidebar kj-input-group-addon orr-icon[name='x']").click();
   await expect(groups(page)).toHaveCount(2);
   await expect(rows(page)).toHaveCount(3);
 });

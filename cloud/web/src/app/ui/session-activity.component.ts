@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, Input, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from "@angular/core";
 import { KjButtonComponent } from "@kouji-ui/components";
-import { KjIconDirective } from "@kouji-ui/core";
+import { OrrDotComponent, OrrIconComponent } from "@orrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { SessionLogLine, SessionMetrics } from "../api/types";
@@ -21,14 +21,14 @@ export const QUIET_POLL_MS = 15000;
 @Component({
   selector: "cw-session-activity",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KjButtonComponent, KjIconDirective],
+  imports: [OrrDotComponent, OrrIconComponent, KjButtonComponent],
   host: { class: "act", role: "region", "aria-label": "Activity" },
   template: `
     <div class="act-head">
       <span class="eyebrow small">Activity</span>
-      @if (isLive()) { <span class="act-live"><span class="live-dot"></span>live</span> }
-      <kj-button class="push" kjVariant="ghost" kjSize="sm" [kjAriaLabel]="open() ? 'Hide the log' : 'Show the log'" [attr.aria-expanded]="open()" (click)="open.set(!open())">
-        Log{{ lines().length ? ' · ' + lines().length : '' }}<i [kjIcon]="open() ? 'chevron-up' : 'chevron-down'" class="ico-13"></i>
+      @if (isLive()) { <span class="act-live"><orr-dot state="running" pulse />live</span> }
+      <kj-button class="kj-push" kjVariant="ghost" kjSize="sm" [kjAriaLabel]="open() ? 'Hide the log' : 'Show the log'" [attr.aria-expanded]="open()" (click)="open.set(!open())">
+        Log{{ lines().length ? ' · ' + lines().length : '' }}<orr-icon [name]="open() ? 'chevron-up' : 'chevron-down'" size="sm" />
       </kj-button>
     </div>
     @if (cells().length) {

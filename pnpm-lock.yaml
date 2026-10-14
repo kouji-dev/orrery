@@ -203,6 +203,12 @@ importers:
       '@orrery/client':
         specifier: workspace:*
         version: link:../../harness/clients/sdk-ts
+      '@orrery/styles':
+        specifier: workspace:*
+        version: link:../../ui/styles
+      '@orrery/ui':
+        specifier: workspace:*
+        version: link:../../ui/angular
       rxjs:
         specifier: ~7.8.2
         version: 7.8.2

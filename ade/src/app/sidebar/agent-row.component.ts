@@ -24,37 +24,40 @@ import { fmtDur } from "../utils";
       (dragend)="drag.end()"
       (click)="ui.openAgent(ag.id)"
       (contextmenu)="ui.openMenu($event, agentActions.agentMenu(ag.id))"
-      title="drag onto a tab, or into a split, to add its terminal"
-      style="display:flex;flex-direction:column;gap:round(calc(3px * var(--density)), 1px);padding:round(calc(6px * var(--density)), 1px) var(--sp-5) round(calc(7px * var(--density)), 1px);cursor:pointer;position:relative;border-radius:var(--r-md);margin:1px var(--sp-4) 1px round(calc(14px * var(--density)), 1px)"
+      title="drag onto a pane or tab to add its terminal"
+      style="display:flex;flex-direction:column;gap:var(--sp-1);padding:var(--sp-3) var(--sp-5) var(--sp-3);cursor:pointer;position:relative;border-radius:var(--r-md);margin:1px var(--sp-4) 1px var(--sp-6)"
     >
       @if (active()) {
-        <span style="position:absolute;left:-8px;top:7px;bottom:7px;width:round(calc(2.5px * var(--density)), 1px);border-radius:3px;background:var(--ui-ind)"></span>
+        <span style="position:absolute;left:-8px;top:7px;bottom:7px;width:2.5px;border-radius:3px;background:var(--ui-ind)"></span>
       }
-      <div style="display:flex;align-items:center;gap:round(calc(7px * var(--density)), 1px)">
+      <div style="display:flex;align-items:center;gap:var(--sp-3)">
         @if (ag.transition) {
-          <span style="display:inline-flex;flex:none"><kj-spinner kjSize="xs" [kjAriaLabel]="ag.transition" /></span>
+          <kj-spinner kjSize="xs" [kjAriaLabel]="ag.transition" />
         } @else {
           <orr-dot [state]="ag.status" [pulse]="(ag.status) === 'running'" />
         }
         <span class="trunc" style="color:var(--ink);font-weight:var(--fw-medium)">{{ ag.name }}</span>
         @if (needs()) {
-          <span style="width:round(calc(5px * var(--density)), 1px);height:round(calc(5px * var(--density)), 1px);border-radius:50%;background:var(--st-blocked);flex:none"></span>
+          <span style="width:var(--sp-2);height:var(--sp-2);border-radius:50%;background:var(--st-blocked);flex:none"></span>
         }
         <orr-tool-badge [tool]="ag.tool" [size]="14" />
-        <span class="mono tnum" style="margin-left:auto;font-size:var(--fs-badge);color:var(--ink-4)">{{ elapsed() ? fmt(elapsed()) : '—' }}</span>
+        <span class="tnum" style="margin-left:auto;font-size:var(--fs-meta);color:var(--ink-4)">{{ elapsed() ? fmt(elapsed()) : '—' }}</span>
       </div>
-      <div style="display:flex;align-items:center;gap:var(--sp-3);padding-left:round(calc(15px * var(--density)), 1px)">
-        <orr-icon [size]="13" name="git-branch" color="var(--ink-4)" />
-        <span class="trunc" style="font-size:var(--fs-badge);color:var(--ink-3)">{{ transitionLabel() ?? ag.branch.replace('agent/', '') }}</span>
+      <div style="display:flex;align-items:center;gap:var(--sp-3);padding-left:var(--sp-7)">
+        <orr-icon size="md" name="branch" color="var(--ink-4)" />
+        <span class="trunc" style="font-size:var(--fs-meta);color:var(--ink-3)">{{ transitionLabel() ?? ag.branch.replace('agent/', '') }}</span>
         @if (tot(); as t) {
           @if (t.files > 0) {
-            <span class="mono tnum" style="margin-left:auto;font-size:var(--fs-badge);display:flex;gap:round(calc(5px * var(--density)), 1px);flex:none;color:var(--ink-2)">
-              <span>+{{ t.add }}</span>
-              <span style="color:var(--ink-3)">−{{ t.del }}</span>
+            <span class="tnum" style="margin-left:auto;font-size:var(--fs-meta);display:flex;gap:var(--sp-2);flex:none">
+              <span style="color:var(--code-add-ink)">+{{ t.add }}</span>
+              <span style="color:var(--code-del-ink)">−{{ t.del }}</span>
             </span>
           }
         }
       </div>
+      @if (ag.status === 'running') {
+        <div class="activity" style="margin-left:var(--sp-7);margin-top:var(--sp-1)"></div>
+      }
     </div>
   `,
   styles: [
@@ -72,6 +75,10 @@ import { fmtDur } from "../utils";
       .agent-row.pending {
         opacity: 0.55;
         pointer-events: none;
+      }
+      .agent-row.pending kj-spinner {
+        display: inline-flex;
+        flex: none;
       }
     `,
   ],
