@@ -143,12 +143,17 @@ Decisions taken without the owner:
 - The ADE keeps its 6 Settings sections; T06 was rebuilt from them.
 - In IDE mode, Ctrl+Enter / Ctrl+Shift+K open the Commit / Push dialogs.
 
-Open:
+Open (nothing in the code to build on):
 - Attach a file (the client sends text only).
 - "orchestrator: healthy" (nothing reports health).
-- Agent defaults in Cloud (a question for the owner).
-- The platform landing template.
 - Cancel for an extension download (no backend cancel).
+- Cloud "Install from a source" stays copy-command (no remote install path).
+- Reasoning effort in Cloud Agent defaults (no harness key; shown as a note).
+
+Since: Cloud Agent defaults (`providers.default`, `providers.<id>.model`); platform landing template
+(Landing-05, canvas v81); landing, Ink and ratatui read `ui/styles` directly, no committed copies
+(`gen-palette.mjs` removed); `cargo clippy -p orrery-ade -D warnings` clean; tray verified in the
+debug ADE; Cloud `real-stack.spec.ts` 3/3.
 
 ## §8 · Execution: agent tree (max 3 parents × max 2 children)
 
