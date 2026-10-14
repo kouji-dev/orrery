@@ -236,6 +236,10 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
   `,
   styles: [
     `
+      /* T00 pane header: 34 high, 24px ghost buttons (r 5), run / pause the primary 26 × 24 */
+      .pn-head { display: flex; align-items: center; gap: round(calc(6px * var(--density)), 1px); height: round(calc(34px * var(--density)), 1px); padding: round(calc(4px * var(--density)), 1px) round(calc(6px * var(--density)), 1px) round(calc(4px * var(--density)), 1px) var(--sp-4); background: var(--panel); border-bottom: 1px solid var(--hair); position: relative; flex: none; min-width: 0; }
+      .pn-btn { height: round(calc(24px * var(--density)), 1px); padding: 0 round(calc(7px * var(--density)), 1px); gap: round(calc(5px * var(--density)), 1px); color: var(--ink-3); font-size: var(--fs-badge) !important; }
+      .pn-run { width: round(calc(26px * var(--density)), 1px); height: round(calc(24px * var(--density)), 1px); padding: 0; }
       .pane-leaf {
         border: 1px solid var(--hair);
       }
