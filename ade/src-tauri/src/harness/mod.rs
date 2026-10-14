@@ -154,14 +154,29 @@ async fn control(
         .await
         .map_err(|e| format!("POST /control: {e}"))?;
     let status = resp.status();
+    let code = resp
+        .headers()
+        .get("x-orrery-code")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
     let text = resp.text().await.map_err(|e| format!("POST /control: {e}"))?;
     if !status.is_success() {
-        return Err(format!("POST /control: {} {}", status.as_u16(), text.trim()));
+        return Err(control_error(status.as_u16(), code.as_deref(), &text));
     }
     if text.trim().is_empty() {
         return Ok(serde_json::Value::Null);
     }
     serde_json::from_str(&text).map_err(|e| format!("POST /control: not JSON ({e})"))
+}
+
+/// A refused `POST /control`: `POST /control: <status> <code>: <text>` when the
+/// node named a stable code (`x-orrery-code`, decision 0051), so the webview
+/// reads the code exactly; `POST /control: <status> <text>` otherwise.
+fn control_error(status: u16, code: Option<&str>, text: &str) -> String {
+    match code.filter(|c| !c.is_empty()) {
+        Some(c) => format!("POST /control: {status} {c}: {}", text.trim()),
+        None => format!("POST /control: {status} {}", text.trim()),
+    }
 }
 
 /// The session ids `sessions.list` names, with when each started.
@@ -626,6 +641,16 @@ pub fn newest_added(before: &[String], after: &[(String, u64)]) -> Option<String
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn control_error_carries_the_nodes_code() {
+        assert_eq!(
+            super::control_error(422, Some("no_remote"), " the repository has none \n"),
+            "POST /control: 422 no_remote: the repository has none"
+        );
+        assert_eq!(super::control_error(500, None, "boom"), "POST /control: 500 boom");
+        assert_eq!(super::control_error(400, Some(""), "x"), "POST /control: 400 x");
+    }
+
     use super::*;
 
     #[test]
