@@ -29,6 +29,16 @@ export class OrrDialogFootDirective {}
 
 let dialogSeq = 0;
 
+/** Name the dialog panel around `host` by `titleId`, once kouji has given it its role (a few frames at most). */
+export function nameThePanel(host: HTMLElement, titleId: string, framesLeft = 30): void {
+  const panel = host.closest("[role=dialog],[role=alertdialog]");
+  if (panel) {
+    if (!panel.hasAttribute("aria-label") && !panel.hasAttribute("aria-labelledby")) panel.setAttribute("aria-labelledby", titleId);
+    return;
+  }
+  if (framesLeft > 0 && host.isConnected) requestAnimationFrame(() => nameThePanel(host, titleId, framesLeft - 1));
+}
+
 /** Why a shell closed itself: its × button. Esc and the scrim are kouji's overlay. */
 export type DialogCloseReason = "button";
 
@@ -100,12 +110,10 @@ export class OrrDialogShellComponent {
   private readonly ref = inject(KjDialogRef, { optional: true });
 
   constructor() {
-    // kouji's overlay puts role=dialog on the panel host; name it by our title.
+    // kouji's overlay puts role=dialog on the panel host when it opens, which can be after our
+    // first render (KjDialogService attaches, then opens): look again on the next frames.
     const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-    afterNextRender(() => {
-      const panel = host.closest("[role=dialog],[role=alertdialog]");
-      if (panel && !panel.hasAttribute("aria-label") && !panel.hasAttribute("aria-labelledby")) panel.setAttribute("aria-labelledby", this.titleId);
-    });
+    afterNextRender(() => nameThePanel(host, this.titleId));
   }
 
   /** Closes the kouji dialog this shell sits in (if any) and emits `closed`. */
