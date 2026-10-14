@@ -270,6 +270,32 @@ test("sign in by magic link → pair a node → start a session → fixture turn
   await consent.getByRole("button", { name: "Deny" }).click();
   await expect(page.locator('[aria-label="Permission request"]').getByRole("button", { name: "Deny" })).toHaveCount(0, { timeout: 30_000 });
   await expect(transcript).toContainText("three crates: proto, provider and kernel.", { timeout: 60_000 });
+
+  // 7 · Install from a source (plan 03): the node runs its own `orrery install`
+  // on a package on its disk; the output streams in, the extension lands in its
+  // user layer and in the machine's list. No `--yes` from the web: what the
+  // package asks for is denied until granted on the machine.
+  const pkg = join(S.tmp, "ext-src", "buildgraph");
+  mkdirSync(join(pkg, "src"), { recursive: true });
+  writeFileSync(
+    join(pkg, "orrery.toml"),
+    'api = "orrery-ext/1"\nruntime = "native"\n\n[extension]\nid = "buildgraph"\nversion = "1.2.0"\n\n[provides]\ntools = ["build"]\n\n[requires]\nread = ["./**"]\n',
+  );
+  writeFileSync(join(pkg, "src", "lib.rs"), "// an extension\n");
+  await page.goto(`${S.web}/extensions`);
+  const extList = page.getByRole("region", { name: "Extensions" });
+  await expect(extList.locator(".ext-row", { hasText: "buildgraph" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Install from a source" }).click();
+  const installPanel = page.getByRole("group", { name: "Install from a source" });
+  await installPanel.getByLabel(/Source on/).fill(pkg);
+  await installPanel.getByRole("button", { name: /^Install on / }).click();
+  await expect(installPanel.getByRole("status")).toContainText("Installed on", { timeout: 60_000 });
+  const installLog = installPanel.getByRole("log", { name: "Install output" });
+  await expect(installLog).toContainText(`orrery install ${pkg}`);
+  await expect(installLog).toContainText("installed buildgraph 1.2.0");
+  await expect(installLog).toContainText("denied by default");
+  await expect(extList.locator(".ext-row", { hasText: "buildgraph" })).toContainText("1.2.0", { timeout: 15_000 });
+  expect(readFileSync(join(S.env["HOME"]!, ".orrery", "extensions", "buildgraph", "orrery.toml"), "utf8")).toContain('id = "buildgraph"');
 });
 
 test("GitHub sign-in against a stand-in GitHub: consent → signed in and linked; again; tampered state, other browser and Cancel refused", async ({ browser }) => {

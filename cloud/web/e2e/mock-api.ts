@@ -50,6 +50,8 @@ export interface MockState {
   currency: string;
   /** Stop the scenario after the first frame with this CUSTOM name (a consent left waiting). */
   stopAfter: string | null;
+  /** "Install from a source" commands: the machine, the source, how often it was read back. */
+  installs: Record<string, { machine: string; source: string; polls: number }>;
 }
 
 const NOW = () => Math.floor(Date.now() / 1000);
@@ -88,6 +90,7 @@ export function defaultState(): MockState {
     csrfRefused: 0,
     currency: "EUR",
     stopAfter: null,
+    installs: {},
   };
 }
 
@@ -244,6 +247,42 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
     }
     const stop = /^\/sessions\/([^/]+)\/([^/]+)\/stop$/.exec(path);
     if (stop && method === "POST") return json(202, { machine_id: stop[1], id: stop[2], state: "stopping", woken: true });
+    // Install from a source: queued (409 offline), then read back pending → running → done,
+    // or failed with the node's words for a source with "missing" in it.
+    const install = /^\/machines\/([^/]+)\/extensions\/install$/.exec(path);
+    if (install && method === "POST") {
+      const mid = install[1]!;
+      const m = st.machines.find((x) => x["id"] === mid);
+      if (!m) return err(404, "not_found", "machine not found");
+      if (m["presence"] === "offline") return err(409, "machine_offline", "that machine is offline: start `orrery node` on it (or power the instance on), then install");
+      const source = String(body?.["source"] ?? "").trim();
+      if (!source || source.startsWith("-")) return err(400, "bad_source", "`source` must be a path, a git URL or a registry name, not start with `-`");
+      const id = `cmd-${Object.keys(st.installs).length + 1}`;
+      st.installs[id] = { machine: mid, source, polls: 0 };
+      return json(202, { id, machine_id: mid, kind: "install_extension", source, state: "pending", woken: true });
+    }
+    const cmd = /^\/machines\/([^/]+)\/commands\/([^/]+)$/.exec(path);
+    if (cmd && method === "GET") {
+      const c = st.installs[cmd[2]!];
+      if (!c || c.machine !== cmd[1]) return err(404, "not_found", "command not found");
+      c.polls += 1;
+      const fails = c.source.includes("missing");
+      const lines = [`orrery install ${c.source}`];
+      if (c.polls >= 2) lines.push("verifying the package");
+      const state = c.polls < 2 ? "pending" : c.polls < 3 ? "running" : fails ? "failed" : "done";
+      if (state === "done") {
+        lines.push("UNPINNED: a local path is not the registry", "installed buildgraph 1.2.0 into the user layer at ~/.orrery/extensions/buildgraph", "warning: 1 capability request(s) were denied by default", "  → grant them: orrery install <source> --yes");
+        const m = st.machines.find((x) => x["id"] === c.machine)!;
+        const ext = (m["extensions"] as { id: string }[] | undefined) ?? [];
+        if (!ext.some((e) => e.id === "buildgraph")) m["extensions"] = [...ext, { id: "buildgraph", version: "1.2.0", enabled: true, kind: null }];
+      }
+      if (state === "failed") lines.push(`error: ${c.source}: no such file or directory`);
+      return json(200, {
+        id: cmd[2], machine_id: c.machine, kind: "install_extension", args: { source: c.source }, state,
+        failure: state === "failed" ? `error: ${c.source}: no such file or directory\n  → check the path on the machine` : null,
+        progress: state === "pending" ? [] : lines, created_at: NOW(), started_at: state === "pending" ? null : NOW(), done_at: null,
+      });
+    }
     const restart = /^\/machines\/([^/]+)\/restart$/.exec(path);
     if (restart && method === "POST") return json(202, { machine_id: restart[1], restart: body?.["hard"] ? "reboot" : "node", woken: true });
     if (path === "/instances" && method === "GET") {

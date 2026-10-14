@@ -258,6 +258,17 @@ cw-shell.app {
 .key-add { display: flex; flex-direction: column; gap: var(--sp-4); align-items: flex-start; width: 100%; }
 .key-add kj-textarea { width: 100%; }
 .install-tip { display: inline-flex; }
+/* Install from a source (plan 03): the source row, the node's output, why it is off. */
+.install-why { padding: var(--sp-3) var(--sp-7); border-bottom: 1px solid var(--hair); color: var(--ink-3); font-size: var(--fs-meta); }
+.install-panel { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-6) var(--sp-7); border-bottom: 1px solid var(--hair); background: var(--panel-2); }
+.install-panel .field-label { margin-bottom: 0; }
+.install-source { flex: 1; min-width: 220px; }
+.install-status { font-size: var(--fs-meta); color: var(--ink-2); }
+.install-status[data-state="done"] { color: var(--sem-add); }
+.install-status[data-state="failed"] { color: var(--sem-del); }
+.install-log { max-height: 220px; }
+.install-log p { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); }
+.install-error { white-space: pre-line; }
 .quiet-times { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; padding: var(--sp-4) 0; }
 .time-field { width: 110px; }
 .currency-select { width: 110px; flex: none; }

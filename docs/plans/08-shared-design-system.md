@@ -145,7 +145,7 @@ Decisions taken without the owner:
 
 Open (nothing in the code to build on):
 - Attach a file (the client sends text only).
-- Cloud "Install from a source" stays copy-command (no remote install path).
+- [x] Cloud "Install from a source" — built (plan 03): primary, runs `orrery install <source>` on the selected node through its command channel; progress, error and success on the page; off with the reason when the machine is offline.
 - Reasoning effort in Cloud Agent defaults (no harness key; shown as a note).
 
 Since: Cloud Agent defaults (`providers.default`, `providers.<id>.model`); platform landing template

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from "@angular/core";
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from "@angular/core";
 import { Router } from "@angular/router";
 import {
   KjButtonComponent,
@@ -14,7 +14,7 @@ import { KjInput, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
 import { OrrBadgeComponent, OrrDiffComponent, OrrIconComponent, OrrSegComponent, OrrSettingGroupComponent, OrrSettingRowComponent, OrrSkeletonComponent, OrrToolBadgeComponent, type SegOption } from "@orrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
-import type { ConfigKey, ConfigLayer } from "../api/types";
+import type { ConfigKey, ConfigLayer, NodeCommand } from "../api/types";
 import { EXTENSION_NOTES, PERMISSIONS, PROVIDERS, type PermissionValue, type ProviderDef } from "../lib/catalog";
 import { type AgentDef, agents, extensionStates, keyMap, merged, mergedInventory, permission, providerStatus } from "../lib/config";
 import { defaultsDiff, defaultsWrites, extensionKeyLine, type KeyChange, pendingChanges, pendingDiff, pendingLabel, pendingWrites } from "../lib/pending";
@@ -95,11 +95,40 @@ const TABS: { id: Tab; label: string }[] = [
               <section class="cw-card list-card" aria-label="Extensions">
                 <div class="lc-toolbar">
                   <input kjInput class="o-input search-field" aria-label="Search" placeholder="Search installed and available" [value]="extQuery()" (input)="extQuery.set($any($event.target).value)" />
-                  <span class="install-tip" kjTooltipTrigger #installTip="kjTooltipTrigger">
-                    <kj-button kjVariant="outline" (click)="copyInstall()"><orr-icon name="plus" size="sm" />Install from a source</kj-button>
-                  </span>
-                  <kj-tooltip-content [kjFor]="installTip" kjSide="bottom" kjAlign="end">Installing runs on the machine: <code>orrery install &lt;source&gt;</code>. Click to copy it.</kj-tooltip-content>
+                  @if (installOpen() && !installBlocked()) {
+                    <kj-button kjVariant="default" (click)="openInstall()"><orr-icon name="plus" size="sm" />Install from a source</kj-button>
+                  } @else {
+                    <span class="install-tip" kjTooltipTrigger #installTip="kjTooltipTrigger">
+                      <kj-button kjVariant="default" [kjDisabled]="!!installBlocked()" (click)="openInstall()"><orr-icon name="plus" size="sm" />Install from a source</kj-button>
+                    </span>
+                    <kj-tooltip-content [kjFor]="installTip" kjSide="bottom" kjAlign="end">Runs <code>orrery install &lt;source&gt;</code> on {{ targetName() }}; its output shows here.</kj-tooltip-content>
+                  }
                 </div>
+                @if (installBlocked(); as why) {
+                  <div class="install-why" role="note">{{ why }}</div>
+                }
+                @if (installOpen() && !installBlocked()) {
+                  <div class="install-panel" role="group" aria-label="Install from a source">
+                    <label class="o-label field-label" for="install-source">Source on {{ targetName() }} · a path, a git URL or a registry name</label>
+                    <div class="row-gap wrap">
+                      <input kjInput id="install-source" class="o-input o-input--mono install-source" placeholder="./my-ext · https://github.com/acme/ext.git · buildgraph" [value]="installSource()" [disabled]="installing()" (input)="installSource.set($any($event.target).value)" (keydown.enter)="install()" />
+                      <kj-button kjVariant="default" [kjDisabled]="!installSource().trim()" [kjLoading]="installing()" (click)="install()">Install on {{ targetName() }}</kj-button>
+                      <kj-button kjVariant="ghost" (click)="closeInstall()">{{ installing() ? 'Hide' : 'Cancel' }}</kj-button>
+                    </div>
+                    <span class="mono faint">Runs <code>orrery install &lt;source&gt;</code> on the machine. What it asks to do is denied until granted there.</span>
+                    @if (installStatus(); as st) {
+                      <div class="install-status" role="status" [attr.data-state]="st.state">{{ st.text }}</div>
+                    }
+                    @if (installLines().length) {
+                      <div class="act-log mono install-log" role="log" aria-label="Install output">
+                        @for (l of installLines(); track $index) { <p>{{ l }}</p> }
+                      </div>
+                    }
+                    @if (installError(); as err) {
+                      <div class="err-line install-error" role="alert">{{ err }}</div>
+                    }
+                  </div>
+                }
                 @for (e of extRows(); track e.id) {
                   <div class="ext-row" [class.changed]="e.changed">
                     <div class="ext-text">
@@ -116,7 +145,7 @@ const TABS: { id: Tab; label: string }[] = [
                   @if (extQuery()) {
                     <div class="tc-empty">Nothing matches “{{ extQuery() }}”.</div>
                   } @else {
-                    <div class="tc-empty">{{ target() === USER ? 'No machine has reported its extensions yet.' : targetName() + ' has not reported its extensions yet: its node sends them when it registers and with every heartbeat.' }} Install one on the machine with <code>orrery install &lt;source&gt;</code>.</div>
+                    <div class="tc-empty">{{ target() === USER ? 'No machine has reported its extensions yet.' : targetName() + ' has not reported its extensions yet: its node sends them when it registers and with every heartbeat.' }} Install one with “Install from a source”, or on the machine with <code>orrery install &lt;source&gt;</code>.</div>
                   }
                 }
               </section>
@@ -263,15 +292,101 @@ export class ExtensionsPage {
   private readonly toasts = inject(Toasts);
   protected readonly permOptions: SegOption[] = (["ask", "allow", "deny"] as PermissionValue[]).map((v) => ({ value: v, label: v }));
 
-  /** Installing runs on the machine (`orrery install <source>`): copy the command. */
-  protected copyInstall(): void {
-    const cmd = "orrery install <source>";
-    void navigator.clipboard?.writeText(cmd).then(
-      () => this.toasts.ok(`Copied: ${cmd}. Run it on the machine.`),
-      () => this.toasts.ok(`Run on the machine: ${cmd}`),
-    );
-  }
   private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
+
+  // ── install from a source (plan 03): the node runs `orrery install` ──
+  protected readonly installOpen = signal(false);
+  protected readonly installSource = signal("");
+  /** The command being followed, as the server last returned it. */
+  protected readonly installCmd = signal<NodeCommand | null>(null);
+  /** Refused before the node saw it (offline, a bad source), or failed there. */
+  protected readonly installError = signal<string | null>(null);
+  protected readonly installing = computed(() => {
+    const c = this.installCmd();
+    return !!c && (c.state === "pending" || c.state === "running");
+  });
+  protected readonly installLines = computed(() => this.installCmd()?.progress ?? []);
+  /** Why the button is off, written next to it (a disabled button shows no tooltip). */
+  protected readonly installBlocked = computed<string | null>(() => {
+    const t = this.target();
+    if (t === USER_LAYER) return "An install runs on one machine: pick it above.";
+    const m = this.store.machines().find((x) => x.id === t);
+    if (m && m.presence === "offline")
+      return `${m.name} is offline: start \`orrery node\` on it${m.kind === "instance" ? " (or power the instance on)" : ""} to install from here.`;
+    return null;
+  });
+  private readonly installOn = signal("");
+  protected readonly installStatus = computed(() => {
+    const c = this.installCmd();
+    if (!c) return null;
+    const on = this.installOn();
+    const text = {
+      pending: `Waiting for ${on} to pick it up…`,
+      running: `Installing on ${on}…`,
+      done: `Installed on ${on}. It is in the list below; turn it on there if it is off.`,
+      failed: `The install failed on ${on}.`,
+    }[c.state];
+    return { state: c.state, text };
+  });
+  private installTimer: ReturnType<typeof setTimeout> | null = null;
+
+  protected openInstall(): void {
+    this.installOpen.set(true);
+    if (!this.installing()) {
+      this.installCmd.set(null);
+      this.installError.set(null);
+    }
+    setTimeout(() => (document.getElementById("install-source") as HTMLInputElement | null)?.focus());
+  }
+
+  protected closeInstall(): void {
+    this.installOpen.set(false);
+  }
+
+  async install(): Promise<void> {
+    const source = this.installSource().trim();
+    const machine = this.target();
+    if (!source || this.installing() || this.installBlocked()) return;
+    this.installError.set(null);
+    this.installCmd.set(null);
+    this.installOn.set(this.targetName());
+    try {
+      const started = await this.api.installExtension(machine, source);
+      const now = Math.floor(Date.now() / 1000);
+      this.installCmd.set({ id: started.id, machine_id: machine, kind: "install_extension", args: { source }, state: started.state, failure: null, progress: [], created_at: now, started_at: null, done_at: null });
+      this.followInstall(machine, started.id);
+    } catch (e) {
+      this.installError.set(errorText(e));
+    }
+  }
+
+  /** Poll the command until the node acknowledges it; then the machine list carries what landed. */
+  private followInstall(machine: string, id: string): void {
+    const tick = async (): Promise<void> => {
+      this.installTimer = null;
+      try {
+        const c = await this.api.command(machine, id);
+        if (this.target() !== machine) return;
+        this.installCmd.set(c);
+        if (c.state === "done") {
+          this.installSource.set("");
+          await this.store.refresh();
+          this.toasts.ok(`Installed on ${this.installOn()}: ${String(c.args["source"] ?? "")}`);
+          return;
+        }
+        if (c.state === "failed") {
+          this.installError.set(c.failure ?? "the node could not install it");
+          this.toasts.error(`The install failed on ${this.installOn()}`);
+          return;
+        }
+      } catch (e) {
+        this.installError.set(errorText(e));
+      }
+      this.installTimer = setTimeout(() => void tick(), 1000);
+    };
+    this.installTimer = setTimeout(() => void tick(), 600);
+  }
 
   protected readonly target = computed(() => {
     const p = this.machineParam();
@@ -388,6 +503,20 @@ export class ExtensionsPage {
   protected readonly permRows = computed(() => PERMISSIONS.map((p) => ({ ...p, value: permission(this.effective(), p.key) })));
 
   constructor() {
+    this.destroyRef.onDestroy(() => {
+      if (this.installTimer !== null) clearTimeout(this.installTimer);
+    });
+    // Another machine: the install row starts over (a running one keeps going on its node).
+    effect(() => {
+      this.target();
+      untracked(() => {
+        if (this.installTimer !== null) clearTimeout(this.installTimer);
+        this.installTimer = null;
+        this.installCmd.set(null);
+        this.installError.set(null);
+        this.installOpen.set(false);
+      });
+    });
     // A different machine (or its saved layer moving) drops the draft.
     effect(() => {
       this.target();

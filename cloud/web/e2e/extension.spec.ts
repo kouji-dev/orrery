@@ -32,15 +32,6 @@ test("toggle an extension → the config.toml diff → save to the machine", asy
   await expect(pending).toContainText("No unsaved changes");
 });
 
-test("Install from a source copies the install command (the node installs; no remote path)", async ({ page }) => {
-  await mockCloud(page);
-  await page.goto("/extensions?machine=m-cloud1");
-  const btn = page.getByRole("button", { name: "Install from a source" });
-  await expect(btn).toBeVisible();
-  await btn.click();
-  await expect(page.locator(".cw-toast", { hasText: "orrery install <source>" })).toBeVisible();
-});
-
 test("Agent defaults: provider + model join the pending change and save as config.toml keys", async ({ page }) => {
   const st = await mockCloud(page);
   await page.goto("/extensions?machine=m-cloud1&tab=agents");

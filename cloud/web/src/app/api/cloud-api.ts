@@ -8,6 +8,7 @@ import type {
   KeyWrite,
   Machine,
   Me,
+  NodeCommand,
   PairInfo,
   RelayTicket,
   SessionLogs,
@@ -199,6 +200,15 @@ export class CloudApi {
   /** The node restarts itself; `hard` reboots an instance's server. */
   restartMachine(id: string, hard = false): Promise<{ restart: "node" | "reboot"; woken: boolean }> {
     return this.call("POST", `/machines/${enc(id)}/restart`, hard ? { hard: true } : {});
+  }
+
+  /** "Install from a source": the machine's node runs `orrery install <source>` (202, the command's id). */
+  installExtension(machine: string, source: string): Promise<{ id: string; state: NodeCommand["state"]; woken: boolean }> {
+    return this.call("POST", `/machines/${enc(machine)}/extensions/install`, { source });
+  }
+  /** A queued command, with the output its node posted so far. */
+  command(machine: string, id: string): Promise<NodeCommand> {
+    return this.call("GET", `/machines/${enc(machine)}/commands/${enc(id)}`);
   }
 
   // ── config (harness decision 0003: every edit is a key) ─────────────

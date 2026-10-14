@@ -48,6 +48,24 @@ export interface ExtensionReport {
   kind: string | null;
 }
 
+/**
+ * Work queued for a node, read back by `GET /machines/:id/commands/:cid`.
+ * "Install from a source" is `install_extension {source}`: `running` from the
+ * node's first line of output, `progress` holds the last 200 lines.
+ */
+export interface NodeCommand {
+  id: string;
+  machine_id: string;
+  kind: string;
+  args: Record<string, unknown>;
+  state: "pending" | "running" | "done" | "failed";
+  failure: string | null;
+  progress: string[];
+  created_at: number;
+  started_at: number | null;
+  done_at: number | null;
+}
+
 export type Presence = "online" | "offline" | "needs";
 /** `hibernated`: held by its node, nothing running; the next message resumes it. */
 export type SessionState = "running" | "waiting" | "done" | "failed" | "idle" | "hibernated";
