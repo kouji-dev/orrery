@@ -8,7 +8,7 @@ import {
   signal,
   untracked,
 } from "@angular/core";
-import { OrrIconComponent } from "@orrery/ui";
+import { OrrDialogFootDirective, OrrDialogShellComponent, OrrIconComponent } from "@orrery/ui";
 import { AGENT_TOOLS, defaultEffortFor, effortLevelsFor } from "../data";
 import { Agent, AgentTool } from "../models";
 import { AgentActionsService } from "../agents/agent-actions.service";
@@ -20,8 +20,7 @@ import {
 } from "../shared/agent-tool-controls.component";
 import { UiStore } from "../ui/ui.store";
 import { toolMeta } from "../utils";
-import { KjBadgeComponent, KjButtonComponent, KjDialogComponent } from "@kouji-ui/components";
-import { KjDialog } from "@kouji-ui/core";
+import { KjButtonComponent } from "@kouji-ui/components";
 
 /** The tool the agent runs on, as a tile id. "shell" (the v2 project
  *  pseudo-agent) has no tile and never reaches this dialog, but a record
@@ -39,9 +38,8 @@ function toolIdOf(ag: Agent): AgentTool["id"] {
  * an agent re-pinned whatever model it was created with and there was no way to
  * move it. The edit lands on the record, so the next launch picks it up.
  *
- * Opened through `KjDialog` by the shell, so this component IS the overlay
- * panel: the backdrop, focus trap, scroll lock, Esc and outside-click all come
- * from the kj overlay and the markup below is only the panel body.
+ * Opened through `KjDialog` by the shell; the panel is `orr-dialog-shell`
+ * (`.o-dialog--md`) — head with × far right, body, foot.
  *
  * The confirm for a provider switch on a RUNNING agent is a second STEP of this
  * dialog rather than a second overlay: a dialog stacked on a dialog fights the
@@ -52,141 +50,67 @@ function toolIdOf(ag: Agent): AgentTool["id"] {
 @Component({
   selector: "app-edit-agent-modal",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    OrrIconComponent,
-    AgentToolControlsComponent,
-    KjBadgeComponent,
-    KjButtonComponent,
-    KjDialogComponent,
-  ],
+  imports: [OrrIconComponent, OrrDialogShellComponent, OrrDialogFootDirective, AgentToolControlsComponent, KjButtonComponent],
   host: { role: "dialog", "aria-modal": "true", "aria-label": "Edit agent" },
   template: `
-    @if (agent(); as ag) {
-      <kj-dialog-shell>
-        <div class="kj-dialog rise">
-          <div class="pane-head" style="padding:var(--sp-6) var(--sp-7)">
-            <kj-badge class="ea-badge" size="sm"><orr-icon name="rename" size="sm" color="var(--ui-ink)" /></kj-badge>
-            <h1 style="white-space:nowrap">Edit agent</h1>
-          </div>
-
-          <div class="scroll-y" style="padding:var(--sp-7);display:flex;flex-direction:column;gap:var(--sp-7);flex:1">
-            <!-- identity strip: the same panel-2 card the delete-worktree
-                 confirm leads with, so both agent-scoped dialogs name their
-                 target the same way -->
-            <div style="display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-5) var(--sp-6);border-radius:var(--r-md);background:var(--panel-2);border:1px solid var(--hair)">
-              <orr-icon name="agent" size="sm" color="var(--ink-4)" />
-              <span style="color:var(--ink);font-weight:var(--fw-medium)">{{ ag.name }}</span>
-              <code style="margin-left:auto;font-size:var(--fs-meta);color:var(--ink-3)">{{ ag.branch }}</code>
-            </div>
-
-            @if (confirming()) {
-              <div class="ea-warn">
-                <orr-icon name="warn" size="sm" color="var(--sem-attn)" />
-                <div>
-                  Switching to <b style="color:var(--ink)">{{ nextToolName() }}</b> closes the
-                  <b style="color:var(--ink)">running</b> {{ currentToolName() }} agent and starts
-                  it again on the new provider. Its captured session is dropped with the old
-                  provider, so the new run starts fresh — uncommitted work in the worktree is
-                  untouched.
-                </div>
-              </div>
-            } @else {
-              <!-- the SAME control group the spawn dialog renders, prefilled
-                   from the record instead of from the settings defaults -->
-              <app-agent-tool-controls
-                [tool]="toolId()"
-                [model]="model()"
-                [effort]="effort()"
-                (toolChange)="setTool($event)"
-                (modelChange)="setModel($event)"
-                (effortChange)="effort.set($event)"
-              />
-
-              <!-- A model/effort change cannot reach a process that is already
-                   running: the flags were spent on its command line at launch.
-                   Saying so here is the difference between "nothing happened"
-                   and "it lands next time". -->
-              @if (ag.status === "running" && !toolChanged() && dirty()) {
-                <div class="ea-note">
-                  <orr-icon name="clock" size="sm" color="var(--ink-4)" />
-                  {{ ag.name }} is running — the new model applies the next time it starts.
-                </div>
-              }
-            }
-          </div>
-
-          <div style="padding:var(--sp-6) var(--sp-7);border-top:1px solid var(--hair);display:flex;justify-content:flex-end;gap:var(--sp-4)">
-            @if (confirming()) {
-              <kj-button kjVariant="outline" (click)="confirming.set(false)">Cancel</kj-button>
-              <kj-button kjVariant="danger" (click)="save()">
-                <orr-icon name="refresh" size="sm" />Restart on {{ nextToolName() }}
-              </kj-button>
-            } @else {
-              <kj-button kjVariant="outline" (click)="ui.closeEditAgent()">Cancel</kj-button>
-              <kj-button kjVariant="default" [kjDisabled]="!dirty()" (click)="save()">
-                <orr-icon name="check" size="sm" />Save
-              </kj-button>
-            }
-          </div>
+    <orr-dialog-shell heading="Edit agent" icon="rename" size="md" (closed)="ui.closeEditAgent()">
+      @if (agent(); as ag) {
+        <!-- identity strip: the same panel-2 card the delete-worktree confirm
+             leads with, so both agent-scoped dialogs name their target alike -->
+        <div class="dlg-target">
+          <orr-icon name="agent" size="sm" />
+          <span class="nm">{{ ag.name }}</span>
+          <code>{{ ag.branch }}</code>
         </div>
-      </kj-dialog-shell>
-    }
+
+        @if (confirming()) {
+          <div class="dlg-warn">
+            <orr-icon name="warn" size="sm" />
+            <div>
+              Switching to <b>{{ nextToolName() }}</b> closes the <b>running</b> {{ currentToolName() }} agent
+              and starts it again on the new provider. Its captured session is dropped with the old provider,
+              so the new run starts fresh — uncommitted work in the worktree is untouched.
+            </div>
+          </div>
+        } @else {
+          <!-- the SAME control group the spawn dialog renders, prefilled from
+               the record instead of from the settings defaults -->
+          <app-agent-tool-controls
+            [tool]="toolId()"
+            [model]="model()"
+            [effort]="effort()"
+            (toolChange)="setTool($event)"
+            (modelChange)="setModel($event)"
+            (effortChange)="effort.set($event)"
+          />
+
+          <!-- A model/effort change cannot reach a process that is already
+               running: the flags were spent on its command line at launch. -->
+          @if (ag.status === "running" && !toolChanged() && dirty()) {
+            <div class="dlg-note">
+              <orr-icon name="clock" size="sm" />
+              {{ ag.name }} is running — the new model applies the next time it starts.
+            </div>
+          }
+        }
+      }
+      <!-- one projected root: a control-flow block only projects into a
+           named slot when it has a single root element -->
+      <span orrDialogFoot class="dlg-acts">
+        @if (confirming()) {
+          <kj-button kjVariant="outline" (click)="confirming.set(false)">Cancel</kj-button>
+          <kj-button kjVariant="danger" (click)="save()">
+            <orr-icon name="refresh" size="sm" />Restart on {{ nextToolName() }}
+          </kj-button>
+        } @else {
+          <kj-button kjVariant="outline" (click)="ui.closeEditAgent()">Cancel</kj-button>
+          <kj-button kjVariant="default" [kjDisabled]="!dirty()" (click)="save()">
+            <orr-icon name="check" size="sm" />Save
+          </kj-button>
+        }
+      </span>
+    </orr-dialog-shell>
   `,
-  styles: [
-    `
-      /* The panel box is the shared .kj-overlay-wrapper .kj-dialog recipe in
-         styles.css; only this modal's width and height cap are per-instance —
-         the density-scaled round(calc(Npx * --density)) is the app's own width
-         convention (Spawn 600, Add project 480, Delete worktree 440). 560: it
-         carries the same Model | Reasoning effort pair Spawn does, so it needs
-         most of that width, but none of Spawn's project/branch or ticket/name
-         rows. */
-      .kj-dialog {
-        width: round(calc(560px * var(--density)), 1px);
-        max-height: 90vh;
-      }
-      /* icon bubble: kj-badge restyled to the square glyph chip the design uses
-         (delete-worktree's, in the neutral accent — this dialog is not
-         destructive until its confirm step) */
-      .ea-badge ::ng-deep .kj-badge {
-        flex: none;
-        width: var(--sp-9);
-        height: var(--sp-9);
-        padding: 0;
-        border-radius: 7px;
-        display: grid;
-        place-items: center;
-        background: color-mix(in oklch, var(--ui-fill), transparent 88%);
-        border: 1px solid color-mix(in oklch, var(--ui-fill), transparent 60%);
-      }
-      /* the confirm step's blast-radius copy — attention-tinted, not danger:
-         the agent is restarted, not destroyed */
-      .ea-warn {
-        display: flex;
-        align-items: flex-start;
-        gap: var(--sp-4);
-        padding: var(--sp-5) var(--sp-6);
-        border-radius: var(--r-md);
-        background: color-mix(in oklch, var(--sem-attn), transparent 92%);
-        border: 1px solid color-mix(in oklch, var(--sem-attn), transparent 60%);
-        color: var(--ink-2);
-        line-height: 1.55;
-      }
-      .ea-warn orr-icon {
-        flex: none;
-        margin-top: var(--sp-1);
-      }
-      /* the "applies next start" line: the same muted helper role as
-         .set-row-help / kj-field-help elsewhere */
-      .ea-note {
-        display: flex;
-        align-items: center;
-        gap: var(--sp-3);
-        font-size: var(--fs-meta);
-        color: var(--ink-3);
-      }
-    `,
-  ],
 })
 export class EditAgentModalComponent {
   readonly ui = inject(UiStore);

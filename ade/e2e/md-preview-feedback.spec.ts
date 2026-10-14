@@ -119,12 +119,11 @@ test("the composer saves a comment: passage marked, chip counts it, popover list
   await expect(page.locator(".md-body .md-hl")).toContainText("never runs twice");
   await expect(page.locator(".md-body .md-mark")).toHaveCount(1);
 
-  // the global chip counts it, and its popover lists file + line + note
-  // the chip is a kouji host (display:contents) — assert on it, click its button
-  const chip = page.locator("app-review-chip .fb-chip");
+  // the global chip counts it, and its Feedback dialog lists file + line + note
+  const chip = page.locator("app-review-chip kj-button");
   await expect(chip).toContainText("1");
   await chip.locator(".kj-button").click();
-  const pop = page.locator(".fb-pop");
+  const pop = page.locator("app-feedback-dialog .o-dialog");
   await expect(pop).toBeVisible();
   await expect(pop).toContainText("retry.md");
   await expect(pop).toContainText(":3");
@@ -146,7 +145,7 @@ test("escape cancels the composer and drops the selection wrap", async ({ page }
   await composer.locator("textarea").press("Escape");
   await expect(composer).toHaveCount(0);
   await expect(page.locator(".md-body .md-sel")).toHaveCount(0);
-  await expect(page.locator("app-review-chip .fb-chip")).toHaveCount(0);
+  await expect(page.locator("app-review-chip kj-button")).toHaveCount(0);
 });
 
 test("hovering a saved mark shows the card; Remove clears it and the chip", async ({ page }) => {
@@ -163,5 +162,5 @@ test("hovering a saved mark shows the card; Remove clears it and the chip", asyn
   await expect(card).toContainText("make the cap configurable");
   await card.getByRole("button", { name: "Remove" }).click();
   await expect(page.locator(".md-body .md-mark")).toHaveCount(0);
-  await expect(page.locator("app-review-chip .fb-chip")).toHaveCount(0);
+  await expect(page.locator("app-review-chip kj-button")).toHaveCount(0);
 });

@@ -8,7 +8,7 @@ import {
   signal,
   viewChild,
 } from "@angular/core";
-import { OrrIconComponent } from "@orrery/ui";
+import { OrrBadgeComponent, OrrIconComponent, OrrKbdComponent } from "@orrery/ui";
 import { PeekOverlayComponent } from "../notifications/peek-overlay.component";
 import { fileName } from "../utils";
 import { CommandRegistryService } from "./command-registry.service";
@@ -17,7 +17,7 @@ import { fzMatch, kbdLabel } from "./fuzzy";
 import { fzSegments, OverlayShellComponent } from "./overlay-shell.component";
 import { FindInFilesComponent } from "./find-in-files.component";
 import { SearchEverywhereComponent } from "./search-everywhere.component";
-import { KjBadgeComponent, KjCommandGroupComponent, KjCommandItemComponent, KjCommandPaletteComponent, KjCommandPaletteFooter, KjKbdComponent } from "@kouji-ui/components";
+import { KjCommandGroupComponent, KjCommandItemComponent, KjCommandPaletteComponent, KjCommandPaletteFooter } from "@kouji-ui/components";
 
 // ------------------------------------------------------------ command palette
 /**
@@ -37,7 +37,7 @@ import { KjBadgeComponent, KjCommandGroupComponent, KjCommandItemComponent, KjCo
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     OrrIconComponent,
-    KjKbdComponent,
+    OrrKbdComponent,
     KjCommandPaletteComponent,
     KjCommandGroupComponent,
     KjCommandItemComponent,
@@ -73,15 +73,15 @@ import { KjBadgeComponent, KjCommandGroupComponent, KjCommandItemComponent, KjCo
                 }
               </span>
               @if (q()) { <span class="orr-cmd-meta">{{ it.c.group }}</span> }
-              @if (it.c.kbd) { <kj-kbd>{{ kbd(it.c.kbd) }}</kj-kbd> }
+              @if (it.c.kbd) { <orr-kbd [keys]="kbd(it.c.kbd)" [inline]="true" /> }
             </kj-command-item>
           }
         </kj-command-group>
       }
       <div kjCommandPaletteFooter class="orr-palette-foot">
-        <span><kj-kbd>↑↓</kj-kbd>navigate</span>
-        <span><kj-kbd>⏎</kj-kbd>run</span>
-        <span><kj-kbd>esc</kj-kbd>close</span>
+        <span><orr-kbd [keys]="['↑↓']" [inline]="false" />navigate</span>
+        <span><orr-kbd [keys]="['⏎']" [inline]="false" />run</span>
+        <span><orr-kbd [keys]="['esc']" [inline]="false" />close</span>
         <span class="orr-palette-count tnum">{{ registry.commands().length }} commands</span>
       </div>
     </kj-command-palette>
@@ -158,7 +158,7 @@ export class CommandPaletteComponent {
 @Component({
   selector: "app-goto-line-overlay",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, OverlayShellComponent, KjBadgeComponent],
+  imports: [OrrIconComponent, OverlayShellComponent, OrrBadgeComponent],
   template: `
     <app-overlay-shell [width]="380" top="20vh" label="Go to line" (closed)="registry.close()">
       <div style="display:flex;align-items:center;gap:var(--sp-5);padding:var(--sp-6) var(--sp-7);border-bottom:1px solid var(--hair);flex:none">
@@ -173,7 +173,7 @@ export class CommandPaletteComponent {
           autocomplete="off"
           style="flex:1;min-width:0;background:transparent;border:none;outline:none;color:var(--ink);font-family:var(--font-mono);font-size:var(--fs-md)"
         />
-        <kj-badge style="font-size:var(--fs-badge)">{{ fname(file()) }}</kj-badge>
+        <orr-badge>{{ fname(file()) }}</orr-badge>
       </div>
       <div style="display:flex;align-items:center;gap:var(--sp-5);padding:var(--sp-4) var(--sp-7);color:var(--ink-4)">
         @if (parsed(); as p) {

@@ -15,6 +15,7 @@ import { TicketsStore } from "../stores/tickets.store";
 import { UiStore } from "../ui/ui.store";
 import { AgentToolControlsComponent } from "../shared/agent-tool-controls.component";
 import { SpawnModalComponent } from "./spawn-modal.component";
+import { stubOrrUi } from "./orr-ui.testing";
 
 beforeAll(() => {
   try {
@@ -176,6 +177,7 @@ function setup(
     remove: { imports: [OrrIconComponent, OrrToolBadgeComponent] },
     add: { imports: [IconStub, ToolBadgeStub] },
   });
+  stubOrrUi(SpawnModalComponent);
   // The tiles / model picker / effort pills moved into the shared control group
   // (app-agent-tool-controls), which this dialog renders — so its own brand
   // badge needs the same stub, or every tile throws NG0950 under JIT.
@@ -711,13 +713,11 @@ describe("SpawnModal — ticket + name row", () => {
   it("pairs Ticket and Name on one row, as two columns of the SAME wrapper", () => {
     const { fixture } = setup({ tickets: [TICKET_TODO] });
     const cols = [...row(fixture).children] as HTMLElement[];
-    // Both halves are kj-field. The Ticket half was a bare <div> + .field-label,
-    // a wrapper one type step and one gap away from the kj-field beside it — so
-    // paired, the two labels sat off each other's baseline and the two controls
-    // started at different heights. One wrapper is what makes them agree.
-    expect(cols.map((c) => c.tagName.toLowerCase())).toEqual(["kj-field", "kj-field"]);
-    expect(cols.every((c) => c.classList.contains("spawn-field"))).toBe(true);
-    expect(row(fixture).querySelector(".field-label")).toBeNull();
+    // Both halves are the same .o-field wrapper (label · control · hint), so
+    // the two labels share a baseline and the two controls start level.
+    expect(cols.map((c) => c.tagName.toLowerCase())).toEqual(["div", "div"]);
+    expect(cols.every((c) => c.classList.contains("o-field"))).toBe(true);
+    expect(cols.every((c) => c.querySelector(".o-label"))).toBeTruthy();
     expect(cols[0].querySelectorAll("orr-select").length).toBe(1); // Ticket's picker
     expect(cols[1].querySelector(".spawn-name")).toBeTruthy(); // Name's input group
   });
@@ -787,12 +787,8 @@ describe("SpawnModal — model + effort row", () => {
     expect(seg).not.toMatch(/overflow-x/);
   });
 
-  it("keeps the dialog on the app's density-scaled width convention", () => {
-    setup();
-    // widened 540 -> 600 so claude's five and codex's four levels still share
-    // the row with Model; kouji has no dialog-width knob, the class is it
-    expect(ruleBody((s) => s.includes(".kj-dialog"))).toMatch(
-      /width:\s*round\(calc\(600px \* var\(--density\)\), 1px\)/,
-    );
+  it("sits on the shell's md dialog (app styles.css widens it to T00's 640)", () => {
+    const { fixture } = setup();
+    expect(fixture.nativeElement.querySelector(".o-dialog--md")).toBeTruthy();
   });
 });

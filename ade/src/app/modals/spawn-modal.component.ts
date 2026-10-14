@@ -9,7 +9,7 @@ import {
   signal,
   viewChild,
 } from "@angular/core";
-import { OrrIconComponent, OrrSelectComponent, SelectGroup, SelectOption } from "@orrery/ui";
+import { OrrDialogFootDirective, OrrDialogShellComponent, OrrIconComponent, OrrSelectComponent, SelectGroup, SelectOption } from "@orrery/ui";
 import { AGENT_TOOLS, defaultEffortFor, effortLevelsFor } from "../data";
 import { AgentTool, Project, Ticket } from "../models";
 import { AgentActionsService } from "../agents/agent-actions.service";
@@ -27,16 +27,11 @@ import {
 } from "../shared/agent-tool-controls.component";
 import {
   KjButtonComponent,
-  KjDialogComponent,
-  KjFieldComponent,
-  KjFieldHelpComponent,
-  KjFieldLabelComponent,
   KjInputComponent,
   KjInputGroupAddonComponent,
   KjInputGroupComponent,
   KjTextareaComponent,
 } from "@kouji-ui/components";
-import { KjDialog } from "@kouji-ui/core";
 
 /** Strip HTML tags to plain text (no DOM dependency — regex-based). */
 function stripHtml(html: string): string {
@@ -75,9 +70,9 @@ function slugName(title: string): string {
 }
 
 /**
- * Opened through `KjDialog` by the shell, so this component IS the overlay
- * panel: the backdrop, focus trap, scroll lock, Esc and outside-click all come
- * from the kj overlay and the markup below is only the panel body.
+ * Opened through `KjDialog` by the shell; the panel is `orr-dialog-shell`
+ * (`.o-dialog--md`): the overlay gives the scrim, focus trap, Esc and
+ * outside-click, the shell the head (× far right), body and foot.
  */
 @Component({
   selector: "app-spawn-modal",
@@ -85,12 +80,10 @@ function slugName(title: string): string {
   imports: [
     OrrIconComponent,
     OrrSelectComponent,
+    OrrDialogShellComponent,
+    OrrDialogFootDirective,
     AgentToolControlsComponent,
     KjButtonComponent,
-    KjDialogComponent,
-    KjFieldComponent,
-    KjFieldHelpComponent,
-    KjFieldLabelComponent,
     KjInputComponent,
     KjInputGroupAddonComponent,
     KjInputGroupComponent,
@@ -100,230 +93,83 @@ function slugName(title: string): string {
   template: `
     @let proj = project();
     @let linked = !!ticketId();
-    <kj-dialog-shell>
-      <div class="kj-dialog rise">
-        <div class="pane-head" style="padding:var(--sp-6) var(--sp-7)">
-          <!-- the shared .head-icon square, same as Add project's -->
-          <span class="head-icon"><orr-icon name="agent" color="var(--ui-ink)" /></span>
-          <h1 style="white-space:nowrap">Spawn agent</h1>
+    <orr-dialog-shell heading="Spawn agent" icon="agent" size="md" (closed)="ui.closeSpawn()">
+      <!-- project + branch. min-width:0 on both columns: a flex item defaults
+           to min-width:auto, so a long branch name would widen the column past
+           the card instead of being clipped. -->
+      <div class="dlg-pair spawn-split">
+        <div class="o-field">
+          <span class="o-label">Project</span>
+          <orr-select [value]="projectId()" [options]="projectOptions()" (valueChange)="setProject($event)" />
+          <span class="o-hint trunc">{{ proj.path }}</span>
         </div>
-
-        <div class="scroll-y" style="padding:var(--sp-7);display:flex;flex-direction:column;gap:var(--sp-7);flex:1">
-          <!-- project + branch -->
-          <div style="display:flex;gap:var(--sp-6)">
-            <!-- min-width:0 on both columns: a flex item defaults to
-                 min-width:auto, so a long branch name inside the select would
-                 widen the column past the card instead of being clipped -->
-            <div style="flex:1;min-width:0">
-              <label class="field-label">Project</label>
-              <orr-select [value]="projectId()" [options]="projectOptions()" (valueChange)="setProject($event)" />
-              <div class="trunc" style="font-size:var(--fs-meta);color:var(--ink-4);margin-top:var(--sp-3)">{{ proj.path }}</div>
-            </div>
-            <div style="flex:1;min-width:0">
-              <div style="display:flex;align-items:center;gap:var(--sp-3);margin-bottom:var(--sp-3)">
-                <label class="field-label" style="margin-bottom:0">Source branch</label>
-                <button
-                  class="pane-btn"
-                  title="Refresh branches from disk"
-                  [disabled]="branchesBusy()"
-                  (click)="refreshBranches()"
-                  style="margin-left:auto"
-                >
-                  <orr-icon name="refresh" size="sm" />
-                </button>
-              </div>
-              <orr-select [value]="branch()" [options]="proj.branches ?? []" (valueChange)="branch.set($event)" />
-              @if (!proj.branches?.length) {
-                <div style="font-size:var(--fs-meta);color:var(--st-blocked);margin-top:var(--sp-3)">no branch found — project git is not initialized</div>
-              } @else {
-                <div style="font-size:var(--fs-meta);color:var(--ink-4);margin-top:var(--sp-3)">base · {{ proj.head }}</div>
-              }
-            </div>
-          </div>
-
-          <!-- ticket + name — paired because picking the ticket IS what fills
-               the name: the prefill, the "Name linked" line and the focus-ring
-               tint all cross between these two, and stacked they sat far enough
-               apart that the link read as a coincidence. Both columns are the
-               same kj-field wrapper (the Ticket half used to be a bare div +
-               .field-label): one wrapper means one label type step, one
-               label→control gap, and therefore one baseline per row, which is
-               what the old pairing could not give. -->
-          <div class="spawn-split">
-            <!-- Same <orr-select> as Project / Source branch / Model: the To do /
-                 In progress split rides in as option GROUPS, which is what the
-                 native <optgroup> was here for. -->
-            <kj-field class="spawn-field">
-              <kj-field-label>Ticket</kj-field-label>
-              <orr-select
-                [value]="ticketSelection()"
-                [options]="ticketOptions()"
-                (valueChange)="selectTicket($event)"
-                [style.--kj-border-default]="linked ? 'var(--ui-line)' : null"
-              />
-              <!-- only the LINKED state gets a line. The idle copy said the
-                   field was optional, which the None row already says from
-                   inside the picker, and it held a line of height under every
-                   dialog open to do it. -->
-              @if (linked) {
-                <kj-field-help class="spawn-linked"><orr-icon name="link" size="sm" />Name linked · the ticket is prepended to the prompt on spawn</kj-field-help>
-              }
-            </kj-field>
-
-            <!-- name (drives the worktree, unique per project) -->
-            <kj-field class="spawn-field">
-              <kj-field-label>Name</kj-field-label>
-              <kj-input-group class="spawn-name" [style.--kj-input-group-border-color]="linked ? 'var(--ui-focus)' : null">
-                <kj-input-group-addon><orr-icon name="agent" size="sm" color="var(--ink-4)" /></kj-input-group-addon>
-                <kj-input
-                  [value]="name()"
-                  (input)="onNameInput($any($event.target).value)"
-                  placeholder="e.g. fix-login-bug"
-                />
-              </kj-input-group>
-              <!-- no help line: the footer already prints the full destination
-                   (worktreeDest), so the preview here only restated its tail -->
-            </kj-field>
-          </div>
-
-          <!-- agent tool + model + reasoning effort. Shared, controlled
-               control group (app-agent-tool-controls): the edit-agent dialog
-               renders the SAME tiles/picker/pills, and a second copy of this
-               markup would have drifted the moment either dialog changed. The
-               prefill rules stay here — they are settings-driven for a NEW
-               agent and record-driven for an existing one. -->
-          <app-agent-tool-controls
-            [tool]="toolId()"
-            [model]="model()"
-            [effort]="effort()"
-            (toolChange)="setTool($event)"
-            (modelChange)="setModel($event)"
-            (effortChange)="effort.set($event)"
-          />
-
-          <!-- initial prompt — the agent's own instructions. NOT prefilled from
-               the ticket; when a ticket is linked its content is prepended
-               ("Implement …") at spawn time (see composePrompt). -->
-          <kj-field class="spawn-field">
-            <kj-field-label>Initial prompt</kj-field-label>
-            <kj-textarea
-              #promptEl
-              class="spawn-textarea"
-              [kjValue]="prompt()"
-              (input)="onPromptInput($any($event.target).value)"
-              kjRows="3"
-              kjResize="none"
-              [kjPlaceholder]="linked ? 'Add extra instructions — the ticket is included automatically…' : 'Describe what this agent should do…'"
-            />
-          </kj-field>
-        </div>
-
-        <div style="padding:var(--sp-6) var(--sp-7);border-top:1px solid var(--hair);display:flex;align-items:center;gap:var(--sp-4);flex:none">
-          <span class="trunc" style="color:var(--ink-4)">→ {{ worktreeDest() }}</span>
-          <kj-button class="spawn-cancel" kjVariant="outline" (click)="ui.closeSpawn()">Cancel</kj-button>
-          <kj-button kjVariant="outline" [kjDisabled]="!name().trim() || !branch()" (click)="submit(false)"><orr-icon name="plus" size="sm" />Create</kj-button>
-          <kj-button kjVariant="default" [kjDisabled]="!name().trim() || !branch()" (click)="submit(true)"><orr-icon name="bolt" size="sm" />Spawn</kj-button>
+        <div class="o-field">
+          <span class="dlg-label-row">
+            <span class="o-label">Source branch</span>
+            <kj-button kjVariant="ghost" kjSize="icon" title="Refresh branches from disk" kjAriaLabel="Refresh branches from disk"
+              [kjDisabled]="branchesBusy()" (click)="refreshBranches()"><orr-icon name="refresh" size="sm" /></kj-button>
+          </span>
+          <orr-select [value]="branch()" [options]="proj.branches ?? []" (valueChange)="branch.set($event)" />
+          @if (!proj.branches?.length) {
+            <span class="o-error">no branch found — project git is not initialized</span>
+          } @else {
+            <span class="o-hint trunc">base · {{ proj.head }}</span>
+          }
         </div>
       </div>
-    </kj-dialog-shell>
-  `,
-  styles: [
-    `
-      /* The panel box is the shared .kj-overlay-wrapper .kj-dialog recipe in
-         styles.css; only this modal's width and height cap are per-instance —
-         kouji exposes no dialog-width knob, the class IS the surface, and the
-         density-scaled round(calc(Npx * --density)) is the app's own width
-         convention (Add project 480, Delete worktree 440).
 
-         600, up from 540: this dialog carries three side-by-side pairs (project
-         / branch, ticket / name, model / effort) where the others carry stacked
-         fields, and
-         at 540 the model+effort pair broke onto two rows for every tool with
-         more than five effort levels. The extra 60 buys claude's and codex's
-         trays their row back; pi's seven still wrap, by design. */
-      .kj-dialog {
-        width: round(calc(600px * var(--density)), 1px);
-        max-height: 90vh;
-      }
-      /* kj-field label/help mapped onto the app's micro-label vocabulary */
-      .spawn-field { --kj-field-gap: var(--sp-3); }
-      /* the field label is the same micro-label role as .up; kouji owns the
-         element so the recipe is restated here rather than classed */
-      .spawn-field ::ng-deep .kj-field-label {
-        font: var(--fw-normal) var(--fs-badge) / 1.4 var(--font-ui);
-        color: var(--ink-3);
-        text-transform: uppercase;
-        letter-spacing: 0.12em;
-      }
-      .spawn-field ::ng-deep .kj-field-help { font-size: var(--fs-meta); color: var(--ink-4); }
-      /* The linked confirmation is the row's only helper line, and the one that
-         is NOT muted meta — it reports a state the user just caused, so it
-         keeps --ink-2. It has to be painted on the SPAN: kj-field-help's host
-         is display:contents, so a display or box rule set on the host lands on
-         nothing. flex-start + flex:none: at half width the sentence wraps, and
-         centring would float the glyph against the middle of a two-line block
-         while letting it squeeze. */
-      .spawn-linked ::ng-deep .kj-field-help {
-        display: flex;
-        align-items: flex-start;
-        gap: var(--sp-2);
-        color: var(--ink-2);
-      }
-      .spawn-linked ::ng-deep orr-icon { flex: none; }
-      /* name input group: one panel-2 box, addon + input share the (linkable) border */
-      .spawn-name { width: 100%; border-radius: var(--r-md); }
-      .spawn-name ::ng-deep .kj-input-group__addon {
-        background: var(--panel-2);
-        border-color: var(--kj-input-group-border-color, var(--hair));
-        border-right: none;
-        color: var(--ink-4);
-      }
-      .spawn-name ::ng-deep .kj-input {
-        /* kouji defaults a group to data-size="md", and the app-wide
-           kj-input-group cascade types an md group's field at --fs-badge — a
-           rule written for the compact search box. This is a full-width form
-           field, so it takes the same baseline as the Initial prompt below it;
-           without this the dialog's two text inputs disagree by two steps. */
-        --kj-input-font-size: var(--fs-body);
-        background: var(--panel-2);
-        border-color: var(--kj-input-group-border-color, var(--hair));
-        border-left: none;
-        box-shadow: none;
-        color: var(--ink);
-        font-family: var(--font-mono);
-        padding: var(--sp-5) var(--sp-5) var(--sp-5) 0;
-      }
-      .spawn-name ::ng-deep .kj-input:focus-visible { outline: none; }
-      /* Only the DELTAS from the app-wide kj-textarea defaults in styles.css.
-         This used to restate the whole box on the raw <textarea>, which set
-         every property EXCEPT font-size — so the knob pack's size was the one
-         thing still in force and the prompt typed a step larger than the Name
-         field above it. Going through the knobs keeps the two on one ramp, and
-         ::placeholder rides along (kouji only recolours it). */
-      .spawn-textarea ::ng-deep .kj-textarea {
-        --kj-textarea-radius: var(--r-md);
-        --kj-textarea-padding-x: var(--sp-6);
-        --kj-textarea-padding-y: var(--sp-5);
-      }
-      .spawn-textarea ::ng-deep .kj-textarea:focus-visible {
-        outline: none;
-        --kj-textarea-border-color: var(--ui-focus);
-      }
-      /* The dialog's two-up row, shared by Ticket | Name here and by Model |
-         Reasoning effort inside app-agent-tool-controls. The rule is restated
-         in that component's sheet rather than shared from here: emulated
-         encapsulation stamps a per-component attribute onto every selector, so
-         a parent's rule cannot reach a child component's nodes. Its comment
-         holds the full reasoning; the short version is that min-width:0 is what
-         stops a long ticket title or worktree preview widening its column past
-         the card, and the content-sized bases are what decide where the pair
-         breaks onto two lines instead of squeezing either half. */
-      .spawn-split { display: flex; flex-wrap: wrap; gap: var(--sp-6); }
-      .spawn-split > * { flex: 1 1 22ch; min-width: 0; }
-      /* footer: the path label ellipsizes, the first button pushes the trio right */
-      .spawn-cancel ::ng-deep .kj-button { margin-left: auto; }
-    `,
-  ],
+      <!-- ticket + name — paired because picking the ticket IS what fills the
+           name: the prefill and the "Name linked" line cross between these two. -->
+      <div class="dlg-pair spawn-split">
+        <div class="o-field">
+          <span class="o-label">Ticket</span>
+          <orr-select [value]="ticketSelection()" [options]="ticketOptions()" (valueChange)="selectTicket($event)" />
+          @if (linked) {
+            <span class="o-hint dlg-linked spawn-linked"><orr-icon name="link" size="sm" />Name linked · the ticket is prepended to the prompt on spawn</span>
+          }
+        </div>
+        <div class="o-field">
+          <span class="o-label">Name</span>
+          <kj-input-group class="dlg-name spawn-name" [class.linked]="linked">
+            <kj-input-group-addon><orr-icon name="agent" size="sm" /></kj-input-group-addon>
+            <kj-input [value]="name()" (input)="onNameInput($any($event.target).value)" placeholder="e.g. fix-login-bug" />
+          </kj-input-group>
+        </div>
+      </div>
+
+      <!-- agent tool + model + reasoning effort: the shared control group the
+           edit-agent dialog renders too. -->
+      <app-agent-tool-controls
+        [tool]="toolId()"
+        [model]="model()"
+        [effort]="effort()"
+        (toolChange)="setTool($event)"
+        (modelChange)="setModel($event)"
+        (effortChange)="effort.set($event)"
+      />
+
+      <!-- initial prompt — NOT prefilled from the ticket; a linked ticket is
+           prepended ("Implement …") at spawn time (see composePrompt). -->
+      <div class="o-field">
+        <span class="o-label">Initial prompt</span>
+        <kj-textarea
+          #promptEl
+          class="spawn-textarea"
+          [kjValue]="prompt()"
+          (input)="onPromptInput($any($event.target).value)"
+          kjRows="3"
+          kjResize="none"
+
+          [kjPlaceholder]="linked ? 'Add extra instructions — the ticket is included automatically…' : 'Describe what this agent should do…'"
+        />
+      </div>
+
+      <span orrDialogFoot class="o-hint dlg-dest" [title]="worktreeDest()">→ {{ worktreeDest() }}</span>
+      <kj-button orrDialogFoot kjVariant="outline" (click)="ui.closeSpawn()">Cancel</kj-button>
+      <kj-button orrDialogFoot kjVariant="outline" [kjDisabled]="!name().trim() || !branch()" (click)="submit(false)"><orr-icon name="plus" size="sm" />Create</kj-button>
+      <kj-button orrDialogFoot kjVariant="default" [kjDisabled]="!name().trim() || !branch()" (click)="submit(true)"><orr-icon name="bolt" size="sm" />Spawn</kj-button>
+    </orr-dialog-shell>
+  `,
 })
 export class SpawnModalComponent {
   readonly ui = inject(UiStore);

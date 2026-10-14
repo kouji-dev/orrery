@@ -10,7 +10,7 @@ import { OrrIconComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { BRIDGE } from "../data-source/bridge";
 import { SettingsStore } from "../settings/settings.store";
-import { KjBadgeComponent, KjButtonComponent, KjInputComponent, KjSpinnerComponent } from "@kouji-ui/components";
+import { KjButtonComponent, KjInputComponent, KjSpinnerComponent } from "@kouji-ui/components";
 
 /**
  * One CLI runtime row in Settings → Agent defaults. Shows the resolved
@@ -22,7 +22,7 @@ import { KjBadgeComponent, KjButtonComponent, KjInputComponent, KjSpinnerCompone
 @Component({
   selector: "app-runtime-row",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, OrrToolBadgeComponent, KjBadgeComponent, KjButtonComponent, KjInputComponent, KjSpinnerComponent],
+  imports: [OrrIconComponent, OrrToolBadgeComponent, KjButtonComponent, KjInputComponent, KjSpinnerComponent],
   template: `
     @let d = det();
     <div class="set-rt" [class.warn]="d?.status === 'error'">
@@ -42,14 +42,14 @@ import { KjBadgeComponent, KjButtonComponent, KjInputComponent, KjSpinnerCompone
           </div>
         </div>
         @if (isOk() && !editing()) {
-          <kj-badge class="set-rt-pathchip">
+          <div class="o-input set-rt-pathchip">
             <orr-icon name="terminal" size="sm" /><span class="pt trunc" [title]="d?.path">{{ d?.path }}</span>
-          </kj-badge>
-          <kj-button kjVariant="ghost" class="set-rt-link" kjVariant="quiet" (click)="begin()">
+          </div>
+          <kj-button kjVariant="link" kjSize="xs" (click)="begin()">
             <orr-icon name="rename" size="sm" />Change
           </kj-button>
           @if (d?.source === 'manual') {
-            <kj-button class="set-rt-link" kjVariant="quiet" (click)="revert()" title="Re-run auto-detection">revert</kj-button>
+            <kj-button kjVariant="link" kjSize="xs" (click)="revert()" title="Re-run auto-detection">revert</kj-button>
           }
         }
       </div>
@@ -97,7 +97,7 @@ import { KjBadgeComponent, KjButtonComponent, KjInputComponent, KjSpinnerCompone
               <span style="color:var(--ink-4)">Orrery runs
                 <code>{{ toolId() }} --version</code> to confirm it launches.</span>
             }
-            @if (isOk()) { <kj-button class="set-rt-cancel" kjVariant="quiet" (click)="cancel()">Cancel</kj-button> }
+            @if (isOk()) { <kj-button class="set-rt-cancel" kjVariant="ghost" kjSize="xs" (click)="cancel()">Cancel</kj-button> }
           </div>
         </div>
       }
@@ -120,16 +120,9 @@ import { KjBadgeComponent, KjButtonComponent, KjInputComponent, KjSpinnerCompone
     .set-rt-st.ok{color:var(--st-done);} .set-rt-st.ok .rd{background:var(--st-done);box-shadow:0 0 7px -1px var(--st-done);}
     .set-rt-st.err{color:var(--set-amber);} .set-rt-st.err .rd{background:var(--set-amber);box-shadow:0 0 7px -1px var(--set-amber);}
     .set-rt-st.miss .rd{background:transparent;border:1px solid var(--hair-2);box-shadow:none;}
-    .set-rt-pathchip ::ng-deep .kj-badge{flex:1 1 auto;min-width:0;max-width:100%;display:flex;align-items:center;gap:var(--sp-3);height:var(--row-h);
-      padding:0 var(--sp-5);background:var(--panel);border:1px solid var(--hair);border-radius:8px;color:var(--ink-2);
-      font:var(--fs-sm) / 1.2 var(--font-ui);}
+    .set-rt-pathchip{flex:1 1 auto;min-width:0;max-width:100%;display:flex;align-items:center;gap:var(--sp-3);color:var(--ink-2);}
     .set-rt-pathchip orr-icon{color:var(--ink-4);flex:none;display:inline-flex;}
     .set-rt-pathchip .pt{font-family:var(--font-mono);}
-    /* .kj-quiet is the bare-label recipe; only the ink ramp, type and the
-       tighter icon gap are per-instance here. */
-    .set-rt-link ::ng-deep .kj-button{--kj-button-fg:var(--ink-4);--kj-button-font:var(--font-ui);
-      --kj-button---kj-button-gap:var(--sp-2);flex:none;}
-    .set-rt-link ::ng-deep .kj-button:hover:not([aria-disabled="true"]){--kj-button-fg:var(--ui-ink);}
     .set-rt-shim{display:flex;align-items:flex-start;gap:var(--sp-3);padding-left:var(--sp-11);
       font-size:var(--fs-meta);color:var(--ink-4);line-height:1.45;}
     .set-rt-shim orr-icon{flex:none;margin-top:1px;}
@@ -149,9 +142,7 @@ import { KjBadgeComponent, KjButtonComponent, KjInputComponent, KjSpinnerCompone
     .set-rt-act{display:flex;align-items:center;gap:var(--sp-3);flex:none;}
     .set-rt-fail{display:flex;align-items:center;gap:var(--sp-3);color:var(--set-danger);}
     .set-rt-fail orr-icon{flex:none;display:inline-flex;}
-    .set-rt-cancel ::ng-deep .kj-button{--kj-button-fg:var(--ink-4);--kj-button-font:var(--font-ui);
-      --kj-button-margin-left:auto;}
-    .set-rt-cancel ::ng-deep .kj-button:hover:not([aria-disabled="true"]){--kj-button-fg:var(--ink-2);}
+    .set-rt-cancel{margin-left:auto;}
     `,
   ],
 })

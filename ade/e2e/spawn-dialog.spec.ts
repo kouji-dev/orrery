@@ -109,7 +109,7 @@ test("a long source-branch name stays on one line with an ellipsis, and the dial
   const geom = await trigger.evaluate((el) => {
     const label = el.querySelector(".kj-select-trigger-label")!;
     const cs = getComputedStyle(label);
-    const dialog = el.closest(".kj-dialog")!.getBoundingClientRect();
+    const dialog = el.closest(".o-dialog")!.getBoundingClientRect();
     return {
       overflow: cs.textOverflow,
       wrap: cs.whiteSpace,
@@ -151,21 +151,21 @@ test("Ticket is the same kouji picker as Model, with its status groups intact", 
   );
 });
 
-test("the header opens with the shared tinted icon square, and no worktree chip", async ({ page }) => {
+test("the header opens with the shared tinted icon square, a close button, and no worktree chip", async ({ page }) => {
   await openSpawn(page);
-  const head = page.locator("app-spawn-modal .pane-head");
-  // the same .head-icon square Add project uses — a bare glyph read as a
-  // different class of dialog
-  await expect(head.locator(".head-icon")).toBeVisible();
-  await expect(head.locator(".head-icon orr-icon")).toBeVisible();
-  // the square is actually PAINTED — a .head-icon that resolved no accent
-  // would pass the presence check above while still looking like a bare glyph
-  const painted = await head.locator(".head-icon").evaluate((el) => {
+  const head = page.locator("app-spawn-modal .o-dialog__head");
+  // orr-dialog-shell's .o-dialog__ico — the tinted square every dialog leads with
+  await expect(head.locator(".o-dialog__ico")).toBeVisible();
+  await expect(head.locator(".o-dialog__ico orr-icon")).toBeVisible();
+  // the square is actually PAINTED (ground + inset ring), not a bare glyph
+  const painted = await head.locator(".o-dialog__ico").evaluate((el) => {
     const s = getComputedStyle(el);
-    return { bg: s.backgroundColor, border: parseFloat(s.borderTopWidth) };
+    return { bg: s.backgroundColor, ring: s.boxShadow };
   });
   expect(painted.bg).not.toBe("rgba(0, 0, 0, 0)");
-  expect(painted.border).toBeGreaterThan(0);
+  expect(painted.ring).not.toBe("none");
+  // × far right of the head
+  await expect(head.locator(".o-dialog__close")).toBeVisible();
   await expect(head.locator("kj-badge")).toHaveCount(0);
   await expect(page.locator("app-spawn-modal")).not.toContainText("new git worktree + branch");
 });

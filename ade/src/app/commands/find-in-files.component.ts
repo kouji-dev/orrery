@@ -19,14 +19,14 @@ import {
   SearchMatchEntry,
   SearchResultsPayload,
 } from "../data-source/bridge";
-import { OrrIconComponent } from "@orrery/ui";
+import { OrrBadgeComponent, OrrIconComponent } from "@orrery/ui";
 import { LookupScopeStore } from "../shared/scope";
 import { ScopeBarComponent } from "../shared/scope-bar.component";
 import { UiStore } from "../ui/ui.store";
 import { fileDir, fileName } from "../utils";
 import { CommandRegistryService } from "./command-registry.service";
 import { OverlayFooterComponent, OverlayShellComponent } from "./overlay-shell.component";
-import { KjBadgeComponent, KjButtonComponent, KjCheckboxComponent, KjInputComponent, KjTabComponent, KjTabListComponent, KjTabsComponent} from "@kouji-ui/components";
+import { KjButtonComponent, KjCheckboxComponent, KjInputComponent, KjTabComponent, KjTabListComponent, KjTabsComponent} from "@kouji-ui/components";
 
 interface Group {
   key: string;
@@ -67,7 +67,7 @@ function lineSegments(m: SearchMatchEntry): { t: string; hit: boolean }[] {
 @Component({
   selector: "app-find-in-files",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, OverlayShellComponent, OverlayFooterComponent, KjButtonComponent, KjBadgeComponent, KjCheckboxComponent, KjInputComponent, ScopeBarComponent, KjTabsComponent, KjTabListComponent, KjTabComponent],
+  imports: [OrrIconComponent, OverlayShellComponent, OverlayFooterComponent, KjButtonComponent, OrrBadgeComponent, KjCheckboxComponent, KjInputComponent, ScopeBarComponent, KjTabsComponent, KjTabListComponent, KjTabComponent],
   template: `
     <app-overlay-shell [width]="860" top="9vh" label="Find in files" (closed)="registry.close()">
       <!-- query row -->
@@ -86,7 +86,7 @@ function lineSegments(m: SearchMatchEntry): { t: string; hit: boolean }[] {
           (keydown)="onKeys($event)"
           placeholder="Search in files…"
           autocomplete="off"
-          style="flex:1;min-width:0;--kj-input-bg:var(--panel-2);--kj-input-font:var(--font-mono);--kj-input-font-size:var(--fs-ui)"
+          style="flex:1;min-width:0"
         />
         <div style="display:flex;gap:var(--sp-2);flex:none">
           <kj-button kjVariant="outline" [kjPressed]="caseSensitive()" (click)="toggle('caseSensitive')" title="Match case">Aa</kj-button>
@@ -106,7 +106,7 @@ function lineSegments(m: SearchMatchEntry): { t: string; hit: boolean }[] {
             (input)="replacement.set($any($event.target).value)"
             placeholder="Replacement ($1 for capture groups in regex mode)…"
             autocomplete="off"
-            style="flex:1;min-width:0;--kj-input-bg:var(--panel-2);--kj-input-font:var(--font-mono);--kj-input-font-size:var(--fs-body)"
+            style="flex:1;min-width:0"
           />
           <kj-button kjVariant="default" [kjDisabled]="applying() || busy() || !selectedCount()" (click)="apply()">{{ applying() ? 'Replacing…' : 'Replace ' + selectedCount() + ' in ' + selectedFileCount() + ' file' + (selectedFileCount() === 1 ? '' : 's') }}</kj-button>
         </div>
@@ -125,7 +125,7 @@ function lineSegments(m: SearchMatchEntry): { t: string; hit: boolean }[] {
             {{ q() ? total() + ' match' + (total() === 1 ? '' : 'es') + ' in ' + groups().length + ' file' + (groups().length === 1 ? '' : 's') + (truncated() ? ' · capped' : '') : 'type to search' }}
           </span>
         }
-        <kj-badge style="margin-left:auto;font-size:var(--fs-badge)">grep · {{ scope.label() }}</kj-badge>
+        <orr-badge style="margin-left:auto">grep · {{ scope.label() }}</orr-badge>
         @if (busy()) {
           <kj-button kjVariant="outline" (click)="stop()">
             <orr-icon size="md" name="stop" />Stop
@@ -151,7 +151,7 @@ function lineSegments(m: SearchMatchEntry): { t: string; hit: boolean }[] {
               <span>{{ fname(g.path) }}</span>
               <span class="trunc" style="font-size:var(--fs-meta);color:var(--ink-4);flex:1">{{ fdir(g.path) }}</span>
               @if (g.root) {
-                <kj-badge style="font-size:var(--fs-badge);padding:1px var(--sp-3);color:var(--ink-2)">{{ g.root }}</kj-badge>
+                <orr-badge>{{ g.root }}</orr-badge>
               }
               <span class="tnum" style="font-size:var(--fs-meta);color:var(--ink-4)">{{ g.count }}</span>
             </div>

@@ -11,6 +11,7 @@ import { ModelCatalogService } from "../agents/model-catalog.service";
 import { AgentToolControlsComponent } from "../shared/agent-tool-controls.component";
 import { UiStore } from "../ui/ui.store";
 import { EditAgentModalComponent } from "./edit-agent-modal.component";
+import { stubOrrUi } from "./orr-ui.testing";
 
 beforeAll(() => {
   try {
@@ -101,6 +102,7 @@ function setup(opts: { agent?: Partial<Agent>; discovered?: Record<string, strin
     remove: { imports: [OrrIconComponent] },
     add: { imports: [IconStub] },
   });
+  stubOrrUi(EditAgentModalComponent);
   TestBed.overrideComponent(AgentToolControlsComponent, {
     remove: { imports: [OrrToolBadgeComponent] },
     add: { imports: [ToolBadgeStub] },
@@ -224,7 +226,7 @@ describe("EditAgentModal — save", () => {
     fixture.detectChanges();
     // the copy has to name the blast radius: the live agent is closed and
     // restarted on the new provider
-    const warn = fixture.nativeElement.querySelector(".ea-warn") as HTMLElement;
+    const warn = fixture.nativeElement.querySelector(".dlg-warn") as HTMLElement;
     expect(warn).toBeTruthy();
     expect(warn.textContent).toContain("Codex");
     expect(warn.textContent).toContain("closes the");

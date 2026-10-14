@@ -5,7 +5,6 @@ import { MenuItem } from "../models";
 import { MenuPanelComponent } from "./menu-panel.component";
 import { KjKbdComponent } from "@kouji-ui/components";
 import { KjButton, KjDropdownMenuItem } from "@kouji-ui/core";
-import { KjDividerComponent } from "@kouji-ui/components";
 
 /**
  * The store-driven context menu: renders `ui.contextMenu()` MenuItems inside
@@ -25,7 +24,7 @@ import { KjDividerComponent } from "@kouji-ui/components";
 @Component({
   selector: "app-context-menu",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, MenuPanelComponent, KjKbdComponent, KjDividerComponent, KjDropdownMenuItem, KjButton],
+  imports: [OrrIconComponent, MenuPanelComponent, KjKbdComponent, KjDropdownMenuItem, KjButton],
   template: `
     @let menu = ui.contextMenu();
     @if (menu) {
@@ -42,7 +41,7 @@ import { KjDividerComponent } from "@kouji-ui/components";
       >
         @for (it of menu.items; track $index) {
           @if (it.sep) {
-            <kj-divider style="--kj-divider-color:var(--hair);--kj-divider-spacing:var(--sp-2)" />
+            <div class="menu-sep" role="separator"></div>
           } @else {
             <button kjButton
               kjDropdownMenuItem

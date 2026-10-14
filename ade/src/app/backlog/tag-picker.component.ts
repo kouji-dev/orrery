@@ -30,7 +30,7 @@ import { KjInputComponent, KjInputGroupAddonComponent, KjInputGroupComponent } f
       [style.right]="align() === 'right' ? '0' : null"
       style="position:absolute;top:100%;margin-top:var(--sp-3);z-index:40;width: round(calc(244px * var(--density)), 1px);padding:var(--sp-4);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:var(--sp-4)"
     >
-      <kj-input-group kjSize="sm" style="--kj-input-bg:var(--panel-2);--kj-input-font:var(--font-mono);--kj-input-font-size:var(--fs-body)">
+      <kj-input-group kjSize="sm">
         <kj-input-group-addon kjPosition="start" kjAriaHidden="true">
           <orr-icon name="search" size="sm" color="var(--ink-4)" style="flex:none" />
         </kj-input-group-addon>

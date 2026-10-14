@@ -27,6 +27,7 @@ import { KjButtonComponent, KjMuted, KjToastComponent } from "@kouji-ui/componen
     @if (!store.open() && !store.installing() && store.updateForToast(); as upd) {
       <div class="ut">
         <kj-toast>
+          <div class="ut-row">
           <span class="ut-ic glyph-plate"><orr-icon name="rocket" /></span>
           <div class="ut-col">
             <h2 class="ut-t1">Update available · <b>v{{ upd.version }}</b></h2>
@@ -42,28 +43,21 @@ import { KjButtonComponent, KjMuted, KjToastComponent } from "@kouji-ui/componen
               Install
             </kj-button>
           </div>
+          </div>
         </kj-toast>
       </div>
     }
   `,
   styles: [
     `
-      /* .ut hosts nothing visual — the kj-toast box IS the design's .wn-toast.
-         Fixed bottom-center pinning + the rise animation live on the inner box
-         so translate(-50%) composes with the entrance offset exactly as in the
-         design keyframes. */
-      .ut ::ng-deep .kj-toast {
+      /* .ut pins the toast bottom-centre; the kj-toast inside is kouji's box as
+         @orrery/styles draws it (.o-toast), .ut-row lays out its one line. */
+      .ut {
         position: fixed; left: 50%; bottom: 46px; transform: translateX(-50%); z-index: 84;
-        display: flex; align-items: center; gap: 14px;
-        /* shrink-to-fit: the toast is one line of copy plus three
-           actions, so a fixed width just pads it out */
         width: max-content; max-width: calc(100vw - 32px);
-        padding: 13px 14px 13px 16px; border-radius: var(--r-lg);
-        font-family: var(--font-ui); color: var(--ink);
-        background: var(--panel); border: 1px solid var(--hair-2);
-        box-shadow: var(--shadow);
         animation: ut-rise 320ms cubic-bezier(0.2, 0.7, 0.2, 1);
       }
+      .ut-row { display: flex; align-items: center; gap: 14px; }
       @keyframes ut-rise {
         from { transform: translate(-50%, 14px); }
         to { transform: translate(-50%, 0); }

@@ -108,7 +108,7 @@ export function fmtCreated(ts: number): string {
         <div style="display:flex;align-items:center;gap:var(--sp-4);margin-bottom:var(--sp-2)">
           <span class="disp" style="font-weight:var(--fw-medium);color:var(--ink)">{{ c.author }}</span>
           @if (isAgent) {
-            <kj-badge class="up" fg="var(--ui-ink)" style="--kj-badge---kj-badge-border-color:var(--ui-line)">AGENT</kj-badge>
+            <span class="o-badge o-badge--accent up">AGENT</span>
           }
           <span class="tnum" style="color:var(--ink-4)">{{ when() }}</span>
         </div>
@@ -212,7 +212,7 @@ export class TicketCommentComponent {
             <kj-button kjVariant="outline" (click)="editing.set(true)">
               <orr-icon name="rename" size="sm" />Edit
             </kj-button>
-            <kj-button kjVariant="outline" (click)="deleteTicket()" [style.--kj-button-fg]="deleteHovered() ? 'var(--st-blocked)' : 'var(--ink-3)'" (mouseenter)="deleteHovered.set(true)" (mouseleave)="deleteHovered.set(false)">
+            <kj-button kjVariant="destructive" (click)="deleteTicket()">
               <orr-icon name="trash" size="sm" />Delete
             </kj-button>
           }
@@ -302,10 +302,10 @@ export class TicketCommentComponent {
                 @for (s of statusOrder; track s) {
                   @let sm2 = ticketStatusMeta(s);
                   @let on = (isDraft ? 'todo' : (tk?.status ?? 'todo')) === s;
-                  <kj-button kjVariant="ghost" [kjFullWidth]="true" (click)="moveStatus(s)" class="kj-center" [style.--kj-button-bg]="on ? 'color-mix(in oklch,' + sm2.color + ',transparent 86%)' : 'transparent'" [style.--kj-button-fg]="on ? sm2.color : 'var(--ink-3)'" [style.box-shadow]="on ? '0 0 0 1px color-mix(in oklch,' + sm2.color + ',transparent 60%)' : 'none'">
+                  <button type="button" class="o-btn o-btn--ghost o-btn--block" [attr.aria-pressed]="on" (click)="moveStatus(s)" [style.background]="on ? 'color-mix(in oklch,' + sm2.color + ',transparent 86%)' : null" [style.color]="on ? sm2.color : null" [style.box-shadow]="on ? '0 0 0 1px color-mix(in oklch,' + sm2.color + ',transparent 60%)' : null">
                     <span class="o-dot" [style.background]="sm2.color" style="animation:none;width:var(--sp-3);height:var(--sp-3)"></span>
                     {{ sm2.label }}
-                  </kj-button>
+                  </button>
                 }
               </div>
             </div>
@@ -365,7 +365,7 @@ export class TicketCommentComponent {
                   <orr-icon name="enter" size="sm" [color]="'var(--ink-4)'" style="flex:none" />
                 </div>
               } @else if (tk?.status === 'todo') {
-                <kj-button kjVariant="outline" class="kj-center" style="--kj-button-fg: var(--ui-ink); --kj-button-border-color: var(--ui-line)" (click)="dispatch()">
+                <kj-button kjVariant="default" class="kj-center" (click)="dispatch()">
                   <orr-icon name="bolt" size="sm" />Dispatch an agent
                 </kj-button>
               } @else {
@@ -427,7 +427,6 @@ export class TicketPageComponent {
     source: this.ticketId,
     computation: (id) => (id === "draft" ? [] : (this.ticketsStore.byId(id)?.tags ?? [])),
   });
-  readonly deleteHovered = linkedSignal({ source: this.ticketId, computation: () => false });
   readonly agentHovered = signal(false);
 
   // ── comments state ────────────────────────────────────────────────────────

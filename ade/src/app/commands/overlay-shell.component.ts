@@ -7,7 +7,7 @@ import {
   output,
   viewChild,
 } from "@angular/core";
-import { KjKbdComponent } from "@kouji-ui/components";
+import { OrrKbdComponent } from "@orrery/ui";
 
 /** Segments of `text` with matched chars flagged (fuzzy highlight rendering). */
 export function fzSegments(text: string, idx: number[]): { t: string; hit: boolean }[] {
@@ -23,27 +23,22 @@ export function fzSegments(text: string, idx: number[]): { t: string; hit: boole
   return out;
 }
 
-/** Modal chrome shared by every command overlay: dimmed backdrop, centered
- *  surface, click-outside close. Mirrors OverlayShell in the design reference
- *  (design/orrery/project/commands.jsx). */
+/** Modal chrome shared by every command overlay: the palette scrim
+ *  (`.o-scrim--palette`) and box (`.o-palette`) from @orrery/styles, at the
+ *  overlay's width; click-outside closes. Esc is each overlay's own key. */
 @Component({
   selector: "app-overlay-shell",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [],
   template: `
-    <div
-      class="scrim"
-      style="z-index:80;backdrop-filter:blur(2px);align-items:start;padding:0 var(--sp-8)"
-      (mousedown)="onBackdrop($event)"
-    >
+    <div class="o-scrim o-scrim--palette" [style.padding-top]="top()" (mousedown)="onBackdrop($event)">
       <div
         #box
-        class="surface rise"
+        class="o-palette"
         role="dialog"
         [attr.aria-label]="label()"
         [style.width]="cssWidth()"
-        [style.margin-top]="top()"
-        style="max-width:100%;box-shadow:var(--shadow);overflow:hidden;display:flex;flex-direction:column;max-height:72vh"
+        style="max-height:72vh"
       >
         <ng-content />
       </div>
@@ -73,18 +68,20 @@ export class OverlayShellComponent {
   }
 }
 
-/** Footer hint strip ("↑↓ navigate · ⏎ run · esc close"). */
+/** Footer key strip (T03 `.o-palette__foot`: "↑↓ navigate · ⏎ open · esc close").
+ *  Standalone keys, so they keep the boxed `.o-kbd`. */
 @Component({
-  imports: [KjKbdComponent],
+  imports: [OrrKbdComponent],
   selector: "app-overlay-footer",
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div style="display:flex;align-items:center;gap:var(--sp-6);padding:var(--sp-3) var(--sp-7);border-top:1px solid var(--hair);background:var(--panel-2);flex:none;font-size:var(--fs-meta);color:var(--ink-4)">
+    <div class="o-palette__foot">
       @for (h of hints(); track h[0]) {
-        <span style="display:flex;gap:var(--sp-2);align-items:center"><kj-kbd>{{ h[0] }}</kj-kbd>{{ h[1] }}</span>
+        <span class="ov-hint"><orr-kbd [keys]="[h[0]]" [inline]="false" />{{ h[1] }}</span>
       }
     </div>
   `,
+  styles: [`.ov-hint { display: flex; align-items: center; gap: var(--sp-2); }`],
 })
 export class OverlayFooterComponent {
   readonly hints = input<[string, string][]>([]);

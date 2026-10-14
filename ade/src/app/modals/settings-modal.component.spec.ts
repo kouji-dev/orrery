@@ -13,6 +13,7 @@ import { SettingsStore } from "../settings/settings.store";
 import { VersionService } from "../shared/version.service";
 import { UiStore } from "../ui/ui.store";
 import { SetRowComponent, SettingsModalComponent } from "./settings-modal.component";
+import { stubOrrUi } from "./orr-ui.testing";
 
 beforeAll(() => {
   try {
@@ -93,6 +94,7 @@ async function setup(
     remove: { imports: [OrrIconComponent, OrrToolBadgeComponent] },
     add: { imports: [IconStub, ToolBadgeStub] },
   });
+  stubOrrUi(SettingsModalComponent, SetRowComponent);
   TestBed.overrideComponent(RuntimeRowComponent, {
     remove: { imports: [OrrIconComponent, OrrToolBadgeComponent] },
     add: { imports: [IconStub, ToolBadgeStub] },
@@ -127,7 +129,7 @@ describe("SettingsModal sections render", () => {
   it("opens on Updates: nav, header, channel/policy segs, version chip", async () => {
     const s = await setup();
     expect(s.el.querySelectorAll(".set-nav-item")).toHaveLength(6); // + Keymap (B6.2), Orrery Cloud (plan 05)
-    expect(s.el.querySelector(".set-head .ht")?.textContent).toContain("Updates");
+    expect(s.el.querySelector(".set-head-t .o-dialog__title")?.textContent).toContain("Updates");
     expect(s.el.textContent).toContain("Install policy");
     expect(s.el.querySelector(".set-vchip")?.textContent).toContain("v0.9.2");
     expect(s.el.querySelector(".set-vchip")?.textContent).toContain("STABLE");
@@ -139,7 +141,7 @@ describe("SettingsModal sections render", () => {
   it("Agent defaults: tool grid shows version, undetected tool dimmed 'not found'", async () => {
     const s = await setup();
     navTo(s, "Agent defaults");
-    expect(s.el.querySelector(".set-head .ht")?.textContent).toContain("Agent defaults");
+    expect(s.el.querySelector(".set-head-t .o-dialog__title")?.textContent).toContain("Agent defaults");
     const tools = Array.from(s.el.querySelectorAll<HTMLButtonElement>(".set-tool"));
     expect(tools).toHaveLength(5); // claude/codex/cursor/gemini/pi
     const gemini = tools[3];
@@ -198,7 +200,7 @@ describe("SettingsModal sections render", () => {
   it("Permissions: one policy row per DETECTED tool + remote approval", async () => {
     const s = await setup();
     navTo(s, "Permissions");
-    expect(s.el.querySelector(".set-head .ht")?.textContent).toContain("Permissions & safety");
+    expect(s.el.querySelector(".set-head-t .o-dialog__title")?.textContent).toContain("Permissions & safety");
     const segs = s.el.querySelectorAll(".set-seg");
     expect(segs).toHaveLength(4); // claude/codex/cursor/pi — gemini is undetected
     expect(s.el.textContent).toContain("Approve from notifications");
@@ -208,12 +210,12 @@ describe("SettingsModal sections render", () => {
     const s = await setup();
     navTo(s, "Notifications");
     expect(s.el.textContent).toContain("Native OS notifications");
-    expect(s.el.querySelectorAll(".set-row.dis")).toHaveLength(0);
+    expect(s.el.querySelectorAll(".o-set-row--dis")).toHaveLength(0);
 
-    click(s.fixture, s.el.querySelector(".set-tgl button")); // master off (the switch is kouji's inner button)
+    click(s.fixture, s.el.querySelector(".kj-toggle")); // master off (kouji's switch button)
     expect(s.store.settings().osNotifications).toBe(false);
     // 4 event rows + Play sound + Cue & volume stay rendered but disabled
-    expect(s.el.querySelectorAll(".set-row.dis")).toHaveLength(6);
+    expect(s.el.querySelectorAll(".o-set-row--dis")).toHaveLength(6);
   });
 });
 
@@ -227,7 +229,7 @@ describe("SettingsModal dirty rows + footer", () => {
     expect(s.store.settings().channel).toBe("beta");
     expect(s.el.querySelector(".set-reset")).not.toBeNull();
     expect(s.el.querySelector(".set-warn")).not.toBeNull(); // beta warn chip
-    expect(byText(s.el, ".reset-all", "Reset all to defaults")).not.toBeNull();
+    expect(byText(s.el, ".reset-all button", "Reset all to defaults")).not.toBeNull();
 
     click(s.fixture, s.el.querySelector(".set-reset"));
     expect(s.store.settings().channel).toBe("stable");
@@ -239,7 +241,7 @@ describe("SettingsModal dirty rows + footer", () => {
   it("Reset all restores every default", async () => {
     const s = await setup({ channel: "beta", autoResume: true, volume: 10 });
     expect(s.store.anyDirty()).toBe(true);
-    click(s.fixture, byText(s.el, ".reset-all", "Reset all"));
+    click(s.fixture, byText(s.el, ".reset-all button", "Reset all"));
     expect(s.store.anyDirty()).toBe(false);
     expect(s.store.settings().channel).toBe("stable");
     expect(s.store.settings().volume).toBe(70);

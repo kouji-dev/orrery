@@ -7,12 +7,11 @@ import {
   inject,
   signal,
 } from "@angular/core";
-import { OrrIconComponent } from "@orrery/ui";
+import { OrrDialogFootDirective, OrrDialogShellComponent, OrrIconComponent } from "@orrery/ui";
 import { AgentActionsService } from "../agents/agent-actions.service";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { UiStore } from "../ui/ui.store";
-import { KjBadgeComponent, KjButtonComponent, KjDialogComponent } from "@kouji-ui/components";
-import { KjDialog } from "@kouji-ui/core";
+import { KjButtonComponent, KjCheckboxComponent } from "@kouji-ui/components";
 
 /**
  * Confirmation gate for "Delete worktree" — the one destructive, disk-touching
@@ -20,9 +19,9 @@ import { KjDialog } from "@kouji-ui/core";
  * running agent is stopped) before
  * {@link AgentActionsService.confirmRemoveAgent} runs it.
  *
- * Opened through `KjDialog` by the shell, so this component IS the overlay
- * panel: the backdrop, focus trap, scroll lock, Esc and outside-click all come
- * from the kj overlay and the markup below is only the panel body.
+ * Opened through `KjDialog` by the shell; the panel is `orr-dialog-shell`
+ * (`.o-dialog--sm`, danger tone): the overlay gives the scrim, focus trap,
+ * Esc and outside-click, the shell the head with × far right.
  *
  * The blast radius is not fixed: the "Hard delete" checkbox decides whether the
  * worktree FOLDER goes too. It defaults to off, and the body copy plus the
@@ -32,118 +31,40 @@ import { KjDialog } from "@kouji-ui/core";
 @Component({
   selector: "app-delete-worktree-modal",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, KjBadgeComponent, KjButtonComponent, KjDialogComponent],
   host: { role: "dialog", "aria-modal": "true", "aria-label": "Delete worktree?" },
+  imports: [OrrIconComponent, OrrDialogShellComponent, OrrDialogFootDirective, KjButtonComponent, KjCheckboxComponent],
   template: `
-    <kj-dialog-shell>
-      <div class="kj-dialog rise">
-        <div class="pane-head" style="padding:var(--sp-6) var(--sp-7)">
-          <kj-badge class="dw-badge" size="sm"><orr-icon name="trash" size="sm" color="var(--st-blocked)" /></kj-badge>
-          <h1 style="white-space:nowrap">Delete worktree?</h1>
+    <orr-dialog-shell heading="Delete worktree?" icon="trash" tone="danger" size="sm" (closed)="ui.closeDeleteWorktree()">
+      @if (agent(); as ag) {
+        <div class="dlg-target">
+          <orr-icon name="branch" size="sm" />
+          <span class="nm">{{ ag.name }}</span>
+          <code>{{ ag.branch }}</code>
         </div>
-
-        <div style="padding:var(--sp-7);display:flex;flex-direction:column;gap:var(--sp-5)">
-          @if (agent(); as ag) {
-            <div style="display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-5) var(--sp-6);border-radius:var(--r-md);background:var(--panel-2);border:1px solid var(--hair)">
-              <orr-icon name="branch" size="sm" color="var(--ink-4)" />
-              <span style="color:var(--ink);font-weight:var(--fw-medium)">{{ ag.name }}</span>
-              <code style="margin-left:auto;font-size:var(--fs-meta);color:var(--ink-3)">{{ ag.branch }}</code>
-            </div>
-            <div style="color:var(--ink-2);line-height:1.55">
-              This closes the worktree's tabs,
-              @if (ag.status === "running") { stops the <b style="color:var(--ink)">running</b> agent, }
-              and removes the agent.
-              @if (hard()) {
-                Its folder is <b style="color:var(--ink)">deleted from disk</b>, including any
-                <b style="color:var(--ink)">uncommitted changes</b>.
-              } @else {
-                Its folder stays on disk — you can delete it yourself later.
-              }
-            </div>
-
-            <label class="dw-hard" [class.on]="hard()">
-              <input type="checkbox" [checked]="hard()" (change)="hard.set($any($event.target).checked)" />
-              <span class="dw-hard-t">
-                <span class="dw-hard-l">Hard delete</span>
-                <span class="dw-hard-h">Also delete the worktree folder from disk. This cannot be undone.</span>
-              </span>
-            </label>
+        <p class="dlg-copy">
+          This closes the worktree's tabs,
+          @if (ag.status === "running") { stops the <b>running</b> agent, }
+          and removes the agent.
+          @if (hard()) {
+            Its folder is <b>deleted from disk</b>, including any <b>uncommitted changes</b>.
+          } @else {
+            Its folder stays on disk — you can delete it yourself later.
           }
-        </div>
+        </p>
 
-        <div style="padding:var(--sp-6) var(--sp-7);border-top:1px solid var(--hair);display:flex;justify-content:flex-end;gap:var(--sp-4)">
-          <kj-button kjVariant="outline" (click)="ui.closeDeleteWorktree()">Cancel</kj-button>
-          <kj-button kjVariant="danger" (click)="confirm()">
-            <orr-icon name="trash" size="sm" />{{ hard() ? "Delete worktree + folder" : "Delete worktree" }}
-          </kj-button>
+        <div class="dlg-choice" [class.danger]="hard()" (click)="hard.set(!hard())">
+          <kj-checkbox size="sm" [checked]="hard()" (checkedChange)="hard.set($event)" (click)="$event.stopPropagation()">
+            <span class="lb">Hard delete</span>
+            <span class="o-hint">Also delete the worktree folder from disk. This cannot be undone.</span>
+          </kj-checkbox>
         </div>
-      </div>
-    </kj-dialog-shell>
+      }
+      <kj-button orrDialogFoot kjVariant="outline" (click)="ui.closeDeleteWorktree()">Cancel</kj-button>
+      <kj-button orrDialogFoot kjVariant="danger" (click)="confirm()">
+        <orr-icon name="trash" size="sm" />{{ hard() ? "Delete worktree + folder" : "Delete worktree" }}
+      </kj-button>
+    </orr-dialog-shell>
   `,
-  styles: [
-    `
-      /* The panel box is the shared .kj-overlay-wrapper .kj-dialog recipe in
-         styles.css; only this modal's width is per-instance. */
-      .kj-dialog {
-        width: round(calc(440px * var(--density)), 1px);
-      }
-      /* icon bubble: kj-badge restyled to the square glyph chip the design uses */
-      .dw-badge ::ng-deep .kj-badge {
-        flex: none;
-        width: var(--sp-9);
-        height: var(--sp-9);
-        padding: 0;
-        border-radius: 7px;
-        display: grid;
-        place-items: center;
-        background: color-mix(in oklch, var(--st-blocked), transparent 88%);
-        border: 1px solid color-mix(in oklch, var(--st-blocked), transparent 60%);
-      }
-      .dw-hard {
-        display: flex;
-        align-items: flex-start;
-        gap: var(--sp-4);
-        padding: var(--sp-5) var(--sp-6);
-        border-radius: var(--r-md);
-        border: 1px solid var(--hair);
-        background: var(--panel-2);
-        cursor: pointer;
-        transition:
-          border-color 0.12s,
-          background 0.12s;
-      }
-      .dw-hard:hover {
-        border-color: var(--hair-2);
-      }
-      /* checked reads as armed: the row picks up the same red as the action */
-      .dw-hard.on {
-        border-color: color-mix(in oklch, var(--st-blocked), transparent 55%);
-        background: color-mix(in oklch, var(--st-blocked), transparent 92%);
-      }
-      .dw-hard input {
-        accent-color: var(--st-blocked);
-        flex: none;
-        margin: var(--sp-1) 0 0;
-        cursor: pointer;
-      }
-      .dw-hard-t {
-        display: flex;
-        flex-direction: column;
-        gap: var(--sp-1);
-      }
-      .dw-hard-l {
-        font-size: var(--fs-body);
-        font-weight: var(--fw-strong);
-        color: var(--ink);
-      }
-      /* helper line under the label — the same role as .set-row-help */
-      .dw-hard-h {
-        font-size: var(--fs-meta);
-        color: var(--ink-3);
-        line-height: 1.5;
-      }
-    `,
-  ],
 })
 export class DeleteWorktreeModalComponent {
   readonly ui = inject(UiStore);

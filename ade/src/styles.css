@@ -396,21 +396,72 @@ app-menu-panel {
   padding: var(--sp-2) var(--sp-3);
 }
 
-/* The glyph that opens a MODAL's header: a tinted rounded square, not a bare
-   icon — it gives the title something to sit against and carries the modal's
-   accent. Add project painted it inline from the project's own colour; Spawn
-   agent had shipped the bare icon and read as a different kind of dialog for
-   it. One recipe, tinted by --head-accent (any colour, including a token). */
-.head-icon {
-  flex: none;
-  width: var(--sp-9);
-  height: var(--sp-9);
-  border-radius: 7px;
-  display: grid;
-  place-items: center;
-  background: color-mix(in oklch, var(--head-accent, var(--ui-ink)), transparent 82%);
-  border: 1px solid color-mix(in oklch, var(--head-accent, var(--ui-ink)), transparent 55%);
+/* ---------- dialog bodies ----------
+   Every modal is an `orr-dialog-shell` (@orrery/ui: `.o-dialog` head with the
+   icon, title + sub and × far right; body; foot). What lives here is only what
+   the dialogs put INSIDE that frame, shared so Spawn / Add project / Edit agent
+   / Delete worktree read as one family (T00 dialogs). */
+/* a foot / head projection that holds a control-flow block: one root element
+   is what a named <ng-content> slot needs, display:contents keeps the gap */
+.dlg-acts { display: contents; }
+/* orr-dialog-shell hides an empty foot with [hidden], which the foot's own
+   display:flex outranks — honour the attribute (ui/ gap, reported) */
+.o-dialog__foot[hidden] { display: none; }
+/* T00 draws these dialogs between the shell's four sizes (ui/ gap, reported) */
+app-spawn-modal .o-dialog { width: round(calc(640px * var(--density)), 1px); }
+app-add-project-modal .o-dialog, app-edit-agent-modal .o-dialog { width: round(calc(560px * var(--density)), 1px); }
+/* two fields side by side; min-width:0 lets a long value clip in its column */
+.dlg-pair { display: flex; flex-wrap: wrap; gap: var(--sp-6); }
+.dlg-pair > * { flex: 1 1 22ch; min-width: 0; }
+.dlg-row { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
+.dlg-row > .grow { flex: 1; min-width: 0; }
+.dlg-stack { display: flex; flex-direction: column; gap: var(--sp-3); }
+/* a field label with a trailing control (Source branch · refresh) */
+.dlg-label-row { display: flex; align-items: center; gap: var(--sp-3); }
+.dlg-label-row > :last-child { margin-left: auto; }
+.dlg-strong { color: var(--ink-2); }
+/* the state line a choice caused: not muted meta, it reports what you did */
+.dlg-linked { display: flex; align-items: flex-start; gap: var(--sp-2); color: var(--ui-ink); }
+.dlg-linked orr-icon { flex: none; }
+.dlg-name.linked { border-color: var(--ui-line); }
+/* foot: the destination path ellipsizes and pushes the buttons right */
+.dlg-dest { flex: 1; min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-badge); }
+/* the agent / worktree a dialog acts on (Edit agent, Delete worktree) */
+.dlg-target { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-5) var(--sp-6); border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--hair); }
+.dlg-target > orr-icon { color: var(--ink-4); flex: none; }
+.dlg-target .nm { color: var(--ink); font-weight: var(--fw-medium); white-space: nowrap; flex: none; }
+.dlg-target code { margin-left: auto; min-width: 0; padding: 0; border: 0; background: none; font-size: var(--fs-badge); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dlg-copy { margin: 0; color: var(--ink-2); line-height: 1.55; }
+.dlg-copy b, .dlg-warn b { color: var(--ink); font-weight: var(--fw-medium); }
+/* a bordered choice row: checkbox / radio + label + hint (T00 Add project) */
+.dlg-choice {
+  display: flex; align-items: center; gap: var(--sp-5); width: 100%;
+  padding: var(--sp-5) var(--sp-6); border: 1px solid var(--hair); border-radius: var(--r-md);
+  background: var(--panel-2); color: inherit; font: inherit; text-align: left; cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
 }
+.dlg-choice:hover { border-color: var(--hair-2); }
+.dlg-choice:focus-visible { outline: none; box-shadow: var(--ui-ring); }
+.dlg-choice[aria-checked="true"] { border-color: var(--ui-line); }
+.dlg-choice .tx, .dlg-choice .lb, .dlg-choice .o-hint { display: block; }
+.dlg-choice .lb { color: var(--ink); }
+/* armed: the row takes the red of the action it arms (Hard delete) */
+.dlg-choice.danger { border-color: color-mix(in oklch, var(--st-blocked), transparent 55%); background: color-mix(in oklch, var(--st-blocked), transparent 92%); }
+/* a fact, not a choice (Git repository already exists) */
+.dlg-choice.ok { cursor: default; border-color: color-mix(in oklch, var(--st-done), transparent 70%); background: color-mix(in oklch, var(--st-done), transparent 92%); }
+.dlg-choice.ok > orr-icon { color: var(--st-done); flex: none; }
+.dlg-radio { flex: none; width: var(--sp-7); height: var(--sp-7); border-radius: 50%; border: 1px solid var(--hair-2); display: grid; place-items: center; }
+.dlg-choice[aria-checked="true"] .dlg-radio::after { content: ""; width: var(--sp-4); height: var(--sp-4); border-radius: 50%; background: var(--ui-fill); }
+/* attention copy inside a dialog (Edit agent's restart step) */
+.dlg-warn {
+  display: flex; gap: var(--sp-5); padding: var(--sp-5) var(--sp-6); border-radius: var(--r-md);
+  border: 1px solid color-mix(in oklch, var(--sem-attn), transparent 60%);
+  background: color-mix(in oklch, var(--sem-attn), transparent 90%);
+  color: var(--ink-2); font-size: var(--fs-meta); line-height: 1.55;
+}
+.dlg-warn > orr-icon { flex: none; color: var(--sem-attn); margin-top: var(--sp-1); }
+.dlg-note { display: flex; align-items: center; gap: var(--sp-4); color: var(--ink-3); font-size: var(--fs-meta); }
+.dlg-note > orr-icon { color: var(--ink-4); flex: none; }
 
 /* Master-detail split: fixed side column + fluid main. The width is a var so
    a resizable host (file-history) can drive it without restating the grid. */
@@ -565,24 +616,6 @@ body.col-resizing * {
   color: var(--ink-3);
 }
 
-/* factorized top-bar action group: run/pause · theme · settings */
-.action-pill {
-  display: flex;
-  align-items: stretch;
-  height: var(--row-h);
-  border: 1px solid var(--hair);
-  border-radius: var(--r-sm);
-  background: var(--panel-2);
-  overflow: hidden;
-  flex: none;
-}
-.action-pill .pill-div {
-  width: 1px;
-  align-self: stretch;
-  background: var(--hair);
-  flex: none;
-}
-
 /* tag picker / filter rows */
 .tag-row {
   display: flex;
@@ -674,27 +707,6 @@ body.col-resizing * {
   width: 1px;
   background: var(--hair);
   align-self: stretch;
-}
-
-/* window-control buttons (borderless titlebar — minimize / maximize / close) */
-.winbtn {
-  height: 100%;
-  width: 44px;
-  display: grid;
-  place-items: center;
-  border: none;
-  background: transparent;
-  color: var(--ink-3);
-  cursor: pointer;
-  transition: background 0.12s, color 0.12s;
-}
-.winbtn:hover {
-  background: var(--panel-3);
-  color: var(--ink);
-}
-.winbtn.danger:hover {
-  background: var(--sem-del);
-  color: var(--on-solid);
 }
 
 /* icon sizing atoms: square (width == height, same token) so glyphs never
@@ -896,14 +908,15 @@ body.col-resizing * {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tree-row > .tree-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--vcs-modified);
-  flex: none;
-  margin-right: var(--sp-1);
-}
+/* a changed file: its name in the VCS colour (T00), a deleted one dimmed and struck */
+.tree-row[data-status="A"] > .tree-name { color: var(--vcs-added); }
+.tree-row[data-status="M"] > .tree-name { color: var(--vcs-modified); }
+.tree-row[data-status="R"] > .tree-name { color: var(--vcs-renamed); }
+.tree-row[data-status="C"] > .tree-name,
+.tree-row[data-status="U"] > .tree-name { color: var(--vcs-conflicted); }
+.tree-row[data-status="?"] > .tree-name { color: var(--vcs-untracked); }
+.tree-row[data-status="D"] > .tree-name { color: var(--vcs-deleted); text-decoration: line-through; }
+.tree-row > .o-tree__status { margin-right: var(--sp-1); }
 
 /* A selectable list row: inset from its scroller so the rounded hover/selected
    ground never collides with the scrollbar gutter. The 1px vertical margin is
@@ -1374,28 +1387,25 @@ app-select {
 }
     
 
-/* ---------- feedback popover (top bar) ----------
-   design/orrery-v2.html `.fb-pop` — the cross-agent review queue anchored
-   under the top-bar chat chip. Global because the rows are rendered by
-   <app-review-chip> but the grouped agent/file/row skin is the design's own
-   recipe and must read like the rest of the chrome. */
-.fb-pop { position: absolute; top: calc(100% + 8px); right: 0; width: round(calc(520px * var(--density)), 1px); z-index: 40; background: var(--elev); border: 1px solid var(--hair-2); border-radius: var(--r-md); box-shadow: var(--shadow); display: flex; flex-direction: column; letter-spacing: -0.01em; }
-.fb-pop .hd { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-5) var(--sp-7); border-bottom: 1px solid var(--hair); }
-.fb-pop .agent { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-4) var(--sp-7) var(--sp-3); background: var(--panel); }
-.fb-pop .agent .name { font-family: var(--font-mono); font-size: var(--fs-meta); color: var(--ink); }
-.fb-pop .agent .btn { margin-left: auto; padding: var(--sp-1) var(--sp-3); font-size: var(--fs-badge); color: var(--ink-3); }
-.fb-pop .agent .btn:hover { color: var(--ink); }
-.fb-pop .file { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-4) var(--sp-7) var(--sp-2); font-family: var(--font-mono); font-size: var(--fs-badge); color: var(--ink-3); }
-.fb-pop .file .name { color: var(--ink-2); }
-.fb-pop .row { display: grid; grid-template-columns: 52px 1fr; gap: var(--sp-2) var(--sp-5); padding: var(--sp-3) var(--sp-7) var(--sp-4) var(--sp-7); }
-.fb-pop .row:hover { background: var(--panel-3); }
-.fb-pop .row .ln { font-family: var(--font-mono); font-size: var(--fs-badge); color: var(--ink-3); text-align: right; padding-top: var(--sp-2); font-variant-numeric: tabular-nums; }
-.fb-pop .row .q { font-family: var(--font-mono); font-size: var(--fs-badge); color: var(--ink-3); background: var(--panel-2); border: 1px solid var(--hair); border-radius: 4px; padding: var(--sp-2) var(--sp-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fb-pop .row .note { grid-column: 2; display: flex; gap: var(--sp-3); font-size: var(--fs-body); color: var(--ink); line-height: 1.45; }
-.fb-pop .row .note .arr { color: var(--ui-ink); flex: none; }
-.fb-pop .ft { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-5) var(--sp-7); border-top: 1px solid var(--hair); }
-.fb-pop .ft .hint { font-size: var(--fs-badge); color: var(--ink-4); }
-.fb-pop .ft .btn { padding: var(--sp-2) var(--sp-6); }
+/* ---------- Feedback dialog (top-bar review chip) ----------
+   T09 `Feedback`: an `orr-dialog-shell` (sm) over the cross-agent review
+   queue — agent header · file line · comment rows (line, quote, → note). The
+   body keeps the dialog padding; the rows carry the template's 14px inset (--fbd-x). */
+.fbd { --fbd-x: calc(var(--sp-6) + var(--sp-1)); }
+/* T09 draws the queue at 520, between the shell's sm (480) and md (600) */
+.fbd .o-dialog--sm { width: round(calc(520px * var(--density)), 1px); }
+.fbd .o-dialog__body { gap: 0; max-height: round(calc(440px * var(--density)), 1px); }
+.fbd-ahead { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-4) var(--fbd-x) var(--sp-3); background: var(--panel); }
+.fbd-ahead .nm { font-family: var(--font-mono); font-size: var(--fs-meta); color: var(--ink); }
+.fbd-discard { margin-left: auto; }
+.fbd-file { display: flex; align-items: center; gap: var(--sp-3); padding: calc(var(--sp-3) + 1px) var(--fbd-x) calc(var(--sp-1) + 1px); font-family: var(--font-mono); font-size: var(--fs-badge); color: var(--ink-3); }
+.fbd-file .nm { color: var(--ink-2); margin-left: calc(-1 * var(--sp-3)); }
+.fbd-row { display: grid; grid-template-columns: round(calc(52px * var(--density)), 1px) minmax(0, 1fr); gap: var(--sp-2) var(--sp-5); padding: calc(var(--sp-2) + 1px) var(--fbd-x) calc(var(--sp-3) + 1px); }
+.fbd-row:hover { background: var(--panel-3); }
+.fbd-row .ln { font-family: var(--font-mono); font-size: var(--fs-badge); color: var(--ink-3); text-align: right; padding-top: calc(var(--sp-1) + 1px); font-variant-numeric: tabular-nums; }
+.fbd-row .q { font-family: var(--font-mono); font-size: var(--fs-badge); color: var(--ink-3); background: var(--panel-2); border: 1px solid var(--hair); border-radius: 4px; padding: calc(var(--sp-1) + 1px) var(--sp-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fbd-row .note { grid-column: 2; display: flex; gap: var(--sp-3); font-size: var(--fs-body); color: var(--ink); line-height: 1.45; }
+.fbd-row .note .arr { color: var(--ui-ink); flex: none; }
 
 /* ---------- markdown preview: selection → note ----------
    design/orrery-v2.html "selection → note", "saved comment" and "anchored
@@ -1429,78 +1439,53 @@ app-select {
 .md-card .ft .btn { margin-left: auto; color: var(--ink-3); }
 .md-card .ft .btn:hover { color: var(--ink); }
 
-/* ---------- settings / extensions modal shell ----------
-   The Settings and Extensions dialogs share one panel — nav · head · body ·
-   foot and the group / switch chrome inside it. It used to live in the
-   Settings component's (encapsulation: None) stylesheet, which Angular
-   removes when the last Settings modal is destroyed — a second dialog
-   wearing the same classes rendered naked. One recipe here, both read it.
-   The :root-relative knobs (--set-amber / --set-danger) stay on .set-modal
-   so the Settings-only rules that read them keep working. */
-/* No backdrop here: KjDialog centers this component's host and paints the
-   scrim (kouji.css in @orrery/styles). .set-modal is the panel box. */
+/* ---------- settings / extensions dialog frame ----------
+   T00 / T05 / T06: one `.o-dialog` laid out as a row — nav (brand tile, title
+   + sub, the sections as `.o-list` / `.o-item`) · main (`.o-dialog__head` with
+   × far right, `.o-dialog__body`, `.o-dialog__foot`). Both dialogs wear these
+   classes, so the recipe lives here, not in either component. The :root-
+   relative knobs (--set-amber / --set-danger) ride on .set-modal. */
 .set-modal{--set-amber:var(--sem-attn);--set-danger:var(--sem-del);
-  width: round(calc(760px * var(--density)), 1px);max-width:calc(100vw - 56px);height:600px;max-height:84vh;display:flex;
-  background:var(--panel);border:1px solid var(--hair-2);border-radius:15px;overflow:hidden;
-  box-shadow:var(--shadow);
-  font-family:var(--font-ui);color:var(--ink);
-  transform-origin:center;animation:set-pop .22s cubic-bezier(.2,.7,.2,1);}
-/* transform-only entrance: if the frame is throttled and the animation freezes
-   at 0%, content stays visible (just offset) instead of stuck at opacity:0 */
-@keyframes set-pop{from{transform:translateY(10px) scale(.99)}to{transform:none}}
-@media (prefers-reduced-motion:reduce){.set-modal{animation:none}}
+  flex-direction:row;width: round(calc(760px * var(--density)), 1px);height:600px;
+  max-width:calc(100vw - 56px);max-height:84vh;}
 
-/* ── left nav ── */
-.set-nav{width: round(calc(204px * var(--density)), 1px);flex:none;background:var(--panel-2);border-right:1px solid var(--hair);
-  display:flex;flex-direction:column;padding:var(--sp-6) var(--sp-5);}
-.set-brand{display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-2) var(--sp-4) var(--sp-6);}
-/* skin from the shared .glyph-plate; size + radius stay per-instance */
-.set-brand .gi{width:var(--ctl-h);height:var(--ctl-h);border-radius:8px;flex:none;}
-.set-brand .bt{font-size:var(--fs-body);}
-.set-brand .bs{font-size:var(--fs-meta);color:var(--ink-4);letter-spacing:.04em;}
-.set-nav-list{display:flex;flex-direction:column;gap:var(--sp-1);}
-.set-nav-item{position:relative;height:35px;gap:var(--sp-5);cursor:pointer;}
-.set-nav-item orr-icon{color:var(--ink-4);transition:color .12s;}
-.set-nav-item:hover orr-icon,
-.set-nav-item[data-active] orr-icon{color:var(--ui-ink);}
-.set-nav-item .lb{flex:1;}
-.set-nav-item[data-active]::before{content:"";position:absolute;left:-11px;top:9px;bottom:9px;width:2.5px;
-  border-radius:2px;background:var(--ui-ind);}
+/* ── nav (204 · panel-2 · hairline right · padding 13 11) ── */
+.set-nav{width: round(calc(204px * var(--density)), 1px);flex:none;display:flex;flex-direction:column;
+  padding:calc(var(--sp-6) + 1px) calc(var(--sp-5) + 1px);background:var(--panel-2);border-right:1px solid var(--hair);}
+.set-brand{display:flex;align-items:center;gap:calc(var(--sp-4) + 1px);padding:calc(var(--sp-2) + 1px) var(--sp-4) calc(var(--sp-6) + var(--sp-1));}
+.set-brand .o-dialog__title{font-size:var(--fs-body);}
+.set-brand .o-dialog__sub{font-size:var(--fs-badge);}
+.set-nav-list{gap:var(--sp-1);}
+.set-nav-item{position:relative;min-height:var(--sp-11);font-size:var(--fs-meta);}
+.set-nav-item .lb{flex:1;min-width:0;}
 .set-nav-dot{width:var(--sp-3);height:var(--sp-3);border-radius:50%;background:var(--set-amber);flex:none;
   box-shadow:0 0 7px -1px var(--set-amber);}
 
-/* ── right column ── */
+/* ── main column ── */
 .set-main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--panel);}
-.set-head{flex:none;display:flex;align-items:center;gap:var(--sp-5);padding:var(--sp-7) var(--sp-7) var(--sp-6);
-  border-bottom:1px solid var(--hair);}
-.set-head .ht{font-size:var(--fs-body);}
-.set-head .hs{color:var(--ink-4);margin-top:var(--sp-1);}
+.set-head-t{flex:1;min-width:0;}
+.set-head-t .o-dialog__title{display:block;font-size:var(--fs-phone);}
+.set-head-t .o-dialog__sub{display:block;margin-top:var(--sp-1);font-size:var(--fs-badge);}
+.set-body{flex:1 1 0;min-height:0;gap:0;padding-top:0;padding-bottom:0;}
+/* rich hint slot of an app-set-row: absent when nothing is projected */
+.set-hint:empty{display:none;}
 
-.set-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:var(--sp-2) var(--sp-7) var(--sp-8);}
-
-.set-grp{padding:var(--sp-7) 0 var(--sp-7);border-bottom:1px solid var(--hair);}
-.set-grp:last-child{border-bottom:none;}
-.set-grp-h{color:var(--ink-3);
-  margin-bottom:var(--sp-3);display:flex;align-items:center;gap:var(--sp-4);}
-.set-grp-h::after{content:"";flex:1;height:1px;background:var(--hair);}
-
-/* ── footer ── */
-.set-foot{flex:none;display:flex;align-items:center;gap:var(--sp-5);padding:var(--sp-5) var(--sp-7);border-top:1px solid var(--hair);
-  background:var(--panel-2);color:var(--ink-3);}
-.set-foot .fl{display:inline-flex;align-items:center;gap:var(--sp-3);}
-.set-foot .fd{width:var(--sp-3);height:var(--sp-3);border-radius:50%;background:var(--st-done);flex:none;}
+/* ── foot: Reset all / ● Changes apply instantly · ⟶ · Cancel · Done ── */
+.set-instant{display:flex;align-items:center;gap:calc(var(--sp-3) + 1px);font-size:var(--fs-badge);color:var(--ink-3);}
+.set-sp{flex:1;}
 
 /* ---------- Extensions ----------
    design/orrery-v2.html EXT_STYLE (≈13801), the M1 slice: top-bar dot, nav
    count, pack/server rows, badges, empty states, uninstall confirm, footer
    registry line. */
 .ext-dot{position:absolute;top:var(--sp-3);right:var(--sp-3);width:var(--sp-3);height:var(--sp-3);border-radius:50%;background:var(--sem-attn);box-shadow:0 0 7px -1px var(--sem-attn);pointer-events:none;}
-.ext-count{min-width:calc(var(--ctl-h-sm) - var(--sp-2));height:calc(var(--ctl-h-sm) - var(--sp-2));padding:0 var(--sp-2);border-radius:999px;background:var(--ui-sel);color:var(--ui-ink);font-size:var(--fs-micro);font-weight:var(--fw-strong);display:grid;place-items:center;font-variant-numeric:tabular-nums;flex:none;}
-.set-nav-foot{margin-top:auto;padding:var(--sp-5) var(--sp-4) var(--sp-2);display:flex;align-items:center;gap:var(--sp-3);font-size:var(--fs-badge);color:var(--ink-4);border-top:1px solid var(--hair);}
+.set-nav-foot{margin-top:auto;padding:var(--sp-5) calc(var(--sp-4) + 1px) var(--sp-2);display:flex;align-items:center;gap:calc(var(--sp-3) + 1px);font-size:var(--fs-badge);color:var(--ink-4);border-top:1px solid var(--hair);}
+.ext-count{min-width:calc(var(--sp-8) - var(--sp-1));justify-content:center;}
 .set-nav-foot orr-icon{color:var(--ink-4);}
 
 /* ── rows ── */
-.ext-row{display:flex;flex-direction:column;gap:var(--sp-4);padding:var(--sp-5) var(--sp-6);border:1px solid var(--hair);border-radius:var(--r-md);background:var(--panel-2);transition:border-color .12s,opacity .12s;}
+/* a pack / server / source: an .o-card (T05: padding 10 12, gap 8) */
+.ext-row{gap:var(--sp-4);padding:var(--sp-5) var(--sp-6);transition:border-color .12s,opacity .12s;}
 .ext-row+.ext-row{margin-top:var(--sp-4);}
 .ext-row.dim{opacity:.55;}
 .ext-row.err{border-color:color-mix(in oklch,var(--sem-del),transparent 62%);}
@@ -1508,16 +1493,21 @@ app-select {
 .ext-ic{width:var(--ctl-h);height:var(--ctl-h);border-radius:var(--r-md);display:grid;place-items:center;flex:none;color:var(--ink-3);background:var(--panel-3);border:1px solid var(--hair);}
 .ext-id{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--sp-1);}
 .ext-name{font-size:var(--fs-body);color:var(--ink);font-weight:var(--fw-medium);display:flex;align-items:center;gap:var(--sp-4);flex-wrap:wrap;line-height:1.25;}
+.ext-v{font-weight:var(--fw-medium);}
 .ext-meta{font-size:var(--fs-badge);color:var(--ink-4);display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap;min-width:0;}
 .ext-meta .mono{font-family:var(--font-mono);color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .ext-langs{display:inline-flex;gap:var(--sp-2);}
-.ext-lang{font-family:var(--font-mono);font-size:var(--fs-micro);letter-spacing:.04em;padding:0 var(--sp-2);border-radius:var(--r-sm);border:1px solid var(--hair);color:var(--ink-3);background:var(--panel);line-height:1.6;}
 .ext-act{display:flex;align-items:center;gap:var(--sp-4);flex:none;position:relative;}
 /* the design's inline "Enabled <Toggle/>" pair */
 .ext-enabled{display:inline-flex;align-items:center;gap:var(--sp-3);font-size:var(--fs-badge);color:var(--ink-3);}
 .ext-bar{display:flex;align-items:center;gap:var(--sp-5);padding-left:calc(var(--ctl-h) + var(--sp-5));}
+.ext-meter{flex:1;}
+/* a phase with no byte count (verify / unpack / activate): a full, quiet bar */
+.ext-meter.indet{opacity:.45;}
+.ext-num{display:inline-block;width: round(calc(96px * var(--density)), 1px);}
 .ext-fig{font-family:var(--font-mono);font-size:var(--fs-badge);color:var(--ink-3);font-variant-numeric:tabular-nums;flex:none;}
 .ext-line{display:flex;align-items:center;gap:var(--sp-3);font-size:var(--fs-badge);padding-left:calc(var(--ctl-h) + var(--sp-5));line-height:1.45;color:var(--ink-3);min-width:0;}
+.ext-line.o-error{color:var(--sem-del);}
 .ext-line.warn{color:var(--sem-attn);} .ext-line.err{color:var(--sem-del);}
 .ext-line svg{width:var(--sp-6);height:var(--sp-6);flex:none;}
 .ext-line .mono{font-family:var(--font-mono);color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
@@ -1533,11 +1523,9 @@ app-select {
 .ext-up b{color:var(--ui-ink);font-weight:var(--fw-medium);}
 
 /* ── empty states ── */
-.ext-empty{padding:var(--sp-11) var(--sp-6);text-align:center;font-size:var(--fs-meta);color:var(--ink-3);display:flex;flex-direction:column;align-items:center;gap:var(--sp-4);}
-.ext-empty orr-icon{color:var(--ink-4);}
-.ext-empty .h{color:var(--ink-2);font-weight:var(--fw-medium);}
 /* section-top help line (Library sources): what the section indexes */
-.ext-help{margin:0 0 var(--sp-5);font-size:var(--fs-badge);color:var(--ink-4);line-height:1.5;}
+.ext-help{margin:var(--sp-6) 0 0;font-size:var(--fs-badge);color:var(--ink-4);line-height:1.5;}
+.ext-help code{color:var(--ink-3);}
 
 .ext-confirm .h{display:flex;align-items:center;gap:var(--sp-3);color:var(--ink);font-size:var(--fs-body);font-weight:var(--fw-medium);}
 .ext-confirm .h svg{color:var(--sem-del);}

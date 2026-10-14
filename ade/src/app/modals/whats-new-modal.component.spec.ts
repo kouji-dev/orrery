@@ -6,6 +6,7 @@ import { WhatsNewModalComponent } from "./whats-new-modal.component";
 import { SettingsStore } from "../settings/settings.store";
 import { VersionService } from "../shared/version.service";
 import { ChangelogService, ChangelogRelease } from "../updater/changelog.service";
+import { stubOrrUi } from "./orr-ui.testing";
 
 // Stub OrrIconComponent (signal input.required → NG0950 under JIT).
 @Component({ selector: "orr-icon", template: "", inputs: ["name", "size", "px", "color"] })
@@ -52,6 +53,7 @@ describe("WhatsNewModalComponent", () => {
       remove: { imports: [OrrIconComponent] },
       add: { imports: [IconStub] },
     });
+    stubOrrUi(WhatsNewModalComponent);
   });
   afterEach(() => TestBed.resetTestingModule());
 

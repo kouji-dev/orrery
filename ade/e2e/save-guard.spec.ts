@@ -85,7 +85,7 @@ test("Autosave is an opt-in setting under Agent defaults", async ({ page }) => {
 
   // the row control is kouji's <kj-toggle>: a display:contents host wrapping a
   // real <button aria-pressed> — click the button, the host has no box
-  await row.locator(".set-tgl button").click();
+  await row.locator(".kj-toggle").click();
   const on = await page.evaluate(
     `window.ng.getComponent(document.querySelector("app-top-bar")).settings.settings().autosave`,
   );

@@ -10,7 +10,6 @@ import { OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent } from "@orrer
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { UiStore } from "../ui/ui.store";
 import { STATUS_META } from "../utils";
-import { KjProgressBarComponent } from "@kouji-ui/components";
 
 /**
  * Compact in-card agent strip: shows tool badge, name, status pill+dot,
@@ -20,7 +19,7 @@ import { KjProgressBarComponent } from "@kouji-ui/components";
 @Component({
   selector: "app-agent-strip",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent, KjProgressBarComponent],
+  imports: [OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent],
   template: `
     @if (agent(); as ag) {
       @let m = meta();
@@ -56,12 +55,11 @@ import { KjProgressBarComponent } from "@kouji-ui/components";
         </div>
 
         <!-- progress bar -->
-        <kj-progress-bar
-          [kjValue]="progressPct()"
-          kjAriaLabel="Agent progress"
-          [style.--kj-progress-bar-fill]="ag.status === 'blocked' ? 'color-mix(in oklch,' + m.color + ',transparent 50%)' : m.color"
-          style="--kj-progress-bar-track:var(--hair);--kj-progress-bar-radius:3px;--kj-progress-bar-height:var(--sp-1)"
-        />
+        <span role="progressbar" aria-label="Agent progress" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="progressPct()"
+          style="display:block;height:var(--sp-1);border-radius:3px;background:var(--hair);overflow:hidden">
+          <span style="display:block;height:100%" [style.width.%]="progressPct()"
+            [style.background]="ag.status === 'blocked' ? 'color-mix(in oklch,' + m.color + ',transparent 50%)' : m.color"></span>
+        </span>
 
         <!-- row 3: branch/blockReason + commits -->
         <div class="tnum" style="display:flex;align-items:center;gap:var(--sp-3);color:var(--ink-3)">

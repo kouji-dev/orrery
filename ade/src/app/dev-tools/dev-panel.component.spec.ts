@@ -17,6 +17,7 @@ import { TelemetryStore } from "../metrics/telemetry.store";
 import { BRIDGE, Commands } from "../data-source/bridge";
 import { LibSource, ProcessNode, ProcessTreeSnapshot, SystemMetrics } from "../models";
 import { DevPanelComponent } from "./dev-panel.component";
+import { stubOrrUi } from "../modals/orr-ui.testing";
 
 function row(p: Partial<PerfRow> & { cmd: string }): PerfRow {
   return {
@@ -99,6 +100,7 @@ function setup(rows: PerfRow[] = [], metrics: SystemMetrics | null = null, tree:
     remove: { imports: [OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent] },
     add: { imports: [IconStub, StatusDotStub, ToolBadgeStub] },
   });
+  stubOrrUi(DevPanelComponent);
   const fixture = TestBed.createComponent(DevPanelComponent);
   fixture.detectChanges();
   return fixture;
@@ -327,8 +329,8 @@ describe("DevPanelComponent resources tab (merged tree)", () => {
   it("shows the sampling empty state before the first tree snapshot", async () => {
     const fixture = setup([], null, null); // bridge rejects → no tree
     const el = await openResources(fixture);
-    // .dvc-empty became <kj-empty-state>
-    expect(el.querySelector("kj-empty-state")).not.toBeNull();
+    // the system empty state (orr-empty)
+    expect(el.querySelector("orr-empty")).not.toBeNull();
     expect(el.textContent).toContain("No process tree yet");
   });
 });

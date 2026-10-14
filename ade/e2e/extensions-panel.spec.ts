@@ -107,7 +107,7 @@ test("puzzle button sits immediately left of the settings gear and opens the pan
 
   await page.locator(".tb-extensions").click();
   await expect(dialog(page)).toBeVisible();
-  await expect(dialog(page).locator(".set-head .ht")).toHaveText("Grammars");
+  await expect(dialog(page).locator(".set-head-t .o-dialog__title")).toHaveText("Grammars");
   const nav = dialog(page).locator(".set-nav-item");
   await expect(nav).toHaveText(["Grammars", "Language servers", "Updates1"]);
   await expect(dialog(page).locator(".ext-count")).toHaveText("1");
@@ -224,9 +224,9 @@ test("self-contained server packs: bundle line, priced Install, bundled version,
   await expect(py.locator(".kj-toggle")).toHaveAttribute("aria-pressed", "true");
   // the Runtimes group: auto-managed, no Enabled toggle, Uninstall locked with the reason
   const grp = dialog(page).locator('[data-testid="ext-runtimes"]');
-  await expect(grp.locator(".set-grp-h")).toHaveText("Runtimes");
+  await expect(grp.locator(".o-set-group__head")).toHaveText("Runtimes");
   const node = grp.locator('.ext-row[data-ext-id="runtime.node"]');
-  await expect(node.locator(".set-vchip")).toHaveText("v22.4.0");
+  await expect(node.locator(".ext-v")).toHaveText("v22.4.0");
   expect(await flat(node.locator(".ext-meta"))).toBe("auto-managed · used by Pyright · 46 MB");
   await expect(node.locator(".kj-toggle")).toHaveCount(0);
   await expect(node.locator(".ext-lock")).toHaveAttribute("title", "required by Pyright");

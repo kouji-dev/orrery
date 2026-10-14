@@ -13,7 +13,7 @@ import {
   untracked,
   viewChild,
 } from "@angular/core";
-import { OrrIconComponent, OrrDotComponent } from "@orrery/ui";
+import { OrrBadgeComponent, OrrDotComponent, OrrIconComponent, OrrKbdComponent } from "@orrery/ui";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { ProjectActionsService } from "../projects/project-actions.service";
 import { LookupScopeStore } from "../shared/scope";
@@ -30,7 +30,7 @@ import { SymbolSearchService } from "./symbol-search.service";
 import { IndexStatusStore } from "../symbols/index-status.store";
 import { symbolKindIcon } from "../symbols/symbol-kinds";
 import { NavProvidersService } from "../workspace/nav-providers.service";
-import { KjBadgeComponent, KjButtonComponent } from "@kouji-ui/components";
+import { KjButtonComponent } from "@kouji-ui/components";
 
 /** One Search-Everywhere corpus row. "symbol" rows come from the tree-sitter
  *  index through `SymbolSearchService` (M2). */
@@ -94,48 +94,46 @@ const MAX_FILE_ROOTS = 8;
     OverlayFooterComponent,
     ScopeBarComponent,
     KjButtonComponent,
-    KjBadgeComponent,
+    OrrBadgeComponent,
+    OrrKbdComponent,
   ],
   template: `
     <app-overlay-shell [width]="720" top="9vh" label="Search everywhere" (closed)="registry.close()">
-      <div class="pane-head" style="gap:var(--sp-5);padding:var(--sp-6) var(--sp-7)">
-        <orr-icon name="search" color="var(--ui-ink)" />
+      <!-- T03 input row: glyph + field, no key hint in the header (Esc is the key) -->
+      <div class="o-palette__input">
+        <orr-icon name="search" />
         <input
           #inp
           [value]="q()"
           (input)="onInput($event)"
           (keydown)="onKeys($event)"
           placeholder="Search files, symbols, agents, tickets, actions, branches…"
+          aria-label="Search everywhere"
           spellcheck="false"
           autocomplete="off"
-          style="flex:1;min-width:0;background:transparent;border:none;outline:none;color:var(--ink);font-family:var(--font-mono);font-size:var(--fs-md)"
         />
       </div>
 
       <!-- scope: WHICH project/worktree the file + symbol corpora read from.
            Shared root store, so the choice survives closing the overlay. -->
-      <div class="pane-head" style="gap:var(--sp-4);padding:var(--sp-3) var(--sp-7)">
+      <div class="pane-head se-scope">
         <app-scope-bar [scope]="scope" [showKind]="true" style="flex:1;min-width:0" />
       </div>
 
       <!-- type tabs -->
-      <div class="kj-tab-strip" style="flex:none">
+      <div class="o-tabs se-tabs" role="tablist" aria-label="Result type">
         @for (t of tabs; track t.k) {
-          @let on = tab() === t.k;
-          <kj-button kjVariant="ghost" (click)="tab.set(t.k)" [style.--kj-button-fg]="on ? 'var(--ink)' : 'var(--ink-3)'">
-            @if (on) {
-              <span class="tab-ind"></span>
-            }
+          <button type="button" class="o-tab" role="tab" [attr.aria-selected]="tab() === t.k" (click)="tab.set(t.k)">
             {{ t.label }}
             <!-- lazy tabs hide their count until a query exists (design SE_LAZY) -->
-            @if (!lazy[t.k] || q()) { <span class="tnum" style="font-size:var(--fs-badge);color:var(--ink-4)">{{ countOf(t.k) }}</span> }
-          </kj-button>
+            @if (!lazy[t.k] || q()) { <orr-badge class="tnum">{{ countOf(t.k) }}</orr-badge> }
+          </button>
         }
       </div>
 
       <!-- status row: what is still running, and the way to stop it -->
       @if (statusText(); as st) {
-        <div class="pane-head" style="gap:var(--sp-4);padding:var(--sp-2) var(--sp-7);color:var(--ink-3)">
+        <div class="pane-head se-status">
           @if (symbols.error(); as err) {
             <span style="color:var(--st-blocked)">{{ err }}</span>
           } @else {
@@ -151,11 +149,9 @@ const MAX_FILE_ROOTS = 8;
         </div>
       }
 
-      <div #list class="scroll-y" style="flex:1;padding:var(--sp-2) 0;min-height:120px">
+      <div #list class="o-palette__list se-list">
         @if (!items().length && emptyText()) {
-          <div style="padding:var(--sp-8) var(--sp-7);font-size:var(--fs-meta);color:var(--ink-4)">
-            {{ emptyText() }}
-          </div>
+          <div class="o-palette__empty">{{ emptyText() }}</div>
         }
         @for (row of rows(); track row.r.it.key) {
           @if (row.head) {
@@ -195,26 +191,29 @@ const MAX_FILE_ROOTS = 8;
               <span class="pth">{{ r.it.sub }}</span>
             </div>
           } @else {
+          <!-- T03 row: glyph · label (matched chars lit) · sub · shortcut as a
+               quiet inline hint (orr-kbd inside .o-palette__item) or a badge -->
           <div
+            class="o-palette__item se-row"
+            role="option"
+            [attr.aria-selected]="sel() === i"
+            [attr.data-active]="sel() === i ? '' : null"
+            [class.danger]="r.it.danger"
             [attr.data-idx]="i"
             (click)="open(i)"
             (mouseenter)="sel.set(i)"
-            [style.background]="sel() === i ? 'var(--panel-3)' : 'transparent'"
-            [style.border-left]="'2px solid ' + (sel() === i ? 'var(--ui-focus)' : 'transparent')"
-            [style.color]="r.it.danger ? 'var(--st-blocked)' : 'inherit'"
-            style="display:flex;align-items:center;gap:var(--sp-5);padding:var(--sp-3) var(--sp-7);cursor:pointer"
           >
-            <orr-icon [name]="r.it.icon" size="sm" [color]="sel() === i ? 'var(--ui-ink)' : 'var(--ink-3)'" />
-            <span class="trunc" style="flex:none;max-width:52%">
+            <orr-icon [name]="r.it.icon" size="sm" />
+            <span class="o-palette__label trunc">
               @for (s of r.segs; track $index) {
-                @if (s.hit) { <b style="color:var(--ui-ink);font-weight:var(--fw-medium)">{{ s.t }}</b> } @else { <span>{{ s.t }}</span> }
+                @if (s.hit) { <b>{{ s.t }}</b> } @else { <span>{{ s.t }}</span> }
               }
             </span>
-            @if (r.it.sub) {
-              <span class="trunc" style="color:var(--ink-4);flex:1">{{ r.it.sub }}</span>
-            }
+            <span class="se-sub trunc">{{ r.it.sub }}</span>
             @if (r.it.status) { <orr-dot [state]="r.it.status!" [pulse]="(r.it.status!) === 'running'" /> }
-            @if (r.it.meta) { <kj-badge style="--kj-badge-font-size:var(--fs-badge)">{{ r.it.meta }}</kj-badge> }
+            @if (r.it.meta) {
+              @if (r.it.type === 'command') { <orr-kbd [keys]="r.it.meta" [inline]="true" /> } @else { <orr-badge>{{ r.it.meta }}</orr-badge> }
+            }
           </div>
           }
         }
@@ -222,6 +221,21 @@ const MAX_FILE_ROOTS = 8;
       <app-overlay-footer [hints]="[['↑↓', 'navigate'], ['⏎', 'open'], ['⇥', 'next tab'], ['esc', 'close']]" />
     </app-overlay-shell>
   `,
+  styles: [
+    `
+      /* the field sits in the palette row, which is the box: no second ring */
+      .o-palette__input input:focus-visible { box-shadow: none; }
+      .se-scope { gap: var(--sp-4); padding: var(--sp-3) calc(var(--sp-6) + var(--sp-1)); }
+      .se-tabs { flex: none; padding: 0 var(--sp-5); }
+      .se-status { gap: var(--sp-4); padding: var(--sp-2) calc(var(--sp-6) + var(--sp-1)); color: var(--ink-3); }
+      .se-list { min-height: 120px; }
+      .se-row .o-palette__label { flex: none; max-width: 52%; }
+      .se-row b { color: var(--ui-ink); font-weight: var(--fw-medium); }
+      .se-row .se-sub { flex: 1; min-width: 0; color: var(--ink-4); font-size: var(--fs-badge); }
+      .se-row.danger { color: var(--st-blocked); }
+      .se-row[data-active] > orr-icon { color: var(--ui-ink); }
+    `,
+  ],
 })
 export class SearchEverywhereComponent {
   readonly registry = inject(CommandRegistryService);

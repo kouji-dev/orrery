@@ -148,11 +148,10 @@ test("libsrc://status drives the footer chip; the dev console lists the sources 
   await expect(chip(page)).toHaveAttribute("data-mode", "library");
   expect(norm(await chip(page).textContent())).toBe("library · indexing Cargo · orrery · 2,341 / 23,010");
 
-  // the Extensions panel: grammars, servers, updates — nothing about sources
+  // the Extensions panel (T05): grammars, servers, library sources, updates
   await page.locator(".tb-extensions").click();
   await expect(dialog(page)).toBeVisible();
-  await expect(dialog(page).locator(".set-nav-item")).toHaveText(["Grammars", "Language servers", "Updates"]);
-  await expect(dialog(page)).not.toContainText("Library sources");
+  await expect(dialog(page).locator(".set-nav-item")).toHaveText(["Grammars", "Language servers", "Library sources", "Updates"]);
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
 

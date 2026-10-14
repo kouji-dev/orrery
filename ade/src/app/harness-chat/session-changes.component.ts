@@ -5,21 +5,16 @@ import { type ChangeRow, type ChangesNote, type ChatState, type ChatTheme, type 
 
 import { UiStore } from "../ui/ui.store";
 
-/** Every edit of one file the conversation holds, oldest first: its diff rows, as the chat draws them. */
+/** Every edit of one file the conversation holds, oldest first: its `orr-diff` lines. */
 export interface FileEdits {
   add: number;
   del: number;
-  rows: DiffRow[];
+  lines: DiffLine[];
 }
 
-/**
- * The diff rows of `path` across the transcript's `edits` items. Each item's
- * `diff` is its files back to back, every file opened by a path row (`@`,
- * `hunk`, the path itself, not an `@@` header). Null when the conversation
- * holds no diff of it (a file a command changed, or the session's own state).
- */
+/** The lines of `path` across the transcript's `edits` items. Null when the conversation holds no diff of it. */
 export function fileEdits(items: readonly TranscriptItem[], path: string): FileEdits | null {
-  const rows: DiffRow[] = [];
+  const lines: DiffLine[] = [];
   let add = 0;
   let del = 0;
   for (const it of items) {
@@ -28,17 +23,9 @@ export function fileEdits(items: readonly TranscriptItem[], path: string): FileE
     if (!f) continue;
     add += f.add;
     del += f.del;
-    let inside = false;
-    for (const r of it.diff) {
-      const opener = r.kind === "hunk" && !r.text.startsWith("@@");
-      if (opener) {
-        inside = r.text === path;
-        continue;
-      }
-      if (inside) rows.push(r);
-    }
+    lines.push(...f.lines);
   }
-  return rows.length > 0 ? { add, del, rows } : null;
+  return lines.length > 0 ? { add, del, lines } : null;
 }
 
 /** @orrery/ui diff lines → the rows the chat's edit card draws (one `@@` row per hunk). */
@@ -185,7 +172,7 @@ export class SessionChangesComponent {
     return rows.some((c) => c.path === p) ? p : (rows[0]?.path ?? null);
   });
   /** The worktree's diff of the selected file, once read (`key`: path and its live counts). */
-  private readonly worktree = signal<{ key: string; path: string; rows: DiffRow[] } | null>(null);
+  private readonly worktree = signal<{ key: string; path: string; lines: DiffLine[] } | null>(null);
   private readonly selectedKey = computed(() => {
     const p = this.selected();
     const c = this.changes().find((x) => x.path === p);
@@ -202,14 +189,15 @@ export class SessionChangesComponent {
     const p = this.selected();
     if (!p) return null;
     const w = this.worktree();
-    const fromTree = w && w.path === p && w.rows.length > 0 ? w.rows : null;
+    const fromTree = w && w.path === p && w.lines.length > 0 ? w.lines : null;
     const st = this.state();
     const e = fromTree || !st ? null : fileEdits(st.items(), p);
-    const rows = fromTree ?? e?.rows;
-    if (!rows) return null;
-    const add = rows.filter((r) => r.kind === "add").length;
-    const del = rows.filter((r) => r.kind === "remove").length;
-    return { kind: "edits", key: `changes:${p}`, title: p, add, del, files: [{ name: p, add, del }], diff: rows, open: !this.folded() };
+    const lines = fromTree ?? e?.lines;
+    if (!lines) return null;
+    const add = lines.filter((l) => l.t === "add").length;
+    const del = lines.filter((l) => l.t === "del").length;
+    // the chat's edit card draws `files[].lines` with orr-diff (syntax-highlighted, on --well)
+    return { kind: "edits", key: `changes:${p}`, title: p, add, del, files: [{ name: p, add, del, lines }], diff: chatRows(lines), open: !this.folded() };
   });
 
   constructor() {
@@ -221,10 +209,10 @@ export class SessionChangesComponent {
       untracked(() => {
         read(p).then(
           (d) => {
-            if (this.selectedKey() === key) this.worktree.set({ key, path: p, rows: chatRows(diffLines(d.old, d.new)) });
+            if (this.selectedKey() === key) this.worktree.set({ key, path: p, lines: diffLines(d.old, d.new) });
           },
           () => {
-            if (this.selectedKey() === key) this.worktree.set({ key, path: p, rows: [] });
+            if (this.selectedKey() === key) this.worktree.set({ key, path: p, lines: [] });
           },
         );
       });

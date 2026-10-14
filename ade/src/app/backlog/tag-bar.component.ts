@@ -28,7 +28,7 @@ import { KjButtonComponent } from "@kouji-ui/components";
         <app-tag [name]="t" [removable]="true" (remove)="onRemove($event)" />
       }
       <div style="position:relative">
-        <kj-button kjVariant="outline" style="--kj-button-fg: var(--ink-3)" (click)="open.set(!open())">
+        <kj-button kjVariant="outline" (click)="open.set(!open())">
           <orr-icon size="md" name="plus" />{{ tags().length ? 'Add' : 'Add tag' }}
         </kj-button>
         @if (open()) {

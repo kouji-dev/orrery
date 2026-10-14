@@ -228,7 +228,7 @@ test("popover: rows grouped by project, Stop → lsp_stop, Stop all → lsp_stop
   await pop(page).getByRole("button", { name: "Open extensions" }).click();
   const dialog = page.locator("app-extensions-modal[role=dialog]");
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator(".set-head .ht")).toHaveText("Language servers");
+  await expect(dialog.locator(".set-head-t .o-dialog__title")).toHaveText("Language servers");
 });
 
 test("Extensions modal: a server row lists its live instances and the nav foot counts them", async ({ page }) => {

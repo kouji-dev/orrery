@@ -1,8 +1,16 @@
-import { OrrIconComponent } from "@orrery/ui";
+import {
+  BadgeTone,
+  OrrBadgeComponent,
+  OrrDotComponent,
+  OrrEmptyActionDirective,
+  OrrEmptyComponent,
+  OrrIconComponent,
+  OrrMeterComponent,
+  OrrSettingGroupComponent,
+} from "@orrery/ui";
 import { NgTemplateOutlet } from "@angular/common";
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal, ViewEncapsulation } from "@angular/core";
 import {
-  KjBadgeComponent,
   KjButtonComponent,
   KjConfirmPopupActionComponent,
   KjConfirmPopupActionsComponent,
@@ -11,10 +19,7 @@ import {
   KjConfirmPopupContentComponent,
   KjConfirmPopupMessageComponent,
   KjConfirmPopupTriggerComponent,
-  KjListComponent,
-  KjListItemComponent,
   KjNumberInputComponent,
-  KjProgressBarComponent,
   KjSpinnerComponent,
   KjToggleComponent,
 } from "@kouji-ui/components";
@@ -22,10 +27,11 @@ import { KjButton } from "@kouji-ui/core";
 import { liveOf, uptimeOf } from "../lsp/lsp-chip.component";
 import { LspStatusStore } from "../lsp/lsp-status.store";
 import { SetRowComponent } from "../modals/settings-modal.component";
-import { ExtPack, LspServer } from "../models";
-import { fmtMem } from "../utils";
+import { ExtPack, LibSource, LspServer } from "../models";
+import { fmtCompact, fmtMem, fmtN } from "../utils";
 import { settingsDefaults, SettingsStore } from "../settings/settings.store";
 import { ExtSection, ExtensionsStore, isExtUpdate } from "./extensions.store";
+import { LibSrcStore } from "./libsrc.store";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Extensions modal — design/orrery-v2.html `ExtensionsPanel` (≈14278), ported
@@ -38,9 +44,14 @@ import { ExtSection, ExtensionsStore, isExtUpdate } from "./extensions.store";
 /** What the row shows; derived from the backend's `ExtPack` (see rowState). */
 export type ExtRowState = "available" | "downloading" | "installed" | "update" | "pendingRestart" | "error" | "incompatible";
 
-const SECTIONS: ReadonlyArray<{ id: ExtSection; label: string; icon: string; sub: string }> = [
+/** The modal's sections: the store's three plus Library sources (T05), which
+ *  reads `LibSrcStore` and so needs no registry state of its own. */
+export type ExtView = ExtSection | "libsrc";
+
+const SECTIONS: ReadonlyArray<{ id: ExtView; label: string; icon: string; sub: string }> = [
   { id: "grammars", label: "Grammars", icon: "code", sub: "Tree-sitter packs for highlighting, folding and the symbol index" },
   { id: "servers", label: "Language servers", icon: "server", sub: "Definitions, references and hovers beyond the index" },
+  { id: "libsrc", label: "Library sources", icon: "package", sub: "Sources the symbol index reads for go-to-definition into libraries" },
   { id: "updates", label: "Updates", icon: "refresh", sub: "Newer builds in the registry" },
 ];
 
@@ -61,7 +72,12 @@ function fmtMb(bytes: number): string {
     NgTemplateOutlet,
     OrrIconComponent,
     SetRowComponent,
-    KjBadgeComponent,
+    OrrBadgeComponent,
+    OrrDotComponent,
+    OrrEmptyComponent,
+    OrrEmptyActionDirective,
+    OrrMeterComponent,
+    OrrSettingGroupComponent,
     KjButtonComponent,
     KjConfirmPopupComponent,
     KjConfirmPopupTriggerComponent,
@@ -70,10 +86,7 @@ function fmtMb(bytes: number): string {
     KjConfirmPopupActionsComponent,
     KjConfirmPopupActionComponent,
     KjConfirmPopupCancelComponent,
-    KjListComponent,
-    KjListItemComponent,
     KjNumberInputComponent,
-    KjProgressBarComponent,
     KjSpinnerComponent,
     KjToggleComponent,
     KjButton,
@@ -81,153 +94,190 @@ function fmtMb(bytes: number): string {
   host: { role: "dialog", "aria-modal": "true", "aria-label": "Extensions" },
   template: `
     @let s = settings.settings();
-    <div class="set-modal ext-modal">
-      <!-- nav -->
+    <div class="o-dialog set-modal ext-modal">
+      <!-- nav (T05): brand tile · Extensions · "Grammars, servers, sources" -->
       <nav class="set-nav">
         <div class="set-brand">
-          <span class="gi glyph-plate"><orr-icon name="puzzle" size="sm" /></span>
+          <span class="o-dialog__ico"><orr-icon name="puzzle" size="sm" /></span>
           <div style="min-width:0">
-            <h1 class="bt">Extensions</h1>
-            <p class="bs">Grammars and servers</p>
+            <div class="o-dialog__title">Extensions</div>
+            <div class="o-dialog__sub">Grammars, servers, sources</div>
           </div>
         </div>
-        <kj-list class="set-nav-list" as="ul" [arrowNavigation]="true" [hoverable]="true" ariaLabel="Extension sections">
+        <div class="o-list set-nav-list" role="tablist" aria-orientation="vertical" aria-label="Extension sections" (keydown)="navKey($event)">
           @for (sec of sections; track sec.id) {
-            <kj-list-item class="set-nav-item" [active]="store.section() === sec.id" (click)="selectSection(sec.id)">
+            <button type="button" class="o-item set-nav-item" role="tab" [attr.aria-selected]="section() === sec.id"
+              [tabindex]="section() === sec.id ? 0 : -1" (click)="selectSection(sec.id)">
               <orr-icon [name]="sec.icon" size="sm" />
               <span class="lb trunc">{{ sec.label }}</span>
-              @if (sec.id === 'updates' && store.updateCount() > 0) { <span class="ext-count">{{ store.updateCount() }}</span> }
-            </kj-list-item>
+              @if (sec.id === 'updates' && store.updateCount() > 0) { <orr-badge class="ext-count tnum" tone="accent">{{ store.updateCount() }}</orr-badge> }
+            </button>
           }
-        </kj-list>
+        </div>
         <div class="set-nav-foot"><orr-icon name="server" size="sm" />{{ runningCount() }} running · {{ packCount() }} packs</div>
       </nav>
 
       <!-- main -->
       <div class="set-main">
-        <div class="set-head">
-          <div>
-            <h2 class="ht">{{ current().label }}</h2>
-            <p class="hs">{{ current().sub }}</p>
+        <div class="o-dialog__head">
+          <div class="set-head-t">
+            <div class="o-dialog__title">{{ current().label }}</div>
+            <div class="o-dialog__sub">{{ current().sub }}</div>
           </div>
-          <kj-button kjSize="icon" class="set-x" kjAriaLabel="Close extensions" (click)="close()"><orr-icon name="x" size="sm" /></kj-button>
+          <kj-button class="o-dialog__close" kjVariant="ghost" kjSize="icon" kjAriaLabel="Close extensions" (click)="close()"><orr-icon name="x" size="sm" /></kj-button>
         </div>
 
-        <div class="set-body">
-          @switch (store.section()) {
+        <div class="o-dialog__body set-body">
+          @switch (section()) {
             <!-- ── Grammars ────────────────────────────────────────────── -->
             @case ("grammars") {
               @if (!store.grammars().length) {
-                <div class="ext-empty">
-                  <orr-icon name="code" size="lg" />
-                  <span class="h">No grammar packs installed</span>
-                  <span>Files open as plain text until a grammar for their language is added.</span>
-                  <kj-button kjVariant="outline" (click)="store.refresh()"><orr-icon name="search" size="sm" />Browse registry</kj-button>
-                </div>
+                <orr-empty icon="code" heading="No grammar packs installed">Files open as plain text until a grammar for their language is added.
+                  <span orrEmptyAction><kj-button kjVariant="outline" (click)="store.refresh()"><orr-icon name="search" size="sm" />Browse registry</kj-button></span>
+                </orr-empty>
               } @else {
-                <div class="set-grp">
-                  <h3 class="up set-grp-h">Installed · {{ grammarsInstalled().length }}</h3>
+                <orr-set-group [heading]="'Installed · ' + grammarsInstalled().length">
                   @for (p of grammarsInstalled(); track p.id) {
                     <ng-container *ngTemplateOutlet="packRow; context: { $implicit: p }" />
                   }
-                </div>
+                </orr-set-group>
                 @if (grammarsAvailable().length) {
-                  <div class="set-grp">
-                    <h3 class="up set-grp-h">Available</h3>
+                  <orr-set-group heading="Available">
                     @for (p of grammarsAvailable(); track p.id) {
                       <ng-container *ngTemplateOutlet="packRow; context: { $implicit: p }" />
                     }
-                  </div>
+                  </orr-set-group>
                 }
               }
             }
 
             <!-- ── Language servers ────────────────────────────────────── -->
             @case ("servers") {
-              <div class="set-grp">
-                <h3 class="up set-grp-h">Lifecycle</h3>
-                <app-set-row [dirty]="s.lspIdleMinutes !== D.lspIdleMinutes" (reset)="setIdle(D.lspIdleMinutes)">
-                  <ng-container row-label>Idle shutdown</ng-container>
+              <orr-set-group heading="Lifecycle">
+                <app-set-row label="Idle shutdown" [dirty]="s.lspIdleMinutes !== D.lspIdleMinutes" (reset)="setIdle(D.lspIdleMinutes)">
                   <ng-container row-help>Stop a server that has had no request for this long. It restarts on the next request.</ng-container>
-                  <kj-number-input class="set-num-idle" [kjMin]="1" [kjMax]="120" [kjStep]="1"
+                  <kj-number-input class="ext-num set-num-idle" [kjMin]="1" [kjMax]="120" [kjStep]="1"
                     [kjValue]="s.lspIdleMinutes" (kjValueChange)="setIdle($event)" kjAriaLabel="Idle shutdown in minutes" />
                   <span class="ext-unit">min</span>
                 </app-set-row>
-                <app-set-row [dirty]="s.lspUseSystemServers !== D.lspUseSystemServers" (reset)="settings.set({ lspUseSystemServers: D.lspUseSystemServers })">
-                  <ng-container row-label>Use system servers</ng-container>
+                <app-set-row label="Use system servers" [dirty]="s.lspUseSystemServers !== D.lspUseSystemServers" (reset)="settings.set({ lspUseSystemServers: D.lspUseSystemServers })">
                   <ng-container row-help>Fall back to servers found on PATH when no pack is installed.</ng-container>
-                  <kj-toggle class="set-tgl" appearance="switch" size="sm" ariaLabel="Use system servers" [pressed]="s.lspUseSystemServers" (pressedChange)="settings.set({ lspUseSystemServers: $event })" />
+                  <kj-toggle appearance="switch" ariaLabel="Use system servers" [pressed]="s.lspUseSystemServers" (pressedChange)="settings.set({ lspUseSystemServers: $event })" />
                 </app-set-row>
-              </div>
+              </orr-set-group>
               @if (!serversEnabled().length) {
-                <div class="ext-empty">
-                  <orr-icon name="server" size="lg" />
-                  <span class="h">No language servers enabled</span>
-                  <span>The symbol index still answers go-to-definition; servers add references, hovers and diagnostics.</span>
-                  <kj-button kjVariant="outline" (click)="store.refresh()"><orr-icon name="search" size="sm" />Browse registry</kj-button>
-                </div>
+                <orr-empty icon="server" heading="No language servers enabled">The symbol index still answers go-to-definition; servers add references, hovers and diagnostics.
+                  <span orrEmptyAction><kj-button kjVariant="outline" (click)="store.refresh()"><orr-icon name="search" size="sm" />Browse registry</kj-button></span>
+                </orr-empty>
               } @else {
-                <div class="set-grp">
-                  <h3 class="up set-grp-h">Enabled · {{ serversEnabled().length }}</h3>
+                <orr-set-group [heading]="'Enabled · ' + serversEnabled().length">
                   @for (p of serversEnabled(); track p.id) {
                     <ng-container *ngTemplateOutlet="serverRow; context: { $implicit: p }" />
                   }
-                </div>
+                </orr-set-group>
               }
               @if (serversAvailable().length) {
-                <div class="set-grp">
-                  <h3 class="up set-grp-h">Available</h3>
+                <orr-set-group heading="Available">
                   @for (p of serversAvailable(); track p.id) {
                     <ng-container *ngTemplateOutlet="serverRow; context: { $implicit: p }" />
                   }
-                </div>
+                </orr-set-group>
               }
               <!-- runtime packs (Node, Java) the servers ship with: auto-managed -->
               @if (store.runtimes().length) {
-                <div class="set-grp" data-testid="ext-runtimes">
-                  <h3 class="up set-grp-h">Runtimes</h3>
+                <orr-set-group data-testid="ext-runtimes" heading="Runtimes">
                   @for (p of store.runtimes(); track p.id) {
                     <ng-container *ngTemplateOutlet="packRow; context: { $implicit: p, runtime: true }" />
                   }
-                </div>
+                </orr-set-group>
+              }
+            }
+
+            <!-- ── Library sources (M4 index, T05) ────────────────────────── -->
+            @case ("libsrc") {
+              <p class="ext-help">
+                The JDK and the crates / jars your projects pin, indexed so go-to-definition reaches into library code.
+                Found automatically from each project's <code>Cargo.lock</code> or <code>pom.xml</code>.
+              </p>
+              @if (libsrc.error(); as e) {
+                <div class="o-error ext-line err"><orr-icon name="warn" size="sm" /><span>library sources unavailable — {{ e }}</span></div>
+              }
+              @if (!libsrc.sources().length) {
+                <orr-empty icon="package" heading="No library sources">A project needs a Cargo.lock or pom.xml, or a JDK for Java.
+                  <span orrEmptyAction><kj-button kjVariant="outline" [kjDisabled]="libsrc.busy().has('*')" (click)="libsrc.rescan()"><orr-icon name="refresh" size="sm" />Re-scan projects</kj-button></span>
+                </orr-empty>
+              } @else {
+                <orr-set-group [heading]="'Sources · ' + libsrc.sources().length">
+                  @for (src of libsrc.sources(); track src.id) {
+                    <div class="o-card ext-row" [class.err]="src.state === 'error'" [attr.data-src-id]="src.id" [attr.data-state]="src.state">
+                      <div class="ext-top">
+                        <span class="ext-ic"><orr-icon [name]="src.kind === 'jdk' ? 'archive' : 'package'" size="sm" /></span>
+                        <div class="ext-id">
+                          <div class="ext-name">{{ src.label }}
+                            <orr-badge [tone]="srcTone(src.state)">{{ srcState(src) }}</orr-badge>
+                          </div>
+                          @if (srcMeta(src); as m) { <div class="ext-meta"><span>{{ m }}</span></div> }
+                          @if (src.path) { <div class="ext-meta"><span class="mono" [title]="src.path">{{ src.path }}</span></div> }
+                        </div>
+                        <div class="ext-act">
+                          @if (src.state === 'indexing') {
+                            <kj-button kjVariant="outline" [kjDisabled]="libsrc.busy().has(src.id)" (click)="libsrc.cancel(src.id)">Cancel</kj-button>
+                          } @else {
+                            <kj-button [kjVariant]="src.state === 'done' ? 'outline' : 'default'" [kjDisabled]="libsrc.busy().has(src.id)" (click)="libsrc.reindex(src.id)">
+                              <orr-icon name="refresh" size="sm" />{{ src.state === 'done' ? 'Re-index' : 'Index' }}
+                            </kj-button>
+                          }
+                        </div>
+                      </div>
+                      @if (src.state === 'indexing') {
+                        <div class="ext-bar">
+                          <orr-meter class="ext-meter" [class.indet]="!src.total" [value]="src.total ? (src.done ?? 0) : 100" [max]="src.total || 100" [label]="'Indexing ' + src.label" />
+                          <span class="ext-fig">{{ src.total ? fmtN(src.done ?? 0) + ' / ' + fmtN(src.total) : 'indexing…' }}</span>
+                        </div>
+                      }
+                      @if (src.state === 'error' && src.error) { <div class="o-error ext-line err"><orr-icon name="warn" size="sm" /><span>{{ src.error }}</span></div> }
+                    </div>
+                  }
+                </orr-set-group>
               }
             }
 
             <!-- ── Updates ─────────────────────────────────────────────── -->
             @case ("updates") {
               @if (!store.updates().length) {
-                <div class="ext-empty">
-                  <orr-icon name="check" size="lg" />
-                  <span class="h">Everything is up to date</span>
-                  <span>Registry checked {{ ago() }}.</span>
-                </div>
+                <orr-empty icon="check" heading="Everything is up to date">Registry checked {{ ago() }}.
+                </orr-empty>
               } @else {
-                <div class="set-grp">
-                  <h3 class="up set-grp-h">{{ store.updateCount() }} update{{ store.updateCount() > 1 ? 's' : '' }} available</h3>
+                <orr-set-group [heading]="store.updateCount() + ' update' + (store.updateCount() > 1 ? 's' : '') + ' available'">
                   @for (p of store.updates(); track p.id) {
                     <ng-container *ngTemplateOutlet="packRow; context: { $implicit: p, runtime: p.kind === 'runtime' }" />
                   }
-                </div>
+                </orr-set-group>
               }
             }
           }
         </div>
 
-        <div class="set-foot">
+        <div class="o-dialog__foot">
+          @if (section() === 'libsrc') {
+            <span class="meta set-instant">{{ libsrc.sources().length }} sources · {{ libsrc.indexing().length }} indexing</span>
+            <kj-button kjVariant="ghost" kjSize="xs" [kjDisabled]="libsrc.busy().has('*')" (click)="libsrc.rescan()"><orr-icon name="refresh" size="sm" />Re-scan projects</kj-button>
+          } @else {
           @switch (store.registryState()) {
             @case ("refreshing") {
-              <span class="fl"><kj-spinner kjSize="xs" kjAriaLabel="Refreshing the registry" />registry · refreshing…</span>
+              <span class="meta set-instant"><kj-spinner kjSize="xs" kjAriaLabel="Refreshing the registry" />registry · refreshing…</span>
             }
             @case ("offline") {
-              <span class="fl ext-off"><orr-icon name="warn" size="sm" />registry offline — showing the cached list</span>
-              <kj-button class="reset-all" kjVariant="quiet" (click)="store.refresh()"><orr-icon name="refresh" size="sm" />Retry</kj-button>
+              <span class="meta set-instant fl ext-off"><orr-icon name="warn" size="sm" />registry offline — showing the cached list</span>
+              <span class="reset-all"><kj-button kjVariant="ghost" kjSize="xs" (click)="store.refresh()"><orr-icon name="refresh" size="sm" />Retry</kj-button></span>
             }
             @default {
-              <span class="fl" [title]="store.view()?.registryUrl ?? ''"><span class="fd"></span>{{ registryLabel() }} · updated {{ ago() }}</span>
-              <kj-button class="reset-all" kjVariant="quiet" (click)="store.refresh()"><orr-icon name="refresh" size="sm" />Refresh</kj-button>
+              <span class="meta set-instant fl" [title]="store.view()?.registryUrl ?? ''"><orr-dot state="online" />{{ registryLabel() }} · updated {{ ago() }}</span>
+              <span class="reset-all"><kj-button kjVariant="ghost" kjSize="xs" (click)="store.refresh()"><orr-icon name="refresh" size="sm" />Refresh</kj-button></span>
             }
           }
-          <span class="sp"></span>
+          }
+          <span class="set-sp"></span>
           <kj-button kjVariant="default" (click)="close()"><orr-icon name="check" size="sm" />Done</kj-button>
         </div>
       </div>
@@ -238,17 +288,17 @@ function fmtMb(bytes: number): string {
          locked while an installed server requires it ──────────────────── -->
     <ng-template #packRow let-p let-runtime="runtime">
       @let st = rowState(p);
-      <div class="ext-row" [class.dim]="(p.installed && !p.enabled && !runtime) || st === 'incompatible'" [class.err]="st === 'error'"
+      <div class="o-card ext-row" [class.dim]="(p.installed && !p.enabled && !runtime) || st === 'incompatible'" [class.err]="st === 'error'"
         [attr.data-ext-id]="p.id" [attr.data-state]="st">
         <div class="ext-top">
           <span class="ext-ic"><orr-icon [name]="runtime ? 'cube' : 'code'" size="sm" /></span>
           <div class="ext-id">
             <div class="ext-name">{{ p.name }}
               @if ((st === 'installed' || st === 'pendingRestart') && p.installedVersion) {
-                <kj-badge class="set-vchip tnum" variant="outline">v{{ p.installedVersion }}</kj-badge>
+                <orr-badge class="set-vchip"><b class="ext-v">v{{ p.installedVersion }}</b></orr-badge>
               }
               @if (st === 'update') { <span class="ext-up">{{ p.installedVersion }} → <b>{{ p.version }}</b></span> }
-              @if (st === 'pendingRestart') { <kj-badge class="ext-badge attn" variant="outline">restart to activate</kj-badge> }
+              @if (st === 'pendingRestart') { <orr-badge class="ext-badge" tone="attn">restart to activate</orr-badge> }
             </div>
             <div class="ext-meta">
               @if (runtime) {
@@ -267,7 +317,7 @@ function fmtMb(bytes: number): string {
               }
               @case ("installed") {
                 @if (!runtime) {
-                  <span class="ext-enabled">Enabled<kj-toggle class="set-tgl" appearance="switch" size="sm" [ariaLabel]="'Enable ' + p.name" [pressed]="p.enabled" [disabled]="store.busy().has(p.id)" (pressedChange)="store.setEnabled(p.id, $event)" /></span>
+                  <span class="ext-enabled">Enabled<kj-toggle appearance="switch" [ariaLabel]="'Enable ' + p.name" [pressed]="p.enabled" [disabled]="store.busy().has(p.id)" (pressedChange)="store.setEnabled(p.id, $event)" /></span>
                 }
                 <ng-container *ngTemplateOutlet="uninstall; context: { $implicit: p }" />
               }
@@ -278,7 +328,7 @@ function fmtMb(bytes: number): string {
                 <kj-button kjVariant="outline" [kjDisabled]="store.busy().has(p.id)" (click)="store.install(p.id)"><orr-icon name="refresh" size="sm" />Retry</kj-button>
               }
               @case ("pendingRestart") {
-                <kj-button class="ext-link" kjVariant="quiet" (click)="store.restartNow()">Restart now</kj-button>
+                <kj-button kjVariant="link" kjSize="xs" (click)="store.restartNow()">Restart now</kj-button>
               }
             }
           </div>
@@ -291,20 +341,20 @@ function fmtMb(bytes: number): string {
     <ng-template #serverRow let-p>
       @let st = rowState(p);
       @let inst = lsp.instancesOf(p.id);
-      <div class="ext-row" [class.dim]="(p.installed && !p.enabled) || st === 'incompatible'" [class.err]="st === 'error' || hasCrash(inst)"
+      <div class="o-card ext-row" [class.dim]="(p.installed && !p.enabled) || st === 'incompatible'" [class.err]="st === 'error' || hasCrash(inst)"
         [attr.data-ext-id]="p.id" [attr.data-state]="st">
         <div class="ext-top">
           <span class="ext-ic"><orr-icon name="server" size="sm" /></span>
           <div class="ext-id">
             <div class="ext-name">{{ p.name }}
               @if (p.installed && p.installedVersion && st !== 'update') {
-                <kj-badge class="set-vchip tnum" variant="outline">v{{ p.installedVersion }}</kj-badge>
+                <orr-badge class="set-vchip"><b class="ext-v">v{{ p.installedVersion }}</b></orr-badge>
               }
               @if (inst.length) {
                 <span class="ext-up" [title]="instTitle(inst)">{{ inst.length }} instance{{ inst.length > 1 ? 's' : '' }}</span>
               }
               @if (st === 'update') { <span class="ext-up">{{ p.installedVersion }} → <b>{{ p.version }}</b></span> }
-              @if (st === 'pendingRestart') { <kj-badge class="ext-badge attn" variant="outline">restart to activate</kj-badge> }
+              @if (st === 'pendingRestart') { <orr-badge class="ext-badge" tone="attn">restart to activate</orr-badge> }
             </div>
             <div class="ext-meta">
               <ng-container *ngTemplateOutlet="langs; context: { $implicit: p.languages }" />
@@ -324,14 +374,14 @@ function fmtMb(bytes: number): string {
                 <kj-button kjVariant="outline" [kjDisabled]="store.busy().has(p.id)" (click)="store.install(p.id)"><orr-icon name="refresh" size="sm" />Retry</kj-button>
               }
               @case ("pendingRestart") {
-                <kj-button class="ext-link" kjVariant="quiet" (click)="store.restartNow()">Restart now</kj-button>
+                <kj-button kjVariant="link" kjSize="xs" (click)="store.restartNow()">Restart now</kj-button>
               }
             }
             @if (p.installed && inst.length >= 2) {
               <kj-button kjVariant="outline" [kjDisabled]="lsp.busy().has('*')" (click)="lsp.stopPack(p.id)"><orr-icon name="stop" size="sm" />Stop all</kj-button>
             }
             @if (p.installed && st !== 'downloading') {
-              <span class="ext-enabled">Enabled<kj-toggle class="set-tgl" appearance="switch" size="sm" [ariaLabel]="'Enable ' + p.name" [pressed]="p.enabled" [disabled]="store.busy().has(p.id)" (pressedChange)="store.setEnabled(p.id, $event)" /></span>
+              <span class="ext-enabled">Enabled<kj-toggle appearance="switch" [ariaLabel]="'Enable ' + p.name" [pressed]="p.enabled" [disabled]="store.busy().has(p.id)" (pressedChange)="store.setEnabled(p.id, $event)" /></span>
               <ng-container *ngTemplateOutlet="uninstall; context: { $implicit: p }" />
             }
           </div>
@@ -356,7 +406,7 @@ function fmtMb(bytes: number): string {
                 @switch (d.status) {
                   @case ("found") { <span class="lb">found ·</span><span class="mono">{{ d.path }}</span> }
                   @case ("configured") { <span class="lb">configured ·</span><span class="mono">{{ d.path }}</span> }
-                  @case ("missing") { <span>not found — install or <kj-button class="ext-link" kjVariant="quiet" (click)="store.locate(p.id)">Locate…</kj-button></span> }
+                  @case ("missing") { <span>not found — install or <kj-button kjVariant="link" kjSize="xs" (click)="store.locate(p.id)">Locate…</kj-button></span> }
                 }
                 <span class="sp"></span>
                 <kj-button kjVariant="outline" (click)="store.locate(p.id)"><orr-icon name="crosshair" size="sm" />Locate…</kj-button>
@@ -382,9 +432,9 @@ function fmtMb(bytes: number): string {
                 <div class="ext-inst" [class.dim]="i.state === 'idle' || i.state === 'stopped'" [class.err]="i.state === 'crashed' || i.state === 'missing'" [attr.data-server]="i.id" [title]="instRowTitle(i)">
                   <orr-icon name="server" size="sm" />
                   <span class="pj">{{ i.projectName }}</span>
-                  <kj-badge class="ext-badge" [class.live]="live.tone === 'live'" [class.idle]="live.tone === 'idle'" [class.err]="live.tone === 'err'" variant="outline" [dot]="!live.spin">
+                  <orr-badge [tone]="live.tone === 'live' ? 'live' : live.tone === 'err' ? 'del' : 'neutral'">
                     @if (live.spin) { <kj-spinner kjSize="xs" kjAriaLabel="starting" /> }{{ live.label }}
-                  </kj-badge>
+                  </orr-badge>
                   <span class="fig">{{ i.memBytes ? fmtMem(i.memBytes) : '—' }}</span>
                   <span class="fig">up {{ uptime(i) }}</span>
                   <span class="sp"></span>
@@ -411,18 +461,18 @@ function fmtMb(bytes: number): string {
     <ng-template #tail let-p let-st="st">
       @if (st === 'downloading') {
         <div class="ext-bar">
-          <kj-progress-bar [kjValue]="$any(pct(p.id))" [kjAriaLabel]="'Downloading ' + p.name" />
+          <orr-meter class="ext-meter" [class.indet]="pct(p.id) === null" [value]="pct(p.id) ?? 100" [label]="'Downloading ' + p.name" />
           <span class="ext-fig">{{ fig(p.id) }}</span>
         </div>
       }
-      @if (st === 'error' && p.error) { <div class="ext-line err"><orr-icon name="warn" size="sm" /><span>{{ p.error }}</span></div> }
+      @if (st === 'error' && p.error) { <div class="o-error ext-line err"><orr-icon name="warn" size="sm" /><span>{{ p.error }}</span></div> }
     </ng-template>
 
     <!-- language chips: first four, then "+n" -->
     <ng-template #langs let-list>
       <span class="ext-langs">
-        @for (l of list.slice(0, 4); track l) { <span class="ext-lang">{{ l }}</span> }
-        @if (list.length > 4) { <span class="ext-lang">+{{ list.length - 4 }}</span> }
+        @for (l of list.slice(0, 4); track l) { <orr-badge class="ext-lang" square mono>{{ l }}</orr-badge> }
+        @if (list.length > 4) { <orr-badge class="ext-lang" square mono>+{{ list.length - 4 }}</orr-badge> }
       </span>
     </ng-template>
 
@@ -470,7 +520,38 @@ export class ExtensionsModalComponent {
     inject(DestroyRef).onDestroy(() => this.close());
   }
 
-  readonly current = computed(() => SECTIONS.find((x) => x.id === this.store.section()) ?? SECTIONS[0]);
+  /** Library sources is the modal's own view (the store keeps the registry
+   *  sections); any store section change — a deep link — wins over it. */
+  private readonly libView = signal(false);
+  readonly section = computed<ExtView>(() => (this.libView() ? "libsrc" : this.store.section()));
+  readonly current = computed(() => SECTIONS.find((x) => x.id === this.section()) ?? SECTIONS[0]);
+  readonly libsrc = inject(LibSrcStore);
+  readonly fmtN = fmtN;
+
+  srcTone(state: LibSource["state"]): BadgeTone {
+    return state === "done" ? "add" : state === "indexing" ? "change" : state === "error" ? "del" : "neutral";
+  }
+  srcState(src: LibSource): string {
+    switch (src.state) {
+      case "done": return "indexed";
+      case "indexing": return "indexing";
+      case "error": return "error";
+      case "cancelled": return "cancelled";
+      case "removed": return "removed";
+      default: return "not indexed";
+    }
+  }
+  /** "647 crates · 2 skipped · 15k files · 315k decls" — the dev console's line, minus the label. */
+  srcMeta(src: LibSource): string {
+    const parts: string[] = [];
+    if (src.kind === "cargo") parts.push(`${fmtN(src.artifacts)} crate${src.artifacts === 1 ? "" : "s"}`);
+    if (src.kind === "maven") parts.push(`${fmtN(src.artifacts)} jar${src.artifacts === 1 ? "" : "s"}`);
+    if (src.missing > 0) parts.push(src.kind === "maven" ? `${src.missing} not downloaded` : `${src.missing} missing`);
+    if (src.skipped > 0) parts.push(`${src.skipped} skipped`);
+    if (src.files) parts.push(`${fmtCompact(src.files)} files`);
+    if (src.decls) parts.push(`${fmtCompact(src.decls)} decls`);
+    return parts.join(" · ") || (src.projectName ?? "");
+  }
 
   /** Design: everything but "available"/"incompatible" sits under Installed —
    *  a download, a failed download and a pending restart included. */
@@ -630,8 +711,20 @@ export class ExtensionsModalComponent {
   }
 
   // ── shell ──
-  selectSection(id: ExtSection): void {
-    this.store.section.set(id);
+  selectSection(id: ExtView): void {
+    this.libView.set(id === "libsrc");
+    if (id !== "libsrc") this.store.section.set(id);
+  }
+
+  /** ↑ / ↓ walk the nav sections (the tablist pattern). */
+  navKey(e: KeyboardEvent): void {
+    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const ids = SECTIONS.map((x) => x.id);
+    this.selectSection(ids[(ids.indexOf(this.section()) + step + ids.length) % ids.length]);
+    const list = e.currentTarget as HTMLElement;
+    requestAnimationFrame(() => list.querySelector<HTMLElement>('[aria-selected="true"]')?.focus());
   }
   close(): void {
     this.store.closeModal();

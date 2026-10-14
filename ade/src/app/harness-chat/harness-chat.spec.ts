@@ -5,14 +5,15 @@
  * no network, no model.
  */
 
-import { OrrIconComponent, OrrDotComponent } from "@orrery/ui";
-import type { ChatHead } from "@orrery/chat";
+import { OrrDiffComponent, OrrDotComponent, OrrIconComponent } from "@orrery/ui";
+import { type ChatHead, OrreryChatComponent, OrreryConsentComponent, OrreryTranscriptItemComponent } from "@orrery/chat";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Component, type WritableSignal, input, provideZonelessChangeDetection, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
+import { By } from "@angular/platform-browser";
 import { AguiSession, type Frame, conformance } from "@orrery/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -227,9 +228,18 @@ class IconStub {
   readonly color = input<string | null>(null);
 }
 
+/** @orrery/chat draws orr-diff for edits (signal inputs: JIT cannot wire them). */
+@Component({ selector: "orr-diff", template: "" })
+class DiffStub {
+  readonly lines = input<unknown>(null);
+  readonly file = input<string>("");
+  readonly keys = input<boolean>(true);
+}
+
 @Component({ selector: "orr-dot", template: "" })
 class DotStub {
-  readonly status = input<string>("idle");
+  readonly state = input<string>("idle");
+  readonly pulse = input<boolean>(false);
 }
 
 describe("chat panel", () => {
@@ -255,6 +265,10 @@ describe("chat panel", () => {
       ],
     });
     TestBed.overrideComponent(HarnessChatPanelComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
+    // @orrery/chat composes @orrery/ui too
+    TestBed.overrideComponent(OrreryChatComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(OrreryConsentComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(OrreryTranscriptItemComponent, { remove: { imports: [OrrDiffComponent] }, add: { imports: [DiffStub] } });
     TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
     TestBed.overrideComponent(HarnessSessionPickerComponent, {
       remove: { imports: [OrrIconComponent, OrrDotComponent] },
@@ -443,7 +457,10 @@ describe("chat panel", () => {
     expect([...review.querySelectorAll("[data-testid=sc-file] .p")].map((x) => x.textContent)).toEqual(["src/a.rs", "new.rs"]);
     expect(review.querySelector("[aria-selected=true] .p")?.textContent).toBe("new.rs");
     // a local session: the worktree's own diff, drawn by the chat's edit card
-    expect([...review.querySelectorAll("[data-testid=sc-diff] .dl[data-kind=add] .t")].map((x) => x.textContent)).toEqual(["fn main() {}", "fn new() {}"]);
+    // (the card's orr-diff is stubbed here: assert the lines it is handed)
+    const sc = f.debugElement.query(By.directive(SessionChangesComponent)).componentInstance as { item(): { kind: string; files: { lines: { t: string; text: string }[] }[] } | null };
+    expect(review.querySelector("[data-testid=sc-diff]")).not.toBeNull();
+    expect(sc.item()!.files[0]!.lines.filter((l) => l.t === "add").map((l) => l.text)).toEqual(["fn main() {}", "fn new() {}"]);
     expect(ui.tabs().length).toBe(tabs);
     expect(backend.clients("api-refactor")).toBe(1);
 
@@ -523,22 +540,23 @@ describe("chat panel", () => {
 });
 
 describe("fileEdits", () => {
-  const hunk = (text: string) => ({ n: "", sign: "@" as const, kind: "hunk" as const, text });
-  const add = (n: string, text: string) => ({ n, sign: "+" as const, kind: "add" as const, text });
-  it("takes one file's rows out of edit cards that hold several, across turns", () => {
+  const hunk = (text: string) => ({ t: "hunk" as const, text });
+  const add = (b: number, text: string) => ({ t: "add" as const, b, text });
+  it("takes one file's orr-diff lines out of edit cards that hold several, across turns", () => {
     const items = [
-      { kind: "edits" as const, key: "t1", title: "edited 2 files", add: 2, del: 0, open: false,
-        files: [{ name: "a.rs", add: 1, del: 0 }, { name: "b.rs", add: 1, del: 0 }],
-        diff: [hunk("a.rs"), hunk("@@ -0,0 +1,1 @@"), add("1", "fn a()"), hunk("b.rs"), hunk("@@ -0,0 +1,1 @@"), add("1", "fn b()")] },
+      { kind: "edits" as const, key: "t1", title: "edited 2 files", add: 2, del: 0, open: false, diff: [],
+        files: [
+          { name: "a.rs", add: 1, del: 0, lines: [hunk("@@ -0,0 +1,1 @@"), add(1, "fn a()")] },
+          { name: "b.rs", add: 1, del: 0, lines: [hunk("@@ -0,0 +1,1 @@"), add(1, "fn b()")] },
+        ] },
       { kind: "user" as const, key: "u", text: "more", via: null, steer: false },
-      { kind: "edits" as const, key: "t2", title: "edited 1 file", add: 1, del: 0, open: false,
-        files: [{ name: "a.rs", add: 1, del: 0 }],
-        diff: [hunk("a.rs"), hunk("@@ -1,0 +2,1 @@"), add("2", "fn a2()")] },
+      { kind: "edits" as const, key: "t2", title: "edited 1 file", add: 1, del: 0, open: false, diff: [],
+        files: [{ name: "a.rs", add: 1, del: 0, lines: [hunk("@@ -1,0 +2,1 @@"), add(2, "fn a2()")] }] },
     ];
     const a = fileEdits(items, "a.rs")!;
     expect(a.add).toBe(2);
-    expect(a.rows.map((r) => r.text)).toEqual(["@@ -0,0 +1,1 @@", "fn a()", "@@ -1,0 +2,1 @@", "fn a2()"]);
-    expect(fileEdits(items, "b.rs")!.rows.map((r) => r.text)).toEqual(["@@ -0,0 +1,1 @@", "fn b()"]);
+    expect(a.lines.map((r) => r.text)).toEqual(["@@ -0,0 +1,1 @@", "fn a()", "@@ -1,0 +2,1 @@", "fn a2()"]);
+    expect(fileEdits(items, "b.rs")!.lines.map((r) => r.text)).toEqual(["@@ -0,0 +1,1 @@", "fn b()"]);
     expect(fileEdits(items, "c.rs")).toBeNull();
   });
 });

@@ -4,12 +4,11 @@ import { Agent } from "../models";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { UiStore } from "../ui/ui.store";
 import { fmtDur, mix, STATUS_META } from "../utils";
-import { KjProgressBarComponent } from "@kouji-ui/components";
 
 @Component({
   selector: "app-timeline-view",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrDotComponent, KjProgressBarComponent],
+  imports: [OrrDotComponent],
   template: `
     <div style="padding:var(--sp-7);display:flex;flex-direction:column;gap:var(--sp-1)">
       <div class="up" style="display:grid;grid-template-columns:150px 1fr 70px;gap:var(--sp-6);padding:0 var(--sp-2) var(--sp-4);">
@@ -35,12 +34,8 @@ import { KjProgressBarComponent } from "@kouji-ui/components";
               [style.border]="'1px solid ' + color(ag)"
               style="position:absolute;left:0;height:var(--sp-4);border-radius:5px;overflow:hidden"
             >
-              <kj-progress-bar
-                [kjValue]="pct(ag)"
-                kjAriaLabel="Agent progress"
-                [style.--kj-progress-bar-fill]="'color-mix(in oklch,' + color(ag) + ',transparent 50%)'"
-                style="--kj-progress-bar-track:transparent;--kj-progress-bar-radius:0;--kj-progress-bar-height:100%"
-              />
+              <span role="progressbar" aria-label="Agent progress" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="pct(ag)"
+                style="display:block;height:100%" [style.width.%]="pct(ag)" [style.background]="'color-mix(in oklch,' + color(ag) + ',transparent 50%)'"></span>
               @if (ag.status === 'running') {
                 <div class="activity" style="position:absolute;inset:0;background:transparent"></div>
               }

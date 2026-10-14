@@ -11,6 +11,9 @@ import { WorkspaceStore } from "../stores/workspace.store";
 import { UiStore } from "../ui/ui.store";
 import { ExtensionsModalComponent } from "./extensions-modal.component";
 import { ExtensionsStore } from "./extensions.store";
+import { stubOrrUi } from "../modals/orr-ui.testing";
+import { LibSrcStore } from "./libsrc.store";
+import type { LibSource } from "../models";
 
 beforeAll(() => {
   try {
@@ -114,6 +117,7 @@ async function setup(view: ExtRegistryView = VIEW): Promise<Setup> {
     remove: { imports: [OrrIconComponent] },
     add: { imports: [IconStub] },
   });
+  stubOrrUi(ExtensionsModalComponent, SetRowComponent);
   TestBed.overrideComponent(SetRowComponent, {
     remove: { imports: [OrrIconComponent] },
     add: { imports: [IconStub] },
@@ -144,12 +148,12 @@ const btn = (scope: Element | null, label: string) =>
   Array.from(scope?.querySelectorAll(".ext-act .kj-button") ?? []).find((b) => b.textContent?.trim() === label) ?? null;
 
 describe("ExtensionsModal sections render", () => {
-  it("opens on Grammars: three nav rows, updates count badge, installed + available groups", async () => {
+  it("opens on Grammars: four nav rows, updates count badge, installed + available groups", async () => {
     const s = await setup();
-    expect(s.el.querySelectorAll(".set-nav-item")).toHaveLength(3);
-    expect(s.el.querySelector(".set-head .ht")?.textContent).toContain("Grammars");
+    expect(s.el.querySelectorAll(".set-nav-item")).toHaveLength(4);
+    expect(s.el.querySelector(".set-head-t .o-dialog__title")?.textContent).toContain("Grammars");
     expect(s.el.querySelector(".ext-count")?.textContent?.trim()).toBe("1"); // rust 0.23.4 → 0.24.1
-    const heads = Array.from(s.el.querySelectorAll(".set-grp-h")).map((h) => h.textContent?.trim());
+    const heads = Array.from(s.el.querySelectorAll(".o-set-group__head")).map((h) => h.textContent?.trim());
     expect(heads).toEqual(["Installed · 6", "Available"]);
     // server packs never show up under Grammars
     expect(row(s, "jdtls")).toBeNull();
@@ -166,7 +170,7 @@ describe("ExtensionsModal sections render", () => {
     expect(row(s, "ts")?.textContent).toContain("Uninstall");
     expect(row(s, "java")?.classList.contains("dim")).toBe(true); // installed + disabled
     expect(row(s, "cpp")?.dataset["state"]).toBe("downloading");
-    expect(row(s, "cpp")?.querySelector(".ext-bar .kj-progress-bar")).not.toBeNull();
+    expect(row(s, "cpp")?.querySelector(".ext-bar orr-meter")).not.toBeNull();
     expect(row(s, "cpp")?.querySelector(".ext-fig")?.textContent).toContain("starting…");
     expect(row(s, "cpp")?.textContent).not.toContain("Cancel");
     expect(row(s, "kotlin")?.dataset["state"]).toBe("available");
@@ -190,7 +194,7 @@ describe("ExtensionsModal sections render", () => {
     const s = await setup();
     s.emit("ext://progress", { id: "cpp", downloaded: 12.3 * 1024 * 1024, total: 40 * 1024 * 1024, phase: "download" });
     expect(row(s, "cpp")?.querySelector(".ext-fig")?.textContent).toBe("12.3 / 40 MB");
-    expect(row(s, "cpp")?.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow")).toBe("31");
+    expect(row(s, "cpp")?.querySelector("[role=meter]")?.getAttribute("aria-valuenow")).toBe("31");
     s.emit("ext://progress", { id: "cpp", downloaded: 40 * 1024 * 1024, total: 40 * 1024 * 1024, phase: "verify" });
     expect(row(s, "cpp")?.querySelector(".ext-fig")?.textContent).toBe("verifying…");
   });
@@ -200,10 +204,10 @@ describe("ExtensionsModal sections render", () => {
     // system copies count only with the toggle on (the design's found/configured lines)
     s.settings.set({ lspUseSystemServers: true });
     navTo(s, "Language servers");
-    expect(s.el.querySelector(".set-head .ht")?.textContent).toContain("Language servers");
+    expect(s.el.querySelector(".set-head-t .o-dialog__title")?.textContent).toContain("Language servers");
     expect(s.el.textContent).toContain("Idle shutdown");
     expect(s.el.querySelector(".set-num-idle input")).not.toBeNull();
-    const heads = Array.from(s.el.querySelectorAll(".set-grp-h")).map((h) => h.textContent?.trim());
+    const heads = Array.from(s.el.querySelectorAll(".o-set-group__head")).map((h) => h.textContent?.trim());
     expect(heads).toEqual(["Lifecycle", "Enabled · 3", "Available", "Runtimes"]);
     const jdtls = row(s, "jdtls")!;
     expect(jdtls.querySelector(".ext-line .lb")?.textContent).toContain("configured ·");
@@ -219,36 +223,35 @@ describe("ExtensionsModal sections render", () => {
     expect(row(s, "rust")).toBeNull();
   });
 
-  it("no Library sources section (M4.1: automatic and invisible); Updates lists the one update", async () => {
+  it("a Library sources section (T05) sits before Updates; Updates lists the one update", async () => {
     const s = await setup();
-    expect(Array.from(s.el.querySelectorAll(".set-nav-item .lb")).map((n) => n.textContent?.trim())).toEqual(["Grammars", "Language servers", "Updates"]);
-    expect(s.el.textContent).not.toContain("Library sources");
+    expect(Array.from(s.el.querySelectorAll(".set-nav-item .lb")).map((n) => n.textContent?.trim())).toEqual(["Grammars", "Language servers", "Library sources", "Updates"]);
     expect(s.el.querySelectorAll(".ext-count")).toHaveLength(1); // updates only
     navTo(s, "Updates");
-    expect(s.el.querySelector(".set-grp-h")?.textContent?.trim()).toBe("1 update available");
+    expect(s.el.querySelector(".o-set-group__head")?.textContent?.trim()).toBe("1 update available");
     expect(row(s, "rust")).not.toBeNull();
     expect(row(s, "ts")).toBeNull();
   });
 
   it("empty registry: grammar + server empty states, Updates says up to date", async () => {
     const s = await setup({ ...VIEW, items: [] });
-    expect(s.el.querySelector(".ext-empty .h")?.textContent).toContain("No grammar packs installed");
+    expect(s.el.querySelector(".o-empty__title")?.textContent).toContain("No grammar packs installed");
     expect(s.el.querySelector(".ext-count")).toBeNull();
     navTo(s, "Language servers");
-    expect(s.el.querySelector(".ext-empty .h")?.textContent).toContain("No language servers enabled");
+    expect(s.el.querySelector(".o-empty__title")?.textContent).toContain("No language servers enabled");
     navTo(s, "Updates");
-    expect(s.el.querySelector(".ext-empty .h")?.textContent).toContain("Everything is up to date");
+    expect(s.el.querySelector(".o-empty__title")?.textContent).toContain("Everything is up to date");
   });
 
   it("footer: registry age + Refresh; offline shows Retry", async () => {
     // fetchedAt is taken NOW, not at module load: a slow full-suite run
     // otherwise drifts the rounded age from 2 to 3 minutes.
     const s = await setup({ ...VIEW, fetchedAt: Date.now() - 100_000 });
-    expect(s.el.querySelector(".set-foot .fl")?.textContent).toContain("registry · updated 2 min ago");
-    expect(s.el.querySelector(".set-foot .reset-all")?.textContent).toContain("Refresh");
+    expect(s.el.querySelector(".o-dialog__foot .fl")?.textContent).toContain("registry · updated 2 min ago");
+    expect(s.el.querySelector(".o-dialog__foot .reset-all")?.textContent).toContain("Refresh");
     s.emit("ext://status", { ...VIEW, offline: true });
-    expect(s.el.querySelector(".set-foot .ext-off")?.textContent).toContain("registry offline");
-    expect(s.el.querySelector(".set-foot .reset-all")?.textContent).toContain("Retry");
+    expect(s.el.querySelector(".o-dialog__foot .ext-off")?.textContent).toContain("registry offline");
+    expect(s.el.querySelector(".o-dialog__foot .reset-all")?.textContent).toContain("Retry");
   });
 });
 
@@ -312,7 +315,7 @@ describe("ExtensionsModal · self-contained server packs (runtimes ride along)",
     const s = await setup();
     navTo(s, "Language servers");
     const grp = s.el.querySelector('[data-testid="ext-runtimes"]')!;
-    expect(grp.querySelector(".set-grp-h")?.textContent?.trim()).toBe("Runtimes");
+    expect(grp.querySelector(".o-set-group__head")?.textContent?.trim()).toBe("Runtimes");
     const node = grp.querySelector<HTMLElement>('.ext-row[data-ext-id="runtime.node"]')!;
     expect(node.dataset["state"]).toBe("installed");
     expect(node.querySelector(".set-vchip")?.textContent).toContain("v22.4.0");
@@ -348,7 +351,7 @@ describe("ExtensionsModal · self-contained server packs (runtimes ride along)",
     expect(ts.querySelector(".ext-fig")?.textContent).toBe("starting…");
     s.emit("ext://progress", { id: "tsserver", dependency: "runtime.node", stepIndex: 1, stepCount: 2, downloaded: 12.3 * MB, total: 32 * MB, phase: "download" });
     expect(ts.querySelector(".ext-fig")?.textContent).toBe("1/2 · Node runtime 22 · 12.3 / 32 MB");
-    expect(ts.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow")).toBe("38");
+    expect(ts.querySelector("[role=meter]")?.getAttribute("aria-valuenow")).toBe("38");
     s.emit("ext://progress", { id: "tsserver", dependency: null, stepIndex: 2, stepCount: 2, downloaded: 3.1 * MB, total: 12 * MB, phase: "download" });
     expect(ts.querySelector(".ext-fig")?.textContent).toBe("2/2 · TypeScript language server · 3.1 / 12 MB");
     s.emit("ext://progress", { id: "tsserver", dependency: null, stepIndex: 2, stepCount: 2, downloaded: 12 * MB, total: 12 * MB, phase: "unpack" });
@@ -357,7 +360,7 @@ describe("ExtensionsModal · self-contained server packs (runtimes ride along)",
     s.emit("ext://status", { ...VIEW, items: VIEW.items.map((p) => (p.id === "runtime.node" ? { ...p, version: "22.6.0" } : p)) });
     expect(s.el.querySelector(".ext-count")?.textContent?.trim()).toBe("2");
     navTo(s, "Updates");
-    expect(s.el.querySelector(".set-grp-h")?.textContent?.trim()).toBe("2 updates available");
+    expect(s.el.querySelector(".o-set-group__head")?.textContent?.trim()).toBe("2 updates available");
     const node = row(s, "runtime.node")!;
     expect(node.querySelector(".ext-up")?.textContent).toContain("22.4.0 → 22.6.0");
     expect(btn(node, "Update")).not.toBeNull();
@@ -392,7 +395,38 @@ describe("ExtensionsModal actions reach the store", () => {
     const s = await setup();
     navTo(s, "Updates");
     expect(s.store.section()).toBe("updates");
-    click(s.fixture, Array.from(s.el.querySelectorAll(".set-foot .kj-button")).find((b) => b.textContent?.includes("Done")) ?? null);
+    click(s.fixture, Array.from(s.el.querySelectorAll(".o-dialog__foot .kj-button")).find((b) => b.textContent?.includes("Done")) ?? null);
     expect(s.store.open()).toBe(false);
+  });
+
+  it("Library sources: empty state, then one row per source with its state, progress and actions", async () => {
+    const s = await setup();
+    navTo(s, "Library sources");
+    expect(s.store.section()).toBe("grammars"); // the registry sections stay the store's
+    expect(s.el.querySelector(".set-head-t .o-dialog__title")?.textContent).toContain("Library sources");
+    expect(s.el.querySelector(".o-empty__title")?.textContent).toContain("No library sources");
+
+    const lib = TestBed.inject(LibSrcStore);
+    const base = { path: "C:/p/Cargo.lock", files: 0, decls: 0, indexedAt: null, sizeBytes: 0, projectId: "p", projectName: "p", missing: 0, skipped: 0, error: null };
+    lib.sources.set([
+      { ...base, id: "cargo1", kind: "cargo", label: "Cargo · orrery", state: "indexing", artifacts: 647, done: 12000, total: 23010 },
+      { ...base, id: "jdk", kind: "jdk", label: "JDK 21", state: "done", artifacts: 0, files: 15000, decls: 315000 },
+    ] as LibSource[]);
+    s.fixture.detectChanges();
+    const cargo = srow(s, "cargo1")!;
+    expect(cargo.textContent).toContain("indexing");
+    expect(cargo.textContent).toContain("647 crates");
+    expect(cargo.querySelector(".ext-fig")?.textContent).toContain("12,000 / 23,010");
+    click(s.fixture, btn(cargo, "Cancel"));
+    expect(s.invoke).toHaveBeenCalledWith("libsrc_cancel", { sourceId: "cargo1" });
+    const jdk = srow(s, "jdk")!;
+    expect(jdk.textContent).toContain("indexed");
+    click(s.fixture, btn(jdk, "Re-index"));
+    expect(s.invoke).toHaveBeenCalledWith("libsrc_reindex", { sourceId: "jdk" });
+    // the foot trades the registry line for the source count + Re-scan projects
+    expect(s.el.querySelector(".o-dialog__foot")?.textContent).toContain("2 sources");
+    navTo(s, "Updates");
+    expect(s.store.section()).toBe("updates");
+    expect(s.el.querySelector(".set-head-t .o-dialog__title")?.textContent).toContain("Updates");
   });
 });

@@ -9,7 +9,18 @@ import {
   isDevMode,
   signal,
 } from "@angular/core";
-import { OrrIconComponent, OrrDotComponent, OrrToolBadgeComponent } from "@orrery/ui";
+import {
+  BadgeTone,
+  OrrBadgeComponent,
+  OrrDialogActionsDirective,
+  OrrDialogShellComponent,
+  OrrDotComponent,
+  OrrEmptyActionDirective,
+  OrrEmptyComponent,
+  OrrIconComponent,
+  OrrMeterComponent,
+  OrrToolBadgeComponent,
+} from "@orrery/ui";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { ProjectsStore } from "../stores/projects.store";
 import { LibSrcStore } from "../extensions/libsrc.store";
@@ -31,15 +42,7 @@ import {
   Project,
   TelemetryTraceState,
 } from "../models";
-import {
-  KjBadgeComponent,
-  KjButtonComponent,
-  KjEmptyStateComponent,
-  KjEmptyStateDescriptionComponent,
-  KjEmptyStateIconComponent,
-  KjEmptyStateTitleComponent,
-  KjProgressBarComponent,
-} from "@kouji-ui/components";
+import { KjButtonComponent } from "@kouji-ui/components";
 import { DismissDirective } from "../shared/dismiss.directive";
 
 type Sort = { key: string; dir: number };
@@ -63,47 +66,50 @@ type Sort = { key: string; dir: number };
     OrrIconComponent,
     OrrDotComponent,
     OrrToolBadgeComponent,
-    KjBadgeComponent,
+    OrrBadgeComponent,
+    OrrMeterComponent,
+    OrrEmptyComponent,
+    OrrEmptyActionDirective,
+    OrrDialogShellComponent,
+    OrrDialogActionsDirective,
     KjButtonComponent,
-    KjEmptyStateComponent,
-    KjEmptyStateDescriptionComponent,
-    KjEmptyStateIconComponent,
-    KjEmptyStateTitleComponent,
-    KjProgressBarComponent,
   ],
   template: `
     <!-- design orrery-v2: the FAB rail is gone — the launcher is the Dev chip
          in the status bar's right cluster; this component is panel-only. -->
     @if (open()) {
-      <section class="corner-panel dvcon" aria-label="Dev console">
-        <header class="pane-head dvc-head">
-          <span class="dvc-brand"><orr-icon name="cpu" size="sm" /></span>
-          <div class="dvc-tabs scroll-hide">
-            <kj-button kjVariant="ghost" class="dvc-tab" [kjPressed]="tab() === 'perf'" (click)="tab.set('perf')"><orr-icon name="spark" size="sm" />Perf</kj-button>
-            <kj-button kjVariant="ghost" class="dvc-tab" [kjPressed]="tab() === 'agents'" (click)="tab.set('agents')"><orr-icon name="agent" size="sm" />Agents<span class="dvc-cnt">{{ agents().length }}</span></kj-button>
-            <kj-button kjVariant="ghost" class="dvc-tab" [kjPressed]="tab() === 'projects'" (click)="tab.set('projects')"><orr-icon name="box" size="sm" />Projects<span class="dvc-cnt">{{ projects().length }}</span></kj-button>
-            <kj-button kjVariant="ghost" class="dvc-tab" [kjPressed]="tab() === 'resources'" (click)="tab.set('resources')"><orr-icon name="cpu" size="sm" />Resources<span class="dvc-cnt">{{ treeProcCount() }}</span></kj-button>
-            <kj-button kjVariant="ghost" class="dvc-tab" [kjPressed]="tab() === 'emits'" (click)="tab.set('emits')"><orr-icon name="spark" size="sm" />Emits<span class="dvc-cnt">{{ emitRows().length }}</span></kj-button>
+      <orr-dialog-shell class="dvcon" heading="Dev console" size="lg" (closed)="open.set(false)">
+        <!-- T08 head: brand · view seg · live · ⟶ · Reset · ×. The shell's
+             title is the (visually hidden) accessible name and the spacer; the
+             lead items sit before it via order:-1. -->
+        <span orrDialogActions class="dlg-acts">
+          <span class="dvc-brand dvc-lead"><orr-icon name="cpu" size="sm" /></span>
+          <div class="o-seg dvc-seg dvc-lead scroll-hide" role="radiogroup" aria-label="View">
+            @for (t of TABS; track t.k) {
+              <button type="button" class="o-seg__opt dvc-tab" role="radio" [attr.aria-checked]="tab() === t.k" (click)="tab.set(t.k)">
+                <orr-icon [name]="t.icon" size="sm" />{{ t.label }}
+                @if (tabCount(t.k); as n) { <orr-badge class="tnum">{{ n }}</orr-badge> }
+              </button>
+            }
           </div>
-          <span class="dvc-live on"><span class="dvc-ld"></span>live</span>
+          <span class="dvc-live dvc-lead"><orr-dot state="done" /><span>live</span></span>
           @if (tab() === 'perf') {
             @if (hasCalls()) {
-              <kj-button class="dvc-ic" [class.ok]="copied()" (click)="copyPerf()" [title]="copied() ? 'Copied to clipboard' : 'Copy perf data as JSON'"><orr-icon [name]="copied() ? 'check' : 'dup'" size="sm" />{{ copied() ? 'Copied' : 'Copy' }}</kj-button>
+              <kj-button kjVariant="outline" [kjPressed]="copied()" (click)="copyPerf()" [title]="copied() ? 'Copied to clipboard' : 'Copy perf data as JSON'"><orr-icon [name]="copied() ? 'check' : 'dup'" size="sm" />{{ copied() ? 'Copied' : 'Copy' }}</kj-button>
             }
-            <kj-button class="dvc-ic" (click)="perf.clear()" title="Clear counters"><orr-icon name="refresh" size="sm" />Reset</kj-button>
+            <kj-button kjVariant="outline" (click)="perf.clear()" title="Clear counters"><orr-icon name="refresh" size="sm" />Reset</kj-button>
           }
-          <kj-button kjSize="icon" class="dvc-x" (click)="open.set(false)" title="Close" kjAriaLabel="Close"><orr-icon name="x" size="sm" /></kj-button>
-        </header>
+        </span>
 
         <div class="dvc-body">
           <!-- ── PERF ── -->
           @if (tab() === 'perf') {
             @if (hasCalls()) {
               <div class="dvc-scroll">
-              <table class="dvc-tbl">
+              <table class="o-table o-table--hover dvc-tbl">
                 <thead><tr>
                   @for (c of PCOLS; track c[0]) {
-                    <th class="up" [class.srt]="sort().key === c[0]" (click)="clickPerfSort(c[0])">{{ c[1] }}@if (sort().key === c[0]) { <span class="dvc-arr">{{ sort().dir < 0 ? '▼' : '▲' }}</span> }</th>
+                    <th [class.srt]="sort().key === c[0]" (click)="clickPerfSort(c[0])">{{ c[1] }}@if (sort().key === c[0]) { <span class="dvc-arr">{{ sort().dir < 0 ? '▼' : '▲' }}</span> }</th>
                   }
                 </tr></thead>
                 <tbody>
@@ -111,12 +117,12 @@ type Sort = { key: string; dir: number };
                     <tr class="dvc-row row-hover" [class.open]="openCmd() === s.cmd" [class.stale]="s.stale" (click)="openCmd.set(openCmd() === s.cmd ? null : s.cmd)">
                       <td><span class="dvc-lead"><orr-icon class="dvc-tw" name="chevron" size="sm" /><span class="dvc-nm trunc">{{ s.cmd }}</span>@if (s.stale) { <span class="dvc-stale">(stale)</span> }</span></td>
                       <td class="tnum" style="color:var(--ink-2)">{{ s.calls10s }}</td>
-                      <td [class]="'dvc-lat ' + lat(s.avgRt) + ' tnum'"><span class="v">{{ ms(s.avgRt) }}</span></td>
-                      <td [class]="'dvc-lat ' + lat(s.avgExec) + ' tnum'"><span class="v">{{ ms(s.avgExec) }}</span></td>
+                      <td class="tnum">@if (latTone(s.avgRt); as t) { <orr-badge [tone]="t" square mono>{{ ms(s.avgRt) }}</orr-badge> } @else { <span [class.dvc-dim]="s.avgRt == null">{{ ms(s.avgRt) }}</span> }</td>
+                      <td class="tnum">@if (latTone(s.avgExec); as t) { <orr-badge [tone]="t" square mono>{{ ms(s.avgExec) }}</orr-badge> } @else { <span [class.dvc-dim]="s.avgExec == null">{{ ms(s.avgExec) }}</span> }</td>
                       <td class="tnum" style="color:var(--ink-2)">{{ ovh(s.overhead) }}</td>
-                      <td [class]="'dvc-lat ' + lat(s.p95Rt) + ' tnum'"><span class="v">{{ ms(s.p95Rt) }}</span></td>
-                      <td [class]="'dvc-lat ' + lat(s.maxRt) + ' tnum'"><span class="v">{{ ms(s.maxRt) }}</span></td>
-                      <td [class]="'dvc-err ' + (s.errPct > 0 ? 'bad' : 'zero') + ' tnum'"><span class="v">{{ s.errPct.toFixed(1) }}%</span></td>
+                      <td class="tnum">@if (latTone(s.p95Rt); as t) { <orr-badge [tone]="t" square mono>{{ ms(s.p95Rt) }}</orr-badge> } @else { <span [class.dvc-dim]="s.p95Rt == null">{{ ms(s.p95Rt) }}</span> }</td>
+                      <td class="tnum">@if (latTone(s.maxRt); as t) { <orr-badge [tone]="t" square mono>{{ ms(s.maxRt) }}</orr-badge> } @else { <span [class.dvc-dim]="s.maxRt == null">{{ ms(s.maxRt) }}</span> }</td>
+                      <td class="tnum">@if (s.errPct > 0) { <orr-badge tone="del" square mono>{{ s.errPct.toFixed(1) }}%</orr-badge> } @else { <span class="dvc-dim">{{ s.errPct.toFixed(1) }}%</span> }</td>
                       <td class="dvc-spk">
                         <svg [attr.width]="58" [attr.height]="16" style="display:block">
                           <polyline [attr.points]="sparkPoints(s.hist)" fill="none" [attr.stroke]="latColor(lat(s.avgRt))" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" opacity="0.9" />
@@ -138,21 +144,16 @@ type Sort = { key: string; dir: number };
               </table>
               </div>
             } @else {
-              <kj-empty-state style="flex:1">
-                <kj-empty-state-icon><span class="dvc-ring"><orr-icon name="spark" /></span></kj-empty-state-icon>
-                <kj-empty-state-title>No calls yet</kj-empty-state-title>
-                <kj-empty-state-description>Invoke metrics populate as the frontend dispatches Tauri commands. Counters reset on a rolling 10-second window.</kj-empty-state-description>
-                <span class="dvc-hint"><span class="dvc-ld"></span>listening for invokes…</span>
-              </kj-empty-state>
+              <orr-empty class="dvc-empty" icon="spark" heading="No calls yet">Invoke metrics populate as the frontend dispatches Tauri commands. Counters reset on a rolling 10-second window.<span orrEmptyAction class="dvc-hint"><span class="dvc-ld"></span>listening for invokes…</span></orr-empty>
             }
             @if (hasCalls()) {
               <div class="dvc-feed">
-                <kj-button kjVariant="ghost" class="dvc-fh" [class.open]="feedOpen()" (click)="feedOpen.set(!feedOpen())">
+                <button type="button" class="dvc-fh" [class.open]="feedOpen()" [attr.aria-expanded]="feedOpen()" (click)="feedOpen.set(!feedOpen())">
                   <orr-icon class="dvc-tw" [class.open]="feedOpen()" name="chevron" size="sm" />
                   <span class="up lbl">Recent calls</span>
                   <orr-icon name="timeline" size="sm" [color]="'var(--ink-4)'" />
                   <span class="ct">last {{ feed().length }}</span>
-                </kj-button>
+                </button>
                 @if (feedOpen()) {
                   <div class="dvc-fl">
                     @for (f of feed(); track f.ts + f.cmd) {
@@ -167,10 +168,10 @@ type Sort = { key: string; dir: number };
           <!-- ── AGENTS ── -->
           @if (tab() === 'agents') {
             <div class="dvc-scroll">
-            <table class="dvc-tbl">
+            <table class="o-table o-table--hover dvc-tbl">
               <thead><tr>
                 @for (c of ACOLS; track c[0]) {
-                  <th class="up" [class.srt]="aSort().key === c[0]" (click)="clickASort(c[0])">{{ c[1] }}@if (aSort().key === c[0]) { <span class="dvc-arr">{{ aSort().dir < 0 ? '▼' : '▲' }}</span> }</th>
+                  <th [class.srt]="aSort().key === c[0]" (click)="clickASort(c[0])">{{ c[1] }}@if (aSort().key === c[0]) { <span class="dvc-arr">{{ aSort().dir < 0 ? '▼' : '▲' }}</span> }</th>
                 }
               </tr></thead>
               <tbody>
@@ -179,11 +180,11 @@ type Sort = { key: string; dir: number };
                     <td><span class="dvc-lead"><orr-icon class="dvc-tw" name="chevron" size="sm" /><span class="dvc-id">{{ ag.id.slice(0, 8) }}</span><span class="dvc-nm trunc">{{ ag.name }}</span>@if (attn(ag)) { <span class="dvc-needs" title="needs you"></span> }</span></td>
                     <td><span class="dvc-stat"><span class="lb" [style.color]="statusColor(ag.status)">{{ ag.status }}</span><orr-dot [state]="ag.status" [pulse]="(ag.status) === 'running'" /></span></td>
                     <td><span class="dvc-tool" style="vertical-align:middle" [title]="ag.tool + ' · ' + ag.model"><orr-tool-badge [tool]="ag.tool" [size]="17" /></span></td>
-                    <td><kj-badge variant="outline"><span class="dvc-pn trunc">{{ proj(ag.projectId).name }}</span><span class="dvc-pi" [style.background]="'color-mix(in oklch,' + proj(ag.projectId).color + ',transparent 82%)'"><orr-icon size="md" [name]="proj(ag.projectId).icon" [color]="proj(ag.projectId).color" /></span></kj-badge></td>
+                    <td><orr-badge><span class="dvc-pn trunc">{{ proj(ag.projectId).name }}</span><span class="dvc-pi" [style.background]="'color-mix(in oklch,' + proj(ag.projectId).color + ',transparent 82%)'"><orr-icon size="md" [name]="proj(ag.projectId).icon" [color]="proj(ag.projectId).color" /></span></orr-badge></td>
                     <td><span class="dvc-branch trunc">{{ ag.branch.replace('agent/', '') }}</span></td>
                     <td class="tnum">{{ ag.commits }}</td>
                     <td class="tnum" style="color:var(--ink-3)">{{ elapsed(ag) ? fmtDur(elapsed(ag)) : '—' }}</td>
-                    <td class="tnum"><kj-progress-bar class="dvc-mtr" [kjValue]="pct(ag.progress)" kjAriaLabel="Agent progress" [style.--kj-progress-bar-fill]="statusColor(ag.status)" style="--kj-progress-bar-track:var(--hair);--kj-progress-bar-radius:3px;--kj-progress-bar-height:var(--sp-2)" />{{ pct(ag.progress) }}%</td>
+                    <td class="tnum"><orr-meter class="dvc-mtr" [value]="pct(ag.progress)" label="Agent progress" [style.--m]="statusColor(ag.status)" />{{ pct(ag.progress) }}%</td>
                   </tr>
                   @if (openAg() === ag.id) {
                     <tr class="dvc-detail"><td [attr.colspan]="ACOLS.length"><div class="dvc-din">
@@ -210,10 +211,10 @@ type Sort = { key: string; dir: number };
           <!-- ── PROJECTS ── -->
           @if (tab() === 'projects') {
             <div class="dvc-scroll">
-            <table class="dvc-tbl">
+            <table class="o-table o-table--hover dvc-tbl">
               <thead><tr>
                 @for (c of PRCOLS; track c[0]) {
-                  <th class="up" [class.srt]="pSort().key === c[0]" (click)="clickPSort(c[0])">{{ c[1] }}@if (pSort().key === c[0]) { <span class="dvc-arr">{{ pSort().dir < 0 ? '▼' : '▲' }}</span> }</th>
+                  <th [class.srt]="pSort().key === c[0]" (click)="clickPSort(c[0])">{{ c[1] }}@if (pSort().key === c[0]) { <span class="dvc-arr">{{ pSort().dir < 0 ? '▼' : '▲' }}</span> }</th>
                 }
               </tr></thead>
               <tbody>
@@ -250,11 +251,11 @@ type Sort = { key: string; dir: number };
                  Cargo.lock crates / pom.xml jars) — automatic elsewhere,
                  inspectable here -->
             <div class="dvc-lib" data-testid="lib-index">
-              <div class="up dvc-sl dvc-lib-h">library index · {{ libsrc.sources().length }}<kj-button kjVariant="ghost" class="dvc-lib-btn" [kjDisabled]="libsrc.busy().has('*')" (click)="libsrc.rescan()"><orr-icon name="refresh" size="sm" />Re-scan projects</kj-button></div>
+              <div class="up dvc-sl dvc-lib-h">library index · {{ libsrc.sources().length }}<kj-button kjVariant="ghost" kjSize="xs" class="dvc-lib-btn" [kjDisabled]="libsrc.busy().has('*')" (click)="libsrc.rescan()"><orr-icon name="refresh" size="sm" />Re-scan projects</kj-button></div>
               @for (s of libsrc.sources(); track s.id) {
                 <div class="dvc-lib-row" [attr.data-src-id]="s.id" [attr.data-state]="s.state">
                   <span class="dvc-fp trunc" [title]="s.path">{{ libLine(s) }}</span>
-                  <kj-button kjVariant="ghost" class="dvc-lib-btn" [kjDisabled]="libsrc.busy().has(s.id) || s.state === 'indexing'" (click)="libsrc.reindex(s.id)"><orr-icon name="refresh" size="sm" />Re-index</kj-button>
+                  <kj-button kjVariant="ghost" kjSize="xs" class="dvc-lib-btn" [kjDisabled]="libsrc.busy().has(s.id) || s.state === 'indexing'" (click)="libsrc.reindex(s.id)"><orr-icon name="refresh" size="sm" />Re-index</kj-button>
                 </div>
               } @empty {
                 <div class="dvc-dim">no library sources for your projects — a project needs a Cargo.lock or pom.xml, or a JDK for Java</div>
@@ -275,7 +276,7 @@ type Sort = { key: string; dir: number };
                     <span class="up g-lab"><orr-icon name="cpu" size="sm" />CPU</span>
                     <span class="g-val tnum">{{ totalCpu().toFixed(1) }}<small>%</small></span>
                   </div>
-                  <kj-progress-bar kjSize="sm" [kjValue]="barClamp(totalCpu())" kjAriaLabel="CPU usage" [style.--kj-progress-bar-fill]="latColor(gaugeCpuC())" style="--kj-progress-bar-track:var(--hair);--kj-progress-bar-radius:4px;--kj-progress-bar-height:var(--sp-3)" />
+                  <orr-meter [value]="barClamp(totalCpu())" label="CPU usage" size="lg" [style.--m]="latColor(gaugeCpuC())" />
                   <span class="g-sub tnum">{{ coresUsed() }} of {{ cores() }} cores · {{ agentProcCount() }} agent {{ agentProcCount() === 1 ? 'subtree' : 'subtrees' }}</span>
                 </div>
                 <div class="dvc-gauge">
@@ -283,7 +284,7 @@ type Sort = { key: string; dir: number };
                     <span class="up g-lab"><orr-icon name="database" size="sm" />Memory</span>
                     <span class="g-val tnum">{{ memGb() }}<small> GB</small></span>
                   </div>
-                  <kj-progress-bar kjSize="sm" [kjValue]="barClamp(memPct())" kjAriaLabel="Memory usage" [style.--kj-progress-bar-fill]="latColor(gaugeMemC())" style="--kj-progress-bar-track:var(--hair);--kj-progress-bar-radius:4px;--kj-progress-bar-height:var(--sp-3)" />
+                  <orr-meter [value]="barClamp(memPct())" label="Memory usage" size="lg" [style.--m]="latColor(gaugeMemC())" />
                   <span class="g-sub tnum">{{ memPct().toFixed(1) }}% of {{ sysGb() }} GB</span>
                 </div>
               </div>
@@ -297,7 +298,7 @@ type Sort = { key: string; dir: number };
                   <span style="color:var(--ink-4)">·</span>
                   <span class="tnum" style="color:var(--ink-2)" data-testid="res-servers">language servers <b style="color:var(--ink)">{{ fmtMem(serversPriv()) }}</b></span>
                 }
-                <kj-badge variant="outline" style="--kj-badge-font-size:var(--fs-meta)">private working set</kj-badge>
+                <orr-badge>private working set</orr-badge>
                 <span style="margin-left:auto;font-size:var(--fs-meta);color:var(--ink-4)">job-object accounting · descendants rediscovered at slower cadence</span>
               </div>
               @for (al of treeAlerts(); track al.id) {
@@ -307,7 +308,7 @@ type Sort = { key: string; dir: number };
                 </div>
               }
               <div class="dvc-scroll">
-              <table class="dvc-tbl">
+              <table class="o-table o-table--hover dvc-tbl">
                 <thead><tr>
                   <th style="cursor:default">Process</th>
                   <th style="cursor:default">PID</th>
@@ -320,9 +321,9 @@ type Sort = { key: string; dir: number };
                     <tr class="dvc-row row-hover" style="cursor:default" [style.opacity]="r.n.excluded ? 0.55 : 1">
                       <td><span class="dvc-lead" [style.padding-left]="r.n.children.length ? (r.depth * 15) + 'px' : 'calc(' + (r.depth * 15) + 'px + var(--sp-5) + var(--sp-4))'">
                         @if (r.n.children.length) {
-                          <kj-button kjSize="icon" kjVariant="ghost" class="dvc-twbtn" (click)="toggleNode(r.key)" kjAriaLabel="Toggle subtree">
+                          <button type="button" class="dvc-twbtn" (click)="toggleNode(r.key)" aria-label="Toggle subtree" [attr.aria-expanded]="expanded(r.key)">
                             <orr-icon class="dvc-tw" [class.open]="expanded(r.key)" name="chevron" size="sm" />
-                          </kj-button>
+                          </button>
                         }
                         @if (r.agentRoot && agentOf(r.rootId); as ag) {
                           <span class="dvc-kind" style="background:transparent"><orr-tool-badge [tool]="ag.tool" [size]="15" /></span>
@@ -333,7 +334,7 @@ type Sort = { key: string; dir: number };
                         }
                         <span class="dvc-nm trunc" [style.color]="notOurs(r.n) ? 'var(--ink-3)' : 'var(--ink)'" [style.font-weight]="r.depth === 0 ? 600 : null">{{ rowName(r) }}</span>
                         @if (r.n.note) { <span style="font-size:var(--fs-meta);color:var(--ink-4);flex:none">{{ r.n.note }}</span> }
-                        @if (r.n.detached) { <kj-badge variant="outline" fg="var(--lat-a)" style="--kj-badge-font-size:var(--fs-badge)">detached · found via job object</kj-badge> }
+                        @if (r.n.detached) { <orr-badge tone="attn">detached · found via job object</orr-badge> }
                       </span></td>
                       <td class="tnum" style="color:var(--ink-4)">{{ r.n.pid || '—' }}</td>
                       <td class="tnum" [style.color]="r.n.cpu > 60 ? 'var(--lat-r)' : r.n.cpu > 25 ? 'var(--lat-a)' : 'var(--ink-2)'">{{ r.n.cpu.toFixed(1) }}%</td>
@@ -345,12 +346,7 @@ type Sort = { key: string; dir: number };
               </table>
               </div>
             } @else {
-              <kj-empty-state style="flex:1">
-                <kj-empty-state-icon><span class="dvc-ring"><orr-icon name="cpu" /></span></kj-empty-state-icon>
-                <kj-empty-state-title>No process tree yet</kj-empty-state-title>
-                <kj-empty-state-description>The process sampler only runs while this tab is open (known pids + their discovered descendants — never a machine-wide sweep per poll).</kj-empty-state-description>
-                <span class="dvc-hint"><span class="dvc-ld"></span>sampling…</span>
-              </kj-empty-state>
+              <orr-empty class="dvc-empty" icon="cpu" heading="No process tree yet">The process sampler only runs while this tab is open (known pids + their discovered descendants — never a machine-wide sweep per poll).<span orrEmptyAction class="dvc-hint"><span class="dvc-ld"></span>sampling…</span></orr-empty>
             }
           }
 
@@ -358,24 +354,24 @@ type Sort = { key: string; dir: number };
           @if (tab() === 'emits') {
             <div class="dvc-split">
               <span class="tnum" style="color:var(--ink-2)">{{ emitRows().length }} event names · {{ fmtBytes(emitTotal()) }} emitted this session</span>
-              <kj-badge variant="outline" fg="var(--lat-g)" style="--kj-badge-font-size:var(--fs-meta)">aggregate always on</kj-badge>
+              <orr-badge tone="add">aggregate always on</orr-badge>
               <span style="margin-left:auto;display:flex;align-items:center;gap:var(--sp-4)">
                 @if (telemetry.traceActive()) {
                   <span class="tnum" style="display:flex;align-items:center;gap:var(--sp-3);color:var(--lat-r)">
                     <span class="dvc-recdot"></span>recording{{ traceLine() }}
                   </span>
                 }
-                <kj-button kjVariant="ghost" class="dvc-ic" [style.color]="telemetry.traceActive() ? 'var(--lat-r)' : null" (click)="toggleTrace()" [title]="telemetry.traceActive() ? 'Stop the raw emit trace' : 'Raw trace: one ts·name·key·bytes line per emit — auto-off after 30min or 200MB'">
+                <kj-button [kjVariant]="telemetry.traceActive() ? 'danger' : 'outline'" kjSize="xs" (click)="toggleTrace()" [title]="telemetry.traceActive() ? 'Stop the raw emit trace' : 'Raw trace: one ts·name·key·bytes line per emit — auto-off after 30min or 200MB'">
                   <orr-icon [name]="telemetry.traceActive() ? 'stop' : 'play'" size="sm" />{{ telemetry.traceActive() ? 'Stop raw trace' : 'Start raw trace' }}
                 </kj-button>
               </span>
             </div>
             @if (emitRows().length) {
               <div class="dvc-scroll">
-              <table class="dvc-tbl">
+              <table class="o-table o-table--hover dvc-tbl">
                 <thead><tr>
                   @for (c of ECOLS; track c[0]) {
-                    <th class="up" [class.srt]="eSort().key === c[0]" (click)="clickESort(c[0])">{{ c[1] }}@if (eSort().key === c[0]) { <span class="dvc-arr">{{ eSort().dir < 0 ? '▼' : '▲' }}</span> }</th>
+                    <th [class.srt]="eSort().key === c[0]" (click)="clickESort(c[0])">{{ c[1] }}@if (eSort().key === c[0]) { <span class="dvc-arr">{{ eSort().dir < 0 ? '▼' : '▲' }}</span> }</th>
                   }
                 </tr></thead>
                 <tbody>
@@ -387,22 +383,16 @@ type Sort = { key: string; dir: number };
                       <td class="tnum" style="color:var(--ink-4)">{{ fmtBytes(r.p50Bytes) }}</td>
                       <td class="tnum" style="color:var(--ink-4)">{{ fmtBytes(r.p95Bytes) }}</td>
                       <td class="tnum" style="color:var(--ink-2)">{{ r.peakPerSec }}</td>
-                      <td><kj-badge variant="outline" [fg]="clsColor(r)" [style.--kj-badge-border-color]="'color-mix(in oklch,' + clsColor(r) + ',transparent 60%)'" style="--kj-badge-font-size:var(--fs-meta)">{{ suggestClass(r) }}</kj-badge></td>
+                      <td><orr-badge [tone]="clsTone(r)">{{ suggestClass(r) }}</orr-badge></td>
                     </tr>
                   }
                 </tbody>
               </table>
               </div>
             } @else {
-              <kj-empty-state style="flex:1">
-                <kj-empty-state-icon><span class="dvc-ring"><orr-icon name="spark" /></span></kj-empty-state-icon>
-                <kj-empty-state-title>No emits recorded yet</kj-empty-state-title>
-                <kj-empty-state-description>Every backend event goes through the emit_tracked funnel — rows appear as soon as anything is pushed to the UI.</kj-empty-state-description>
-                <span class="dvc-hint"><span class="dvc-ld"></span>listening…</span>
-              </kj-empty-state>
+              <orr-empty class="dvc-empty" icon="spark" heading="No emits recorded yet">Every backend event goes through the emit_tracked funnel — rows appear as soon as anything is pushed to the UI.<span orrEmptyAction class="dvc-hint"><span class="dvc-ld"></span>listening…</span></orr-empty>
             }
           }
-        </div>
 
         <footer class="dvc-foot">
           @if (tab() === 'perf') {
@@ -433,48 +423,37 @@ type Sort = { key: string; dir: number };
             <span class="tnum" style="margin-left:auto">≤50 MB / 7 days · daily rotation</span>
           }
         </footer>
-      </section>
+        </div>
+      </orr-dialog-shell>
     }
   `,
   styles: [
     `
 .dvcon{--lat-g:var(--sem-add);--lat-a:var(--sem-attn);--lat-r:var(--sem-del);
   --lat-g-bg:color-mix(in oklch,var(--sem-add),transparent 90%);--lat-a-bg:color-mix(in oklch,var(--sem-attn),transparent 86%);--lat-r-bg:color-mix(in oklch,var(--sem-del),transparent 82%);
-  --lat-r-ring:rgba(255,93,122,.4);}
-/* The corner-panel box and its entrance are shared recipes in styles.css
-   (.corner-panel / @keyframes pop-up). Anchoring is the design's (orrery-v2):
-   the console pops up from its status-bar chip, right above the footer. */
-.dvcon{right:10px;bottom:calc(var(--statusbar-h) + 10px);z-index:91;width: round(calc(880px * var(--density)), 1px);max-width:calc(100vw - 20px);
-  max-height:calc(100vh - var(--topbar-h) - var(--statusbar-h) - 26px);display:flex;flex-direction:column;}
-.dvcon .dvc-head{gap:var(--sp-5);padding:var(--sp-4) var(--sp-5) var(--sp-4) var(--sp-6);background:linear-gradient(180deg,var(--panel-3),var(--panel));}
-.dvc-brand{display:flex;align-items:center;color:var(--ui-ink);}
-.dvc-tabs{display:flex;gap:var(--sp-1);padding:var(--sp-1);background:var(--panel-2);border:1px solid var(--hair);border-radius:8px;min-width:0;flex:0 1 auto;overflow-x:auto;overflow-y:hidden;}
-/* look verified against design/app.html:9626 and kept. The SELECTED skin is
-   the global .kj-button[aria-pressed="true"] rule (same panel-3 + hairline
-   ring), so the tabs run on [kjPressed] now and the rest-state skin is
-   scoped to :not([aria-pressed]) — otherwise it would out-specify it. */
-.dvc-tab .kj-button{flex:none;display:inline-flex;align-items:center;gap:var(--sp-3);height:var(--ctl-h);font-family:var(--font-ui);font-weight:var(--fw-medium);border:none;border-radius:6px;padding:0 var(--sp-5);cursor:pointer;transition:all .12s;}
-.dvc-tab .kj-button:not([aria-pressed="true"]){--kj-button-bg:transparent;--kj-button-fg:var(--ink-3);box-shadow:none;}
-.dvc-tab .kj-button:not([aria-pressed="true"]):hover{--kj-button-fg:var(--ink-2);--kj-button-bg:transparent;}
-.dvc-tab [aria-pressed="true"] svg{color:var(--ui-ink);}
-.dvc-tab svg{width:var(--sp-6);height:var(--sp-6);color:var(--ink-4);}
-.dvc-cnt{display:inline-flex;align-items:center;justify-content:center;height:var(--sp-7);font-size:var(--fs-meta);padding:0 var(--sp-2);border-radius:999px;background:var(--panel);border:1px solid var(--hair);color:var(--ink-3);min-width:16px;}
-.dvc-tab [aria-pressed="true"] .dvc-cnt{color:var(--ink-2);border-color:var(--hair-2);}
-.dvc-live{display:inline-flex;align-items:center;gap:var(--sp-3);font-size:var(--fs-meta);color:var(--ink-3);margin-right:auto;}
-.dvc-ld{width:var(--sp-3);height:var(--sp-3);border-radius:50%;background:#35e0a1;position:relative;}
-.dvc-ld::after{content:"";position:absolute;inset:-3px;border-radius:50%;background:inherit;opacity:.4;filter:blur(2px);}
-.dvc-live.on .dvc-ld{animation:dvcblink 1.5s ease-in-out infinite;}
+  --lat-r-ring:color-mix(in oklch,var(--sem-del),transparent 60%);}
+/* T08: an .o-dialog--lg frame that stays a non-modal panel — anchored right
+   above the status bar (its Dev chip), the app usable behind it. */
+.dvcon .o-dialog{position:fixed;right:var(--sp-5);bottom:calc(var(--statusbar-h) + var(--sp-5));z-index:91;
+  max-width:calc(100vw - var(--sp-8));height:round(calc(640px * var(--density)), 1px);
+  max-height:calc(100vh - var(--topbar-h) - var(--statusbar-h) - var(--sp-10));border-radius:var(--r-lg);transform-origin:bottom right;}
+/* head: brand · seg · live · spacer · Reset · × (padding 9 11 9 13, gap 10) */
+.dvcon .o-dialog__head{gap:var(--sp-5);padding:calc(var(--sp-4) + 1px) calc(var(--sp-5) + 1px) calc(var(--sp-4) + 1px) calc(var(--sp-6) + 1px);
+  border-bottom:1px solid var(--hair);background:linear-gradient(var(--panel-3),var(--panel));flex:none;}
+/* the title is the accessible name + the spacer; the lead items go before it */
+.dvcon .o-dialog__title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+.dvc-lead{order:-1;}
+.dvc-brand{display:flex;align-items:center;color:var(--ui-ink);flex:none;}
+.dvc-seg{min-width:0;flex-shrink:1;overflow-x:auto;overflow-y:hidden;}
+.dvc-seg .o-seg__opt{flex:none;}
+.dvc-seg .o-badge{min-width:var(--sp-7);justify-content:center;}
+.dvc-live{display:inline-flex;align-items:center;gap:var(--sp-3);font-size:var(--fs-badge);color:var(--ink-3);flex:none;}
+.dvc-ld{width:var(--sp-3);height:var(--sp-3);border-radius:50%;background:var(--sem-add);position:relative;}
 @keyframes dvcblink{0%,100%{opacity:1;}50%{opacity:.35;}}
-.dvc-ic .kj-button{display:inline-flex;align-items:center;gap:var(--sp-3);height:auto;font-family:var(--font-ui);font-weight:var(--fw-medium);color:var(--ink-2);background:transparent;border:1px solid var(--hair);border-radius:var(--r-sm);padding:var(--sp-2) var(--sp-4);cursor:pointer;transition:all .12s;}
-.dvc-ic .kj-button:hover{color:var(--ink);background:var(--panel-3);border-color:var(--hair-2);}
-.dvc-ic.ok .kj-button{color:var(--lat-g);border-color:color-mix(in oklch,var(--lat-g),transparent 55%);}
-.dvc-ic svg{width:var(--sp-6);height:var(--sp-6);}
-.dvc-x .kj-button{border:none;height:auto;padding:var(--sp-2);color:var(--ink-3);background:transparent;border-radius:var(--r-sm);cursor:pointer;display:inline-flex;}
-.dvc-x .kj-button:hover{color:var(--ink);background:var(--panel-3);}
-.dvc-x svg{width:var(--sp-6);height:var(--sp-6);}
+.dvcon .o-dialog__body{padding:0;gap:0;overflow:hidden;font-size:var(--fs-meta);}
 .dvc-body{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;}
 .dvc-scroll{flex:1;min-height:0;overflow:auto;}
-.dvc-tbl{min-width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;}
+.dvc-tbl{min-width:100%;border-top:0;}
 .dvc-tbl thead th{position:sticky;top:0;z-index:2;background:var(--panel-2);border-bottom:1px solid var(--hair-2);font-weight:var(--fw-medium);color:var(--ink-3);padding:var(--sp-4) var(--sp-4);text-align:right;white-space:nowrap;cursor:pointer;user-select:none;transition:color .12s,background .12s;}
 .dvc-tbl thead th:first-child{text-align:left;padding-left:var(--sp-6);}
 .dvc-tbl thead th:last-child{padding-right:var(--sp-6);}
@@ -492,15 +471,7 @@ type Sort = { key: string; dir: number };
 .dvc-row.open .dvc-tw{transform:rotate(90deg);color:var(--ui-ink);}
 .dvc-lead{display:flex;align-items:center;gap:var(--sp-4);color:var(--ink);font-weight:var(--fw-medium);}
 .dvc-id{color:var(--ink-4);font-weight:var(--fw-normal);}
-.dvc-lat .v{display:inline-block;padding:var(--sp-1) var(--sp-3);border-radius:5px;font-weight:var(--fw-medium);}
-.dvc-lat.g .v{color:var(--lat-g);}
-.dvc-lat.a .v{color:var(--lat-a);background:var(--lat-a-bg);}
-.dvc-lat.r .v{color:var(--lat-r);background:var(--lat-r-bg);font-weight:var(--fw-medium);box-shadow:inset 0 0 0 1px var(--lat-r-ring);}
-.dvc-lat.na .v{color:var(--ink-4);}
 .dvc-dim{color:var(--ink-4);}
-.dvc-err .v{display:inline-block;padding:var(--sp-1) var(--sp-3);border-radius:5px;}
-.dvc-err.zero .v{color:var(--ink-4);}
-.dvc-err.bad .v{color:var(--lat-r);background:var(--lat-r-bg);font-weight:var(--fw-medium);box-shadow:inset 0 0 0 1px var(--lat-r-ring);}
 .dvc-spk{text-align:right;padding-right:var(--sp-6);}
 .dvc-spk svg{display:inline-block;vertical-align:middle;}
 .dvc-stat{display:inline-flex;align-items:center;gap:var(--sp-3);justify-content:flex-end;}
@@ -508,7 +479,7 @@ type Sort = { key: string; dir: number };
 .dvc-tool{width:17px;height:17px;flex:none;border-radius:4px;display:inline-grid;place-items:center;}
 .dvc-pi{width:var(--sp-7);height:var(--sp-7);border-radius:4px;display:grid;place-items:center;flex:none;}
 .dvc-pn{max-width: round(calc(96px * var(--density)), 1px);}
-.dvc-mtr .kj-progress-bar{display:inline-block;width:46px;vertical-align:middle;margin-right:var(--sp-3);}
+.dvc-mtr{display:inline-block;width:46px;vertical-align:middle;margin-right:var(--sp-3);}
 .dvc-branch{color:var(--ink-3);max-width: round(calc(120px * var(--density)), 1px);display:inline-block;vertical-align:bottom;}
 .dvc-detail>td{padding:0;border-bottom:1px solid var(--hair);background:var(--bg);}
 .dvc-din{padding:var(--sp-6) var(--sp-6) var(--sp-6) var(--sp-11);display:flex;flex-direction:column;gap:var(--sp-5);animation:dvcexp .22s ease;}
@@ -525,7 +496,6 @@ type Sort = { key: string; dir: number };
 .dvc-lib-h{display:flex;align-items:center;gap:var(--sp-4);}
 .dvc-lib-row{display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-1) 0;color:var(--ink-2);font-size:var(--fs-badge);}
 .dvc-lib-row .dvc-fp{flex:1;min-width:0;}
-.dvc-lib-btn .kj-button{height:var(--sp-8);padding:0 var(--sp-3);font-size:var(--fs-badge);}
 .dvc-task{color:var(--ink-2);line-height:1.5;}
 .dvc-attn{display:inline-flex;align-items:center;gap:var(--sp-3);padding:var(--sp-2) var(--sp-4);border-radius:6px;color:var(--lat-r);background:var(--lat-r-bg);border:1px solid var(--lat-r-ring);align-self:flex-start;}
 .dvc-calls{display:flex;flex-direction:column;gap:1px;}
@@ -539,8 +509,8 @@ type Sort = { key: string; dir: number };
 .dvc-ds{display:flex;gap:var(--sp-6);margin-left:auto;color:var(--ink-2);}
 .dvc-ds b{color:var(--ink);font-weight:var(--fw-medium);}
 .dvc-feed{flex:none;border-top:1px solid var(--hair-2);}
-.dvc-fh .kj-button{display:flex;align-items:center;gap:var(--sp-4);width:100%;height:auto;border-radius:0;padding:var(--sp-4) var(--sp-6);background:var(--panel-2);border:none;border-bottom:1px solid var(--hair);cursor:pointer;color:var(--ink-3);font-family:var(--font-mono);font-weight:var(--fw-normal);text-align:left;}
-.dvc-fh .kj-button:hover{color:var(--ink-2);}
+.dvc-fh{display:flex;align-items:center;gap:var(--sp-4);width:100%;height:auto;border-radius:0;padding:var(--sp-4) var(--sp-6);background:var(--panel-2);border:none;border-bottom:1px solid var(--hair);cursor:pointer;color:var(--ink-3);font-family:var(--font-mono);font-weight:var(--fw-normal);text-align:left;font-size:var(--fs-badge);}
+.dvc-fh:hover{color:var(--ink-2);}
 .dvc-fh .dvc-tw.open{transform:rotate(90deg);color:var(--ui-ink);}
 .dvc-fh .lbl{color:var(--ink-3);}
 .dvc-fh .ct{color:var(--ink-4);margin-left:auto;}
@@ -551,9 +521,8 @@ type Sort = { key: string; dir: number };
 .dvc-fr .du{text-align:right;font-weight:var(--fw-medium);}
 .dvc-fr .du.g{color:var(--lat-g);} .dvc-fr .du.a{color:var(--lat-a);} .dvc-fr .du.r{color:var(--lat-r);}
 .dvc-fr .ix{color:var(--ink-4);text-align:right;font-size:var(--fs-meta);}
+.dvc-empty{flex:1;}
 .dvc-ring{width:46px;height:46px;border-radius:50%;border:1.5px dashed var(--hair-2);display:grid;place-items:center;color:var(--ink-4);}
-.dvcon kj-empty-state{--kj-empty-state-gap:var(--sp-6);--kj-empty-state-padding-y:var(--sp-11);--kj-empty-state-padding-x:var(--sp-8);--kj-empty-state-fg:var(--ink-2);--kj-empty-state-muted-fg:var(--ink-4);--kj-empty-state-title-size:var(--fs-lg);--kj-empty-state-desc-size:var(--fs-sm);--kj-empty-state-max-width:none;}
-.dvcon .kj-empty-state-description{max-width: round(calc(300px * var(--density)), 1px);line-height:1.55;}
 .dvc-hint{display:inline-flex;align-items:center;gap:var(--sp-3);color:var(--ink-3);}
 .dvc-hint .dvc-ld{animation:dvcblink 1.5s ease-in-out infinite;}
 .dvc-res-top{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-6);padding:var(--sp-6);border-bottom:1px solid var(--hair);}
@@ -572,8 +541,8 @@ type Sort = { key: string; dir: number };
 .dvc-split>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;}
 .dvc-palert{flex:none;display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-3) var(--sp-6);color:var(--ink);background:color-mix(in oklch,var(--st-blocked),transparent 91%);border-bottom:1px solid color-mix(in oklch,var(--st-blocked),transparent 62%);}
 .dvc-palert b{font-weight:var(--fw-medium);}
-.dvc-twbtn .kj-button{border:none;background:transparent;padding:0;height:auto;cursor:pointer;display:inline-flex;color:var(--ink-4);flex:none;}
-.dvc-twbtn .kj-button:hover{color:var(--ink-2);}
+.dvc-twbtn{border:none;background:transparent;padding:0;height:auto;cursor:pointer;display:inline-flex;color:var(--ink-4);flex:none;}
+.dvc-twbtn:hover{color:var(--ink-2);}
 .dvc-twbtn .dvc-tw.open{transform:rotate(90deg);color:var(--ui-ink);}
 .dvc-pdot{width:7px;height:7px;border-radius:2px;flex:none;}
 .dvc-recdot{width:var(--sp-3);height:var(--sp-3);border-radius:50%;background:var(--lat-r);animation:dvcblink 1.5s ease-in-out infinite;}
@@ -657,6 +626,22 @@ export class DevPanelComponent {
 
   readonly agents = computed(() => this.runtime.agents());
   readonly projects = computed(() => this.projectsStore.all());
+
+  /** The view seg (T08): Perf · Agents n · Projects n · Resources n · Emits n. */
+  readonly TABS: ReadonlyArray<{ k: "perf" | "agents" | "projects" | "resources" | "emits"; label: string; icon: string }> = [
+    { k: "perf", label: "Perf", icon: "spark" },
+    { k: "agents", label: "Agents", icon: "agent" },
+    { k: "projects", label: "Projects", icon: "box" },
+    { k: "resources", label: "Resources", icon: "cpu" },
+    { k: "emits", label: "Emits", icon: "spark" },
+  ];
+  tabCount(k: string): number | null {
+    if (k === "agents") return this.agents().length;
+    if (k === "projects") return this.projects().length;
+    if (k === "resources") return this.treeProcCount();
+    if (k === "emits") return this.emitRows().length;
+    return null;
+  }
 
   readonly PCOLS: [string, string][] = [["cmd", "command"], ["calls", "calls/10s"], ["rt", "avg RT"], ["exec", "avg exec"], ["overhead", "overhead"], ["p95", "p95"], ["max", "max"], ["err", "err%"], ["spark", "trend"]];
   readonly ACOLS: [string, string][] = [["name", "agent"], ["status", "status"], ["tool", "tool"], ["project", "project"], ["branch", "branch"], ["commits", "c"], ["elapsed", "elapsed"], ["progress", "prog"]];
@@ -769,6 +754,11 @@ export class DevPanelComponent {
   }
   ovh(v: number | null): string {
     return v == null ? "—" : (v < 10 ? v.toFixed(1) : Math.round(v)) + "ms";
+  }
+  /** T08: amber / red latencies are square mono badges; green stays plain. */
+  latTone(v: number | null): BadgeTone | null {
+    const c = this.lat(v);
+    return c === "r" ? "del" : c === "a" ? "attn" : null;
   }
   lat(v: number | null): string {
     return v == null ? "na" : v <= 16 ? "g" : v <= 100 ? "a" : "r";
@@ -1059,6 +1049,10 @@ export class DevPanelComponent {
     if (r.p95Bytes <= 512 && r.peakPerSec <= 2) return "bypass";
     if (r.p95Bytes <= 4096 && r.peakPerSec <= 30) return "coalesced state";
     return "bulk weighted";
+  }
+  clsTone(r: EmitAggRow): BadgeTone {
+    const c = this.suggestClass(r);
+    return c === "bypass" ? "add" : c === "coalesced state" ? "neutral" : "accent";
   }
   clsColor(r: EmitAggRow): string {
     const c = this.suggestClass(r);

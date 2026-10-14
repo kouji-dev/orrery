@@ -5,6 +5,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { SendReviewButtonComponent, SendReviewModalComponent } from "./send-review.component";
 import { ReviewStore } from "../../agents/review.store";
 import { AgentReviewService } from "../../agents/agent-review.service";
+import { stubOrrUi } from "../../modals/orr-ui.testing";
 
 // Stub OrrIconComponent (uses signal input.required — NG0950 under JIT)
 @Component({ selector: "orr-icon", template: "", inputs: ["name", "size", "px", "color"] })
@@ -27,6 +28,7 @@ describe("SendReviewButtonComponent", () => {
       remove: { imports: [OrrIconComponent, SendReviewModalComponent] },
       add: { imports: [IconStub] },
     });
+    stubOrrUi(SendReviewModalComponent);
     store = TestBed.inject(ReviewStore);
   });
   afterEach(() => TestBed.resetTestingModule());

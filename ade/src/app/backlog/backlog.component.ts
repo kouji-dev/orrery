@@ -44,7 +44,7 @@ const COLS: ColDef[] = [
         <div style="margin-left:auto;display:flex;align-items:center;gap:var(--sp-4)">
           <!-- project filter dropdown -->
           <div style="position:relative">
-            <kj-button kjVariant="outline" style="--kj-button---kj-button-fg: var(--ink-2)" (click)="filterOpen.set(!filterOpen())">
+            <kj-button kjVariant="outline" (click)="filterOpen.set(!filterOpen())">
               <orr-icon name="folder" size="sm" color="var(--ink-3)" />
               {{ filterLabel() }}
               <orr-icon name="chevronD" size="sm" color="var(--ink-4)" />
@@ -99,7 +99,7 @@ const COLS: ColDef[] = [
       <!-- board body -->
       <div class="scroll-y" style="flex:1" (click)="filterOpen.set(false)">
         @if (isEmpty()) {
-          <kj-empty-state style="min-height:100%;--kj-empty-state-gap:var(--sp-6);--kj-empty-state-padding-y:var(--sp-11);--kj-empty-state-padding-x:var(--sp-8)">
+          <kj-empty-state style="min-height:100%">
             <kj-empty-state-icon>
               <span class="glyph-plate" style="width:52px;height:52px;border-radius:14px">
                 <orr-icon name="layers" size="lg" color="var(--ui-ink)" />
