@@ -117,6 +117,39 @@ for each one: in Agent mode, or deliberately IDE-only (Q3). Mockups first, in th
 4. **Canvas:** edit your existing design canvas artifact in place (it is the one you edit too), or a copy?
 5. **Rename depth:** user-visible names only, or code identifiers and folders too?
 
+**Answered by default (2026-10-14, the owner asked for no further questions):**
+1. `@orrery/styles` in `ui/styles` plus `@orrery/ui` in `ui/angular` (decision 0010).
+2. No kouji-ui patch was made. Open: kouji-ui has no slot for a close × in the Cloud palette.
+3. In Agent mode: line comments to the agent, Commit, Push, Open file (read-only). No PR, because
+   the ADE has no PR path. No terminal.
+4. In place, in the existing canvas.
+5. User-visible names only; code identifiers (`deck/`, `Face = "deck"`) stay.
+
+## Status (2026-10-14)
+
+Done; gap list: `08-gap-list.md`.
+- `ui/styles`, `ui/angular`, the terminal palettes (Ink, ratatui), the landing pages.
+- Cloud web + phone, `@orrery/chat`.
+- ADE IDE mode, top bar, dialogs, Settings, Needs you.
+- ADE Agent mode: changes column and Expand review, review card, Commit / Push / Open file.
+- Tray, New ticket, Overview / Backlog.
+- Canvas v79 synced to `design/`.
+
+Decisions taken without the owner:
+- Ctrl K = Search Everywhere; the command palette moves to Ctrl Shift P.
+- Where an app and `design/system` disagreed, `design/system` won. Buttons are 28px / 14px / 400; the
+  primary button is 600.
+- The Monaco `vs` / `vs-dark` syntax colours.
+- The ADE keeps its 6 Settings sections; T06 was rebuilt from them.
+- In IDE mode, Ctrl+Enter / Ctrl+Shift+K open the Commit / Push dialogs.
+
+Open:
+- Attach a file (the client sends text only).
+- "orchestrator: healthy" (nothing reports health).
+- Agent defaults in Cloud (a question for the owner).
+- The platform landing template.
+- Cancel for an extension download (no backend cancel).
+
 ## §8 · Execution: agent tree (max 3 parents × max 2 children)
 
 Phases run in order; each parent owns disjoint files.
