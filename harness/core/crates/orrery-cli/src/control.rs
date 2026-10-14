@@ -434,7 +434,7 @@ impl KernelControl {
     /// the client that asked is still being written to; blocking here would
     /// stall the very connection that is meant to be watching.
     pub fn submit(&self, prompt: String) -> TurnId {
-        self.send(prompt, SendTarget::Steer).0
+        self.send_input(UserInput::text(prompt), SendTarget::Steer).0
     }
 
     /// Send input to the session's run: it joins the run in flight at
@@ -442,12 +442,22 @@ impl KernelControl {
     /// the run's id and what happened.
     ///
     /// **Never waits for the run**, for the same reason as [`Self::submit`].
-    pub fn send(&self, prompt: String, target: SendTarget) -> (TurnId, SendResult) {
+    /// The input can carry files a person attached (decision 0050).
+    pub fn send_input(&self, input: UserInput, target: SendTarget) -> (TurnId, SendResult) {
+        let prompt = input.text.clone();
         // In an agent's view, typing steers that agent (decision 0031 §4):
         // a message into its inbox, as the person. A process's log is
         // read-only.
         match self.publisher.current_view() {
-            crate::session::ViewTarget::Agent(agent) => return self.steer_agent(&agent, &prompt),
+            crate::session::ViewTarget::Agent(agent) => {
+                if !input.parts.is_empty() {
+                    self.publisher.view_note(
+                        "files go to main only: ↓ to the switcher, then main, and attach them there",
+                    );
+                    return (TurnId::default(), SendResult::Rejected);
+                }
+                return self.steer_agent(&agent, &prompt);
+            }
             crate::session::ViewTarget::Task(task) => {
                 self.publisher.view_note(&format!(
                     "{task}'s log is read-only: ↓ to the switcher, then main, to type to the agent"
@@ -465,12 +475,12 @@ impl KernelControl {
         if let Some(turn) = joined
             && self
                 .harness
-                .send(UserInput::text(prompt.clone()), InputSource::Person, target)
+                .send(input.clone(), InputSource::Person, target)
         {
-            self.publisher.run_input(&prompt, target);
+            self.publisher.run_input(&echo_line(&input), target);
             return (turn, SendResult::Delivered);
         }
-        (self.start(prompt), SendResult::Started)
+        (self.start_input(input, None), SendResult::Started)
     }
 
     /// Typing in an agent's view: the text goes into that agent's inbox as
@@ -514,14 +524,32 @@ impl KernelControl {
     }
 
     /// Start a run with this prompt and return at once with its id.
-    fn start(&self, prompt: String) -> TurnId {
-        self.start_led(prompt, None)
+    fn start_led(&self, prompt: String, lead: Option<String>) -> TurnId {
+        self.start_input(UserInput::text(prompt), lead)
     }
 
-    /// [`Self::start`]; with a `lead`, a turn nobody typed (decision 0032):
-    /// no echo of a typed line, the lead in its place.
-    fn start_led(&self, prompt: String, lead: Option<String>) -> TurnId {
+    /// Start a run with this input and return at once with its id; with a
+    /// `lead`, a turn nobody typed (decision 0032): no echo of a typed line,
+    /// the lead in its place.
+    fn start_input(&self, input: UserInput, lead: Option<String>) -> TurnId {
         let turn = TurnId::new();
+        let echo = echo_line(&input);
+        // Files the model cannot be shown: a run of its own says why, as a
+        // busy flow does, and nothing reaches the model (decision 0050 §5).
+        let input = match self.harness.resolve_input(input) {
+            Ok(input) => input,
+            Err(e) => {
+                if lead.is_none() {
+                    self.publisher.ui_echo(turn, &echo);
+                }
+                self.publisher.turn_started(turn);
+                self.publisher.error(e.code(), &e.to_string(), false);
+                self.publisher
+                    .turn_settled(turn, orrery_proto::Usage::default());
+                return turn;
+            }
+        };
+        let prompt = input.text.clone();
         // A prompt typed while a flow waits on an answer would open a second
         // run inside the first, and a client settles whichever is live.
         if self.flows.as_ref().is_some_and(|f| f.busy()) {
@@ -549,7 +577,7 @@ impl KernelControl {
         // The line as typed goes above the turn, before any notes join it; the
         // first one closes the welcome (`Publisher::ui_echo`).
         if lead.is_none() {
-            self.publisher.ui_echo(turn, &prompt);
+            self.publisher.ui_echo(turn, &echo);
         }
         // What `!command` printed goes with this message: the model sees what
         // the person saw.
@@ -575,7 +603,11 @@ impl KernelControl {
         *current.lock().expect("current run") = Some(turn);
         turns.fetch_add(1, Ordering::SeqCst);
         self.handle.spawn(async move {
-            let _ = Session::submit_led(harness, publisher, turn, prompt, cancel, lead).await;
+            let input = UserInput {
+                text: prompt,
+                ..input
+            };
+            let _ = Session::submit_led(harness, publisher, turn, input, cancel, lead).await;
             turns.fetch_sub(1, Ordering::SeqCst);
             running.lock().expect("running turns").remove(&turn);
             let mut current = current.lock().expect("current run");
@@ -591,11 +623,11 @@ impl ControlHandler for KernelControl {
     fn control(&self, request: Request) -> Result<serde_json::Value, TransportError> {
         match request {
             Request::TurnSubmit { input, .. } => {
-                let turn = self.submit(input.text);
+                let turn = self.send_input(input, SendTarget::Steer).0;
                 Ok(serde_json::json!({ "turn": turn.to_string() }))
             }
             Request::RunSend { input, target, .. } => {
-                let (turn, result) = self.send(input.text, target);
+                let (turn, result) = self.send_input(input, target);
                 Ok(serde_json::json!({ "turn": turn.to_string(), "result": result }))
             }
             Request::TurnCancel { turn, .. } => {
@@ -699,6 +731,25 @@ fn tag(request: &Request) -> String {
         .unwrap_or_else(|| "request".to_owned())
 }
 
+/// The line a sent message is echoed as: what was typed, and the files that
+/// went with it by name (decision 0050).
+fn echo_line(input: &UserInput) -> String {
+    let names: Vec<String> = input
+        .parts
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            p.filename()
+                .map_or_else(|| format!("attachment {}", i + 1), str::to_owned)
+        })
+        .collect();
+    if names.is_empty() {
+        return input.text.clone();
+    }
+    format!("{}
+⎿ attached {}", input.text, names.join(" · "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::TasksAction;
@@ -736,3 +787,4 @@ mod tests {
         assert_eq!(TasksAction::of("model", None), None);
     }
 }
+

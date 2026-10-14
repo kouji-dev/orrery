@@ -6,7 +6,7 @@
  */
 
 import { type Signal, computed, signal } from "@angular/core";
-import { type Frame, type StoreState, SurfaceStore } from "@orrery/client";
+import { type ContentPart, type Frame, type StoreState, SurfaceStore } from "@orrery/client";
 import { session } from "@orrery/cells";
 import type { AnimDef, UiDoc } from "@orrery/protocol";
 import type { ReviewFile } from "@orrery/ui";
@@ -18,6 +18,8 @@ import { type TranscriptItem, pendingPrompts, statusNode, steerable, transcript 
 /** A message typed while a run that does not take input is in flight. */
 export interface QueuedMessage {
   text: string;
+  /** Files sent with it, as AG-UI content parts (harness decision 0050). */
+  parts?: readonly ContentPart[];
   /** `queued` until the run ends, then `sending`. */
   state: "queued" | "sending";
 }
@@ -27,6 +29,8 @@ export class ChatState {
   private readonly _state = signal<StoreState>(this.store.state());
   private readonly _toggled = signal<ReadonlySet<string>>(new Set());
   private readonly _echoes = signal<ReadonlyMap<string, string>>(new Map());
+  /** The names of the files each echoed message carried, by turn. */
+  private readonly _echoFiles = signal<ReadonlyMap<string, readonly string[]>>(new Map());
   private readonly _answering = signal<ReadonlySet<string>>(new Set());
   private readonly _queue = signal<readonly QueuedMessage[]>([]);
   private readonly _now = signal<number | null>(null);
@@ -36,8 +40,8 @@ export class ChatState {
   private readonly _connected = signal(false);
   private readonly _setup = signal<session.SetupView>(session.emptySetup());
   private readonly _focus = signal<{ key: string; n: number } | null>(null);
-  /** Texts sent with no turn yet to show them under. */
-  private unclaimed: string[] = [];
+  /** Texts (and their files' names) sent with no turn yet to show them under. */
+  private unclaimed: { text: string; files: readonly string[] }[] = [];
   private clock: { host: number; local: number } | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private stopped = false;
@@ -63,6 +67,7 @@ export class ChatState {
     transcript(this._state(), {
       toggled: this._toggled(),
       echoes: this._echoes(),
+      echoFiles: this._echoFiles(),
       answering: this._answering(),
       ...(this._now() !== null ? { nowMs: this._now()! } : {}),
     }),
@@ -116,11 +121,16 @@ export class ChatState {
       if (c.kind === "turn-started") {
         const shown = session.setupTurnStarted(this._setup());
         if (shown !== this._setup()) this._setup.set(shown);
-        const text = this.unclaimed.shift();
-        if (text !== undefined) {
+        const sent = this.unclaimed.shift();
+        if (sent !== undefined) {
           const m = new Map(this._echoes());
-          m.set(c.turn, text);
+          m.set(c.turn, sent.text);
           this._echoes.set(m);
+          if (sent.files.length > 0) {
+            const f = new Map(this._echoFiles());
+            f.set(c.turn, sent.files);
+            this._echoFiles.set(f);
+          }
         }
       } else if (c.kind === "prompt-resolved" && this._answering().has(c.prompt)) {
         const s = new Set(this._answering());
@@ -144,14 +154,14 @@ export class ChatState {
    * at once; behind any other run it waits in the queue and goes when that
    * run ends (decision 0008).
    */
-  async send(text: string): Promise<void> {
+  async send(text: string, parts: readonly ContentPart[] = []): Promise<void> {
     const t = text.trim();
-    if (t === "") return;
+    if (t === "" && parts.length === 0) return;
     if (!steerable(this._state())) {
-      this._queue.set([...this._queue(), { text: t, state: "queued" }]);
+      this._queue.set([...this._queue(), parts.length > 0 ? { text: t, parts, state: "queued" } : { text: t, state: "queued" }]);
       return;
     }
-    await this.deliver(t);
+    await this.deliver(t, parts);
   }
 
   /** Drop a queued message before it is sent. */
@@ -213,14 +223,15 @@ export class ChatState {
     this.stopTimer();
   }
 
-  private async deliver(text: string): Promise<void> {
+  private async deliver(text: string, parts: readonly ContentPart[] = []): Promise<void> {
     // Refused at the handshake: there is no socket to send on.
     if (this._refused() !== null) return;
-    this.unclaimed.push(text);
+    const sent = { text, files: parts.map(partName) };
+    this.unclaimed.push(sent);
     try {
-      await this.connection.submit(text);
+      await (parts.length > 0 ? this.connection.submit(text, parts) : this.connection.submit(text));
     } catch (e) {
-      this.unclaimed = this.unclaimed.filter((x) => x !== text);
+      this.unclaimed = this.unclaimed.filter((x) => x !== sent);
       this.fail(e);
     }
   }
@@ -238,7 +249,7 @@ export class ChatState {
     if (q.length === 0 || !steerable(this._state())) return;
     const [head, ...rest] = q;
     this._queue.set(rest);
-    void this.deliver(head!.text);
+    void this.deliver(head!.text, head!.parts ?? []);
   }
 
   /** Keep a host-clock estimate while something counts seconds. */
@@ -267,4 +278,10 @@ export class ChatState {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
   }
+}
+
+/** A part's file name (`metadata.filename`), or what it is. */
+export function partName(p: ContentPart): string {
+  const name = (p as { metadata?: { filename?: unknown } }).metadata?.filename;
+  return typeof name === "string" && name !== "" ? name : p.type;
 }

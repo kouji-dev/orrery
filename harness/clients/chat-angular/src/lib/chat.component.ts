@@ -48,6 +48,7 @@ import {
 } from "@kouji-ui/components";
 import type { KjSlashCommand } from "@kouji-ui/core";
 import { from } from "@orrery/cells";
+import { type ContentPart, MAX_FILE_BYTES, MAX_MESSAGE_BYTES, filePart } from "@orrery/client";
 import type { Node, UiDoc } from "@orrery/protocol";
 import { OrrIconComponent } from "@orrery/ui";
 
@@ -63,6 +64,30 @@ import { type ChatVariant, type MessageAction, OrreryTranscriptItemComponent } f
 import { OrreryUiNodeComponent, type UiAction } from "./ui-node.component";
 
 type Banner = Extract<Node, { type: "banner" }>;
+
+/** A file waiting to go with the next message. */
+interface AttachedFile {
+  name: string;
+  size: number;
+  /** `12 KB`, as the chip shows it. */
+  sizeText: string;
+  part: ContentPart;
+}
+
+/** `6.2 MB`, `12 KB`, `40 B`: the kernel's words (`attach::size`). */
+export function sizeText(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.ceil(bytes / 1024)} KB`;
+  return `${bytes} B`;
+}
+
+/** A file's bytes as base64, without a data-URL prefix. */
+async function base64Of(file: Blob): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
 type InputNode = Extract<Node, { type: "input" }>;
 
 function prefersDark(): boolean {
@@ -225,7 +250,18 @@ function prefersDark(): boolean {
                   }
                 </ul>
               }
+              @if (files().length > 0) {
+                <div class="o-attachments" role="list" aria-label="Files to send">
+                  @for (f of files(); track $index) {
+                    <span class="o-filechip" role="listitem" [title]="f.name">{{ f.name }}<span class="o-filechip__stat">{{ f.sizeText }}</span><button type="button" class="o-filechip__x" [attr.aria-label]="'Remove ' + f.name" title="Remove" (click)="removeFile($index)">×</button></span>
+                  }
+                </div>
+              }
+              @if (attachError(); as err) {
+                <div class="o-attach-error" role="alert">{{ err }}</div>
+              }
               <div class="input" [attr.data-mode]="inputMode()">
+                <input #filePick type="file" multiple hidden aria-hidden="true" tabindex="-1" (change)="onFiles($event)" />
                 @if (inputLabel()) {
                   <span class="label-chip">{{ inputLabel() }} ›</span>
                 }
@@ -235,7 +271,7 @@ function prefersDark(): boolean {
                     <kj-button kjVariant="default" kjSize="sm" kjType="submit">Send</kj-button>
                   </form>
                 } @else if (look() === "agent") {
-                  <!-- App-00: the textarea over the bar (attach is not offered: the client sends text only) -->
+                  <!-- App-00: the textarea over the bar; Attach a file opens the picker (decision 0050) -->
                   <kj-prompt-input
                     class="o-composer--thread"
                     [(kjValue)]="draft"
@@ -247,6 +283,7 @@ function prefersDark(): boolean {
                     (kjSend)="onSend($event)"
                   >
                     <span kjPromptAttachments class="bar">
+                      <button type="button" class="o-composer__attach" title="Attach a file" aria-label="Attach a file" (click)="pickFiles()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 15l6-6M10 7l1-1a4 4 0 016 6l-1 1M14 17l-1 1a4 4 0 01-6-6l1-1" /></svg></button>
                       <span class="o-composer__chip" title="the agent behind this session"><span class="badge" aria-hidden="true">✳</span>{{ title() }}</span>
                       @if (canPickModel()) {
                         <button type="button" class="o-composer__chip" title="Model for the next turn" (click)="pickModel()">
@@ -264,7 +301,7 @@ function prefersDark(): boolean {
                       @if (s.live()) {
                         <kj-button class="o-stop" kjVariant="outline" kjSize="sm" kjAriaLabel="Stop the turn (Esc)" title="Stop the turn · the session stays" (click)="stop()"><orr-icon name="stop" [size]="15" />Stop</kj-button>
                       }
-                      <kj-button kjVariant="default" kjSize="sm" kjType="submit" [kjDisabled]="!draft().trim()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10l-4 4 4 4M5 14h11a4 4 0 004-4V5" /></svg>Send</kj-button>
+                      <kj-button kjVariant="default" kjSize="sm" kjType="button" [kjDisabled]="!canSend()" (click)="sendNow()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10l-4 4 4 4M5 14h11a4 4 0 004-4V5" /></svg>Send</kj-button>
                     </span>
                   </kj-prompt-input>
                 } @else if (look() === "phone") {
@@ -279,7 +316,8 @@ function prefersDark(): boolean {
                     (kjSend)="onSend($event)"
                   >
                     <kj-button kjPromptAttachments class="o-composer__lead slash" kjVariant="outline" kjSize="icon" kjAriaLabel="Commands" (click)="openCommands()">/</kj-button>
-                    <kj-button kjPromptAttachments class="o-composer__send" kjVariant="default" kjSize="icon" kjType="submit" kjAriaLabel="Send" [kjDisabled]="!draft().trim()"><orr-icon name="arrow-right" size="lg" /></kj-button>
+                    <button kjPromptAttachments type="button" class="o-composer__attach" title="Attach a file" aria-label="Attach a file" (click)="pickFiles()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 15l6-6M10 7l1-1a4 4 0 016 6l-1 1M14 17l-1 1a4 4 0 01-6-6l1-1" /></svg></button>
+                    <kj-button kjPromptAttachments class="o-composer__send" kjVariant="default" kjSize="icon" kjType="button" kjAriaLabel="Send" [kjDisabled]="!canSend()" (click)="sendNow()"><orr-icon name="arrow-right" size="lg" /></kj-button>
                   </kj-prompt-input>
                 } @else {
                   <!-- CloudApp-00: the lg input and Send -->
@@ -293,7 +331,8 @@ function prefersDark(): boolean {
                     [kjSlashCommands]="commands()"
                     (kjSend)="onSend($event)"
                   >
-                    <kj-button kjPromptAttachments kjVariant="default" kjType="submit" [kjDisabled]="!draft().trim()"><orr-icon name="arrow-right" />Send</kj-button>
+                    <button kjPromptAttachments type="button" class="o-composer__attach" title="Attach a file" aria-label="Attach a file" (click)="pickFiles()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 15l6-6M10 7l1-1a4 4 0 016 6l-1 1M14 17l-1 1a4 4 0 01-6-6l1-1" /></svg></button>
+                    <kj-button kjPromptAttachments kjVariant="default" kjType="button" [kjDisabled]="!canSend()" (click)="sendNow()"><orr-icon name="arrow-right" />Send</kj-button>
                   </kj-prompt-input>
                 }
               </div>
@@ -473,6 +512,12 @@ export class OrreryChatComponent {
   readonly commandsRequest = output<{ commands: { name: string; summary: string }[]; pick: (name: string) => void }>();
 
   protected readonly draft = signal("");
+  /** Files waiting to go with the next message (decision 0050). */
+  protected readonly files = signal<readonly AttachedFile[]>([]);
+  /** Why the last file could not be attached, in place, until the next pick or send. */
+  protected readonly attachError = signal<string | null>(null);
+  protected readonly canSend = computed(() => this.draft().trim() !== "" || this.files().length > 0);
+  private readonly filePick = viewChild<ElementRef<HTMLInputElement>>("filePick");
   protected readonly secret = signal("");
   protected readonly following = signal(true);
   private readonly threadEl = viewChild<ElementRef<HTMLElement>>("thread");
@@ -648,9 +693,61 @@ export class OrreryChatComponent {
   protected onSend(text: string): void {
     const s = this._state();
     if (!s) return;
-    void s.send(text);
+    const parts = this.files().map((f) => f.part);
+    void s.send(text, parts);
     this.draft.set("");
+    this.files.set([]);
+    this.attachError.set(null);
     this.following.set(true);
+  }
+
+  /** Send: what is typed, with the files; files alone are a message too. */
+  protected sendNow(): void {
+    if (!this.canSend()) return;
+    this.onSend(this.draft());
+  }
+
+  /** Open the system file picker. */
+  protected pickFiles(): void {
+    this.filePick()?.nativeElement.click();
+  }
+
+  protected onFiles(e: Event): void {
+    const el = e.target as HTMLInputElement;
+    const picked = [...(el.files ?? [])];
+    el.value = "";
+    void this.attachFiles(picked);
+  }
+
+  protected removeFile(index: number): void {
+    this.files.set(this.files().filter((_, i) => i !== index));
+    this.attachError.set(null);
+  }
+
+  /**
+   * Add files to the next message (the picker, a paste, a drop). One over
+   * the limit is not added, and the composer says why in place.
+   */
+  async attachFiles(picked: readonly File[]): Promise<void> {
+    this.attachError.set(null);
+    let total = this.files().reduce((n, f) => n + f.size, 0);
+    const added: AttachedFile[] = [];
+    for (const file of picked) {
+      if (file.size > MAX_FILE_BYTES) {
+        this.attachError.set(`${file.name} is ${sizeText(file.size)}: files up to ${sizeText(MAX_FILE_BYTES)} can be attached`);
+        continue;
+      }
+      if (total + file.size > MAX_MESSAGE_BYTES) {
+        this.attachError.set(
+          `${file.name} would make this message ${sizeText(total + file.size)}: one message takes up to ${sizeText(MAX_MESSAGE_BYTES)}; send it in the next one`,
+        );
+        continue;
+      }
+      total += file.size;
+      const base64 = await base64Of(file);
+      added.push({ name: file.name, size: file.size, sizeText: sizeText(file.size), part: filePart(file.name, file.type || "application/octet-stream", base64) });
+    }
+    if (added.length > 0) this.files.set([...this.files(), ...added]);
   }
 
   protected sendSecret(): void {

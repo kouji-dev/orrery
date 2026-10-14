@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use orrery_client_host::{NoControl, RenderCtx};
-use orrery_proto::{RunStop, TurnId};
+use orrery_proto::{ContentPart, RunStop, TurnId, UserInput};
 use tokio_util::sync::CancellationToken;
 
 use crate::args::Cli;
@@ -25,7 +25,10 @@ use crate::style::Report;
 use crate::ui;
 
 /// Run one turn against the resolved profile.
-pub fn dispatch(cli: &Cli, prompt: &str) -> ! {
+pub fn dispatch(cli: &Cli, prompt: &str, attach: &[std::path::PathBuf]) -> ! {
+    // The files are read before anything starts: a path that is not there is
+    // a usage mistake, said before a session is opened for nothing.
+    let input = input(prompt, attach).unwrap_or_else(|e| fail(Exit::Usage, e));
     let session = crate::cmd::session(cli);
     // `None` means "print the final text": the person did not ask for events,
     // so no renderer is opened at all and `report` below does the talking.
@@ -66,7 +69,6 @@ pub fn dispatch(cli: &Cli, prompt: &str) -> ! {
     let publisher = session.publisher();
     let hub = session.hub();
     let turn = TurnId::new();
-    let prompt = prompt.to_owned();
 
     let completed = session.harness().block_on(async move {
         // Subscribe *before* submitting, so nothing the turn emits between the
@@ -97,7 +99,7 @@ pub fn dispatch(cli: &Cli, prompt: &str) -> ! {
             harness,
             Arc::clone(&publisher),
             turn,
-            prompt,
+            input,
             wakes,
             total_tx,
         ));
@@ -138,6 +140,61 @@ pub fn dispatch(cli: &Cli, prompt: &str) -> ! {
     Exit::from_run(&completed.stop, &completed.tools).exit()
 }
 
+/// The prompt and the files `--attach` named, as AG-UI content parts
+/// (decision 0050). The kernel decides what the model is shown; this only
+/// reads the files and refuses one over the limit before sending it.
+///
+/// # Errors
+///
+/// What to fix, naming the file: not there, not readable, too big.
+fn input(prompt: &str, attach: &[std::path::PathBuf]) -> Result<UserInput, String> {
+    use base64::Engine as _;
+    use orrery_kernel::attach::{MAX_FILE_BYTES, size};
+    let mut input = UserInput::text(prompt);
+    for path in attach {
+        let shown = path.display();
+        let bytes =
+            std::fs::read(path).map_err(|e| format!("--attach {shown}: cannot read it ({e})"))?;
+        if bytes.len() > MAX_FILE_BYTES {
+            return Err(format!(
+                "--attach {shown} is {}: files up to {} can be attached",
+                size(bytes.len()),
+                size(MAX_FILE_BYTES)
+            ));
+        }
+        let name = path
+            .file_name()
+            .map_or_else(|| shown.to_string(), |n| n.to_string_lossy().into_owned());
+        let mime = mime_of(path, &bytes);
+        input.parts.push(ContentPart::file(
+            &name,
+            mime,
+            base64::engine::general_purpose::STANDARD.encode(&bytes),
+        ));
+    }
+    Ok(input)
+}
+
+/// A media type from the extension, else `text/plain` for UTF-8 and
+/// `application/octet-stream` for the rest.
+fn mime_of(path: &std::path::Path, bytes: &[u8]) -> &'static str {
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "md" | "markdown" => "text/markdown",
+        "json" => "application/json",
+        "pdf" => "application/pdf",
+        _ if std::str::from_utf8(bytes).is_ok() => "text/plain",
+        _ => "application/octet-stream",
+    }
+}
+
 /// The prompt's run, then one run per report that reaches main while it is
 /// idle (decision 0032 §1), until no sub-agent works and none has a report
 /// on its way: every child has reported and main has answered. Each child
@@ -148,7 +205,7 @@ async fn runs(
     harness: Arc<orrery_harness::Harness>,
     publisher: Arc<crate::session::Publisher>,
     turn: TurnId,
-    prompt: String,
+    input: UserInput,
     mut wakes: tokio::sync::mpsc::UnboundedReceiver<orrery_agents::Wake>,
     total: tokio::sync::watch::Sender<Option<usize>>,
 ) -> Result<(Completed, orrery_proto::Usage), orrery_kernel::KernelError> {
@@ -156,7 +213,7 @@ async fn runs(
         Arc::clone(&harness),
         Arc::clone(&publisher),
         turn,
-        prompt,
+        input,
         CancellationToken::new(),
     )
     .await?;
@@ -171,7 +228,7 @@ async fn runs(
             Arc::clone(&harness),
             Arc::clone(&publisher),
             TurnId::new(),
-            wake.text,
+            UserInput::text(wake.text),
             CancellationToken::new(),
             Some(wake.headline),
         )

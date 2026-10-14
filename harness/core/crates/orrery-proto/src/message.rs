@@ -73,6 +73,146 @@ pub enum ContentBlock {
     },
 }
 
+/// One part of what a person attached to a message: AG-UI 1.0's
+/// `ContentPart`, verbatim (decision 0050).
+///
+/// What a client **sends**, not what a model is shown: the kernel resolves
+/// each part into [`ContentBlock`]s before the turn runs (text inline, an
+/// image as an image block where the provider reads images) and refuses the
+/// rest by name. A file's name rides in `metadata.filename`.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum ContentPart {
+    /// Text.
+    Text {
+        /// The text.
+        text: String,
+        /// Identifies this part within its message.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        /// Anything else about it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        metadata: Option<serde_json::Value>,
+    },
+    /// An image.
+    Image {
+        /// Where its bytes are.
+        source: PartSource,
+        /// Identifies this part within its message.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        /// Anything else about it: `filename`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        metadata: Option<serde_json::Value>,
+    },
+    /// Audio.
+    Audio {
+        /// Where its bytes are.
+        source: PartSource,
+        /// Identifies this part within its message.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        /// Anything else about it: `filename`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        metadata: Option<serde_json::Value>,
+    },
+    /// Video.
+    Video {
+        /// Where its bytes are.
+        source: PartSource,
+        /// Identifies this part within its message.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        /// Anything else about it: `filename`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        metadata: Option<serde_json::Value>,
+    },
+    /// A document: any file that is not one of the above.
+    Document {
+        /// Where its bytes are.
+        source: PartSource,
+        /// Identifies this part within its message.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        /// Anything else about it: `filename`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        metadata: Option<serde_json::Value>,
+    },
+}
+
+impl ContentPart {
+    /// A file, inline: an `image` part for `image/*`, a `document` otherwise.
+    #[must_use]
+    pub fn file(name: &str, mime_type: &str, base64: String) -> Self {
+        let source = PartSource::Data {
+            value: base64,
+            mime_type: mime_type.to_owned(),
+        };
+        let metadata = Some(serde_json::json!({ "filename": name }));
+        if mime_type.starts_with("image/") {
+            Self::Image {
+                source,
+                id: None,
+                metadata,
+            }
+        } else {
+            Self::Document {
+                source,
+                id: None,
+                metadata,
+            }
+        }
+    }
+
+    /// `metadata.filename`, when the sender named the file.
+    #[must_use]
+    pub fn filename(&self) -> Option<&str> {
+        let metadata = match self {
+            Self::Text { metadata, .. }
+            | Self::Image { metadata, .. }
+            | Self::Audio { metadata, .. }
+            | Self::Video { metadata, .. }
+            | Self::Document { metadata, .. } => metadata.as_ref(),
+        };
+        metadata?.get("filename")?.as_str()
+    }
+}
+
+/// Where a media part's bytes are: AG-UI 1.0's `PartSource`.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum PartSource {
+    /// Carried inline.
+    Data {
+        /// The bytes, base64.
+        value: String,
+        /// What they are.
+        #[serde(rename = "mimeType")]
+        mime_type: String,
+    },
+    /// Referenced by URL. The kernel never fetches one (decision 0050 §3).
+    Url {
+        /// The URL.
+        value: String,
+        /// What it is, when known.
+        #[serde(rename = "mimeType", default, skip_serializing_if = "Option::is_none")]
+        mime_type: Option<String>,
+    },
+    /// A handle a provider issued.
+    File {
+        /// The handle, opaque.
+        value: String,
+        /// Who issued it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provider: Option<String>,
+        /// What it is, when known.
+        #[serde(rename = "mimeType", default, skip_serializing_if = "Option::is_none")]
+        mime_type: Option<String>,
+    },
+}
+
 /// One turn of the conversation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Message {

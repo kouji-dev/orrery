@@ -92,12 +92,34 @@ pub struct RunMessage {
     /// `user`, `assistant`, `system`, `tool`.
     #[serde(default)]
     pub role: String,
-    /// What was said.
+    /// What was said: a string, or AG-UI 1.0 content parts (decision 0050).
     #[serde(default)]
-    pub content: Option<String>,
+    pub content: Option<RunContent>,
     /// AG-UI's own message id, if the client assigned one.
     #[serde(default)]
     pub id: Option<String>,
+}
+
+/// A message's `content`: AG-UI allows a string or a list of content parts.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum RunContent {
+    /// Plain text.
+    Text(String),
+    /// Text and files (`text`, `image`, `document`, …).
+    Parts(Vec<orrery_proto::ContentPart>),
+}
+
+impl From<&str> for RunContent {
+    fn from(s: &str) -> Self {
+        Self::Text(s.to_owned())
+    }
+}
+
+impl From<String> for RunContent {
+    fn from(s: String) -> Self {
+        Self::Text(s)
+    }
 }
 
 /// AG-UI's run invocation.
@@ -137,15 +159,34 @@ pub struct RunAgentInput {
 impl RunAgentInput {
     /// The [`UserInput`] this run means.
     #[must_use]
+    ///
+    /// A content-part array is split: its `text` parts are the text, joined
+    /// by newlines; every other part is a file for the kernel to resolve
+    /// (decision 0050).
     pub fn to_user_input(&self) -> UserInput {
-        let text = self
+        let content = self
             .messages
             .iter()
             .rev()
             .find(|m| m.role == "user")
-            .and_then(|m| m.content.clone())
-            .unwrap_or_default();
-        UserInput::text(text)
+            .and_then(|m| m.content.clone());
+        match content {
+            None => UserInput::default(),
+            Some(RunContent::Text(text)) => UserInput::text(text),
+            Some(RunContent::Parts(parts)) => {
+                let mut texts = Vec::new();
+                let mut files = Vec::new();
+                for part in parts {
+                    match part {
+                        orrery_proto::ContentPart::Text { text, .. } => texts.push(text),
+                        other => files.push(other),
+                    }
+                }
+                let mut input = UserInput::text(texts.join("\n"));
+                input.parts = files;
+                input
+            }
+        }
     }
 
     /// The session this run is against.
@@ -262,6 +303,11 @@ pub async fn serve_node(
         .route("/run", post(run))
         .route("/events", get(events))
         .route("/control", post(control_rpc))
+        // A message with files is bigger than axum's 2 MB default: the cap is
+        // the frame's, as on the pipe and the WebSocket (decision 0050 §4).
+        .layer(axum::extract::DefaultBodyLimit::max(
+            usize::try_from(crate::frame::MAX_FRAME_BYTES).unwrap_or(usize::MAX),
+        ))
         .with_state(state)
         // The same sessions as a WebSocket (harness decision 0045).
         .merge(ws);

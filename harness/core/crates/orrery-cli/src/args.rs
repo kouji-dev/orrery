@@ -197,6 +197,11 @@ pub enum Command {
         /// The prompt.
         #[arg(short = 'p', long, value_name = "PROMPT")]
         prompt: String,
+        /// A file to send with the prompt: a text file goes inline, an image
+        /// as an image where the model reads them. Repeatable; up to 5 MB a
+        /// file, 10 MB in all.
+        #[arg(long, value_name = "PATH")]
+        attach: Vec<std::path::PathBuf>,
     },
     /// Start a kernel, print its endpoint, and keep running without a client.
     Serve {

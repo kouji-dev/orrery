@@ -11,7 +11,7 @@
  * never mutates shared state (harness decision 0016, `@orrery/client`).
  */
 
-import { type AguiSession, CONSENT_RESOLVED, type Frame } from "@orrery/client";
+import { type AguiSession, CONSENT_RESOLVED, type ContentPart, type Frame } from "@orrery/client";
 
 import { TIER1 } from "./tier1";
 
@@ -22,8 +22,11 @@ export type ConsentAnswer = "allow-once" | "allow-always" | "deny" | "deny-alway
 export interface ChatConnection {
   /** The event stream. Ends when the session hangs up. */
   frames(): AsyncIterable<Frame>;
-  /** Start a turn, or join the one running (decision 0008). */
-  submit(text: string): Promise<unknown>;
+  /**
+   * Start a turn, or join the one running (decision 0008). `parts` are the
+   * files sent with it, as AG-UI content parts (decision 0050).
+   */
+  submit(text: string, parts?: readonly ContentPart[]): Promise<unknown>;
   /** Stop a turn. */
   cancel(turn: string): Promise<void>;
   /** Answer a consent prompt. The first answer from any screen wins. */
@@ -53,9 +56,9 @@ export function sessionConnection(session: AguiSession, address: string, since?:
         yield* session.events(since);
       },
     }),
-    submit: async (text) => {
+    submit: async (text, parts) => {
       await attach();
-      return session.submit(text);
+      return session.submit(text, parts ?? []);
     },
     cancel: (turn) => session.cancel(turn),
     answer: (prompt, answer) => session.answer(prompt, answer),
@@ -105,7 +108,7 @@ export function refusalFix(reason: string): string {
 
 /** One request a [`FixtureConnection`] was asked to send. */
 export type SentRequest =
-  | { t: "submit"; text: string }
+  | { t: "submit"; text: string; parts?: readonly ContentPart[] }
   | { t: "cancel"; turn: string }
   | { t: "answer"; prompt: string; answer: ConsentAnswer }
   | { t: "intent"; surface: string; value: unknown }
@@ -179,8 +182,8 @@ export class FixtureConnection implements ChatConnection {
     };
   }
 
-  async submit(text: string): Promise<unknown> {
-    this.sent.push({ t: "submit", text });
+  async submit(text: string, parts?: readonly ContentPart[]): Promise<unknown> {
+    this.sent.push(parts && parts.length > 0 ? { t: "submit", text, parts } : { t: "submit", text });
     return null;
   }
 

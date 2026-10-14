@@ -124,6 +124,51 @@ describe("orrery-chat variant=agent (App-00)", () => {
     expect(sent.length > 0 ? sent.some((x) => x.t === "submit" && x.text === "/model") : queued.some((q) => q!.includes("/model"))).toBe(true);
   });
 
+  it("Attach a file: the picker, removable chips, the size limit, files sent as AG-UI parts and shown on the message", async () => {
+    const { el, conn, refresh, fixture } = await mount("agent", { frames: [] });
+    const bar = el.querySelector("kj-prompt-input.o-composer--thread .bar")!;
+    const attach = bar.firstElementChild as HTMLButtonElement;
+    expect(attach.getAttribute("title")).toBe("Attach a file");
+    expect(attach.querySelector("svg path")!.getAttribute("d")).toBe("M9 15l6-6M10 7l1-1a4 4 0 016 6l-1 1M14 17l-1 1a4 4 0 01-6-6l1-1");
+    const picked = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+    attach.click();
+    expect(picked).toHaveBeenCalledTimes(1);
+    expect((picked.mock.contexts[0] as HTMLInputElement).type).toBe("file");
+    picked.mockRestore();
+
+    const chat = fixture.debugElement.children[0]!.componentInstance as OrreryChatComponent;
+    await chat.attachFiles([new File(["# hi"], "notes.md", { type: "text/markdown" }), new File([new Uint8Array(2048)], "shot.png", { type: "image/png" })]);
+    await refresh();
+    const chips = () => [...el.querySelectorAll(".o-attachments:not(.o-attachments--sent) .o-filechip")];
+    expect(chips().map((c) => c.firstChild!.textContent)).toEqual(["notes.md", "shot.png"]);
+    expect(chips().map((c) => c.querySelector(".o-filechip__stat")!.textContent)).toEqual(["4 B", "2 KB"]);
+    (chips()[1]!.querySelector(".o-filechip__x") as HTMLButtonElement).click();
+    await refresh();
+    expect(chips().length).toBe(1);
+
+    // Over the limit: not added, and the composer says why in place.
+    await chat.attachFiles([new File([new Uint8Array(6 * 1024 * 1024)], "big.bin")]);
+    await refresh();
+    expect(el.querySelector(".o-attach-error")!.textContent).toBe("big.bin is 6.0 MB: files up to 5.0 MB can be attached");
+    expect(chips().length).toBe(1);
+
+    // Files alone are a message: Send is enabled, and they go as content parts.
+    const send = [...bar.querySelectorAll("kj-button")].find((b) => b.textContent!.trim() === "Send")!;
+    (send.querySelector("button") as HTMLButtonElement).click();
+    conn.push({ seq: 1, type: "RUN_STARTED", threadId: "s", runId: "t1" } as Frame);
+    await refresh();
+    expect(conn.sent).toEqual([
+      {
+        t: "submit",
+        text: "",
+        parts: [{ type: "document", source: { type: "data", value: btoa("# hi"), mimeType: "text/markdown" }, metadata: { filename: "notes.md" } }],
+      },
+    ]);
+    expect(chips().length).toBe(0);
+    expect(el.querySelector(".o-attach-error")).toBeNull();
+    expect([...el.querySelectorAll('[data-kind="user"] .o-attachments--sent .o-filechip')].map((c) => c.textContent)).toEqual(["notes.md"]);
+  });
+
   it("an edits card folds its orr-diff open in the thread, or asks the host's changes view", async () => {
     const plain = await mount("agent");
     (plain.el.querySelector(".o-edits__head") as HTMLButtonElement).click();
@@ -172,6 +217,17 @@ describe("orrery-chat variant=session (CloudApp-00)", () => {
     const consent = el.querySelector("orrery-consent")!;
     expect(consent.classList.contains("o-consent--flat")).toBe(false);
     expect([...consent.querySelectorAll("kj-button")].map((b) => b.textContent!.trim())).toEqual(["Allow once", "Always allow", "Deny"]);
+  });
+});
+
+describe("Attach a file in every look", () => {
+  it("the Cloud session and the phone offer it too", async () => {
+    for (const look of ["session", "phone"] as const) {
+      const { el } = await mount(look, { frames: [] });
+      expect(el.querySelector('kj-prompt-input button.o-composer__attach[title="Attach a file"]')).not.toBeNull();
+      TestBed.resetTestingModule();
+      document.body.innerHTML = "";
+    }
   });
 });
 

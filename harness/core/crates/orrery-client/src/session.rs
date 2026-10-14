@@ -316,7 +316,19 @@ impl AguiSession {
             thread_id: Some(session.to_string()),
             messages: vec![http_listener::RunMessage {
                 role: "user".into(),
-                content: Some(input.text.clone()),
+                content: Some(if input.parts.is_empty() {
+                    http_listener::RunContent::Text(input.text.clone())
+                } else {
+                    // AG-UI's multimodal message: the text, then the files
+                    // (decision 0050).
+                    let mut parts = vec![orrery_proto::ContentPart::Text {
+                        text: input.text.clone(),
+                        id: None,
+                        metadata: None,
+                    }];
+                    parts.extend(input.parts.iter().cloned());
+                    http_listener::RunContent::Parts(parts)
+                }),
                 id: None,
             }],
             ..http_listener::RunAgentInput::default()

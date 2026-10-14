@@ -635,6 +635,15 @@ impl Kernel {
         &self.config
     }
 
+    /// What the provider can be shown beyond text: what
+    /// [`crate::attach::resolve_input`] checks a person's files against.
+    #[must_use]
+    pub fn reads(&self) -> crate::attach::Reads {
+        crate::attach::Reads {
+            images: self.provider.capabilities().images,
+        }
+    }
+
     /// The model the next turn asks for: a sub-agent's own, when its run was
     /// started with one (decision 0010 §6), else the session's.
     #[must_use]

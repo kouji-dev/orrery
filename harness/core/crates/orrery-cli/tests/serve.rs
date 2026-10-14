@@ -908,3 +908,57 @@ fn an_agents_view_follows_it_live_and_typing_steers_it() {
         "the agent's glob is in its view, not main's: {calls:?}"
     );
 }
+
+/// Decision 0050 over the control wire: `turn.submit` carries files as AG-UI
+/// content parts. A text file reaches the turn, resolved inline under its
+/// name; a binary file the model cannot read is a run that says why, under
+/// `input.attachment`.
+#[test]
+fn files_ride_turn_submit_as_content_parts() {
+    let dir = common::workspace();
+    let served = serve(dir.path(), &["text-turn.jsonl", "text-turn.jsonl"]);
+    let watcher = attach(dir.path(), &[&served.http, "--ui", "json", "--since", "0"]);
+    let submit = |parts: serde_json::Value| {
+        post_control(
+            &served.http,
+            &serde_json::json!({
+                "t": "turn.submit",
+                "id": orrery_proto::ReqId::new().to_string(),
+                "session": served.session,
+                "input": { "text": "read this", "parts": parts },
+            }),
+        )
+    };
+    let blob = submit(serde_json::json!([{
+        "type": "document",
+        "source": { "type": "data", "value": "AAEC//4A", "mimeType": "application/octet-stream" },
+        "metadata": { "filename": "dump.bin" }
+    }]));
+    assert!(blob.contains("\"turn\""), "{blob}");
+    std::thread::sleep(Duration::from_millis(800));
+    let text = submit(serde_json::json!([{
+        "type": "document",
+        "source": { "type": "data", "value": "c2hpcCB0aGUgYXR0YWNoIGJ1dHRvbg==", "mimeType": "text/plain" },
+        "metadata": { "filename": "notes.txt" }
+    }]));
+    assert!(text.contains("\"turn\""), "{text}");
+    std::thread::sleep(Duration::from_secs(3));
+    let session = served.session.clone();
+    drop(served);
+    let o = watcher.wait_with_output().unwrap();
+    let seen = String::from_utf8_lossy(&o.stdout);
+    assert!(
+        seen.contains("input.attachment") && seen.contains("dump.bin is a binary file"),
+        "the refused file is said in the thread: {seen}"
+    );
+
+    let replay = common::orrery(&common::args(
+        &common::base(dir.path(), &[]),
+        &["--json", "replay", &session],
+    ));
+    let replayed = String::from_utf8_lossy(&replay.stdout);
+    assert!(
+        replayed.contains("notes.txt") && replayed.contains("ship the attach button"),
+        "the text file reached the turn: {replayed}"
+    );
+}

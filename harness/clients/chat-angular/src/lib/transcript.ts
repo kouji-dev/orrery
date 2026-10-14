@@ -49,7 +49,7 @@ export type Tone = "ok" | "err" | "warn" | "muted" | "live";
 
 export type TranscriptItem =
   | { kind: "meta"; key: string; text: string }
-  | { kind: "user"; key: string; turn: string; text: string; via: string | null; steer: boolean }
+  | { kind: "user"; key: string; turn: string; text: string; via: string | null; steer: boolean; files?: readonly string[] }
   | { kind: "asst"; key: string; turn: string; markdown: string; streaming: boolean; cancelled: boolean }
   | { kind: "reason"; key: string; label: string; text: string; open: boolean; streaming: boolean }
   | { kind: "tools"; key: string; title: string; meta: string; rows: ToolRow[]; open: boolean }
@@ -75,6 +75,8 @@ export interface TranscriptLocal {
   toggled: ReadonlySet<string>;
   /** What this client typed, by the turn it started, for a host that sends no echo. */
   echoes: ReadonlyMap<string, string>;
+  /** The names of the files a message this client sent carried, by turn. */
+  echoFiles?: ReadonlyMap<string, readonly string[]>;
   /** Prompts this client has answered and is waiting to see settled. */
   answering: ReadonlySet<string>;
   /** The host's session clock now, for `thinking · 3s`. */
@@ -195,7 +197,8 @@ function workingText(state: StoreState, local: TranscriptLocal): { text: string;
 
 function turnItems(tv: TurnView, meta: TurnMeta | undefined, state: StoreState, local: TranscriptLocal, pending: PromptView[], out: TranscriptItem[]): void {
   const echo = meta?.echo ?? local.echoes.get(tv.id) ?? null;
-  if (echo != null) out.push({ kind: "user", key: `${tv.id}:user`, turn: tv.id, text: echo, via: null, steer: false });
+  const files = local.echoFiles?.get(tv.id);
+  if (echo != null) out.push({ kind: "user", key: `${tv.id}:user`, turn: tv.id, text: echo, via: null, steer: false, ...(files && files.length > 0 ? { files } : {}) });
   else if (tv.id === "(detached)") out.push({ kind: "meta", key: `${tv.id}:meta`, text: "earlier in this session" });
 
   const r = tv.reasoning;

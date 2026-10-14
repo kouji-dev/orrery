@@ -199,9 +199,16 @@ impl schemars::JsonSchema for ToolRef {
 pub struct UserInput {
     /// What they typed.
     pub text: String,
-    /// Anything else they attached: images, a pasted tool result.
+    /// Anything else they attached, resolved: what the model is shown (text
+    /// inline, image blocks). Filled by the kernel from [`Self::parts`];
+    /// what a stored turn records.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<ContentBlock>,
+    /// Files as a client sends them: AG-UI 1.0 content parts (decision
+    /// 0050). The kernel resolves them into [`Self::attachments`] before the
+    /// turn runs, refusing what it cannot show the model.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<crate::message::ContentPart>,
     /// Which branch of the turn tree to submit on. Absent means the current
     /// one; present means "re-run from here", which is how an edited turn forks
     /// rather than overwrites.

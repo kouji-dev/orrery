@@ -290,3 +290,64 @@ endpoint `serve` prints.
 - `cargo xtask agui-drift` — implemented, offline by default; `--fetch` is CI-only. Running it against the installed `@ag-ui/core` corrected the pinned list: upstream calls them `REASONING_*`, not `THINKING_*`, and the protocol version is 1.0.
 
 **Not done here, at the time.** The kernel (plan 05) did not exist yet, so every listener in this wave was driven by a hand-written event script or a `ControlHandler` stand-in. **Both have since landed:** plan 05 built the kernel and plan 17 wrote `orrery serve`, which is `orrery-cli/src/cmd/serve.rs`. The stand-ins stay in the transport tests on purpose — a transport test that needed a kernel would be testing the kernel. `sdk-rs` is `publish = false` while it depends on the unpublished `orrery-transport` — splitting the store (pure data, publishable) from the session is the phase-2 move, and there is no third-party consumer yet to need it.
+
+---
+
+## Addendum · Attachments (decision [0050](../decisions/0050-attachments-are-agui-content-parts.md), 2026-10-14)
+
+`UserInput.attachments` existed (resolved `ContentBlock`s, what the model
+sees) but nothing filled it: `turn.submit` carried text only through every
+client, and `RunAgentInput` read only a string `content`.
+
+### Impact check
+
+- **Levels:** Protocol (`UserInput.parts`), Context (the kernel resolves the
+  parts into the turn's content), UI (`@orrery/chat` composer), CLI
+  (`orrery run --attach`).
+- **Invariant 1 / 2 (capabilities, intents):** kept. A client sends the bytes
+  as part of its intent (`turn.submit`); the kernel reads nothing on a
+  client's behalf: a `url` or `file` source is refused, never fetched, so no
+  network or filesystem capability is exercised for a client.
+- **Invariant 7 (recalled content is recorded resolved):** followed in
+  spirit: the stored turn holds the resolved blocks (text inline, image
+  parts), never a pointer.
+- **Invariant 9 (no backpressure):** untouched; a large request is bounded by
+  the size limit below, under the 16 MiB frame cap.
+- **Invariant 11 (denial is a value):** a refused attachment is a run that
+  says why (`input.attachment`), like `flow.busy`; never a hang.
+- **Invariant 10:** `UserInput.parts` is an addition with
+  `skip_serializing_if`; old clients and stored turns read as before.
+- **AG-UI:** the parts are AG-UI 1.0 `ContentPart`s verbatim (`text`,
+  `image`, `document`, … with a `data` source), so a stock AG-UI client's
+  multimodal user message maps onto `/run` unchanged.
+- **UX:** an attach button (T00 `Attach a file`) opens the system picker;
+  each file becomes a removable chip (`.o-filechip`, name + size, `×`)
+  above the bar; over the limit the chip is not added and the composer says
+  "<name> is 6.2 MB: files up to 5 MB can be attached" in place; Send with
+  only files is allowed. The sent message shows its files as chips. An image
+  sent to a model that reads none is refused in the thread, naming `/model`.
+- **DX:** `session.submit(text, parts)` in `@orrery/client`; `ChatConnection.submit(text, parts?)`;
+  `orrery run -p … --attach <path>` (repeatable).
+- **Modes:** non-interactive: `run --attach`, `--json` shows the run;
+  `serve`/node + any client: `turn.submit` with `input.parts`. Interactive
+  TUI: no composer for files yet (the cells element `attach` exists, nothing
+  drives it); typing a path in the prompt is the way there today.
+
+### Limits
+
+5 MB per file, 10 MB per message (decoded), checked in the client before
+sending and again in the kernel.
+
+### Status
+
+- [x] `orrery_proto::{ContentPart, PartSource}`, `UserInput.parts`; schema regenerated.
+- [x] `orrery_kernel::attach::resolve`: text inline (`<file name=…>`), images as image blocks when the provider reads images, the rest refused by name.
+- [x] Control (`turn.submit`, `run.send`), `/run` content parts, HTTP body limit raised to the frame cap.
+- [x] `orrery run --attach`.
+- [x] `@orrery/client` `submit(text, parts)`; `@orrery/chat` attach button, chips, limit, sent chips.
+
+Tests: `orrery-kernel` `attach::*` (8), `orrery-transport` `run_agent_input_maps_to_user_input`,
+`orrery-cli` `run_attach` (3) and `serve::files_ride_turn_submit_as_content_parts`,
+`@orrery/client` transport spec, `@orrery/chat` variants spec (attach in every look),
+e2e: ADE `harness-chat.spec.ts`, Cloud `new-session.spec.ts`. Interactive TUI: no file
+gesture yet (see Modes above); `run --attach` and the wire are the two routes today.

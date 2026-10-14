@@ -144,9 +144,9 @@ Decisions taken without the owner:
 - In IDE mode, Ctrl+Enter / Ctrl+Shift+K open the Commit / Push dialogs.
 
 Open (nothing in the code to build on):
-- Attach a file (the client sends text only).
+- [x] Attach a file — built (harness decision 0050): composer button, chips, AG-UI content parts the kernel resolves; `orrery run --attach`.
 - [x] Cloud "Install from a source" — built (plan 03): primary, runs `orrery install <source>` on the selected node through its command channel; progress, error and success on the page; off with the reason when the machine is offline.
-- Reasoning effort in Cloud Agent defaults (no harness key; shown as a note).
+- [x] Reasoning effort in Cloud Agent defaults — built (harness decision 0049): `providers.<id>.reasoning`.
 
 Since: Cloud Agent defaults (`providers.default`, `providers.<id>.model`); platform landing template
 (Landing-05, canvas v81); landing, Ink and ratatui read `ui/styles` directly, no committed copies

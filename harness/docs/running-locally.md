@@ -630,6 +630,34 @@ setup and any sign-in stored for it. In a session, `/providers anthropic` does
 the same, and its page offers "sign in again" / "sign out" for a provider with
 an OAuth method (whose client id is configuration: `oauthClientId`).
 
+**How hard the model thinks** is one key on any provider (decision 0049):
+
+```toml
+[providers.anthropic]
+reasoning = "medium"   # off | low | medium | high; unset leaves it to the provider
+```
+
+Anthropic turns it into a thinking budget (1024 / 8192 / 32768 tokens),
+OpenAI into `reasoning.effort` (`off` sends `none`), Gemini into its
+`thinkingConfig`, Ollama into `think` (off, or on at any level).
+`openai-compat`, `vllm` and `fixture` have no such parameter: the key is
+accepted and ignored. The older keys (`thinking`, OpenAI's `effort`, `think`)
+are still read when `reasoning` is unset; Anthropic's `effort` (adaptive
+thinking) still wins over both. The `/providers` page offers it under
+"advanced", and Orrery Cloud's Agent defaults set the same key.
+
+**Files with a prompt** (decision 0050): `--attach` sends a file with the
+turn. A text file goes into the model's context inline, under its name; an
+image goes as an image when the model reads images, and is refused (naming
+`/model`) when it does not. Up to 5 MB a file, 10 MB a message.
+
+```powershell
+& $orrery run -p "what does this config do?" --attach .\orrery.toml --attach .\shot.png
+```
+
+Over the wire, a client sends the files as AG-UI content parts in
+`turn.submit`'s `input.parts` (`@orrery/client`: `session.submit(text, [filePart(name, type, base64)])`).
+
 ---
 
 ## 9 · Runs, agents and extensions (decisions 0008–0011)

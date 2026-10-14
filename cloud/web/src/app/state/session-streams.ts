@@ -3,6 +3,7 @@ import { type ChatConnection, type ConsentAnswer, sessionConnection } from "@orr
 import {
   AguiSession,
   type CloseListener,
+  type ContentPart,
   type Frame,
   type FrameListener,
   type Hello,
@@ -230,8 +231,9 @@ class RelayConnection implements ChatConnection {
     return this.current ?? (await this.ready!);
   }
 
-  async submit(text: string): Promise<unknown> {
-    return (await this.conn()).submit(text);
+  async submit(text: string, parts?: readonly ContentPart[]): Promise<unknown> {
+    const conn = await this.conn();
+    return parts && parts.length > 0 ? conn.submit(text, parts) : conn.submit(text);
   }
   async cancel(turn: string): Promise<void> {
     return (await this.conn()).cancel(turn);

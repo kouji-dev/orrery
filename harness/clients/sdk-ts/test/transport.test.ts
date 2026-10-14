@@ -14,6 +14,7 @@ import { WebSocket as WsWebSocket, WebSocketServer } from "ws";
 
 import {
   AguiSession,
+  filePart,
   type Frame,
   HttpSseTransport,
   type Transport,
@@ -267,6 +268,21 @@ describe("AguiSession over a WebSocket", () => {
     expect(await session.submit("hello")).toBe("turn-9");
     await until(() => fake.requests.length > 0);
     expect(fake.requests[0]).toMatchObject({ t: "turn.submit", session: "s1", input: { text: "hello" } });
+    expect((fake.requests[0]!["input"] as Record<string, unknown>)["parts"]).toBeUndefined();
+
+    // Files ride as AG-UI content parts (decision 0050).
+    await session.submit("look", [filePart("notes.md", "text/markdown", "IyBoaQ=="), filePart("a.png", "image/png", "AAAA")]);
+    await until(() => fake.requests.length > 1);
+    expect(fake.requests[1]).toMatchObject({
+      t: "turn.submit",
+      input: {
+        text: "look",
+        parts: [
+          { type: "document", source: { type: "data", value: "IyBoaQ==", mimeType: "text/markdown" }, metadata: { filename: "notes.md" } },
+          { type: "image", source: { type: "data", value: "AAAA", mimeType: "image/png" }, metadata: { filename: "a.png" } },
+        ],
+      },
+    });
     await it.return?.(undefined);
   });
 

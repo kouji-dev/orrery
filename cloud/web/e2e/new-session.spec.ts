@@ -37,6 +37,16 @@ test("new session → repo first → run on → agent → first message → sess
   expect(st.writes).toContainEqual({ method: "POST", path: "/relay/ticket", body: { machine_id: "m-cloud1", session_id: "session-4" } });
   expect(st.writes.some((w) => w.path.startsWith("/pair/"))).toBe(false);
   expect(st.csrfRefused).toBe(0);
+
+  // Attach a file (harness decision 0050): the picker's files wait as removable chips.
+  const chat = page.locator("orrery-chat");
+  await expect(chat.getByRole("button", { name: "Attach a file" })).toBeVisible();
+  await chat.locator('input[type="file"]').setInputFiles({ name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("# plan") });
+  const chips = chat.getByRole("list", { name: "Files to send" }).getByRole("listitem");
+  await expect(chips).toHaveCount(1);
+  await expect(chips.first()).toContainText("notes.md");
+  await chat.getByRole("button", { name: "Remove notes.md" }).click();
+  await expect(chips).toHaveCount(0);
 });
 
 test("new session on a machine that went offline says what to do", async ({ page }) => {

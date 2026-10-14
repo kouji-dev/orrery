@@ -86,6 +86,52 @@ test("a fixture turn on the local node: drawn, consent answered, settled", async
   await expect(page.locator(".tab-strip")).toContainText("api-refactor");
 });
 
+test("Attach a file: a chip, removable, sent as an AG-UI content part with the message", async ({ page }) => {
+  await boot(page);
+  await openChat(page);
+  await page.getByTestId("hc-session").first().click();
+  const chat = page.locator("orrery-chat");
+  await expect(chat).toBeVisible();
+  await expect(chat.getByRole("button", { name: "Attach a file" })).toBeVisible();
+
+  const picker = chat.locator('input[type="file"]');
+  await picker.setInputFiles([
+    { name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("# plan\nship it\n") },
+    { name: "scratch.txt", mimeType: "text/plain", buffer: Buffer.from("drop me") },
+  ]);
+  const chips = chat.getByRole("list", { name: "Files to send" }).getByRole("listitem");
+  await expect(chips).toHaveCount(2);
+  await expect(chips.first()).toContainText("notes.md");
+  await chat.getByRole("button", { name: "Remove scratch.txt" }).click();
+  await expect(chips).toHaveCount(1);
+
+  // Over the limit: said in place, not added.
+  await picker.setInputFiles({ name: "big.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(6 * 1024 * 1024) });
+  await expect(chat.getByRole("alert")).toHaveText("big.bin is 6.0 MB: files up to 5.0 MB can be attached");
+  await expect(chips).toHaveCount(1);
+
+  await chat.locator("textarea").first().fill("clean the build");
+  await chat.locator("textarea").first().press("Enter");
+  await expect(chat).toContainText("I will remove the build directory.");
+  await expect(chat.getByRole("list", { name: "Files to send" })).toHaveCount(0);
+  await expect(chat.locator('[data-kind="user"] .o-attachments--sent')).toContainText("notes.md");
+
+  const submit = await page.evaluate(
+    () =>
+      (window as unknown as { __ORRERY_HARNESS__: { sent: { t: string; input?: unknown }[] } }).__ORRERY_HARNESS__.sent.find((r) => r.t === "turn.submit")?.input,
+  );
+  expect(submit).toEqual({
+    text: "clean the build",
+    parts: [
+      {
+        type: "document",
+        source: { type: "data", value: Buffer.from("# plan\nship it\n").toString("base64"), mimeType: "text/markdown" },
+        metadata: { filename: "notes.md" },
+      },
+    ],
+  });
+});
+
 test("a new session, repository first, with its first message", async ({ page }) => {
   await boot(page);
   await openChat(page);

@@ -2293,10 +2293,10 @@ impl Session {
         harness: Arc<Harness>,
         publisher: Arc<Publisher>,
         turn: TurnId,
-        prompt: String,
+        input: orrery_proto::UserInput,
         cancel: CancellationToken,
     ) -> Result<Completed, orrery_kernel::KernelError> {
-        Self::submit_led(harness, publisher, turn, prompt, cancel, None).await
+        Self::submit_led(harness, publisher, turn, input, cancel, None).await
     }
 
     /// [`Session::submit`], for a turn nobody typed: a sub-agent's report
@@ -2310,7 +2310,7 @@ impl Session {
         harness: Arc<Harness>,
         publisher: Arc<Publisher>,
         turn: TurnId,
-        prompt: String,
+        input: orrery_proto::UserInput,
         cancel: CancellationToken,
         lead: Option<String>,
     ) -> Result<Completed, orrery_kernel::KernelError> {
@@ -2343,11 +2343,7 @@ impl Session {
             })
         };
         let ran = harness
-            .run_named(
-                &turn.to_string(),
-                orrery_proto::UserInput::text(prompt),
-                cancel,
-            )
+            .run_named(&turn.to_string(), input, cancel)
             .await;
         resumed.abort();
         match ran {

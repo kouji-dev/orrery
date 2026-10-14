@@ -529,6 +529,27 @@ fn run_agent_input_maps_to_user_input() {
     };
     assert_eq!(input.to_user_input().text, "second");
     assert_eq!(input.session().expect("a session id"), a_session());
+
+    // AG-UI 1.0 content parts: text parts are the text, the rest are files.
+    let multimodal: RunAgentInput = serde_json::from_value(serde_json::json!({
+        "threadId": a_session().to_string(),
+        "messages": [{
+            "role": "user",
+            "content": [
+                { "type": "text", "text": "look at this" },
+                {
+                    "type": "image",
+                    "source": { "type": "data", "value": "AAAA", "mimeType": "image/png" },
+                    "metadata": { "filename": "shot.png" }
+                }
+            ]
+        }]
+    }))
+    .expect("a multimodal run parses");
+    let user = multimodal.to_user_input();
+    assert_eq!(user.text, "look at this");
+    assert_eq!(user.parts.len(), 1);
+    assert_eq!(user.parts[0].filename(), Some("shot.png"));
     let _ = AguiEvent::RunError {
         message: String::new(),
         code: None,

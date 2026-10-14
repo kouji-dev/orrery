@@ -71,7 +71,12 @@ export const EDIT_CHIPS = 4;
               </button>
             </span>
           </div>
-          <div class="bubble o-bubble o-bubble--user">{{ it.text }}</div>
+          @if (it.text) {<div class="bubble o-bubble o-bubble--user">{{ it.text }}</div>}
+          @if (it.files?.length) {
+            <div class="o-attachments o-attachments--sent" aria-label="Attached files">
+              @for (f of it.files; track $index) {<span class="o-filechip" [title]="f">{{ f }}</span>}
+            </div>
+          }
         </article>
       }
       @case ("asst") {

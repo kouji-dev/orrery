@@ -715,6 +715,18 @@ button.o-composer__chip:focus-visible { outline: none; box-shadow: var(--ui-ring
 .o-composer__meta { display: inline-flex; align-items: center; gap: 4px; flex: none; min-width: 0; padding: 2px 6px; border: 1px solid var(--hair); border-radius: 4px; color: var(--ink-3); font: var(--fs-micro) / var(--fs-micro) var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
 .o-composer__meta > i { margin: 0 1px; color: var(--ink-4); font-style: normal; }
 .o-composer__spacer { flex: 1 1 0; min-width: 4px; }
+/* attach (App-00 `Attach a file`): 21 px icon button, 13 px link glyph; files waiting to go are .o-filechip with a remove × */
+.o-composer__attach { display: flex; align-items: center; justify-content: center; flex: none; width: 21px; height: 21px; padding: 3px; border: 0; border-radius: 4px; background: transparent; color: var(--ink-3); cursor: pointer; }
+.o-composer__attach:hover { color: var(--ink); background: var(--panel-3); }
+.o-composer__attach:focus-visible { outline: none; box-shadow: var(--ui-ring); }
+.o-composer__attach > svg { width: 13px; height: 13px; }
+.o-attachments { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.o-attachments--sent { justify-content: flex-end; }
+.o-attachments--sent .o-filechip { cursor: default; }
+.o-filechip__x { display: grid; place-items: center; width: 14px; height: 14px; margin: 0 -3px 0 0; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--ink-4); font: 12px / 1 var(--font-ui); cursor: pointer; }
+.o-filechip__x:hover { color: var(--ink); background: var(--panel-3); }
+.o-filechip__x:focus-visible { outline: none; box-shadow: var(--ui-ring); }
+.o-attach-error { color: var(--sem-del); font-size: var(--fs-meta); }
 /* phone (PhoneApp-00): the working bar over the composer, and the meta line under it */
 .o-workbar { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-6); border-top: 1px solid var(--hair); background: var(--panel-2); color: var(--ink-3); font-size: var(--fs-meta); }
 .o-workbar__queued { padding: 2px var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--panel); color: var(--ink-2); font: var(--fs-badge) / normal var(--font-mono); white-space: nowrap; }

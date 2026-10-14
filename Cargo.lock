@@ -6540,6 +6540,7 @@ name = "orrery-kernel"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "futures-util",
  "orrery-audit",
  "orrery-proto",

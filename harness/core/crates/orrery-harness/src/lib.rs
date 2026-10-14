@@ -429,10 +429,30 @@ impl Harness {
     /// going (or the one going has just stopped taking input), and the caller
     /// starts one with [`Harness::run`].
     pub fn send(&self, input: UserInput, source: InputSource, target: SendTarget) -> bool {
+        // Files the model cannot be shown do not join the run: the caller
+        // starts one of its own, which says why (decision 0050 §5).
+        let Ok(input) = self.resolve_input(input) else {
+            return false;
+        };
         self.active
             .lock()
             .as_ref()
             .is_some_and(|inbox| inbox.send(input, source, target))
+    }
+
+    /// `input` with the files a person attached resolved into what the
+    /// model is shown (decision 0050): text inline, images where the provider
+    /// reads them.
+    ///
+    /// # Errors
+    ///
+    /// [`orrery_kernel::attach::AttachError`] naming the file that cannot go,
+    /// and what to do instead.
+    pub fn resolve_input(
+        &self,
+        input: UserInput,
+    ) -> Result<UserInput, orrery_kernel::attach::AttachError> {
+        orrery_kernel::attach::resolve_input(input, self.kernel.reads())
     }
 
     /// The agent tree: spawn, messaging, locks, the internal tools' backend.
@@ -781,6 +801,18 @@ impl Harness {
         input: UserInput,
         cancel: CancellationToken,
     ) -> Result<RunStop, orrery_kernel::KernelError> {
+        // The person's files, put into the turn's context — or the run says
+        // why not, before anything else happens (decision 0050).
+        let input = match self.resolve_input(input) {
+            Ok(input) => input,
+            Err(e) => {
+                return Ok(RunStop::Failed {
+                    code: e.code().to_owned(),
+                    message: e.to_string(),
+                    usage: orrery_proto::Usage::default(),
+                });
+            }
+        };
         let (session, branch) = *self.conversation.read();
         let inbox = Arc::new(Inbox::new());
         inbox.observe(self.recorder.inbox_observer(orrery_agents::MAIN));

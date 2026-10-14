@@ -1350,6 +1350,146 @@ export type ReqId = string;
 export type SessionId = string;
 export type BranchId = string;
 /**
+ * One part of what a person attached to a message: AG-UI 1.0's `ContentPart`, verbatim (decision 0050).
+ *
+ * What a client **sends**, not what a model is shown: the kernel resolves each part into [`ContentBlock`]s before the turn runs (text inline, an image as an image block where the provider reads images) and refuses the rest by name. A file's name rides in `metadata.filename`.
+ */
+export type ContentPart =
+  | {
+      /**
+       * Identifies this part within its message.
+       */
+      id?: string | null;
+      /**
+       * Anything else about it.
+       */
+      metadata?: {
+        [k: string]: unknown;
+      };
+      /**
+       * The text.
+       */
+      text: string;
+      type: "text";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Identifies this part within its message.
+       */
+      id?: string | null;
+      /**
+       * Anything else about it: `filename`.
+       */
+      metadata?: {
+        [k: string]: unknown;
+      };
+      /**
+       * Where its bytes are.
+       */
+      source: PartSource;
+      type: "image";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Identifies this part within its message.
+       */
+      id?: string | null;
+      /**
+       * Anything else about it: `filename`.
+       */
+      metadata?: {
+        [k: string]: unknown;
+      };
+      /**
+       * Where its bytes are.
+       */
+      source: PartSource;
+      type: "audio";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Identifies this part within its message.
+       */
+      id?: string | null;
+      /**
+       * Anything else about it: `filename`.
+       */
+      metadata?: {
+        [k: string]: unknown;
+      };
+      /**
+       * Where its bytes are.
+       */
+      source: PartSource;
+      type: "video";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Identifies this part within its message.
+       */
+      id?: string | null;
+      /**
+       * Anything else about it: `filename`.
+       */
+      metadata?: {
+        [k: string]: unknown;
+      };
+      /**
+       * Where its bytes are.
+       */
+      source: PartSource;
+      type: "document";
+      [k: string]: unknown;
+    };
+/**
+ * Where a media part's bytes are: AG-UI 1.0's `PartSource`.
+ */
+export type PartSource =
+  | {
+      /**
+       * What they are.
+       */
+      mimeType: string;
+      type: "data";
+      /**
+       * The bytes, base64.
+       */
+      value: string;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What it is, when known.
+       */
+      mimeType?: string | null;
+      type: "url";
+      /**
+       * The URL.
+       */
+      value: string;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What it is, when known.
+       */
+      mimeType?: string | null;
+      /**
+       * Who issued it.
+       */
+      provider?: string | null;
+      type: "file";
+      /**
+       * The handle, opaque.
+       */
+      value: string;
+      [k: string]: unknown;
+    };
+/**
  * Where input sent to a busy run lands.
  *
  * `steer`, `queue` and `inject` are one `send` with three targets, not three paths (the DeepSeek harness's `followup` / `steer` / `inject`).
@@ -2049,13 +2189,17 @@ export interface Message {
  */
 export interface UserInput {
   /**
-   * Anything else they attached: images, a pasted tool result.
+   * Anything else they attached, resolved: what the model is shown (text inline, image blocks). Filled by the kernel from [`Self::parts`]; what a stored turn records.
    */
   attachments?: ContentBlock[];
   /**
    * Which branch of the turn tree to submit on. Absent means the current one; present means "re-run from here", which is how an edited turn forks rather than overwrites.
    */
   branch?: BranchId | null;
+  /**
+   * Files as a client sends them: AG-UI 1.0 content parts (decision 0050). The kernel resolves them into [`Self::attachments`] before the turn runs, refusing what it cannot show the model.
+   */
+  parts?: ContentPart[];
   /**
    * What they typed.
    */

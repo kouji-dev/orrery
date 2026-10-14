@@ -93,7 +93,7 @@ fn main() {
         // Bare `orrery` starts an interactive session: the kernel in-process,
         // with a renderer attached over the in-process transport.
         None => cmd::interactive::dispatch(&cli),
-        Some(Command::Run { prompt }) => cmd::run::dispatch(&cli, prompt),
+        Some(Command::Run { prompt, attach }) => cmd::run::dispatch(&cli, prompt, attach),
         Some(Command::Serve { listen }) => cmd::serve::dispatch(&cli, listen.as_deref()),
         Some(Command::Attach {
             endpoint,

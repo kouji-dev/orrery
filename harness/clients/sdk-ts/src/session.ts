@@ -14,12 +14,31 @@
 import { HttpAgent } from "@ag-ui/client";
 
 import { OUT_OF_ORDER } from "./anim.js";
+import type { ContentPart } from "@orrery/protocol";
+
 import type { Frame } from "./events.js";
 import { AGUI_PROTOCOL_VERSION, type Hello, type Request, type Transport, framesOf, parseAddress } from "./transport.js";
 import { HttpSseTransport, sse } from "./transport-http.js";
 import { WebSocketTransport, type WebSocketCtor } from "./transport-ws.js";
 
 export type { Request } from "./transport.js";
+export type { ContentPart } from "@orrery/protocol";
+
+/**
+ * A file as an AG-UI content part (harness decision 0050): an `image` part
+ * for `image/*`, a `document` otherwise, its bytes inline as base64 and its
+ * name in `metadata.filename`.
+ */
+export function filePart(name: string, mimeType: string, base64: string): ContentPart {
+  const source = { type: "data" as const, value: base64, mimeType };
+  const metadata = { filename: name };
+  return mimeType.startsWith("image/") ? { type: "image", source, metadata } : { type: "document", source, metadata };
+}
+
+/** The most one file may be, decoded (the kernel's `attach::MAX_FILE_BYTES`). */
+export const MAX_FILE_BYTES = 5 * 1024 * 1024;
+/** The most one message's files may be together, decoded. */
+export const MAX_MESSAGE_BYTES = 10 * 1024 * 1024;
 
 /** One of the four ways to reach a kernel. */
 export type Endpoint =
@@ -173,13 +192,17 @@ export class AguiSession {
    * Submit a turn. Resolves with the turn's id from the server's answer
    * (the HTTP body, or the WebSocket `reply` value), and `null` when the
    * answer carries none.
+   *
+   * `parts` are files, as AG-UI 1.0 content parts (harness decision 0050):
+   * the kernel puts each into the turn's context, or the turn says why not.
+   * [`filePart`] makes one from a file's bytes.
    */
-  async submit(text: string): Promise<string | null> {
+  async submit(text: string, parts: readonly ContentPart[] = []): Promise<string | null> {
     const answer = await this.control({
       t: "turn.submit",
       id: reqId(),
       session: this.requireSession(),
-      input: { text },
+      input: parts.length > 0 ? { text, parts: [...parts] } : { text },
     });
     if (answer === null || answer === undefined) return null;
     const turn = (answer as { turn?: string }).turn;

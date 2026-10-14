@@ -959,6 +959,177 @@
         }
       ]
     },
+    "ContentPart": {
+      "description": "One part of what a person attached to a message: AG-UI 1.0's `ContentPart`, verbatim (decision 0050).\n\nWhat a client **sends**, not what a model is shown: the kernel resolves each part into [`ContentBlock`]s before the turn runs (text inline, an image as an image block where the provider reads images) and refuses the rest by name. A file's name rides in `metadata.filename`.",
+      "oneOf": [
+        {
+          "description": "Text.",
+          "type": "object",
+          "required": [
+            "text",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "description": "Identifies this part within its message.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "metadata": {
+              "description": "Anything else about it."
+            },
+            "text": {
+              "description": "The text.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "text"
+              ]
+            }
+          }
+        },
+        {
+          "description": "An image.",
+          "type": "object",
+          "required": [
+            "source",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "description": "Identifies this part within its message.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "metadata": {
+              "description": "Anything else about it: `filename`."
+            },
+            "source": {
+              "description": "Where its bytes are.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/PartSource"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "image"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Audio.",
+          "type": "object",
+          "required": [
+            "source",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "description": "Identifies this part within its message.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "metadata": {
+              "description": "Anything else about it: `filename`."
+            },
+            "source": {
+              "description": "Where its bytes are.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/PartSource"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "audio"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Video.",
+          "type": "object",
+          "required": [
+            "source",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "description": "Identifies this part within its message.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "metadata": {
+              "description": "Anything else about it: `filename`."
+            },
+            "source": {
+              "description": "Where its bytes are.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/PartSource"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "video"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A document: any file that is not one of the above.",
+          "type": "object",
+          "required": [
+            "source",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "description": "Identifies this part within its message.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "metadata": {
+              "description": "Anything else about it: `filename`."
+            },
+            "source": {
+              "description": "Where its bytes are.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/PartSource"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "document"
+              ]
+            }
+          }
+        }
+      ]
+    },
     "ContextUse": {
       "description": "How full the context window is.",
       "type": "object",
@@ -3118,6 +3289,97 @@
         }
       ]
     },
+    "PartSource": {
+      "description": "Where a media part's bytes are: AG-UI 1.0's `PartSource`.",
+      "oneOf": [
+        {
+          "description": "Carried inline.",
+          "type": "object",
+          "required": [
+            "mimeType",
+            "type",
+            "value"
+          ],
+          "properties": {
+            "mimeType": {
+              "description": "What they are.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "data"
+              ]
+            },
+            "value": {
+              "description": "The bytes, base64.",
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Referenced by URL. The kernel never fetches one (decision 0050 §3).",
+          "type": "object",
+          "required": [
+            "type",
+            "value"
+          ],
+          "properties": {
+            "mimeType": {
+              "description": "What it is, when known.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "url"
+              ]
+            },
+            "value": {
+              "description": "The URL.",
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "A handle a provider issued.",
+          "type": "object",
+          "required": [
+            "type",
+            "value"
+          ],
+          "properties": {
+            "mimeType": {
+              "description": "What it is, when known.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "provider": {
+              "description": "Who issued it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "file"
+              ]
+            },
+            "value": {
+              "description": "The handle, opaque.",
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
     "PromptId": {
       "type": "string",
       "format": "uuid"
@@ -5003,7 +5265,7 @@
       ],
       "properties": {
         "attachments": {
-          "description": "Anything else they attached: images, a pasted tool result.",
+          "description": "Anything else they attached, resolved: what the model is shown (text inline, image blocks). Filled by the kernel from [`Self::parts`]; what a stored turn records.",
           "type": "array",
           "items": {
             "$ref": "#/definitions/ContentBlock"
@@ -5019,6 +5281,13 @@
               "type": "null"
             }
           ]
+        },
+        "parts": {
+          "description": "Files as a client sends them: AG-UI 1.0 content parts (decision 0050). The kernel resolves them into [`Self::attachments`] before the turn runs, refusing what it cannot show the model.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ContentPart"
+          }
         },
         "text": {
           "description": "What they typed.",
