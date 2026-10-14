@@ -104,7 +104,14 @@ pub fn add_args(ask: &ProviderAsk) -> Result<Vec<String>, String> {
                 return Err(format!("`{key}` is not a variable: `$` then letters, digits and `_`, e.g. $ANTHROPIC_API_KEY"));
             }
         }
-        args.extend(["--api-key".to_owned(), key.to_owned()]);
+        if key.starts_with('$') {
+            args.extend(["--api-key".to_owned(), key.to_owned()]);
+        } else if key.contains(['\n', '\r']) {
+            return Err("the key must be one line".to_owned());
+        } else {
+            // A literal key goes in on stdin, never on a command line.
+            args.push("--api-key-stdin".to_owned());
+        }
     }
     if let Some(url) = trimmed(ask.base_url.as_deref()) {
         if !(url.starts_with("http://") || url.starts_with("https://")) {
@@ -125,6 +132,12 @@ pub fn add_args(ask: &ProviderAsk) -> Result<Vec<String>, String> {
         args.push("--no-verify".to_owned());
     }
     Ok(args)
+}
+
+/// What goes on the harness's stdin for `add_args(ask)`: the literal key, when
+/// there is one (a `$VAR` stays an argument).
+pub fn key_stdin(ask: &ProviderAsk) -> Option<String> {
+    trimmed(ask.api_key.as_deref()).filter(|k| !k.starts_with('$')).map(|k| format!("{k}\n"))
 }
 
 /// `orrery --json config explain <key>`.
@@ -182,6 +195,12 @@ fn missing(why: String) -> String {
 
 /// Run the harness CLI with `args`; its stdout, or what it said on stderr.
 fn run(bin: &Path, args: &[String]) -> Result<String, String> {
+    run_with(bin, args, None)
+}
+
+/// The same, with `stdin` written to the child when given.
+fn run_with(bin: &Path, args: &[String], stdin: Option<&str>) -> Result<String, String> {
+    use std::io::Write;
     let mut cmd = crate::core::proc::cmd(bin);
     if let Some(home) = std::env::var_os("ORRERY_HARNESS_HOME").filter(|v| !v.is_empty()) {
         cmd.env("HOME", &home).env("USERPROFILE", &home).current_dir(&home);
@@ -189,11 +208,15 @@ fn run(bin: &Path, args: &[String]) -> Result<String, String> {
         // Never the ADE's own folder: a workspace layer there is not the person's.
         cmd.current_dir(home);
     }
-    let out = cmd
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|e| format!("could not run {}: {e}", bin.display()))?;
+    cmd.args(args)
+        .stdin(if stdin.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() })
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| format!("could not run {}: {e}", bin.display()))?;
+    if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        pipe.write_all(text.as_bytes()).map_err(|e| format!("could not pass the key to {}: {e}", bin.display()))?;
+    }
+    let out = child.wait_with_output().map_err(|e| format!("could not run {}: {e}", bin.display()))?;
     if out.status.success() {
         return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
     }
@@ -222,7 +245,7 @@ fn state() -> Result<ProvidersState, String> {
 fn save(ask: &ProviderAsk) -> Result<ProviderSaved, String> {
     let args = add_args(ask)?;
     let bin = super::harness_bin().map_err(missing)?;
-    let said = run(&bin, &args)?;
+    let said = run_with(&bin, &args, key_stdin(ask).as_deref())?;
     let file = serde_json::from_str::<serde_json::Value>(said.trim())
         .ok()
         .and_then(|v| v["saved"].as_str().map(str::to_owned))
@@ -308,9 +331,16 @@ mod tests {
     }
 
     #[test]
-    fn a_literal_key_is_passed_as_typed() {
-        let a = ProviderAsk { api_key: Some("sk-abc".into()), ..ask("openai") };
-        assert!(add_args(&a).unwrap().windows(2).any(|w| w == ["--api-key", "sk-abc"]));
+    fn a_literal_key_goes_on_stdin_never_on_the_command_line() {
+        let a = ProviderAsk { api_key: Some(" sk-abc ".into()), ..ask("openai") };
+        let args = add_args(&a).unwrap();
+        assert!(args.iter().any(|x| x == "--api-key-stdin"));
+        assert!(!args.iter().any(|x| x.contains("sk-abc") || x == "--api-key"));
+        assert_eq!(key_stdin(&a).as_deref(), Some("sk-abc\n"));
+        let var = ProviderAsk { api_key: Some("$K".into()), ..ask("openai") };
+        assert_eq!(key_stdin(&var), None);
+        let multi = ProviderAsk { api_key: Some("a\nb".into()), ..ask("openai") };
+        assert!(add_args(&multi).is_err());
     }
 
     #[test]

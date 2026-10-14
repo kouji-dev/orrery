@@ -44,6 +44,8 @@ use std::path::{Path, PathBuf};
 
 use toml_edit::{DocumentMut, Item, Table};
 
+use orrery_proto::Layer;
+
 use crate::error::ConfigError;
 
 /// The table the providers live under.
@@ -195,7 +197,11 @@ impl UserConfig {
             .and_then(|t| t.get(id))
             .and_then(|item| item.get("models"))
             .and_then(Item::as_array)
-            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -280,6 +286,141 @@ impl UserConfig {
             .get_mut(MCP_SERVERS)
             .and_then(Item::as_table_mut)
             .is_some_and(|t| t.remove(name).is_some())
+    }
+
+    /// Set any dotted key (`budget.maxTurns`, `providers.groq.model`) from the
+    /// text a person typed, keeping every comment and every other key.
+    ///
+    /// `raw` is read as a TOML value (`true`, `42`, `["a", "b"]`, `"quoted"`),
+    /// and as a plain string when it is not one. A key that already holds a
+    /// string keeps holding one, so `model 3` does not turn a name into a
+    /// number. A value of another type than the key already has is refused.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::Invalid`] naming the key when it is not a dotted path of
+    /// plain words, when a part of the path is not a table, or when the value
+    /// would change the key's type. Nothing is changed then.
+    pub fn set_key(&mut self, key: &str, raw: &str) -> Result<(), ConfigError> {
+        let parts = self.key_parts(key)?;
+        let (last, parents) = parts.split_last().expect("key_parts is never empty");
+        let existing_is_string = self
+            .doc
+            .get(&parts[0])
+            .and_then(|item| walk_item(item, &parts[1..]))
+            .map(Item::is_str);
+        let parsed = parse_value(raw, existing_is_string == Some(true));
+        let mut doc = self.doc.clone();
+        let mut table = doc.as_table_mut();
+        for part in parents {
+            let item = table.entry(part).or_insert_with(|| {
+                let mut t = Table::new();
+                t.set_implicit(true);
+                Item::Table(t)
+            });
+            table = item.as_table_mut().ok_or_else(|| {
+                self.invalid(format!(
+                    "`{key}`: `{part}` is a value, not a table, so nothing can live under it; \
+                     run `orrery config unset {part}` first"
+                ))
+            })?;
+        }
+        if let Some(old) = table.get(last) {
+            if old.is_table() || old.is_array_of_tables() {
+                return Err(self.invalid(format!(
+                    "`{key}` is a table; set one of its keys instead, e.g. `{key}.<name>`"
+                )));
+            }
+            if let Some(old_kind) = old.as_value().map(toml_edit::Value::type_name)
+                && old_kind != parsed.type_name()
+            {
+                return Err(self.invalid(format!(
+                    "`{key}` holds {old_kind} and `{raw}` is {}; quote it to keep it text, \
+                     or `orrery config unset {key}` first",
+                    parsed.type_name()
+                )));
+            }
+        }
+        match table.get_mut(last).and_then(Item::as_value_mut) {
+            Some(slot) => {
+                // Keep the comment that trails the old value.
+                let suffix = slot.decor().suffix().cloned();
+                let prefix = slot.decor().prefix().cloned();
+                let mut parsed = parsed;
+                *parsed.decor_mut() = toml_edit::Decor::new(
+                    prefix.unwrap_or_else(|| " ".into()),
+                    suffix.unwrap_or_else(|| "".into()),
+                );
+                *slot = parsed;
+            }
+            None => {
+                table.insert(last, Item::Value(parsed));
+            }
+        }
+        self.doc = doc;
+        Ok(())
+    }
+
+    /// Remove a dotted key. False when it was not there; nothing changes then.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::Invalid`] when the key is not a dotted path of plain words.
+    pub fn unset_key(&mut self, key: &str) -> Result<bool, ConfigError> {
+        let parts = self.key_parts(key)?;
+        let (last, parents) = parts.split_last().expect("key_parts is never empty");
+        let mut table = self.doc.as_table_mut();
+        for part in parents {
+            match table.get_mut(part).and_then(Item::as_table_mut) {
+                Some(t) => table = t,
+                None => return Ok(false),
+            }
+        }
+        Ok(table.remove(last).is_some())
+    }
+
+    /// The value at a dotted key, as TOML text.
+    #[must_use]
+    pub fn get_key(&self, key: &str) -> Option<String> {
+        let parts: Vec<String> = key.split('.').map(str::to_owned).collect();
+        let item = walk_item(self.doc.get(&parts[0])?, &parts[1..])?;
+        Some(item.to_string().trim().to_owned())
+    }
+
+    /// Parse what would be written the way the loader parses a layer, so a
+    /// file the loader would refuse is never saved.
+    ///
+    /// # Errors
+    ///
+    /// The loader's own error, naming the file and the line.
+    pub fn check(&self, layer: Layer) -> Result<(), ConfigError> {
+        let file = crate::layer::LayerFile::new(layer, &self.path, self.render());
+        crate::merge::merge(&[file]).map(|_| ())
+    }
+
+    fn key_parts(&self, key: &str) -> Result<Vec<String>, ConfigError> {
+        let parts: Vec<String> = key.split('.').map(str::to_owned).collect();
+        let plain = |p: &String| {
+            !p.is_empty()
+                && p.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        };
+        if parts.iter().all(plain) {
+            Ok(parts)
+        } else {
+            Err(self.invalid(format!(
+                "`{key}` is not a key: use dotted words such as `budget.maxTurns` \
+                 (letters, digits, `-` and `_`)"
+            )))
+        }
+    }
+
+    fn invalid(&self, message: String) -> ConfigError {
+        ConfigError::Invalid {
+            file: self.path.clone(),
+            line: 0,
+            message,
+        }
     }
 
     /// Write it back: a sibling file first, then a rename over the original.
@@ -384,6 +525,26 @@ impl UserConfig {
             providers.insert(DEFAULT, toml_edit::value(kind));
         }
     }
+}
+
+/// Follow `path` down from `item`.
+fn walk_item<'a>(item: &'a Item, path: &[String]) -> Option<&'a Item> {
+    path.iter()
+        .try_fold(item, |item, part| item.get(part.as_str()))
+}
+
+/// Text a person typed, as a TOML value; a string when it is not valid TOML
+/// (or when the key already holds a string).
+fn parse_value(raw: &str, as_string: bool) -> toml_edit::Value {
+    if !as_string && let Ok(v) = raw.trim().parse::<toml_edit::Value>() {
+        return v;
+    }
+    let unquoted = raw
+        .trim()
+        .parse::<toml_edit::Value>()
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned));
+    toml_edit::Value::from(unquoted.unwrap_or_else(|| raw.to_owned()))
 }
 
 #[cfg(test)]
@@ -555,5 +716,33 @@ mod tests {
         std::fs::write(&path, "model = \n").unwrap();
         let err = UserConfig::open(&path).unwrap_err();
         assert_eq!(err.line(), Some(1), "{err}");
+    }
+
+    #[test]
+    fn set_key_keeps_comments_and_types() {
+        let (_d, mut cfg) = open(
+            "# mine
+[budget]
+maxTurns = 5 # cap
+other = 1
+",
+        );
+        cfg.set_key("budget.maxTurns", "9").unwrap();
+        cfg.set_key("ui.theme", "dark").unwrap();
+        let text = cfg.render();
+        assert!(text.contains("# mine"), "{text}");
+        assert!(text.contains("maxTurns = 9 # cap"), "{text}");
+        assert!(text.contains("other = 1"), "{text}");
+        assert!(text.contains("theme = \"dark\""), "{text}");
+        let err = cfg
+            .set_key("budget.maxTurns", "lots")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("budget.maxTurns"), "{err}");
+        assert!(cfg.render().contains("maxTurns = 9"));
+        assert!(cfg.set_key("bad key", "1").is_err());
+        assert!(cfg.unset_key("budget.other").unwrap());
+        assert!(!cfg.unset_key("budget.other").unwrap());
+        cfg.check(Layer::User).unwrap();
     }
 }

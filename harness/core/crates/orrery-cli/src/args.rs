@@ -626,6 +626,10 @@ pub enum ProvidersCommand {
         /// environment variable so the file never holds it.
         #[arg(long = "api-key", value_name = "KEY|$VAR")]
         api_key: Option<String>,
+        /// Read the key (`apiKey`) from stdin, one line, so it never shows on
+        /// a command line or in a process list.
+        #[arg(long = "api-key-stdin", conflicts_with = "api_key")]
+        api_key_stdin: bool,
         /// The model to use with it (`model`).
         #[arg(long, value_name = "MODEL")]
         model: Option<String>,
@@ -717,6 +721,32 @@ pub enum ConfigCommand {
         /// The configuration key.
         #[arg(value_name = "KEY")]
         key: String,
+    },
+    /// Write one key to `config.toml`, keeping the rest of the file as it is.
+    ///
+    /// The same key written by hand does the same thing. A value of the wrong
+    /// type is refused and nothing is written. A literal secret is refused in
+    /// the workspace layer: write `$VAR` there.
+    Set {
+        /// The dotted key, e.g. `budget.maxTurns` or `providers.groq.model`.
+        #[arg(value_name = "KEY")]
+        key: String,
+        /// The value: TOML (`true`, `42`, `["a"]`) or plain text.
+        #[arg(value_name = "VALUE")]
+        value: String,
+        /// Which file: `user` (`~/.orrery/config.toml`, the default) or
+        /// `workspace` (`<workspace>/.orrery/config.toml`).
+        #[arg(long, value_enum, default_value = "user")]
+        layer: Layer,
+    },
+    /// Remove one key from `config.toml`.
+    Unset {
+        /// The dotted key.
+        #[arg(value_name = "KEY")]
+        key: String,
+        /// Which file: `user` (the default) or `workspace`.
+        #[arg(long, value_enum, default_value = "user")]
+        layer: Layer,
     },
 }
 

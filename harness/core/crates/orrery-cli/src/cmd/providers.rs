@@ -320,6 +320,7 @@ pub fn dispatch(cli: &Cli, command: Option<&ProvidersCommand>) -> ! {
             name,
             base_url,
             api_key,
+            api_key_stdin,
             model,
             use_it,
             set,
@@ -330,7 +331,12 @@ pub fn dispatch(cli: &Cli, command: Option<&ProvidersCommand>) -> ! {
                 kind,
                 name: name.as_deref(),
                 base_url: base_url.as_deref(),
-                api_key: api_key.as_deref(),
+                api_key: if *api_key_stdin {
+                    Some(read_key_from_stdin())
+                } else {
+                    api_key.clone()
+                }
+                .as_deref(),
                 model: model.as_deref(),
                 use_it: *use_it,
                 set,
@@ -512,6 +518,25 @@ fn list(cli: &Cli) -> ! {
         style::quiet("set one up: orrery providers add <kind> · or /providers in a session")
     );
     Exit::Ok.exit()
+}
+
+/// The key `--api-key-stdin` names: the first line of stdin, trimmed.
+fn read_key_from_stdin() -> String {
+    let mut line = String::new();
+    if let Err(e) = std::io::stdin().read_line(&mut line) {
+        fail(
+            Exit::Usage,
+            format!("--api-key-stdin: cannot read stdin: {e}"),
+        );
+    }
+    let key = line.trim().to_owned();
+    if key.is_empty() {
+        fail(
+            Exit::Usage,
+            "--api-key-stdin: stdin held no key; pipe it in, e.g. `echo $KEY | orrery providers add <kind> --api-key-stdin`",
+        );
+    }
+    key
 }
 
 /// What `orrery providers add` was given.
