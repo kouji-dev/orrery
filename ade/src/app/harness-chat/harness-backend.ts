@@ -35,6 +35,10 @@ export interface NodeSessionRow {
   clients: number;
   last_seq?: number;
   started_ms: number;
+  /** What it has cost so far (USD), off its footer; `null` when the provider does not price it. */
+  cost_usd?: number | null;
+  /** How full its context window is, 0–100, off its footer; `null` when the host knows no limit. */
+  ctx_pct?: number | null;
 }
 
 /** What `harness_session_new` answers: the node's `sessions.new` reply, or the list-diff fallback (id only). */
@@ -103,6 +107,8 @@ export interface CloudSession {
   updated_at?: number;
   /** What the session has cost so far, as its node's heartbeat reported it. */
   cost_usd?: number | null;
+  /** How full its context window is, 0–100, as its node's heartbeat reported it. */
+  ctx_pct?: number | null;
 }
 
 /** Where the relay's socket for one `machine[/session]` is, and the token for its `Hello` (`cloud_relay_ticket`). */

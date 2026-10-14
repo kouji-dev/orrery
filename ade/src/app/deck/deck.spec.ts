@@ -25,7 +25,7 @@ import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { AgentWorkStore } from "../agents/agent-work.store";
 import { NotificationService } from "../notifications/notification.service";
 import { UiStore } from "../ui/ui.store";
-import { type DeckCard, agentReviewFiles, harnessStatus, nextBlocked, notesByPath, orderDeck, reviewComment, setupLabel, walk } from "./deck-model";
+import { type DeckCard, agentReviewFiles, harnessStatus, nextBlocked, notesByPath, orderDeck, reviewComment, rowUsage, setupLabel, walk } from "./deck-model";
 import { DeckService } from "./deck.service";
 import { DeckComponent } from "./deck.component";
 import { TicketDispatchService } from "./ticket-dispatch.service";
@@ -180,6 +180,33 @@ describe("HarnessFleetService", () => {
     await svc.answer("local:s1", "prompt-1", "deny");
     expect(backend.sent.find((r) => r["t"] === "consent.answer")).toMatchObject({ prompt: "prompt-1", answer: "deny" });
     await until(() => svc.prompts().length === 0);
+    svc.stop();
+  });
+
+  it("carries each row's cost and context, local and relayed; an unchanged poll keeps the array, a moved figure does not", async () => {
+    const { svc, backend } = fleet({
+      running: true,
+      sessions: [
+        { id: "s1", label: "/code/orrery", clients: 0, started_ms: 1, cost_usd: 0.42, ctx_pct: 63 },
+        { id: "s2", clients: 0, started_ms: 1, cost_usd: null, ctx_pct: null },
+      ],
+      cloud: { signedIn: true, machines: [{ id: "m-1", name: "gpu-box", presence: "offline" }] },
+    });
+    backend.cloudSessions = async () => ({ sessions: [{ machine_id: "m-1", id: "r1", state: "running", cost_usd: 1.5, ctx_pct: 12 }] });
+    await svc.refresh();
+    await new Promise((r) => setTimeout(r, 50)); // the local watchers attach
+    const by = (k: string) => svc.sessions().find((x) => x.key === k)!;
+    expect(by("local:s1")).toMatchObject({ costUsd: 0.42, ctxPct: 63 });
+    expect(by("relay:m-1/r1")).toMatchObject({ costUsd: 1.5, ctxPct: 12, machine: "gpu-box" });
+    expect("costUsd" in by("local:s2") || "ctxPct" in by("local:s2")).toBe(false);
+
+    const first = svc.sessions();
+    await svc.refresh();
+    expect(svc.sessions()).toBe(first);
+    backend.node.rows[0]!.ctx_pct = 64;
+    await svc.refresh();
+    expect(svc.sessions()).not.toBe(first);
+    expect(by("local:s1").ctxPct).toBe(64);
     svc.stop();
   });
 
@@ -543,7 +570,7 @@ class BadgeStub {}
 describe("Agent mode's rail", () => {
   afterEach(() => TestBed.resetTestingModule());
 
-  function mount(cards: DeckCard[]) {
+  function mount(cards: DeckCard[], rows: Partial<FleetSession>[] = []) {
     const calls: string[] = [];
     const sel = signal<string | null>(cards[0]?.id ?? null);
     const deckFake = {
@@ -564,6 +591,7 @@ describe("Agent mode's rail", () => {
         { provide: DeckService, useValue: deckFake },
         { provide: DeckDialogsService, useValue: {} },
         { provide: AgentRuntimeService, useValue: { now: signal(0) } },
+        { provide: HarnessFleetService, useValue: { sessions: signal(rows) } },
       ],
     });
     (Element.prototype as { scrollIntoView?: () => void }).scrollIntoView ??= () => {};
@@ -588,6 +616,27 @@ describe("Agent mode's rail", () => {
     expect(btn.textContent).toContain("New session");
     btn.click();
     expect(calls).toEqual(["newSession"]);
+  });
+
+  it("every row reads machine · state · cost · ctx, local and relayed, not only the open one", () => {
+    const relayed: DeckCard = { ...session, id: "harness:relay:m-1/r1", chat: { via: "relay", address: "m-1/r1", machineName: "gpu-box" }, name: "r1", machine: "gpu-box", status: "waiting" };
+    const quiet: DeckCard = { ...session, id: "harness:local:s3", chat: { via: "local", address: "s3" }, name: "s3", status: "idle" };
+    const { el } = mount(
+      [session, relayed, quiet],
+      [
+        { key: "local:s1", costUsd: 0.42, ctxPct: 63 },
+        { key: "relay:m-1/r1", costUsd: 1.5, ctxPct: 12 },
+        { key: "local:s3" },
+      ],
+    );
+    const rows = [...el.querySelectorAll<HTMLElement>("[data-testid=deck-card]")];
+    const said = (r: HTMLElement) =>
+      ["deck-row-meta", "deck-row-cost", "deck-row-ctx"].map((t) => r.querySelector(`[data-testid=${t}]`)?.textContent?.trim() ?? null);
+    expect(rows.map(said)).toEqual([
+      ["local · running", "$0.42", "ctx 63%"],
+      ["gpu-box · waiting", "$1.50", "ctx 12%"],
+      ["local · idle", null, null],
+    ]);
   });
 
   it("a row reads machine and state; the detail draws no terminal", () => {
@@ -632,5 +681,15 @@ describe("a ticket dispatched", () => {
     await svc.dispatch({ id: "t1", projectId: "p1" });
     expect(started).toEqual([]);
     expect(calls).toEqual([["dispatchTicket", { id: "t1", projectId: "p1" }]]);
+  });
+});
+
+describe("rowUsage", () => {
+  it("formats a row's cost and context; nothing when the row carries neither", () => {
+    expect(rowUsage({ costUsd: 0.000834, ctxPct: 21 })).toEqual({ cost: "$0.0008", ctxPct: 21 });
+    expect(rowUsage({ ctxPct: 140 })).toEqual({ cost: null, ctxPct: 100 });
+    expect(rowUsage({ costUsd: 2 })).toEqual({ cost: "$2.00", ctxPct: null });
+    expect(rowUsage({})).toBeNull();
+    expect(rowUsage(undefined)).toBeNull();
   });
 });

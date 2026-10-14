@@ -46,6 +46,10 @@ export interface FleetSession extends WatchState {
   cloudState?: string;
   needsYou?: boolean;
   repo?: string;
+  /** What it has cost so far (USD): its `sessions.list` row, or Orrery Cloud's (the heartbeat). Absent when unpriced. */
+  costUsd?: number;
+  /** How full its context window is, 0–100, from the same row. Absent when the host knows no limit. */
+  ctxPct?: number;
 }
 
 const LOCAL_EVERY_MS = 4_000;
@@ -54,6 +58,14 @@ const CLOUD_EVERY_MS = 15_000;
 const RELAY_WATCH_CAP = 8;
 
 const EMPTY: WatchState = { running: false, finished: false, prompts: [] };
+
+/** A row's cost and context, kept only when the row says them (absent, not `null`: one shape for equal data). */
+function usageOf(r: { cost_usd?: number | null; ctx_pct?: number | null }): Pick<FleetSession, "costUsd" | "ctxPct"> {
+  return {
+    ...(typeof r.cost_usd === "number" ? { costUsd: r.cost_usd } : {}),
+    ...(typeof r.ctx_pct === "number" ? { ctxPct: r.ctx_pct } : {}),
+  };
+}
 
 function baseName(p: string): string {
   return p.split(/[\\/]/).filter(Boolean).pop() ?? p;
@@ -116,6 +128,7 @@ export class HarnessFleetService {
           machine: "local",
           startedMs: r.started_ms,
           repo: r.label,
+          ...usageOf(r),
         });
       }
       if (this.cloud.signedIn()) {
@@ -136,6 +149,7 @@ export class HarnessFleetService {
             cloudState: s.state,
             needsYou: !!s.needs_you && !(key in watch),
             ...(s.repo ? { repo: s.repo } : {}),
+            ...usageOf(s),
           });
         }
       }

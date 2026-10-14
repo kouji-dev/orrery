@@ -1,3 +1,4 @@
+import { from } from "@orrery/cells";
 import type { DiffComment, ReviewFile } from "@orrery/ui";
 
 import type { ReviewComment } from "../agents/review.store";
@@ -119,6 +120,23 @@ export function setupLabel(v: { visible: boolean; phase: string; ok: boolean | n
   if (!v || !v.visible) return undefined;
   if (v.phase === "failed" || (v.phase === "setup" && v.ok === false)) return "setup failed";
   return busy ? "setting up" : undefined;
+}
+
+/** What a rail row says after machine · state: the cost and the context its session's row carries. */
+export interface RowUsage {
+  /** `$0.42`, or null when unpriced. */
+  cost: string | null;
+  /** 0–100, or null when the limit is unknown. */
+  ctxPct: number | null;
+}
+
+/** A session row's cost (USD) and context (%) as the rail draws them; `null` when it carries neither. */
+export function rowUsage(s: { costUsd?: number; ctxPct?: number } | undefined): RowUsage | null {
+  if (!s || (s.costUsd === undefined && s.ctxPct === undefined)) return null;
+  return {
+    cost: s.costUsd !== undefined ? from.usd(Math.round(s.costUsd * 1_000_000)) : null,
+    ctxPct: s.ctxPct !== undefined ? Math.min(100, Math.max(0, Math.round(s.ctxPct))) : null,
+  };
 }
 
 /** A harness session's state → the deck's status. A prompt waiting outranks everything. */

@@ -8,10 +8,11 @@ import { HarnessInstallComponent } from "../harness-chat/harness-install.compone
 import { HarnessMissingService } from "../harness-chat/harness-missing";
 import { HarnessVersionBannerComponent } from "../harness-chat/harness-version-banner.component";
 import { fmtSince } from "../utils";
-import { type DeckCard, STATUS_LABEL } from "./deck-model";
+import { type DeckCard, type RowUsage, STATUS_LABEL, rowUsage } from "./deck-model";
 import { DeckChangesComponent } from "./deck-changes.component";
 import { DeckDialogsService } from "./deck-dialogs.service";
 import { DeckService } from "./deck.service";
+import { HarnessFleetService } from "./harness-fleet.service";
 
 /**
  * Agent mode (design T00 / App-01): the rail of sessions on the left — one card
@@ -219,6 +220,19 @@ export class DeckComponent {
   readonly dialogs = inject(DeckDialogsService);
   readonly missing = inject(HarnessMissingService);
   private readonly runtime = inject(AgentRuntimeService);
+  private readonly fleet = inject(HarnessFleetService);
+  /**
+   * Each card's cost and context, by card id, off the fleet's rows. Rebuilt only when a row moved:
+   * the fleet holds its sessions while equal, so an unchanged poll redraws no row.
+   */
+  private readonly usage = computed(() => {
+    const out = new Map<string, RowUsage>();
+    for (const s of this.fleet.sessions()) {
+      const u = rowUsage(s);
+      if (u) out.set(`harness:${s.key}`, u);
+    }
+    return out;
+  });
   private readonly rail = viewChild<ElementRef<HTMLElement>>("rail");
 
   readonly label = STATUS_LABEL;
@@ -246,14 +260,14 @@ export class DeckComponent {
   }
 
   /**
-   * Cost and context on the rail row: the session whose chat is up knows both;
-   * another one shows the cost its row carries (Orrery Cloud's heartbeat).
-   * The node's `sessions.list` carries neither.
+   * Cost and context on the rail row, for every session: the one whose chat is
+   * up reads them live off its banner; every other one off its row — the
+   * node's `sessions.list`, or Orrery Cloud's (the heartbeat) for a relayed one.
    */
-  rowHead(c: DeckCard): { cost: string | null; ctxPct: number | null } | null {
+  rowHead(c: DeckCard): RowUsage | null {
     const h = this.headOf(c);
     if (h) return h;
-    return c.cost ? { cost: c.cost, ctxPct: null } : null;
+    return this.usage().get(c.id) ?? (c.cost ? { cost: c.cost, ctxPct: null } : null);
   }
 
   /** Changed files: the session's live totals. */
