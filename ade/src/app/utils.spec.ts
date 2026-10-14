@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   appendPtyTail,
+  counted,
   fmtDur,
   fmtSince,
   isPermissionPrompt,
@@ -8,6 +9,14 @@ import {
   langTag,
   quotePath,
 } from "./utils";
+
+describe("counted", () => {
+  it("is singular for one only", () => {
+    expect(counted(1, "project")).toBe("1 project");
+    expect(counted(0, "session")).toBe("0 sessions");
+    expect(counted(2, "session")).toBe("2 sessions");
+  });
+});
 
 describe("quotePath", () => {
   it("leaves whitespace-free paths bare", () => {

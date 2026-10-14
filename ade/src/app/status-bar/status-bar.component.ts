@@ -23,6 +23,7 @@ import { LibSrcStore } from "../extensions/libsrc.store";
 import { LspChipComponent } from "../lsp/lsp-chip.component";
 import { LspStatusStore } from "../lsp/lsp-status.store";
 import { DeckService } from "../deck/deck.service";
+import { counted } from "../utils";
 import { OrchestratorHealthStore } from "./orchestrator-health.store";
 
 /** T00 footer figures: whole MB below a GB ("206 MB"), two decimals past it ("1.96 GB"). */
@@ -47,10 +48,7 @@ import { KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
       <button type="button" class="sb-link sb-attn" (click)="openQueue()" title="Work the unblock queue">
         <span class="o-dot o-dot--blocked"></span>{{ blocked() }} need attention
       </button>
-      <span class="mono tnum"
-        >{{ projects.all().length }} projects ·
-        {{ runtime.agents().length }} agents</span
-      >
+      <span class="mono tnum">{{ stat() }}</span>
       <span style="display:flex;gap:var(--sp-2)"
         ><orr-icon size="md" name="folder" />{{
           worktreeRoot()
@@ -241,6 +239,11 @@ export class StatusBarComponent {
   readonly libsrc = inject(LibSrcStore);
   private readonly deck = inject(DeckService);
   /** The selected harness session's "12.3k tok · $0.42" (chat head); "" until it has a count. */
+  /** Projects, and the sessions of the mode on screen (decision 0011 §2). */
+  readonly stat = computed(() => {
+    const sessions = this.deck.face() === "deck" ? this.deck.cards().length : this.runtime.agents().length;
+    return `${counted(this.projects.all().length, "project")} · ${counted(sessions, "session")}`;
+  });
   readonly agentCost = computed(() => this.deck.chatHead()?.head.cost ?? "");
 
   readonly running = computed(

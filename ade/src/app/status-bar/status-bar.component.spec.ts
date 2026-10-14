@@ -65,7 +65,7 @@ function mount(head: string | null, total: number | null) {
       { provide: LspStatusStore, ...v({}) },
       { provide: LibSrcStore, ...v({}) },
       { provide: OrchestratorHealthStore, ...v({ health: signal({ status: "healthy", agents: 1, reason: null }) }) },
-      { provide: DeckService, ...v({ chatHead: signal(head === null ? null : { address: "a", head: { cost: head } }) }) },
+      { provide: DeckService, ...v({ face: signal("deck"), cards: signal([{ id: "h:1" }]), chatHead: signal(head === null ? null : { address: "a", head: { cost: head } }) }) },
     ],
   });
   const f = TestBed.createComponent(StatusBarComponent);
@@ -107,6 +107,10 @@ describe("StatusBarComponent right side (T00)", () => {
 
   it("no harness session means no agent cost", () => {
     expect(mount(null, null).querySelector("[data-testid=sb-agent-cost]")).toBeNull();
+  });
+
+  it("counts projects and the sessions of the mode on screen, singular for one", () => {
+    expect(mount(null, null).textContent).toContain("0 projects · 1 session");
   });
 
   it("without a session count the total Claude cost keeps its place", () => {

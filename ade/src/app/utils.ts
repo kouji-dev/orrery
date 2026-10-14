@@ -17,6 +17,11 @@ export const STATUS_META: Record<AgentStatus, StatusMeta> = {
 };
 
 /** Thousands-grouped integer ("2,341") — footer counters, index progress. */
+/** `1 project`, `2 projects`: a count with its noun, singular for one. */
+export function counted(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 export function fmtN(n: number): string {
   return Math.round(n).toLocaleString("en-US");
 }

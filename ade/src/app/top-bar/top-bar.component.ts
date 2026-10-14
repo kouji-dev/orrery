@@ -25,7 +25,7 @@ import { WindowControlsComponent } from "./window-controls.component";
 import { VersionBadgeComponent } from "../shared/version-badge.component";
 import { TicketsStore } from "../stores/tickets.store";
 import { KjButtonComponent } from "@kouji-ui/components";
-import { mix } from "../utils";
+import { counted, mix } from "../utils";
 import { DeckService } from "../deck/deck.service";
 import { NeedsYouPillComponent } from "../needs-you/needs-you-pill.component";
 import { NeedsYouService } from "../needs-you/needs-you.service";
@@ -59,7 +59,7 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
           </span>
           <!-- App-02: 12px (--fs-badge) under the wordmark -->
           <span class="trunc" style="font-size:var(--fs-badge);color:var(--ink-3);letter-spacing:0.04em">
-            {{ projects.all().length }} projects · {{ runtime.agents().length }} agents
+            {{ stat() }}
           </span>
         </div>
       </div>
@@ -71,7 +71,7 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
         <div class="tab-strip tb-crumb" data-tauri-drag-region data-testid="deck-crumb">
           <orr-icon name="layers" [size]="13" />
           <span class="tb-mode">Agent mode</span>
-          <span class="mono tnum trunc">{{ deck.cards().length }} sessions<span class="tb-sep">·</span>{{ needsCount() }} need you</span>
+          <span class="mono tnum trunc">{{ counted(deck.cards().length, "session") }}<span class="tb-sep">·</span>{{ needsCount() }} need you</span>
         </div>
       } @else {
       <!-- tabs (empty area drags the window). Overflowing tabs scroll sideways —
@@ -266,6 +266,12 @@ export class TopBarComponent {
   readonly deck = inject(DeckService);
   private readonly needs = inject(NeedsYouService);
   readonly needsCount = this.needs.count;
+  protected readonly counted = counted;
+  /** Under the wordmark: projects, and the sessions of the mode on screen (decision 0011 §2). */
+  readonly stat = computed(() => {
+    const sessions = this.deck.face() === "deck" ? this.deck.cards().length : this.runtime.agents().length;
+    return `${counted(this.projects.all().length, "project")} · ${counted(sessions, "session")}`;
+  });
   /** Agent mode (every agent on one rail) or IDE mode (tabs, panes, tool windows). */
   readonly face = computed<"deck" | "ide">(() => this.deck.face());
 
