@@ -111,3 +111,6 @@ __pycache__/
 
 # Landing: generated at deploy by scripts/landing-styles.mjs
 landing/css/
+
+# Dev ADE: isolated harness home
+.dev/

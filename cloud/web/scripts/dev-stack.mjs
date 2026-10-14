@@ -7,9 +7,21 @@
 // Ports: CLOUD_WEB_PORT, CLOUD_PORT, RELAY_PORT. Ctrl C stops all three
 // (each by its own handle). The sign-in link is printed as `SIGN IN →`.
 
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { fromEnvFile } from "./env-file.mjs";
+
 import { MAGIC_LINK, WEB, start, startServers } from "./stack.mjs";
+
+// GITHUB_* from cloud/.env when present; the process env wins; values never printed.
+const envFile = join(WEB, "..", ".env");
+if (existsSync(envFile)) {
+  const got = fromEnvFile(readFileSync(envFile, "utf8"));
+  Object.assign(process.env, got);
+  if (Object.keys(got).length) process.stdout.write(`loaded from cloud/.env: ${Object.keys(got).join(", ")}
+`);
+}
 
 const webPort = Number(process.env.CLOUD_WEB_PORT ?? 4310);
 const cloudPort = Number(process.env.CLOUD_PORT ?? 8787);

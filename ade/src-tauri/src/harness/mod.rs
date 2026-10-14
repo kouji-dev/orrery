@@ -73,13 +73,19 @@ pub enum StreamMsg {
     End { error: Option<String> },
 }
 
-/// `~/.orrery/node`, as the harness spells it (`HOME`, then `USERPROFILE`).
-fn node_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
+/// The home the harness resolves `~/.orrery` from: `ORRERY_HARNESS_HOME`
+/// (the dev ADE's isolated home) when set, else `HOME`, then `USERPROFILE`.
+fn harness_home() -> Option<PathBuf> {
+    let var = |k| std::env::var_os(k).filter(|v| !v.is_empty());
+    var("ORRERY_HARNESS_HOME")
+        .or_else(|| var("HOME"))
+        .or_else(|| var("USERPROFILE"))
         .map(PathBuf::from)
-        .filter(|p| !p.as_os_str().is_empty())
-        .map(|h| h.join(".orrery").join("node"))
+}
+
+/// `~/.orrery/node`, as the harness spells it.
+fn node_dir() -> Option<PathBuf> {
+    harness_home().map(|h| h.join(".orrery").join("node"))
 }
 
 /// `node.json`, if there is one and it parses.
@@ -239,6 +245,9 @@ fn node_up(workspace: Option<&str>) -> Result<(), String> {
     let mut cmd = crate::core::proc::cmd(&bin);
     if let Some(ws) = workspace.filter(|w| !w.is_empty()) {
         cmd.args(["--workspace", ws]);
+    }
+    if let Some(home) = std::env::var_os("ORRERY_HARNESS_HOME").filter(|v| !v.is_empty()) {
+        cmd.env("HOME", &home).env("USERPROFILE", &home);
     }
     cmd.args(extra_args())
         .args(["node", "up"])
@@ -714,6 +723,23 @@ mod tests {
         let f = read_node_file(dir.path()).unwrap();
         assert_eq!((f.pid, f.http.as_str()), (7, "http://127.0.0.1:9"));
         assert!(read_node_file(&dir.path().join("nope")).is_none());
+    }
+
+    #[test]
+    fn harness_home_override_moves_the_node_dir() {
+        let prev = std::env::var_os("ORRERY_HARNESS_HOME");
+        std::env::set_var("ORRERY_HARNESS_HOME", r"C:\dev\home");
+        assert_eq!(
+            node_dir().unwrap(),
+            PathBuf::from(r"C:\dev\home").join(".orrery").join("node")
+        );
+        std::env::remove_var("ORRERY_HARNESS_HOME");
+        if let Some(h) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+            assert_eq!(node_dir().unwrap(), PathBuf::from(h).join(".orrery").join("node"));
+        }
+        if let Some(p) = prev {
+            std::env::set_var("ORRERY_HARNESS_HOME", p);
+        }
     }
 
     #[test]
