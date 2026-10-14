@@ -700,7 +700,7 @@
 
 /* ═══ changes list (orr-filetree mode="tree|flat" = the ADE diff-file-list) ═══ */
 .o-changes { display: flex; flex-direction: column; min-height: 0; height: 100%; background: var(--panel); color: var(--ink); font: var(--fs-body) / 1.35 var(--font-ui); }
-.o-changes__head { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-5); border-bottom: 1px solid var(--hair); flex: none; min-width: 0; }
+.o-changes__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-5); border-bottom: 1px solid var(--hair); flex: none; min-width: 0; }
 .o-changes__title { flex: none; font-size: var(--fs-badge); text-transform: uppercase; letter-spacing: 0.12em; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .o-changes__list { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-2) 0; outline: none; }
 .o-changes__list:focus-visible { box-shadow: inset var(--ui-ring); }

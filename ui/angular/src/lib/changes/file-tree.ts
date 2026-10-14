@@ -5,7 +5,7 @@
  * (`src/webhooks`), folders sort before files, both alphabetically.
  */
 
-/** A changed file. `status` is the VCS letter: A M D R C U ? !. */
+/** A changed file. `status` is the VCS letter: A M D R C U ? ! (M when unset; `""` = unchanged, no letter: a file browser). */
 export interface ChangedFile {
   path: string;
   status?: string;
@@ -55,7 +55,7 @@ export function fileRows(files: readonly ChangedFile[], mode: FileListMode = "tr
       depth: 0,
       dir: parentOf(f.path),
       file: f,
-      state: f.status || "M",
+      state: f.status ?? "M",
       add: f.add ?? 0,
       del: f.del ?? 0,
     }));
@@ -81,7 +81,7 @@ export function fileRows(files: readonly ChangedFile[], mode: FileListMode = "tr
         name += "/" + dd.name;
       }
       const below = all(dd);
-      const states = new Set(below.map((x) => x.status || "M"));
+      const states = new Set(below.filter((x) => x.status !== "").map((x) => x.status ?? "M"));
       out.push({
         kind: "dir",
         path: dd.path,
@@ -95,7 +95,7 @@ export function fileRows(files: readonly ChangedFile[], mode: FileListMode = "tr
       if (!collapsed.has(dd.path)) walk(dd, depth + 1);
     }
     for (const x of [...node.files].sort((a, b) => a.name.localeCompare(b.name))) {
-      out.push({ kind: "file", path: x.f.path, name: x.name, depth, dir: parentOf(x.f.path), file: x.f, state: x.f.status || "M", add: x.f.add ?? 0, del: x.f.del ?? 0 });
+      out.push({ kind: "file", path: x.f.path, name: x.name, depth, dir: parentOf(x.f.path), file: x.f, state: x.f.status ?? "M", add: x.f.add ?? 0, del: x.f.del ?? 0 });
     }
   };
   walk(root, 0);

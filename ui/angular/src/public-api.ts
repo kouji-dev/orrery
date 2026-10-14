@@ -45,6 +45,7 @@ export {
   OrrDialogActionsDirective,
   OrrDialogFootDirective,
   OrrDialogShellComponent,
+  OrrDialogTitleDirective,
   OrrSheetShellComponent,
 } from "./lib/containers/dialog-shell.component";
 export {

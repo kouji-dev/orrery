@@ -1,8 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
-import { KjButtonComponent } from "@kouji-ui/components";
+import { ChangeDetectionStrategy, Component, type Signal, computed, inject, signal } from "@angular/core";
 import { KjDialogRef } from "@kouji-ui/core";
 
-import { OrrDialogFootDirective, OrrDialogActionsDirective, OrrDialogShellComponent } from "../containers/dialog-shell.component";
+import { OrrDialogFootDirective, OrrDialogActionsDirective, OrrDialogShellComponent, OrrDialogTitleDirective } from "../containers/dialog-shell.component";
+import { diffStat } from "../diff/diff-model";
 import { type DiffComment, OrrDiffComponent } from "../diff/diff.component";
 import { OrrIconComponent } from "../icon/icon.component";
 import { OrrKbdComponent } from "../status/kbd.component";
@@ -15,10 +15,17 @@ export interface ChangesExpandContext {
   /** `Review · stripe-retry`. */
   title: string;
   commentable: boolean;
-  /** Commented line numbers per path. */
-  notes: Readonly<Record<string, readonly number[]>>;
+  /** The comment box label before `path:Lnn` (default `Comment on`). */
+  commentLabel?: string;
+  /** Commented line numbers per path: a snapshot, or a signal so a comment added in the dialog shows at once. */
+  notes: Readonly<Record<string, readonly number[]>> | Signal<Readonly<Record<string, readonly number[]>>>;
+  /** What the diff says for a file with no lines yet. */
+  emptyText?: (path: string) => string;
   onComment: (c: DiffComment) => void;
 }
+
+/** The VCS letter as the review head names it. */
+const STATE_WORD: Record<string, string> = { A: "Added", M: "Modified", D: "Deleted", R: "Renamed", C: "Conflicted", U: "Conflicted", "?": "Untracked", "!": "Ignored" };
 
 /** True when a key event comes from a place the person types in. */
 export function isTyping(e: KeyboardEvent): boolean {
@@ -41,48 +48,77 @@ export function isTyping(e: KeyboardEvent): boolean {
     OrrDialogShellComponent,
     OrrDialogActionsDirective,
     OrrDialogFootDirective,
+    OrrDialogTitleDirective,
     OrrFileTreeComponent,
     OrrDiffComponent,
     OrrIconComponent,
     OrrKbdComponent,
-    KjButtonComponent,
   ],
   host: { "(keydown)": "onKey($event)" },
   styles: [
     `
-      .orr-expand { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 0; height: min(70vh, 720px); margin: 0 -18px; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }
+      .orr-expand { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 0; height: min(72vh, 700px); margin: -14px -18px; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }
       .orr-expand > orr-filetree { border-right: 1px solid var(--hair); min-height: 0; }
-      .orr-expand > orr-diff { min-height: 0; height: 100%; }
+      .orr-expand__file { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+      .orr-expand__head { flex: none; padding: var(--sp-4) var(--sp-6); background: var(--panel); border-bottom: 1px solid var(--hair); }
+      .orr-expand__facts { display: flex; gap: var(--sp-4); font-size: var(--fs-badge); font-variant-numeric: tabular-nums; }
+      .orr-expand__path { display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-1); color: var(--ink-2); font-size: var(--fs-meta); min-width: 0; }
+      .orr-expand__path span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .orr-expand__file > orr-diff { flex: 1; min-height: 0; }
+      .orr-expand__where { font-family: var(--font-mono); font-size: var(--fs-meta); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+      .orr-expand__pos { font-size: var(--fs-meta); color: var(--ink-4); }
+      .orr-expand__legend { display: flex; flex-wrap: wrap; gap: 14px; margin-right: auto; color: var(--ink-3); font-size: var(--fs-meta); }
+      .orr-expand__legend > span, .orr-expand__esc { display: inline-flex; align-items: center; gap: var(--sp-2); }
+      .orr-expand__esc { color: var(--ink-3); font-size: var(--fs-meta); }
     `,
   ],
   template: `
     @if (ctx(); as c) {
-      <orr-dialog-shell size="xl" [heading]="c.title" [sub]="sub()">
-        <kj-button orrDialogActions kjVariant="outline" kjSize="sm" title="Previous file · [" (click)="c.review.stepFile(-1)">
+      <orr-dialog-shell size="xl" [heading]="c.title">
+        <ng-container orrDialogTitle>
+          @if (file(); as f) {
+            <span class="orr-expand__where" data-testid="expand-path">{{ f.path }}</span>
+            <span class="orr-expand__pos" data-testid="expand-pos">{{ c.review.position() }}</span>
+          }
+        </ng-container>
+        <button orrDialogActions type="button" class="o-btn o-btn--outline o-btn--sm" title="Previous file · [" (click)="c.review.stepFile(-1)">
           <orr-icon name="chevron-up" size="sm" />File<orr-kbd keys="[" [inline]="true" />
-        </kj-button>
-        <kj-button orrDialogActions kjVariant="outline" kjSize="sm" title="Next file · ]" (click)="c.review.stepFile(1)">
+        </button>
+        <button orrDialogActions type="button" class="o-btn o-btn--outline o-btn--sm" title="Next file · ]" (click)="c.review.stepFile(1)">
           <orr-icon name="chevron-down" size="sm" />File<orr-kbd keys="]" [inline]="true" />
-        </kj-button>
-        <kj-button orrDialogActions kjVariant="outline" kjSize="sm" title="Previous change · P" (click)="c.review.stepChange(-1)">
+        </button>
+        <button orrDialogActions type="button" class="o-btn o-btn--outline o-btn--sm" title="Previous change · P" (click)="c.review.stepChange(-1)">
           <orr-icon name="arrow-up" size="sm" />Change<orr-kbd keys="P" [inline]="true" />
-        </kj-button>
-        <kj-button orrDialogActions kjVariant="outline" kjSize="sm" title="Next change · N" (click)="c.review.stepChange(1)">
+        </button>
+        <button orrDialogActions type="button" class="o-btn o-btn--outline o-btn--sm" title="Next change · N" (click)="c.review.stepChange(1)">
           <orr-icon name="arrow-down" size="sm" />Change<orr-kbd keys="N" [inline]="true" />
-        </kj-button>
+        </button>
         <div class="orr-expand">
           <orr-filetree [files]="c.review.files()" [selected]="file()?.path ?? null" (fileOpen)="c.review.select($event)"
             [mode]="c.review.mode()" (modeChange)="c.review.mode.set($event)" />
           @if (file(); as f) {
-            <orr-diff [lines]="f.lines" [file]="f.path" whole [keys]="false" [current]="c.review.currentLine()"
-              [commentable]="c.commentable" [notes]="notesFor(c, f.path)" (comment)="c.onComment($event)" />
+            <div class="orr-expand__file">
+              <div class="orr-expand__head" data-testid="expand-file-head">
+                <div class="orr-expand__facts">
+                  <span style="color:var(--ink-3)">{{ hunk() }}</span>
+                  <span [style.color]="stateInk(f.status)">{{ stateWord(f.status) }}</span>
+                  @if (stat().add) { <span style="color:var(--code-add-ink)">+{{ stat().add }}</span> }
+                  @if (stat().del) { <span style="color:var(--code-del-ink)">−{{ stat().del }}</span> }
+                </div>
+                <div class="orr-expand__path"><orr-icon name="file" [size]="13" /><span>{{ f.path }}</span></div>
+              </div>
+              <orr-diff [lines]="f.lines" [file]="f.path" whole [fileHead]="false" [keys]="false" [current]="c.review.currentLine()"
+                [commentable]="c.commentable" [commentLabel]="c.commentLabel ?? 'Comment on'" [notes]="notesFor(c, f.path)"
+                [emptyText]="c.emptyText?.(f.path) ?? 'No changes'" (comment)="c.onComment($event)" />
+            </div>
           }
         </div>
-        <span orrDialogFoot class="o-hint">
-          <orr-kbd keys="N" /> <orr-kbd keys="P" /> next / previous change, across files ·
-          <orr-kbd keys="]" /> <orr-kbd keys="[" /> next / previous file@if (c.commentable) { · click a line number to comment}
+        <span orrDialogFoot class="orr-expand__legend">
+          <span><orr-kbd keys="N" /><orr-kbd keys="P" /> next / previous change, across files</span>
+          <span><orr-kbd keys="]" /><orr-kbd keys="[" /> next / previous file</span>
+          @if (c.commentable) { <span>click a line number to comment</span> }
         </span>
-        <span orrDialogFoot class="o-hint"><orr-kbd keys="Esc" /> back to where you were</span>
+        <span orrDialogFoot class="orr-expand__esc"><orr-kbd keys="Esc" /> back to where you were</span>
       </orr-dialog-shell>
     }
   `,
@@ -90,14 +126,27 @@ export function isTyping(e: KeyboardEvent): boolean {
 export class OrrChangesExpandComponent {
   readonly ctx = signal<ChangesExpandContext | null>(null);
   readonly file = computed(() => this.ctx()?.review.current() ?? null);
-  readonly sub = computed(() => {
-    const f = this.file();
-    return f ? `${f.path} · ${this.ctx()!.review.position()}` : "";
+  readonly stat = computed(() => diffStat(this.file()?.lines ?? []));
+  /** The whole file as one hunk: `@@ -1,old +1,new @@`. */
+  readonly hunk = computed(() => {
+    const ls = this.file()?.lines ?? [];
+    const old = ls.filter((l) => l.t === "ctx" || l.t === "del").length;
+    const neu = ls.filter((l) => l.t === "ctx" || l.t === "add").length;
+    return `@@ -1,${old} +1,${neu} @@`;
   });
   readonly ref = inject(KjDialogRef, { optional: true });
 
   protected notesFor(c: ChangesExpandContext, path: string): readonly number[] {
-    return c.notes[path] ?? [];
+    const n = typeof c.notes === "function" ? c.notes() : c.notes;
+    return n[path] ?? [];
+  }
+
+  protected stateWord(s: string | undefined): string {
+    return STATE_WORD[s || "M"] ?? "Modified";
+  }
+
+  protected stateInk(s: string | undefined): string {
+    return s === "A" ? "var(--vcs-added)" : s === "D" ? "var(--vcs-deleted)" : s === "R" ? "var(--vcs-renamed)" : "var(--vcs-modified)";
   }
 
   bind(ctx: ChangesExpandContext): void {

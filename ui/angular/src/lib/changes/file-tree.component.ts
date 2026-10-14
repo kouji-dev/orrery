@@ -49,8 +49,8 @@ const MODES: SegOption[] = [
           <div class="o-changes__row" role="treeitem" [attr.aria-selected]="r.path === selected()" [attr.aria-level]="r.depth + 1"
             [attr.data-path]="r.path" [attr.data-status]="r.state" [attr.data-focus]="r.path === focusPath() ? '' : null"
             [style.padding-left.px]="mode() === 'flat' ? null : 12 + r.depth * 13" (click)="open(r.path)">
-            <orr-state [state]="r.state" />
-            <span class="o-changes__name" [attr.title]="r.path + ' · ' + stateName(r.state)">{{ r.name }}</span>
+            @if (r.state) { <orr-state [state]="r.state" /> }
+            <span class="o-changes__name" [attr.title]="r.state ? r.path + ' · ' + stateName(r.state) : r.path">{{ r.name }}</span>
             @if (mode() === 'flat') {
               @if (r.state === 'R' && r.file?.from) {
                 <span class="o-changes__dir o-changes__dir--from">← {{ r.file.from }}</span>

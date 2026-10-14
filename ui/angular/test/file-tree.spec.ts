@@ -45,6 +45,12 @@ describe("fileRows", () => {
     expect(rows[2]).toMatchObject({ name: "retry-design.md", dir: "docs/webhooks" });
   });
 
+  it("an unchanged file (status \"\") carries no letter, and does not colour its folder (a file browser)", () => {
+    const rows = fileRows([{ path: "src/a.ts", status: "" }, { path: "src/b.ts", status: "A" }, { path: "lib/c.ts", status: "" }], "tree");
+    expect(rows.map((r) => [r.path, r.state])).toEqual([["lib", ""], ["lib/c.ts", ""], ["src", "A"], ["src/a.ts", ""], ["src/b.ts", "A"]]);
+    expect(fileRows([{ path: "x.ts" }])[0]!.state).toBe("M");
+  });
+
   it("fileOrder walks files as the list shows them", () => {
     expect(fileOrder(FILES, "tree")).toEqual(["docs/webhooks/retry-design.md", "src/webhooks/retry.ts", "src/webhooks/stripe.ts", "src/old.ts", "README.md"]);
     expect(fileOrder(FILES, "flat")).toEqual(FILES.map((f) => f.path));

@@ -19,6 +19,10 @@ import { OrrIconComponent } from "../icon/icon.component";
 @Directive({ selector: "[orrDialogActions]", standalone: true })
 export class OrrDialogActionsDirective {}
 
+/** Marks content drawn inline after the dialog title, on its row (e.g. the file and position of a review). */
+@Directive({ selector: "[orrDialogTitle]", standalone: true })
+export class OrrDialogTitleDirective {}
+
 /** Marks content for the dialog / sheet foot (the actions row, right-aligned). */
 @Directive({ selector: "[orrDialogFoot]", standalone: true })
 export class OrrDialogFootDirective {}
@@ -56,7 +60,14 @@ export type DialogCloseReason = "button";
             <span class="o-dialog__ico" [class.o-dialog__ico--danger]="tone() === 'danger'"><orr-icon [name]="i" size="sm" /></span>
           }
           <span style="flex:1;min-width:0;display:flex;flex-direction:column">
-            <span class="o-dialog__title" [id]="titleId">{{ heading() }}</span>
+            @if (inline().length) {
+              <span style="display:flex;align-items:baseline;gap:var(--sp-4);min-width:0;white-space:nowrap">
+                <span class="o-dialog__title" style="flex:none" [id]="titleId">{{ heading() }}</span>
+                <ng-content select="[orrDialogTitle]" />
+              </span>
+            } @else {
+              <span class="o-dialog__title" [id]="titleId">{{ heading() }}</span>
+            }
             @if (sub()) { <span class="o-dialog__sub">{{ sub() }}</span> }
           </span>
           <ng-content select="[orrDialogActions]" />
@@ -84,6 +95,7 @@ export class OrrDialogShellComponent {
   readonly closed = output<DialogCloseReason>();
 
   protected readonly foot = contentChildren(OrrDialogFootDirective);
+  protected readonly inline = contentChildren(OrrDialogTitleDirective);
   protected readonly titleId = `orr-dialog-title-${(dialogSeq += 1)}`;
   private readonly ref = inject(KjDialogRef, { optional: true });
 

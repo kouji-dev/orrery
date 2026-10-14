@@ -127,7 +127,7 @@ describe("orr-changes-panel", () => {
     host.state.set("expanded");
     host.selected.set("assets/logo.png");
     fixture.detectChanges();
-    const labels = () => [...el.querySelectorAll(".orr-cp__diff-head kj-button")].map((b) => b.textContent!.trim());
+    const labels = () => [...el.querySelectorAll(".orr-cp__diff-head button")].map((b) => b.textContent!.trim());
     expect(labels()).toContain("Open file");
     host.openable.set(false);
     host.emptyText.set("No diff of this file reached this screen");
@@ -218,7 +218,8 @@ describe("orr-changes-expand", () => {
     const { el } = mountExpand();
     expect(el.querySelector(".o-dialog")!.classList).toContain("o-dialog--xl");
     expect(el.querySelector(".o-dialog__title")!.textContent).toBe("Review · x");
-    expect(el.querySelector(".o-dialog__sub")!.textContent).toBe("src/a.ts · file 2 of 3 · change 1 of 1");
+    expect(el.querySelector("[data-testid=expand-path]")!.textContent).toBe("src/a.ts");
+    expect(el.querySelector("[data-testid=expand-pos]")!.textContent).toBe("file 2 of 3 · change 1 of 1");
     expect(el.querySelector(".orr-expand orr-filetree")).not.toBeNull();
     expect(el.querySelectorAll(".orr-expand orr-diff .o-diff__fold")).toHaveLength(0);
     expect(el.querySelector('orr-diff [data-current="1"]')!.textContent).toContain("line 3");
@@ -229,7 +230,8 @@ describe("orr-changes-expand", () => {
     press(el.querySelector("orr-diff")!, "n");
     fixture.detectChanges();
     expect(review.current()!.path).toBe("src/b.ts");
-    expect(el.querySelector(".o-dialog__sub")!.textContent).toBe("src/b.ts · file 3 of 3 · change 1 of 2");
+    expect(el.querySelector("[data-testid=expand-path]")!.textContent).toBe("src/b.ts");
+    expect(el.querySelector("[data-testid=expand-pos]")!.textContent).toBe("file 3 of 3 · change 1 of 2");
     expect(el.querySelector('orr-diff [data-current="1"]')!.textContent).toContain("line 5");
     press(el, "]");
     fixture.detectChanges();
