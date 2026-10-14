@@ -164,7 +164,9 @@
 .o-dialog {
   position: relative;
   display: flex; flex-direction: column;
-  width: 600px; max-width: calc(100% - 32px); max-height: calc(100% - 48px);
+  /* viewport-relative: inside kouji's overlay the parent is the shrink-wrapped panel host, so a % cap
+     resolved against the dialog's own width and took 32px off every size (md came out 568) */
+  width: 600px; max-width: calc(100vw - 32px); max-height: calc(100vh - 48px);
   background: var(--panel);
   color: var(--ink);
   border: 1px solid var(--hair-2);
@@ -173,6 +175,7 @@
   overflow: hidden;
   animation: o-rise var(--dur-enter) var(--ease);
 }
+.o-scrim > .o-dialog { max-width: calc(100% - 32px); max-height: calc(100% - 48px); } /* framed (canvas, .o-sheet-host): cap to the scrim */
 .o-dialog--sm { width: 480px; }
 .o-dialog--md { width: 600px; }
 .o-dialog--lg { width: 880px; }
