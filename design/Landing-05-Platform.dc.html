@@ -1,0 +1,978 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orrery landing — Platform</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="system/tokens.css">
+<link rel="stylesheet" href="system/base.css">
+<link rel="stylesheet" href="system/layout.css">
+<link rel="stylesheet" href="system/components.css">
+<script src="system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+:where(.pg-d){ --sp-section: calc(var(--sp-11) * 3); --wrap: 1120px; }
+:where(.pg-d) img.shot-l{ display: none; }
+:where(.pg-d) img.shot-d{ display: block; }
+:where(.pg-d) *, :where(.pg-d) *::before, :where(.pg-d) *::after{ box-sizing: border-box; }
+:where(.pg-d){ scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+:where(.pg-d){
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: var(--fw-normal) var(--fs-body)/1.6 var(--font-ui);
+  -webkit-font-smoothing: antialiased; overflow-x: hidden;
+}
+:where(.pg-d) img{ max-width: 100%; height: auto; }
+:where(.pg-d) a{ color: var(--accent-ink); text-underline-offset: 3px; }
+:where(.pg-d) a:hover{ text-decoration-thickness: 2px; }
+:where(.pg-d) :focus-visible{ outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+:where(.pg-d) h1, :where(.pg-d) h2, :where(.pg-d) h3{ font-weight: var(--fw-medium); line-height: 1.2; margin: 0; letter-spacing: -0.01em; }
+:where(.pg-d) p{ margin: 0; }
+:where(.pg-d) .wrap{ max-width: var(--wrap); margin: 0 auto; padding: 0 var(--sp-7); }
+:where(.pg-d) .draft-bar{ justify-content: center; text-align: center; }
+:where(.pg-d) .nav{ position: relative; z-index: 10; background: color-mix(in oklch, var(--bg), transparent 8%); backdrop-filter: blur(10px); border-bottom: 1px solid var(--hair); }
+:where(.pg-d) .nav .wrap{ display: flex; align-items: center; gap: var(--sp-7); height: 56px; }
+:where(.pg-d) .brand{ display: flex; align-items: center; gap: var(--sp-4); color: var(--ink); text-decoration: none; font-weight: var(--fw-medium); font-size: var(--fs-md); }
+:where(.pg-d) .brand img{ width: 26px; height: 26px; border-radius: var(--r-sm); }
+:where(.pg-d) .nav-links{ display: flex; gap: var(--sp-7); margin-left: auto; }
+:where(.pg-d) .nav-links a{ color: var(--ink-2); text-decoration: none; font-size: var(--fs-xs); }
+:where(.pg-d) .nav-links a:hover{ color: var(--ink); }
+:where(.pg-d) .theme-btn svg{ width: 16px; height: 16px; }
+:where(.pg-d) section{ padding: var(--sp-section) 0 0; scroll-margin-top: 64px; }
+:where(.pg-d) .kicker{ display: block; color: var(--ink-3); font: var(--fw-strong) var(--fs-badge)/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; margin-bottom: var(--sp-6); }
+:where(.pg-d) .h2{ font-size: 40px; max-width: 22ch; }
+:where(.pg-d) .lead{ color: var(--ink-2); font-size: var(--fs-md); max-width: 62ch; margin-top: var(--sp-7); }
+:where(.pg-d) .grid{ display: grid; gap: var(--sp-7); }
+:where(.pg-d) .g3{ grid-template-columns: repeat(3, minmax(0, 1fr)); }
+:where(.pg-d) .g2{ grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:where(.pg-d) .card{ display: block; padding: var(--sp-9); background: var(--panel-2); font-size: var(--fs-body); line-height: 1.6; }
+:where(.pg-d) .card h3{ font-size: var(--fs-lg); margin-bottom: var(--sp-4); }
+:where(.pg-d) .card p{ color: var(--ink-2); }
+:where(.pg-d) .card .tag{ display: inline-block; margin-bottom: var(--sp-6); font: var(--fw-strong) var(--fs-badge)/1 var(--font-mono); color: var(--ink-3); letter-spacing: .06em; text-transform: uppercase; }
+:where(.pg-d) .card a.more{ display: inline-block; margin-top: var(--sp-7); font-size: var(--fs-xs); }
+:where(.pg-d) .hero{ padding: calc(var(--sp-11) * 2.5) 0 0; }
+:where(.pg-d) .hero h1{ font-size: 60px; max-width: 17ch; letter-spacing: -0.02em; }
+:where(.pg-d) .hero h1 em{ font-style: normal; color: var(--accent-ink); }
+:where(.pg-d) .hero .lead{ font-size: var(--fs-lg); }
+:where(.pg-d) .hero .ctas{ display: flex; flex-wrap: wrap; gap: var(--sp-6); margin-top: var(--sp-10); }
+:where(.pg-d) .hero .products{ margin-top: calc(var(--sp-11) * 2); }
+:where(.pg-d) .product .o-dot{ margin-right: var(--sp-4); }
+:where(.pg-d) .d-live{ --d: var(--sem-live); }
+:where(.pg-d) .d-add{ --d: var(--sem-add); }
+:where(.pg-d) .d-attn{ --d: var(--sem-attn); }
+:where(.pg-d) .map{ margin-top: var(--sp-11); background: var(--panel-2); border: 1px solid var(--hair); border-radius: var(--r-lg); padding: var(--sp-9); }
+:where(.pg-d) .map svg{ display: block; width: 100%; height: auto; }
+:where(.pg-d) .map .narrow{ display: none; max-width: 400px; margin: 0 auto; }
+:where(.pg-d) .map .box{ fill: var(--panel); stroke: var(--hair-2); stroke-width: 1; }
+:where(.pg-d) .map .box.hot{ fill: var(--ui-sel); stroke: var(--ui-line); }
+:where(.pg-d) .map .grp{ fill: none; stroke: var(--hair-2); stroke-dasharray: 3 4; }
+:where(.pg-d) .map .t{ fill: var(--ink); font: var(--fw-medium) 14px var(--font-ui); }
+:where(.pg-d) .map .s{ fill: var(--ink-3); font: 11.5px var(--font-ui); }
+:where(.pg-d) .map .g{ fill: var(--ink-3); font: var(--fw-strong) 10.5px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+:where(.pg-d) .map .e{ stroke: var(--ink-3); stroke-width: 1.3; fill: none; }
+:where(.pg-d) .map .e.acc{ stroke: var(--accent); stroke-width: 1.6; }
+:where(.pg-d) .map .e.dash{ stroke-dasharray: 5 4; }
+:where(.pg-d) .map .lbl{ fill: var(--ink-2); font: 11px var(--font-mono); }
+:where(.pg-d) .map .arrow{ fill: var(--ink-3); }
+:where(.pg-d) .map .arrow.acc{ fill: var(--accent); }
+:where(.pg-d) .steps{ margin-top: var(--sp-9); counter-reset: s; }
+:where(.pg-d) .steps li{ list-style: none; position: relative; padding-left: var(--sp-11); color: var(--ink-2); }
+:where(.pg-d) .steps li::before{ counter-increment: s; content: counter(s); position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%; background: var(--panel-3); border: 1px solid var(--hair-2); color: var(--ink); font: var(--fw-strong) var(--fs-badge)/20px var(--font-mono); text-align: center; }
+:where(.pg-d) .steps strong{ color: var(--ink); font-weight: var(--fw-medium); }
+:where(.pg-d) .steps{ padding: 0; margin-bottom: 0; display: grid; gap: var(--sp-7); }
+:where(.pg-d) .levels{ display: flex; flex-wrap: wrap; gap: var(--sp-4); margin-top: var(--sp-9); padding: 0; }
+:where(.pg-d) .levels li{ list-style: none; }
+:where(.pg-d) .levels li.loop{ border-color: var(--ui-line); background: var(--ui-sel); color: var(--ink); }
+:where(.pg-d) .install{ margin-top: var(--sp-9); display: grid; gap: var(--sp-6); }
+:where(.pg-d) .cmd{ display: flex; align-items: center; gap: var(--sp-6); background: var(--panel); border: 1px solid var(--hair); border-radius: var(--r-md); padding: var(--sp-5) var(--sp-5) var(--sp-5) var(--sp-7); min-width: 0; }
+:where(.pg-d) .cmd .os{ flex: none; width: 92px; color: var(--ink-3); font-size: var(--fs-meta); }
+:where(.pg-d) .cmd code{ flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; color: var(--ink); font-size: var(--fs-xs); padding: var(--sp-2) 0; border: 0; background: none; }
+:where(.pg-d) .cmd code::before{ content: "$ "; color: var(--ink-4); }
+:where(.pg-d) .cmd .copy{ flex: none; }
+:where(.pg-d) .note{ color: var(--ink-3); font-size: var(--fs-meta); margin-top: var(--sp-6); }
+:where(.pg-d) .feature{ display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--sp-11); align-items: center; margin-top: calc(var(--sp-11) * 1.5); }
+:where(.pg-d) .feature.flip{ grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+:where(.pg-d) .feature.flip .copy-col{ order: 2; }
+:where(.pg-d) .feature h3{ font-size: var(--fs-xl); margin-bottom: var(--sp-6); }
+:where(.pg-d) .feature p{ color: var(--ink-2); }
+:where(.pg-d) .feature ul{ padding-left: var(--sp-9); color: var(--ink-2); margin: var(--sp-6) 0 0; }
+:where(.pg-d) .feature li{ margin-top: var(--sp-3); }
+:where(.pg-d) figure{ margin: 0; }
+:where(.pg-d) .frame{ border: 1px solid var(--hair-2); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow); background: var(--panel); }
+:where(.pg-d) .frame img{ width: 100%; }
+:where(.pg-d) figcaption{ color: var(--ink-3); font-size: var(--fs-meta); margin-top: var(--sp-5); }
+:where(.pg-d) .phones{ display: flex; gap: var(--sp-7); justify-content: center; }
+:where(.pg-d) .phones .frame{ width: min(240px, 46%); border-radius: var(--r-xl); }
+:where(.pg-d) .tbl{ width: 100%; border-collapse: collapse; margin-top: var(--sp-9); font-size: var(--fs-xs); }
+:where(.pg-d) .tbl th, :where(.pg-d) .tbl td{ text-align: left; padding: var(--sp-6) var(--sp-7); border-bottom: 1px solid var(--hair); vertical-align: top; }
+:where(.pg-d) .tbl thead th{ color: var(--ink-3); font: var(--fw-strong) var(--fs-badge)/1.4 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+:where(.pg-d) .tbl tbody th{ font-weight: var(--fw-medium); color: var(--ink); width: 22%; }
+:where(.pg-d) .tbl td{ color: var(--ink-2); }
+:where(.pg-d) .tbl-wrap{ overflow-x: auto; }
+:where(.pg-d) .price{ font: var(--fw-medium) var(--fs-xl)/1.1 var(--font-mono); color: var(--ink); margin: var(--sp-6) 0 var(--sp-3); }
+:where(.pg-d) .price small{ font-size: var(--fs-xs); color: var(--ink-3); font-weight: var(--fw-normal); }
+:where(.pg-d) .specs{ color: var(--ink-3); font: var(--fs-meta) var(--font-mono); }
+:where(.pg-d) footer{ margin-top: var(--sp-section); border-top: 1px solid var(--hair); padding: var(--sp-11) 0; color: var(--ink-3); font-size: var(--fs-meta); }
+:where(.pg-d) footer .wrap{ display: flex; flex-wrap: wrap; gap: var(--sp-9); justify-content: space-between; align-items: flex-start; }
+:where(.pg-d) footer nav{ display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-9); }
+:where(.pg-d) footer nav div{ display: grid; gap: var(--sp-3); align-content: start; }
+:where(.pg-d) footer nav b{ color: var(--ink-2); font-weight: var(--fw-medium); }
+:where(.pg-d) footer a{ color: var(--ink-3); text-decoration: none; }
+:where(.pg-d) footer a:hover{ color: var(--ink); text-decoration: underline; }
+:where(.pg-m){ --sp-section: calc(var(--sp-11) * 3); --wrap: 1120px; }
+:where(.pg-m) img.shot-l{ display: none; }
+:where(.pg-m) img.shot-d{ display: block; }
+:where(.pg-m) *, :where(.pg-m) *::before, :where(.pg-m) *::after{ box-sizing: border-box; }
+:where(.pg-m){ scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+:where(.pg-m){
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: var(--fw-normal) var(--fs-body)/1.6 var(--font-ui);
+  -webkit-font-smoothing: antialiased; overflow-x: hidden;
+}
+:where(.pg-m) img{ max-width: 100%; height: auto; }
+:where(.pg-m) a{ color: var(--accent-ink); text-underline-offset: 3px; }
+:where(.pg-m) a:hover{ text-decoration-thickness: 2px; }
+:where(.pg-m) :focus-visible{ outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+:where(.pg-m) h1, :where(.pg-m) h2, :where(.pg-m) h3{ font-weight: var(--fw-medium); line-height: 1.2; margin: 0; letter-spacing: -0.01em; }
+:where(.pg-m) p{ margin: 0; }
+:where(.pg-m) .wrap{ max-width: var(--wrap); margin: 0 auto; padding: 0 var(--sp-7); }
+:where(.pg-m) .draft-bar{ justify-content: center; text-align: center; }
+:where(.pg-m) .nav{ position: relative; z-index: 10; background: color-mix(in oklch, var(--bg), transparent 8%); backdrop-filter: blur(10px); border-bottom: 1px solid var(--hair); }
+:where(.pg-m) .nav .wrap{ display: flex; align-items: center; gap: var(--sp-7); height: 56px; }
+:where(.pg-m) .brand{ display: flex; align-items: center; gap: var(--sp-4); color: var(--ink); text-decoration: none; font-weight: var(--fw-medium); font-size: var(--fs-md); }
+:where(.pg-m) .brand img{ width: 26px; height: 26px; border-radius: var(--r-sm); }
+:where(.pg-m) .nav-links{ display: flex; gap: var(--sp-7); margin-left: auto; }
+:where(.pg-m) .nav-links a{ color: var(--ink-2); text-decoration: none; font-size: var(--fs-xs); }
+:where(.pg-m) .nav-links a:hover{ color: var(--ink); }
+:where(.pg-m) .theme-btn svg{ width: 16px; height: 16px; }
+:where(.pg-m) .nav-links{ display: none; }
+:where(.pg-m) .theme-btn{ margin-left: auto; }
+:where(.pg-m) section{ padding: var(--sp-section) 0 0; scroll-margin-top: 64px; }
+:where(.pg-m) .kicker{ display: block; color: var(--ink-3); font: var(--fw-strong) var(--fs-badge)/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; margin-bottom: var(--sp-6); }
+:where(.pg-m) .h2{ font-size: var(--fs-xl); max-width: 22ch; }
+:where(.pg-m) .lead{ color: var(--ink-2); font-size: var(--fs-md); max-width: 62ch; margin-top: var(--sp-7); }
+:where(.pg-m) .grid{ display: grid; gap: var(--sp-7); }
+:where(.pg-m) .g3{ grid-template-columns: repeat(3, minmax(0, 1fr)); }
+:where(.pg-m) .g2{ grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:where(.pg-m) .g3{ grid-template-columns: 1fr; }
+:where(.pg-m) .g2{ grid-template-columns: 1fr; }
+:where(.pg-m) .card{ display: block; padding: var(--sp-9); background: var(--panel-2); font-size: var(--fs-body); line-height: 1.6; }
+:where(.pg-m) .card h3{ font-size: var(--fs-lg); margin-bottom: var(--sp-4); }
+:where(.pg-m) .card p{ color: var(--ink-2); }
+:where(.pg-m) .card .tag{ display: inline-block; margin-bottom: var(--sp-6); font: var(--fw-strong) var(--fs-badge)/1 var(--font-mono); color: var(--ink-3); letter-spacing: .06em; text-transform: uppercase; }
+:where(.pg-m) .card a.more{ display: inline-block; margin-top: var(--sp-7); font-size: var(--fs-xs); }
+:where(.pg-m) .hero{ padding: calc(var(--sp-11) * 2.5) 0 0; }
+:where(.pg-m) .hero h1{ font-size: 34px; max-width: 17ch; letter-spacing: -0.02em; }
+:where(.pg-m) .hero h1 em{ font-style: normal; color: var(--accent-ink); }
+:where(.pg-m) .hero .lead{ font-size: var(--fs-sm); }
+:where(.pg-m) .hero .ctas{ display: flex; flex-wrap: wrap; gap: var(--sp-6); margin-top: var(--sp-10); }
+:where(.pg-m) .hero .products{ margin-top: calc(var(--sp-11) * 2); }
+:where(.pg-m) .product .o-dot{ margin-right: var(--sp-4); }
+:where(.pg-m) .d-live{ --d: var(--sem-live); }
+:where(.pg-m) .d-add{ --d: var(--sem-add); }
+:where(.pg-m) .d-attn{ --d: var(--sem-attn); }
+:where(.pg-m) .map{ margin-top: var(--sp-11); background: var(--panel-2); border: 1px solid var(--hair); border-radius: var(--r-lg); padding: var(--sp-9); }
+:where(.pg-m) .map svg{ display: block; width: 100%; height: auto; }
+:where(.pg-m) .map .narrow{ display: none; max-width: 400px; margin: 0 auto; }
+:where(.pg-m) .map .wide{ display: none; }
+:where(.pg-m) .map .narrow{ display: block; }
+:where(.pg-m) .map{ padding: var(--sp-6); }
+:where(.pg-m) .map .box{ fill: var(--panel); stroke: var(--hair-2); stroke-width: 1; }
+:where(.pg-m) .map .box.hot{ fill: var(--ui-sel); stroke: var(--ui-line); }
+:where(.pg-m) .map .grp{ fill: none; stroke: var(--hair-2); stroke-dasharray: 3 4; }
+:where(.pg-m) .map .t{ fill: var(--ink); font: var(--fw-medium) 14px var(--font-ui); }
+:where(.pg-m) .map .s{ fill: var(--ink-3); font: 11.5px var(--font-ui); }
+:where(.pg-m) .map .g{ fill: var(--ink-3); font: var(--fw-strong) 10.5px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+:where(.pg-m) .map .e{ stroke: var(--ink-3); stroke-width: 1.3; fill: none; }
+:where(.pg-m) .map .e.acc{ stroke: var(--accent); stroke-width: 1.6; }
+:where(.pg-m) .map .e.dash{ stroke-dasharray: 5 4; }
+:where(.pg-m) .map .lbl{ fill: var(--ink-2); font: 11px var(--font-mono); }
+:where(.pg-m) .map .arrow{ fill: var(--ink-3); }
+:where(.pg-m) .map .arrow.acc{ fill: var(--accent); }
+:where(.pg-m) .steps{ margin-top: var(--sp-9); counter-reset: s; }
+:where(.pg-m) .steps li{ list-style: none; position: relative; padding-left: var(--sp-11); color: var(--ink-2); }
+:where(.pg-m) .steps li::before{ counter-increment: s; content: counter(s); position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%; background: var(--panel-3); border: 1px solid var(--hair-2); color: var(--ink); font: var(--fw-strong) var(--fs-badge)/20px var(--font-mono); text-align: center; }
+:where(.pg-m) .steps strong{ color: var(--ink); font-weight: var(--fw-medium); }
+:where(.pg-m) .steps{ padding: 0; margin-bottom: 0; display: grid; gap: var(--sp-7); }
+:where(.pg-m) .levels{ display: flex; flex-wrap: wrap; gap: var(--sp-4); margin-top: var(--sp-9); padding: 0; }
+:where(.pg-m) .levels li{ list-style: none; }
+:where(.pg-m) .levels li.loop{ border-color: var(--ui-line); background: var(--ui-sel); color: var(--ink); }
+:where(.pg-m) .install{ margin-top: var(--sp-9); display: grid; gap: var(--sp-6); }
+:where(.pg-m) .cmd{ display: flex; align-items: center; gap: var(--sp-6); background: var(--panel); border: 1px solid var(--hair); border-radius: var(--r-md); padding: var(--sp-5) var(--sp-5) var(--sp-5) var(--sp-7); min-width: 0; }
+:where(.pg-m) .cmd .os{ flex: none; width: 92px; color: var(--ink-3); font-size: var(--fs-meta); }
+:where(.pg-m) .cmd code{ flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; color: var(--ink); font-size: var(--fs-xs); padding: var(--sp-2) 0; border: 0; background: none; }
+:where(.pg-m) .cmd code::before{ content: "$ "; color: var(--ink-4); }
+:where(.pg-m) .cmd .copy{ flex: none; }
+:where(.pg-m) .cmd{ flex-wrap: wrap; }
+:where(.pg-m) .cmd .os{ width: 100%; }
+:where(.pg-m) .cmd code{ flex-basis: calc(100% - 80px); }
+:where(.pg-m) .note{ color: var(--ink-3); font-size: var(--fs-meta); margin-top: var(--sp-6); }
+:where(.pg-m) .feature{ display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--sp-11); align-items: center; margin-top: calc(var(--sp-11) * 1.5); }
+:where(.pg-m) .feature.flip{ grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+:where(.pg-m) .feature.flip .copy-col{ order: 2; }
+:where(.pg-m) .feature, :where(.pg-m) .feature.flip{ grid-template-columns: 1fr; gap: var(--sp-9); }
+:where(.pg-m) .feature.flip .copy-col{ order: 0; }
+:where(.pg-m) .feature h3{ font-size: var(--fs-xl); margin-bottom: var(--sp-6); }
+:where(.pg-m) .feature p{ color: var(--ink-2); }
+:where(.pg-m) .feature ul{ padding-left: var(--sp-9); color: var(--ink-2); margin: var(--sp-6) 0 0; }
+:where(.pg-m) .feature li{ margin-top: var(--sp-3); }
+:where(.pg-m) figure{ margin: 0; }
+:where(.pg-m) .frame{ border: 1px solid var(--hair-2); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow); background: var(--panel); }
+:where(.pg-m) .frame img{ width: 100%; }
+:where(.pg-m) figcaption{ color: var(--ink-3); font-size: var(--fs-meta); margin-top: var(--sp-5); }
+:where(.pg-m) .phones{ display: flex; gap: var(--sp-7); justify-content: center; }
+:where(.pg-m) .phones .frame{ width: min(240px, 46%); border-radius: var(--r-xl); }
+:where(.pg-m) .tbl{ width: 100%; border-collapse: collapse; margin-top: var(--sp-9); font-size: var(--fs-xs); }
+:where(.pg-m) .tbl th, :where(.pg-m) .tbl td{ text-align: left; padding: var(--sp-6) var(--sp-7); border-bottom: 1px solid var(--hair); vertical-align: top; }
+:where(.pg-m) .tbl thead th{ color: var(--ink-3); font: var(--fw-strong) var(--fs-badge)/1.4 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+:where(.pg-m) .tbl tbody th{ font-weight: var(--fw-medium); color: var(--ink); width: 22%; }
+:where(.pg-m) .tbl td{ color: var(--ink-2); }
+:where(.pg-m) .tbl-wrap{ overflow-x: auto; }
+:where(.pg-m) .tbl thead{ display: none; }
+:where(.pg-m) .tbl tr{ display: block; border-bottom: 1px solid var(--hair); padding: var(--sp-6) 0; }
+:where(.pg-m) .tbl th, :where(.pg-m) .tbl td{ display: block; border: 0; padding: var(--sp-2) 0; width: auto; }
+:where(.pg-m) .tbl td::before{ content: attr(data-h) " — "; color: var(--ink-3); }
+:where(.pg-m) .price{ font: var(--fw-medium) var(--fs-xl)/1.1 var(--font-mono); color: var(--ink); margin: var(--sp-6) 0 var(--sp-3); }
+:where(.pg-m) .price small{ font-size: var(--fs-xs); color: var(--ink-3); font-weight: var(--fw-normal); }
+:where(.pg-m) .specs{ color: var(--ink-3); font: var(--fs-meta) var(--font-mono); }
+:where(.pg-m) footer{ margin-top: var(--sp-section); border-top: 1px solid var(--hair); padding: var(--sp-11) 0; color: var(--ink-3); font-size: var(--fs-meta); }
+:where(.pg-m) footer .wrap{ display: flex; flex-wrap: wrap; gap: var(--sp-9); justify-content: space-between; align-items: flex-start; }
+:where(.pg-m) footer nav{ display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-9); }
+:where(.pg-m) footer nav div{ display: grid; gap: var(--sp-3); align-content: start; }
+:where(.pg-m) footer nav b{ color: var(--ink-2); font-weight: var(--fw-medium); }
+:where(.pg-m) footer a{ color: var(--ink-3); text-decoration: none; }
+:where(.pg-m) footer a:hover{ color: var(--ink); text-decoration: underline; }
+.pg-d, .pg-m{overflow:hidden;position:absolute;top:0}
+.pg-d{left:0;width:1440px}
+.pg-m{left:1520px;width:390px}
+</style>
+</helmet>
+<div style="width: 1910px; min-height: 10230px; position: relative; background: var(--bg)">
+<div class="pg-d">
+
+<div class="draft-bar o-banner o-banner--warn o-banner--flat" role="note"><span class="o-banner__body"><strong>Draft</strong> The platform landing, for review. The live site is at <a href="../">orrery.kouji.dev</a>.</span></div>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="landing-platform/mark.svg" alt="" width="26" height="26">Orrery</a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a href="#harness">Harness</a>
+      <a href="#ade">ADE</a>
+      <a href="#cloud">Cloud</a>
+      <a href="#hosting">Self-host</a>
+      <a href="#pricing">Pricing</a>
+    </nav>
+    <button class="theme-btn o-btn o-btn--outline o-btn--icon" id="themeBtn" type="button" aria-label="Switch theme">
+      <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="main">
+<!-- ============ HERO ============ -->
+<section class="hero" id="top">
+  <div class="wrap">
+    <span class="kicker">The harness creator that runs anywhere</span>
+    <h1>One daemon on every machine. <em>Every screen</em> answers it.</h1>
+    <p class="lead">Build an agent harness once and shape it at every level, down to the loop itself. Run it on your PC, a server or a cloud instance: each runs the same <code>orrery node</code>. Follow a session and answer it from the terminal, the desktop app, the browser or your phone. The first answer wins, everywhere.</p>
+    <div class="ctas">
+      <a class="o-btn o-btn--default o-btn--lg" href="#harness">Install the harness</a>
+      <a class="o-btn o-btn--outline o-btn--lg" href="#how">How it works</a>
+    </div>
+
+    <div class="grid g3 products">
+      <article class="o-card card product">
+        <span class="tag"><span class="o-dot d-live"></span>Orrery Harness</span>
+        <h3>The runtime</h3>
+        <p>The <code>orrery</code> CLI, the node daemon and the TUI. A harness you customize at every level; the built-in one is only the default assembly.</p>
+        <a class="more" href="#harness">Harness →</a>
+      </article>
+      <article class="o-card card product">
+        <span class="tag"><span class="o-dot d-add"></span>Orrery ADE</span>
+        <h3>The desktop app</h3>
+        <p>Every agent on one rail: Claude Code, Codex and pi in terminals, harness sessions in a chat, each on its own worktree. What waits on you, in one list.</p>
+        <a class="more" href="#ade">ADE →</a>
+      </article>
+      <article class="o-card card product">
+        <span class="tag"><span class="o-dot d-attn"></span>Orrery Cloud</span>
+        <h3>The control plane</h3>
+        <p>The web app and the phone: your machines, sessions, providers and extensions in one place, and cloud instances when you want a machine that stays on.</p>
+        <a class="more" href="#cloud">Cloud →</a>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ============ HOW IT WORKS ============ -->
+<section id="how">
+  <div class="wrap">
+    <span class="kicker">How it works</span>
+    <h2 class="h2">Node, relay, control plane.</h2>
+    <p class="lead">Machines are added, never special. Each one runs the node and dials out to the relay; no machine opens an inbound port. The relay joins every client to the session's stream and carries nothing else. The control plane, which is also the web app, knows your machines and creates new ones.</p>
+
+    <figure class="map" aria-labelledby="mapcap">
+      <!-- Wide map: docs/architecture.md "The picture" -->
+      <svg class="wide" viewBox="0 0 960 420" role="img" aria-labelledby="mapTitle mapDesc">
+        <title id="mapTitle">The Orrery platform</title>
+        <desc id="mapDesc">Machines (a cloud instance, your PC, any machine you connect) dial out to the relay. The control plane provisions cloud instances, syncs their configuration and tells the relay who is online. The relay carries one AG-UI session stream to every client: phone, web app, ADE and TUI. The control plane pushes "session needs you" to the phone.</desc>
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow" d="M0 0L10 5L0 10z"/></marker>
+          <marker id="aha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow acc" d="M0 0L10 5L0 10z"/></marker>
+        </defs>
+        <!-- groups -->
+        <rect class="grp" x="8" y="96" width="254" height="300" rx="14"/>
+        <text class="g" x="24" y="120">Machines · same node</text>
+        <rect class="grp" x="336" y="20" width="288" height="376" rx="14"/>
+        <text class="g" x="352" y="44">Orrery Cloud</text>
+        <rect class="grp" x="698" y="20" width="254" height="376" rx="14"/>
+        <text class="g" x="714" y="44">Clients · same SDK</text>
+        <!-- machines -->
+        <rect class="box" x="24" y="136" width="222" height="62" rx="9"/><text class="t" x="40" y="162">Cloud instance</text><text class="s" x="40" y="182">a VPS we provision, monthly</text>
+        <rect class="box" x="24" y="216" width="222" height="62" rx="9"/><text class="t" x="40" y="242">Your PC</text><text class="s" x="40" y="262">orrery node</text>
+        <rect class="box" x="24" y="296" width="222" height="62" rx="9"/><text class="t" x="40" y="322">Any machine</text><text class="s" x="40" y="342">a server, a friend's box</text>
+        <!-- cloud -->
+        <rect class="box" x="352" y="60" width="256" height="112" rx="9"/><text class="t" x="368" y="88">Control plane = web app</text>
+        <text class="s" x="368" y="110">accounts · machines · provisioner</text><text class="s" x="368" y="128">extensions · agents · config sync</text><text class="s" x="368" y="146">push · chat</text>
+        <rect class="box hot" x="352" y="250" width="256" height="92" rx="9"/><text class="t" x="368" y="278">Relay</text>
+        <text class="s" x="368" y="300">routes sessions over TLS</text><text class="s" x="368" y="318">carries the stream, nothing else</text>
+        <!-- clients -->
+        <rect class="box" x="714" y="60" width="222" height="52" rx="9"/><text class="t" x="730" y="82">Phone</text><text class="s" x="730" y="100">the web app as a PWA</text>
+        <rect class="box" x="714" y="130" width="222" height="52" rx="9"/><text class="t" x="730" y="152">Web app</text><text class="s" x="730" y="170">chat, machines, sessions</text>
+        <rect class="box" x="714" y="236" width="222" height="52" rx="9"/><text class="t" x="730" y="258">ADE</text><text class="s" x="730" y="276">chat + terminals</text>
+        <rect class="box" x="714" y="306" width="222" height="52" rx="9"/><text class="t" x="730" y="328">TUI</text><text class="s" x="730" y="346">ratatui · Ink</text>
+        <!-- machines dial out -->
+        <path class="e" d="M246 167 C 300 167, 300 284, 350 284" marker-end="url(#ah)"/>
+        <path class="e" d="M246 247 C 300 247, 300 296, 350 296" marker-end="url(#ah)"/>
+        <path class="e" d="M246 327 C 300 327, 300 308, 350 308" marker-end="url(#ah)"/>
+        <text class="lbl" x="299" y="412" text-anchor="middle">dials out</text>
+        <!-- control plane provisions -->
+        <path class="e dash" d="M352 100 C 300 100, 290 150, 248 152" marker-end="url(#ah)"/>
+        <text class="lbl" x="282" y="66" text-anchor="middle">provisions</text>
+        <text class="lbl" x="282" y="80" text-anchor="middle">syncs config</text>
+        <!-- control plane <-> relay -->
+        <path class="e" d="M480 174 V 248" marker-start="url(#ah)" marker-end="url(#ah)"/>
+        <text class="lbl" x="490" y="215">who is online</text>
+        <!-- relay -> clients -->
+        <path class="e acc" d="M608 290 C 660 290, 660 262, 712 262" marker-start="url(#aha)" marker-end="url(#aha)"/>
+        <path class="e acc" d="M608 302 C 660 302, 660 332, 712 332" marker-start="url(#aha)" marker-end="url(#aha)"/>
+        <path class="e acc" d="M608 278 C 670 278, 650 156, 712 156" marker-start="url(#aha)" marker-end="url(#aha)"/>
+        <path class="e acc" d="M608 268 C 680 268, 640 92, 712 92" marker-start="url(#aha)" marker-end="url(#aha)"/>
+        <text class="lbl" x="480" y="372" text-anchor="middle">AG-UI · one session, all clients</text>
+        <!-- push -->
+        <path class="e dash" d="M608 78 C 650 78, 670 76, 712 76" marker-end="url(#ah)"/>
+        <text class="lbl" x="660" y="68" text-anchor="middle">push</text>
+      </svg>
+      <!-- Narrow map: the same graph stacked for phones -->
+      <svg class="narrow" viewBox="0 0 360 470" role="img" aria-labelledby="mapTitleN">
+        <title id="mapTitleN">The Orrery platform: machines dial out to the relay; the relay carries each session to every client; the control plane provisions machines and pushes to the phone.</title>
+        <defs>
+          <marker id="ahn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow" d="M0 0L10 5L0 10z"/></marker>
+          <marker id="ahna" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow acc" d="M0 0L10 5L0 10z"/></marker>
+        </defs>
+        <text class="g" x="4" y="14">Machines · same node</text>
+        <rect class="box" x="4" y="24" width="110" height="52" rx="8"/><text class="t" x="14" y="46">Instance</text><text class="s" x="14" y="64">cloud VPS</text>
+        <rect class="box" x="125" y="24" width="110" height="52" rx="8"/><text class="t" x="135" y="46">Your PC</text><text class="s" x="135" y="64">orrery node</text>
+        <rect class="box" x="246" y="24" width="110" height="52" rx="8"/><text class="t" x="256" y="46">Any machine</text><text class="s" x="256" y="64">you connect</text>
+        <path class="e" d="M59 78 V 112 H 120 V 150" marker-end="url(#ahn)"/>
+        <path class="e" d="M180 78 V 150" marker-end="url(#ahn)"/>
+        <path class="e" d="M301 78 V 112 H 240 V 150" marker-end="url(#ahn)"/>
+        <text class="lbl" x="188" y="104">dials out</text>
+        <text class="g" x="4" y="144">Orrery Cloud</text>
+        <rect class="box hot" x="64" y="152" width="232" height="58" rx="8"/><text class="t" x="80" y="176">Relay</text><text class="s" x="80" y="196">routes sessions, TLS, stream only</text>
+        <rect class="box" x="64" y="236" width="232" height="58" rx="8"/><text class="t" x="80" y="260">Control plane = web app</text><text class="s" x="80" y="280">accounts · provisioner · push</text>
+        <path class="e" d="M180 212 V 234" marker-start="url(#ahn)" marker-end="url(#ahn)"/>
+        <path class="e dash" d="M64 260 H 30 V 80" marker-end="url(#ahn)"/>
+        <text class="lbl" x="22" y="200" transform="rotate(-90 22 200)" text-anchor="middle">provisions</text>
+        <path class="e acc" d="M296 180 H 340 V 360" marker-start="url(#ahna)"/>
+        <path class="e acc" d="M340 360 V 370" marker-end="url(#ahna)"/>
+        <text class="lbl" x="350" y="300" transform="rotate(90 350 300)" text-anchor="middle">AG-UI stream</text>
+        <text class="g" x="4" y="452">Clients · same SDK</text>
+        <rect class="box" x="4" y="372" width="80" height="52" rx="8"/><text class="t" x="14" y="396">Phone</text><text class="s" x="14" y="413">PWA</text>
+        <rect class="box" x="92" y="372" width="80" height="52" rx="8"/><text class="t" x="102" y="396">Web</text><text class="s" x="102" y="413">app</text>
+        <rect class="box" x="180" y="372" width="80" height="52" rx="8"/><text class="t" x="190" y="396">ADE</text><text class="s" x="190" y="413">desktop</text>
+        <rect class="box" x="268" y="372" width="80" height="52" rx="8"/><text class="t" x="278" y="396">TUI</text><text class="s" x="278" y="413">terminal</text>
+        <path class="e dash" d="M120 296 V 326 H 28 V 370" marker-end="url(#ahn)"/>
+        <text class="lbl" x="128" y="318">push</text>
+        <path class="e acc" d="M340 352 H 60 V 370" marker-end="url(#ahna)"/>
+        <path class="e acc" d="M132 352 V 370" marker-end="url(#ahna)"/>
+        <path class="e acc" d="M220 352 V 370" marker-end="url(#ahna)"/>
+        <path class="e acc" d="M308 352 V 370" marker-end="url(#ahna)"/>
+      </svg>
+      <figcaption id="mapcap">The platform map from the architecture doc. The web app is both the control plane and a client.</figcaption>
+    </figure>
+
+    <ol class="steps grid g3">
+      <li><strong>A machine joins.</strong> <code>orrery node join &lt;relay&gt;</code> shows a code; approve it in the web app. From then on the node keeps one outbound connection and proves its key on every connect.</li>
+      <li><strong>A client attaches.</strong> The TUI, the ADE, the browser or the phone pairs once, then joins any session on any of your machines through the relay. Late joiners get a snapshot, then the live stream.</li>
+      <li><strong>Consent, once.</strong> A prompt reaches every attached client. Nobody watching? Your phone gets "session needs you", with no content in the push. The first answer settles it everywhere.</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============ HARNESS ============ -->
+<section id="harness">
+  <div class="wrap">
+    <span class="kicker">Orrery Harness</span>
+    <h2 class="h2">Customize every level, down to the loop.</h2>
+    <p class="lead">Orrery is a harness creator. The built-in harness is the default assembly, made of the same parts anyone else gets. Swap any of them, declare your own UI, and your harness runs as a first-class citizen of the <code>orrery</code> CLI. What stays fixed is the boundary: the invariants.</p>
+    <ul class="levels" aria-label="Levels you can customize">
+      <li class="o-chip">Providers</li><li class="o-chip">Tools</li><li class="o-chip">Context</li><li class="o-chip">Memory</li><li class="o-chip">Permissions</li><li class="o-chip">Commands</li><li class="o-chip">UI</li><li class="o-chip">Orchestration</li><li class="o-chip loop">The flow of the loop itself</li>
+    </ul>
+    <p class="note">Configuration is the setup: whatever a command or the UI configures is a key in <code>config.toml</code>, and writing it by hand does the same thing.</p>
+
+    <div class="install" id="install">
+      <div class="cmd"><span class="os">macOS · Linux</span><code id="cmd-sh">curl -fsSL https://orrery.kouji.dev/install.sh | sh</code><button class="o-btn o-btn--outline o-btn--sm copy" type="button" data-copy="cmd-sh">Copy</button></div>
+      <div class="cmd"><span class="os">Windows</span><code id="cmd-ps">irm https://orrery.kouji.dev/install.ps1 | iex</code><button class="o-btn o-btn--outline o-btn--sm copy" type="button" data-copy="cmd-ps">Copy</button></div>
+    </div>
+    <p class="note">The script checks the release's sha256 before it writes anything. Pin a version with <code>ORRERY_VERSION</code>; join a relay as you install with <code>ORRERY_RELAY=https://&lt;relay&gt;</code>. Read them first: <a href="../install.sh">install.sh</a> · <a href="../install.ps1">install.ps1</a>.</p>
+  </div>
+</section>
+
+<!-- ============ ADE ============ -->
+<section id="ade">
+  <div class="wrap">
+    <span class="kicker">Orrery ADE</span>
+    <h2 class="h2">Every agent on one rail.</h2>
+    <p class="lead">The desktop app for running many agents at once. External agents keep their terminals; harness sessions, local or on another machine, get a chat next to them. Each agent works on its own worktree and branch.</p>
+
+    <div class="feature">
+      <div class="copy-col">
+        <h3>Agent mode</h3>
+        <p>The harness's own chat, on any session: plan, live changes, agents and context beside the conversation. A consent prompt sits in the stream, with its keys, and says it was asked on every screen.</p>
+      </div>
+      <figure>
+        <div class="frame">
+          <img src="landing-platform/ade-agent-graphite.png" alt="The ADE in Agent mode, dark theme: a harness session asking to allow a shell command, with the plan and live changes on the right." width="1440" height="900">
+        </div>
+        <figcaption>Agent mode. Demo data.</figcaption>
+      </figure>
+    </div>
+
+    <div class="feature flip">
+      <div class="copy-col">
+        <h3>Agent mode rail</h3>
+        <p>One rail for every agent: Claude Code, Codex and pi in terminals, harness sessions on this machine and through the relay. Blocked agents first; walk them with <kbd>j</kbd>/<kbd>k</kbd>, jump to the next blocked one with <kbd>Alt</kbd>+<kbd>N</kbd>. Switch to IDE mode for blame, commits and inline review.</p>
+      </div>
+      <figure>
+        <div class="frame">
+          <img src="landing-platform/ade-agent-rail-graphite.png" alt="The ADE's Agent mode rail, dark theme: agents grouped by project, with their state." width="1440" height="900">
+        </div>
+        <figcaption>The Agent mode rail. Demo data.</figcaption>
+      </figure>
+    </div>
+
+    <div class="feature">
+      <div class="copy-col">
+        <h3>Needs you</h3>
+        <p>Every prompt waiting on you, across agents and machines, in one list. Answer inline; a prompt answered on your phone or in the browser settles here too.</p>
+        <p class="note">Download the ADE for Windows from the <a href="https://github.com/kouji-dev/orrery-releases/releases" rel="noopener">releases page</a>. macOS is coming.</p>
+      </div>
+      <figure>
+        <div class="frame">
+          <img src="landing-platform/ade-needs-you-graphite.png" alt="The ADE Needs you list, dark theme: prompts waiting across agents, each with its answers inline." width="1440" height="900">
+        </div>
+        <figcaption>Needs you. Demo data.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CLOUD ============ -->
+<section id="cloud">
+  <div class="wrap">
+    <span class="kicker">Orrery Cloud</span>
+    <h2 class="h2">The control plane is the web app.</h2>
+    <p class="lead">Managing machines and chatting with a session happen in the same place. Sign in with GitHub or an email link; pair the ADE, a terminal or your phone with a device code.</p>
+
+    <div class="feature">
+      <div class="copy-col">
+        <h3>Your machines, one list</h3>
+        <p>Your computers and your cloud instances side by side, every one running the same <code>orrery node</code>. Set a provider once here; it reaches your nodes encrypted, never through the relay.</p>
+        <ul>
+          <li>Sessions grouped by repository, with live state.</li>
+          <li>Extensions, agents and permissions as config keys.</li>
+          <li>Changes leave a machine by git, under your permission rules.</li>
+        </ul>
+      </div>
+      <figure>
+        <div class="frame">
+          <img src="landing-platform/cloud-machines-graphite.png" alt="Orrery Cloud Machines page, dark theme: a desktop, a cloud instance and an offline box, with the sessions below." width="1440" height="908">
+        </div>
+        <figcaption>Machines. Demo data; prices shown are placeholders.</figcaption>
+      </figure>
+    </div>
+
+    <div class="feature flip">
+      <div class="copy-col">
+        <h3>Instances, by the month</h3>
+        <p>Want a machine that stays on? Pick a size and see its monthly price, and we provision a VPS that is yours alone. It joins like any other machine. Each session runs in its own container from one universal image, so any repository works.</p>
+        <ul>
+          <li>Nothing reaches an instance except Orrery Cloud and the relay.</li>
+          <li>As many instances as you want; each is its own monthly line.</li>
+          <li>Your own model keys; tokens are never resold.</li>
+        </ul>
+      </div>
+      <figure>
+        <div class="frame">
+          <img src="landing-platform/cloud-session-graphite.png" alt="A session in the Orrery Cloud web app, dark theme." width="1440" height="908">
+        </div>
+        <figcaption>A session in the browser. Demo data.</figcaption>
+      </figure>
+    </div>
+
+    <div class="feature">
+      <div class="copy-col">
+        <h3>On your phone</h3>
+        <p>The web app, installed as an app. A push tells you a session needs you, without its content; open it, read the command, answer. The other screens see it settled.</p>
+      </div>
+      <figure>
+        <div class="phones">
+          <div class="frame">
+            <img src="landing-platform/phone-home-graphite.png" alt="The phone app home, dark theme: sessions waiting and running." width="390" height="844">
+          </div>
+          <div class="frame">
+            <img src="landing-platform/phone-consent-graphite.png" alt="A consent sheet on the phone, dark theme: Allow shell? with Allow once, Always and Deny." width="390" height="844">
+          </div>
+        </div>
+        <figcaption>Home and a consent prompt on the phone. Demo data.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- ============ HOSTING ============ -->
+<section id="hosting">
+  <div class="wrap">
+    <span class="kicker">Self-hosted or hosted</span>
+    <h2 class="h2">Same code. You choose who runs it.</h2>
+    <p class="lead">Orrery Cloud is a deployment and a plan, never a fork. Paying never changes the runtime.</p>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th scope="col"></th><th scope="col">Self-hosted</th><th scope="col">Hosted · Orrery Cloud</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Runs</th><td data-h="Self-hosted">The cloud server and the relay on your own host, one image with Docker Compose</td><td data-h="Hosted">The same software, run for you</td></tr>
+          <tr><th scope="row">Machines</th><td data-h="Self-hosted">Your computers and servers, joined to your relay</td><td data-h="Hosted">Your computers, plus cloud instances we provision</td></tr>
+          <tr><th scope="row">Clients</th><td data-h="Self-hosted">TUI, ADE, web app and phone</td><td data-h="Hosted">TUI, ADE, web app and phone</td></tr>
+          <tr><th scope="row">Keys</th><td data-h="Self-hosted">Encrypted in your own cloud, or kept on each machine</td><td data-h="Hosted">Encrypted in Orrery Cloud and delivered only to your nodes, or kept on each machine</td></tr>
+          <tr><th scope="row">Cost</th><td data-h="Self-hosted">Your hosting</td><td data-h="Hosted">A monthly price per instance; your own computers are not billed</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SECURITY ============ -->
+<section id="security">
+  <div class="wrap">
+    <span class="kicker">Security</span>
+    <h2 class="h2">Built so the middle cannot hold your keys.</h2>
+    <p class="lead">Nodes dial out, so no machine opens an inbound port. Every node proves a key it paired at join, on every connect; tokens are random, scoped and stored only as hashes. Provider keys set in the web app are sealed per account and handed only to your own nodes; the relay never sees them and carries a session's stream over TLS, nothing else, never to disk. Each session on an instance runs in its own hardened container, and instances are never shared between accounts. Consent is a person's answer, given once. The threat model, with what is still open, is published with the code.</p>
+  </div>
+</section>
+
+<!-- ============ PRICING ============ -->
+<section id="pricing">
+  <div class="wrap">
+    <span class="kicker">Pricing</span>
+    <h2 class="h2">You pay for instances. Nothing else.</h2>
+    <p class="lead">The harness, the ADE, the web app, the phone and pairing your own computers cost nothing. A cloud instance is the provider's price plus a flat fee, billed monthly. Model tokens are yours, on your own provider keys.</p>
+    <p style="margin-top: var(--sp-9)"><span class="o-badge o-badge--attn o-badge--mono">Draft · prices not confirmed</span></p>
+    <div class="grid g3" style="margin-top: var(--sp-7)">
+      <article class="o-card card"><h3>Small</h3><div class="price">€9.99<small> /mo</small></div><div class="specs">2 vCPU · 4 GB · 40 GB · 2 agents at once</div></article>
+      <article class="o-card card"><h3>Medium</h3><div class="price">€14.99<small> /mo</small></div><div class="specs">4 vCPU · 8 GB · 80 GB · 3 agents at once</div></article>
+      <article class="o-card card"><h3>Large</h3><div class="price">€25.49<small> /mo</small></div><div class="specs">8 vCPU · 16 GB · 160 GB · 5 agents at once</div></article>
+    </div>
+    <p class="note">Draft figures for review, excluding VAT; billed in EUR. No free tier. "Agents at once" is a default you can change, not a cap.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <a class="brand" href="#top"><img src="landing-platform/mark.svg" alt="" width="22" height="22">Orrery</a>
+      <p style="margin-top: var(--sp-4)">A harness creator that runs anywhere.</p>
+    </div>
+    <nav aria-label="Footer">
+      <div><b>Products</b><a href="#harness">Harness</a><a href="#ade">ADE</a><a href="#cloud">Cloud</a></div>
+      <div><b>Project</b><a href="https://github.com/kouji-dev/orrery-releases/releases" rel="noopener">Releases</a><a href="../changelog.html">Changelog</a></div>
+      <!-- The hosted cloud's domain is not settled; cloud.orrery.kouji.dev is the draft's assumption (decisions log entry 143). -->
+      <div><b>Legal</b><a href="https://cloud.orrery.kouji.dev/legal/terms">Terms</a><a href="https://cloud.orrery.kouji.dev/legal/privacy">Privacy</a><a href="https://cloud.orrery.kouji.dev/legal/refunds">Refunds</a></div>
+    </nav>
+  </div>
+</footer>
+
+
+</div>
+<div class="pg-m">
+
+<div class="draft-bar o-banner o-banner--warn o-banner--flat" role="note"><span class="o-banner__body"><strong>Draft</strong> The platform landing, for review. The live site is at <a href="../">orrery.kouji.dev</a>.</span></div>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top-m"><img src="landing-platform/mark.svg" alt="" width="26" height="26">Orrery</a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#how-m">How it works</a>
+      <a href="#harness-m">Harness</a>
+      <a href="#ade-m">ADE</a>
+      <a href="#cloud-m">Cloud</a>
+      <a href="#hosting-m">Self-host</a>
+      <a href="#pricing-m">Pricing</a>
+    </nav>
+    <button class="theme-btn o-btn o-btn--outline o-btn--icon" id="themeBtn-m" type="button" aria-label="Switch theme">
+      <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="main-m">
+<!-- ============ HERO ============ -->
+<section class="hero" id="top-m">
+  <div class="wrap">
+    <span class="kicker">The harness creator that runs anywhere</span>
+    <h1>One daemon on every machine. <em>Every screen</em> answers it.</h1>
+    <p class="lead">Build an agent harness once and shape it at every level, down to the loop itself. Run it on your PC, a server or a cloud instance: each runs the same <code>orrery node</code>. Follow a session and answer it from the terminal, the desktop app, the browser or your phone. The first answer wins, everywhere.</p>
+    <div class="ctas">
+      <a class="o-btn o-btn--default o-btn--lg" href="#harness-m">Install the harness</a>
+      <a class="o-btn o-btn--outline o-btn--lg" href="#how-m">How it works</a>
+    </div>
+
+    <div class="grid g3 products">
+      <article class="o-card card product">
+        <span class="tag"><span class="o-dot d-live"></span>Orrery Harness</span>
+        <h3>The runtime</h3>
+        <p>The <code>orrery</code> CLI, the node daemon and the TUI. A harness you customize at every level; the built-in one is only the default assembly.</p>
+        <a class="more" href="#harness-m">Harness →</a>
+      </article>
+      <article class="o-card card product">
+        <span class="tag"><span class="o-dot d-add"></span>Orrery ADE</span>
+        <h3>The desktop app</h3>
+        <p>Every agent on one rail: Claude Code, Codex and pi in terminals, harness sessions in a chat, each on its own worktree. What waits on you, in one list.</p>
+        <a class="more" href="#ade-m">ADE →</a>
+      </article>
+      <article class="o-card card product">
+        <span class="tag"><span class="o-dot d-attn"></span>Orrery Cloud</span>
+        <h3>The control plane</h3>
+        <p>The web app and the phone: your machines, sessions, providers and extensions in one place, and cloud instances when you want a machine that stays on.</p>
+        <a class="more" href="#cloud-m">Cloud →</a>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ============ HOW IT WORKS ============ -->
+<section id="how-m">
+  <div class="wrap">
+    <span class="kicker">How it works</span>
+    <h2 class="h2">Node, relay, control plane.</h2>
+    <p class="lead">Machines are added, never special. Each one runs the node and dials out to the relay; no machine opens an inbound port. The relay joins every client to the session's stream and carries nothing else. The control plane, which is also the web app, knows your machines and creates new ones.</p>
+
+    <figure class="map" aria-labelledby="mapcap-m">
+      <!-- Wide map: docs/architecture.md "The picture" -->
+      <svg class="wide" viewBox="0 0 960 420" role="img" aria-labelledby="mapTitle-m mapDesc-m">
+        <title id="mapTitle-m">The Orrery platform</title>
+        <desc id="mapDesc-m">Machines (a cloud instance, your PC, any machine you connect) dial out to the relay. The control plane provisions cloud instances, syncs their configuration and tells the relay who is online. The relay carries one AG-UI session stream to every client: phone, web app, ADE and TUI. The control plane pushes "session needs you" to the phone.</desc>
+        <defs>
+          <marker id="ah-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow" d="M0 0L10 5L0 10z"/></marker>
+          <marker id="aha-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow acc" d="M0 0L10 5L0 10z"/></marker>
+        </defs>
+        <!-- groups -->
+        <rect class="grp" x="8" y="96" width="254" height="300" rx="14"/>
+        <text class="g" x="24" y="120">Machines · same node</text>
+        <rect class="grp" x="336" y="20" width="288" height="376" rx="14"/>
+        <text class="g" x="352" y="44">Orrery Cloud</text>
+        <rect class="grp" x="698" y="20" width="254" height="376" rx="14"/>
+        <text class="g" x="714" y="44">Clients · same SDK</text>
+        <!-- machines -->
+        <rect class="box" x="24" y="136" width="222" height="62" rx="9"/><text class="t" x="40" y="162">Cloud instance</text><text class="s" x="40" y="182">a VPS we provision, monthly</text>
+        <rect class="box" x="24" y="216" width="222" height="62" rx="9"/><text class="t" x="40" y="242">Your PC</text><text class="s" x="40" y="262">orrery node</text>
+        <rect class="box" x="24" y="296" width="222" height="62" rx="9"/><text class="t" x="40" y="322">Any machine</text><text class="s" x="40" y="342">a server, a friend's box</text>
+        <!-- cloud -->
+        <rect class="box" x="352" y="60" width="256" height="112" rx="9"/><text class="t" x="368" y="88">Control plane = web app</text>
+        <text class="s" x="368" y="110">accounts · machines · provisioner</text><text class="s" x="368" y="128">extensions · agents · config sync</text><text class="s" x="368" y="146">push · chat</text>
+        <rect class="box hot" x="352" y="250" width="256" height="92" rx="9"/><text class="t" x="368" y="278">Relay</text>
+        <text class="s" x="368" y="300">routes sessions over TLS</text><text class="s" x="368" y="318">carries the stream, nothing else</text>
+        <!-- clients -->
+        <rect class="box" x="714" y="60" width="222" height="52" rx="9"/><text class="t" x="730" y="82">Phone</text><text class="s" x="730" y="100">the web app as a PWA</text>
+        <rect class="box" x="714" y="130" width="222" height="52" rx="9"/><text class="t" x="730" y="152">Web app</text><text class="s" x="730" y="170">chat, machines, sessions</text>
+        <rect class="box" x="714" y="236" width="222" height="52" rx="9"/><text class="t" x="730" y="258">ADE</text><text class="s" x="730" y="276">chat + terminals</text>
+        <rect class="box" x="714" y="306" width="222" height="52" rx="9"/><text class="t" x="730" y="328">TUI</text><text class="s" x="730" y="346">ratatui · Ink</text>
+        <!-- machines dial out -->
+        <path class="e" d="M246 167 C 300 167, 300 284, 350 284" marker-end="url(#ah-m)"/>
+        <path class="e" d="M246 247 C 300 247, 300 296, 350 296" marker-end="url(#ah-m)"/>
+        <path class="e" d="M246 327 C 300 327, 300 308, 350 308" marker-end="url(#ah-m)"/>
+        <text class="lbl" x="299" y="412" text-anchor="middle">dials out</text>
+        <!-- control plane provisions -->
+        <path class="e dash" d="M352 100 C 300 100, 290 150, 248 152" marker-end="url(#ah-m)"/>
+        <text class="lbl" x="282" y="66" text-anchor="middle">provisions</text>
+        <text class="lbl" x="282" y="80" text-anchor="middle">syncs config</text>
+        <!-- control plane <-> relay -->
+        <path class="e" d="M480 174 V 248" marker-start="url(#ah-m)" marker-end="url(#ah-m)"/>
+        <text class="lbl" x="490" y="215">who is online</text>
+        <!-- relay -> clients -->
+        <path class="e acc" d="M608 290 C 660 290, 660 262, 712 262" marker-start="url(#aha-m)" marker-end="url(#aha-m)"/>
+        <path class="e acc" d="M608 302 C 660 302, 660 332, 712 332" marker-start="url(#aha-m)" marker-end="url(#aha-m)"/>
+        <path class="e acc" d="M608 278 C 670 278, 650 156, 712 156" marker-start="url(#aha-m)" marker-end="url(#aha-m)"/>
+        <path class="e acc" d="M608 268 C 680 268, 640 92, 712 92" marker-start="url(#aha-m)" marker-end="url(#aha-m)"/>
+        <text class="lbl" x="480" y="372" text-anchor="middle">AG-UI · one session, all clients</text>
+        <!-- push -->
+        <path class="e dash" d="M608 78 C 650 78, 670 76, 712 76" marker-end="url(#ah-m)"/>
+        <text class="lbl" x="660" y="68" text-anchor="middle">push</text>
+      </svg>
+      <!-- Narrow map: the same graph stacked for phones -->
+      <svg class="narrow" viewBox="0 0 360 470" role="img" aria-labelledby="mapTitleN-m">
+        <title id="mapTitleN-m">The Orrery platform: machines dial out to the relay; the relay carries each session to every client; the control plane provisions machines and pushes to the phone.</title>
+        <defs>
+          <marker id="ahn-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow" d="M0 0L10 5L0 10z"/></marker>
+          <marker id="ahna-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow acc" d="M0 0L10 5L0 10z"/></marker>
+        </defs>
+        <text class="g" x="4" y="14">Machines · same node</text>
+        <rect class="box" x="4" y="24" width="110" height="52" rx="8"/><text class="t" x="14" y="46">Instance</text><text class="s" x="14" y="64">cloud VPS</text>
+        <rect class="box" x="125" y="24" width="110" height="52" rx="8"/><text class="t" x="135" y="46">Your PC</text><text class="s" x="135" y="64">orrery node</text>
+        <rect class="box" x="246" y="24" width="110" height="52" rx="8"/><text class="t" x="256" y="46">Any machine</text><text class="s" x="256" y="64">you connect</text>
+        <path class="e" d="M59 78 V 112 H 120 V 150" marker-end="url(#ahn-m)"/>
+        <path class="e" d="M180 78 V 150" marker-end="url(#ahn-m)"/>
+        <path class="e" d="M301 78 V 112 H 240 V 150" marker-end="url(#ahn-m)"/>
+        <text class="lbl" x="188" y="104">dials out</text>
+        <text class="g" x="4" y="144">Orrery Cloud</text>
+        <rect class="box hot" x="64" y="152" width="232" height="58" rx="8"/><text class="t" x="80" y="176">Relay</text><text class="s" x="80" y="196">routes sessions, TLS, stream only</text>
+        <rect class="box" x="64" y="236" width="232" height="58" rx="8"/><text class="t" x="80" y="260">Control plane = web app</text><text class="s" x="80" y="280">accounts · provisioner · push</text>
+        <path class="e" d="M180 212 V 234" marker-start="url(#ahn-m)" marker-end="url(#ahn-m)"/>
+        <path class="e dash" d="M64 260 H 30 V 80" marker-end="url(#ahn-m)"/>
+        <text class="lbl" x="22" y="200" transform="rotate(-90 22 200)" text-anchor="middle">provisions</text>
+        <path class="e acc" d="M296 180 H 340 V 360" marker-start="url(#ahna-m)"/>
+        <path class="e acc" d="M340 360 V 370" marker-end="url(#ahna-m)"/>
+        <text class="lbl" x="350" y="300" transform="rotate(90 350 300)" text-anchor="middle">AG-UI stream</text>
+        <text class="g" x="4" y="452">Clients · same SDK</text>
+        <rect class="box" x="4" y="372" width="80" height="52" rx="8"/><text class="t" x="14" y="396">Phone</text><text class="s" x="14" y="413">PWA</text>
+        <rect class="box" x="92" y="372" width="80" height="52" rx="8"/><text class="t" x="102" y="396">Web</text><text class="s" x="102" y="413">app</text>
+        <rect class="box" x="180" y="372" width="80" height="52" rx="8"/><text class="t" x="190" y="396">ADE</text><text class="s" x="190" y="413">desktop</text>
+        <rect class="box" x="268" y="372" width="80" height="52" rx="8"/><text class="t" x="278" y="396">TUI</text><text class="s" x="278" y="413">terminal</text>
+        <path class="e dash" d="M120 296 V 326 H 28 V 370" marker-end="url(#ahn-m)"/>
+        <text class="lbl" x="128" y="318">push</text>
+        <path class="e acc" d="M340 352 H 60 V 370" marker-end="url(#ahna-m)"/>
+        <path class="e acc" d="M132 352 V 370" marker-end="url(#ahna-m)"/>
+        <path class="e acc" d="M220 352 V 370" marker-end="url(#ahna-m)"/>
+        <path class="e acc" d="M308 352 V 370" marker-end="url(#ahna-m)"/>
+      </svg>
+      <figcaption id="mapcap-m">The platform map from the architecture doc. The web app is both the control plane and a client.</figcaption>
+    </figure>
+
+    <ol class="steps grid g3">
+      <li><strong>A machine joins.</strong> <code>orrery node join &lt;relay&gt;</code> shows a code; approve it in the web app. From then on the node keeps one outbound connection and proves its key on every connect.</li>
+      <li><strong>A client attaches.</strong> The TUI, the ADE, the browser or the phone pairs once, then joins any session on any of your machines through the relay. Late joiners get a snapshot, then the live stream.</li>
+      <li><strong>Consent, once.</strong> A prompt reaches every attached client. Nobody watching? Your phone gets "session needs you", with no content in the push. The first answer settles it everywhere.</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============ HARNESS ============ -->
+<section id="harness-m">
+  <div class="wrap">
+    <span class="kicker">Orrery Harness</span>
+    <h2 class="h2">Customize every level, down to the loop.</h2>
+    <p class="lead">Orrery is a harness creator. The built-in harness is the default assembly, made of the same parts anyone else gets. Swap any of them, declare your own UI, and your harness runs as a first-class citizen of the <code>orrery</code> CLI. What stays fixed is the boundary: the invariants.</p>
+    <ul class="levels" aria-label="Levels you can customize">
+      <li class="o-chip">Providers</li><li class="o-chip">Tools</li><li class="o-chip">Context</li><li class="o-chip">Memory</li><li class="o-chip">Permissions</li><li class="o-chip">Commands</li><li class="o-chip">UI</li><li class="o-chip">Orchestration</li><li class="o-chip loop">The flow of the loop itself</li>
+    </ul>
+    <p class="note">Configuration is the setup: whatever a command or the UI configures is a key in <code>config.toml</code>, and writing it by hand does the same thing.</p>
+
+    <div class="install" id="install-m">
+      <div class="cmd"><span class="os">macOS · Linux</span><code id="cmd-sh">curl -fsSL https://orrery.kouji.dev/install.sh | sh</code><button class="o-btn o-btn--outline o-btn--sm copy" type="button" data-copy="cmd-sh">Copy</button></div>
+      <div class="cmd"><span class="os">Windows</span><code id="cmd-ps">irm https://orrery.kouji.dev/install.ps1 | iex</code><button class="o-btn o-btn--outline o-btn--sm copy" type="button" data-copy="cmd-ps">Copy</button></div>
+    </div>
+    <p class="note">The script checks the release's sha256 before it writes anything. Pin a version with <code>ORRERY_VERSION</code>; join a relay as you install with <code>ORRERY_RELAY=https://&lt;relay&gt;</code>. Read them first: <a href="../install.sh">install.sh</a> · <a href="../install.ps1">install.ps1</a>.</p>
+  </div>
+</section>
+
+<!-- ============ ADE ============ -->
+<section id="ade-m">
+  <div class="wrap">
+    <span class="kicker">Orrery ADE</span>
+    <h2 class="h2">Every agent on one rail.</h2>
+    <p class="lead">The desktop app for running many agents at once. External agents keep their terminals; harness sessions, local or on another machine, get a chat next to them. Each agent works on its own worktree and branch.</p>
+
+    <div class="feature">
+      <div class="copy-col">
+        <h3>Agent mode</h3>
+        <p>The harness's own chat, on any session: plan, live changes, agents and context beside the conversation. A consent prompt sits in the stream, with its keys, and says it was asked on every screen.</p>
+      </div>
+      <figure>
+        <div class="frame">
+          <img src="landing-platform/ade-agent-graphite.png" alt="The ADE in Agent mode, dark theme: a harness session asking to allow a shell command, with the plan and live changes on the right." width="1440" height="900">
+        </div>
+        <figcaption>Agent mode. Demo data.</figcaption>
+      </figure>
+    </div>
+
+    <div class="feature flip">
+      <div class="copy-col">
+        <h3>Agent mode rail</h3>
+        <p>One rail for every agent: Claude Code, Codex and pi in terminals, harness sessions on this machine and through the relay. Blocked agents first; walk them with <kbd>j</kbd>/<kbd>k</kbd>, jump to the next blocked one with <kbd>Alt</kbd>+<kbd>N</kbd>. Switch to IDE mode for blame, commits and inline review.</p>
+      </div>
+      <figure>
+        <div class="frame">
+          <img src="landing-platform/ade-agent-rail-graphite.png" alt="The ADE's Agent mode rail, dark theme: agents grouped by project, with their state." width="1440" height="900">
+        </div>
+        <figcaption>The Agent mode rail. Demo data.</figcaption>
+      </figure>
+    </div>
+
+    <div class="feature">
+      <div class="copy-col">
+        <h3>Needs you</h3>
+        <p>Every prompt waiting on you, across agents and machines, in one list. Answer inline; a prompt answered on your phone or in the browser settles here too.</p>
+        <p class="note">Download the ADE for Windows from the <a href="https://github.com/kouji-dev/orrery-releases/releases" rel="noopener">releases page</a>. macOS is coming.</p>
+      </div>
+      <figure>
+        <div class="frame">
+          <img src="landing-platform/ade-needs-you-graphite.png" alt="The ADE Needs you list, dark theme: prompts waiting across agents, each with its answers inline." width="1440" height="900">
+        </div>
+        <figcaption>Needs you. Demo data.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CLOUD ============ -->
+<section id="cloud-m">
+  <div class="wrap">
+    <span class="kicker">Orrery Cloud</span>
+    <h2 class="h2">The control plane is the web app.</h2>
+    <p class="lead">Managing machines and chatting with a session happen in the same place. Sign in with GitHub or an email link; pair the ADE, a terminal or your phone with a device code.</p>
+
+    <div class="feature">
+      <div class="copy-col">
+        <h3>Your machines, one list</h3>
+        <p>Your computers and your cloud instances side by side, every one running the same <code>orrery node</code>. Set a provider once here; it reaches your nodes encrypted, never through the relay.</p>
+        <ul>
+          <li>Sessions grouped by repository, with live state.</li>
+          <li>Extensions, agents and permissions as config keys.</li>
+          <li>Changes leave a machine by git, under your permission rules.</li>
+        </ul>
+      </div>
+      <figure>
+        <div class="frame">
+          <img src="landing-platform/cloud-machines-graphite.png" alt="Orrery Cloud Machines page, dark theme: a desktop, a cloud instance and an offline box, with the sessions below." width="1440" height="908">
+        </div>
+        <figcaption>Machines. Demo data; prices shown are placeholders.</figcaption>
+      </figure>
+    </div>
+
+    <div class="feature flip">
+      <div class="copy-col">
+        <h3>Instances, by the month</h3>
+        <p>Want a machine that stays on? Pick a size and see its monthly price, and we provision a VPS that is yours alone. It joins like any other machine. Each session runs in its own container from one universal image, so any repository works.</p>
+        <ul>
+          <li>Nothing reaches an instance except Orrery Cloud and the relay.</li>
+          <li>As many instances as you want; each is its own monthly line.</li>
+          <li>Your own model keys; tokens are never resold.</li>
+        </ul>
+      </div>
+      <figure>
+        <div class="frame">
+          <img src="landing-platform/cloud-session-graphite.png" alt="A session in the Orrery Cloud web app, dark theme." width="1440" height="908">
+        </div>
+        <figcaption>A session in the browser. Demo data.</figcaption>
+      </figure>
+    </div>
+
+    <div class="feature">
+      <div class="copy-col">
+        <h3>On your phone</h3>
+        <p>The web app, installed as an app. A push tells you a session needs you, without its content; open it, read the command, answer. The other screens see it settled.</p>
+      </div>
+      <figure>
+        <div class="phones">
+          <div class="frame">
+            <img src="landing-platform/phone-home-graphite.png" alt="The phone app home, dark theme: sessions waiting and running." width="390" height="844">
+          </div>
+          <div class="frame">
+            <img src="landing-platform/phone-consent-graphite.png" alt="A consent sheet on the phone, dark theme: Allow shell? with Allow once, Always and Deny." width="390" height="844">
+          </div>
+        </div>
+        <figcaption>Home and a consent prompt on the phone. Demo data.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- ============ HOSTING ============ -->
+<section id="hosting-m">
+  <div class="wrap">
+    <span class="kicker">Self-hosted or hosted</span>
+    <h2 class="h2">Same code. You choose who runs it.</h2>
+    <p class="lead">Orrery Cloud is a deployment and a plan, never a fork. Paying never changes the runtime.</p>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th scope="col"></th><th scope="col">Self-hosted</th><th scope="col">Hosted · Orrery Cloud</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Runs</th><td data-h="Self-hosted">The cloud server and the relay on your own host, one image with Docker Compose</td><td data-h="Hosted">The same software, run for you</td></tr>
+          <tr><th scope="row">Machines</th><td data-h="Self-hosted">Your computers and servers, joined to your relay</td><td data-h="Hosted">Your computers, plus cloud instances we provision</td></tr>
+          <tr><th scope="row">Clients</th><td data-h="Self-hosted">TUI, ADE, web app and phone</td><td data-h="Hosted">TUI, ADE, web app and phone</td></tr>
+          <tr><th scope="row">Keys</th><td data-h="Self-hosted">Encrypted in your own cloud, or kept on each machine</td><td data-h="Hosted">Encrypted in Orrery Cloud and delivered only to your nodes, or kept on each machine</td></tr>
+          <tr><th scope="row">Cost</th><td data-h="Self-hosted">Your hosting</td><td data-h="Hosted">A monthly price per instance; your own computers are not billed</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SECURITY ============ -->
+<section id="security-m">
+  <div class="wrap">
+    <span class="kicker">Security</span>
+    <h2 class="h2">Built so the middle cannot hold your keys.</h2>
+    <p class="lead">Nodes dial out, so no machine opens an inbound port. Every node proves a key it paired at join, on every connect; tokens are random, scoped and stored only as hashes. Provider keys set in the web app are sealed per account and handed only to your own nodes; the relay never sees them and carries a session's stream over TLS, nothing else, never to disk. Each session on an instance runs in its own hardened container, and instances are never shared between accounts. Consent is a person's answer, given once. The threat model, with what is still open, is published with the code.</p>
+  </div>
+</section>
+
+<!-- ============ PRICING ============ -->
+<section id="pricing-m">
+  <div class="wrap">
+    <span class="kicker">Pricing</span>
+    <h2 class="h2">You pay for instances. Nothing else.</h2>
+    <p class="lead">The harness, the ADE, the web app, the phone and pairing your own computers cost nothing. A cloud instance is the provider's price plus a flat fee, billed monthly. Model tokens are yours, on your own provider keys.</p>
+    <p style="margin-top: var(--sp-9)"><span class="o-badge o-badge--attn o-badge--mono">Draft · prices not confirmed</span></p>
+    <div class="grid g3" style="margin-top: var(--sp-7)">
+      <article class="o-card card"><h3>Small</h3><div class="price">€9.99<small> /mo</small></div><div class="specs">2 vCPU · 4 GB · 40 GB · 2 agents at once</div></article>
+      <article class="o-card card"><h3>Medium</h3><div class="price">€14.99<small> /mo</small></div><div class="specs">4 vCPU · 8 GB · 80 GB · 3 agents at once</div></article>
+      <article class="o-card card"><h3>Large</h3><div class="price">€25.49<small> /mo</small></div><div class="specs">8 vCPU · 16 GB · 160 GB · 5 agents at once</div></article>
+    </div>
+    <p class="note">Draft figures for review, excluding VAT; billed in EUR. No free tier. "Agents at once" is a default you can change, not a cap.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <a class="brand" href="#top-m"><img src="landing-platform/mark.svg" alt="" width="22" height="22">Orrery</a>
+      <p style="margin-top: var(--sp-4)">A harness creator that runs anywhere.</p>
+    </div>
+    <nav aria-label="Footer">
+      <div><b>Products</b><a href="#harness-m">Harness</a><a href="#ade-m">ADE</a><a href="#cloud-m">Cloud</a></div>
+      <div><b>Project</b><a href="https://github.com/kouji-dev/orrery-releases/releases" rel="noopener">Releases</a><a href="../changelog.html">Changelog</a></div>
+      <!-- The hosted cloud's domain is not settled; cloud.orrery.kouji.dev is the draft's assumption (decisions log entry 143). -->
+      <div><b>Legal</b><a href="https://cloud.orrery.kouji.dev/legal/terms">Terms</a><a href="https://cloud.orrery.kouji.dev/legal/privacy">Privacy</a><a href="https://cloud.orrery.kouji.dev/legal/refunds">Refunds</a></div>
+    </nav>
+  </div>
+</footer>
+
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1910,"height":10230}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
