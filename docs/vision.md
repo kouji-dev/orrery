@@ -27,7 +27,7 @@ front of you: the terminal, the desktop app, the browser or your phone.
 | **Orrery Cloud** | Orrery Cloud | The control plane, which is also the web app: accounts, machines, provisioning, extensions, agents, chat | — | [`plans/03`](plans/03-cloud.md) |
 | **Cloud instance** | Orrery Cloud | A VPS we provision for the user, priced monthly, running `orrery node`; sessions run in containers on it | — | [`plans/07`](plans/07-cloud-instance.md) |
 | **TUI** | Orrery Harness | ratatui and Ink, attaching to any session on any machine | Local only; `attach` is watch-only | [`plans/04`](plans/04-tui.md) |
-| **ADE** | Orrery ADE | The desktop app, with a chat on the harness next to its terminals | Terminals only, no harness | [`plans/05`](plans/05-ade.md) |
+| **ADE** | Orrery ADE | The desktop app: Agent mode (harness sessions as a chat, decision 0011) and IDE mode (any CLI agent in a terminal) | Terminals only, no harness | [`plans/05`](plans/05-ade.md) |
 | **Phone** | Orrery Cloud | The web app installed as a PWA, with push notifications | — | [`plans/06`](plans/06-phone.md) |
 
 How they connect: [`architecture.md`](architecture.md).
@@ -74,6 +74,7 @@ What every part keeps. Changing one takes a decision that names it.
 | [0008](decisions/0008-sign-in-network-relay.md) | Sign-in, the instance's network, a TLS-only relay | accepted |
 | [0009](decisions/0009-session-limits.md) | Session limits, automatic diagnosis and isolation on an instance | accepted |
 | [0010](decisions/0010-one-design-system-library.md) | One design system, shipped as `@orrery/styles` + `@orrery/ui`, used by every front end | accepted |
+| [0011](decisions/0011-agent-mode-is-the-harness.md) | Agent mode is the Orrery Harness (chat, any machine); IDE mode is any CLI on a worktree; both call their items sessions | accepted |
 
 ## 6 · Open questions
 

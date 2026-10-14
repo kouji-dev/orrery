@@ -20,6 +20,7 @@ same sections:
 | [06](06-phone.md) | Web chat and phone | not started |
 | [07](07-cloud-instance.md) | Cloud instance: provisioned VPS, sessions in containers | not started |
 | 08 | Connectors, MCPs and skills (one feature) | not planned yet |
+| [09](09-agent-mode-harness.md) | Agent mode on the Orrery Harness only (decision 0011) | in progress |
 
 Release readiness and the log of decisions taken during the build: [`../release-readiness.md`](../release-readiness.md).
 
