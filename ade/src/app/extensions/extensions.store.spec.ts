@@ -243,6 +243,8 @@ describe("ExtensionsStore actions", () => {
     await tick();
     await store.install("kotlin");
     expect(bridge.invoke).toHaveBeenCalledWith("ext_install", { id: "kotlin" });
+    await store.cancel("cpp");
+    expect(bridge.invoke).toHaveBeenCalledWith("ext_cancel", { id: "cpp" });
     await store.uninstall("ts");
     expect(bridge.invoke).toHaveBeenCalledWith("ext_uninstall", { id: "ts" });
     await store.setEnabled("ts", false);

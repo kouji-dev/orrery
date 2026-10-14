@@ -274,11 +274,11 @@ impl Fetcher for HttpFetcher {
             });
             let mut sink_err = None;
             for (chunk, total) in rx {
-                if sink_err.is_none() {
-                    if let Err(e) = sink(&chunk, total) {
-                        sink_err = Some(e);
-                        // keep draining so the worker never blocks on send
-                    }
+                if let Err(e) = sink(&chunk, total) {
+                    sink_err = Some(e);
+                    // dropping the receiver makes the worker's next send fail,
+                    // which aborts the download right away (cancel, size cap)
+                    break;
                 }
             }
             let net = worker

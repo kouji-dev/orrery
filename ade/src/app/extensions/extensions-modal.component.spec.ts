@@ -172,7 +172,8 @@ describe("ExtensionsModal sections render", () => {
     expect(row(s, "cpp")?.dataset["state"]).toBe("downloading");
     expect(row(s, "cpp")?.querySelector(".ext-bar orr-meter")).not.toBeNull();
     expect(row(s, "cpp")?.querySelector(".ext-fig")?.textContent).toContain("starting…");
-    expect(row(s, "cpp")?.textContent).not.toContain("Cancel");
+    expect(row(s, "cpp")?.querySelector(".ext-bar .ext-cancel")?.textContent).toContain("Cancel");
+    expect(row(s, "kotlin")?.textContent).not.toContain("Cancel");
     expect(row(s, "kotlin")?.dataset["state"]).toBe("available");
     expect(row(s, "kotlin")?.textContent).toContain("Install");
     expect(row(s, "go")?.dataset["state"]).toBe("pendingRestart");
@@ -374,6 +375,12 @@ describe("ExtensionsModal actions reach the store", () => {
     const btn = Array.from(row(s, "kotlin")!.querySelectorAll(".ext-act .kj-button")).find((b) => b.textContent?.includes("Install"));
     click(s.fixture, btn ?? null);
     expect(s.invoke).toHaveBeenCalledWith("ext_install", { id: "kotlin" });
+  });
+
+  it("Cancel on a downloading row invokes ext_cancel for that pack", async () => {
+    const s = await setup();
+    click(s.fixture, row(s, "cpp")!.querySelector(".ext-bar .ext-cancel"));
+    expect(s.invoke).toHaveBeenCalledWith("ext_cancel", { id: "cpp" });
   });
 
   it("the Enabled toggle invokes ext_set_enabled with the new value", async () => {

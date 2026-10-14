@@ -69,3 +69,19 @@ pub fn ext_set_path(
         r
     })
 }
+
+/// Cancel a running install of `id` (or of the dependency it fetches). The
+/// download stops at the next chunk, the staging dir is removed and the row
+/// returns to "available". A no-op when nothing is running for `id`.
+#[tauri::command(async)]
+pub fn ext_cancel(
+    app: AppHandle,
+    svc: State<'_, ExtensionService>,
+    id: String,
+) -> AppResult<()> {
+    crate::perf::timed("ext_cancel", || {
+        svc.cancel(&id);
+        svc.emit_status(&app);
+        Ok(())
+    })
+}

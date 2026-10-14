@@ -163,6 +163,11 @@ export class ExtensionsStore {
   install(id: string): Promise<void> {
     return this.act(id, Commands.ExtInstall, { id }, "install failed");
   }
+  /** "Cancel" on a downloading row: the backend aborts, deletes the partial
+   *  files and pushes a status where the pack is `available` again. */
+  cancel(id: string): Promise<void> {
+    return this.act(id, Commands.ExtCancel, { id }, "cancel failed");
+  }
   uninstall(id: string): Promise<void> {
     return this.act(id, Commands.ExtUninstall, { id }, "uninstall failed");
   }

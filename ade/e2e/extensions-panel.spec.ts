@@ -190,6 +190,16 @@ test("Install invokes ext_install; a progress tick fills the bar", async ({ page
   await page.evaluate(emit("ext://status", downloading));
   await expect(row(page, "kotlin")).toHaveAttribute("data-state", "downloading");
   await expect(row(page, "kotlin").locator(".ext-fig")).toHaveText("starting…");
+  // Cancel → ext_cancel; the backend then reports the pack as available again
+  await row(page, "kotlin").getByRole("button", { name: "Cancel" }).click();
+  await expect
+    .poll(() => page.evaluate(`window.__ext.calls.filter(([c]) => c === "ext_cancel").map(([, a]) => a)`))
+    .toEqual([{ id: "kotlin" }]);
+  await page.evaluate(emit("ext://status", VIEW));
+  await expect(row(page, "kotlin")).toHaveAttribute("data-state", "available");
+  await expect(row(page, "kotlin").locator(".ext-bar")).toHaveCount(0);
+  await page.evaluate(emit("ext://status", downloading));
+  await expect(row(page, "kotlin")).toHaveAttribute("data-state", "downloading");
   // …then progress ticks
   await page.evaluate(emit("ext://progress", { id: "kotlin", downloaded: 12.3 * MB, total: 40 * MB, phase: "download" }));
   await expect(row(page, "kotlin").locator(".ext-fig")).toHaveText("12.3 / 40 MB");

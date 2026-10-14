@@ -83,6 +83,8 @@ export const Commands = {
    *  the tool has no listing command. See ModelCatalogService. */
   ListToolModels: 'list_tool_models',
   SystemMetrics: 'system_metrics',
+  /** `OrchestratorHealth` — agent-runtime lock probe + job object; cheap, polled by the status bar. */
+  OrchestratorHealth: 'orchestrator_health',
   /** A7.7 recursive process tree (Orrery + each agent PTY child as roots).
    *  PULL-based: poll only while the perf panel is open (A1.7 gating). */
   ProcessTree: 'process_tree',
@@ -210,6 +212,9 @@ export const Commands = {
   /** Download + verify + unpack a pack; progress streams on `ext://progress`,
    *  every state change on `ext://status`. */
   ExtInstall: 'ext_install',
+  /** `{id}` — stop a running install; the partial download is removed and
+   *  the row goes back to "available". */
+  ExtCancel: 'ext_cancel',
   ExtUninstall: 'ext_uninstall',
   /** `{id, enabled}` — a disabled pack stays on disk but is not loaded. */
   ExtSetEnabled: 'ext_set_enabled',

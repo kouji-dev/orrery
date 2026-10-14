@@ -23,6 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -174,7 +175,14 @@ struct Inner {
     grammars: GrammarRegistry,
     /// Per-pack transient state: an install in flight, or the last failure.
     jobs: Mutex<HashMap<String, Job>>,
+    /// Cancel flag per running install (keyed by the job's pack and by the
+    /// dependency it is fetching right now).
+    cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
+
+/// The error a cancelled install ends with; the job then vanishes (the row
+/// reads "not installed" again) instead of parking as an error.
+pub const CANCELLED: &str = "cancelled";
 
 #[derive(Clone)]
 pub struct ExtensionService(Arc<Inner>);
@@ -212,6 +220,7 @@ impl ExtensionService {
             fetcher,
             grammars: GrammarRegistry::new(),
             jobs: Mutex::new(HashMap::new()),
+            cancels: Mutex::new(HashMap::new()),
         }));
         svc.init_schema();
         svc
@@ -821,6 +830,29 @@ impl ExtensionService {
 
     // ---- mutations ----
 
+    /// Ask the install of `id` (or of the dependency it is fetching) to stop.
+    /// The download aborts at the next chunk, the staging dir is removed and
+    /// the row goes back to `available`. No job running = nothing to do.
+    pub fn cancel(&self, id: &str) -> bool {
+        match self.0.cancels.lock().unwrap().get(id) {
+            Some(flag) => {
+                flag.store(true, Ordering::SeqCst);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn cancel_flag(&self, id: &str) -> Arc<AtomicBool> {
+        self.0
+            .cancels
+            .lock()
+            .unwrap()
+            .entry(id.to_string())
+            .or_insert_with(|| Arc::new(AtomicBool::new(false)))
+            .clone()
+    }
+
     /// Start an install job; returns once the job thread is running. A status
     /// snapshot goes out at once (the row flips to `downloading` before the
     /// first byte), progress streams while it runs, and the final snapshot
@@ -834,6 +866,7 @@ impl ExtensionService {
             }
             jobs.insert(id.clone(), Job::Downloading);
         }
+        self.0.cancels.lock().unwrap().insert(id.clone(), Arc::new(AtomicBool::new(false)));
         self.emit_status(&app);
         let svc = self.clone();
         let job_id = id.clone();
@@ -855,6 +888,10 @@ impl ExtensionService {
                         Ok(()) => {
                             jobs.remove(&id);
                         }
+                        Err(e) if e.ends_with(CANCELLED) => {
+                            log::info!("extensions: install {id}: cancelled");
+                            jobs.remove(&id);
+                        }
                         Err(e) => {
                             log::warn!("extensions: install {id}: {e}");
                             jobs.insert(id.clone(), Job::Error(e.clone()));
@@ -865,6 +902,7 @@ impl ExtensionService {
             })
             .map_err(|e| {
                 self.0.jobs.lock().unwrap().remove(&id);
+                self.0.cancels.lock().unwrap().remove(&id);
                 other(format!("spawn install thread: {e}"))
             })?;
         Ok(())
@@ -894,6 +932,19 @@ impl ExtensionService {
         progress: &mut dyn FnMut(ExtProgress),
         on_change: &mut dyn FnMut(),
     ) -> Result<(), String> {
+        let cancel = self.cancel_flag(id);
+        let result = self.run_install_steps(id, &cancel, progress, on_change);
+        self.0.cancels.lock().unwrap().remove(id);
+        result
+    }
+
+    fn run_install_steps(
+        &self,
+        id: &str,
+        cancel: &Arc<AtomicBool>,
+        progress: &mut dyn FnMut(ExtProgress),
+        on_change: &mut dyn FnMut(),
+    ) -> Result<(), String> {
         let (index, _, _) = self.index(false, true);
         let index = index.ok_or_else(|| "registry unavailable (offline?)".to_string())?;
         let deps = manifest::resolve_requires(&index, id)?;
@@ -911,6 +962,7 @@ impl ExtensionService {
                 }
                 jobs.insert(dep.clone(), Job::Downloading);
             }
+            self.0.cancels.lock().unwrap().insert(dep.clone(), cancel.clone());
             on_change();
             let mut tagged = |mut p: ExtProgress| {
                 p.id = id.to_string();
@@ -919,11 +971,15 @@ impl ExtensionService {
                 p.step_count = step_count;
                 progress(p);
             };
-            let result = self.run_install_one(&index, dep, &mut tagged);
+            let result = self.run_install_one(&index, dep, cancel, &mut tagged);
+            self.0.cancels.lock().unwrap().remove(dep.as_str());
             {
                 let mut jobs = self.0.jobs.lock().unwrap();
                 match &result {
                     Ok(()) => {
+                        jobs.remove(dep.as_str());
+                    }
+                    Err(e) if e == CANCELLED => {
                         jobs.remove(dep.as_str());
                     }
                     Err(e) => {
@@ -932,14 +988,20 @@ impl ExtensionService {
                 }
             }
             on_change();
-            result.map_err(|e| format!("{id}: dependency {dep}: {e}"))?;
+            result.map_err(|e| {
+                if e == CANCELLED {
+                    e
+                } else {
+                    format!("{id}: dependency {dep}: {e}")
+                }
+            })?;
         }
         let mut tagged = |mut p: ExtProgress| {
             p.step_index = step_count;
             p.step_count = step_count;
             progress(p);
         };
-        self.run_install_one(&index, id, &mut tagged)
+        self.run_install_one(&index, id, cancel, &mut tagged)
     }
 
     /// One pack, synchronous: registry lookup → gates → download to `tmp/` →
@@ -950,6 +1012,7 @@ impl ExtensionService {
         &self,
         index: &RegistryIndex,
         id: &str,
+        cancel: &AtomicBool,
         progress: &mut dyn FnMut(ExtProgress),
     ) -> Result<(), String> {
         let pack = index
@@ -986,7 +1049,7 @@ impl ExtensionService {
             .unwrap_or(0);
         let stage = self.tmp_dir().join(format!("{id}-{}-{stamp}", pack.version));
         fs::create_dir_all(&stage).map_err(|e| format!("{}: {e}", stage.display()))?;
-        let result = self.stage_and_activate(pack, tkey, art, &stage, progress);
+        let result = self.stage_and_activate(pack, tkey, art, &stage, cancel, progress);
         if let Err(e) = fs::remove_dir_all(&stage) {
             log::debug!("extensions: stage cleanup {}: {e}", stage.display());
         }
@@ -999,6 +1062,7 @@ impl ExtensionService {
         tkey: &str,
         art: &manifest::RegistryTarget,
         stage: &Path,
+        cancel: &AtomicBool,
         progress: &mut dyn FnMut(ExtProgress),
     ) -> Result<(), String> {
         let id = pack.id.as_str();
@@ -1007,6 +1071,9 @@ impl ExtensionService {
             let mut f = fs::File::create(&zip_path).map_err(|e| format!("{}: {e}", zip_path.display()))?;
             let mut downloaded: u64 = 0;
             self.0.fetcher.get(&art.url, &mut |chunk, total| {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(CANCELLED.to_string());
+                }
                 downloaded += chunk.len() as u64;
                 if downloaded > registry::MAX_ARTIFACT_BYTES {
                     return Err(format!("{id}: download exceeds size cap"));
@@ -1036,6 +1103,9 @@ impl ExtensionService {
                 step_count: 1,
             })
         };
+        if cancel.load(Ordering::SeqCst) {
+            return Err(CANCELLED.to_string());
+        }
         phase(progress, "verify");
         install::verify_sha256(&zip_path, &art.sha256)?;
         phase(progress, "unpack");
@@ -1805,6 +1875,56 @@ mod tests {
         assert!(f.svc.uninstall("server.jdtls").is_err(), "not installed");
         let after = f.svc.snapshot();
         assert_eq!(item(&after, "server.jdtls").state, "available");
+    }
+
+    #[test]
+    fn cancel_mid_download_cleans_the_stage_and_installs_nothing() {
+        let f = fixture("0.30.0");
+        // incompressible payload so the zip spans many 1 KiB chunks
+        let mut x: u32 = 0x1234_5678;
+        let noise: Vec<u8> = (0..64 * 1024)
+            .map(|_| {
+                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (x >> 24) as u8
+            })
+            .collect();
+        let manifest = fixtures::SERVER.to_string();
+        let dir = tempfile::tempdir().unwrap();
+        let zp = dir.path().join("big.zip");
+        install::testutil::write_zip(
+            &zp,
+            &[("manifest.json", manifest.as_bytes()), ("blob.bin", &noise)],
+        );
+        let zip = fs::read(zp).unwrap();
+        assert!(zip.len() > 8 * 1024);
+        publish(&f, &[("server.jdtls", "server", "1.40.0-1", &zip, "any")]);
+        f.svc.view(false);
+        let mut ticks = 0;
+        let mut last = 0;
+        let err = f
+            .svc
+            .run_install("server.jdtls", &mut |p| {
+                ticks += 1;
+                last = p.downloaded;
+                if ticks == 2 {
+                    assert!(f.svc.cancel("server.jdtls"), "a running job is cancellable");
+                }
+            })
+            .unwrap_err();
+        assert_eq!(err, CANCELLED);
+        assert!(last < zip.len() as u64, "download stopped early ({last}/{})", zip.len());
+        assert!(f.svc.row("server.jdtls").unwrap().is_none());
+        assert!(
+            fs::read_dir(f.svc.tmp_dir()).map(|mut d| d.next().is_none()).unwrap_or(true),
+            "partial file removed"
+        );
+        assert!(!f.svc.cancel("server.jdtls"), "flag cleared once the job ends");
+        assert_eq!(item(&f.svc.snapshot(), "server.jdtls").state, "available");
+        // a fresh run is not poisoned by the old flag
+        assert_ne!(
+            f.svc.run_install("server.jdtls", &mut |_| {}).err().as_deref(),
+            Some(CANCELLED)
+        );
     }
 
     #[test]
