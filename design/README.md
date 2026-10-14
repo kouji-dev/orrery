@@ -20,7 +20,8 @@ a snapshot of it, refreshed on request.
 | `HS-Screen-*`, `HX-*` | Full TUI screens; light and system themes |
 | `Cloud-00…03`, `CloudApp-00…15` | Orrery Cloud (control plane = web app): spec on the ADE system; `CloudApp-00-Prototype` is interactive (instances with a monthly price, providers configured centrally, sessions by repo, live changes, commit/push through permissions), `01…15` mount it at each state |
 | `Phone-00…01`, `PhoneApp-00…15` | Phone (Orrery Cloud as a PWA): sizes and components; `PhoneApp-00-Prototype` is interactive, `01…15` mount it at each state |
-| `Landing-01…04` | The live landing site (home at 1440 and 390, changelog, 404), rendered headlessly from `landing/` and baked; to be reworked for the platform |
+| `Landing-01…04` | The live landing site (home at 1440 and 390, changelog, 404), rendered headlessly from `landing/` and baked |
+| `Landing-05-Platform` | The platform landing draft (`landing/next/`) on the shared system: desktop 1440 and a 390 phone frame side by side; images in `landing-platform/` (Graphite) |
 
 **Generator inputs are not here.** The scripts the generators run headless were frozen from the old
 Claude Design export (2026-10-11):
@@ -29,4 +30,4 @@ Claude Design export (2026-10-11):
 
 When a generator moves to reading the canvas, its frozen copy goes.
 
-Synced 2026-10-14 from canvas version `1791963008-6fd0`.
+Synced 2026-10-14 from canvas version `1791968079-551c` (`Landing-05-Platform` added; the index `canvas.json` is unchanged and does not list it).
