@@ -226,7 +226,7 @@ test("kouji tokens resolve and track Orrery's density switch", async ({ page }) 
   const regular = await page.evaluate(kj("regular"));
   const comfy = await page.evaluate(kj("comfy"));
 
-  // The theme applied at all, i.e. [data-theme="orrery"] matched.
+  // The theme applied at all, i.e. [data-theme="graphite"] matched.
   expect(regular.bgBody).toBe("#121315");
 
   // Orrery emits compact | regular | comfy. `regular` is NOT one of kouji's

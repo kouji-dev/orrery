@@ -2,7 +2,7 @@ import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, DestroyRef, Injector, computed, effect, inject, input, signal, untracked } from "@angular/core";
 import { KjButtonComponent, KjSkeletonComponent } from "@kouji-ui/components";
 import { session } from "@orrery/cells";
-import { type ChatReview, type ChatState, type ChatTheme, OrreryChatComponent, OrrerySessionRailComponent, chatHead } from "@orrery/chat";
+import { type ChatReview, type ChatState, OrreryChatComponent, OrrerySessionRailComponent, chatHead } from "@orrery/chat";
 
 import { AgentReviewService, HARNESS_REVIEW_PREFIX } from "../agents/agent-review.service";
 import { ReviewStore } from "../agents/review.store";
@@ -66,10 +66,10 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
         @if (view() === "changes" && chat(); as st) {
           <app-session-changes class="hc-changes" [state]="st" [readDiff]="readDiff()" [(path)]="changesPath" (back)="view.set('chat')" />
         }
-        <orrery-chat class="hc-chat" [class.hc-away]="view() === 'changes'" [banner]="!session()" [theme]="chatTheme()" [connection]="o.connection" [address]="o.address" [machine]="o.machine"
+        <orrery-chat class="hc-chat" [class.hc-away]="view() === 'changes'" [banner]="!session()" [connection]="o.connection" [address]="o.address" [machine]="o.machine"
           [changesView]="!!session()" (openChanges)="openChanges($event)" (ready)="onReady($event)"
           [review]="reviewQueue()" (reviewEdit)="editReview($event)" (reviewRemove)="removeReview($event)" (reviewNote)="reviewNote.set($event)" (reviewSend)="sendReview($event)" (reviewDiscard)="discardReview()">
-          <orrery-session-rail [theme]="chatTheme()" [state]="chat()" [openIn]="openIn()" [machine]="machine()" (openChange)="openChanges($event)" />
+          <orrery-session-rail [state]="chat()" [openIn]="openIn()" [machine]="machine()" (openChange)="openChanges($event)" />
         </orrery-chat>
       } @else {
         <div class="hc-wait" aria-live="polite" aria-busy="true"><span class="hc-wait-line">Connecting to {{ t.address }}…</span><kj-skeleton kjSkeletonShape="text-block" [kjLines]="4" /></div>
@@ -131,12 +131,6 @@ export class HarnessChatPanelComponent {
     const v = this.chat()?.setup();
     return setupLabel(v, !!v && session.setupBusy(v)) ?? null;
   });
-  /**
-   * The chat's palette pinned to the ADE's theme (Graphite or Paper). "inherit"
-   * reads the host tokens but takes the mark's theme from the OS and derives the
-   * code ground from black, which reads dark on Paper.
-   */
-  protected readonly chatTheme = computed<ChatTheme>(() => (this.ui.tweaks().theme === "light" ? "paper" : "graphite"));
   protected readonly changeCount = computed(() => this.chat()?.rail().changesTotal.files ?? 0);
   /** The conversation, or its changes review in its place (agent mode; readiness entry 123). */
   protected readonly view = signal<"chat" | "changes">("chat");

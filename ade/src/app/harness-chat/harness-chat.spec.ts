@@ -5,13 +5,13 @@
  * no network, no model.
  */
 
-import { OrrDiffComponent, OrrDotComponent, OrrIconComponent } from "@orrery/ui";
+import { OrrDiffComponent, OrrDotComponent, OrrFileTreeComponent, OrrIconComponent } from "@orrery/ui";
 import { type ChatHead, OrreryChatComponent, OrreryReviewCardComponent, OrreryConsentComponent, OrreryTranscriptItemComponent } from "@orrery/chat";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Component, type WritableSignal, input, provideZonelessChangeDetection, signal } from "@angular/core";
+import { Component, EventEmitter, type WritableSignal, input, provideZonelessChangeDetection, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
 import { AguiSession, type Frame, conformance } from "@orrery/client";
@@ -238,6 +238,23 @@ class DiffStub {
   readonly keys = input<boolean>(true);
 }
 
+/** orr-filetree: the rows as the shared list draws them (`.o-changes__row`, `.o-changes__name`), flat. */
+@Component({
+  selector: "orr-filetree",
+  inputs: ["files", "selected", "mode", "heading", "emptyText"],
+  outputs: ["selectedChange", "modeChange"],
+  template: `@for (f of files; track f.path) {<button type="button" class="o-changes__row" [attr.aria-selected]="f.path === selected" (click)="selectedChange.emit(f.path)"><span class="o-changes__name">{{ f.path }}</span></button>}`,
+})
+class FileTreeStub {
+  files: { path: string }[] = [];
+  selected: string | null = null;
+  mode = "tree";
+  heading = "";
+  emptyText = "";
+  selectedChange = new EventEmitter<string>();
+  modeChange = new EventEmitter<string>();
+}
+
 @Component({ selector: "orr-dot", template: "" })
 class DotStub {
   readonly state = input<string>("idle");
@@ -273,7 +290,7 @@ describe("chat panel", () => {
     TestBed.overrideComponent(OrreryChatComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
     TestBed.overrideComponent(OrreryConsentComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
     TestBed.overrideComponent(OrreryTranscriptItemComponent, { remove: { imports: [OrrDiffComponent] }, add: { imports: [DiffStub] } });
-    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [OrrIconComponent, OrrFileTreeComponent] }, add: { imports: [IconStub, FileTreeStub] } });
     TestBed.overrideComponent(HarnessSessionPickerComponent, {
       remove: { imports: [OrrIconComponent, OrrDotComponent] },
       add: { imports: [IconStub, DotStub] },
@@ -459,8 +476,8 @@ describe("chat panel", () => {
     const review = el.querySelector("app-session-changes")!;
     expect(review).not.toBeNull();
     expect(el.querySelector("orrery-chat")!.classList).toContain("hc-away");
-    expect([...review.querySelectorAll("[data-testid=sc-file] .p")].map((x) => x.textContent)).toEqual(["src/a.rs", "new.rs"]);
-    expect(review.querySelector("[aria-selected=true] .p")?.textContent).toBe("new.rs");
+    expect([...review.querySelectorAll("orr-filetree .o-changes__name")].map((x) => x.textContent)).toEqual(["src/a.rs", "new.rs"]);
+    expect(review.querySelector("[aria-selected=true] .o-changes__name")?.textContent).toBe("new.rs");
     // a local session: the worktree's own diff, drawn by the chat's edit card
     // (the card's orr-diff is stubbed here: assert the lines it is handed)
     const sc = f.debugElement.query(By.directive(SessionChangesComponent)).componentInstance as { item(): { kind: string; files: { lines: { t: string; text: string }[] }[] } | null };
@@ -472,7 +489,7 @@ describe("chat panel", () => {
     // ↑ walks the list; Esc is back to the conversation
     review.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
     await render(f);
-    expect(review.querySelector("[aria-selected=true] .p")?.textContent).toBe("src/a.rs");
+    expect(review.querySelector("[aria-selected=true] .o-changes__name")?.textContent).toBe("src/a.rs");
     // unreadable there and no edit of it in the conversation: said, not a blank pane
     expect(review.querySelector("[data-testid=sc-nodiff]")?.textContent).toContain("src/a.rs");
     review.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -484,7 +501,7 @@ describe("chat panel", () => {
     const btn = (el.querySelector("[data-testid=hc-open-changes] button") ?? el.querySelector("[data-testid=hc-open-changes]")) as HTMLButtonElement;
     btn.click();
     await render(f);
-    expect(el.querySelector("app-session-changes [aria-selected=true] .p")?.textContent).toBe("src/a.rs");
+    expect(el.querySelector("app-session-changes [aria-selected=true] .o-changes__name")?.textContent).toBe("src/a.rs");
     btn.click();
     await render(f);
     expect(el.querySelector("app-session-changes")).toBeNull();
@@ -503,7 +520,7 @@ describe("chat panel", () => {
       ],
     });
     TestBed.overrideComponent(HarnessChatPanelComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
-    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [OrrIconComponent, OrrFileTreeComponent] }, add: { imports: [IconStub, FileTreeStub] } });
     const f = TestBed.createComponent(HarnessChatPanelComponent);
     f.componentRef.setInput("session", { via: "local", address: "api-refactor" });
     await render(f);
@@ -600,7 +617,7 @@ describe("chat panel", () => {
       ],
     });
     TestBed.overrideComponent(HarnessChatPanelComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
-    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [OrrIconComponent, OrrFileTreeComponent] }, add: { imports: [IconStub, FileTreeStub] } });
     const f = TestBed.createComponent(HarnessChatPanelComponent);
     f.componentRef.setInput("session", { via: "local", address: "api-refactor" });
     await render(f);

@@ -1,9 +1,9 @@
-import { type DiffLine, OrrIconComponent, diffLines } from "@orrery/ui";
+import { type ChangedFile, type DiffLine, OrrFileTreeComponent, OrrIconComponent, diffLines } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, model, output, signal, untracked } from "@angular/core";
 import { KjButtonComponent, KjSkeletonComponent } from "@kouji-ui/components";
-import { type ChangeRow, type ChangesNote, type ChatState, type ChatTheme, type DiffRow, OrreryTranscriptItemComponent, TOKENS_CSS, type TranscriptItem } from "@orrery/chat";
-
+import { type ChangeRow, type ChangesNote, type ChatState, type DiffRow, OrreryTranscriptItemComponent, TOKENS_CSS, type TranscriptItem } from "@orrery/chat";
 import { UiStore } from "../ui/ui.store";
+
 
 /** Every edit of one file the conversation holds, oldest first: its `orr-diff` lines. */
 export interface FileEdits {
@@ -57,8 +57,8 @@ export function chatRows(lines: readonly DiffLine[]): DiffRow[] {
 @Component({
   selector: "app-session-changes",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, KjButtonComponent, KjSkeletonComponent, OrreryTranscriptItemComponent],
-  host: { class: "sc", role: "region", "aria-label": "Changes", "[attr.data-orrery-theme]": "theme()", "(keydown)": "onKey($event)" },
+  imports: [OrrIconComponent, OrrFileTreeComponent, KjButtonComponent, KjSkeletonComponent, OrreryTranscriptItemComponent],
+  host: { class: "sc", role: "region", "aria-label": "Changes", "(keydown)": "onKey($event)" },
   template: `
     <header class="sc-bar">
       <kj-button kjVariant="outline" kjSize="sm" data-testid="sc-back" (click)="back.emit()" title="Back to the conversation (Esc)">
@@ -77,15 +77,17 @@ export function chatRows(lines: readonly DiffLine[]): DiffRow[] {
       <p class="sc-empty" data-testid="sc-empty">No changes yet. Files show here as the agent edits them.</p>
     } @else {
       <div class="sc-body">
-        <div class="sc-list" role="listbox" aria-label="Changed files" tabindex="0" data-testid="sc-list">
-          @for (c of changes(); track c.path) {
-            <button type="button" role="option" class="sc-file" data-testid="sc-file" [attr.aria-selected]="c.path === selected()" [attr.data-kind]="c.kind" (click)="path.set(c.path)">
-              <span class="sc-dot" aria-hidden="true"></span>
-              <span class="p" [title]="c.path">{{ c.path }}</span>
-              @if (c.binary) { <span class="m">binary</span> } @else { <span class="add tnum">+{{ c.add }}</span>@if (c.del > 0) { <span class="del tnum">−{{ c.del }}</span> } }
-            </button>
-          }
-        </div>
+        <orr-filetree
+          class="sc-list"
+          data-testid="sc-list"
+          [files]="files()"
+          [selected]="selected()"
+          (selectedChange)="path.set($event)"
+          [mode]="ui.diffTreeMode() ? 'tree' : 'flat'"
+          (modeChange)="ui.diffTreeMode.set($event === 'tree')"
+          heading="Changed"
+          emptyText="No changes yet"
+        />
         <div class="sc-diff" data-testid="sc-diff">
           @if (item(); as it) {
             <orrery-transcript-item [item]="it" (toggle)="folded.set(!folded())" />
@@ -120,17 +122,7 @@ export function chatRows(lines: readonly DiffLine[]): DiffRow[] {
       .add { color: var(--code-add-ink); }
       .del { color: var(--code-del-ink); }
       .sc-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(round(calc(180px * var(--density)), 1px), 30%) minmax(0, 1fr); }
-      .sc-list { overflow-y: auto; background: var(--panel); border-right: 1px solid var(--hair); padding: var(--sp-2) 0; outline: none; }
-      .sc-list:focus-visible { box-shadow: inset 0 0 0 1px var(--ui-focus); }
-      .sc-file { width: 100%; display: flex; align-items: center; gap: var(--sp-4); min-height: var(--tree-row-h); padding: var(--sp-1) var(--sp-6); border: 0; background: transparent; color: var(--ink-2); font-family: var(--font-mono); font-size: var(--fs-badge); text-align: left; cursor: pointer; transition: background-color 120ms ease; }
-      .sc-file:hover { background: var(--panel-2); }
-      .sc-file[aria-selected="true"] { background: var(--panel-3); color: var(--ink); }
-      .sc-dot { width: var(--sp-3); height: var(--sp-3); border-radius: 50%; background: var(--vcs-modified); flex: none; }
-      .sc-file[data-kind="added"] .sc-dot { background: var(--vcs-added); }
-      .sc-file[data-kind="deleted"] .sc-dot { background: var(--vcs-deleted); }
-      .sc-file[data-kind="deleted"] .p { color: var(--vcs-deleted); text-decoration: line-through; }
-      .sc-file .p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
-      .sc-file .m { color: var(--ink-4); }
+      .sc-list { min-height: 0; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--hair); }
       .sc-diff { overflow: auto; padding: var(--sp-6); min-width: 0; }
       .sc-empty { margin: 0; padding: var(--sp-7) var(--sp-6); color: var(--ink-3); font-size: var(--fs-meta); line-height: 1.5; }
       .sc-empty code { font-family: var(--font-mono); color: var(--ink-2); }
@@ -139,9 +131,6 @@ export function chatRows(lines: readonly DiffLine[]): DiffRow[] {
   ],
 })
 export class SessionChangesComponent {
-  private readonly ui = inject(UiStore);
-  /** The edit card's palette pinned to the ADE's theme, as the chat panel pins the chat's. */
-  protected readonly theme = computed<ChatTheme>(() => (this.ui.tweaks().theme === "light" ? "paper" : "graphite"));
   /** A harness session's chat: its live changes and its conversation's edits. */
   readonly state = input<ChatState | null>(null);
   /** An external agent's changed files (its worktree's git status), in place of `state`. */
@@ -158,7 +147,12 @@ export class SessionChangesComponent {
   readonly path = model<string | null>(null);
   readonly back = output<void>();
 
+  protected readonly ui = inject(UiStore);
   protected readonly folded = signal(false);
+  /** The list as `orr-filetree` rows: the VCS letter from the change's kind. */
+  protected readonly files = computed<ChangedFile[]>(() =>
+    this.changes().map((c) => ({ path: c.path, status: c.kind === "added" ? "A" : c.kind === "deleted" ? "D" : "M", add: c.binary ? undefined : c.add, del: c.binary ? undefined : c.del })),
+  );
   protected readonly changes = computed<ChangeRow[]>(() => this.rows() ?? this.state()?.rail().changes ?? []);
   protected readonly total = computed(() => {
     const r = this.rows();

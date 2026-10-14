@@ -1,6 +1,6 @@
 @import "@xterm/xterm/css/xterm.css";
 
-/* Tokens, themes (data-theme="orrery" | "orrery-light"), density, the @property
+/* Tokens, themes (data-theme="graphite" | "paper"), density, the @property
    registrations Monaco / xterm / the commit graph read through getComputedStyle,
    and the motion kill all live in @orrery/styles (ui/styles/tokens.css); reset,
    body type, scrollbars, selection, code/kbd and the .mono/.tnum/.trunc utilities

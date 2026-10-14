@@ -53,7 +53,7 @@ import { WorkspaceStore } from '../stores/workspace.store';
       filter: blur(26px);
     }
     /* on paper the glow reads as a smudge — keep it, but far softer */
-    :host-context([data-theme='orrery-light']) .ob-halo {
+    :host-context([data-theme='paper']) .ob-halo {
       background: color-mix(in oklch, var(--brand-2), transparent 90%);
     }
     .ob-word {
