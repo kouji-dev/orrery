@@ -23,12 +23,12 @@ import { LibSrcStore } from "../extensions/libsrc.store";
 import { LspChipComponent } from "../lsp/lsp-chip.component";
 import { LspStatusStore } from "../lsp/lsp-status.store";
 import { fmtMem } from "../utils";
-import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
+import { KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
 
 @Component({
   selector: "app-status-bar",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, VersionBadgeComponent, IndexChipComponent, LspChipComponent, KjButton, KjTooltipContent, KjTooltipTrigger],
+  imports: [OrrIconComponent, VersionBadgeComponent, IndexChipComponent, LspChipComponent, KjTooltipContent, KjTooltipTrigger],
   template: `
     <footer
       style="display:flex;align-items:center;gap:var(--sp-6);padding:0 round(calc(14px * var(--density)), 1px);background:var(--panel);border-top:1px solid var(--hair);color:var(--ink-3);font-size:var(--fs-badge)"
@@ -37,19 +37,10 @@ import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
         <span class="o-dot o-dot--running o-dot--pulse" style="background:var(--st-running)"></span
         >{{ running() }} running
       </span>
-      @if (blocked() > 0) {
-        <button
-          type="button"
-          class="sb-link"
-          (click)="openQueue()"
-          title="Work the unblock queue · Alt+N"
-          style="color:var(--st-blocked)"
-        >
-          <span class="o-dot" style="background:var(--st-blocked)"></span
-          >{{ blocked() }} need attention
-        </button>
-      }
-      <span class="tnum"
+      <button type="button" class="sb-link sb-attn" (click)="openQueue()" title="Work the unblock queue">
+        <span class="o-dot o-dot--blocked"></span>{{ blocked() }} need attention
+      </button>
+      <span class="mono tnum"
         >{{ projects.all().length }} projects ·
         {{ runtime.agents().length }} agents</span
       >
@@ -59,18 +50,6 @@ import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
         }}</span
       >
 
-      <!-- bottom tool-window trigger (design: the dock is command-driven; this
-           is its one discoverable affordance — Branches/Local History stay a
-           tab-switch away once the dock is open). Branch icon by request. -->
-      <button kjButton
-        type="button"
-        class="sb-link"
-        [style.color]="toolWindow.panel() ? 'var(--ui-ink)' : null"
-        (click)="toolWindow.toggle('graph')"
-        title="Git Graph (tool window)"
-      >
-        <orr-icon size="md" name="branch" />Git Graph
-      </button>
       <!-- right cluster: the first member that actually renders carries
            margin-left:auto — no always-rendered spacer span needed -->
       @if (ui.toast()) {
@@ -83,15 +62,16 @@ import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
       <!-- A0.7 visible indicator: the raw emit trace is recording (opt-in,
            auto-off after 30min/200MB) — click opens the Emits tab -->
       @if (telemetry.traceActive()) {
-        <button kjButton type="button" class="sb-link sb-rec" [style.margin-left]="ui.toast() ? null : 'auto'" (click)="devPanel.openEmits()" title="Raw emit trace is recording (auto-off after 30min or 200MB) — click to open the Emits panel">
+        <button type="button" class="sb-link sb-rec" [style.margin-left]="ui.toast() ? null : 'auto'" (click)="devPanel.openEmits()" title="Raw emit trace is recording (auto-off after 30min or 200MB) — click to open the Emits panel">
           <span class="sb-recdot"></span>TRACE
         </button>
       }
 
       <!-- open the rolling diagnostics log file -->
-      <button kjButton type="button" class="sb-link" [style.margin-left]="ui.toast() || telemetry.traceActive() ? null : 'auto'" (click)="diag.openLog()" title="Open log file">
-        <orr-icon size="md" name="file" />logs
+      <button type="button" class="sb-link" [style.margin-left]="ui.toast() || telemetry.traceActive() ? null : 'auto'" (click)="diag.openLog()" title="Open log file">
+        <orr-icon [size]="13" name="file" />Logs
       </button>
+      <span class="sb-sep">·</span>
 
       <!-- total Claude cost (ccusage); hover → rich kouji tooltip. hidden when unavailable -->
       @if (cost.cost()?.available) {
@@ -138,52 +118,21 @@ import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
         <app-index-chip />
       </span>
 
-      <!-- bottom-right cpu/memory readout; the per-process breakdown lives in
-           the dev console's Resources tab — clicking deep-links there -->
-      <button kjButton
-        type="button"
-        class="gauge"
-        (click)="devPanel.openResources()"
-        title="Open Resources (dev console)"
-        style="display:flex;align-items:center;gap:var(--sp-3);border:none;background:transparent;cursor:pointer;font-family:inherit;padding:0;color:var(--ink-3)"
-      >
-        <orr-icon size="md" name="cpu" [color]="'var(--ui-ink)'" />
-        <!-- A0.6 agents-only readout: what the footer answers is "what are the
-             AGENTS costing me" — Orrery's own footprint (and the full recursive
-             tree) lives in the Resources tab this deep-links to -->
-        @if (hasAgentProcs()) {
-          <span class="tnum">agents {{ agentsCpu() }}% · {{ agentsMem() }}</span>
-        }
-        <!-- mini bar reflecting agents cpu (clamped 0–100) -->
-        <span
-          style="position:relative;width:30px;height:var(--sp-2);border-radius:2px;background:var(--panel-2);overflow:hidden"
-        >
-          <span
-            [style.width.%]="cpuBar()"
-            style="position:absolute;inset:0 auto 0 0;background:var(--ui-meter);border-radius:2px"
-          ></span>
-        </span>
+      <span class="sb-sep">·</span>
+      <!-- T00: Orrery's memory · the agents' memory · CPU; the process tree lives in the dev console's Resources tab -->
+      <button type="button" class="sb-link mono tnum" (click)="devPanel.openResources()" [title]="'Orrery ' + appMem() + ' · agents ' + agentsMem() + ' · CPU ' + totalCpu() + '% — open the process tree'">
+        <orr-icon [size]="13" name="cpu" />
+        <span>{{ appMem() }}<span class="sb-sep"> · </span>{{ agentsMem() }}<span class="sb-sep"> · </span><span style="color:var(--ink-2)">{{ totalCpu() }}%</span></span>
       </button>
+      <span class="sb-sep">·</span>
 
-      <!-- design orrery-v2 sb-dev-slot: the FAB rail is gone — Tweaks and the
-           Dev console launch from HERE, between the mem/cpu readout and the
-           version badge. data-dismiss-ignore keeps a chip's mousedown from
-           light-dismissing the very panel it is about to toggle. -->
-      <button kjButton
+      <!-- the Dev console launches from here (Tweaks is a command: Show All Commands → Tweaks).
+           data-dismiss-ignore keeps its mousedown from light-dismissing the panel it toggles. -->
+      <button
         type="button"
-        class="sb-chip"
+        class="o-btn o-btn--outline o-btn--sm sb-dev"
         data-dismiss-ignore
-        [class.on]="ui.tweaksOpen()"
-        (click)="ui.tweaksOpen.set(!ui.tweaksOpen())"
-        title="Tweaks — theme, layout, motion"
-      >
-        <orr-icon size="md" name="spark" />Tweaks
-      </button>
-      <button kjButton
-        type="button"
-        class="sb-chip"
-        data-dismiss-ignore
-        [class.on]="devPanel.open()"
+        [attr.aria-pressed]="devPanel.open()"
         (click)="devPanel.toggle()"
         [title]="devPanel.alertCount() ? 'Dev console · ' + devPanel.alertCount() + ' perf alert' + (devPanel.alertCount() > 1 ? 's' : '') : 'Dev console'"
       >
@@ -195,7 +144,8 @@ import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
       </button>
 
       <!-- app version + channel tag (DEV / BETA) → opens the release changelog -->
-      <button kjButton type="button" class="sb-link" (click)="settings.openWhatsNew()" title="View release changelog">
+      <span class="sb-sep">·</span>
+      <button type="button" class="sb-link" (click)="settings.openWhatsNew()" title="Release changelog · what's new">
         <app-version-badge variant="chip" class="tnum" />
       </button>
     </footer>
@@ -207,32 +157,6 @@ import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
       }
       .gauge:hover {
         color: var(--ink-2) !important;
-      }
-      /* dvc-chip (design orrery-v2): the footer launchers read as CONTROLS —
-         a bordered pill on the sunken panel tone, not quiet footer text. */
-      .sb-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: var(--sp-3);
-        padding: round(calc(2px * var(--density)), 1px) round(calc(7px * var(--density)), 1px);
-        border-radius: 999px;
-        border: 1px solid var(--hair);
-        background: var(--panel-2);
-        color: var(--ink-2);
-        cursor: pointer;
-        flex: none;
-        white-space: nowrap;
-        font-family: inherit;
-        font-size: var(--fs-badge);
-        transition: color 0.12s, border-color 0.12s;
-      }
-      .sb-chip:hover {
-        color: var(--ink);
-        border-color: var(--hair-2);
-      }
-      .sb-chip.on {
-        color: var(--ui-ink);
-        border-color: var(--ui-line);
       }
       /* dvc-chipct (design orrery-v2): the Dev chip's red perf-alert pill */
       .sb-alertct {
@@ -248,6 +172,9 @@ import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
         font-weight: var(--fw-strong);
         line-height: 1;
       }
+      .sb-sep { color: var(--ink-4); }
+      .sb-attn { color: var(--sem-del); }
+      .sb-dev { --btn-r: var(--r-pill); background: var(--panel-2); gap: 5px; }
       .sb-link {
         display: flex;
         align-items: center;
@@ -256,9 +183,6 @@ import { KjButton, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
         background: transparent;
         cursor: pointer;
         font-family: inherit;
-        /* a bare <button> keeps the UA's 13.33px unless told otherwise — these
-           carry the [kjButton] DIRECTIVE, which adds no .kj-button class, so
-           none of the button knobs reach them */
         font-size: inherit;
         padding: 0;
         color: var(--ink-3);
@@ -332,9 +256,12 @@ export class StatusBarComponent {
   readonly agentsCpu = computed(
     () => Math.round(this.agentProcs().reduce((a, p) => a + p.cpu, 0) * 10) / 10,
   );
-  readonly cpuBar = computed(() => Math.min(100, Math.max(0, this.agentsCpu())));
   readonly agentsMemBytes = computed(() =>
     this.agentProcs().reduce((a, p) => a + p.memBytes, 0),
   );
   readonly agentsMem = computed(() => fmtMem(this.agentsMemBytes()));
+  private readonly appProc = computed(() => (this.metrics.metrics()?.procs ?? []).find((p) => p.id === "app") ?? null);
+  readonly appMem = computed(() => fmtMem(this.appProc()?.memBytes ?? 0));
+  /** Orrery + its agents, machine-relative, one decimal. */
+  readonly totalCpu = computed(() => Math.round(((this.appProc()?.cpu ?? 0) + this.agentsCpu()) * 10) / 10);
 }

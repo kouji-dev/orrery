@@ -23,14 +23,19 @@ import { UiStore } from "../ui/ui.store";
 import { FileSaveService } from "../workspace/file-save.service";
 import { TabCloseGuardService } from "../workspace/tab-close-guard.service";
 import { CommandRegistryService } from "./command-registry.service";
+import { NeedsYouService } from "../needs-you/needs-you.service";
 import { EditorNavService } from "./editor-nav.service";
+import { NavHistoryService } from "./nav-history.service";
 import { clashes, INTELLIJ, resolveBinding } from "./keymap-presets";
 
 /** ADE-10's table, as drawn (the VS Code preset). */
 const SPEC: Record<string, string> = {
-  "search.everywhere": "Shift Shift",
-  "palette.open": "Ctrl+k",
-  "queue.peek": "n",
+  "search.everywhere": "Ctrl+k",
+  "palette.open": "Ctrl+Shift+p",
+  "queue.open": "n",
+  "view.face": "Alt+d",
+  "nav.back": "Ctrl+[",
+  "nav.forward": "Ctrl+]",
   "files.recent": "Ctrl+e",
   "goto.line": "Ctrl+l",
   "goto.file": "Ctrl+p",
@@ -59,7 +64,8 @@ let current: CommandRegistryService | null = null;
 function setup(opts: { face?: "deck" | "ide"; preset?: "vscode" | "intellij"; keymap?: Record<string, string> } = {}) {
   const face = signal<"deck" | "ide">(opts.face ?? "ide");
   const settings = signal({ keymap: opts.keymap ?? {}, keymapTerminal: {}, keymapPreset: opts.preset ?? "vscode" });
-  const deck = { face, current: signal(null), setFace: vi.fn((f: "deck" | "ide") => face.set(f)), walk: vi.fn(), nextBlocked: vi.fn(), openInIde: vi.fn() };
+  const deck = { face, current: signal(null), selected: signal(null), setFace: vi.fn((f: "deck" | "ide") => face.set(f)), walk: vi.fn(), nextBlocked: vi.fn(), openInIde: vi.fn() };
+  const needs = { togglePanel: vi.fn() };
   const ag = { id: "a1", name: "alpha", projectId: "p1", status: "running", commits: 1 };
   TestBed.configureTestingModule({
     providers: [
@@ -77,12 +83,14 @@ function setup(opts: { face?: "deck" | "ide"; preset?: "vscode" | "intellij"; ke
       { provide: TabCloseGuardService, useValue: { requestClose: vi.fn() } },
       { provide: DeckService, useValue: deck },
       { provide: DevPanelStore, useValue: { openResources: vi.fn() } },
+      { provide: NavHistoryService, useValue: { canBack: signal(false), canForward: signal(false), back: vi.fn(), forward: vi.fn() } },
+      { provide: NeedsYouService, useValue: needs },
     ],
   });
   const reg = TestBed.inject(CommandRegistryService);
   current = reg;
   const ui = TestBed.inject(UiStore);
-  return { reg, ui, deck, face, settings };
+  return { reg, ui, deck, face, settings, needs };
 }
 
 function byId(reg: CommandRegistryService) {
@@ -98,7 +106,8 @@ function press(key: string, mods: { ctrl?: boolean; shift?: boolean; alt?: boole
 
 describe("keymap presets", () => {
   it("IntelliJ replaces a few bindings; a user binding wins over both and drops the alt", () => {
-    expect(resolveBinding("palette.open", { kbd: "Ctrl+k", kbdAlt: "Ctrl+Shift+p" }, "vscode", {})).toEqual({ kbd: "Ctrl+k", kbdAlt: "Ctrl+Shift+p" });
+    expect(resolveBinding("search.everywhere", { kbd: "Ctrl+k", kbdAlt: "Shift Shift" }, "vscode", {})).toEqual({ kbd: "Ctrl+k", kbdAlt: "Shift Shift" });
+    expect(resolveBinding("search.everywhere", { kbd: "Ctrl+k", kbdAlt: "Shift Shift" }, "intellij", {})).toEqual({ kbd: "Shift Shift", kbdAlt: undefined });
     expect(resolveBinding("palette.open", { kbd: "Ctrl+k", kbdAlt: "Ctrl+Shift+p" }, "intellij", {})).toEqual({ kbd: "Ctrl+Shift+a", kbdAlt: undefined });
     expect(resolveBinding("palette.open", { kbd: "Ctrl+k" }, "intellij", { "palette.open": "Alt+p" })).toEqual({ kbd: "Alt+p" });
     expect(Object.keys(INTELLIJ).length).toBeGreaterThan(0);
@@ -139,8 +148,8 @@ describe("CommandRegistryService (ADE-10)", () => {
     expect(byId(reg).get("palette.open")?.kbd).toBe("Alt+p");
   });
 
-  it("j / k and ⌥N belong to the deck only while it shows; elsewhere ⌥N works the queue", () => {
-    const { reg, deck, face } = setup({ face: "deck" });
+  it("j / k and ⌥N belong to Agent mode only while it shows; elsewhere ⌥N opens Needs you", () => {
+    const { reg, deck, face, needs } = setup({ face: "deck" });
     reg.start();
     expect(press("j")).toBe(true);
     expect(deck.walk).toHaveBeenLastCalledWith(1);
@@ -153,16 +162,16 @@ describe("CommandRegistryService (ADE-10)", () => {
     face.set("ide");
     expect(press("j")).toBe(false);
     expect(press("n", { alt: true })).toBe(true);
-    expect(reg.overlay()?.kind).toBe("peek");
+    expect(needs.togglePanel).toHaveBeenCalledTimes(1);
     expect(deck.nextBlocked).toHaveBeenCalledTimes(1);
   });
 
-  it("N works the queue, and inside the open queue N is the queue's own", () => {
-    const { reg } = setup();
+  it("N opens the one Needs-you panel (the bell's)", () => {
+    const { reg, needs } = setup();
     reg.start();
     expect(press("n")).toBe(true);
-    expect(reg.overlay()?.kind).toBe("peek");
-    expect(press("n")).toBe(false);
+    expect(needs.togglePanel).toHaveBeenCalledTimes(1);
+    expect(reg.overlay()).toBeNull();
   });
 
   it("a bare key never fires from inside an open pane (a preview looks idle but is where one types)", () => {
@@ -192,14 +201,14 @@ describe("CommandRegistryService (ADE-10)", () => {
     xterm.remove();
   });
 
-  it("Ctrl+Enter is a form's, not the commit's, while typing; Ctrl+K opens the commands anywhere else", () => {
+  it("Ctrl+Enter is a form's, not the commit's, while typing; Ctrl+K opens Search Everywhere anywhere else", () => {
     const { reg } = setup();
     reg.start();
     const input = document.createElement("input");
     document.body.appendChild(input);
     expect(press("Enter", { ctrl: true }, input)).toBe(false);
     expect(press("k", { ctrl: true }, input)).toBe(true);
-    expect(reg.overlay()?.kind).toBe("palette");
+    expect(reg.overlay()?.kind).toBe("search");
     input.remove();
   });
 });

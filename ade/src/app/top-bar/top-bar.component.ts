@@ -5,10 +5,11 @@ import {
   inject,
   signal,
 } from "@angular/core";
-import { OrrIconComponent, OrrDotComponent } from "@orrery/ui";
+import { OrrDotComponent, OrrIconComponent, OrrSearchPillComponent } from "@orrery/ui";
 import { Agent, MenuItem, Tab } from "../models";
 import { AgentActionsService } from "../agents/agent-actions.service";
 import { CommandRegistryService } from "../commands/command-registry.service";
+import { NavHistoryService } from "../commands/nav-history.service";
 import { kbdLabel } from "../commands/fuzzy";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { ProjectActionsService } from "../projects/project-actions.service";
@@ -19,12 +20,11 @@ import { UiStore } from "../ui/ui.store";
 import { treeAgentIds } from "../workspace/pane-model";
 import { TabCloseGuardService } from "../workspace/tab-close-guard.service";
 import { LogoComponent } from "./logo.component";
-import { NotificationCenterComponent } from "./notification-center.component";
 import { ReviewChipComponent } from "./review-chip.component";
 import { WindowControlsComponent } from "./window-controls.component";
 import { VersionBadgeComponent } from "../shared/version-badge.component";
 import { TicketsStore } from "../stores/tickets.store";
-import { KjButtonComponent, KjKbdComponent, KjTabComponent, KjTabListComponent, KjTabsComponent } from "@kouji-ui/components";
+import { KjButtonComponent } from "@kouji-ui/components";
 import { mix } from "../utils";
 import { DeckService } from "../deck/deck.service";
 import { NeedsYouPillComponent } from "../needs-you/needs-you-pill.component";
@@ -33,7 +33,7 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
 @Component({
   selector: "app-top-bar",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LogoComponent, OrrIconComponent, OrrDotComponent, ReviewChipComponent, NotificationCenterComponent, WindowControlsComponent, VersionBadgeComponent, KjButtonComponent, KjKbdComponent, KjTabsComponent, KjTabListComponent, KjTabComponent, NeedsYouPillComponent],
+  imports: [LogoComponent, OrrIconComponent, OrrDotComponent, OrrSearchPillComponent, ReviewChipComponent, WindowControlsComponent, VersionBadgeComponent, KjButtonComponent, NeedsYouPillComponent],
   template: `
     <header
       data-tauri-drag-region
@@ -67,13 +67,11 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
       <div class="vdiv"></div>
 
       @if (deck.face() === 'deck') {
-        <!-- App-01: in the deck the strip is a crumb — the deck, its agents, who needs you -->
-        <div class="tab-strip deck-crumb" data-tauri-drag-region data-testid="deck-crumb" style="display:flex;align-items:center;gap:var(--sp-4);flex:1;min-width:0;overflow:hidden;padding:0 var(--sp-6);color:var(--ink-3);white-space:nowrap">
-          <orr-icon name="layers" size="sm" color="var(--ui-ink)" />
-          <span style="color:var(--ink)">Deck</span>
-          <span class="tnum">{{ deck.cards().length }} agents</span>
-          @if (needsCount()) { <span aria-hidden="true">·</span> }
-          <app-needs-you-pill align="start" />
+        <!-- T00: in Agent mode the strip is a crumb — the mode, its agents, who needs you -->
+        <div class="tab-strip tb-crumb" data-tauri-drag-region data-testid="deck-crumb">
+          <orr-icon name="layers" [size]="13" />
+          <span class="tb-mode">Agent mode</span>
+          <span class="mono tnum trunc">{{ deck.cards().length }} agents<span class="tb-sep">·</span>{{ needsCount() }} need you</span>
         </div>
       } @else {
       <!-- tabs (empty area drags the window). Overflowing tabs scroll sideways —
@@ -162,115 +160,90 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
             }
 
             @if (!isOrch && tab.kind !== 'backlog') {
-              <kj-button kjSize="icon"
-                kjVariant="ghost"
-                (click)="closeTab($event, tab.id)"
-                class="tab-x"
-                kjAriaLabel="Close tab"
-                style="display:flex;margin-left:var(--sp-1);--kj-button-padding-x:1px;--kj-button-padding-y:1px;--kj-button-height:auto;--kj-button-radius:3px"
-              >
-                <orr-icon name="x" size="sm" />
-              </kj-button>
+              <button type="button" class="o-btn o-btn--ghost tab-x" (click)="closeTab($event, tab.id)" aria-label="Close tab" title="Close tab">
+                <orr-icon name="x" size="xs" />
+              </button>
             }
-          </div>
-        }
-        @if (agentTabCount() >= 2) {
-          <div style="display:flex;align-items:center;gap:var(--sp-3);padding:0 var(--sp-6);color:var(--ink-4);white-space:nowrap">
-            <orr-icon size="md" name="columns-3" />drag a tab onto another to tile them
           </div>
         }
       </div>
       }
 
-      <!-- Search Everywhere entry point (design: topbar.jsx "nav stack + search
-           everywhere"). Sits at the right end of the tab area, pinned outside the
-           scrolling strip so overflowing tabs never push it away. -->
-      <kj-button class="tb-search" kjVariant="outline" (click)="commands.open('search')" [title]="'Search Everywhere · ' + searchKbd" kjAriaLabel="Search Everywhere"
-        style="display:flex;align-items:center;padding:0 var(--sp-6);flex:none">
-        <orr-icon name="search" size="sm" />
-        @for (k of searchKeys; track $index) {
-          <kj-kbd>{{ k }}</kj-kbd>
-        }
-      </kj-button>
-
-      <div class="vdiv"></div>
-
-      <!-- right group: right-aligned to the window edge (v2 — the right panel
-           is gone, so nothing mirrors this cluster's width anymore) -->
-      <div style="display:flex;align-items:stretch;flex:none;margin-left:auto">
-        <!-- actions: notifications, then a factorized segmented pill
-             (run/pause · theme · settings) — one shared border, icon-only -->
-        <div style="display:flex;align-items:center;gap:var(--sp-4);padding:0 var(--sp-6);flex:none">
-          @let running = agentActions.anyRunning();
-          <!-- Face switch (App-01/02): Deck = the Orchestrator overview, Full IDE =
-               the last workspace tab. kouji's pills tabs are the app's
-               segmented control; .tabs-xs is the 22px step the spec draws. -->
-          <kj-tabs variant="pills" class="tabs-xs tb-face" [value]="face()" (valueChange)="setFace($any($event))">
-            <kj-tab-list aria-label="Face">
-              <kj-tab value="deck" title="Deck — every agent at a glance">Deck</kj-tab>
-              <kj-tab value="ide" title="Full IDE — tabs, panes, tool windows">Full IDE</kj-tab>
-            </kj-tab-list>
-          </kj-tabs>
-          @if (deck.face() === 'ide') { <app-needs-you-pill /> }
-          <!-- queued review comments across every agent; renders nothing at 0 -->
-          <app-review-chip />
-          <app-notification-center />
-          <!-- Plain div, not <kj-button-group>: the group pulls every button
-               after the first by -1px (its own segmented seam), which slides
-               the segment ON TOP of the design's <span class="pill-div">
-               hairline. The design (app.html:4423) is a role="group" div, and
-               .action-pill in styles.css already draws the shared border. -->
-          <div class="action-pill" role="group" aria-label="Workspace controls">
-            <kj-button kjSize="icon"
-              kjVariant="ghost"
-              [class]="'pill-seg run' + (running ? ' running' : '')"
-              (click)="agentActions.toggleRunAll()"
-              [title]="running ? 'Pause all agents' : 'Run all agents'"
-              [kjAriaLabel]="running ? 'Pause all' : 'Run all'"
-            >
-              <orr-icon [name]="running ? 'pause' : 'play'" size="sm" />
-            </kj-button>
-            <span class="pill-div"></span>
-            <kj-button kjSize="icon" kjVariant="ghost" class="pill-seg" (click)="ui.toggleTheme()" title="Toggle theme" kjAriaLabel="Toggle theme">
-              <orr-icon [name]="ui.tweaks().theme === 'dark' ? 'sun' : 'moon'" size="sm" />
-            </kj-button>
-            <span class="pill-div"></span>
-            <!-- Extensions sits immediately left of the gear, behind the same
-                 hairline. The dot is the Settings update dot (amber, glow):
-                 updates available OR a restart pending. -->
-            <kj-button kjSize="icon" kjVariant="ghost" class="pill-seg tb-extensions" (click)="extensions.openModal()" [title]="extensionsTitle" kjAriaLabel="Extensions">
-              <orr-icon name="puzzle" size="sm" />
-              @if (extensions.dot()) { <span class="ext-dot" [title]="extensions.restartPending() ? 'Restart pending' : 'Updates available'"></span> }
-            </kj-button>
-            <span class="pill-div"></span>
-            <kj-button kjVariant="ghost" class="pill-seg tb-settings" (click)="settings.openModal()" title="Settings" kjAriaLabel="Settings">
-              <orr-icon name="settings" size="sm" />
-              @if (settings.updateKnown()) { <span class="tb-upd-dot" title="Update available"></span> }
-            </kj-button>
-          </div>
+      <!-- T00: history (Back / Forward) and Search Everywhere, pinned outside
+           the scrolling strip so overflowing tabs never push them away -->
+      <div class="tb-nav">
+        <div class="o-btn-group o-btn-group--sm" role="group" aria-label="History">
+          <button type="button" class="o-btn o-btn--ghost" [disabled]="!history.canBack()" (click)="history.back()" [title]="'Back · ' + backKbd" aria-label="Back">
+            <orr-icon name="chevron-left" [size]="13" />
+          </button>
+          <button type="button" class="o-btn o-btn--ghost" [disabled]="!history.canForward()" (click)="history.forward()" [title]="'Forward · ' + forwardKbd" aria-label="Forward">
+            <orr-icon name="chevron-right" [size]="13" />
+          </button>
         </div>
-
-        <!-- window controls (borderless titlebar) -->
-        <div class="vdiv"></div>
-        <app-window-controls />
+        <orr-search-pill label="" [keys]="searchKbd()" [title]="'Search Everywhere · ' + searchKbd()" (activate)="commands.open('search')" />
       </div>
+
+      <!-- right cluster: mode switch, feedback, needs you, workspace controls -->
+      <div class="tb-right">
+        @let running = agentActions.anyRunning();
+        <div class="o-seg tb-face" role="radiogroup" aria-label="Mode">
+          <button type="button" class="o-seg__opt" role="radio" [attr.aria-checked]="face() === 'deck'" (click)="setFace('deck')" [title]="'Agent mode — the fleet, one thread, the verdict · ' + faceKbd">
+            <orr-icon name="layers" [size]="13" /><span>Agent</span>
+          </button>
+          <button type="button" class="o-seg__opt" role="radio" [attr.aria-checked]="face() === 'ide'" (click)="setFace('ide')" [title]="'IDE mode — tabs, panes, tool windows · ' + faceKbd">
+            <orr-icon name="columns-3" [size]="13" /><span>IDE</span>
+          </button>
+        </div>
+        <!-- queued review comments across every agent; renders nothing at 0 -->
+        <app-review-chip />
+        <app-needs-you-pill />
+        <div class="o-btn-group tb-ctl" role="group" aria-label="Workspace controls">
+          <button type="button" class="o-btn o-btn--ghost tb-run" (click)="agentActions.toggleRunAll()" [title]="running ? 'Pause all agents' : 'Run all agents'" [attr.aria-label]="running ? 'Pause all' : 'Run all'">
+            <orr-icon [name]="running ? 'pause' : 'play'" [size]="13" />
+          </button>
+          <button type="button" class="o-btn o-btn--ghost" (click)="ui.toggleTheme()" title="Toggle theme · Graphite / Paper" aria-label="Toggle theme">
+            <orr-icon [name]="ui.tweaks().theme === 'dark' ? 'sun' : 'moon'" [size]="13" />
+          </button>
+          <!-- Extensions sits immediately left of the gear. The dot: updates available OR a restart pending. -->
+          <button type="button" class="o-btn o-btn--ghost tb-extensions" (click)="extensions.openModal()" [title]="extensionsTitle" aria-label="Extensions">
+            <orr-icon name="puzzle" [size]="13" />
+            @if (extensions.dot()) { <span class="tb-dot" [title]="extensions.restartPending() ? 'Restart pending' : 'Updates available'"></span> }
+          </button>
+          <button type="button" class="o-btn o-btn--ghost tb-settings" (click)="settings.openModal()" title="Settings" aria-label="Settings">
+            <orr-icon name="settings" [size]="13" />
+            @if (settings.updateKnown()) { <span class="tb-dot" title="Update available"></span> }
+          </button>
+        </div>
+      </div>
+
+      <!-- window controls (borderless titlebar) -->
+      <div class="vdiv"></div>
+      <app-window-controls />
     </header>
 
-    <!-- unsaved-changes guard for closing a whole workspace tab -->
+    <!-- unsaved-changes guard for closing a whole workspace tab (o-dialog sm) -->
     @if (closeGuard.pending(); as p) {
-      <div class="scrim tcg-scrim" (mousedown)="closeGuard.cancel()">
-        <div class="popover tcg-card rise" (mousedown)="$event.stopPropagation()">
-          <div class="tcg-title">Unsaved changes</div>
-          @for (f of p.files.slice(0, 6); track f.agentId + ':' + f.path) {
-            <div class="tcg-path">{{ f.path }}</div>
-          }
-          @if (p.files.length > 6) {
-            <div class="tcg-path">…and {{ p.files.length - 6 }} more</div>
-          }
-          <small class="tcg-note">Closing this tab discards edits that were never saved.</small>
-          <div class="tcg-actions">
+      <div class="o-scrim tcg-scrim" (mousedown)="closeGuard.cancel()">
+        <div class="o-dialog o-dialog--sm" role="alertdialog" aria-labelledby="tcg-title" (mousedown)="$event.stopPropagation()">
+          <div class="o-dialog__head">
+            <span class="o-dialog__ico o-dialog__ico--danger"><orr-icon name="alert" size="sm" /></span>
+            <span class="o-dialog__title" id="tcg-title">Unsaved changes</span>
+            <button type="button" class="o-btn o-btn--ghost o-btn--sm o-btn--icon o-dialog__close" aria-label="Close" (click)="closeGuard.cancel()"><orr-icon name="x" size="sm" /></button>
+          </div>
+          <div class="o-dialog__body">
+            <div>
+              @for (f of p.files.slice(0, 6); track f.agentId + ':' + f.path) {
+                <div class="tcg-path">{{ f.path }}</div>
+              }
+              @if (p.files.length > 6) {
+                <div class="tcg-path">…and {{ p.files.length - 6 }} more</div>
+              }
+            </div>
+            <span>Closing this tab discards edits that were never saved.</span>
+          </div>
+          <div class="o-dialog__foot">
+            <kj-button kjVariant="danger" style="margin-right:auto" (click)="closeGuard.discardAndClose()">Discard all</kj-button>
             <kj-button kjVariant="outline" (click)="closeGuard.cancel()">Cancel</kj-button>
-            <kj-button kjVariant="danger" style="display:flex;margin-left:auto" (click)="closeGuard.discardAndClose()">Discard all</kj-button>
             <kj-button kjVariant="default" (click)="closeGuard.saveAndClose()">Save all & close</kj-button>
           </div>
         </div>
@@ -279,49 +252,24 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
   `,
   styles: [
     `
-      /* NOTE there is no .tab-x ink rule, and there cannot be one: --kj-button-fg
-         is declared by the variant ON kouji's inner .kj-button, so a value set on
-         the <kj-button> host (inline or by class) only INHERITS and loses. This
-         component's styles are emulated-scoped and cannot reach that inner node
-         either. kjVariant=ghost is what supplies the muted rest ink and the full-ink
-         hover the design (app.html:4387) asks for — the old inline
-         --kj-button-fg:var(--ink-4) was dead for exactly this reason, which is
-         why the close × was painting kouji's default accent square. */
-      /* box + backdrop come from the shared .scrim / .popover recipes; only
-         the stacking level and this card's metrics are local. */
-      .tcg-scrim {
-        z-index: 80;
-      }
-      .tcg-card {
-        padding: var(--sp-6);
-        min-width: round(calc(320px * var(--density)), 1px);
-        max-width: round(calc(460px * var(--density)), 1px);
-      }
-      .tcg-title {
-        color: var(--ink);
-        font-weight: var(--fw-medium);
-      }
-      .tcg-path {
-        margin-top: var(--sp-2);
-        font-family: var(--font-mono);
-        color: var(--ink-2);
-        overflow-wrap: anywhere;
-      }
-      /* ink + size + line-height come from the global <small> rule */
-      .tcg-note {
-        margin-top: var(--sp-3);
-      }
-      .tcg-actions {
-        display: flex;
-        gap: var(--sp-3);
-        margin-top: var(--sp-5);
-      }
-      /* pending-update dot on the settings gear (mirrors the in-modal nav dot) */
-      .tb-upd-dot {
-        position: absolute; top: 3px; right: 3px; width: var(--sp-3); height: var(--sp-3);
-        border-radius: 50%; background: var(--set-amber, var(--sem-attn));
-        box-shadow: 0 0 7px -1px var(--set-amber, var(--sem-attn));
-      }
+      /* T00 header. Every control is an .o-* class of @orrery/styles; only this bar's own layout lives here. */
+      .tb-crumb { display: flex; align-items: center; gap: var(--sp-4); flex: 1; min-width: 0; overflow: hidden; padding: 0 14px; color: var(--ink-3); font-size: var(--fs-meta); white-space: nowrap; }
+      .tb-mode { flex: none; display: inline-flex; align-items: center; padding: var(--sp-1) var(--sp-3); border: 1px solid var(--ui-line); border-radius: 4px; color: var(--ui-ink); font: var(--fs-micro) / 1 var(--font-mono); }
+      .tb-sep { margin: 0 1px; color: var(--ink-4); }
+      .tb-nav { display: flex; align-items: center; gap: 7px; padding: 0 var(--sp-6); flex: 0 1 auto; min-width: 0; }
+      .tb-nav .o-btn-group--sm { height: 26px; }
+      .tb-nav .o-btn-group > .o-btn { width: 27px; height: 24px; padding: 0; }
+      .tb-right { display: flex; align-items: center; justify-content: flex-end; gap: 7px; padding: 0 var(--sp-6); flex: none; border-left: 1px solid var(--hair); }
+      .tb-face { --seg-px: var(--sp-4); }
+      .tb-face .o-seg__opt { gap: var(--sp-3); }
+      .tb-ctl { height: 30px; }
+      .tb-ctl > .o-btn { position: relative; width: 33px; height: 28px; padding: 0; }
+      .tb-ctl > .tb-run { width: 37px; }
+      /* the update / restart dot on Extensions and Settings */
+      .tb-dot { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--sem-attn); box-shadow: 0 0 7px -1px var(--sem-attn); pointer-events: none; }
+      .tab-x { width: 18px; height: 18px; padding: 0; margin-left: var(--sp-1); border-radius: 3px; }
+      .tcg-scrim { z-index: 80; }
+      .tcg-path { font-family: var(--font-mono); color: var(--ink-2); overflow-wrap: anywhere; }
     `,
   ],
 })
@@ -338,17 +286,18 @@ export class TopBarComponent {
   readonly closeGuard = inject(TabCloseGuardService);
   private readonly drag = inject(DragService);
 
-  /** Platform-aware chip label for the Search Everywhere button (ADE-10: Shift Shift / ⇧⇧). */
-  readonly searchKbd = kbdLabel("Shift Shift");
-  /** One <kj-kbd> per key — kouji renders each key as its own chip and puts
-   *  any separator between them, rather than one chip holding "Shift Shift". */
-  readonly searchKeys = this.searchKbd.split(/\s+/).filter(Boolean);
+  /** The Search Everywhere binding as the registry resolves it (Ctrl K; IntelliJ: Shift Shift). */
+  readonly searchKbd = computed(() => kbdLabel(this.commands.commands().find((c) => c.id === "search.everywhere")?.kbd ?? "Ctrl+k"));
+  readonly faceKbd = kbdLabel("Alt+d");
+  readonly backKbd = kbdLabel("Ctrl+[");
+  readonly forwardKbd = kbdLabel("Ctrl+]");
+  readonly history = inject(NavHistoryService);
   readonly mixc = mix;
 
   readonly deck = inject(DeckService);
   private readonly needs = inject(NeedsYouService);
   readonly needsCount = this.needs.count;
-  /** App-01/02: Deck (every agent on one rail) or Full IDE (tabs, panes, tool windows). */
+  /** Agent mode (every agent on one rail) or IDE mode (tabs, panes, tool windows). */
   readonly face = computed<"deck" | "ide">(() => this.deck.face());
 
   setFace(f: "deck" | "ide") {

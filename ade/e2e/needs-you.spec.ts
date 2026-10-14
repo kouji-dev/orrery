@@ -3,7 +3,7 @@ import { expect, Page, test } from "@playwright/test";
 import { answerElsewhere, boot, frames, seedAgent, seedPermission, waitingOnConsent } from "./fixtures/harness";
 
 /**
- * E2E for Needs you (design App-04): one pill counting every prompt across
+ * E2E for Needs you (design App-04, T00): one bell counting every prompt across
  * agents — an external agent's hook and a harness session's consent — a list
  * that jumps to the conversation, answers inline the way each prompt came,
  * and lets go of a prompt another client answered first.
@@ -44,7 +44,7 @@ test("answering inline: the hook bridge for an agent, consent.answer for a harne
   await rows(page).filter({ hasText: "stripe-retry" }).getByTestId("needs-you-allow").click();
   await expect(rows(page)).toHaveCount(1);
   await rows(page).filter({ hasText: "api-refactor" }).getByTestId("needs-you-deny").click();
-  await expect(pill(page)).toHaveCount(0);
+  await expect(pill(page)).toHaveAttribute("title", /Needs you · 0 pending/);
   const sent = await page.evaluate(() =>
     (window as unknown as { __ORRERY_HARNESS__: { sent: { t: string; answer?: string }[] } }).__ORRERY_HARNESS__.sent.filter((r) => r.t === "consent.answer"),
   );

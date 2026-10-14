@@ -100,10 +100,10 @@ test("holding Shift (auto-repeat) does not open Search Everywhere", async ({ pag
 
 test("topbar Search Everywhere button opens the overlay", async ({ page }) => {
   await ready(page);
-  const btn = page.locator("app-top-bar .tb-search");
+  const btn = page.locator("app-top-bar .o-search-trigger");
   await expect(btn).toBeVisible();
-  // kbd chips advertise the binding — ADE-10: Shift Shift, one <kj-kbd> per key
-  await expect(btn.locator("kj-kbd")).toHaveText(["Shift", "Shift"]);
+  // the quiet hint advertises the binding — T00: Ctrl K, one key per cap
+  await expect(btn.locator("kbd")).toHaveText(["Ctrl", "K"]);
   await btn.click();
   const se = page.locator("app-search-everywhere");
   // host is a 0×0 inline box — assert the inner input, which has a real box
@@ -112,8 +112,8 @@ test("topbar Search Everywhere button opens the overlay", async ({ page }) => {
   await expect(se).toHaveCount(0);
 });
 
-// ADE-10: Search Everywhere is Shift Shift; Ctrl+K shows all commands.
-test("Shift Shift opens Search Everywhere; Ctrl+K shows all commands", async ({ page }) => {
+// T00 / T03: Ctrl+K (and Shift Shift) open Search Everywhere; Ctrl+Shift+P shows all commands.
+test("Ctrl+K and Shift Shift open Search Everywhere; Ctrl+Shift+P shows all commands", async ({ page }) => {
   await ready(page);
   await page.keyboard.press("Shift");
   await page.keyboard.press("Shift");
@@ -122,6 +122,10 @@ test("Shift Shift opens Search Everywhere; Ctrl+K shows all commands", async ({ 
   await page.keyboard.press("Escape");
   await expect(se).toHaveCount(0);
   await page.keyboard.press("Control+K");
+  await expect(se.locator("input")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(se).toHaveCount(0);
+  await page.keyboard.press("Control+Shift+P");
   await expect(page.locator(".kj-command-palette__input")).toBeFocused();
   await page.keyboard.press("Escape");
 });

@@ -1,10 +1,10 @@
-import { OrrIconComponent, OrrDotComponent } from "@orrery/ui";
-import { ChangeDetectionStrategy, Component, computed, inject, input } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, inject } from "@angular/core";
 import { KjButtonComponent } from "@kouji-ui/components";
-import { KjPopoverContent, KjPopoverTrigger } from "@kouji-ui/core";
+import { OrrDotComponent, OrrIconComponent } from "@orrery/ui";
 
 import { DeckService } from "../deck/deck.service";
 import type { AgentStatus } from "../models";
+import { DismissDirective } from "../shared/dismiss.directive";
 import { NEED_VERB, type NeedItem, NeedsYouService } from "./needs-you.service";
 
 /** "now", "4m", "2h". */
@@ -18,97 +18,92 @@ export function age(ts: number, now = Date.now()): string {
 }
 
 /**
- * The Needs you pill and its list (design App-04). The pill says how many
- * prompts wait across every agent; the list names each one, oldest problem
- * first in the deck's order. A row jumps to the conversation that needs you
- * (the deck, that card selected); a permission can be answered right in the
- * row. Nothing renders at zero.
+ * Needs you (design App-04, T00 "Work the queue"): one ghost bell in the top
+ * bar's right cluster, in both modes, with a red dot while anything waits; the
+ * bell (or N) opens the list: every prompt across every agent, in the rail's
+ * order. A row jumps to the conversation that needs you; a permission can be
+ * answered right in the row. At zero the bell stays (title "Needs you · 0").
  */
 @Component({
   selector: "app-needs-you-pill",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, OrrDotComponent, KjButtonComponent, KjPopoverTrigger, KjPopoverContent],
+  imports: [OrrIconComponent, OrrDotComponent, KjButtonComponent, DismissDirective],
   template: `
-    @if (needs.count()) {
-      <kj-button
-        kjVariant="outline"
-        class="ny-pill"
-        kjPopoverTrigger
-        #ny="kjPopoverTrigger"
-        data-testid="needs-you-pill"
-        [kjAriaLabel]="needs.count() + ' need you'"
-        title="Needs you · answer in the conversation"
-      >
-        <span class="ny-dot" aria-hidden="true"></span>
-        <span class="tnum">{{ needs.count() }}</span>&nbsp;need you
-      </kj-button>
+    <button
+      type="button"
+      class="o-btn o-btn--ghost ny-bell"
+      data-testid="needs-you-pill"
+      data-dismiss-ignore
+      aria-label="Work the queue"
+      [attr.aria-expanded]="needs.panelOpen()"
+      [title]="'Needs you · ' + needs.count() + ' pending · ' + key"
+      (click)="needs.togglePanel()"
+    >
+      <orr-icon name="bell" [size]="15" />
+      @if (needs.count()) { <span class="ny-badge" aria-hidden="true"></span><span class="sr-only">{{ needs.count() }} need you</span> }
+    </button>
 
-      <kj-popover-content [kjFor]="ny" kjSide="bottom" [kjAlign]="align()" style="--kj-popover-padding-x:0;--kj-popover-padding-y:0">
-        <div class="ny-panel" role="dialog" aria-label="Needs you" data-testid="needs-you-panel">
-          <div class="ny-head">
-            <orr-icon name="bell" size="sm" color="var(--ui-ink)" />
-            <span class="up">Needs you</span>
-            <span class="chip chip-sm">{{ needs.count() }}</span>
-            <span class="ny-hint">answer in the conversation</span>
-            <kj-button kjSize="icon" kjVariant="ghost" kjAriaLabel="Close" title="Close · Esc" (click)="ny.controller.close()">
-              <orr-icon name="x" size="sm" />
-            </kj-button>
-          </div>
-          <div class="ny-list scroll-y">
-            @for (it of needs.items(); track it.key) {
-              <div class="ny-row" data-testid="needs-you-row" [attr.data-source]="it.source">
-                <button type="button" class="ny-open" (click)="ny.controller.close(); needs.open(it)" [title]="'Open ' + it.agentName + ' in the deck'">
-                  <orr-dot [state]="statusOf(it)" [pulse]="(statusOf(it)) === 'running'" />
-                  <span class="ny-text">
-                    <span class="ny-who"><b>{{ it.agentName }}</b><span class="ny-verb"> {{ verb[it.kind] }}</span></span>
-                    <span class="ny-what">{{ it.title }}</span>
-                  </span>
-                  <span class="ny-age tnum">{{ age(it.at) }}</span>
-                </button>
-                @if (it.kind === 'permission') {
-                  <span class="ny-acts">
-                    <kj-button kjSize="sm" kjVariant="default" data-testid="needs-you-allow" (click)="needs.answer(it, 'allow')">Allow</kj-button>
-                    <kj-button kjSize="sm" kjVariant="outline" data-testid="needs-you-deny" (click)="needs.answer(it, 'deny')">Deny</kj-button>
-                  </span>
-                }
-              </div>
-            } @empty {
-              <div class="pane-empty pad">Nothing needs you.</div>
-            }
-          </div>
+    @if (needs.panelOpen()) {
+      <div class="ny-scrim" aria-hidden="true"></div>
+      <div class="o-menu ny-panel" role="dialog" aria-label="Needs you" data-testid="needs-you-panel" (appDismiss)="needs.panelOpen.set(false)">
+        <div class="ny-head">
+          <orr-icon name="bell" size="sm" color="var(--ink-3)" />
+          <span class="ny-title">Needs you</span>
+          <span class="o-badge o-badge--neutral tnum">{{ needs.count() }}</span>
+          <span class="ny-hint">answer in the conversation</span>
+          <button type="button" class="o-btn o-btn--ghost o-btn--sm o-btn--icon" aria-label="Close" title="Close · Esc" (click)="needs.panelOpen.set(false)">
+            <orr-icon name="x" size="sm" />
+          </button>
         </div>
-      </kj-popover-content>
+        <div class="o-list ny-list">
+          @for (it of needs.items(); track it.key) {
+            <div class="ny-row" data-testid="needs-you-row" [attr.data-source]="it.source">
+              <button type="button" class="o-item ny-open" (click)="needs.panelOpen.set(false); needs.open(it)" [title]="'Open ' + it.agentName + ' in Agent mode'">
+                <orr-dot [state]="statusOf(it)" [pulse]="statusOf(it) === 'running'" />
+                <span class="o-item__text">
+                  <span class="o-item__title">{{ it.agentName }} <span class="ny-verb">{{ verb[it.kind] }}</span></span>
+                  <span class="o-item__sub">{{ it.title }}</span>
+                </span>
+                <span class="o-item__meta tnum">{{ age(it.at) }}</span>
+                @if (it.kind !== 'permission') { <orr-icon name="chevron-right" size="sm" /> }
+              </button>
+              @if (it.kind === 'permission') {
+                <span class="ny-acts">
+                  <kj-button kjSize="xs" kjVariant="default" data-testid="needs-you-allow" (click)="needs.answer(it, 'allow')">Allow</kj-button>
+                  <kj-button kjSize="xs" kjVariant="outline" data-testid="needs-you-deny" (click)="needs.answer(it, 'deny')">Deny</kj-button>
+                </span>
+              }
+            </div>
+          } @empty {
+            <div class="o-empty o-empty--line" role="status"><span class="o-empty__body">Nothing needs you.</span></div>
+          }
+        </div>
+      </div>
     }
   `,
   styles: [
     `
       :host { display: contents; }
-      .ny-pill { display: flex; flex: none; white-space: nowrap; --kj-button-radius: 999px; --kj-button-gap: var(--sp-3); }
-      .ny-dot { width: var(--sp-3); height: var(--sp-3); border-radius: 50%; background: var(--st-blocked); animation: pulse 1.1s ease-in-out infinite; }
-      .ny-panel { width: min(round(calc(560px * var(--density)), 1px), 92vw); max-height: 64vh; display: flex; flex-direction: column; background: var(--elev); border-radius: var(--r-lg); overflow: hidden; }
-      .ny-head { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-4) var(--sp-6); border-bottom: 1px solid var(--hair); flex: none; color: var(--ink-3); }
+      .ny-bell { position: relative; width: 27px; height: 27px; padding: 0; flex: none; }
+      .ny-badge { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--sem-del); border: 2px solid var(--panel); box-sizing: content-box; }
+      .ny-scrim { position: fixed; inset: 0; z-index: 80; background: var(--scrim); }
+      .ny-panel { position: fixed; top: 84px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 32px)); max-height: min(630px, calc(100vh - 120px)); z-index: 81; display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+      .ny-head { display: flex; align-items: center; gap: 9px; padding: 10px 14px; border-bottom: 1px solid var(--hair); flex: none; }
+      .ny-title { color: var(--ink-3); font-size: var(--fs-badge); letter-spacing: 0.12em; text-transform: uppercase; }
       .ny-hint { margin-left: auto; color: var(--ink-4); font-size: var(--fs-badge); }
-      .ny-list { flex: 1; min-height: 0; }
-      .ny-row { display: flex; align-items: center; gap: var(--sp-3); border-bottom: 1px solid var(--hair); padding-right: var(--sp-6); }
-      .ny-open { all: unset; box-sizing: border-box; flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-5); padding: var(--sp-4) var(--sp-6); cursor: pointer; }
-      .ny-open { transition: background-color 120ms ease; }
-      .ny-open:hover, .ny-open:focus-visible { background: var(--elev-hover); }
-      .ny-open:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
-      .ny-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-      .ny-who { color: var(--ink); font-size: var(--fs-meta); }
-      .ny-who b { font-weight: var(--fw-medium); }
+      .ny-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+      .ny-row { display: flex; align-items: center; gap: var(--sp-3); }
+      .ny-open { flex: 1; min-width: 0; min-height: 48px; }
       .ny-verb { color: var(--ink-3); }
-      .ny-what { color: var(--ink-4); font-size: var(--fs-badge); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .ny-age { color: var(--ink-4); font-family: var(--font-mono); font-size: var(--fs-badge); flex: none; }
-      .ny-acts { display: flex; gap: var(--sp-2); flex: none; }
+      .ny-acts { display: flex; gap: var(--sp-2); flex: none; padding-right: var(--sp-6); }
     `,
   ],
 })
 export class NeedsYouPillComponent {
   readonly needs = inject(NeedsYouService);
   private readonly deck = inject(DeckService);
-  /** Where the list hangs from the pill: `start` in the deck's crumb (left), `end` beside the face switch (right). */
-  readonly align = input<"start" | "end">("end");
+  /** The shortcut that also opens the panel. */
+  readonly key = "N";
 
   readonly verb = NEED_VERB;
   readonly age = age;

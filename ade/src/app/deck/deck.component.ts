@@ -5,6 +5,7 @@ import { KjButtonComponent, KjSkeletonComponent } from "@kouji-ui/components";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { HarnessChatPanelComponent } from "../harness-chat/harness-chat-panel.component";
 import { UiStore } from "../ui/ui.store";
+import { AgentActionsService } from "../agents/agent-actions.service";
 import { fmtDur, fmtSince } from "../utils";
 import { TerminalComponent } from "../workspace/terminal.component";
 import { type DeckCard, STATUS_LABEL } from "./deck-model";
@@ -125,18 +126,21 @@ import { DeckService } from "./deck.service";
               <orr-icon name="diff" size="sm" /> Changes @if (t) { <span class="chip chip-sm">{{ t.files }}</span> }
             </kj-button>
           }
-          <kj-button kjVariant="outline" kjSize="sm" data-testid="deck-open-ide" (click)="deck.openInIde(c)" title="Open this agent in the Full IDE">
-            <orr-icon name="columns-3" size="sm" /> Full IDE
-          </kj-button>
+          <!-- T00 pane actions: edit, continue, run / pause (primary). The mode switch lives only in the top bar. -->
+          @if (agentOf(c); as ag) {
+            @if (ag.tool !== 'shell') {
+              <button type="button" class="o-btn o-btn--ghost o-btn--sm o-btn--icon" data-testid="deck-edit-agent" (click)="ui.openEditAgent(ag.id)" [title]="'Edit agent · ' + ag.tool + ' / ' + ag.model" aria-label="Edit agent"><orr-icon name="edit" [size]="13" /></button>
+            }
+            @if (ag.sessionId && ag.status !== 'running') {
+              <button type="button" class="o-btn o-btn--ghost o-btn--sm o-btn--icon" data-testid="deck-continue" (click)="actions.act(ag.id, 'continueSession')" [title]="'Continue last session · ' + ag.tool + ' (' + ag.sessionId + ')'" aria-label="Continue last session"><orr-icon name="refresh" [size]="13" /></button>
+            }
+            <button type="button" class="o-btn o-btn--sm deck-run" data-testid="deck-run" [disabled]="ag.status === 'done'" (click)="actions.toggleRun(ag)" [title]="ag.status === 'running' ? 'Pause agent' : ag.started ? 'Resume agent' : 'Start agent'" [attr.aria-label]="ag.status === 'running' ? 'Pause agent' : 'Run agent'"><orr-icon [name]="ag.status === 'running' ? 'pause' : 'play'" [size]="13" /></button>
+          }
         </div>
         <div class="deck-conv">
           @if (agentOf(c); as ag) {
             @if (deck.showsAgentChanges(c)) {
-              <app-agent-changes [agentId]="ag.id" [path]="deck.agentChanges()?.path ?? null" (back)="deck.closeAgentChanges()" data-testid="deck-agent-changes">
-                <kj-button scActions kjVariant="ghost" kjSize="sm" data-testid="sc-open-ide" (click)="deck.openInIde(c, 'diff')" title="Blame, commits and inline review in the Full IDE">
-                  <orr-icon name="columns-3" size="sm" /> Open in Full IDE
-                </kj-button>
-              </app-agent-changes>
+              <app-agent-changes [agentId]="ag.id" [path]="deck.agentChanges()?.path ?? null" (back)="deck.closeAgentChanges()" data-testid="deck-agent-changes" />
             }
             <app-terminal [agent]="ag" [autofocus]="false" [hidden]="deck.showsAgentChanges(c)" />
           } @else if (c.chat) {
@@ -195,6 +199,7 @@ import { DeckService } from "./deck.service";
       .deck-untrusted { color: var(--st-waiting); }
       .deck-link { color: var(--ink-3); }
       .deck-link[data-state="disconnected"], .deck-link[data-state="refused"] { color: var(--sem-del); }
+      .deck-run { width: 26px; height: 24px; padding: 0; }
       .deck-tools { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-4); min-height: round(calc(34px * var(--density)), 1px); padding: 0 var(--sp-6); background: var(--panel); border-bottom: 1px solid var(--hair); flex: none; }
       .deck-conv { flex: 1; min-height: 0; display: flex; flex-direction: column; }
       .deck-conv > * { flex: 1; min-height: 0; }
@@ -209,6 +214,7 @@ import { DeckService } from "./deck.service";
 export class DeckComponent {
   readonly deck = inject(DeckService);
   readonly ui = inject(UiStore);
+  readonly actions = inject(AgentActionsService);
   private readonly runtime = inject(AgentRuntimeService);
   private readonly rail = viewChild<ElementRef<HTMLElement>>("rail");
 

@@ -75,10 +75,11 @@ export async function seedProject(page: Page, id: string, name: string): Promise
 export async function seedPermission(page: Page, agentId: string, agentName: string, cmd: string): Promise<void> {
   await page.evaluate(
     ([agentId, agentName, cmd]) => {
-      const nc = (window as unknown as { ng: { getComponent(e: Element | null): Record<string, Record<string, { push(n: unknown): void }>> } }).ng.getComponent(
-        document.querySelector("app-notification-center"),
+      // the Needs-you bell holds the service that reads the hook bridge's feed
+      const ny = (window as unknown as { ng: { getComponent(e: Element | null): Record<string, Record<string, Record<string, { push(n: unknown): void }>>> } }).ng.getComponent(
+        document.querySelector("app-needs-you-pill"),
       );
-      nc["notifications"]!["store"]!.push({
+      ny["needs"]!["notifications"]!["store"]!.push({
         agentId, agentName, kind: "permission", title: "Permission needed", detail: cmd, tool: "Bash", command: cmd,
       });
     },

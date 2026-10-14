@@ -7,7 +7,6 @@ import {
   signal,
 } from "@angular/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { KjButton } from "@kouji-ui/core";
 
 /** True only inside the Tauri webview (false under a plain `ng serve` browser),
  *  so the controls degrade to no-ops instead of throwing when there's no window. */
@@ -18,24 +17,24 @@ function inTauri(): boolean {
 // Borderless-titlebar window controls — minimize, maximize/restore, close —
 // driven straight off the Tauri window API (see capabilities/default.json for the
 // granted permissions). Matches the ORCHESTRA design's WindowControls: 44px-wide
-// `.winbtn` cells, the close button flagged `danger` (hover → red). HIDE is
+// `.o-btn--caption` cells (36×43), the close one `caption-close` (hover → red). HIDE is
 // intentionally deferred for now (per current scope); the design also has an
 // eye-off "Hide to tray" cell we can slot back in here later.
 @Component({
-  imports: [KjButton],
+  imports: [],
   selector: "app-window-controls",
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div style="display:flex;align-items:stretch;height:100%;flex:none">
-      <button kjButton class="winbtn" title="Minimize" aria-label="Minimize" (click)="minimize()">
+      <button type="button" class="o-btn o-btn--caption" title="Minimize" aria-label="Minimize" (click)="minimize()">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M6 12h12" />
         </svg>
       </button>
 
-      <button kjButton
-        class="winbtn"
+      <button type="button"
+        class="o-btn o-btn--caption"
         [title]="maximized() ? 'Restore' : 'Maximize'"
         [attr.aria-label]="maximized() ? 'Restore' : 'Maximize'"
         (click)="toggleMaximize()"
@@ -54,7 +53,7 @@ function inTauri(): boolean {
         }
       </button>
 
-      <button kjButton class="winbtn danger" title="Close" aria-label="Close" (click)="close()">
+      <button type="button" class="o-btn o-btn--caption-close" title="Close" aria-label="Close" (click)="close()">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M6 6l12 12M18 6L6 18" />

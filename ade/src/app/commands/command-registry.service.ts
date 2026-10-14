@@ -17,6 +17,8 @@ import { EditorNavService } from "./editor-nav.service";
 import { matchBinding } from "./fuzzy";
 import { type KeymapPreset, resolveBinding } from "./keymap-presets";
 import { DeckService } from "../deck/deck.service";
+import { NeedsYouService } from "../needs-you/needs-you.service";
+import { NavHistoryService } from "./nav-history.service";
 import { DevPanelStore } from "../dev-tools/dev-panel.store";
 
 /** One registered app action (roadmap B2.2). Everything the palette, Search
@@ -70,7 +72,6 @@ const DOUBLE_SHIFT_MS = 380;
  *  the program inside (a shell's readline, Claude Code's own bindings) may
  *  need any chord, and the two sides must never BOTH execute one keypress. */
 export function terminalDefaultOf(cmd: Pick<AppCommand, "id" | "kbd" | "kbdAlt">): boolean {
-  if (cmd.id === "search.everywhere") return true; // blessed: Shift Shift sends the PTY nothing
   return stealsInTerminal(cmd.kbd) || stealsInTerminal(cmd.kbdAlt);
 }
 
@@ -105,6 +106,8 @@ export class CommandRegistryService {
   private closeGuard = inject(TabCloseGuardService);
   private deck = inject(DeckService);
   private devPanel = inject(DevPanelStore);
+  private history = inject(NavHistoryService);
+  private needs = inject(NeedsYouService);
 
   /** The open overlay (null = none). */
   readonly overlay = signal<OverlayState | null>(null);
@@ -188,21 +191,26 @@ export class CommandRegistryService {
 
     return [
       // ---- navigate (design ADE-10: the VS Code preset's table) ----
-      c({ id: "search.everywhere", label: "Search Everywhere", group: "Navigate", icon: "search", kbd: "Shift Shift", run: () => this.open("search") }),
-      // Ctrl+K is the spec's; Ctrl+Shift+P stays as the alt (muscle memory, and it fires inside a terminal).
-      c({ id: "palette.open", label: "Show All Commands", group: "Navigate", icon: "bolt", kbd: "Ctrl+k", kbdAlt: "Ctrl+Shift+p", run: () => this.open("palette") }),
+      // T00 / T03: Ctrl+K is Search Everywhere; double Shift stays (the IntelliJ preset keeps only that).
+      c({ id: "search.everywhere", label: "Search Everywhere", group: "Navigate", icon: "search", kbd: "Ctrl+k", kbdAlt: "Shift Shift", run: () => this.open("search") }),
+      // Ctrl+Shift+P (fires inside a terminal too).
+      c({ id: "palette.open", label: "Show All Commands", group: "Navigate", icon: "bolt", kbd: "Ctrl+Shift+p", run: () => this.open("palette") }),
+      // T00 top bar: Back / Forward through places (mode, tab, agent). Not from inside an editor (Ctrl+[ is outdent there).
+      c({ id: "nav.back", label: "Back", group: "Navigate", icon: "arrow-left", kbd: "Ctrl+[", inInputs: false, enabled: this.history.canBack(), run: () => this.history.back() }),
+      c({ id: "nav.forward", label: "Forward", group: "Navigate", icon: "arrow-right", kbd: "Ctrl+]", inInputs: false, enabled: this.history.canForward(), run: () => this.history.forward() }),
       // Work the queue: the spec's bare N, only where nothing is typed and not
       // inside a terminal; Alt+N works from a writable surface too (Full IDE —
       // in the deck Alt+N is "next blocked"). Inactive while the queue is open:
       // there N belongs to the queue's own next/prev.
-      c({ id: "queue.peek", label: "Work the queue", group: "Navigate", icon: "bell", kbd: "n", kbdAlt: "Alt+n", active: overlayKind !== "peek", run: () => this.open("peek") }),
+      c({ id: "queue.open", label: "Needs you", group: "Navigate", icon: "bell", kbd: "n", kbdAlt: "Alt+n", run: () => this.needs.togglePanel() }),
+      c({ id: "queue.peek", label: "Work the queue one by one", group: "Navigate", icon: "bell", active: overlayKind !== "peek", run: () => this.open("peek") }),
       c({ id: "files.recent", label: "Recent Files", group: "Navigate", icon: "clock", kbd: "Ctrl+e", enabled: !!ag, run: () => this.open("search", "files") }),
       c({ id: "goto.line", label: "Go to Line…", group: "Navigate", icon: "enter", kbd: "Ctrl+l", enabled: !!fileLeaf, run: () => this.open("goto") }),
       c({ id: "goto.file", label: "Go to File…", group: "Navigate", icon: "file", kbd: "Ctrl+p", kbdAlt: "Ctrl+Shift+o", enabled: !!ag, run: () => this.open("search", "files") }),
       c({ id: "goto.symbol", label: "Go to Symbol…", group: "Navigate", icon: "box", kbd: "Ctrl+Shift+s", kbdAlt: "Ctrl+Alt+Shift+o", enabled: !!ag, run: () => this.open("search", "symbols") }),
       c({ id: "view.orchestrator", label: "Open Orchestrator", group: "Navigate", icon: "grid", kbd: "Ctrl+1", run: () => { this.deck.setFace("ide"); this.ui.selectTab("orchestrator"); } }),
       c({ id: "view.backlog", label: "Open Backlog", group: "Navigate", icon: "archive", kbd: "Ctrl+2", run: () => { this.deck.setFace("ide"); this.ui.openBacklog(); } }),
-      c({ id: "view.face", label: face === "deck" ? "Switch to Full IDE" : "Switch to Deck", group: "Navigate", icon: "layers", run: () => this.deck.setFace(face === "deck" ? "ide" : "deck") }),
+      c({ id: "view.face", label: face === "deck" ? "Switch to IDE mode" : "Switch to Agent mode", group: "Navigate", icon: face === "deck" ? "code" : "bot", kbd: "Alt+d", run: () => this.deck.setFace(face === "deck" ? "ide" : "deck") }),
       // platform plan 05: a chat on the harness — the picker opens first.
       c({ id: "chat.open", label: "New Harness Chat…", group: "Navigate", icon: "chat", run: () => { this.deck.setFace("ide"); this.ui.openChat(); } }),
       c({
@@ -212,11 +220,11 @@ export class CommandRegistryService {
         run: () => this.closeGuard.requestClose(activeTab),
       }),
 
-      // ---- deck (App-01): only while the deck shows ----
-      c({ id: "deck.next", label: "Deck: Next Agent", group: "Deck", icon: "chevronD", kbd: "j", scope: "deck", active: face === "deck", run: () => this.deck.walk(1) }),
-      c({ id: "deck.prev", label: "Deck: Previous Agent", group: "Deck", icon: "chevsUp", kbd: "k", scope: "deck", active: face === "deck", run: () => this.deck.walk(-1) }),
-      c({ id: "deck.nextBlocked", label: "Deck: Next Blocked Agent", group: "Deck", icon: "bell", kbd: "Alt+n", scope: "deck", active: face === "deck", run: () => this.deck.nextBlocked() }),
-      c({ id: "deck.openIde", label: "Deck: Open in Full IDE", group: "Deck", icon: "columns-3", scope: "deck", active: face === "deck", enabled: !!this.deck.current(), run: () => this.deck.openInIde() }),
+      // ---- Agent mode (App-01): only while Agent mode shows ----
+      c({ id: "deck.next", label: "Agent mode: Next Agent", group: "Agent mode", icon: "chevronD", kbd: "j", scope: "deck", active: face === "deck", run: () => this.deck.walk(1) }),
+      c({ id: "deck.prev", label: "Agent mode: Previous Agent", group: "Agent mode", icon: "chevsUp", kbd: "k", scope: "deck", active: face === "deck", run: () => this.deck.walk(-1) }),
+      c({ id: "deck.nextBlocked", label: "Agent mode: Next Blocked Agent", group: "Agent mode", icon: "bell", kbd: "Alt+n", scope: "deck", active: face === "deck", run: () => this.deck.nextBlocked() }),
+      c({ id: "deck.openIde", label: "Agent mode: Open in IDE mode", group: "Agent mode", icon: "columns-3", scope: "deck", active: face === "deck", enabled: !!this.deck.current(), run: () => this.deck.openInIde() }),
 
       // ---- search ----
       c({ id: "find.inFiles", label: "Find in Files", group: "Search", icon: "search", kbd: "Ctrl+Shift+f", enabled: !!ag || this.projects.all().length > 0, run: () => this.open("find") }),
@@ -267,6 +275,7 @@ export class CommandRegistryService {
       // ---- workspace ----
       c({ id: "ws.splitRight", label: "Split Terminal Right", group: "Workspace", icon: "splitCol", kbd: "Ctrl+\\", active: face === "ide", enabled: !!ag && tabKind !== "orchestrator", run: () => ag && this.ui.splitTerminal(ag.id, "v") }),
       c({ id: "ws.splitDown", label: "Split Terminal Down", group: "Workspace", icon: "splitRow", active: face === "ide", enabled: !!ag && tabKind !== "orchestrator", run: () => ag && this.ui.splitTerminal(ag.id, "h") }),
+      c({ id: "view.tweaks", label: "Tweaks — theme, layout, motion", group: "Workspace", icon: "sparkle", run: () => this.ui.tweaksOpen.set(!this.ui.tweaksOpen()) }),
       c({ id: "ws.sidebar", label: "Toggle Compact Sidebar", group: "Workspace", icon: "columns-3", kbd: "Ctrl+b", run: () => this.ui.toggleSidebarCompact() }),
       c({ id: "ws.theme", label: `Switch to ${theme === "dark" ? "Light" : "Dark"} Theme`, group: "Workspace", icon: theme === "dark" ? "sun" : "moon", run: () => this.ui.toggleTheme() }),
 
@@ -379,7 +388,7 @@ export class CommandRegistryService {
       // open file or pane: a preview, a blame view, an image look idle but sit
       // where the person types (the regression a bare `n` once caused).
       if (bare && onEditorSurface) return;
-      if (inTerminal && !(cmd.terminalUser ?? (cmd.id === "search.everywhere" || stealsInTerminal(hit)))) return;
+      if (inTerminal && !(cmd.terminalUser ?? stealsInTerminal(hit))) return;
       if (!cmd.enabled) {
         disabled ??= cmd;
         continue;

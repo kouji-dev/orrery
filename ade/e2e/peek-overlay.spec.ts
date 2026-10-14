@@ -24,12 +24,17 @@ const seedAgent = (id: string, name: string) => `(() => {
 })()`;
 
 const seedPermission = (agentId: string, agentName: string, cmd: string) => `(() => {
-  const nc = window.ng.getComponent(document.querySelector("app-notification-center"));
-  nc.notifications["store"].push({
+  const ny = window.ng.getComponent(document.querySelector("app-needs-you-pill"));
+  ny.needs.notifications["store"].push({
     agentId: "${agentId}", agentName: "${agentName}", kind: "permission",
     title: "Permission needed", detail: "${cmd}", tool: "Bash", command: "${cmd}",
   });
 })()`;
+
+/** The one-by-one queue (peek) opens from the status bar's "need attention" (N and Alt+N open the Needs-you panel). */
+async function openPeek(page: Page): Promise<void> {
+  await page.locator("app-status-bar button", { hasText: "need attention" }).click();
+}
 
 async function boot(page: Page): Promise<void> {
   await page.goto("/");
@@ -38,9 +43,9 @@ async function boot(page: Page): Promise<void> {
   await page.evaluate(seedAgent("e2e-pk2", "beta"));
 }
 
-test("Alt+N opens the queue OVER the workspace; Esc closes it — tab unchanged", async ({ page }) => {
+test("the queue opens OVER the workspace; Esc closes it — tab unchanged", async ({ page }) => {
   await boot(page);
-  await page.keyboard.press("Alt+n");
+  await openPeek(page);
   await expect(page.locator("app-peek-overlay [role=\"dialog\"]")).toBeVisible();
   // the workspace stays put behind the scrim — the overview is still mounted
   await expect(page.locator("app-overview")).toBeVisible();
@@ -51,7 +56,7 @@ test("Alt+N opens the queue OVER the workspace; Esc closes it — tab unchanged"
 
 test("empty queue shows Inbox zero", async ({ page }) => {
   await boot(page);
-  await page.keyboard.press("Alt+n");
+  await openPeek(page);
   await expect(page.locator("app-peek-overlay")).toContainText("Inbox zero");
   await expect(page.locator("app-peek-overlay")).toContainText("0 pending");
 });
@@ -60,7 +65,7 @@ test("inside the overlay, N walks the pending queue and ⇧N walks back", async 
   await boot(page);
   await page.evaluate(seedPermission("e2e-pk1", "alpha", "npm install"));
   await page.evaluate(seedPermission("e2e-pk2", "beta", "rm -rf dist"));
-  await page.keyboard.press("Alt+n");
+  await openPeek(page);
   const peek = page.locator("app-peek-overlay");
   await expect(peek).toContainText("1 of 2");
   await expect(peek).toContainText("alpha");
@@ -75,7 +80,7 @@ test("Ctrl+Enter allows the current permission and advances the queue", async ({
   await boot(page);
   await page.evaluate(seedPermission("e2e-pk1", "alpha", "npm test"));
   await page.evaluate(seedPermission("e2e-pk2", "beta", "npm build"));
-  await page.keyboard.press("Alt+n");
+  await openPeek(page);
   const peek = page.locator("app-peek-overlay");
   await expect(peek).toContainText("1 of 2");
   await page.keyboard.press("Control+Enter");
@@ -87,31 +92,31 @@ test("Ctrl+Enter allows the current permission and advances the queue", async ({
 test("the pending request renders as the shared notification card", async ({ page }) => {
   await boot(page);
   await page.evaluate(seedPermission("e2e-pk1", "alpha", "cargo check"));
-  await page.keyboard.press("Alt+n");
+  await openPeek(page);
   const card = page.locator("app-peek-overlay app-notification-card");
   await expect(card).toBeVisible();
   await expect(card).toContainText("cargo check");
 });
 
-test("Alt+N is inert while typing in an input", async ({ page }) => {
+test("a bare n is inert while typing in an input", async ({ page }) => {
   await boot(page);
-  await page.locator("app-sidebar input[placeholder='filter projects, agents…']").click();
-  await page.keyboard.press("Alt+n");
-  await expect(page.locator("app-peek-overlay")).toHaveCount(0);
+  await page.locator("app-sidebar input").first().click();
+  await page.keyboard.press("n");
+  await expect(page.getByTestId("needs-you-panel")).toHaveCount(0);
 });
 
 // ADE-10 makes the bare N "Work the queue" again — but only where nothing is
 // typed and nothing is open: the regression a bare `n` once caused (the queue
 // opening from an open file's preview pane) stays fixed, because a bare key
 // never fires from inside a pane (ade/docs/keys.md).
-test("a bare n opens the queue with nothing focused; Alt+N still does", async ({ page }) => {
+test("a bare n opens the Needs-you panel with nothing focused; Alt+N toggles it too", async ({ page }) => {
   await boot(page);
   await page.keyboard.press("n");
-  await expect(page.locator("app-peek-overlay [role=\"dialog\"]")).toBeVisible();
+  await expect(page.getByTestId("needs-you-panel")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.locator("app-peek-overlay")).toHaveCount(0);
+  await expect(page.getByTestId("needs-you-panel")).toHaveCount(0);
   await page.keyboard.press("Alt+n");
-  await expect(page.locator("app-peek-overlay [role=\"dialog\"]")).toBeVisible();
+  await expect(page.getByTestId("needs-you-panel")).toBeVisible();
 });
 
 test("a bare n never opens the queue from inside an open pane", async ({ page }) => {
@@ -127,15 +132,15 @@ test("a bare n never opens the queue from inside an open pane", async ({ page })
   });
   expect(await page.evaluate(() => !!document.activeElement?.closest("app-pane-node"))).toBe(true);
   await page.keyboard.press("n");
-  await expect(page.locator("app-peek-overlay")).toHaveCount(0);
+  await expect(page.getByTestId("needs-you-panel")).toHaveCount(0);
 });
 
-test("the bell dropdown offers Work the queue; it opens the peek", async ({ page }) => {
+test("Work the queue one by one stays reachable from Show All Commands", async ({ page }) => {
   await boot(page);
   await page.evaluate(seedPermission("e2e-pk1", "alpha", "ls"));
-  // the bell is a <kj-button> host since the kouji migration — title on the host
-  await page.locator("app-notification-center [title='Notifications']").first().click();
-  await page.getByRole("button", { name: /Work the queue/ }).click();
+  await page.keyboard.press("Control+Shift+P");
+  await page.keyboard.type("Work the queue one by one");
+  await page.keyboard.press("Enter");
   await expect(page.locator("app-peek-overlay [role=\"dialog\"]")).toBeVisible();
 });
 

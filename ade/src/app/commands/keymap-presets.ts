@@ -21,6 +21,8 @@ export const PRESET_LABEL: Record<KeymapPreset, string> = {
 /** What IntelliJ changes from the default (VS Code) table. */
 export const INTELLIJ: Readonly<Record<string, Binding>> = {
   "palette.open": { kbd: "Ctrl+Shift+a" },
+  // IntelliJ: Search Everywhere is double Shift only (its Ctrl+K is Commit).
+  "search.everywhere": { kbd: "Shift Shift" },
   "goto.line": { kbd: "Ctrl+g" },
   "goto.symbol": { kbd: "Ctrl+Alt+Shift+n" },
   "git.commit": { kbd: "Ctrl+k" },

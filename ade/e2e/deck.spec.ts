@@ -6,7 +6,7 @@ import { blur, boot, frames, seedAgent, seedProject, waitingOnConsent } from "./
  * E2E for the deck (design App-01): one rail for every agent — external
  * agents seeded into the store, harness sessions from a scripted local node —
  * ordered blocked → running → waiting → done, walked with j / k, ⌥N to the
- * next blocked, and the Deck ↔ Full IDE switch in the top bar.
+ * next blocked, and the Agent mode ↔ IDE mode switch in the top bar.
  */
 
 const FIXTURE = {
@@ -28,7 +28,7 @@ async function deck(page: Page): Promise<void> {
   await seedAgent(page, "e2e-d1", "stripe-retry", "running");
   await seedAgent(page, "e2e-d2", "checkout-tests", "done");
   await seedAgent(page, "e2e-d3", "jwt-refresh", "waiting");
-  await page.locator(".tb-face").getByRole("tab", { name: "Deck" }).click();
+  await page.locator(".tb-face").getByRole("radio", { name: "Agent" }).click();
   await expect(page.getByTestId("deck")).toBeVisible();
 }
 
@@ -49,7 +49,8 @@ test("the deck shows every agent, harness sessions too, blocked first", async ({
   await expect(agents.nth(2)).toContainText("checkout-tests");
   // the crumb replaces the tabs: the deck, its agents, who needs you
   await expect(page.getByTestId("deck-crumb")).toContainText("5 agents");
-  await expect(page.getByTestId("needs-you-pill")).toContainText("1");
+  await expect(page.getByTestId("deck-crumb")).toContainText("1 need you");
+  await expect(page.getByTestId("needs-you-pill")).toHaveAttribute("title", /Needs you · 1 pending/);
 });
 
 test("j / k walk the rail, ⌥N jumps to the next blocked", async ({ page }) => {
@@ -93,24 +94,23 @@ test("a harness card opens its conversation; consent is answered in it", async (
   await expect(consent).toHaveCount(0);
   // settled: the card is no longer blocked, nobody needs you
   await expect(page.locator("[data-testid=deck-card][data-status=blocked]")).toHaveCount(0);
-  await expect(page.getByTestId("needs-you-pill")).toHaveCount(0);
+  // the bell stays at zero (T00: "Needs you · 0")
+  await expect(page.getByTestId("needs-you-pill")).toHaveAttribute("title", /Needs you · 0 pending/);
   expect(kjWarnings).toEqual([]);
 });
 
-test("Deck ↔ Full IDE, from the top bar and from a card; the face is remembered", async ({ page }) => {
+test("Agent mode ↔ IDE mode from the top bar only; the mode is remembered", async ({ page }) => {
   await deck(page);
-  await page.locator(".tb-face").getByRole("tab", { name: "Full IDE" }).click();
+  await page.locator(".tb-face").getByRole("radio", { name: "IDE" }).click();
   await expect(page.getByTestId("deck")).toHaveCount(0);
   await expect(page.locator(".tab-strip [data-tab-kind=orchestrator]")).toBeVisible();
-  await page.locator(".tb-face").getByRole("tab", { name: "Deck" }).click();
+  await page.locator(".tb-face").getByRole("radio", { name: "Agent" }).click();
   await expect(page.getByTestId("deck")).toBeVisible();
-  // an external agent's card opens its tab in the Full IDE
+  // the mode switch lives only in the top bar: the Agent toolbar carries no IDE button
   await page.locator("[data-testid=deck-card][data-source=agent]").first().click();
-  await page.getByTestId("deck-open-ide").click();
-  await expect(page.getByTestId("deck")).toHaveCount(0);
-  await expect(page.locator(".tab-strip")).toContainText("stripe-retry");
+  await expect(page.getByTestId("deck-open-ide")).toHaveCount(0);
   // a reload keeps the face it was left in
-  await page.locator(".tb-face").getByRole("tab", { name: "Deck" }).click();
+  await page.locator(".tb-face").getByRole("radio", { name: "Agent" }).click();
   await page.reload();
   await expect(page.getByTestId("deck")).toBeVisible();
 });
@@ -148,13 +148,13 @@ test("Changes opens the session's review in agent mode: the files, the worktree 
   await page.keyboard.press("ArrowDown");
   await expect(review.getByTestId("sc-diff")).toContainText("fn main() {}");
   // still agent mode: no IDE tab, no face switch
-  await expect(page.locator(".tb-face").getByRole("tab", { name: "Deck" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".tb-face").getByRole("radio", { name: "Agent" })).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Escape");
   await expect(review).toBeHidden();
   await expect(page.locator("app-harness-chat-panel orrery-chat")).toBeVisible();
 });
 
-test("Changes of an external agent: its worktree review in agent mode, Esc back to the terminal — the Full IDE only on ask", async ({ page }) => {
+test("Changes of an external agent: its worktree review in agent mode, Esc back to the terminal — never the IDE mode", async ({ page }) => {
   await deck(page);
   // the agent's worktree: two changed files, and its diff read (`agent_diff`)
   await page.evaluate(() => {
@@ -184,13 +184,11 @@ test("Changes of an external agent: its worktree review in agent mode, Esc back 
   await page.keyboard.press("ArrowDown");
   await expect(review.getByTestId("sc-diff")).toContainText("export {};");
   // still agent mode: the Deck face, no IDE
-  await expect(page.locator(".tb-face").getByRole("tab", { name: "Deck" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".tb-face").getByRole("radio", { name: "Agent" })).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Escape");
   await expect(review).toBeHidden();
   await expect(page.locator(".deck-conv app-terminal")).toBeVisible();
-  // the secondary action, on ask: the Full IDE's diff (blame, commits, inline review)
+  // no IDE button inside the review either: the mode switch lives only in the top bar
   await page.getByTestId("deck-open-changes").click();
-  await page.getByTestId("sc-open-ide").click();
-  await expect(page.getByTestId("deck")).toHaveCount(0);
-  await expect(page.locator(".diff-head")).toBeVisible();
+  await expect(page.getByTestId("sc-open-ide")).toHaveCount(0);
 });

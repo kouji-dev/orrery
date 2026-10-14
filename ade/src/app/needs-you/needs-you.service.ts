@@ -1,4 +1,4 @@
-import { Injectable, computed, inject } from "@angular/core";
+import { Injectable, computed, inject, signal } from "@angular/core";
 
 import { DeckService } from "../deck/deck.service";
 import { HarnessFleetService } from "../deck/harness-fleet.service";
@@ -96,6 +96,12 @@ export class NeedsYouService {
   });
 
   readonly count = computed(() => this.items().length);
+
+  /** The one Needs-you panel (App-04): the top-bar bell and the N key open it, in both modes. */
+  readonly panelOpen = signal(false);
+  togglePanel(): void {
+    this.panelOpen.update((o) => !o);
+  }
 
   /** Jump to the conversation that needs you: the deck, that card selected. */
   open(item: NeedItem): void {
