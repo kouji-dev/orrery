@@ -26,6 +26,7 @@ mod runtime;
 mod search;
 mod settings;
 mod symbols;
+mod tray;
 mod update;
 mod watch;
 mod workspace;
@@ -39,6 +40,11 @@ use tauri::{Manager, RunEvent, WindowEvent};
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
+            // System-tray icon ("Hide to tray"). Best-effort: without it the hide
+            // command refuses rather than stranding a hidden window.
+            if let Err(e) = tray::init(app.handle()) {
+                log::warn!("tray icon unavailable: {e}");
+            }
             // Open at 80% of the CURRENT monitor (clamped to a sane floor), then
             // re-center — the config ships a fixed 1600×800 that overflows small
             // laptops and looks tiny on large displays. Runtime, because 80% needs
@@ -507,6 +513,7 @@ pub fn run() {
             core::emit::telemetry_trace_state,
             cost::commands::system_cost,
             appicon::set_window_icon,
+            tray::hide_to_tray,
             update::update_check,
             update::update_install,
             core::commands::open_log,

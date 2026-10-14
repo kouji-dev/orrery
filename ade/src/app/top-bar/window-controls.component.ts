@@ -6,6 +6,7 @@ import {
   inject,
   signal,
 } from "@angular/core";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 /** True only inside the Tauri webview (false under a plain `ng serve` browser),
@@ -17,15 +18,24 @@ function inTauri(): boolean {
 // Borderless-titlebar window controls — minimize, maximize/restore, close —
 // driven straight off the Tauri window API (see capabilities/default.json for the
 // granted permissions). Matches the ORCHESTRA design's WindowControls: 44px-wide
-// `.o-btn--caption` cells (36×43), the close one `caption-close` (hover → red). HIDE is
-// intentionally deferred for now (per current scope); the design also has an
-// eye-off "Hide to tray" cell we can slot back in here later.
+// `.o-btn--caption` cells (36×43), the close one `caption-close` (hover → red). The first
+// cell is "Hide to tray": it hides the window (the `hide_to_tray` command); the tray icon
+// (left click / Show) brings it back. Close still quits, as before.
 @Component({
   imports: [],
   selector: "app-window-controls",
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div style="display:flex;align-items:stretch;height:100%;flex:none">
+      <button type="button" class="o-btn o-btn--caption" title="Hide to tray" aria-label="Hide to tray" (click)="hideToTray()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 3l18 18" />
+          <path d="M10.6 10.7a2 2 0 002.7 2.8" />
+          <path d="M9.4 5.2A9 9 0 0121 12a16 16 0 01-2.1 2.8M6.3 6.2A16 16 0 003 12a9 9 0 0011 6.4" />
+        </svg>
+      </button>
+
       <button type="button" class="o-btn o-btn--caption" title="Minimize" aria-label="Minimize" (click)="minimize()">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -86,6 +96,10 @@ export class WindowControlsComponent {
     });
   }
 
+  /** Hide the window to the system tray (Rust `hide_to_tray`; refuses without a tray icon). */
+  hideToTray() {
+    if (inTauri()) void invoke("hide_to_tray").catch(() => undefined);
+  }
   minimize() {
     if (inTauri()) void getCurrentWindow().minimize();
   }

@@ -19,8 +19,9 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 # image-png: lets tauri::image::Image decode the PNG bytes we bake in for the
-# runtime theme-aware window icon (see src/appicon.rs).
-tauri = { version = "2", features = ["image-png"] }
+# runtime theme-aware window icon (see src/appicon.rs). tray-icon: the system-tray
+# icon behind "Hide to tray" (see src/tray.rs).
+tauri = { version = "2", features = ["image-png", "tray-icon"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 serde = { workspace = true }
