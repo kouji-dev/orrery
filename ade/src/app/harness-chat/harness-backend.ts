@@ -101,12 +101,59 @@ export interface CloudSession {
   state: "running" | "waiting" | "done" | "failed" | "idle" | string;
   needs_you?: boolean;
   updated_at?: number;
+  /** What the session has cost so far, as its node's heartbeat reported it. */
+  cost_usd?: number | null;
 }
 
 /** Where the relay's socket for one `machine[/session]` is, and the token for its `Hello` (`cloud_relay_ticket`). */
 export interface RelayTicket {
   url: string;
   token: string;
+}
+
+/** One provider kind this machine's harness can set up (`orrery --json providers`; never the fixture). */
+export interface ProviderKind {
+  /** The name `orrery providers add` takes: `anthropic`, `ollama`. */
+  id: string;
+  kind: string;
+  label: string;
+  /** Where its key comes from, in the harness's words (`not needed`, `none`, `ANTHROPIC_API_KEY`…). */
+  key: string;
+  setUp: boolean;
+  inUse: boolean;
+  /** The environment variables it reads a key from. */
+  reads: string[];
+}
+
+/** This machine's providers (`harness_providers`): the kinds, and `[providers] default` if one is set. */
+export interface ProvidersState {
+  kinds: ProviderKind[];
+  default: string | null;
+}
+
+/** A provider set up on this machine (`harness_provider_set` → `orrery providers add <kind> --use …`). */
+export interface ProviderAsk {
+  kind: string;
+  /** The key itself, or `$VAR` (the file then holds only the name). */
+  apiKey?: string | null;
+  /** `baseUrl`: where an endpoint provider listens (`openai-compat`, `vllm`; `ollama` when not local). */
+  baseUrl?: string | null;
+  model?: string | null;
+  /** `providers.<kind>.reasoning` (harness decision 0049): off, low, medium, high. */
+  reasoning?: string | null;
+  /** Ask the provider for its models with the key before saving (default true). */
+  verify?: boolean;
+}
+
+/** What the user config holds after `harness_provider_set`, read back from it. */
+export interface ProviderSaved {
+  default: string;
+  model: string | null;
+  reasoning: string | null;
+  /** Whether `apiKey` is in the file (never its value). */
+  hasKey: boolean;
+  /** The user layer's file. */
+  file: string;
 }
 
 /** One message on an events stream. */
@@ -137,6 +184,18 @@ export interface HarnessBackend {
    * the old and new text the changes review diffs. This machine only.
    */
   fileDiff(workspace: string, path: string): Promise<{ old: string; new: string }>;
+  /**
+   * This machine's providers, through its harness CLI (`orrery providers`,
+   * `orrery config explain providers.default`). Fails with `harness_missing: …`
+   * when there is no harness.
+   */
+  providers(): Promise<ProvidersState>;
+  /**
+   * Set a provider up on this machine and make it the one in use: `orrery
+   * providers add <kind> --use …` writes the user layer's keys, then reads
+   * them back (harness decision 0003).
+   */
+  setProvider(ask: ProviderAsk): Promise<ProviderSaved>;
   /** The `WebSocket` a relayed session uses (the global one when absent). */
   readonly WebSocket?: WebSocketCtor;
 }
@@ -194,6 +253,21 @@ export class TauriHarnessBackend implements HarnessBackend {
 
   fileDiff(workspace: string, path: string): Promise<{ old: string; new: string }> {
     return invoke<{ old: string; new: string }>("harness_file_diff", { workspace, path });
+  }
+
+  providers(): Promise<ProvidersState> {
+    return invoke<ProvidersState>("harness_providers");
+  }
+
+  setProvider(ask: ProviderAsk): Promise<ProviderSaved> {
+    return invoke<ProviderSaved>("harness_provider_set", {
+      kind: ask.kind,
+      apiKey: ask.apiKey ?? null,
+      baseUrl: ask.baseUrl ?? null,
+      model: ask.model ?? null,
+      reasoning: ask.reasoning ?? null,
+      verify: ask.verify ?? true,
+    });
   }
 }
 

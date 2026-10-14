@@ -115,10 +115,51 @@ test("Agent mode ↔ IDE mode from the top bar only; the mode is remembered", as
   await expect(page.getByTestId("deck")).toBeVisible();
 });
 
-test("New session from the deck opens the harness session picker", async ({ page }) => {
+test("New session opens its dialog in Agent mode: machine → repository → provider → message; the session opens in Agent mode's chat", async ({ page }) => {
+  await deck(page);
+  await expect(cards(page)).toHaveCount(2);
+  await page.getByTestId("deck-new").click();
+  const dialog = page.getByRole("dialog", { name: "New session" });
+  await expect(dialog).toBeVisible();
+  const step = dialog.getByTestId("ns-step");
+  // machine: this machine, focused; Enter goes on
+  await expect(step).toHaveAttribute("data-step", "machine");
+  await expect(dialog.getByTestId("ns-machine").first()).toBeFocused();
+  await page.keyboard.press("Enter");
+  // repository: the ADE's project
+  await expect(step).toHaveAttribute("data-step", "repo");
+  await expect(dialog.getByTestId("ns-repo").filter({ hasText: "payments-service" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  // provider: no providers.default on this machine yet
+  await expect(step).toHaveAttribute("data-step", "provider");
+  await dialog.getByTestId("ns-kind").filter({ hasText: "ollama" }).click();
+  await expect(dialog.getByTestId("ns-key")).toHaveCount(0);
+  await dialog.getByTestId("ns-model").fill("qwen3:8b");
+  await dialog.getByTestId("ns-next").click();
+  await expect(step).toHaveAttribute("data-step", "prompt");
+  await expect(dialog.getByTestId("ns-saved")).toContainText('providers.default = "ollama"');
+  const writes = await page.evaluate(() => (window as unknown as { __ORRERY_HARNESS__: { providerWrites: unknown[] } }).__ORRERY_HARNESS__.providerWrites);
+  expect(writes).toEqual([expect.objectContaining({ kind: "ollama", model: "qwen3:8b", apiKey: null })]);
+  await expect(dialog.getByTestId("ns-prompt")).toBeFocused();
+  await page.keyboard.type("fix the build");
+  await page.keyboard.press("Enter");
+  // the dialog closes; Agent mode stays, with the new session selected and its chat up
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("deck")).toBeVisible();
+  await expect(page.locator(".tab-strip [data-tab-kind=chat]")).toHaveCount(0);
+  await expect(cards(page)).toHaveCount(3);
+  await expect(selected(page)).toContainText("fixture-1");
+  await expect(page.locator("app-harness-chat-panel orrery-chat")).toBeVisible();
+});
+
+test("New session: Esc closes the dialog and Agent mode stays", async ({ page }) => {
   await deck(page);
   await page.getByTestId("deck-new").click();
-  await expect(page.locator(".tab-strip [data-tab-kind=chat]")).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "New session" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("deck")).toBeVisible();
 });
 
 test("Changes opens a column beside the session's conversation: files with their letters, the worktree diff, ⌥C, Expand — never IDE mode", async ({ page }) => {

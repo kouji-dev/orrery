@@ -1,14 +1,16 @@
 import { Injectable, computed, effect, inject, signal, untracked } from "@angular/core";
 
 import { AgentWorkStore } from "../agents/agent-work.store";
+import { CloudService } from "../cloud/cloud.service";
 import { ProjectsStore } from "../stores/projects.store";
 import { UiStore } from "../ui/ui.store";
-import { session } from "@orrery/cells";
+import { from, session } from "@orrery/cells";
 import type { ChatHead, ChatState } from "@orrery/chat";
 import { type ChangesState, nextChangesState } from "@orrery/ui";
 
 import { type DeckCard, harnessStatus, nextBlocked, orderDeck, setupLabel, walk } from "./deck-model";
 import { HarnessFleetService, projectFor } from "./harness-fleet.service";
+import { NewSessionOpener } from "./new-session-opener";
 
 /** A card's setup word, off the folded setup. */
 function setupOf(v: session.SetupView | undefined): DeckCard["setup"] | undefined {
@@ -51,6 +53,8 @@ export class DeckService {
   private readonly projects = inject(ProjectsStore);
   private readonly fleet = inject(HarnessFleetService);
   private readonly ui = inject(UiStore);
+  private readonly cloud = inject(CloudService);
+  private readonly opener = inject(NewSessionOpener);
 
   readonly face = signal<Face>(loadFace());
   readonly selected = signal<string | null>(null);
@@ -63,7 +67,11 @@ export class DeckService {
    */
   readonly cards = computed<DeckCard[]>(() => {
     const out: DeckCard[] = [];
+    // What a row's cost is, when its row carries one: Orrery Cloud's sessions do (the node's heartbeat).
+    const costs = new Map<string, number>();
+    for (const c of this.cloud.sessions()) if (typeof c.cost_usd === "number") costs.set(`relay:${c.machine_id}/${c.id}`, c.cost_usd);
     for (const s of this.fleet.sessions()) {
+      const cost = costs.get(s.key);
       out.push({
         id: `harness:${s.key}`,
         source: "harness",
@@ -80,6 +88,7 @@ export class DeckService {
         ...(s.startedMs ? { startedMs: s.startedMs } : {}),
         ...(s.changes ? { changes: s.changes } : {}),
         ...(setupOf(s.setup) ? { setup: setupOf(s.setup)! } : {}),
+        ...(cost !== undefined ? { cost: from.usd(Math.round(cost * 1_000_000)) } : {}),
       });
     }
     return out;
@@ -200,10 +209,14 @@ export class DeckService {
     else this.ui.openChat(card.chat);
   }
 
-  /** The empty state's "New session" and the rail's: the harness session picker. */
+  /**
+   * The empty state's "New session" and the rail's: the New session dialog,
+   * over Agent mode (plan 09 B). The session it starts opens here, in Agent
+   * mode's chat; IDE mode is never involved.
+   */
   newSession(): void {
-    this.face.set("ide");
-    this.ui.openChat();
+    this.face.set("deck");
+    void this.opener.open().catch((e: unknown) => this.ui.flash(`New session could not open: ${e instanceof Error ? e.message : String(e)}`));
   }
 
   /** Change counts: an external agent's worktree, or a harness session's live changes. */

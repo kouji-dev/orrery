@@ -17,6 +17,7 @@ import type { ChatTabTarget } from "../models";
 import type { AgentStatus } from "../models";
 import { ProjectsStore } from "../stores/projects.store";
 import { HarnessChatService, message } from "./harness-chat.service";
+import { HarnessMissingService, isHarnessMissing } from "./harness-missing";
 
 /** What the picker hands the panel: the session, and a first message for a new one. */
 export interface PickedSession {
@@ -242,8 +243,17 @@ export class HarnessSessionPickerComponent {
     }
   });
 
+  private readonly missing = inject(HarnessMissingService);
+
   constructor() {
-    void this.harness.ensureLocal(this.defaultWorkspace());
+    void this.ensure();
+  }
+
+  /** The local node; no harness at all is said once, to whoever offers the install. */
+  private async ensure(): Promise<void> {
+    const node = await this.harness.ensureLocal(this.defaultWorkspace());
+    const why = this.harness.nodeError();
+    if (!node && why && isHarnessMissing(why)) this.missing.harnessMissing(why);
   }
 
   private defaultWorkspace(): string | null {
@@ -252,7 +262,7 @@ export class HarnessSessionPickerComponent {
 
   protected retry(): void {
     this.harness.resetLocal();
-    void this.harness.ensureLocal(this.defaultWorkspace());
+    void this.ensure();
   }
 
   protected attachLocal(id: string): void {

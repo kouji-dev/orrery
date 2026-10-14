@@ -39,6 +39,8 @@ export interface DeckCard {
   changes?: { files: number; add: number; del: number };
   /** A harness session's container setup (decision 0046 §3): shown while it comes up, and when it failed. */
   setup?: "setting up" | "setup failed";
+  /** What the session has cost, when its row carries it (Orrery Cloud's heartbeat): `$0.42`. */
+  cost?: string;
 }
 
 export interface DeckGroup {

@@ -11,6 +11,10 @@ import type {
   NewSessionAsk,
   NodeEndpoint,
   NodeSessionRow,
+  ProviderAsk,
+  ProviderKind,
+  ProviderSaved,
+  ProvidersState,
   RelayTicket,
   StreamMsg,
 } from "./harness-backend";
@@ -43,7 +47,35 @@ export interface HarnessFixture {
   noSessionsNew?: boolean;
   /** Orrery Cloud and the relay. */
   cloud?: CloudFixture;
+  /** This machine's harness providers (`orrery providers`); the default list when absent. */
+  providers?: ProvidersFixture;
+  /** No harness `orrery` on this machine: the node and the provider calls fail with `harness_missing: …`. */
+  noHarness?: boolean;
 }
+
+export interface ProvidersFixture {
+  /** The kinds the harness build has (default: anthropic, openai, gemini, ollama, openai-compat). */
+  kinds?: ProviderKind[];
+  /** `[providers] default` at boot. */
+  default?: string | null;
+  /** `providers add` (checked) fails with this, saving nothing: a refused key, say. */
+  refuse?: string;
+}
+
+function kind(id: string, label: string, reads: string[], key = "none"): ProviderKind {
+  return { id, kind: id, label, key, setUp: false, inUse: false, reads };
+}
+
+/** What `orrery --json providers` lists on a build with the usual providers. */
+export const FIXTURE_PROVIDER_KINDS: ProviderKind[] = [
+  kind("anthropic", "Anthropic", ["ANTHROPIC_API_KEY"]),
+  kind("gemini", "Google Gemini", ["GEMINI_API_KEY"]),
+  kind("ollama", "Ollama, on its own machine", [], "not needed"),
+  kind("openai", "OpenAI", ["OPENAI_API_KEY"]),
+  kind("openai-compat", "Any OpenAI-compatible endpoint", []),
+];
+
+const NO_HARNESS = "harness_missing: no harness `orrery` found: install the Orrery Harness CLI, or set ORRERY_HARNESS_BIN to its path";
 
 export interface CloudFixture {
   /** Signed in at boot. */
@@ -227,6 +259,11 @@ export class FixtureHarnessBackend implements HarnessBackend {
   readonly relayOpened: string[] = [];
   readonly WebSocket: WebSocketCtor;
 
+  /** Every `harness_provider_set` asked, in order (what the specs check). */
+  readonly providerWrites: ProviderAsk[] = [];
+  /** `[providers] default` as the user config holds it. */
+  providerDefault: string | null;
+
   private readonly streams = new Map<number, number>();
   private nextStream = 1;
   private signedIn: boolean;
@@ -236,6 +273,7 @@ export class FixtureHarnessBackend implements HarnessBackend {
     this.node = new FixtureNode(fixture.sessions ?? [], fixture.script ?? [], fixture.history ?? {}, null, !!fixture.noSessionsNew);
     if (fixture.running) this.ensured = 1;
     this.signedIn = !!fixture.cloud?.signedIn;
+    this.providerDefault = fixture.providers?.default ?? null;
     for (const [machine, n] of Object.entries(fixture.cloud?.nodes ?? {})) {
       this.remote.set(machine, new FixtureNode(n.sessions ?? [], n.script ?? fixture.script ?? [], n.history ?? {}, machine, !!n.noSessionsNew));
     }
@@ -253,6 +291,7 @@ export class FixtureHarnessBackend implements HarnessBackend {
   }
 
   async ensureNode(): Promise<NodeEndpoint> {
+    if (this.fixture.noHarness) throw new Error(NO_HARNESS);
     this.ensured += 1;
     if (this.fixture.startFails) throw new Error(this.fixture.startFails);
     return this.endpoint;
@@ -292,6 +331,29 @@ export class FixtureHarnessBackend implements HarnessBackend {
   /** Hand a local session frames, as if another client's turn ran on it. */
   push(session: string, frames: readonly Frame[]): void {
     this.node.push(session, frames);
+  }
+
+  // ---- this machine's providers ----
+
+  async providers(): Promise<ProvidersState> {
+    if (this.fixture.noHarness) throw new Error(NO_HARNESS);
+    const kinds = (this.fixture.providers?.kinds ?? FIXTURE_PROVIDER_KINDS).map((k) => ({ ...k, inUse: k.id === this.providerDefault, setUp: k.setUp || k.id === this.providerDefault }));
+    return { kinds, default: this.providerDefault };
+  }
+
+  async setProvider(ask: ProviderAsk): Promise<ProviderSaved> {
+    if (this.fixture.noHarness) throw new Error(NO_HARNESS);
+    this.providerWrites.push({ ...ask });
+    const refuse = this.fixture.providers?.refuse;
+    if (refuse && ask.verify !== false) throw new Error(refuse);
+    this.providerDefault = ask.kind;
+    return {
+      default: ask.kind,
+      model: ask.model?.trim() || null,
+      reasoning: ask.reasoning?.trim() || null,
+      hasKey: !!ask.apiKey?.trim(),
+      file: "/home/fixture/.orrery/config.toml",
+    };
   }
 
   clients(session: string): number {

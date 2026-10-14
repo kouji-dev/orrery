@@ -17,7 +17,9 @@ import { type Frame, conformance } from "@orrery/client";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { FixtureHarnessBackend, type HarnessFixture } from "../harness-chat/fixture-backend";
-import { HARNESS_BACKEND } from "../harness-chat/harness-backend";
+import { type CloudSession, HARNESS_BACKEND } from "../harness-chat/harness-backend";
+import { CloudService } from "../cloud/cloud.service";
+import { NewSessionOpener } from "./new-session-opener";
 import { ProjectsStore } from "../stores/projects.store";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { AgentWorkStore } from "../agents/agent-work.store";
@@ -228,7 +230,7 @@ describe("live changes and setup on the deck", () => {
     expect(setupLabel(s.setup, false)).toBe("setup failed");
   });
 
-  function deck(sessions: Partial<FleetSession>[], agents: { id: string; branch: string; tool: string }[] = []) {
+  function deck(sessions: Partial<FleetSession>[], agents: { id: string; branch: string; tool: string }[] = [], cloudSessions = signal<CloudSession[]>([])) {
     const calls: unknown[][] = [];
     const ui = {
       openAgent: (...a: unknown[]) => calls.push(["openAgent", ...a]),
@@ -259,6 +261,8 @@ describe("live changes and setup on the deck", () => {
         { provide: NotificationService, useValue: { pending: signal([]) } },
         { provide: HarnessFleetService, useValue: { sessions: signal(full) } },
         { provide: UiStore, useValue: ui },
+        { provide: CloudService, useValue: { sessions: cloudSessions } },
+        { provide: NewSessionOpener, useValue: { open: async () => void calls.push(["openNewSession"]) } },
       ],
     });
     return { svc: TestBed.inject(DeckService), calls };
@@ -294,16 +298,29 @@ describe("live changes and setup on the deck", () => {
     expect(calls).toContainEqual(["openAgent", "ag1"]);
   });
 
-  it("IDE mode with a local session selected opens its workspace; the new-session action opens the picker", () => {
+  it("IDE mode with a local session selected opens its workspace", () => {
     const { svc, calls } = deck([{}]);
     svc.setFace("deck");
     TestBed.tick();
     svc.switchFace("ide");
     expect(svc.face()).toBe("ide");
     expect(calls).toContainEqual(["openProject", "p1"]);
+  });
+
+  it("New session opens its dialog over Agent mode: never IDE mode, never a chat tab", () => {
+    const { svc, calls } = deck([]);
     svc.setFace("deck");
     svc.newSession();
-    expect(calls).toContainEqual(["openChat"]);
+    expect(svc.face()).toBe("deck");
+    expect(calls).toEqual([["openNewSession"]]);
+  });
+
+  it("a row carries the cost Orrery Cloud's heartbeat reported; a local row has none", () => {
+    const cloud = signal<CloudSession[]>([{ machine_id: "m", id: "s1", state: "running", cost_usd: 0.42 }]);
+    const { svc } = deck([{}, { machine: "laptop", key: "relay:m/s1", target: { via: "relay", address: "m/s1", machineName: "laptop" } }], [], cloud);
+    const [local, remote] = svc.cards();
+    expect(local!.cost).toBeUndefined();
+    expect(remote!.cost).toBe("$0.42");
   });
 
   it("IDE mode with a remote session selected is refused, naming the machine", () => {

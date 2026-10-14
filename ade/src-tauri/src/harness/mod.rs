@@ -11,6 +11,8 @@
 //! - [`harness_events`] / [`harness_events_close`]: `GET /events` as SSE, each
 //!   `data:` line handed to the webview through a [`Channel`].
 //! - [`harness_session_new`]: start a session (`?session=new`) and name it.
+//! - [`providers::harness_providers`] / [`providers::harness_provider_set`]: this machine's
+//!   providers, read and set through the harness CLI ([`providers`]).
 //!
 //! Why a side door: the node's HTTP listener sends no CORS headers, so the
 //! webview's origin (`http://tauri.localhost`) cannot `fetch` it. The calls
@@ -29,6 +31,8 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 
 use crate::agents::adapters::resolve;
+
+pub mod providers;
 
 /// What `orrery node run` writes about itself (`orrery-cli/src/cmd/node.rs` `NodeFile`).
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]

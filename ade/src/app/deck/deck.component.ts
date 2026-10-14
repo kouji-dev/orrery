@@ -232,9 +232,15 @@ export class DeckComponent {
     return c.chat && h && h.address === c.chat.address ? h.head : null;
   }
 
-  /** Cost and context on the rail row: known for the session whose chat is up. */
-  rowHead(c: DeckCard) {
-    return this.headOf(c);
+  /**
+   * Cost and context on the rail row: the session whose chat is up knows both;
+   * another one shows the cost its row carries (Orrery Cloud's heartbeat).
+   * The node's `sessions.list` carries neither.
+   */
+  rowHead(c: DeckCard): { cost: string | null; ctxPct: number | null } | null {
+    const h = this.headOf(c);
+    if (h) return h;
+    return c.cost ? { cost: c.cost, ctxPct: null } : null;
   }
 
   /** Changed files: the session's live totals. */
