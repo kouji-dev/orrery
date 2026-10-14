@@ -96,6 +96,9 @@ describe("orr-dialog-shell", () => {
     expect(head.querySelector(".o-dialog__sub")!.textContent).toBe("on cloud-orrery-1");
     expect(head.lastElementChild!.classList).toContain("o-dialog__close");
     expect(dlg.getAttribute("aria-labelledby")).toBe(head.querySelector(".o-dialog__title")!.id);
+    // nothing around it declares a dialog (KjDialogService): the panel is the dialog
+    expect(dlg.getAttribute("role")).toBe("dialog");
+    expect(dlg.getAttribute("aria-modal")).toBe("true");
     expect(dlg.querySelector(".o-dialog__body p")!.textContent).toBe("Body");
     expect((dlg.querySelector(".o-dialog__foot") as HTMLElement).hidden).toBe(false);
   });

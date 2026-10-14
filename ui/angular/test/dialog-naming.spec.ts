@@ -1,42 +1,32 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { nameThePanel } from "../src/lib/containers/dialog-shell.component";
+import { outerDialog } from "../src/lib/containers/dialog-shell.component";
 
-describe("nameThePanel", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("names a panel kouji gives its role only after the shell rendered (KjDialogService attach → open)", () => {
-    const frames: FrameRequestCallback[] = [];
-    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
-    const panel = document.createElement("div");
+describe("outerDialog", () => {
+  it("is null when nothing around the shell is a dialog (KjDialogService): the panel carries the role", () => {
+    const wrapper = document.createElement("kj-overlay-wrapper");
     const host = document.createElement("orr-dialog-shell");
-    panel.appendChild(host);
-    document.body.appendChild(panel);
-
-    nameThePanel(host, "t1");
-    expect(panel.hasAttribute("aria-labelledby")).toBe(false);
-    panel.setAttribute("role", "dialog");
-    frames.shift()!(0);
-    expect(panel.getAttribute("aria-labelledby")).toBe("t1");
-    expect(frames).toHaveLength(0);
-    panel.remove();
+    wrapper.appendChild(host);
+    document.body.appendChild(wrapper);
+    expect(outerDialog(host, "t1")).toBeNull();
+    expect(wrapper.hasAttribute("aria-labelledby")).toBe(false);
+    wrapper.remove();
   });
 
-  it("keeps a name the panel already has, and stops when the shell leaves the page", () => {
-    const frames: FrameRequestCallback[] = [];
-    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
-    const panel = document.createElement("div");
-    panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", "Own");
+  it("names an outer dialog that has no name, and keeps one that has", () => {
+    const outer = document.createElement("app-modal");
+    outer.setAttribute("role", "dialog");
     const host = document.createElement("orr-dialog-shell");
-    panel.appendChild(host);
-    document.body.appendChild(panel);
-    nameThePanel(host, "t2");
-    expect(panel.getAttribute("aria-labelledby")).toBeNull();
+    outer.appendChild(host);
+    expect(outerDialog(host, "t2")).toBe(outer);
+    expect(outer.getAttribute("aria-labelledby")).toBe("t2");
 
-    const loose = document.createElement("orr-dialog-shell");
-    nameThePanel(loose, "t3");
-    expect(frames).toHaveLength(0);
-    panel.remove();
+    const named = document.createElement("app-modal");
+    named.setAttribute("role", "dialog");
+    named.setAttribute("aria-label", "Spawn agent");
+    const inner = document.createElement("orr-dialog-shell");
+    named.appendChild(inner);
+    expect(outerDialog(inner, "t3")).toBe(named);
+    expect(named.hasAttribute("aria-labelledby")).toBe(false);
   });
 });

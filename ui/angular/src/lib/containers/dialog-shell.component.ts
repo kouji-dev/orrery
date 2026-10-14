@@ -8,6 +8,7 @@ import {
   contentChildren,
   inject,
   input,
+  signal,
   output,
 } from "@angular/core";
 import { KjButtonComponent, KjDialogComponent, KjSheetComponent, KjSheetRef } from "@kouji-ui/components";
@@ -29,14 +30,15 @@ export class OrrDialogFootDirective {}
 
 let dialogSeq = 0;
 
-/** Name the dialog panel around `host` by `titleId`, once kouji has given it its role (a few frames at most). */
-export function nameThePanel(host: HTMLElement, titleId: string, framesLeft = 30): void {
-  const panel = host.closest("[role=dialog],[role=alertdialog]");
-  if (panel) {
-    if (!panel.hasAttribute("aria-label") && !panel.hasAttribute("aria-labelledby")) panel.setAttribute("aria-labelledby", titleId);
-    return;
-  }
-  if (framesLeft > 0 && host.isConnected) requestAnimationFrame(() => nameThePanel(host, titleId, framesLeft - 1));
+/**
+ * The dialog role an outer element already declares around `host` (a component that sets `role=dialog`
+ * on its own host), named by `titleId` when it has no name; null when none does, and the shell's own
+ * panel is the dialog. kouji's `KjDialogService` gives no element the role, so the panel carries it.
+ */
+export function outerDialog(host: HTMLElement, titleId: string): Element | null {
+  const outer = host.parentElement?.closest("[role=dialog],[role=alertdialog]") ?? null;
+  if (outer && !outer.hasAttribute("aria-label") && !outer.hasAttribute("aria-labelledby")) outer.setAttribute("aria-labelledby", titleId);
+  return outer;
 }
 
 /** Why a shell closed itself: its × button. Esc and the scrim are kouji's overlay. */
@@ -64,7 +66,7 @@ export type DialogCloseReason = "button";
   host: { style: "display:contents" },
   template: `
     <kj-dialog-shell>
-      <div class="o-dialog o-dialog--{{ size() }}" [attr.aria-labelledby]="titleId">
+      <div class="o-dialog o-dialog--{{ size() }}" [attr.role]="ownRole() ? (tone() === 'danger' ? 'alertdialog' : 'dialog') : null" [attr.aria-modal]="ownRole() ? 'true' : null" [attr.aria-labelledby]="titleId">
         <div class="o-dialog__head">
           @if (icon(); as i) {
             <span class="o-dialog__ico" [class.o-dialog__ico--danger]="tone() === 'danger'"><orr-icon [name]="i" size="sm" /></span>
@@ -107,13 +109,15 @@ export class OrrDialogShellComponent {
   protected readonly foot = contentChildren(OrrDialogFootDirective);
   protected readonly inline = contentChildren(OrrDialogTitleDirective);
   protected readonly titleId = `orr-dialog-title-${(dialogSeq += 1)}`;
+  /** The panel is the dialog (role, modal, name) unless an outer element already declares one. */
+  protected readonly ownRole = signal(true);
   private readonly ref = inject(KjDialogRef, { optional: true });
 
   constructor() {
-    // kouji's overlay puts role=dialog on the panel host when it opens, which can be after our
-    // first render (KjDialogService attaches, then opens): look again on the next frames.
     const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-    afterNextRender(() => nameThePanel(host, this.titleId));
+    afterNextRender(() => {
+      if (outerDialog(host, this.titleId)) this.ownRole.set(false);
+    });
   }
 
   /** Closes the kouji dialog this shell sits in (if any) and emits `closed`. */
@@ -135,7 +139,7 @@ export class OrrDialogShellComponent {
   host: { style: "display:contents" },
   template: `
     <kj-sheet-shell>
-      <div class="o-sheet" [attr.aria-label]="heading() || null">
+      <div class="o-sheet" role="dialog" aria-modal="true" [attr.aria-label]="heading() || null">
         <div class="o-sheet__head">
           <span class="o-sheet__title">{{ heading() }}</span>
           <ng-content select="[orrDialogActions]" />
