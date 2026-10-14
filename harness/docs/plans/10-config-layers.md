@@ -360,6 +360,12 @@ task order, failing test first each time.
   without it; the startup-order test is task 3's own commit.
 - `Cargo.lock` deliberately left dirty — siblings are editing it.
 
+**2026-10-15:** `orrery config set <key> <value> [--layer user|workspace]` and `orrery config unset`
+(`orrery-config` `edit.rs`, `tests/config_set.rs`): the command route for every key decision 0003 asks
+for, `session.worktree` included (decision 0051's open question). A wrong value names the key and writes
+nothing; a literal secret is refused in a workspace layer. `orrery providers add --api-key-stdin` keeps a
+key off the command line.
+
 ## Open questions
 
 1. **Organisation layer fetch.** It is "signed, fetched from registry" — which makes it depend on plan 15. Phase 5 can ship with the layer present but only loadable from a local file, and the fetch arrives with the registry. Confirm that ordering.
