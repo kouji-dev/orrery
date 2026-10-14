@@ -57,7 +57,7 @@ export function isTyping(e: KeyboardEvent): boolean {
   host: { "(keydown)": "onKey($event)" },
   styles: [
     `
-      .orr-expand { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 0; height: min(72vh, 700px); margin: -14px -18px; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }
+      .orr-expand { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 0; height: min(72vh, 700px); margin: 0 -18px -14px; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }
       .orr-expand > orr-filetree { border-right: 1px solid var(--hair); min-height: 0; }
       .orr-expand__file { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
       .orr-expand__head { flex: none; padding: var(--sp-4) var(--sp-6); background: var(--panel); border-bottom: 1px solid var(--hair); }
