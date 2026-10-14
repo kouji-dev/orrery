@@ -11,13 +11,13 @@ import {
   KjToggleComponent,
 } from "@kouji-ui/components";
 import { KjInput, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
-import { OrrBadgeComponent, OrrDiffComponent, OrrIconComponent, OrrSegComponent, OrrSkeletonComponent, OrrToolBadgeComponent, type SegOption } from "@orrery/ui";
+import { OrrBadgeComponent, OrrDiffComponent, OrrIconComponent, OrrSegComponent, OrrSettingGroupComponent, OrrSettingRowComponent, OrrSkeletonComponent, OrrToolBadgeComponent, type SegOption } from "@orrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { ConfigKey, ConfigLayer } from "../api/types";
 import { EXTENSION_NOTES, PERMISSIONS, PROVIDERS, type PermissionValue, type ProviderDef } from "../lib/catalog";
 import { type AgentDef, agents, extensionStates, keyMap, merged, mergedInventory, permission, providerStatus } from "../lib/config";
-import { extensionKeyLine, pendingChanges, pendingDiff, pendingLabel, pendingWrites } from "../lib/pending";
+import { defaultsDiff, defaultsWrites, extensionKeyLine, type KeyChange, pendingChanges, pendingDiff, pendingLabel, pendingWrites } from "../lib/pending";
 import { CloudStore } from "../state/cloud.store";
 import { Toasts } from "../state/toasts";
 import { UiStore } from "../state/ui.store";
@@ -43,7 +43,7 @@ const TABS: { id: Tab; label: string }[] = [
 @Component({
   selector: "cw-extensions-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrBadgeComponent, OrrDiffComponent, OrrSegComponent, OrrSkeletonComponent, OrrIconComponent, OrrToolBadgeComponent, 
+  imports: [OrrBadgeComponent, OrrDiffComponent, OrrSegComponent, OrrSettingGroupComponent, OrrSettingRowComponent, OrrSkeletonComponent, OrrIconComponent, OrrToolBadgeComponent, 
     KjButtonComponent,
     KjInput,
     KjTooltipContent,
@@ -122,6 +122,21 @@ const TABS: { id: Tab; label: string }[] = [
               </section>
             }
             @case ("agents") {
+              <orr-set-group class="agent-defaults" heading="Agent defaults">
+                <orr-row label="Default provider" config="providers.default" hint="Used when a session starts without naming one. Each machine's own file can still override it.">
+                  <kj-select aria-label="Default provider" [value]="defProvider()" (valueChange)="pickDefProvider($any($event))">
+                    @for (p of providerChoices(); track p) {
+                      <kj-option [value]="p" [kjLabel]="p">{{ p }}</kj-option>
+                    }
+                  </kj-select>
+                </orr-row>
+                <orr-row wide [label]="'Model · ' + defProvider()" [config]="'providers.' + defProvider() + '.model'" hint="Aliases track the provider's latest; full names pin a version. Free text.">
+                  <input kjInput class="o-input o-input--mono def-model" aria-label="Default model" placeholder="model-id…" [value]="defModel()" (input)="defModelDraft.set($any($event.target).value)" />
+                </orr-row>
+                <orr-row label="Reasoning effort" hint="No config.toml key: effort is a per-request provider parameter, set on the agent that uses the model.">
+                  <span class="mono faint">per request</span>
+                </orr-row>
+              </orr-set-group>
               <section class="agent-grid" aria-label="Agents">
                 @for (a of agentList(); track a.name) {
                   <article class="cw-card agent-card">
@@ -216,7 +231,7 @@ const TABS: { id: Tab; label: string }[] = [
         }
       </div>
 
-      @if (tab() === 'extensions') {
+      @if (tab() === 'extensions' || tab() === 'agents') {
         <aside class="cw-card pending" aria-label="Pending change">
           @if (changes().length > 0) {
             <span class="eyebrow small">{{ pendingText() }}</span>
@@ -228,7 +243,7 @@ const TABS: { id: Tab; label: string }[] = [
             </div>
           } @else {
             <span class="eyebrow small">No unsaved changes</span>
-            <p class="muted lh">Toggle an extension to see the exact <code>config.toml</code> change before it is saved.</p>
+            <p class="muted lh">Toggle an extension or change a default to see the exact <code>config.toml</code> change before it is saved.</p>
           }
         </aside>
       }
@@ -289,8 +304,10 @@ export class ExtensionsPage {
   private readonly saved = computed(() => extensionStates(this.effective(), this.inventory()));
   private readonly draft = signal<Record<string, boolean>>({});
   protected readonly extQuery = signal("");
-  protected readonly changes = computed(() => pendingChanges(this.saved(), { ...this.saved(), ...this.draft() }));
-  protected readonly diff = computed(() => pendingDiff(this.changes()));
+  private readonly extChanges = computed(() => pendingChanges(this.saved(), { ...this.saved(), ...this.draft() }));
+  /** Extension toggles and Agent defaults edits share one pending change. */
+  protected readonly changes = computed(() => [...this.extChanges(), ...this.defChanges()]);
+  protected readonly diff = computed(() => [...pendingDiff(this.extChanges()), ...defaultsDiff(this.defChanges())]);
   protected readonly pendingText = computed(() => pendingLabel(this.changes().length));
   protected readonly extRows = computed(() => {
     const saved = this.saved();
@@ -313,6 +330,38 @@ export class ExtensionsPage {
   protected readonly agentList = computed(() => agents(this.effective()));
   protected readonly editingAgent = signal<string | null>(null);
   protected readonly agentModel = signal("");
+
+  // ── agent defaults (providers.default, providers.<id>.model) ─────────
+  protected readonly defProviderDraft = signal<string | null>(null);
+  protected readonly defModelDraft = signal<string | null>(null);
+  private readonly savedProvider = computed(() => {
+    const v = this.effective().get("providers.default")?.value;
+    return typeof v === "string" ? v : "";
+  });
+  protected readonly defProvider = computed(() => this.defProviderDraft() ?? (this.savedProvider() || PROVIDERS[0]!.id));
+  protected readonly providerChoices = computed(() => {
+    const ids = new Set<string>(PROVIDERS.map((p) => p.id));
+    if (this.savedProvider()) ids.add(this.savedProvider());
+    return [...ids];
+  });
+  private readonly savedModel = computed(() => {
+    const v = this.effective().get(`providers.${this.defProvider()}.model`)?.value;
+    return typeof v === "string" ? v : "";
+  });
+  protected readonly defModel = computed(() => this.defModelDraft() ?? this.savedModel());
+  protected readonly defChanges = computed<KeyChange[]>(() => {
+    const out: KeyChange[] = [];
+    const p = this.defProviderDraft();
+    if (p !== null && p !== this.savedProvider()) out.push({ key: "providers.default", from: this.savedProvider(), to: p });
+    const m = this.defModelDraft()?.trim();
+    if (m && m !== this.savedModel()) out.push({ key: `providers.${this.defProvider()}.model`, from: this.savedModel(), to: m });
+    return out;
+  });
+
+  protected pickDefProvider(id: string): void {
+    this.defProviderDraft.set(id);
+    this.defModelDraft.set(null);
+  }
 
   // ── providers ────────────────────────────────────────────────────────
   protected readonly provEdit = signal("");
@@ -369,10 +418,12 @@ export class ExtensionsPage {
 
   protected discard(): void {
     this.draft.set({});
+    this.defProviderDraft.set(null);
+    this.defModelDraft.set(null);
   }
 
   async save(): Promise<void> {
-    const writes = pendingWrites(this.changes());
+    const writes: { key: string; value: unknown }[] = [...pendingWrites(this.extChanges()), ...defaultsWrites(this.defChanges())];
     if (writes.length === 0) return;
     this.saving.set(true);
     try {
@@ -381,6 +432,8 @@ export class ExtensionsPage {
       if (t === USER_LAYER) this.store.setUserConfig(await this.api.putUserKeys(writes));
       else this.store.setMachineConfig(t, await this.api.putMachineKeys(t, writes));
       this.draft.set({});
+      this.defProviderDraft.set(null);
+      this.defModelDraft.set(null);
       this.toasts.ok(this.target() === USER_LAYER ? "Saved · the user layer is synced to every machine" : `Saved · ~/.orrery/config.toml updated on ${this.targetName()}`);
     } catch (e) {
       this.toasts.error(errorText(e));

@@ -206,6 +206,8 @@ cw-shell.app {
 /* the pending config.toml change (CloudApp-00): orr-diff on its own well */
 .pending-diff { padding: var(--sp-5) 0; border-radius: var(--r-sm); border: 1px solid var(--hair); font-size: 12.5px; }
 .agent-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.agent-defaults { margin-bottom: var(--sp-7); }
+.def-model { width: 100%; }
 .agent-card { padding: var(--sp-7); display: flex; flex-direction: column; gap: var(--sp-5); }
 .ag-head { display: flex; align-items: center; gap: var(--sp-4); }
 .ag-head b { font-weight: var(--fw-medium); }

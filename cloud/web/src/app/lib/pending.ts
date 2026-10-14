@@ -49,3 +49,28 @@ export function pendingWrites(changes: readonly ExtChange[]): { key: string; val
 export function extensionKeyLine(id: string, on: boolean): string {
   return `[extensions.${id}] enabled = ${on}`;
 }
+
+/** A string key the Agent defaults group changed. */
+export interface KeyChange {
+  key: string;
+  from: string;
+  to: string;
+}
+
+/** `[providers] default = "a"` → `"b"`, `[providers.x] model = …`, as `orr-diff` lines. */
+export function defaultsDiff(changes: readonly KeyChange[]): DiffLine[] {
+  return changes.flatMap((c): DiffLine[] => {
+    const at = c.key.lastIndexOf(".");
+    const table = c.key.slice(0, at);
+    const name = c.key.slice(at + 1);
+    const out: DiffLine[] = [{ t: "ctx", text: `[${table}]` }];
+    if (c.from) out.push({ t: "del", text: `${name} = ${JSON.stringify(c.from)}` });
+    out.push({ t: "add", text: `${name} = ${JSON.stringify(c.to)}` });
+    return out;
+  });
+}
+
+/** The key writes the Agent defaults changes make. */
+export function defaultsWrites(changes: readonly KeyChange[]): { key: string; value: string }[] {
+  return changes.map((c) => ({ key: c.key, value: c.to }));
+}

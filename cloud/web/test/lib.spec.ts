@@ -5,7 +5,7 @@ import type { ConfigLayer, Machine, SessionSummary } from "../src/app/api/types"
 import { agents, extensionStates, keyMap, merged, mergedInventory, permission, providerStatus, providersLine, configuredProviders } from "../src/app/lib/config";
 import { ago, money, monthly, shortDate } from "../src/app/lib/format";
 import { filterPalette, moveActive, paletteItems } from "../src/app/lib/palette";
-import { extensionKeyLine, pendingChanges, pendingDiff, pendingLabel, pendingWrites } from "../src/app/lib/pending";
+import { defaultsDiff, defaultsWrites, extensionKeyLine, pendingChanges, pendingDiff, pendingLabel, pendingWrites } from "../src/app/lib/pending";
 import { byRepo, dotPulses, instancesLabel, machineView, onlineLabel, orrDot, sessionView } from "../src/app/lib/views";
 import { nextInstanceName, normalizeCode, stepIndex } from "../src/app/pages/add-machine.page";
 import { providerKeyLine } from "../src/app/pages/extensions.page";
@@ -221,5 +221,25 @@ describe("add a machine", () => {
   it("suggests the next free instance name", () => {
     expect(nextInstanceName(["cloud-orrery-1", "narut-desktop"])).toBe("cloud-orrery-2");
     expect(nextInstanceName([])).toBe("cloud-orrery-1");
+  });
+});
+
+describe("agent defaults pending", () => {
+  const ch = [
+    { key: "providers.default", from: "", to: "openai" },
+    { key: "providers.openai.model", from: "gpt-4", to: "gpt-5.1" },
+  ];
+  it("diffs and writes the keys", () => {
+    expect(defaultsDiff(ch)).toEqual([
+      { t: "ctx", text: "[providers]" },
+      { t: "add", text: 'default = "openai"' },
+      { t: "ctx", text: "[providers.openai]" },
+      { t: "del", text: 'model = "gpt-4"' },
+      { t: "add", text: 'model = "gpt-5.1"' },
+    ]);
+    expect(defaultsWrites(ch)).toEqual([
+      { key: "providers.default", value: "openai" },
+      { key: "providers.openai.model", value: "gpt-5.1" },
+    ]);
   });
 });
