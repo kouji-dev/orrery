@@ -22,6 +22,7 @@ import { IndexStatusStore } from "../symbols/index-status.store";
 import { LibSrcStore } from "../extensions/libsrc.store";
 import { LspChipComponent } from "../lsp/lsp-chip.component";
 import { LspStatusStore } from "../lsp/lsp-status.store";
+import { OrchestratorHealthStore } from "./orchestrator-health.store";
 import { fmtMem } from "../utils";
 import { KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
 
@@ -105,6 +106,17 @@ import { KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
         </kj-tooltip-content>
       }
 
+      <!-- T00 "orchestrator: healthy": the agent runtime answering + the process-tree
+           job alive. Informational only (the template makes it a plain span); the
+           reason for degraded / down rides in the tooltip. -->
+      @if (orchestrator.health(); as h) {
+        @if (cost.cost()?.available) { <span class="sb-sep">·</span> }
+        <span class="sb-orch" [class.sb-orch--degraded]="h.status === 'degraded'" [class.sb-orch--down]="h.status === 'down'" [attr.data-status]="h.status" [title]="h.reason ?? 'The agent runtime is responding · ' + h.agents + ' agent' + (h.agents === 1 ? '' : 's') + ' live'">
+          <orr-icon [size]="13" name="link" />orchestrator: {{ h.status }}
+        </span>
+        <span class="sb-sep">·</span>
+      }
+
       <!-- M2/M3 chips (design LspCluster): the aggregate language-server chip
            + the transient symbol-index chip. The language-server marker is
            PERMANENT (user, 2026-09-12) and so is this cluster: a marker that
@@ -174,6 +186,9 @@ import { KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
       }
       .sb-sep { color: var(--ink-4); }
       .sb-attn { color: var(--sem-del); }
+      .sb-orch { display: flex; align-items: center; gap: var(--sp-2); }
+      .sb-orch--degraded { color: var(--st-blocked); }
+      .sb-orch--down { color: var(--sem-del); }
       .sb-dev { --btn-r: var(--r-pill); background: var(--panel-2); gap: round(calc(5px * var(--density)), 1px); }
       .sb-link {
         display: flex;
@@ -216,6 +231,7 @@ import { KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
 })
 export class StatusBarComponent {
   readonly runtime = inject(AgentRuntimeService);
+  readonly orchestrator = inject(OrchestratorHealthStore);
   readonly projects = inject(ProjectActionsService);
   readonly ui = inject(UiStore);
   readonly metrics = inject(MetricsStore);

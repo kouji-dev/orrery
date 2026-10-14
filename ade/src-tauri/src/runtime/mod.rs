@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::agents::adapters::{self, HookEnv};
 use crate::agents::model::Agent;
 
+pub mod health;
 pub mod jobobj;
 pub(crate) mod digest;
 pub(crate) mod heuristics;
@@ -123,6 +124,25 @@ impl RuntimeService {
     pub fn new() -> Self {
         Self {
             procs: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    /// Health probe for the agent table: take the procs lock without blocking
+    /// past `wait`. The lock is only ever held for map ops, so failing to get
+    /// it means something is wedged under it.
+    pub fn probe(&self, wait: std::time::Duration) -> health::Probe {
+        let start = std::time::Instant::now();
+        loop {
+            match self.procs.try_lock() {
+                Ok(g) => return health::Probe::Responsive { agents: g.len() },
+                Err(std::sync::TryLockError::Poisoned(_)) => return health::Probe::Poisoned,
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    if start.elapsed() >= wait {
+                        return health::Probe::Stuck;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+            }
         }
     }
 

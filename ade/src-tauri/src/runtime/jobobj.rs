@@ -42,6 +42,20 @@ impl JobGuard {
         }
     }
 
+    /// Is the kill-on-close job really holding this process? `None` where no
+    /// job exists (non-Windows), `Some(false)` when setup failed and agents
+    /// can orphan on a crash. Cheap: one handle check plus a membership query.
+    pub fn alive(&self) -> Option<bool> {
+        #[cfg(windows)]
+        {
+            Some(self._job.pids().is_some())
+        }
+        #[cfg(not(windows))]
+        {
+            None
+        }
+    }
+
     /// Best-effort install of the process-tree kill mechanism. Never fails hard:
     /// on any error it logs a warning and returns a guard that simply does
     /// nothing, so startup always proceeds.

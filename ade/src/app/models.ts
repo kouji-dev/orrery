@@ -349,6 +349,14 @@ export interface ProcMetric {
 // A whole snapshot pushed on `system://metrics` (5s while agents run, 20s idle).
 // Totals are the SUM of the rows — cpu%/memory used by orrery + its agents ONLY
 // (not machine-wide). sysMemBytes/cores are the machine denominators for gauges.
+/** `orchestrator_health`: the agent runtime answers + the kill-on-close job holds. */
+export interface OrchestratorHealth {
+  status: "healthy" | "degraded" | "down";
+  agents: number;
+  /** Why it is not healthy (what to do); null when healthy. */
+  reason: string | null;
+}
+
 export interface SystemMetrics {
   totalCpu: number;
   totalMemBytes: number;

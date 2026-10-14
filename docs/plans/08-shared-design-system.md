@@ -145,8 +145,6 @@ Decisions taken without the owner:
 
 Open (nothing in the code to build on):
 - Attach a file (the client sends text only).
-- "orchestrator: healthy" (nothing reports health).
-- Cancel for an extension download (no backend cancel).
 - Cloud "Install from a source" stays copy-command (no remote install path).
 - Reasoning effort in Cloud Agent defaults (no harness key; shown as a note).
 
