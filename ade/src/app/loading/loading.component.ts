@@ -17,9 +17,9 @@ import { WorkspaceStore } from '../stores/workspace.store';
   selector: 'app-loading',
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: [`
-    /* The one sanctioned home for the brand triad: it runs before any product
-       chrome exists. Everything that is not the triad follows the tokens, so
-       the splash follows the theme. */
+    /* The splash runs before any product chrome exists. The brand triad
+       (--brand-*) is theme-independent in @orrery/styles; everything else
+       follows the tokens, so the splash follows the theme. */
     :host {
       position: fixed;
       inset: 0;
@@ -36,15 +36,6 @@ import { WorkspaceStore } from '../stores/workspace.store';
         linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px),
         radial-gradient(46% 38% at 50% 43%, color-mix(in oklch, var(--ink), transparent 95%), transparent 72%);
       background-size: 34px 34px, 34px 34px, 100% 100%;
-    }
-    /* Light re-tunes the brand triad for the paper ramp: the dark-theme
-       values (esp. cyan #22d3ee and the white glow core) vanish on #dedede.
-       Scoped to the splash — product chrome never uses the triad anyway. */
-    :host-context([data-theme='orrery-light']) {
-      --brand-1: #d6437e;
-      --brand-2: #7c3aed;
-      --brand-3: #0e7490;
-      --brand-core: #ede4ff;
     }
     /* the halo is a STATIC sibling behind the SVG, so the 26px blur rasterises
        once instead of being recomputed on every frame the mark redraws */

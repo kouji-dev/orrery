@@ -13,18 +13,11 @@ import { AGENT_TOOLS, effortLevelsFor } from "../data";
 import { AgentTool } from "../models";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { modelDiscoveryHint, ModelCatalogService } from "../agents/model-catalog.service";
-import { mix } from "../utils";
 import {
   KjComboboxComponent,
   KjComboboxEmptyComponent,
   KjComboboxOptionComponent,
-  KjButtonComponent,
-  KjFieldComponent,
-  KjFieldLabelComponent,
   KjSpinnerComponent,
-  KjTabComponent,
-  KjTabListComponent,
-  KjTabsComponent,
 } from "@kouji-ui/components";
 
 /**
@@ -116,66 +109,57 @@ export function discoveryHintFor(
  * written and where its rules are pinned, and renaming them would be churn
  * across two sheets and a spec for no behavioural gain.
  */
+let nextId = 0;
+
 @Component({
   selector: "app-agent-tool-controls",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     OrrSelectComponent,
     OrrToolBadgeComponent,
-    KjButtonComponent,
     KjComboboxComponent,
     KjComboboxEmptyComponent,
     KjComboboxOptionComponent,
-    KjFieldComponent,
-    KjFieldLabelComponent,
     KjSpinnerComponent,
-    KjTabComponent,
-    KjTabListComponent,
-    KjTabsComponent,
   ],
   template: `
     <!-- agent tool -->
-    <kj-field class="spawn-field">
-      <kj-field-label>Agent</kj-field-label>
-      <!-- the shared .tool-tiles / .tool-tile recipe, same control as
-           Settings → Default agent; only the selected tile's accent tint
-           is per-instance, since it is the TOOL's colour, not the app's -->
-      <div class="tool-tiles spawn-tools">
+    <div class="o-field spawn-field">
+      <span class="o-label" [id]="agentLabelId">Agent</span>
+      <!-- T00's agent tile: the tool's glyph beside its name, the shared
+           .tool-tile recipe in styles.css (its --row form). Settings →
+           Default agent draws the stacked form of the same tile. -->
+      <div class="tool-tiles spawn-tools" role="group" [attr.aria-labelledby]="agentLabelId">
         @for (tl of tools(); track tl.id) {
           @let on = toolId() === tl.id;
           @let det = runtime.detection(tl.id);
           @let checking = runtime.detectionPending(tl.id);
-          <kj-button
-            kjVariant="ghost"
-            class="tool-tile"
-            (click)="pickTool(tl.id)"
-            [style.--tile-border]="on ? mix(tl.accent, 45) : null"
-            [style.--tile-bg]="on ? mix(tl.accent, 88) : null"
-            [style.--tile-fg]="on ? 'var(--ink)' : null"
-          >
-            <orr-tool-badge [tool]="tl.id" [size]="20" />
-            <span class="tn">{{ tl.name }}</span>
-            <!-- Order matters: the pending probe wins. A tool whose probe is
-                 still out has NO verdict, and stamping it "not found"
-                 before the answer lands is a guess the user can't tell
-                 from a fact. "can’t run" carries the backend's reason in
-                 the tooltip — Settings is where you act on it. -->
-            @if (checking) {
-              <span class="ts tchk"><kj-spinner kjSize="xs" [kjAriaLabel]="'Checking whether ' + tl.name + ' is installed'" />checking…</span>
-            } @else if (det?.status === 'error') {
-              <span class="ts tnum" style="color:var(--sem-attn)" [title]="det?.reason ?? ''">can’t run</span>
-            } @else if (!runtime.toolAvailable(tl.id)) {
-              <span class="ts tnum" style="color:var(--st-blocked)">not found</span>
-            }
-          </kj-button>
+          <button type="button" class="tool-tile tool-tile--row" [attr.aria-pressed]="on" (click)="pickTool(tl.id)">
+            <orr-tool-badge [tool]="tl.id" [size]="18" />
+            <span class="tt">
+              <span class="tn">{{ tl.name }}</span>
+              <!-- Order matters: the pending probe wins. A tool whose probe is
+                   still out has NO verdict, and stamping it "not found"
+                   before the answer lands is a guess the user can't tell
+                   from a fact. "can’t run" carries the backend's reason in
+                   the tooltip — Settings is where you act on it. -->
+              @if (checking) {
+                <span class="ts tchk"><kj-spinner kjSize="xs" [kjAriaLabel]="'Checking whether ' + tl.name + ' is installed'" />checking…</span>
+              } @else if (det?.status === 'error') {
+                <span class="ts" style="color:var(--sem-attn)" [title]="det?.reason ?? ''">can’t run</span>
+              } @else if (!runtime.toolAvailable(tl.id)) {
+                <span class="ts" style="color:var(--st-blocked)">not found</span>
+              }
+            </span>
+          </button>
         }
       </div>
-    </kj-field>
+    </div>
 
     <!-- model + effort -->
     <div class="spawn-split">
-      <kj-field class="spawn-field">
-        <kj-field-label>Model</kj-field-label>
+      <div class="o-field spawn-field">
+        <span class="o-label">Model</span>
         @if (currentTool().dynamicModels) {
           <!-- A tool that enumerates its own models (pi --list-models):
                the options ARE the probe result, and the same kouji
@@ -191,31 +175,22 @@ export function discoveryHintFor(
         } @else {
           <orr-select [value]="modelId()" [options]="modelOptions()" (valueChange)="pickModel($event)" />
         }
-      </kj-field>
+      </div>
       @if (effortLevels(); as levels) {
-        <kj-field class="spawn-field spawn-effort">
-          <kj-field-label>Reasoning effort</kj-field-label>
-          <!-- pills tabs, the same segmented control Settings uses for
-               this very choice. As four outline kj-buttons the selection
-               never showed: kouji declares --kj-button-bg / -fg /
-               -border-color ON the inner .kj-button for [data-variant],
-               and an element-level declaration beats the inherited value
-               a host [style.--kj-button-*] sets — so every state binding
-               was silently dropped. Tabs carry aria-selected and paint
-               the chip themselves. -->
-          <kj-tabs
-            class="spawn-seg"
-            variant="pills"
-            [value]="effortLevel() ?? ''"
-            (valueChange)="effortChange.emit($any($event))"
-          >
-            <kj-tab-list aria-label="Reasoning effort">
-              @for (ef of levels; track ef) {
-                <kj-tab [value]="ef">{{ ef }}</kj-tab>
-              }
-            </kj-tab-list>
-          </kj-tabs>
-        </kj-field>
+        @let cur = effortCursor(levels);
+        <div class="o-field spawn-field spawn-effort">
+          <span class="o-label">Reasoning effort</span>
+          <!-- .o-seg, the segmented control Settings uses for this very
+               choice: a radiogroup; ← → / Home End move the choice. -->
+          <div class="o-seg spawn-seg" role="radiogroup" aria-label="Reasoning effort" (keydown)="effortKey($event, levels)">
+            @for (ef of levels; track ef) {
+              <button type="button" class="o-seg__opt" role="radio"
+                [attr.aria-checked]="ef === effortLevel()"
+                [attr.tabindex]="ef === cur ? 0 : -1"
+                (click)="effortChange.emit(ef)">{{ ef }}</button>
+            }
+          </div>
+        </div>
       }
     </div>
   `,
@@ -223,17 +198,6 @@ export function discoveryHintFor(
     `
       :host {
         display: contents;
-      }
-      /* kj-field label/help mapped onto the app's micro-label vocabulary.
-         Restated here rather than shared from the dialog's sheet: emulated
-         encapsulation stamps a per-component attribute onto every selector, so
-         a rule written in the parent's sheet cannot reach these nodes. */
-      .spawn-field { --kj-field-gap: var(--sp-3); }
-      .spawn-field ::ng-deep .kj-field-label {
-        font: var(--fw-normal) var(--fs-badge) / 1.4 var(--font-ui);
-        color: var(--ink-3);
-        text-transform: uppercase;
-        letter-spacing: 0.12em;
       }
       /* EVERY agent stays on ONE row here — the dialog is a fixed width and the
          picker reads as a single choice set, so it must not reflow into a grid
@@ -263,8 +227,8 @@ export function discoveryHintFor(
         scroll-padding-inline: var(--sp-5);
       }
       /* the in-progress probe line: the spinner sits inline with its label, so
-         the tile keeps the same single-row status slot the verdicts use and
-         nothing reflows when the answer lands */
+         the tile keeps the same status slot the verdicts use and nothing
+         reflows when the answer lands */
       .tool-tile .ts.tchk {
         display: inline-flex;
         align-items: center;
@@ -275,13 +239,13 @@ export function discoveryHintFor(
          to a full-width line of its own when they don't.
 
          min-width:0 is the load-bearing part. A flex item's min-width defaults
-         to auto = its min-content width, and the kj pill tray is a nowrap flex
-         row, so its min-content is the SUM of every pill. pi declares seven
-         levels against claude's five and codex's four, so its tray measured
-         wider than half the dialog and took the difference out of the Model
-         field — the worst possible pairing, since pi is also the tool whose
-         model ids are longest (a full provider/model slug). Without the floor
-         the effort tray simply wins that negotiation.
+         to auto = its min-content width, and the pill tray is a flex row whose
+         min-content is the SUM of every pill. pi declares seven levels against
+         claude's five and codex's four, so its tray measured wider than half
+         the dialog and took the difference out of the Model field — the worst
+         possible pairing, since pi is also the tool whose model ids are longest
+         (a full provider/model slug). Without the floor the effort tray simply
+         wins that negotiation.
 
          The two flex-bases are what decide where the row breaks: the Model
          column asks for the share it gets on claude/codex (in ch, so it tracks
@@ -291,13 +255,10 @@ export function discoveryHintFor(
       .spawn-split { display: flex; flex-wrap: wrap; gap: var(--sp-6); }
       .spawn-split > * { flex: 1 1 22ch; min-width: 0; }
       .spawn-split > .spawn-effort { flex-basis: auto; }
-      /* the effort tray fills its column, same size step as Settings' .set-seg.
-         display:block: kouji makes the pills variant inline-block, i.e.
-         shrink-to-fit, so the tray sized itself off its content and the
-         width:100% below resolved against that same content width — the tray
-         never actually measured the column it is supposed to wrap inside. */
-      .spawn-seg { --kj-tab-padding-x: var(--sp-6); --kj-tab-font-size: var(--fs-meta); display: block; }
-      /* WRAP is the overflow strategy at both levels: the field wraps out of
+      /* The effort tray fills its column, one size step up from the default
+         .o-seg (the --seg-* knobs are .o-seg's own).
+
+         WRAP is the overflow strategy at both levels: the field wraps out of
          the Model row above, and here the pills themselves wrap as the last
          resort (a full row still too narrow — a large --fs-scale, a future
          tool with more levels than pi). Not shrink: past ~35px "minimal" and
@@ -313,15 +274,16 @@ export function discoveryHintFor(
          keeps each pill at its label's width, grow spends the last line's
          slack, and the flex default min-width:auto is the floor that stops a
          label clipping. */
-      .spawn-seg ::ng-deep .kj-tab-list { width: 100%; flex-wrap: wrap; }
-      .spawn-seg ::ng-deep .kj-tab { flex: 1 1 auto; justify-content: center; text-transform: capitalize; }
+      .spawn-seg { --seg-px: var(--sp-6); --seg-fs: var(--fs-meta); display: flex; flex-wrap: wrap; width: 100%; }
+      .spawn-seg .o-seg__opt { flex: 1 1 auto; text-transform: capitalize; }
     `,
   ],
 })
 export class AgentToolControlsComponent {
   readonly runtime = inject(AgentRuntimeService);
   private readonly catalog = inject(ModelCatalogService);
-  readonly mix = mix;
+  /** Names the tile group (two instances never share one: ids are per mount). */
+  readonly agentLabelId = `atc-agent-${++nextId}`;
 
   readonly toolId = signal<AgentTool["id"]>(AGENT_TOOLS[0].id);
   readonly modelId = signal<string>("");
@@ -369,6 +331,29 @@ export class AgentToolControlsComponent {
     const tool = AGENT_TOOLS.find((t) => t.id === id);
     if (tool?.dynamicModels) this.catalog.load(id);
     this.toolChange.emit(id);
+  }
+
+  /** The level that holds the tab stop: the chosen one, else the first. */
+  effortCursor(levels: readonly string[]): string {
+    const cur = this.effortLevel();
+    return cur && levels.includes(cur) ? cur : levels[0];
+  }
+
+  /** Radiogroup keys: left/up and right/down step the choice, Home / End jump
+   *  to the ends; the focus follows the choice. */
+  effortKey(e: KeyboardEvent, levels: readonly string[]): void {
+    const i = levels.indexOf(this.effortCursor(levels));
+    const n = levels.length;
+    const to =
+      e.key === "ArrowRight" || e.key === "ArrowDown" ? (i + 1) % n
+      : e.key === "ArrowLeft" || e.key === "ArrowUp" ? (i - 1 + n) % n
+      : e.key === "Home" ? 0
+      : e.key === "End" ? n - 1
+      : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    this.effortChange.emit(levels[to]);
+    (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(".o-seg__opt")[to]?.focus();
   }
 
   pickModel(id: string): void {

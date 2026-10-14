@@ -89,7 +89,7 @@ export function uptimeOf(s: LspServer, now: number): string {
       <span class="mono">{{ label() }}</span>
     </button>
 
-    <kj-popover-content [kjFor]="lt" kjSide="top" kjAlign="end" style="--kj-popover-padding-x:0;--kj-popover-padding-y:0">
+    <kj-popover-content [kjFor]="lt" kjSide="top" kjAlign="end" style="padding:0">
       <div class="lsp-pop static" role="dialog" aria-label="Language servers" data-testid="lsp-popover">
         <div class="lsp-pop-h">
           <orr-icon name="layers" size="sm" />

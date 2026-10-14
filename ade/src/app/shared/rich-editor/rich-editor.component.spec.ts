@@ -1,4 +1,4 @@
-import { IconComponent } from "@orrery/ui";
+import { OrrIconComponent } from "@orrery/ui";
 import { Component, SecurityContext, provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { DomSanitizer } from "@angular/platform-browser";
@@ -359,7 +359,7 @@ describe("RichEditorComponent smoke", () => {
   it("mounts, renders the full toolbar + content area, and destroys cleanly", () => {
     TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
     TestBed.overrideComponent(RichEditorComponent, {
-      remove: { imports: [IconComponent] },
+      remove: { imports: [OrrIconComponent] },
       add: { imports: [IconStub] },
     });
     const fixture = TestBed.createComponent(RichEditorComponent);
@@ -385,7 +385,7 @@ describe("RichEditorComponent smoke", () => {
   it("toggles the paragraph-style dropdown, rendering Body + H1…H6 options", () => {
     TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
     TestBed.overrideComponent(RichEditorComponent, {
-      remove: { imports: [IconComponent] },
+      remove: { imports: [OrrIconComponent] },
       add: { imports: [IconStub] },
     });
     const fixture = TestBed.createComponent(RichEditorComponent);
@@ -405,7 +405,7 @@ describe("RichEditorComponent smoke", () => {
   it("opens the link popover when the link button is pressed (no native prompt)", () => {
     TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
     TestBed.overrideComponent(RichEditorComponent, {
-      remove: { imports: [IconComponent] },
+      remove: { imports: [OrrIconComponent] },
       add: { imports: [IconStub] },
     });
     const fixture = TestBed.createComponent(RichEditorComponent);

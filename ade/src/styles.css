@@ -1251,11 +1251,10 @@ app-select {
 }
 
 /* ---------- agent tool tiles ----------
-   The stacked square that picks an agent: the tool's glyph over its name.
-   Two call sites — the spawn modal's Agent field and Settings → Default agent
-   — so it is one recipe here rather than a copy in each.
-   The tile's own skin (column layout, ground, border, hover) is set through
-   the --tile-* custom properties on its host. */
+   The button that picks an agent (T00). Two forms of one recipe: the stacked
+   card (Settings → Default agent: glyph over name over status) and --row (the
+   spawn / edit-agent dialogs: glyph beside the name, 40 high on panel-2). A
+   native <button class="tool-tile">, chosen = [aria-pressed="true"]. */
 .tool-tiles {
   display: grid;
   gap: var(--sp-4);
@@ -1283,9 +1282,47 @@ app-select {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.tool-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-4);
+  width: 100%;
+  min-width: 0;
+  padding: var(--sp-6);
+  background: var(--panel);
+  border: 1px solid var(--hair);
+  border-radius: var(--r-lg);
+  color: var(--ink-3);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.tool-tile:hover { border-color: var(--hair-2); }
+.tool-tile:focus-visible { outline: none; box-shadow: var(--ui-ring); }
+.tool-tile[aria-pressed="true"] { border-color: var(--ui-focus); }
 .tool-tile .tn {
+  color: var(--ink);
   font-weight: var(--fw-medium);
 }
+.tool-tile .ts { font-size: var(--fs-badge); }
+.tool-tile--row {
+  flex-direction: row;
+  justify-content: flex-start;
+  min-height: round(calc(40px * var(--density)), 1px);
+  padding: var(--sp-2) var(--sp-5);
+  background: var(--panel-2);
+  border-radius: var(--r-md);
+  color: var(--ink);
+  font-size: var(--fs-2xs);
+  text-align: left;
+}
+.tool-tile--row > orr-tool-badge { flex: none; }
+/* name over its (optional) probe status, beside the glyph */
+.tool-tile--row .tt { display: flex; flex-direction: column; min-width: 0; }
+.tool-tile--row .tn { font-weight: var(--fw-normal); }
 
 .orr-cmd-label b {
   color: var(--ui-ink);

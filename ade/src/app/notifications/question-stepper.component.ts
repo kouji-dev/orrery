@@ -12,7 +12,7 @@ import { AgentNotification, PermissionQuestion } from "../models";
 import { AgentsStore } from "../stores/agents.store";
 import { NotificationStore } from "../stores/notifications.store";
 import { UiStore } from "../ui/ui.store";
-import { KjBadgeComponent, KjButtonComponent, KjCheckboxComponent, KjRadioComponent, KjRadioGroupComponent, KjTextareaComponent } from "@kouji-ui/components";
+import { KjButtonComponent, KjCheckboxComponent, KjRadioComponent, KjRadioGroupComponent, KjTextareaComponent } from "@kouji-ui/components";
 
 /**
  * A multi-step question answerer for an AskUserQuestion-style permission prompt,
@@ -41,7 +41,7 @@ import { KjBadgeComponent, KjButtonComponent, KjCheckboxComponent, KjRadioCompon
 @Component({
   selector: "app-question-stepper",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, KjBadgeComponent, KjButtonComponent, KjCheckboxComponent, KjRadioComponent, KjRadioGroupComponent, KjTextareaComponent],
+  imports: [OrrIconComponent, KjButtonComponent, KjCheckboxComponent, KjRadioComponent, KjRadioGroupComponent, KjTextareaComponent],
   styles: [
     `
       /* the option chip is the shared .opt / .opt:hover / .opt.sel recipe */
@@ -75,10 +75,9 @@ import { KjBadgeComponent, KjButtonComponent, KjCheckboxComponent, KjRadioCompon
             <span class="up" style="color:var(--ui-ink)">{{ q.header }}</span>
           }
           @if (q.multiSelect) {
-            <kj-badge class="up" bg="var(--ui-sel)" fg="var(--ui-ink)"
-              style="--kj-badge-border-color:var(--ui-sel-2);--kj-badge-"
+            <span class="o-badge o-badge--accent up"
               title="Multi-select is experimental: the claude TUI's space-toggle is unreliable. Use Terminal if it doesn't take."
-              >experimental</kj-badge>
+              >experimental</span>
           }
         </div>
 
@@ -139,7 +138,6 @@ import { KjBadgeComponent, KjButtonComponent, KjCheckboxComponent, KjRadioCompon
               [kjValue]="otherText(i)"
               (input)="onOtherInput(i, $event)"
               (click)="$event.stopPropagation()"
-              style="--kj-textarea-font:var(--font-ui);--kj-textarea---kj-textarea-padding-x:var(--sp-4);--kj-textarea-border-color:var(--ui-focus)"
             />
           }
         </kj-radio-group>

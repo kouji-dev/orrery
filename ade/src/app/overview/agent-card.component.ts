@@ -96,9 +96,9 @@ import { KjButtonComponent } from "@kouji-ui/components";
                 <orr-icon name="play" size="sm" />{{ ag.started ? 'Resume' : 'Start' }}
               </kj-button>
               @if (ag.sessionId) {
-                <kj-button class="fixed" kjVariant="outline" (click)="continueSession(ag.id)" [title]="'continue last session · ' + ag.tool + ' (' + ag.sessionId + ')'">
+                <button type="button" class="o-btn o-btn--outline fixed" (click)="continueSession(ag.id)" [title]="'continue last session · ' + ag.tool + ' (' + ag.sessionId + ')'">
                   <orr-icon name="refresh" size="sm" />Continue
-                </kj-button>
+                </button>
               }
             }
           }
@@ -109,7 +109,7 @@ import { KjButtonComponent } from "@kouji-ui/components";
                its 32px siblings. -->
           <kj-button class="kj-icon" kjVariant="outline" (click)="diagnostics.openWorktree(ag.worktree)" title="Open worktree folder" kjAriaLabel="Open worktree folder"><orr-icon name="folderOpen" size="sm" /></kj-button>
         }
-        <kj-button class="fixed" kjVariant="outline" (click)="ui.openAgent(ag.id)"><orr-icon name="terminal" size="sm" />Open</kj-button>
+        <button type="button" class="o-btn o-btn--outline fixed" (click)="ui.openAgent(ag.id)"><orr-icon name="terminal" size="sm" />Open</button>
       </div>
     </div>
   `,
@@ -121,10 +121,8 @@ import { KjButtonComponent } from "@kouji-ui/components";
       }
       /* Only the kjFullWidth primary may absorb the row's slack. The grid floors
          at 320px (grid-view), and a shrinking labelled button clips its own text
-         long before the primary gives any width back. ::ng-deep is required and
-         safe here: .kj-button belongs to kouji's template, so it carries no
-         scope attribute of ours, and .card-actions keeps the reach local. */
-      .card-actions ::ng-deep kj-button.fixed > .kj-button {
+         long before the primary gives any width back. */
+      .fixed {
         flex: none;
       }
       /* breathing pulse on the liveness ring while the agent is actively working */

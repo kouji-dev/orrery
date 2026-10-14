@@ -170,16 +170,26 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
 
         <!-- close-confirm for a dirty file tab (B1.1) -->
         @if (confirmClose(); as cc) {
-          <div class="scrim cc-scrim" (mousedown)="$event.stopPropagation()">
-            <div class="popover cc-card rise">
-              <div class="cc-title">Unsaved changes</div>
-              @for (p of cc.dirty; track p) {
-                <div class="cc-path trunc">{{ p }}</div>
-              }
-              <small class="cc-note">Save before closing {{ cc.dirty.length === 1 ? 'this tab' : 'these tabs' }}?</small>
-              <div class="cc-actions">
+          <!-- the same o-dialog sm guard as the top bar's, scoped to this pane
+               (.o-scrim--local) -->
+          <div class="o-scrim o-scrim--local cc-scrim" (mousedown)="$event.stopPropagation(); confirmClose.set(null)">
+            <div class="o-dialog o-dialog--sm cc-card" role="alertdialog" aria-label="Unsaved changes" (mousedown)="$event.stopPropagation()">
+              <div class="o-dialog__head">
+                <span class="o-dialog__ico o-dialog__ico--danger"><orr-icon name="alert" size="sm" /></span>
+                <span class="o-dialog__title">Unsaved changes</span>
+                <button type="button" class="o-btn o-btn--ghost o-btn--sm o-btn--icon o-dialog__close" aria-label="Close" (click)="confirmClose.set(null)"><orr-icon name="x" size="sm" /></button>
+              </div>
+              <div class="o-dialog__body">
+                <div>
+                  @for (p of cc.dirty; track p) {
+                    <div class="cc-path">{{ p }}</div>
+                  }
+                </div>
+                <span>Save before closing {{ cc.dirty.length === 1 ? 'this tab' : 'these tabs' }}?</span>
+              </div>
+              <div class="o-dialog__foot cc-actions">
+                <kj-button kjVariant="danger" style="margin-right:auto" (click)="discardAndClose(cc)">Discard</kj-button>
                 <kj-button kjVariant="outline" (click)="confirmClose.set(null)">Cancel</kj-button>
-                <kj-button kjVariant="danger" style="margin-left:auto" (click)="discardAndClose(cc)">Discard</kj-button>
                 <kj-button kjVariant="default" (click)="saveAndClose(cc)">{{ cc.dirty.length === 1 ? 'Save' : 'Save all' }}</kj-button>
               </div>
             </div>
@@ -309,38 +319,10 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
       .file-tab.dirty:not(:hover) .fx {
         display: none;
       }
-      /* close-confirm dialog for a dirty file tab — the shared .scrim/.popover
-         supply the dim + the card surface; only the deltas live here. The
-         override back to position:absolute is deliberate: this scrim dims the
-         PANE it belongs to, not the whole window. */
-      .cc-scrim {
-        position: absolute;
-        z-index: 30;
-      }
-      .cc-card {
-        width: min(340px, 86%);
-        padding: var(--sp-6);
-      }
-      .cc-title {
-        color: var(--ink);
-        font-weight: var(--fw-medium);
-      }
-      .cc-path {
-        margin-top: var(--sp-2);
-        color: var(--ink-3);
-        font-family: var(--font-mono);
-        
-      }
-      /* ink + size + line-height come from the global <small> rule */
-      .cc-note {
-        margin-top: var(--sp-3);
-        }
-      .cc-actions {
-        display: flex;
-        align-items: center;
-        gap: var(--sp-3);
-        margin-top: var(--sp-5);
-      }
+      /* close-confirm for a dirty file tab: the top bar's o-dialog sm guard;
+         .o-scrim--local dims this PANE, not the whole window */
+      .cc-scrim { z-index: 30; }
+      .cc-path { font-family: var(--font-mono); color: var(--ink-2); overflow-wrap: anywhere; }
       .pane-divider {
         position: relative;
         background: transparent;

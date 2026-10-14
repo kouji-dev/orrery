@@ -385,11 +385,10 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                       <!-- "checking" is NOT a verdict: until the backend probe
                            answers, this tile must not dim, badge or warn — a
                            guess drawn in the "not found" style is read as fact. -->
-                      <kj-button kjVariant="ghost" class="tool-tile set-tool"
+                      <button type="button" class="tool-tile set-tool" [attr.aria-pressed]="on"
                         [class.on]="on" [class.warn]="on && !runnable && !checking" [class.off]="!runnable && !on && !checking"
                         [title]="checking ? 'Checking your PATH for this binary…' : (runnable ? e?.path : (broken ? reasonOf(e) : 'Not installed — locate it below'))"
                         (click)="store.set({ defaultTool: tl.id })">
-                        <span class="set-tool-in">
                         <orr-tool-badge [tool]="tl.id" [size]="22" />
                         <div class="tn">{{ tl.name }}</div>
                         <div class="ts">
@@ -407,14 +406,13 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                              the reason is on the tile; the tooltip keeps the
                              untruncated text for the tail a 3-line clamp eats. -->
                         @if (broken) { <div class="ts rz" [title]="reasonOf(e)">{{ reasonOf(e) }}</div> }
-                        @if (on) { <span class="pick"><orr-icon size="md" name="check" /></span> }
+                        @if (on) { <span class="pick"><orr-icon size="sm" name="check" /></span> }
                         @if (checking) {
-                          <span class="nf">checking</span>
+                          <span class="nf o-badge o-badge--neutral">checking</span>
                         } @else if (!runnable && !on) {
-                          <span class="nf" [class.amber]="broken">{{ broken ? 'can’t run' : 'not found' }}</span>
+                          <span class="nf o-badge" [class.o-badge--neutral]="!broken" [class.o-badge--attn]="broken">{{ broken ? 'can’t run' : 'not found' }}</span>
                         }
-                        </span>
-                      </kj-button>
+                      </button>
                     }
                   </div>
                 </app-set-row>
@@ -655,26 +653,18 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
 .set-pathrow{width: round(calc(300px * var(--density)), 1px);}
 .set-path{flex:1;min-width:0;display:flex;align-items:center;gap:var(--sp-3);color:var(--ink-2);}
 
-/* tool tiles (the shared .tool-tiles / .tool-tile recipe in styles.css) —
-   this call site's knobs only */
-.set-tool{--tile-align:flex-start;--tile-text-align:left;--tile-radius:11px;--tile-font:var(--font-mono);}
-.set-tool.on{--tile-fg:var(--ink);--tile-border:var(--ui-line);--tile-bg:var(--ui-sel);}
-.set-tool.off{--tile-lift:0px;--tile-fg-hover:var(--ink-3);--tile-border-hover:var(--hair);opacity:.5;}
-.set-tool.warn{--tile-fg:var(--ink);
-  --tile-border:color-mix(in oklch,var(--set-amber),transparent 50%);
-  --tile-bg:color-mix(in oklch,var(--set-amber),transparent 90%);}
-.set-tool.warn .pick{background:var(--set-amber);}
-.set-tool .ts{font-size:var(--fs-meta);color:var(--ink-4);display:flex;align-items:center;gap:var(--sp-2);}
-.set-tool .pick{position:absolute;top:0;right:0;width:var(--sp-7);height:var(--sp-7);border-radius:50%;
-  display:grid;place-items:center;background:var(--ui-fill);color:var(--ui-on-fill);}
-.set-tool .nf{position:absolute;top:0;right:0;font-size:var(--fs-micro);letter-spacing:.08em;text-transform:uppercase;
-  color:var(--ink-4);border:1px solid var(--hair);border-radius:4px;padding:0 var(--sp-1);
-  max-width:calc(100% - var(--sp-9));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.set-tool .nf.amber{color:var(--set-amber);border-color:color-mix(in oklch,var(--set-amber),transparent 55%);}
+/* tool tiles: the shared .tool-tile card (styles.css, T00); only this call
+   site's states and corner marks live here */
+.set-tool.off{opacity:.55;}
+.set-tool.warn{border-color:color-mix(in oklch,var(--set-amber),transparent 50%);
+  background:color-mix(in oklch,var(--set-amber),transparent 90%);}
+.set-tool.warn .pick{color:var(--set-amber);}
+.set-tool .ts{display:flex;align-items:center;gap:var(--sp-2);}
+.set-tool .pick{position:absolute;top:var(--sp-3);right:var(--sp-3);display:grid;place-items:center;color:var(--ui-ink);}
+.set-tool .nf{position:absolute;top:var(--sp-3);right:var(--sp-3);font-size:var(--fs-micro);
+  max-width:calc(100% - var(--sp-9));overflow:hidden;text-overflow:ellipsis;}
 .set-tool .ts.rz{white-space:normal;overflow:hidden;text-overflow:clip;font-size:var(--fs-micro);line-height:1.35;
   color:var(--set-amber);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;}
-/* the tile body: positioned, so the pick / not-found marks anchor to the tile */
-.set-tool-in{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:var(--sp-2);width:100%;min-width:0;}
 .set-muted{font-size:var(--fs-meta);color:var(--ink-4);display:inline-flex;align-items:center;gap:var(--sp-3);}
 
 /* update available (T00: .o-banner--accent, padding 15, column, gap 13) */

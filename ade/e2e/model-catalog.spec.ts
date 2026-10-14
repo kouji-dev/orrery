@@ -59,8 +59,8 @@ const panel = (page: Page) =>
 const modal = (page: Page, expr: string) =>
   page.evaluate(`window.ng.getComponent(document.querySelector("app-spawn-modal"))${expr}`);
 
-const effortTabs = (page: Page) => page.locator("app-spawn-modal .spawn-seg .kj-tab");
-const chosenEffort = (page: Page) => page.locator('app-spawn-modal .spawn-seg .kj-tab[aria-selected="true"]');
+const effortTabs = (page: Page) => page.locator("app-spawn-modal .spawn-seg .o-seg__opt");
+const chosenEffort = (page: Page) => page.locator('app-spawn-modal .spawn-seg .o-seg__opt[aria-checked="true"]');
 
 async function pickModel(page: Page, label: string): Promise<void> {
   await picker(page, MODEL).click();

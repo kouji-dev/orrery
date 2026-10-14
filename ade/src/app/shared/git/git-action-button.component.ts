@@ -49,15 +49,14 @@ export interface GitActionAiEvent {
   imports: [OrrIconComponent, KjButtonComponent, KjButtonGroupComponent, KjDropdownMenuItem, KjDropdownMenuTrigger, KjDropdownMenuContent],
   template: `
     @if (!variants().length) {
-      <kj-button [kjVariant]="variant()" [kjSize]="size()"
-        [kjDisabled]="disabled()"
+      <button type="button" [class]="'o-btn single ' + btnClass()"
+        [disabled]="disabled()"
         [title]="title() || label() + (costEnabled ? ' · native, 0 tokens' : ' · native')"
         (click)="pressNative()"
-        style="--kj-button-min-width: 0; --kj-button-justify: flex-start"
       >
         @if (icon()) { <orr-icon [name]="icon()!" size="sm" /> }
         <span class="trunc">{{ label() }}</span>
-      </kj-button>
+      </button>
     } @else {
       <kj-button-group class="split" kjAriaLabel="Git action">
         <kj-button [kjVariant]="variant()" [kjSize]="size()" class="main"
@@ -128,6 +127,11 @@ export interface GitActionAiEvent {
         display: flex;
         min-width: 0;
         flex: none;
+      }
+      /* the native single form: its label truncates instead of widening the bar */
+      .single {
+        min-width: 0;
+        justify-content: flex-start;
       }
       .split {
         display: flex;
@@ -209,6 +213,12 @@ export class GitActionButtonComponent {
 
   readonly tok = fmtTok;
   readonly usd = fmtUsd;
+  /** The same variant + size step as .o-btn modifiers (the single form is a
+   *  native button). */
+  readonly btnClass = computed(() => {
+    const v = this.variant() || "default";
+    return `o-btn--${v}` + (this.small() ? " o-btn--sm" : "");
+  });
   /** kouji size step. `small` call sites want the dense chrome size. */
   readonly size = computed(() => (this.small() ? "xs" : "sm"));
 

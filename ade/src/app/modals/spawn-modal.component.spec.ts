@@ -787,6 +787,41 @@ describe("SpawnModal — model + effort row", () => {
     expect(seg).not.toMatch(/overflow-x/);
   });
 
+  it("the effort tray is an .o-seg radiogroup: click and arrow keys move the choice", () => {
+    const { cmp, fixture } = setup(); // claude · fable → low medium high xhigh max, xhigh chosen
+    const seg = fixture.nativeElement.querySelector(".spawn-seg") as HTMLElement;
+    expect(seg.getAttribute("role")).toBe("radiogroup");
+    const opts = () => [...seg.querySelectorAll<HTMLButtonElement>(".o-seg__opt")];
+    const checked = () => opts().filter((o) => o.getAttribute("aria-checked") === "true").map((o) => o.textContent?.trim());
+    expect(checked()).toEqual(["xhigh"]);
+    // only the chosen option holds the tab stop
+    expect(opts().filter((o) => o.tabIndex === 0).map((o) => o.textContent?.trim())).toEqual(["xhigh"]);
+
+    opts()[1].click();
+    fixture.detectChanges();
+    expect(cmp.effort()).toBe("medium");
+    expect(checked()).toEqual(["medium"]);
+
+    seg.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    fixture.detectChanges();
+    expect(cmp.effort()).toBe("high");
+    seg.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    fixture.detectChanges();
+    expect(cmp.effort()).toBe("low");
+    seg.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); // wraps
+    fixture.detectChanges();
+    expect(cmp.effort()).toBe("max");
+  });
+
+  it("the chosen agent tile is the pressed one", () => {
+    const { cmp, fixture } = setup();
+    const pressed = () =>
+      [...fixture.nativeElement.querySelectorAll<HTMLButtonElement>("button.tool-tile[aria-pressed='true'] .tn")].map(
+        (el) => el.textContent?.trim(),
+      );
+    expect(pressed()).toEqual([AGENT_TOOLS.find((t) => t.id === cmp.toolId())!.name]);
+  });
+
   it("sits on the shell's md dialog (app styles.css widens it to T00's 640)", () => {
     const { fixture } = setup();
     expect(fixture.nativeElement.querySelector(".o-dialog--md")).toBeTruthy();

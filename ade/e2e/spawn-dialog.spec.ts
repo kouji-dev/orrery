@@ -190,24 +190,24 @@ test("the Initial prompt types at the same size as the Name field", async ({ pag
  *  named once here so adding an agent updates both assertions together. */
 const TOOL_COUNT = 5;
 
-test("Agent picker renders one equal tile per agent, badge stacked over the name", async ({ page }) => {
+test("Agent picker renders one equal tile per agent, badge beside the name (T00)", async ({ page }) => {
   await openSpawn(page);
-  const tiles = page.locator("app-spawn-modal .spawn-tools .kj-button");
+  const tiles = page.locator("app-spawn-modal .spawn-tools .tool-tile");
   await expect(tiles).toHaveCount(TOOL_COUNT);
 
   const first = tiles.first();
-  await expect(first).toHaveCSS("flex-direction", "column");
+  await expect(first).toHaveCSS("flex-direction", "row");
 
   const geom = await tiles.evaluateAll((els) =>
     els.map((el) => {
       const badge = el.querySelector("orr-tool-badge")!.getBoundingClientRect();
-      const label = el.querySelector(":scope > span")!.getBoundingClientRect();
+      const label = el.querySelector(".tn")!.getBoundingClientRect();
       const box = el.getBoundingClientRect();
-      return { w: Math.round(box.width), h: Math.round(box.height), badge: badge.bottom, label: label.top };
+      return { w: Math.round(box.width), h: Math.round(box.height), badge: badge.right, label: label.left };
     }),
   );
   for (const t of geom) {
-    // stacked, not side by side
+    // side by side: the glyph, then the name
     expect(t.badge).toBeLessThanOrEqual(t.label + 1);
   }
   // one grid of equal cells — a "not found" tile must not grow taller
@@ -218,7 +218,7 @@ test("Agent picker renders one equal tile per agent, badge stacked over the name
 test("every agent tile stays on one row", async ({ page }) => {
   await openSpawn(page);
   const tops = await page
-    .locator("app-spawn-modal .tool-tile .kj-button")
+    .locator("app-spawn-modal .tool-tile")
     .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
   expect(tops).toHaveLength(TOOL_COUNT);
   expect(new Set(tops).size).toBe(1);
@@ -231,7 +231,7 @@ test("Reasoning effort marks the chosen level as selected", async ({ page }) => 
   await page.locator("app-spawn-modal .tool-tile", { hasText: "Codex" }).click();
 
   const tabs = page.locator("app-spawn-modal .spawn-seg");
-  const chosen = () => tabs.locator('.kj-tab[aria-selected="true"]');
+  const chosen = () => tabs.locator('.o-seg__opt[aria-checked="true"]');
 
   // exactly one level is selected on open, and it is the prefilled effort
   await expect(chosen()).toHaveCount(1);
@@ -244,7 +244,7 @@ test("Reasoning effort marks the chosen level as selected", async ({ page }) => 
   // kj-buttons nothing was painted at all: kouji declares --kj-button-bg/-fg/
   // -border-color ON the inner .kj-button per [data-variant], which beats the
   // inherited value a host-level [style.--kj-button-*] sets.
-  const next = tabs.locator('.kj-tab[aria-selected="false"]').first();
+  const next = tabs.locator('.o-seg__opt[aria-checked="false"]').first();
   const label = (await next.textContent())!.trim();
   await next.click();
 
@@ -255,8 +255,6 @@ test("Reasoning effort marks the chosen level as selected", async ({ page }) => 
       `window.ng.getComponent(document.querySelector("app-spawn-modal")).effort()`,
     ),
   ).toBe(label);
-  // poll: kouji adopts its constructable component sheets asynchronously, so
-  // right after the click the pill can still be un-themed for a frame or two
   await expect
     .poll(() => chosen().evaluate((el) => getComputedStyle(el).backgroundColor), { timeout: 3000 })
     .not.toBe("rgba(0, 0, 0, 0)");

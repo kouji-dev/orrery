@@ -86,7 +86,7 @@ const norm = (p: string): string => p.replace(/\\/g, "/");
           <!-- Preview: previewable files (md) open rendered in the workspace,
                exactly as if clicked in the right files panel -->
           @if (canPreview()) {
-            <kj-button kjVariant="outline" (click)="openPreview()" title="Preview — open the rendered file in the workspace" style="--kj-button-fg: var(--ink-3)">
+            <kj-button kjVariant="outline" (click)="openPreview()" title="Preview — open the rendered file in the workspace">
               <orr-icon size="md" name="file" />
               Preview
             </kj-button>

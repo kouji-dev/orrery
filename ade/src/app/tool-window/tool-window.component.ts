@@ -79,15 +79,15 @@ import { KjButtonComponent, KjTabComponent, KjTabListComponent, KjTabsComponent 
         cursor: row-resize;
         z-index: 5;
       }
-      /* the dock's strip carries the tabs AND the scope cluster on one row,
-         so the hairline moves from the list to the strip itself */
+      /* the dock's strip carries the tabs AND the scope cluster on one row.
+         The hairline is an inset shadow on the strip's last pixel row, and the
+         stretched tab list draws its own hairline on that same row, so the
+         two read as ONE line under both halves (a border here would sit a
+         pixel below the list's and double it). */
       .tw-tabs {
         display: flex;
-        align-items: center;
-        border-bottom: 1px solid var(--hair);
-      }
-      .tw-tabs .kj-tab-list {
-        border-bottom: none;
+        align-items: stretch;
+        box-shadow: inset 0 -1px 0 var(--hair);
       }
     `,
   ],

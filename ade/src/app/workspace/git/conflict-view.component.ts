@@ -21,7 +21,7 @@ import {
 } from "../../shared/git/git-action-button.component";
 import { UiStore } from "../../ui/ui.store";
 import { fileDir, fileName } from "../../utils";
-import { KjBadgeComponent, KjButtonComponent, KjTextareaComponent } from "@kouji-ui/components";
+import { KjBadgeComponent, KjButtonComponent } from "@kouji-ui/components";
 
 // ---- diff3 conflict-marker parsing ------------------------------------------
 // The backend checks the merge out with conflict_style_diff3, so `merged` is
@@ -101,7 +101,7 @@ function resultLines(seg: Extract<ConflictSegment, { type: "conflict" }>, r: Sid
 @Component({
   selector: "app-conflict-view",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, GitActionButtonComponent, KjButtonComponent, KjBadgeComponent, KjTextareaComponent],
+  imports: [OrrIconComponent, GitActionButtonComponent, KjButtonComponent, KjBadgeComponent],
   template: `
     @if (session(); as s) {
       <div class="split-pane cf-grid">
@@ -210,7 +210,7 @@ function resultLines(seg: Extract<ConflictSegment, { type: "conflict" }>, r: Sid
                       </span>
                       <div style="margin-left:auto;display:flex;gap:var(--sp-3)">
                         <kj-button kjVariant="outline" (click)="resolveSeg(idx, 'both')">Both</kj-button>
-                        <kj-button kjVariant="outline" [style.--kj-button-fg]="baseOpen()[idx] ? 'var(--ink)' : 'var(--ink-3)'" (click)="toggleBase(idx)">
+                        <kj-button kjVariant="outline" [kjPressed]="!!baseOpen()[idx]" (click)="toggleBase(idx)">
                           <orr-icon size="md" [name]="baseOpen()[idx] ? 'chevronD' : 'chevron'" />Base
                         </kj-button>
                       </div>
@@ -253,17 +253,16 @@ function resultLines(seg: Extract<ConflictSegment, { type: "conflict" }>, r: Sid
                         <orr-icon size="md" name="enter" [color]="done ? 'var(--st-done)' : 'var(--ink-4)'" />
                         <span class="up" style="color:var(--ink-4)">Result</span>
                         @if (done) {
-                          <kj-button kjVariant="ghost" [style.--kj-button-fg]="editing() === idx ? 'var(--ui-ink)' : 'var(--ink-3)'" (click)="editing.set(editing() === idx ? null : idx)">
+                          <kj-button kjVariant="ghost" [kjPressed]="editing() === idx" (click)="editing.set(editing() === idx ? null : idx)">
                             <orr-icon size="md" name="rename" />{{ editing() === idx ? 'done' : 'edit' }}
                           </kj-button>
                         }
                       </div>
                       @if (done) {
                         @if (editing() === idx) {
-                          <!-- focusout, not blur: the kj-textarea host is display:contents,
-                               so only bubbling events reach a host listener -->
-                          <kj-textarea class="cf-edit" [kjValue]="resultText(seg, res)"
-                            (focusout)="editResult(idx, $any($event.target).value)" />
+                          <textarea class="o-textarea o-textarea--mono cf-edit" aria-label="Resolved text"
+                            [value]="resultText(seg, res)"
+                            (blur)="editResult(idx, $any($event.target).value)"></textarea>
                         } @else {
                           <pre class="cf-result">@for (l of resultText(seg, res).split('\n'); track $index) {<div class="ln"><span class="g">+</span><code>{{ l }}</code></div>}</pre>
                         }
@@ -456,18 +455,18 @@ function resultLines(seg: Extract<ConflictSegment, { type: "conflict" }>, r: Sid
       .cf-result code {
         color: var(--code-add-ink);
       }
-      /* Result editor — kouji declares the --kj-textarea-* knobs ON the inner
-         .kj-textarea (layered), so this unlayered ::ng-deep rule retargets them
-         there; host-level custom properties would lose to those declarations. */
-      /* only the DELTAS from the app-wide kj-textarea defaults in styles.css */
-      :host ::ng-deep kj-textarea.cf-edit .kj-textarea {
-        --kj-textarea-fg: var(--code-add-ink);
-        --kj-textarea-border-color: var(--ui-focus);
-        --kj-textarea-radius: 0;
-        --kj-textarea-line-height: 1.65;
-        --kj-textarea-padding-y: var(--sp-2);
-        --kj-textarea-min-height: 70px;
-        padding-left: var(--sp-6);
+      /* Result editor: an .o-textarea--mono, flush in the block (no radius)
+         with the result's add ink and the focus edge it is being edited in */
+      .cf-edit {
+        display: block;
+        height: auto;
+        min-height: round(calc(70px * var(--density)), 1px);
+        padding: var(--sp-2) var(--sp-5) var(--sp-2) var(--sp-6);
+        border-color: var(--ui-focus);
+        border-radius: 0;
+        color: var(--code-add-ink);
+        line-height: 1.65;
+        resize: vertical;
       }
     `,
   ],

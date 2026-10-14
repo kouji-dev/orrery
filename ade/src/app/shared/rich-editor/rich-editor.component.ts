@@ -44,7 +44,6 @@ import {
   setParagraphStyle,
   snapshotSelection,
 } from "./rich-editor.lexical";
-import { KjButtonComponent, KjButtonGroupComponent } from "@kouji-ui/components";
 
 /**
  * Lexical-based rich text editor (vanilla core, no React bindings).
@@ -64,53 +63,54 @@ import { KjButtonComponent, KjButtonGroupComponent } from "@kouji-ui/components"
   // makes these rules global — safe because every selector is rte-/.rte-content
   // scoped.
   encapsulation: ViewEncapsulation.None,
-  imports: [OrrIconComponent, KjButtonComponent, KjButtonGroupComponent],
+  imports: [OrrIconComponent],
   template: `
     <div class="rte" [class.compact]="compact()">
       <div class="pane-head rte-toolbar">
         <div class="rte-block-wrap">
-          <kj-button kjVariant="toolbar" class="rte-btn rte-block" title="Paragraph style"
+          <button type="button" class="rte-btn rte-block" title="Paragraph style"
+            aria-haspopup="true" [attr.aria-expanded]="blockMenuOpen()"
             [class.on]="blockMenuOpen()" (mousedown)="toggleBlockMenu($event)">
             <span class="cv">{{ blockLabel() }}</span><span class="chev"></span>
-          </kj-button>
+          </button>
           @if (blockMenuOpen()) {
             <div class="popover rte-block-pop" (mousedown)="$event.stopPropagation()">
               @for (opt of blockOptions; track opt.value) {
-                <kj-button kjVariant="toolbar" class="rte-block-opt"
+                <button type="button" class="rte-block-opt"
                   [class.on]="state().block === opt.value"
                   (mousedown)="setBlock($event, opt.value)">
                   <span [class]="'pv ' + opt.value">{{ opt.label }}</span>
-                </kj-button>
+                </button>
               }
             </div>
           }
         </div>
         <span class="rte-div"></span>
-        <kj-button-group kjVariant="toolbar" kjAriaLabel="Text formatting">
-          <kj-button kjVariant="toolbar" class="rte-btn" title="Bold (⌘B)" [class.on]="state().bold"
-            (mousedown)="fmt($event, 'bold')"><span class="bold">B</span></kj-button>
-          <kj-button kjVariant="toolbar" class="rte-btn" title="Italic (⌘I)" [class.on]="state().italic"
-            (mousedown)="fmt($event, 'italic')"><span class="ital">I</span></kj-button>
-          <kj-button kjVariant="toolbar" class="rte-btn" title="Strikethrough" [class.on]="state().strikethrough"
-            (mousedown)="fmt($event, 'strikethrough')"><span class="strike">S</span></kj-button>
-          <kj-button kjVariant="toolbar" class="rte-btn" title="Inline code" [class.on]="state().code"
-            (mousedown)="fmt($event, 'code')"><span class="mono">&lt;/&gt;</span></kj-button>
-        </kj-button-group>
+        <div class="rte-group" role="group" aria-label="Text formatting">
+          <button type="button" class="rte-btn" title="Bold (⌘B)" aria-label="Bold" [class.on]="state().bold" [attr.aria-pressed]="state().bold"
+            (mousedown)="fmt($event, 'bold')"><span class="bold">B</span></button>
+          <button type="button" class="rte-btn" title="Italic (⌘I)" aria-label="Italic" [class.on]="state().italic" [attr.aria-pressed]="state().italic"
+            (mousedown)="fmt($event, 'italic')"><span class="ital">I</span></button>
+          <button type="button" class="rte-btn" title="Strikethrough" aria-label="Strikethrough" [class.on]="state().strikethrough" [attr.aria-pressed]="state().strikethrough"
+            (mousedown)="fmt($event, 'strikethrough')"><span class="strike">S</span></button>
+          <button type="button" class="rte-btn" title="Inline code" aria-label="Inline code" [class.on]="state().code" [attr.aria-pressed]="state().code"
+            (mousedown)="fmt($event, 'code')"><span class="mono">&lt;/&gt;</span></button>
+        </div>
         <span class="rte-div"></span>
-        <kj-button-group kjVariant="toolbar" kjAriaLabel="Block formatting">
-          <kj-button kjSize="icon" kjVariant="toolbar" class="rte-btn" title="Bulleted list" [class.on]="state().block === 'ul'"
-            (mousedown)="list($event, 'ul')"><orr-icon name="dots" size="sm" /></kj-button>
-          <kj-button kjVariant="toolbar" class="rte-btn" title="Numbered list" [class.on]="state().block === 'ol'"
-            (mousedown)="list($event, 'ol')"><span class="num">1.</span></kj-button>
-          <kj-button kjVariant="toolbar" class="rte-btn" title="Quote" [class.on]="state().block === 'quote'"
-            (mousedown)="quote($event)"><span class="quo">"</span></kj-button>
-          <kj-button kjSize="icon" kjVariant="toolbar" class="rte-btn" title="Code block" [class.on]="state().block === 'code'"
-            (mousedown)="codeblock($event)"><orr-icon name="terminal" size="sm" /></kj-button>
-        </kj-button-group>
+        <div class="rte-group" role="group" aria-label="Block formatting">
+          <button type="button" class="rte-btn" title="Bulleted list" aria-label="Bulleted list" [class.on]="state().block === 'ul'" [attr.aria-pressed]="state().block === 'ul'"
+            (mousedown)="list($event, 'ul')"><orr-icon name="dots" size="sm" /></button>
+          <button type="button" class="rte-btn" title="Numbered list" aria-label="Numbered list" [class.on]="state().block === 'ol'" [attr.aria-pressed]="state().block === 'ol'"
+            (mousedown)="list($event, 'ol')"><span class="num">1.</span></button>
+          <button type="button" class="rte-btn" title="Quote" aria-label="Quote" [class.on]="state().block === 'quote'" [attr.aria-pressed]="state().block === 'quote'"
+            (mousedown)="quote($event)"><span class="quo">"</span></button>
+          <button type="button" class="rte-btn" title="Code block" aria-label="Code block" [class.on]="state().block === 'code'" [attr.aria-pressed]="state().block === 'code'"
+            (mousedown)="codeblock($event)"><orr-icon name="terminal" size="sm" /></button>
+        </div>
         <span class="rte-div"></span>
         <div class="rte-link-wrap">
-          <kj-button kjSize="icon" kjVariant="toolbar" class="rte-btn" [class.on]="linkOpen()" title="Link (⌘K)"
-            (mousedown)="openLink($event)"><orr-icon name="link" size="sm" /></kj-button>
+          <button type="button" class="rte-btn" [class.on]="linkOpen()" title="Link (⌘K)" aria-label="Link"
+            (mousedown)="openLink($event)"><orr-icon name="link" size="sm" /></button>
           @if (linkOpen()) {
             <div class="popover rte-link-pop" (mousedown)="$event.stopPropagation()">
               <input #linkInput class="rte-link-input" [value]="linkUrl()"
@@ -118,8 +118,8 @@ import { KjButtonComponent, KjButtonGroupComponent } from "@kouji-ui/components"
                 placeholder="https://…"
                 (keydown.enter)="applyLink(); $event.preventDefault()"
                 (keydown.escape)="closeLink()" />
-              <kj-button kjVariant="default" class="rte-link-add"
-                (mousedown)="$event.preventDefault(); applyLink()">Add</kj-button>
+              <button type="button" class="o-btn o-btn--sm rte-link-add"
+                (mousedown)="$event.preventDefault(); applyLink()">Add</button>
             </div>
           }
         </div>
@@ -148,25 +148,24 @@ import { KjButtonComponent, KjButtonGroupComponent } from "@kouji-ui/components"
       border-radius: calc(var(--r-md) - 1px) calc(var(--r-md) - 1px) 0 0;
     }
     .rte-div { width: 1px; height: var(--sp-7); background: var(--hair); margin: 0 var(--sp-1); flex: none; }
-    /* Geometry + face for kouji's inner .kj-button. The toolbar variant
-       supplies the muted ink / transparent ground / hover recipe; only the
-       square silhouette and the active state live here. The inner span
-       carries no Angular scope attribute, but this component is
-       ViewEncapsulation.None, so these rte-scoped selectors reach it. */
-    .rte-btn .kj-button {
+    /* The toolbar's square buttons: muted ink on no ground, panel-3 under the
+       cursor, and the shared accent-sel recipe when on. */
+    .rte-btn {
       width: 27px; height: 27px; padding: 0; flex: none;
-      border-radius: var(--r-sm);
-      display: grid; place-items: center;
-      font-family: var(--font-mono); transition: background .12s, color .12s, border-color .12s;
+      border: 1px solid transparent; border-radius: var(--r-sm);
+      background: transparent; color: var(--ink-3);
+      display: grid; place-items: center; cursor: pointer;
+      font: inherit; font-family: var(--font-mono);
+      transition: background .12s, color .12s, border-color .12s;
     }
-    /* This IS the shared .accent-sel recipe, but it cannot use the class: the
-       skin has to land on kouji's inner .kj-button, and a template can only put
-       classes on the <kj-button> HOST (which is display:contents). */
-    .rte-btn.on .kj-button {
+    .rte-btn:hover { background: var(--panel-3); color: var(--ink); }
+    .rte-btn:focus-visible { outline: none; box-shadow: var(--ui-ring); }
+    .rte-btn.on {
       background: var(--ui-sel);
       color: var(--ui-ink);
       border-color: var(--ui-sel-2);
     }
+    .rte-group { display: flex; align-items: center; gap: var(--sp-1); }
     .rte-btn .bold { font-weight: 700; }
     .rte-btn .ital { font-style: italic; font-family: Georgia, serif; }
     .rte-btn .strike { text-decoration: line-through; }
@@ -176,7 +175,7 @@ import { KjButtonComponent, KjButtonGroupComponent } from "@kouji-ui/components"
 
     /* heading / paragraph dropdown */
     .rte-block-wrap { position: relative; }
-    .rte-btn.rte-block .kj-button {
+    .rte-btn.rte-block {
       width: auto; min-width: 56px; padding: 0 var(--sp-3); gap: var(--sp-2);
       display: flex; align-items: center; justify-content: space-between;
       font-family: var(--font-disp);
@@ -192,14 +191,16 @@ import { KjButtonComponent, KjButtonGroupComponent } from "@kouji-ui/components"
       position: absolute; top: calc(100% + 6px); left: 0; z-index: 20;
       display: flex; flex-direction: column; gap: 1px; padding: var(--sp-2); width: round(calc(156px * var(--density)), 1px);
     }
-    .rte-block-opt .kj-button {
+    .rte-block-opt {
       width: 100%; height: auto;
       display: flex; align-items: center; justify-content: flex-start;
       padding: var(--sp-3) var(--sp-4);
       border: none; border-radius: var(--r-sm);
-      color: var(--ink-2); text-align: left;
-      font-family: var(--font-mono); }
-    .rte-block-opt.on .kj-button { color: var(--ui-ink); }
+      background: transparent; color: var(--ink-2); text-align: left; cursor: pointer;
+      font: inherit; font-family: var(--font-mono); }
+    .rte-block-opt:hover { background: var(--elev-hover); }
+    .rte-block-opt:focus-visible { outline: none; box-shadow: var(--ui-ring); }
+    .rte-block-opt.on { color: var(--ui-ink); }
     .rte-block-opt .pv { color: var(--ink); }
     .rte-block-opt .pv.paragraph { font-family: var(--font-mono); font-weight: var(--fw-normal); }
     .rte-block-opt .pv.h1 { font-family: var(--font-disp); font-size: var(--fs-lg); font-weight: var(--fw-medium); }
@@ -223,13 +224,8 @@ import { KjButtonComponent, KjButtonGroupComponent } from "@kouji-ui/components"
       border-radius: var(--r-sm); color: var(--ink);
       font-family: var(--font-mono); outline: none;
     }
-    /* The Add button wears kouji's default (primary) variant — only the
-       compact geometry lives here. */
-    .rte-link-add .kj-button {
-      height: auto; padding: var(--sp-2) var(--sp-4);
-      border-radius: var(--r-sm);
-      font-family: var(--font-disp); white-space: nowrap;
-    }
+    /* Add is the primary .o-btn at the sm step */
+    .rte-link-add { flex: none; }
 
     /* Editor body layout only. Content typography (headings, lists, code,
        bold/italic/strike, …) is global in src/styles.css — shared with the

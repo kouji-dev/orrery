@@ -99,7 +99,7 @@ test("card action-row buttons all share one control height", async ({ page }) =>
     has: page.getByTitle("Open worktree folder"),
   }).last();
 
-  const buttons = row.locator("button.kj-button");
+  const buttons = row.locator("button");
   const n = await buttons.count();
   expect(n).toBeGreaterThan(1);
 
