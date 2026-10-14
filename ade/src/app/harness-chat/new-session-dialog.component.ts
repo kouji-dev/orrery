@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, untracked } from "@angular/core";
+import { ChangeDetectionStrategy, Component, ElementRef, afterRenderEffect, effect, inject, untracked } from "@angular/core";
 import { KjButtonComponent, KjDialogRef, KjSpinnerComponent } from "@kouji-ui/components";
 import {
   OrrChoiceComponent,
@@ -198,10 +198,17 @@ export class NewSessionDialogComponent {
 
   constructor() {
     void this.f.load();
-    // Each step: its first field has the focus (after kouji's focus trap took the first tabbable).
-    effect(() => {
+    // Each step: its first field has the focus as soon as it is drawn, so a quick second Enter
+    // still lands in the dialog. The first step waits a frame for kouji's focus trap, which takes
+    // the first tabbable when the dialog opens.
+    let opening = true;
+    afterRenderEffect(() => {
       this.f.step();
-      untracked(() => requestAnimationFrame(() => this.focusFirst()));
+      untracked(() => {
+        if (!opening) return this.focusFirst();
+        opening = false;
+        requestAnimationFrame(() => this.focusFirst());
+      });
     });
     // Started: the dialog closes; the session opens in Agent mode's chat (the flow selects it).
     effect(() => {
