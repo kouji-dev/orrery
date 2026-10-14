@@ -71,7 +71,7 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
         <div class="tab-strip tb-crumb" data-tauri-drag-region data-testid="deck-crumb">
           <orr-icon name="layers" [size]="13" />
           <span class="tb-mode">Agent mode</span>
-          <span class="mono tnum trunc">{{ deck.cards().length }} agents<span class="tb-sep">·</span>{{ needsCount() }} need you</span>
+          <span class="mono tnum trunc">{{ deck.cards().length }} sessions<span class="tb-sep">·</span>{{ needsCount() }} need you</span>
         </div>
       } @else {
       <!-- tabs (empty area drags the window). Overflowing tabs scroll sideways —
@@ -190,7 +190,7 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
           <button type="button" class="o-seg__opt" role="radio" [attr.aria-checked]="face() === 'deck'" (click)="setFace('deck')" [title]="'Agent mode — the fleet, one thread, the verdict · ' + faceKbd">
             <orr-icon name="layers" [size]="13" /><span>Agent</span>
           </button>
-          <button type="button" class="o-seg__opt" role="radio" [attr.aria-checked]="face() === 'ide'" (click)="setFace('ide')" [title]="'IDE mode — tabs, panes, tool windows · ' + faceKbd">
+          <button type="button" class="o-seg__opt" role="radio" [attr.aria-checked]="face() === 'ide'" (click)="setFace('ide')" [attr.aria-disabled]="deck.ideBlocked() ? true : null" [title]="deck.ideBlocked() ?? 'IDE mode — tabs, panes, tool windows · ' + faceKbd">
             <orr-icon name="columns-3" [size]="13" /><span>IDE</span>
           </button>
         </div>
@@ -270,7 +270,7 @@ export class TopBarComponent {
   readonly face = computed<"deck" | "ide">(() => this.deck.face());
 
   setFace(f: "deck" | "ide") {
-    this.deck.setFace(f);
+    this.deck.switchFace(f);
   }
 
   // tab drag state: which tab is being dragged + the live drop zone on a target.

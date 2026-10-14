@@ -1,9 +1,6 @@
 import { Injectable, computed, effect, inject, signal, untracked } from "@angular/core";
 
-import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { AgentWorkStore } from "../agents/agent-work.store";
-import type { AgentStatus, ChatTabTarget } from "../models";
-import { NotificationService } from "../notifications/notification.service";
 import { ProjectsStore } from "../stores/projects.store";
 import { UiStore } from "../ui/ui.store";
 import { session } from "@orrery/cells";
@@ -11,7 +8,7 @@ import type { ChatHead, ChatState } from "@orrery/chat";
 import { type ChangesState, nextChangesState } from "@orrery/ui";
 
 import { type DeckCard, harnessStatus, nextBlocked, orderDeck, setupLabel, walk } from "./deck-model";
-import { HarnessFleetService } from "./harness-fleet.service";
+import { HarnessFleetService, projectFor } from "./harness-fleet.service";
 
 /** A card's setup word, off the folded setup. */
 function setupOf(v: session.SetupView | undefined): DeckCard["setup"] | undefined {
@@ -42,63 +39,30 @@ function loadFace(): Face {
 }
 
 /**
- * The deck (design App-01): every agent on one rail — the external agents the
- * runtime runs in PTYs and every harness session the fleet reaches, on this
- * machine or through the relay — and the selected one's conversation beside
- * it, with its changes in a column beside the conversation. Also the face
+ * The deck (design App-01): every harness session the fleet reaches on one
+ * rail, on this machine or through the relay (never a CLI agent: decision
+ * 0011) — and the selected one's conversation beside it, with its changes in a column beside the conversation. Also the face
  * switch: Agent mode or IDE mode (the top bar's segmented control),
  * remembered per window.
  */
 @Injectable({ providedIn: "root" })
 export class DeckService {
-  private readonly runtime = inject(AgentRuntimeService);
   private readonly work = inject(AgentWorkStore);
   private readonly projects = inject(ProjectsStore);
-  private readonly notifications = inject(NotificationService);
   private readonly fleet = inject(HarnessFleetService);
   private readonly ui = inject(UiStore);
 
   readonly face = signal<Face>(loadFace());
   readonly selected = signal<string | null>(null);
 
-  /** Pending notifications per external agent (what makes its card "blocked"). */
-  private readonly pendingByAgent = computed(() => {
-    const m = new Map<string, number>();
-    for (const n of this.notifications.pending()) {
-      if (n.kind === "done") continue;
-      m.set(n.agentId, (m.get(n.agentId) ?? 0) + 1);
-    }
-    return m;
-  });
-
+  /**
+   * Agent mode's rail: Orrery harness sessions only (decision 0011 §1, §3) —
+   * this machine's node and the account's other machines, whoever started
+   * them. A CLI agent (Claude Code, Codex…) never lands here; it lives in IDE
+   * mode, in a terminal.
+   */
   readonly cards = computed<DeckCard[]>(() => {
-    const projects = this.projects.all();
-    const order = new Map(projects.map((p, i) => [p.id, i]));
-    const pending = this.pendingByAgent();
-    const agents = [...this.runtime.agents()]
-      .filter((a) => a.tool !== "shell")
-      .sort((a, b) => (order.get(a.projectId) ?? 1e9) - (order.get(b.projectId) ?? 1e9));
-    const out: DeckCard[] = agents.map((a) => {
-      const p = projects.find((x) => x.id === a.projectId);
-      const needs = pending.get(a.id) ?? 0;
-      const status: AgentStatus = needs > 0 || a.needsInput ? "blocked" : a.status;
-      return {
-        id: `agent:${a.id}`,
-        source: "agent",
-        agentId: a.id,
-        name: a.name,
-        group: p?.name ?? "agents",
-        groupKey: p ? `project:${p.id}` : `project:${a.projectId}`,
-        status,
-        tool: a.tool,
-        model: a.model,
-        machine: "local",
-        needs,
-        title: a.task || a.name,
-        branch: a.branch,
-        projectId: a.projectId,
-      };
-    });
+    const out: DeckCard[] = [];
     for (const s of this.fleet.sessions()) {
       out.push({
         id: `harness:${s.key}`,
@@ -163,6 +127,34 @@ export class DeckService {
     this.face.set(f);
   }
 
+  /**
+   * Why IDE mode is unavailable for the selected session, or null. A session on
+   * another machine has no files on this one (decision 0011 §4).
+   */
+  readonly ideBlocked = computed<string | null>(() => {
+    if (this.face() !== "deck") return null;
+    const c = this.current();
+    return c?.chat?.via === "relay" ? `This session runs on ${c.machine}; IDE mode works on this machine's files.` : null;
+  });
+
+  /**
+   * The mode switch (top bar, ⌥D). Agent → IDE with a local session selected
+   * opens its workspace; with a remote one it refuses and says why.
+   */
+  switchFace(f: Face): void {
+    if (f === this.face()) return;
+    if (f === "ide") {
+      const why = this.ideBlocked();
+      if (why) {
+        this.ui.flash(why);
+        return;
+      }
+      this.openInIde();
+      return;
+    }
+    this.face.set(f);
+  }
+
   select(id: string): void {
     this.selected.set(id);
   }
@@ -182,22 +174,36 @@ export class DeckService {
 
   /** Show a card in the deck (Needs you's "jump to it"). */
   reveal(id: string): void {
+    // A CLI agent has no card here: its terminal is in IDE mode.
+    if (id.startsWith("agent:")) {
+      this.face.set("ide");
+      this.ui.openAgent(id.slice("agent:".length));
+      return;
+    }
     this.face.set("deck");
     this.selected.set(id);
   }
 
-  /** The selected card in IDE mode: its agent tab, or a chat tab on its session. */
-  openInIde(card: DeckCard | null = this.current(), pane?: string): void {
+  /**
+   * The selected session in IDE mode: a local one opens its workspace (the
+   * files, not a terminal on the session); a remote one is refused.
+   */
+  openInIde(card: DeckCard | null = this.current()): void {
+    if (card?.chat?.via === "relay") {
+      this.ui.flash(`This session runs on ${card.machine}; IDE mode works on this machine's files.`);
+      return;
+    }
     this.face.set("ide");
-    if (!card) return;
-    if (card.agentId) this.ui.openAgent(card.agentId, pane);
-    else if (card.chat) this.ui.openChat(card.chat);
+    if (!card?.chat) return;
+    const project = projectFor(this.projects.all(), card.chat.repo);
+    if (project) this.ui.openProject(project.id);
+    else this.ui.openChat(card.chat);
   }
 
-  /** Spawn from the deck: the spawn dialog, in the selected card's project. */
-  spawn(): void {
-    const p = this.current()?.projectId ?? this.projects.all()[0]?.id ?? null;
-    this.ui.openSpawn(p);
+  /** The empty state's "New session" and the rail's: the harness session picker. */
+  newSession(): void {
+    this.face.set("ide");
+    this.ui.openChat();
   }
 
   /** Change counts: an external agent's worktree, or a harness session's live changes. */

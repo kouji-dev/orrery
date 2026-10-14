@@ -218,7 +218,7 @@ export class CommandRegistryService {
       c({ id: "goto.symbol", label: "Go to Symbol…", group: "Navigate", icon: "box", kbd: "Ctrl+Shift+s", kbdAlt: "Ctrl+Alt+Shift+o", enabled: !!ag, run: () => this.open("search", "symbols") }),
       c({ id: "view.orchestrator", label: "Open Orchestrator", group: "Navigate", icon: "grid", kbd: "Ctrl+1", run: () => { this.deck.setFace("ide"); this.ui.selectTab("orchestrator"); } }),
       c({ id: "view.backlog", label: "Open Backlog", group: "Navigate", icon: "archive", kbd: "Ctrl+2", run: () => { this.deck.setFace("ide"); this.ui.openBacklog(); } }),
-      c({ id: "view.face", label: face === "deck" ? "Switch to IDE mode" : "Switch to Agent mode", group: "Navigate", icon: face === "deck" ? "code" : "bot", kbd: "Alt+d", run: () => this.deck.setFace(face === "deck" ? "ide" : "deck") }),
+      c({ id: "view.face", label: face === "deck" ? "Switch to IDE mode" : "Switch to Agent mode", group: "Navigate", icon: face === "deck" ? "code" : "bot", kbd: "Alt+d", run: () => this.deck.switchFace(face === "deck" ? "ide" : "deck") }),
       // platform plan 05: a chat on the harness — the picker opens first.
       c({ id: "chat.open", label: "New Harness Chat…", group: "Navigate", icon: "chat", run: () => { this.deck.setFace("ide"); this.ui.openChat(); } }),
       c({
@@ -229,9 +229,9 @@ export class CommandRegistryService {
       }),
 
       // ---- Agent mode (App-01): only while Agent mode shows ----
-      c({ id: "deck.next", label: "Agent mode: Next Agent", group: "Agent mode", icon: "chevronD", kbd: "j", scope: "deck", active: face === "deck", run: () => this.deck.walk(1) }),
-      c({ id: "deck.prev", label: "Agent mode: Previous Agent", group: "Agent mode", icon: "chevsUp", kbd: "k", scope: "deck", active: face === "deck", run: () => this.deck.walk(-1) }),
-      c({ id: "deck.nextBlocked", label: "Agent mode: Next Blocked Agent", group: "Agent mode", icon: "bell", kbd: "Alt+n", scope: "deck", active: face === "deck", run: () => this.deck.nextBlocked() }),
+      c({ id: "deck.next", label: "Agent mode: Next Session", group: "Agent mode", icon: "chevronD", kbd: "j", scope: "deck", active: face === "deck", run: () => this.deck.walk(1) }),
+      c({ id: "deck.prev", label: "Agent mode: Previous Session", group: "Agent mode", icon: "chevsUp", kbd: "k", scope: "deck", active: face === "deck", run: () => this.deck.walk(-1) }),
+      c({ id: "deck.nextBlocked", label: "Agent mode: Next Blocked Session", group: "Agent mode", icon: "bell", kbd: "Alt+n", scope: "deck", active: face === "deck", run: () => this.deck.nextBlocked() }),
       c({ id: "deck.openIde", label: "Agent mode: Open in IDE mode", group: "Agent mode", icon: "columns-3", scope: "deck", active: face === "deck", enabled: !!this.deck.current(), run: () => this.deck.openInIde() }),
       // T00: ⌥C cycles the changes column (collapsed → column → with the diff), E expands, O opens any file.
       c({ id: "deck.changes", label: "Agent mode: Changes", group: "Agent mode", icon: "diff", kbd: "Alt+c", scope: "deck", active: face === "deck", enabled: !!card, run: () => this.deck.cycleChanges() }),

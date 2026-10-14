@@ -158,7 +158,7 @@ import { KjSpinnerComponent } from "@kouji-ui/components";
                 <orr-tool-badge [tool]="ag.tool" [size]="13" />
               </div>
             } @empty {
-              <div style="padding:var(--sp-4) var(--sp-5);font-size:var(--fs-meta);color:var(--ink-4)">no agents — spawn one</div>
+              <div style="padding:var(--sp-4) var(--sp-5);font-size:var(--fs-meta);color:var(--ink-4)">no sessions — spawn one</div>
             }
           </div>
         </div>

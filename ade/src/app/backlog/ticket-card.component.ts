@@ -10,6 +10,7 @@ import {
 import { OrrIconComponent, OrrToolBadgeComponent } from "@orrery/ui";
 import { Ticket } from "../models";
 import { UiStore } from "../ui/ui.store";
+import { TicketDispatchService } from "../deck/ticket-dispatch.service";
 import { AgentStripComponent } from "./agent-strip.component";
 import { TagChipComponent } from "./tag-chip.component";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
@@ -176,6 +177,7 @@ export class TicketCardComponent {
   readonly toggleTag = output<string>();
 
   readonly ui = inject(UiStore);
+  private readonly dispatcher = inject(TicketDispatchService);
   private readonly runtime = inject(AgentRuntimeService);
   private readonly projects = inject(ProjectActionsService);
 
@@ -226,7 +228,7 @@ export class TicketCardComponent {
 
   dispatch(e: MouseEvent, tk: Ticket) {
     e.stopPropagation();
-    this.ui.dispatchTicket({ id: tk.id, projectId: tk.projectId });
+    void this.dispatcher.dispatch({ id: tk.id, projectId: tk.projectId });
   }
 
   /** Open the ticket tab already in edit mode — the card click alone opens it

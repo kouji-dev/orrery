@@ -3,10 +3,10 @@ import { expect, Page, test } from "@playwright/test";
 import { blur, boot, frames, seedAgent, seedProject, waitingOnConsent } from "./fixtures/harness";
 
 /**
- * E2E for the deck (design App-01): one rail for every agent — external
- * agents seeded into the store, harness sessions from a scripted local node —
- * ordered blocked → running → waiting → done, walked with j / k, ⌥N to the
- * next blocked, and the Agent mode ↔ IDE mode switch in the top bar.
+ * E2E for the deck (design App-01): one rail of harness sessions from a
+ * scripted local node — never a CLI agent (decision 0011; the seeded agents
+ * stay in IDE mode) — ordered blocked → running → waiting → done, walked with
+ * j / k, ⌥N to the next blocked, and the Agent mode ↔ IDE mode switch.
  */
 
 const FIXTURE = {
@@ -32,39 +32,40 @@ async function deck(page: Page): Promise<void> {
   await expect(page.getByTestId("deck")).toBeVisible();
 }
 
-test("the deck shows every agent, harness sessions too, blocked first", async ({ page }) => {
+test("the deck shows harness sessions only, blocked first; CLI agents stay in IDE mode", async ({ page }) => {
   await deck(page);
-  // 3 external agents + 2 harness sessions on the local node
-  await expect(cards(page)).toHaveCount(5);
-  // the harness session waiting on consent is blocked, and leads its group
+  // 2 harness sessions on the local node; the 3 seeded CLI agents are not on the rail
+  await expect(cards(page)).toHaveCount(2);
   const harness = page.locator("[data-testid=deck-card][data-source=harness]");
   await expect(harness).toHaveCount(2);
+  await expect(page.locator("[data-testid=deck-card][data-source=agent]")).toHaveCount(0);
+  await expect(page.getByTestId("deck")).not.toContainText("stripe-retry");
+  // the harness session waiting on consent is blocked, and leads its group
   await expect(page.locator("[data-testid=deck-card][data-status=blocked]")).toContainText("api-refactor");
   await expect(harness.first()).toContainText("api-refactor");
-  // the project's group runs running → waiting → done
-  await expect(page.getByTestId("deck")).toContainText("payments-service");
-  const agents = page.locator("[data-testid=deck-card][data-source=agent]");
-  await expect(agents.nth(0)).toContainText("stripe-retry");
-  await expect(agents.nth(1)).toContainText("jwt-refresh");
-  await expect(agents.nth(2)).toContainText("checkout-tests");
-  // the crumb replaces the tabs: the deck, its agents, who needs you
-  await expect(page.getByTestId("deck-crumb")).toContainText("5 agents");
+  // a row reads machine and state
+  await expect(harness.first().getByTestId("deck-row-meta")).toContainText("local · needs you");
+  // the crumb replaces the tabs: the deck, its sessions, who needs you
+  await expect(page.getByTestId("deck-crumb")).toContainText("2 sessions");
   await expect(page.getByTestId("deck-crumb")).toContainText("1 need you");
   await expect(page.getByTestId("needs-you-pill")).toHaveAttribute("title", /Needs you · 1 pending/);
+  // nothing lost: the CLI agents are in IDE mode
+  await page.locator(".tb-face").getByRole("radio", { name: "IDE" }).click();
+  await expect(page.locator(".agent-row").filter({ hasText: "stripe-retry" })).toBeVisible();
 });
 
 test("j / k walk the rail, ⌥N jumps to the next blocked", async ({ page }) => {
   await deck(page);
-  await expect(cards(page)).toHaveCount(5);
+  await expect(cards(page)).toHaveCount(2);
   await cards(page).first().click();
   const first = await cards(page).first().getAttribute("id");
   await expect(selected(page)).toHaveAttribute("id", first!);
   await blur(page);
   await page.keyboard.press("j");
   await expect(selected(page)).toHaveAttribute("id", (await cards(page).nth(1).getAttribute("id"))!);
-  await page.keyboard.press("j");
-  await expect(selected(page)).toHaveAttribute("id", (await cards(page).nth(2).getAttribute("id"))!);
   await page.keyboard.press("k");
+  await expect(selected(page)).toHaveAttribute("id", first!);
+  await page.keyboard.press("j");
   await expect(selected(page)).toHaveAttribute("id", (await cards(page).nth(1).getAttribute("id"))!);
   await blur(page);
   await page.keyboard.press("Alt+n");
@@ -106,7 +107,7 @@ test("Agent mode ↔ IDE mode from the top bar only; the mode is remembered", as
   await page.locator(".tb-face").getByRole("radio", { name: "Agent" }).click();
   await expect(page.getByTestId("deck")).toBeVisible();
   // the mode switch lives only in the top bar: the Agent toolbar carries no IDE button
-  await page.locator("[data-testid=deck-card][data-source=agent]").first().click();
+  await cards(page).first().click();
   await expect(page.getByTestId("deck-open-ide")).toHaveCount(0);
   // a reload keeps the face it was left in
   await page.locator(".tb-face").getByRole("radio", { name: "Agent" }).click();
@@ -114,10 +115,10 @@ test("Agent mode ↔ IDE mode from the top bar only; the mode is remembered", as
   await expect(page.getByTestId("deck")).toBeVisible();
 });
 
-test("Spawn from the deck opens the spawn dialog", async ({ page }) => {
+test("New session from the deck opens the harness session picker", async ({ page }) => {
   await deck(page);
-  await page.getByTestId("deck-spawn").click();
-  await expect(page.getByRole("dialog")).toContainText(/spawn/i);
+  await page.getByTestId("deck-new").click();
+  await expect(page.locator(".tab-strip [data-tab-kind=chat]")).toBeVisible();
 });
 
 test("Changes opens a column beside the session's conversation: files with their letters, the worktree diff, ⌥C, Expand — never IDE mode", async ({ page }) => {
@@ -170,59 +171,5 @@ test("Changes opens a column beside the session's conversation: files with their
   await expect(column).toHaveAttribute("data-state", "column");
   expect(await page.evaluate(() => localStorage.getItem("orrery.deck.changes"))).toBe("column");
   // still Agent mode
-  await expect(page.locator(".tb-face").getByRole("radio", { name: "Agent" })).toHaveAttribute("aria-checked", "true");
-});
-
-test("an external agent's changes: worktree diff beside the terminal, a line comment into the review queue, Open file and Commit dialogs", async ({ page }) => {
-  await deck(page);
-  await page.evaluate(() => localStorage.removeItem("orrery.deck.changes"));
-  await page.evaluate(() => {
-    const bar = (window as unknown as { ng: { getComponent(e: Element | null): Record<string, Record<string, unknown>> } }).ng.getComponent(document.querySelector("app-top-bar"));
-    const actions = bar["agentActions"]!;
-    (actions["agentsStore"] as { diff: unknown }).diff = (_id: string, path: string) =>
-      Promise.resolve(path === "src/retry.ts" ? { old: "const tries = 1;\n", new: "const tries = 3;\n", lang: "ts" } : path === "src/new.ts" ? { old: "", new: "export {};\n", lang: "ts" } : { old: "# readme\n", new: "# readme\n", lang: "md" });
-    const work = actions["work"] as { patch(m: unknown, id: string, v: unknown): void; changesMap: unknown };
-    work.patch(work.changesMap, "e2e-d1", {
-      status: "ready",
-      data: [
-        { path: "src/retry.ts", add: 1, del: 1, state: "M" },
-        { path: "src/new.ts", add: 1, del: 0, state: "A" },
-      ],
-    });
-  });
-  await page.locator("[data-testid=deck-card][data-source=agent]").filter({ hasText: "stripe-retry" }).click();
-  await expect(page.locator(".deck-conv app-terminal")).toBeVisible();
-  await page.getByTestId("deck-open-changes").click();
-  const column = page.getByTestId("deck-changes");
-  await column.locator(".o-changes__row[data-path='src/retry.ts']").click();
-  await expect(column.locator("orr-diff")).toContainText("const tries = 3;");
-  // the terminal stays beside it
-  await expect(page.locator(".deck-conv app-terminal")).toBeVisible();
-  // Commit: the dialog, its files checked, nothing committed on Cancel
-  await page.getByTestId("deck-commit").click();
-  const commit = page.getByTestId("commit-dialog");
-  await expect(commit).toContainText("Commit on");
-  await expect(commit.getByTestId("commit-file")).toHaveCount(2);
-  await expect(commit.getByTestId("commit-count")).toHaveText("2 of 2 files");
-  await commit.getByTestId("commit-file").first().locator("input").uncheck();
-  await expect(commit.getByTestId("commit-count")).toHaveText("1 of 2 files");
-  await commit.getByRole("button", { name: "Cancel" }).click();
-  await expect(commit).toHaveCount(0);
-  // Open file: read-only, the changed file as its diff
-  await page.getByTestId("deck-open-file").click();
-  const files = page.getByTestId("open-file-dialog");
-  await expect(files).toContainText("read-only");
-  await files.locator(".o-changes__row[data-path='src/retry.ts']").click();
-  await expect(files.getByTestId("of-note")).toHaveText("modified in this worktree");
-  await expect(files.locator("orr-diff")).toContainText("const tries = 3;");
-  await page.keyboard.press("Escape");
-  await expect(files).toHaveCount(0);
-  // a line number: a comment for the agent, into the same queue as IDE mode
-  await column.locator("orr-diff button.o-diff__num").filter({ hasText: "1" }).first().click();
-  await expect(column.locator(".o-diff__comment label")).toContainText("Comment for stripe-retry on src/retry.ts:L1");
-  await column.locator(".o-diff__comment textarea").fill("keep it at 3");
-  await column.locator(".o-diff__comment").getByText("Add to review").click();
-  await expect(column.locator("orr-diff")).toContainText("in review");
-  await expect(page.getByRole("button", { name: "Feedback" })).toContainText("1");
   await expect(page.locator(".tb-face").getByRole("radio", { name: "Agent" })).toHaveAttribute("aria-checked", "true");
 });

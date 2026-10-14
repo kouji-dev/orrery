@@ -1,25 +1,20 @@
-import { OrrBadgeComponent, OrrDotComponent, OrrEmptyActionDirective, OrrEmptyComponent, OrrIconComponent, OrrToolBadgeComponent } from "@orrery/ui";
+import { OrrBadgeComponent, OrrDotComponent, OrrEmptyActionDirective, OrrEmptyComponent, OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, viewChild } from "@angular/core";
 import { KjSkeletonComponent } from "@kouji-ui/components";
 
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
-import { AgentWorkStore } from "../agents/agent-work.store";
 import { HarnessChatPanelComponent } from "../harness-chat/harness-chat-panel.component";
-import { UiStore } from "../ui/ui.store";
-import { AgentActionsService } from "../agents/agent-actions.service";
-import type { Agent } from "../models";
-import { fmtDur, fmtSince } from "../utils";
-import { TerminalComponent } from "../workspace/terminal.component";
+import { fmtSince } from "../utils";
 import { type DeckCard, STATUS_LABEL } from "./deck-model";
 import { DeckChangesComponent } from "./deck-changes.component";
 import { DeckDialogsService } from "./deck-dialogs.service";
 import { DeckService } from "./deck.service";
 
 /**
- * Agent mode (design T00 / App-01): the rail of agents on the left — one card
- * per agent, whatever runs it, grouped by project, blocked first — and the
- * selected one's conversation on the right (an external agent's terminal, or
- * the harness chat on its session), its changes in a column beside it.
+ * Agent mode (design T00 / App-01): the rail of sessions on the left — one card
+ * per Orrery harness session, on any machine, grouped by project, blocked
+ * first — and the selected one's chat on the right, its changes in a column
+ * beside it. No terminal and no CLI agent here (decision 0011): those are IDE mode.
  *
  * Keys come from the command registry (ADE-10): `j` / `k` walk the rail,
  * ⌥N jumps to the next card that needs you, ⌥C cycles the changes column,
@@ -32,19 +27,17 @@ import { DeckService } from "./deck.service";
   imports: [
     OrrIconComponent,
     OrrDotComponent,
-    OrrToolBadgeComponent,
     OrrBadgeComponent,
     OrrEmptyComponent,
     OrrEmptyActionDirective,
     KjSkeletonComponent,
-    TerminalComponent,
     HarnessChatPanelComponent,
     DeckChangesComponent,
   ],
   host: { class: "deck", "data-testid": "deck" },
   template: `
-    <aside class="deck-rail" aria-label="Agents">
-      <div class="deck-scroll scroll-y" role="listbox" aria-label="Agent deck" #rail [attr.aria-activedescendant]="deck.selected()">
+    <aside class="deck-rail" aria-label="Sessions">
+      <div class="deck-scroll scroll-y" role="listbox" aria-label="Sessions" #rail [attr.aria-activedescendant]="deck.selected()">
         @for (g of deck.order().groups; track g.key) {
           <div class="deck-group">
             <b class="trunc">{{ g.name }}</b><i aria-hidden="true"></i>
@@ -70,10 +63,13 @@ import { DeckService } from "./deck.service";
                 <span class="deck-top">
                   <span class="deck-name trunc">{{ c.name }}</span>
                   <span class="deck-host" [title]="hostTitle(c)"><orr-icon [name]="c.machine === 'local' ? 'cpu' : 'server'" [size]="11" /></span>
-                  <orr-tool-badge [tool]="c.tool" [size]="13" />
                 </span>
                 <span class="deck-meta">
-                  <span class="trunc">{{ c.model }}</span>
+                  <span class="trunc" data-testid="deck-row-meta">{{ c.machine === 'local' ? 'local' : c.machine }} · {{ label[c.status] }}</span>
+                  @if (rowHead(c); as h) {
+                    @if (h.cost) { <span class="tnum" data-testid="deck-row-cost">{{ h.cost }}</span> }
+                    @if (h.ctxPct !== null) { <span class="tnum" data-testid="deck-row-ctx">ctx {{ h.ctxPct }}%</span> }
+                  }
                   @if (deck.totals(c); as t) {
                     @if (t.add || t.del) {
                       <span class="tnum deck-counts" data-testid="deck-counts"><span class="add">+{{ t.add }}</span><span class="del">−{{ t.del }}</span></span>
@@ -84,21 +80,22 @@ import { DeckService } from "./deck.service";
             </button>
           }
         } @empty {
-          <orr-empty class="deck-empty" icon="bot" heading="No agents yet">
-            Spawn one, or start a harness session.
-            <button orrEmptyAction type="button" class="o-btn o-btn--outline o-btn--sm" (click)="ui.openChat()"><orr-icon name="chat" size="sm" />New harness session</button>
+          <orr-empty class="deck-empty" icon="bot" heading="No sessions yet">
+            Start an Orrery harness session.
+            <button orrEmptyAction type="button" class="o-btn o-btn--outline o-btn--sm" data-testid="deck-empty-new" (click)="deck.newSession()"><orr-icon name="chat" size="sm" />New session</button>
           </orr-empty>
         }
       </div>
-      <div class="deck-foot">
-        <button type="button" class="o-btn o-btn--default deck-spawn" data-testid="deck-spawn" title="Spawn agent" (click)="deck.spawn()"><orr-icon name="plus" [size]="15" />Spawn</button>
-        <span class="deck-hint">j / k walk · {{ altN }} next blocked</span>
-      </div>
+      @if (deck.order().flat.length) {
+        <div class="deck-foot">
+          <button type="button" class="o-btn o-btn--default deck-spawn" data-testid="deck-new" title="Start a harness session" (click)="deck.newSession()"><orr-icon name="plus" [size]="15" />New session</button>
+          <span class="deck-hint">j / k walk · {{ altN }} next blocked</span>
+        </div>
+      }
     </aside>
 
     <section class="deck-detail" aria-label="Conversation">
       @if (deck.current(); as c) {
-        @let ag = agentOf(c);
         <header class="deck-head" data-testid="deck-head">
           <orr-dot [state]="c.status" [pulse]="c.status === 'running'" />
           <b class="deck-state">{{ label[c.status] }}</b>
@@ -120,41 +117,25 @@ import { DeckService } from "./deck.service";
             <orr-icon [name]="c.machine === 'local' ? 'cpu' : 'server'" [size]="10" />{{ c.machine === 'local' ? 'local' : c.machine }}
           </orr-badge>
         </header>
-        <div class="deck-tools" role="toolbar" aria-label="Agent actions">
+        <div class="deck-tools" role="toolbar" aria-label="Session actions">
           <span class="deck-fill"></span>
           @let files = fileCount(c);
-          <button type="button" class="o-btn o-btn--outline o-btn--sm deck-tool" data-testid="deck-open-file" [disabled]="!ag" [title]="ag ? 'Browse any file, read-only · O' : noWorktree" (click)="dialogs.openFiles(c)">
+          <button type="button" class="o-btn o-btn--outline o-btn--sm deck-tool" data-testid="deck-open-file" [disabled]="true" [title]="noWorktree" (click)="dialogs.openFiles(c)">
             <orr-icon name="file" [size]="11" />Open file
           </button>
-          <button type="button" class="o-btn o-btn--outline o-btn--sm deck-tool" data-testid="deck-commit" [disabled]="!ag || !files" [title]="!ag ? noWorktree : files ? 'Commit these changes' : 'Nothing to commit'" (click)="dialogs.openCommit(c)">
+          <button type="button" class="o-btn o-btn--outline o-btn--sm deck-tool" data-testid="deck-commit" [disabled]="true" [title]="noWorktree" (click)="dialogs.openCommit(c)">
             <orr-icon name="git-commit" [size]="11" />Commit
           </button>
-          <button type="button" class="o-btn o-btn--outline o-btn--sm deck-tool" data-testid="deck-push" [disabled]="!ag || !ag.commits" [title]="!ag ? noWorktree : ag.commits ? 'Push ' + ag.branch : 'Commit first'" (click)="dialogs.openPush(c)">
+          <button type="button" class="o-btn o-btn--outline o-btn--sm deck-tool" data-testid="deck-push" [disabled]="true" [title]="noWorktree" (click)="dialogs.openPush(c)">
             <orr-icon name="arrow-up" [size]="11" />Push
           </button>
           <button type="button" class="o-btn o-btn--outline o-btn--sm deck-tool" data-testid="deck-open-changes" [attr.aria-pressed]="deck.changes() !== 'collapsed'" [title]="'Changed files · ' + files + ' · ⌥C'" (click)="deck.toggleChanges()">
             <orr-icon name="diff" [size]="11" />Changes<span class="deck-count tnum">{{ files }}</span>
           </button>
-          <!-- the IDE pane's agent actions: edit, continue, split (opens the split in IDE mode), run / pause (primary).
-               The mode switch lives only in the top bar. -->
-          @if (ag) {
-            <span class="deck-sep" aria-hidden="true"></span>
-            @if (ag.tool !== 'shell') {
-              <button type="button" class="o-btn o-btn--ghost o-btn--sm o-btn--icon deck-act" data-testid="deck-edit-agent" (click)="ui.openEditAgent(ag.id)" [title]="'Edit agent · ' + ag.tool + ' / ' + ag.model" aria-label="Edit agent"><orr-icon name="rename" [size]="13" /></button>
-            }
-            @if (ag.sessionId && ag.status !== 'running') {
-              <button type="button" class="o-btn o-btn--ghost o-btn--sm o-btn--icon deck-act" data-testid="deck-continue" (click)="actions.act(ag.id, 'continueSession')" [title]="'Continue last session · ' + ag.tool + ' (' + ag.sessionId + ')'" aria-label="Continue last session"><orr-icon name="refresh" [size]="13" /></button>
-            }
-            <button type="button" class="o-btn o-btn--ghost o-btn--sm o-btn--icon deck-act" data-testid="deck-split" (click)="split(c, ag, 'v')" title="Split right · opens in IDE mode" aria-label="Split right"><orr-icon name="splitCol" [size]="13" /></button>
-            <button type="button" class="o-btn o-btn--ghost o-btn--sm o-btn--icon deck-act" (click)="split(c, ag, 'h')" title="Split down · opens in IDE mode" aria-label="Split down"><orr-icon name="splitRow" [size]="13" /></button>
-            <button type="button" class="o-btn o-btn--default deck-run" data-testid="deck-run" [disabled]="ag.status === 'done'" (click)="actions.toggleRun(ag)" [title]="runTitle(ag)" [attr.aria-label]="runTitle(ag)"><orr-icon [name]="ag.status === 'running' ? 'pause' : 'play'" [size]="13" /></button>
-          }
         </div>
         <div class="deck-body-grid" [attr.data-changes]="deck.changes()">
           <div class="deck-conv">
-            @if (ag) {
-              <app-terminal [agent]="ag" [autofocus]="false" />
-            } @else if (c.chat) {
+            @if (c.chat) {
               @defer (on immediate) {
                 <app-harness-chat-panel [session]="c.chat" />
               } @loading (minimum 0ms) {
@@ -165,7 +146,7 @@ import { DeckService } from "./deck.service";
           <app-deck-changes [card]="c" />
         </div>
       } @else {
-        <orr-empty class="deck-none" icon="bot">Pick an agent on the rail: its terminal, or its harness conversation, opens here.</orr-empty>
+        <orr-empty class="deck-none" icon="bot">Pick a session on the rail: its conversation opens here.</orr-empty>
       }
     </section>
   `,
@@ -227,17 +208,13 @@ import { DeckService } from "./deck.service";
 })
 export class DeckComponent {
   readonly deck = inject(DeckService);
-  readonly ui = inject(UiStore);
-  readonly actions = inject(AgentActionsService);
   readonly dialogs = inject(DeckDialogsService);
   private readonly runtime = inject(AgentRuntimeService);
-  private readonly work = inject(AgentWorkStore);
   private readonly rail = viewChild<ElementRef<HTMLElement>>("rail");
 
   readonly label = STATUS_LABEL;
   readonly altN = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "") ? "⌥N" : "Alt N";
-  readonly noWorktree = "A harness session: no worktree the ADE manages";
-  private readonly agents = computed(() => new Map(this.runtime.agents().map((a) => [a.id, a])));
+  readonly noWorktree = "A session's files and git run on its node: not reachable from here yet";
 
   constructor() {
     // Keep the selected card in view as j/k walk the rail.
@@ -247,11 +224,6 @@ export class DeckComponent {
       if (!id || !rail) return;
       queueMicrotask(() => rail.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" }));
     });
-    // Commit / Push read the agent's commits ahead.
-    effect(() => {
-      const id = this.deck.current()?.agentId;
-      if (id) this.work.ensureCommits(id);
-    });
   }
 
   /** The chat banner's facts for a harness card, once its panel has them. */
@@ -260,36 +232,22 @@ export class DeckComponent {
     return c.chat && h && h.address === c.chat.address ? h.head : null;
   }
 
-  agentOf(c: DeckCard): Agent | null {
-    return c.agentId ? (this.agents().get(c.agentId) ?? null) : null;
+  /** Cost and context on the rail row: known for the session whose chat is up. */
+  rowHead(c: DeckCard) {
+    return this.headOf(c);
   }
 
-  /** Changed files: the worktree's git status once read, else the card's totals. */
+  /** Changed files: the session's live totals. */
   fileCount(c: DeckCard): number {
-    const n = c.agentId ? this.work.changesFor(c.agentId).data.length : 0;
-    return n || (this.deck.totals(c)?.files ?? 0);
+    return this.deck.totals(c)?.files ?? 0;
   }
 
   hostTitle(c: DeckCard): string {
     return c.machine === "local" ? "local · this machine" : `${c.machine} · through the relay`;
   }
 
-  runTitle(ag: Agent): string {
-    return ag.status === "running" ? "Pause agent" : ag.started ? "Resume agent" : "Start agent";
-  }
-
-  /** Split (the IDE pane's): the agent's tab in IDE mode, split beside or under it. */
-  split(c: DeckCard, ag: Agent, dir: "v" | "h"): void {
-    this.deck.openInIde(c);
-    this.ui.splitTerminal(ag.id, dir);
-  }
-
-  /** Live for agents (the runtime's clock), since start for harness sessions. */
+  /** Since the session started. */
   elapsed(c: DeckCard): string {
-    if (c.agentId) {
-      const s = this.runtime.elapsedFor(c.agentId);
-      return s ? fmtDur(s) : "—";
-    }
     return fmtSince(c.startedMs, this.runtime.now());
   }
 }

@@ -5,7 +5,7 @@
  * raised and settled. No `orrery`, no network, no model.
  */
 
-import { type DiffComment, OrrChangesPanelComponent, OrrDotComponent, OrrIconComponent } from "@orrery/ui";
+import { type DiffComment, OrrBadgeComponent, OrrChangesPanelComponent, OrrDotComponent, OrrEmptyActionDirective, OrrEmptyComponent, OrrIconComponent } from "@orrery/ui";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,6 +25,11 @@ import { NotificationService } from "../notifications/notification.service";
 import { UiStore } from "../ui/ui.store";
 import { type DeckCard, agentReviewFiles, harnessStatus, nextBlocked, notesByPath, orderDeck, reviewComment, setupLabel, walk } from "./deck-model";
 import { DeckService } from "./deck.service";
+import { DeckComponent } from "./deck.component";
+import { TicketDispatchService } from "./ticket-dispatch.service";
+import { HarnessChatService } from "../harness-chat/harness-chat.service";
+import { TicketsStore } from "../stores/tickets.store";
+import { HarnessChatPanelComponent } from "../harness-chat/harness-chat-panel.component";
 import { DeckChangesComponent } from "./deck-changes.component";
 import { DeckDialogsService } from "./deck-dialogs.service";
 import { ReviewStore } from "../agents/review.store";
@@ -229,8 +234,9 @@ describe("live changes and setup on the deck", () => {
       openAgent: (...a: unknown[]) => calls.push(["openAgent", ...a]),
       openProject: (...a: unknown[]) => calls.push(["openProject", ...a]),
       setDiffSelection: (...a: unknown[]) => calls.push(["setDiffSelection", ...a]),
-      openChat: () => {},
+      openChat: (...a: unknown[]) => calls.push(["openChat", ...a]),
       openSpawn: () => {},
+      flash: (...a: unknown[]) => calls.push(["flash", ...a]),
     };
     const full = sessions.map((x, i) => ({
       running: false,
@@ -271,6 +277,45 @@ describe("live changes and setup on the deck", () => {
     expect(b!.setup).toBe("setting up");
     expect(b!.changes).toBeUndefined();
     expect(svc.totals(c!)).toEqual({ files: 0, add: 0, del: 0 });
+  });
+
+  it("Agent mode lists harness sessions only: a CLI agent never gets a card", () => {
+    const { svc } = deck([{}, { machine: "laptop", key: "relay:m/s9", target: { via: "relay", address: "m/s9" } }], [{ id: "ag1", branch: "agent/s7", tool: "claude" }]);
+    expect(svc.cards().map((c) => c.source)).toEqual(["harness", "harness"]);
+    expect(svc.cards().some((c) => c.agentId)).toBe(false);
+    expect(svc.cards().map((c) => c.machine)).toEqual(["local", "laptop"]);
+  });
+
+  it("a needs-you jump to a CLI agent opens it in IDE mode, not a card", () => {
+    const { svc, calls } = deck([{}], [{ id: "ag1", branch: "agent/s7", tool: "claude" }]);
+    svc.setFace("deck");
+    svc.reveal("agent:ag1");
+    expect(svc.face()).toBe("ide");
+    expect(calls).toContainEqual(["openAgent", "ag1"]);
+  });
+
+  it("IDE mode with a local session selected opens its workspace; the new-session action opens the picker", () => {
+    const { svc, calls } = deck([{}]);
+    svc.setFace("deck");
+    TestBed.tick();
+    svc.switchFace("ide");
+    expect(svc.face()).toBe("ide");
+    expect(calls).toContainEqual(["openProject", "p1"]);
+    svc.setFace("deck");
+    svc.newSession();
+    expect(calls).toContainEqual(["openChat"]);
+  });
+
+  it("IDE mode with a remote session selected is refused, naming the machine", () => {
+    const { svc, calls } = deck([{ machine: "laptop", key: "relay:m/s1", target: { via: "relay", address: "m/s1", machineName: "laptop" } }]);
+    svc.setFace("deck");
+    TestBed.tick();
+    expect(svc.ideBlocked()).toBe("This session runs on laptop; IDE mode works on this machine's files.");
+    svc.switchFace("ide");
+    expect(svc.face()).toBe("deck");
+    expect(calls).toContainEqual(["flash", "This session runs on laptop; IDE mode works on this machine's files."]);
+    svc.openInIde();
+    expect(svc.face()).toBe("deck");
   });
 
   it("Changes: one column beside the conversation — collapsed, column, with the diff — kept across launches, never IDE mode", () => {
@@ -447,5 +492,109 @@ describe("Agent mode's changes column", () => {
     await render();
     expect(review.list("ag1").map((c) => [c.file, c.fromLine, c.note])).toEqual([["src/a.ts", 2, "keep b"]]);
     expect(panel().notes()).toEqual({ "src/a.ts": [2] });
+  });
+});
+
+@Component({ selector: "orr-empty", template: "<ng-content />" })
+class EmptyStub {
+  readonly icon = input<string>("");
+  readonly heading = input<string>("");
+}
+
+@Component({ selector: "orr-badge", template: "<ng-content />" })
+class BadgeStub {}
+
+describe("Agent mode's rail", () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  function mount(cards: DeckCard[]) {
+    const calls: string[] = [];
+    const sel = signal<string | null>(cards[0]?.id ?? null);
+    const deckFake = {
+      order: signal(orderDeck(cards)),
+      selected: sel,
+      current: signal(cards[0] ?? null),
+      changes: signal<"collapsed" | "column" | "expanded">("collapsed"),
+      chatHead: signal(null),
+      totals: () => null,
+      select: (id: string) => sel.set(id),
+      newSession: () => calls.push("newSession"),
+      openInIde: () => {},
+      toggleChanges: () => {},
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: DeckService, useValue: deckFake },
+        { provide: DeckDialogsService, useValue: {} },
+        { provide: AgentRuntimeService, useValue: { now: signal(0) } },
+      ],
+    });
+    (Element.prototype as { scrollIntoView?: () => void }).scrollIntoView ??= () => {};
+    (globalThis as { CSS?: { escape(s: string): string } }).CSS ??= { escape: (x: string) => x };
+    TestBed.overrideComponent(DeckComponent, {
+      remove: { imports: [HarnessChatPanelComponent, DeckChangesComponent, OrrIconComponent, OrrDotComponent, OrrBadgeComponent, OrrEmptyComponent, OrrEmptyActionDirective] },
+      add: { imports: [IconStub, DotStub2, EmptyStub, BadgeStub] },
+    });
+    const f = TestBed.createComponent(DeckComponent);
+    f.detectChanges();
+    return { f, el: f.nativeElement as HTMLElement, calls };
+  }
+
+  const session: DeckCard = { id: "harness:local:s1", source: "harness", chat: { via: "local", address: "s1" }, name: "s1", group: "orrery", groupKey: "p", status: "running", tool: "orrery", model: "harness", machine: "local", needs: 0 };
+
+  it("empty: one action, New session, which starts the picker", () => {
+    const { el, calls } = mount([]);
+    expect(el.querySelector("[data-testid=deck-card]")).toBeNull();
+    expect(el.textContent).toContain("Start an Orrery harness session");
+    expect(el.querySelectorAll("button").length).toBe(1);
+    const btn = el.querySelector<HTMLButtonElement>("[data-testid=deck-empty-new]")!;
+    expect(btn.textContent).toContain("New session");
+    btn.click();
+    expect(calls).toEqual(["newSession"]);
+  });
+
+  it("a row reads machine and state; the detail draws no terminal", () => {
+    const { el } = mount([session]);
+    expect(el.querySelector("[data-testid=deck-row-meta]")?.textContent).toContain("local · running");
+    expect(el.querySelector("app-terminal")).toBeNull();
+    expect(el.textContent).not.toMatch(/\bagents?\b/i);
+  });
+});
+
+describe("a ticket dispatched", () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  function setup(face: "deck" | "ide") {
+    const started: unknown[] = [];
+    const calls: unknown[][] = [];
+    const tk = { id: "t1", title: "Fix login", notes: "It 500s on empty password", projectId: "p1" };
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: DeckService, useValue: { face: signal(face), select: (id: string) => calls.push(["select", id]) } },
+        { provide: UiStore, useValue: { dispatchTicket: (t: unknown) => calls.push(["dispatchTicket", t]), flash: (m: string) => calls.push(["flash", m]) } },
+        { provide: ProjectsStore, useValue: { all: signal([{ id: "p1", name: "orrery", path: "/code/orrery" }]) } },
+        { provide: TicketsStore, useValue: { byId: () => tk } },
+        { provide: HarnessFleetService, useValue: { refresh: async () => {} } },
+        { provide: HarnessChatService, useValue: { startLocalSession: async (ask: unknown) => (started.push(ask), { id: "s9", prompted: true }) } },
+      ],
+    });
+    return { svc: TestBed.inject(TicketDispatchService), started, calls };
+  }
+
+  it("from Agent mode starts a harness session (sessions.new) with the ticket's text as the prompt", async () => {
+    const { svc, started, calls } = setup("deck");
+    await svc.dispatch({ id: "t1", projectId: "p1" });
+    expect(started).toEqual([{ repo: "/code/orrery", prompt: "Fix login\n\nIt 500s on empty password" }]);
+    expect(calls).toContainEqual(["select", "harness:local:s9"]);
+    expect(calls.some((c) => c[0] === "dispatchTicket")).toBe(false);
+  });
+
+  it("from IDE mode keeps opening the spawn dialog for a CLI agent", async () => {
+    const { svc, started, calls } = setup("ide");
+    await svc.dispatch({ id: "t1", projectId: "p1" });
+    expect(started).toEqual([]);
+    expect(calls).toEqual([["dispatchTicket", { id: "t1", projectId: "p1" }]]);
   });
 });

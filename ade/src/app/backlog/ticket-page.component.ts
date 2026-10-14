@@ -12,6 +12,7 @@ import { OrrIconComponent, OrrDotComponent, OrrSelectComponent, OrrToolBadgeComp
 import { Comment, TicketStatus } from "../models";
 import { TicketsStore } from "../stores/tickets.store";
 import { UiStore } from "../ui/ui.store";
+import { TicketDispatchService } from "../deck/ticket-dispatch.service";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { ProjectActionsService } from "../projects/project-actions.service";
 import { RichEditorComponent } from "../shared/rich-editor/rich-editor.component";
@@ -403,6 +404,7 @@ export class TicketPageComponent {
 
   readonly ticketsStore = inject(TicketsStore);
   readonly ui = inject(UiStore);
+  private readonly dispatcher = inject(TicketDispatchService);
   private readonly runtime = inject(AgentRuntimeService);
   readonly projects = inject(ProjectActionsService);
 
@@ -597,7 +599,7 @@ export class TicketPageComponent {
   dispatch(): void {
     const tk = this.ticket();
     if (!tk) return;
-    this.ui.dispatchTicket({ id: tk.id, projectId: tk.projectId });
+    void this.dispatcher.dispatch({ id: tk.id, projectId: tk.projectId });
   }
 
   openAgent(): void {

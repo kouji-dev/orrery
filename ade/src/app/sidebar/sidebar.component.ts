@@ -40,7 +40,7 @@ import { FilesRootService } from "./files/files-root.service";
           <orr-icon name="layers" size="sm" color="var(--ui-ink)" />
           <span class="up trunc" style="color:var(--ink-3)">Projects</span>
           <span class="o-badge o-badge--neutral tnum">{{ projects.all().length }}</span>
-          <span class="o-badge o-badge--neutral tnum" title="Running agents · at most 5 at once">
+          <span class="o-badge o-badge--neutral tnum" title="Running sessions · at most 5 at once">
             <span class="o-dot o-dot--running o-dot--sm"></span>{{ totalRunning() }}/5
           </span>
           <button type="button" class="o-btn o-btn--ghost sb-act push" (click)="toggleAll()"
@@ -54,7 +54,7 @@ import { FilesRootService } from "./files/files-root.service";
         </div>
         <label class="sb-filter">
           <orr-icon name="search" [size]="13" />
-          <input [value]="ui.query()" (input)="ui.query.set($any($event.target).value)" placeholder="filter agents…" aria-label="Filter agents" spellcheck="false" />
+          <input [value]="ui.query()" (input)="ui.query.set($any($event.target).value)" placeholder="filter sessions…" aria-label="Filter sessions" spellcheck="false" />
           @if (ui.query()) {
             <button type="button" class="o-btn o-btn--ghost sb-act" aria-label="Clear the filter" (click)="ui.query.set('')"><orr-icon name="x" [size]="13" /></button>
           }

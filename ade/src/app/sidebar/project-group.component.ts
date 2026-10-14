@@ -60,7 +60,7 @@ const STATUS_PRIORITY: Record<AgentStatus, number> = {
               <app-agent-row [agent]="ag" [active]="ag.id === activeAgent()" />
             }
           } @else {
-            <div style="padding:var(--sp-2) var(--sp-5) var(--sp-3) var(--sp-10);font-size:var(--fs-meta);color:var(--ink-4)">no agents — spawn one</div>
+            <div style="padding:var(--sp-2) var(--sp-5) var(--sp-3) var(--sp-10);font-size:var(--fs-meta);color:var(--ink-4)">no sessions — spawn one</div>
           }
         </div>
       }
