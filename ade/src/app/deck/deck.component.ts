@@ -154,7 +154,7 @@ import { HarnessFleetService } from "./harness-fleet.service";
         </div>
       } @else if (missing.missing() !== null) {
         <app-harness-install />
-      } @else if (deck.cards().length) {
+      } @else if (deck.order().flat.length) {
         <!-- with no session at all, the rail's empty state (New session) is the only one -->
         <orr-empty class="deck-none" icon="bot">Pick a session on the rail: its conversation opens here.</orr-empty>
       }
