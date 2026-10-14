@@ -91,6 +91,10 @@ pub fn run() {
             // settings live in the same DB; the agent service consults them at
             // spawn time (branch template + worktree root)
             let settings_service = settings::SettingsService::new(pool.clone());
+            // `harness.bin` is read by free functions (the node, the providers).
+            if let Ok(s) = settings_service.get() {
+                harness::install::apply_settings(&s);
+            }
             // Tool detection reuses the last run's successful `--version` probes,
             // so the first Settings open after a cold start costs a directory
             // sweep and no process spawns. Resolution is never cached — only the
@@ -379,6 +383,9 @@ pub fn run() {
             harness::harness_file_diff,
             harness::providers::harness_providers,
             harness::providers::harness_provider_set,
+            harness::install::harness_version_check,
+            harness::install::harness_install,
+            harness::install::harness_install_cancel,
             cloud::cloud_status,
             cloud::cloud_login_start,
             cloud::cloud_login_poll,

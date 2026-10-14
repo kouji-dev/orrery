@@ -4,6 +4,9 @@ import { KjSkeletonComponent } from "@kouji-ui/components";
 
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { HarnessChatPanelComponent } from "../harness-chat/harness-chat-panel.component";
+import { HarnessInstallComponent } from "../harness-chat/harness-install.component";
+import { HarnessMissingService } from "../harness-chat/harness-missing";
+import { HarnessVersionBannerComponent } from "../harness-chat/harness-version-banner.component";
 import { fmtSince } from "../utils";
 import { type DeckCard, STATUS_LABEL } from "./deck-model";
 import { DeckChangesComponent } from "./deck-changes.component";
@@ -32,6 +35,8 @@ import { DeckService } from "./deck.service";
     OrrEmptyActionDirective,
     KjSkeletonComponent,
     HarnessChatPanelComponent,
+    HarnessInstallComponent,
+    HarnessVersionBannerComponent,
     DeckChangesComponent,
   ],
   host: { class: "deck", "data-testid": "deck" },
@@ -95,6 +100,7 @@ import { DeckService } from "./deck.service";
     </aside>
 
     <section class="deck-detail" aria-label="Conversation">
+      <app-harness-version-banner />
       @if (deck.current(); as c) {
         <header class="deck-head" data-testid="deck-head">
           <orr-dot [state]="c.status" [pulse]="c.status === 'running'" />
@@ -145,6 +151,8 @@ import { DeckService } from "./deck.service";
           </div>
           <app-deck-changes [card]="c" />
         </div>
+      } @else if (missing.missing() !== null) {
+        <app-harness-install />
       } @else {
         <orr-empty class="deck-none" icon="bot">Pick a session on the rail: its conversation opens here.</orr-empty>
       }
@@ -209,6 +217,7 @@ import { DeckService } from "./deck.service";
 export class DeckComponent {
   readonly deck = inject(DeckService);
   readonly dialogs = inject(DeckDialogsService);
+  readonly missing = inject(HarnessMissingService);
   private readonly runtime = inject(AgentRuntimeService);
   private readonly rail = viewChild<ElementRef<HTMLElement>>("rail");
 

@@ -23,5 +23,5 @@ export class HarnessMissingService {
 
 /** Whether an error says there is no harness binary (`harness_bin` on the Tauri side). */
 export function isHarnessMissing(text: string): boolean {
-  return text.startsWith("harness_missing:") || text.includes("no harness `orrery` found") || /ORRERY_HARNESS_BIN names .*, which is not a file/.test(text);
+  return text.startsWith("harness_missing:") || text.includes("no harness `orrery` found") || /(ORRERY_HARNESS_BIN|harness\.bin) names .*, which is not a file/.test(text);
 }

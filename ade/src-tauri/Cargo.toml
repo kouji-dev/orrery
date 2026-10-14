@@ -62,6 +62,9 @@ blake3 = { workspace = true }
 tree-sitter = "0.27"
 tree-sitter-language = "0.1"
 libloading = "0.8"
+# harness install (harness/install.rs): tar.gz assets on macOS / Linux
+flate2 = "1"
+tar = "0.4"
 zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 sha2 = { workspace = true }
 semver = { workspace = true }

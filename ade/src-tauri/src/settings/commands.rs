@@ -19,6 +19,7 @@ pub fn settings_set(svc: State<'_, SettingsService>, settings: Settings) -> AppR
         // Apply the raw-trace toggle immediately (idempotent) — the emit
         // funnel owns the runtime state; the DB row only survives restarts.
         crate::core::emit::set_raw_trace(settings.telemetry_raw_trace);
+        crate::harness::install::apply_settings(&settings);
         Ok(settings)
     })
 }

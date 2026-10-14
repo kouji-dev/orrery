@@ -62,6 +62,7 @@ export function settingsDefaults(): Settings {
     lspPaths: {}, // absent id = auto-detect on PATH
     lspUseSystemServers: false, // packs ship their own; PATH copies are opt-in
     extRegistryUrl: null, // null = the built-in registry
+    harnessBin: null, // null = find the harness (env, ~/.orrery/bin, PATH)
   };
 }
 

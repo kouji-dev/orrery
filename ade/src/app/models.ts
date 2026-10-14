@@ -541,6 +541,8 @@ export interface Settings {
   lspUseSystemServers: boolean;
   /** Override of the extension registry index URL; null = the built-in one. */
   extRegistryUrl: string | null;
+  /** `harness.bin`: path of the Orrery Harness `orrery` to run; null = find it. */
+  harnessBin: string | null;
 }
 
 // ---- extensions: grammar packs + language servers (M1) ----

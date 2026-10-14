@@ -308,6 +308,16 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
 
             <!-- ── Agent defaults ──────────────────────────────────────── -->
             @case ("agent") {
+              <orr-set-group heading="Orrery Harness">
+                <app-set-row label="harness.bin" [wide]="true" [dirty]="s.harnessBin !== D.harnessBin" (reset)="store.set({ harnessBin: D.harnessBin })">
+                  <ng-container row-help>Path of the <code>orrery</code> that Agent mode runs. Empty = find it (<code>~/.orrery/bin</code>, then PATH). Installing from Agent mode never sets this.</ng-container>
+                  <label class="o-input set-text">
+                    <orr-icon name="cpu" size="sm" />
+                    <input class="mono" aria-label="Harness binary path" placeholder="auto-detect" [value]="s.harnessBin ?? ''" spellcheck="false" (input)="store.set({ harnessBin: $any($event.target).value.trim() || null })" />
+                  </label>
+                </app-set-row>
+              </orr-set-group>
+
               <orr-set-group heading="Worktrees">
                 <app-set-row label="Branch template" [wide]="true" [dirty]="s.branchTemplate !== D.branchTemplate" (reset)="store.set({ branchTemplate: D.branchTemplate })">
                   <ng-container row-help>Tokens: <code>{{ '{name}' }}</code> <code>{{ '{tool}' }}</code> <code>{{ '{date}' }}</code></ng-container>

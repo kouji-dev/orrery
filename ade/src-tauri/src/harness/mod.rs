@@ -32,6 +32,7 @@ use tauri::ipc::Channel;
 
 use crate::agents::adapters::resolve;
 
+pub mod install;
 pub mod providers;
 
 /// What `orrery node run` writes about itself (`orrery-cli/src/cmd/node.rs` `NodeFile`).
@@ -207,7 +208,14 @@ fn harness_bin() -> Result<PathBuf, String> {
             p.display()
         ));
     }
-    let extra: Vec<PathBuf> = resolve::in_home(&[".orrery", "bin"]).into_iter().collect();
+    if let Some(p) = install::bin_setting() {
+        if p.is_file() {
+            return Ok(p);
+        }
+        return Err(format!("harness.bin names {}, which is not a file", p.display()));
+    }
+    // `~/.orrery/bin` where the harness resolves `~` (the dev home included).
+    let extra: Vec<PathBuf> = install::bin_dir().into_iter().collect();
     for cand in resolve::candidates("orrery", &extra) {
         if is_installed_app(&cand) {
             continue;

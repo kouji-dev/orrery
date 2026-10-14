@@ -86,6 +86,10 @@ pub struct Settings {
     /// release URL. `https://` only (`file://` accepted in debug builds for
     /// a local `pnpm ext:build` output).
     pub ext_registry_url: Option<String>,
+    /// `harness.bin`: the Orrery Harness `orrery` binary to run; `None` = find
+    /// it (`ORRERY_HARNESS_BIN`, then `~/.orrery/bin`, then PATH). The install
+    /// never writes this — only a path the user picks.
+    pub harness_bin: Option<String>,
 }
 
 /// $ per million tokens for one model (mirrors the frontend rate table shape).
@@ -163,6 +167,7 @@ impl Default for Settings {
             lsp_paths: BTreeMap::new(),  // absent id = the installed pack
             lsp_use_system_servers: false, // PATH servers are an explicit opt-in
             ext_registry_url: None,      // None = the built-in release registry
+            harness_bin: None,           // None = find the harness binary
         }
     }
 }
@@ -193,6 +198,7 @@ mod tests {
             "lspPaths",
             "lspUseSystemServers",
             "extRegistryUrl",
+            "harnessBin",
         ] {
             assert!(v.get(key).is_some(), "camelCase key {key} present: {v}");
         }
