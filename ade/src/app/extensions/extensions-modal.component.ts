@@ -463,7 +463,7 @@ function fmtMb(bytes: number): string {
         <div class="ext-bar">
           <orr-meter class="ext-meter" [class.indet]="pct(p.id) === null" [value]="pct(p.id) ?? 100" [label]="'Downloading ' + p.name" />
           <span class="ext-fig">{{ fig(p.id) }}</span>
-          <kj-button class="ext-cancel" kjVariant="outline" kjSize="xs" [kjDisabled]="store.busy().has(p.id)" (click)="store.cancel(p.id)">Cancel</kj-button>
+          <kj-button class="ext-cancel" kjVariant="outline" [kjDisabled]="store.busy().has(p.id)" (click)="store.cancel(p.id)">Cancel</kj-button>
         </div>
       }
       @if (st === 'error' && p.error) { <div class="o-error ext-line err"><orr-icon name="warn" size="sm" /><span>{{ p.error }}</span></div> }

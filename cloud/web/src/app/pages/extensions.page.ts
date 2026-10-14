@@ -115,7 +115,7 @@ const TABS: { id: Tab; label: string }[] = [
                       <kj-button kjVariant="default" [kjDisabled]="!installSource().trim()" [kjLoading]="installing()" (click)="install()">Install on {{ targetName() }}</kj-button>
                       <kj-button kjVariant="ghost" (click)="closeInstall()">{{ installing() ? 'Hide' : 'Cancel' }}</kj-button>
                     </div>
-                    <span class="mono faint">Runs <code>orrery install &lt;source&gt;</code> on the machine. What it asks to do is denied until granted there.</span>
+                    <span class="o-hint">Runs <code>orrery install &lt;source&gt;</code> on the machine. What it asks to do is denied until granted there.</span>
                     @if (installStatus(); as st) {
                       <div class="install-status" role="status" [attr.data-state]="st.state">{{ st.text }}</div>
                     }
