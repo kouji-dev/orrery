@@ -82,6 +82,8 @@ describe("orrery-session-rail", () => {
     expect(sec.querySelector("h2")!.textContent).toBe("Live changes · 2 files");
     expect([...sec.querySelectorAll(".change .path")].map((x) => x.textContent)).toEqual(["src/a.rs", "new.rs"]);
     expect([...sec.querySelectorAll(".change")].map((x) => x.getAttribute("data-kind"))).toEqual(["modified", "added"]);
+    // The VCS letter of each file, as every changes list draws it (.o-state).
+    expect([...sec.querySelectorAll(".change .o-state")].map((x) => [x.getAttribute("data-state"), x.textContent])).toEqual([["M", "M"], ["A", "A"]]);
     expect(sec.querySelector(".totals")!.textContent).toBe("+14−1");
     expect(sec.querySelector(".live")!.textContent).toBe("streaming from cloud-orrery-1");
   });

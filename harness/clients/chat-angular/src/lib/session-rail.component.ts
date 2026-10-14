@@ -102,7 +102,7 @@ const EMPTY: RailModel = {
       }
       @for (c of r.changes; track c.path) {
         <button type="button" class="change" [attr.data-kind]="c.kind" [attr.aria-label]="'Open the diff of ' + c.path" (click)="open(c.path)">
-          <span class="cdot" aria-hidden="true"></span><span class="path" [title]="c.path">{{ c.path }}</span>
+          <span class="o-state" [attr.data-state]="letter(c.kind)" [attr.title]="c.kind">{{ letter(c.kind) }}</span><span class="path" [title]="c.path">{{ c.path }}</span>
           @if (c.binary) {
             <span class="bin">binary</span>
           } @else {
@@ -163,9 +163,6 @@ const EMPTY: RailModel = {
       .change { display: flex; align-items: center; gap: 7px; width: 100%; padding: 1px 0; border: 0; background: transparent; color: inherit; text-align: left; font: 12px var(--font-mono); cursor: pointer; border-radius: 4px; }
       .change:hover .path, .change:focus-visible .path { color: var(--ink); text-decoration: underline; }
       .change:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-      .cdot { width: 5px; height: 5px; border-radius: 50%; background: var(--sem-change); flex-shrink: 0; }
-      .change[data-kind="added"] .cdot { background: var(--sem-add); }
-      .change[data-kind="deleted"] .cdot { background: var(--sem-del); }
       .bin { margin-left: auto; color: var(--ink-4); }
       .totals { display: flex; gap: 6px; font: 12px var(--font-mono); }
       .totals .add { margin-left: 0; }
@@ -211,6 +208,10 @@ export class OrrerySessionRailComponent {
   readonly openIn = input<readonly string[]>([]);
   readonly theme = input<ChatTheme>("inherit");
   protected readonly hostTheme = hostTheme;
+  /** The VCS letter a changed file shows (`.o-state` in @orrery/styles): A, M or D. */
+  protected letter(kind: "added" | "modified" | "deleted"): "A" | "M" | "D" {
+    return kind === "added" ? "A" : kind === "deleted" ? "D" : "M";
+  }
   /**
    * The machine the session runs on, for "streaming from …"; `null` for
    * none (a local session). Unset, it is read off `openIn` (its first entry,
