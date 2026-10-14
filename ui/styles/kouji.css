@@ -727,6 +727,12 @@ kj-select { display: block; min-width: 0; }
 .kj-tabs[data-variant="pills"] .kj-tab:hover { background: var(--panel-3); }
 /* the in-pane switcher step */
 .kj-tabs[data-variant="pills"].tabs-xs { --kj-tab-font-size: var(--fs-badge); --kj-tab-padding-x: var(--sp-3); --kj-tab-tray-padding: 2px; --kj-tab-tray-gap: 1px; }
+/* .o-seg--block: the tray fills its row, the options share it; .o-seg--tap: 36 px options in body text (the phone) */
+.kj-tabs[data-variant="pills"].seg-block { display: flex; }
+.kj-tabs[data-variant="pills"].seg-block .kj-tab-list { display: flex; width: 100%; }
+.kj-tabs[data-variant="pills"].seg-block .kj-tab { flex: 1 1 0; justify-content: center; }
+.kj-tabs[data-variant="pills"].seg-tap { --kj-tab-font-size: var(--fs-body); }
+.kj-tabs[data-variant="pills"].seg-tap .kj-tab { min-height: 36px; }
 
 /* ─── menu = .o-menu ───────────────────────────────────────────────────────────────────────────────────────── */
 .kj-dropdown-menu {

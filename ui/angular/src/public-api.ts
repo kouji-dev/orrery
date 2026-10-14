@@ -70,6 +70,7 @@ export {
   type SelectRun,
   selectRuns,
 } from "./lib/controls/controls.components";
+export { OrrChoiceComponent, OrrChoicesComponent } from "./lib/controls/choice.component";
 
 // changes and code
 export { type ChangedFile, type FileListMode, type FileRow, type TreeMove, fileOrder, fileRows, treeKey } from "./lib/changes/file-tree";

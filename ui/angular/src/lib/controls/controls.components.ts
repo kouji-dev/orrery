@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, model } from "@angular/core";
+import { ChangeDetectionStrategy, Component, booleanAttribute, computed, input, model } from "@angular/core";
 import { KjOptionComponent, KjSelectComponent, KjTabComponent, KjTabListComponent, KjTabsComponent } from "@kouji-ui/components";
 
 import { OrrIconComponent } from "../icon/icon.component";
@@ -79,15 +79,17 @@ export interface SegOption {
 /**
  * `<orr-seg [(value)]="mode" [options]="[{value:'tree',label:'Tree',icon:'git-branch'}, …]" />`:
  * a segmented switch, drawn by kouji's pill tabs, which @orrery/styles draws as `.o-seg` (`size="xs"` is the in-pane `.tabs-xs` form).
+ * `block` fills the row and shares it between the options (`.o-seg--block`); `size="tap"` is the phone's 36 px
+ * option in body text (`.o-seg--tap`): `<orr-seg block size="tap" … />` is PhoneApp-14's Theme switch.
  */
 @Component({
   selector: "orr-seg",
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [KjTabsComponent, KjTabListComponent, KjTabComponent, OrrIconComponent],
-  host: { style: "display:inline-flex;flex-shrink:0" },
+  host: { "[style.display]": "block() ? 'flex' : 'inline-flex'", "[style.flex-shrink]": "0", "[style.min-width]": "block() ? '0' : null" },
   template: `
-    <kj-tabs variant="pills" [class.tabs-xs]="size() === 'xs'" [value]="value()" (valueChange)="value.set($any($event))">
+    <kj-tabs variant="pills" [class.tabs-xs]="size() === 'xs'" [class.seg-tap]="size() === 'tap'" [class.seg-block]="block()" [style.width]="block() ? '100%' : null" [value]="value()" (valueChange)="value.set($any($event))">
       <kj-tab-list [attr.aria-label]="label()">
         @for (o of options(); track o.value) {
           <kj-tab [value]="o.value" [disabled]="!!o.disabled" [attr.title]="o.title || null">
@@ -102,5 +104,7 @@ export class OrrSegComponent {
   readonly value = model<string>("");
   readonly options = input<readonly SegOption[]>([]);
   readonly label = input("");
-  readonly size = input<"xs" | "sm">("sm");
+  readonly size = input<"xs" | "sm" | "tap">("sm");
+  /** Fill the row: the options share its width. */
+  readonly block = input(false, { transform: booleanAttribute });
 }
