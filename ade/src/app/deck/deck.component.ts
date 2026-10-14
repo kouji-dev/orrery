@@ -126,13 +126,13 @@ import { DeckService } from "./deck.service";
         <div class="deck-tools" role="toolbar" aria-label="Session actions">
           <span class="deck-fill"></span>
           @let files = fileCount(c);
-          <button type="button" class="o-btn o-btn--outline o-btn--sm deck-tool" data-testid="deck-open-file" [disabled]="true" [title]="noWorktree" (click)="dialogs.openFiles(c)">
+          <button type="button" class="o-btn o-btn--outline o-btn--sm deck-tool" data-testid="deck-open-file" [disabled]="!canWork(c)" (click)="dialogs.openFiles(c)">
             <orr-icon name="file" [size]="11" />Open file
           </button>
-          <button type="button" class="o-btn o-btn--outline o-btn--sm deck-tool" data-testid="deck-commit" [disabled]="true" [title]="noWorktree" (click)="dialogs.openCommit(c)">
+          <button type="button" class="o-btn o-btn--outline o-btn--sm deck-tool" data-testid="deck-commit" [disabled]="!canWork(c) || files === 0" [title]="files === 0 ? 'Nothing to commit yet: no file has changed' : ''" (click)="dialogs.openCommit(c)">
             <orr-icon name="git-commit" [size]="11" />Commit
           </button>
-          <button type="button" class="o-btn o-btn--outline o-btn--sm deck-tool" data-testid="deck-push" [disabled]="true" [title]="noWorktree" (click)="dialogs.openPush(c)">
+          <button type="button" class="o-btn o-btn--outline o-btn--sm deck-tool" data-testid="deck-push" [disabled]="!canWork(c)" (click)="dialogs.openPush(c)">
             <orr-icon name="arrow-up" [size]="11" />Push
           </button>
           <button type="button" class="o-btn o-btn--outline o-btn--sm deck-tool" data-testid="deck-open-changes" [attr.aria-pressed]="deck.changes() !== 'collapsed'" [title]="'Changed files · ' + files + ' · ⌥C'" (click)="deck.toggleChanges()">
@@ -223,7 +223,6 @@ export class DeckComponent {
 
   readonly label = STATUS_LABEL;
   readonly altN = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "") ? "⌥N" : "Alt N";
-  readonly noWorktree = "A session's files and git run on its node: not reachable from here yet";
 
   constructor() {
     // Keep the selected card in view as j/k walk the rail.
@@ -233,6 +232,11 @@ export class DeckComponent {
       if (!id || !rail) return;
       queueMicrotask(() => rail.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" }));
     });
+  }
+
+  /** Open file / Commit / Push act on a harness session's node, or an agent's worktree. */
+  canWork(c: DeckCard): boolean {
+    return !!c.chat || !!c.agentId;
   }
 
   /** The chat banner's facts for a harness card, once its panel has them. */

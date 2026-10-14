@@ -1,9 +1,13 @@
 /** Agent mode's dialogs (T00): what Open a file lists, what Commit drafts and counts. */
 
-import { describe, expect, it } from "vitest";
+import { provideZonelessChangeDetection, signal } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { draftMessage, fileCount } from "../workspace/git/git-dialogs";
-import { browseRows } from "./open-file-dialog.component";
+import { BRIDGE } from "../data-source/bridge";
+import type { HarnessWorkspaceOps } from "./harness-workspace-ops";
+import { OpenFileDialogComponent, browseRows } from "./open-file-dialog.component";
 
 describe("Open a file", () => {
   it("lists every file, changed ones with their letter, the rest none; the filter narrows", () => {
@@ -39,3 +43,49 @@ describe("Commit", () => {
     expect(fileCount(1, 1)).toBe("1 of 1 file");
   });
 });
+
+const bridge = { invoke: async () => [], on: async () => () => undefined } as never;
+
+describe("Open a file of a harness session", () => {
+  beforeEach(() => TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), { provide: BRIDGE, useValue: bridge }] }));
+  afterEach(() => TestBed.resetTestingModule());
+
+  const ops = (read: (p: string) => Promise<string>): HarnessWorkspaceOps => ({
+    name: "s1",
+    branch: null,
+    workspace: "repo",
+    changes: signal([{ path: "a.ts", state: "M" as const, add: 1, del: 0 }]),
+    read,
+    commit: async () => "",
+    push: async () => ({ ok: true, output: "" }),
+  });
+  const flush = () => new Promise((r) => setTimeout(r));
+
+  it("lists the live changes, reads the first through the node, and shows its text", async () => {
+    const asked: string[] = [];
+    const c = make(OpenFileDialogComponent);
+    c.i.bind({ agentId: "", name: "s1", project: "repo", worktree: "repo", path: null, harness: ops(async (p) => (asked.push(p), "hello")) });
+    TestBed.tick();
+    await flush();
+    expect(c.i.list().rows).toEqual([{ path: "a.ts", status: "M" }]);
+    expect(asked).toEqual(["a.ts"]);
+    expect(c.i.text()).toBe("hello");
+    expect(c.i.diff()).toBeNull();
+  });
+
+  it("a typed path opens on Enter; a refusal (binary, too large) is shown, not a spinner", async () => {
+    const c = make(OpenFileDialogComponent);
+    c.i.bind({ agentId: "", name: "s1", project: "repo", worktree: "repo", path: null, harness: ops(async () => Promise.reject(new Error("That file is over 1 MiB, too large to open here."))) });
+    c.i.q.set(" big.bin ");
+    (c.i as unknown as { openTyped(): void }).openTyped();
+    TestBed.tick();
+    await flush();
+    expect(c.i.sel()).toBe("big.bin");
+    expect(c.i.failed()).toBe(true);
+    expect(c.i.failMsg()).toContain("1 MiB");
+  });
+});
+
+function make<T>(type: new () => T): { i: T } {
+  return { i: TestBed.runInInjectionContext(() => new type()) };
+}

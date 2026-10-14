@@ -19,6 +19,7 @@ import { WorkspaceFilesService } from "../commands/workspace-files.service";
 import { AgentsStore } from "../stores/agents.store";
 import { UiStore } from "../ui/ui.store";
 import { notesByPath, reviewComment } from "./deck-model";
+import type { HarnessWorkspaceOps } from "./harness-workspace-ops";
 
 /** Rows drawn at once: a filter narrows a big worktree. */
 const MAX_ROWS = 400;
@@ -34,6 +35,8 @@ export interface OpenFileContext {
   worktree: string;
   /** The file to show first. */
   path: string | null;
+  /** A harness session's workspace: its changed files, and files read through its node (`workspace.read`). */
+  harness?: HarnessWorkspaceOps;
 }
 
 /** The repo's files as the list draws them: changed files carry their letter, the rest none. */
@@ -59,14 +62,14 @@ export function browseRows(paths: readonly string[], changed: ReadonlyMap<string
   template: `
     @if (ctx(); as c) {
       <orr-dialog-shell icon="file" size="lg" [heading]="c.project">
-        <span orrDialogTitle class="of-sub">worktree {{ c.worktree }} · read-only</span>
+        <span orrDialogTitle class="of-sub">{{ c.harness ? "session " + c.name + " · read-only" : "worktree " + c.worktree + " · read-only" }}</span>
         <div class="of-body">
           <div class="of-list">
             <div class="of-filter">
-              <input class="o-input" aria-label="Filter files" placeholder="Filter files" data-testid="of-filter" [value]="q()" (input)="q.set($any($event.target).value)" />
+              <input class="o-input" aria-label="Filter files" placeholder="Filter files" data-testid="of-filter" [value]="q()" (input)="q.set($any($event.target).value)" (keydown.enter)="openTyped()" />
             </div>
             <orr-filetree mode="flat" [head]="false" [toggle]="false" label="Files" [files]="list().rows" [selected]="sel()"
-              [emptyText]="loading() ? 'Reading the worktree…' : 'No file matches. Clear the filter to see every file.'" (fileOpen)="sel.set($event)" />
+              [emptyText]="emptyText()" (fileOpen)="sel.set($event)" />
             @if (list().more) { <div class="o-hint of-more">{{ list().more }} more · narrow the filter</div> }
           </div>
           <div class="of-file">
@@ -77,7 +80,7 @@ export function browseRows(paths: readonly string[], changed: ReadonlyMap<string
                 <span class="of-note" data-testid="of-note">{{ note() }}</span>
               </div>
               @if (text() === null) {
-                <div class="o-hint of-wait">{{ failed() ? "This file could not be read." : "Reading " + p + "…" }}</div>
+                <div class="o-hint of-wait">{{ failed() ? (failMsg() ?? "This file could not be read.") : "Reading " + p + "…" }}</div>
               } @else if (diff(); as d) {
                 <orr-diff class="of-view" [lines]="d" [file]="p" whole [fileHead]="false" commentable [commentLabel]="'Comment for ' + c.name + ' on'"
                   [notes]="notesFor(p)" (comment)="onComment($event)" />
@@ -123,7 +126,11 @@ export class OpenFileDialogComponent {
   readonly loading = signal(true);
 
   /** Changed paths → their letter (git status of the worktree). */
-  private readonly changed = computed(() => new Map(this.work.changesFor(this.ctx()?.agentId ?? "").data.map((f) => [f.path, f.state as string])));
+  private readonly changed = computed(() => {
+    const h = this.ctx()?.harness;
+    const rows: readonly { path: string; state: string }[] = h ? h.changes() : this.work.changesFor(this.ctx()?.agentId ?? "").data;
+    return new Map(rows.map((f) => [f.path, f.state as string]));
+  });
   readonly list = computed(() => {
     const changed = this.changed();
     // changed files are listed even before (or without) the worktree walk
@@ -134,6 +141,13 @@ export class OpenFileDialogComponent {
   /** The shown file: its text (null while reading) and, changed, its whole diff. */
   readonly text = signal<string | null>(null);
   readonly failed = signal(false);
+  /** Why a harness session's file could not be read, in words that say what to do. */
+  readonly failMsg = signal<string | null>(null);
+  readonly emptyText = computed(() => {
+    if (this.loading()) return "Reading the worktree…";
+    if (this.ctx()?.harness) return "No changed file yet. Type a path in the filter and press Enter to open it.";
+    return "No file matches. Clear the filter to see every file.";
+  });
   readonly diff = signal<DiffLine[] | null>(null);
   readonly note = computed(() => {
     const st = this.changed().get(this.sel() ?? "");
@@ -154,6 +168,22 @@ export class OpenFileDialogComponent {
       this.text.set(null);
       this.diff.set(null);
       this.failed.set(false);
+      this.failMsg.set(null);
+      if (c.harness) {
+        c.harness.read(p).then(
+          (t) => {
+            if (this.sel() !== p) return;
+            this.diff.set(null);
+            this.text.set(t);
+          },
+          (e: unknown) => {
+            if (this.sel() !== p) return;
+            this.failMsg.set(e instanceof Error ? e.message : String(e));
+            this.failed.set(true);
+          },
+        );
+        return;
+      }
       this.agents.diff(c.agentId, p).then(
         (d) => {
           if (this.sel() !== p) return;
@@ -169,6 +199,12 @@ export class OpenFileDialogComponent {
 
   bind(c: OpenFileContext): void {
     this.ctx.set(c);
+    if (c.harness) {
+      // A node lists no files: the session's changes, and any path typed in the filter.
+      this.loading.set(false);
+      this.sel.set(c.path ?? this.list().rows[0]?.path ?? null);
+      return;
+    }
     this.files.filesFor(c.agentId).then(
       (ps) => {
         this.paths.set(ps.map((p) => p.replace(/\\/g, "/")));
@@ -178,6 +214,13 @@ export class OpenFileDialogComponent {
       () => this.loading.set(false),
     );
     if (c.path) this.sel.set(c.path);
+  }
+
+  /** A harness session: Enter opens the typed path, listed or not (the node answers or says why not). */
+  protected openTyped(): void {
+    if (!this.ctx()?.harness) return;
+    const typed = this.q().trim().replaceAll("\\", "/");
+    if (typed) this.sel.set(typed);
   }
 
   protected onComment(c: DiffComment): void {
