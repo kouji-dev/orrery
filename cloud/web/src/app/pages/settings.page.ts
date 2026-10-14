@@ -10,7 +10,7 @@ import {
   KjToggleComponent,
 } from "@kouji-ui/components";
 import { KjInput } from "@kouji-ui/core";
-import { OrrDotComponent, OrrIconComponent, OrrSegComponent } from "@orrery/ui";
+import { OrrDotComponent, OrrEmptyComponent, OrrIconComponent, OrrSegComponent, OrrSettingGroupComponent, OrrSettingRowComponent } from "@orrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { Token } from "../api/types";
@@ -68,7 +68,10 @@ export function validTime(t: string): boolean {
 @Component({
   selector: "cw-settings-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrSegComponent, 
+  imports: [OrrSegComponent,
+    OrrEmptyComponent,
+    OrrSettingGroupComponent,
+    OrrSettingRowComponent,
     OrrIconComponent,
     OrrDotComponent,
     NgTemplateOutlet,
@@ -93,41 +96,50 @@ export function validTime(t: string): boolean {
 
     @if (layout.phone()) {
       <div class="cw-scroll phone-list">
-        <div class="p-eyebrow">This phone</div>
-        <div class="o-item o-item--tap p-row tall"><span class="grow col"><span>Notifications</span><span class="p-sub">{{ pushLine() }}</span></span>
-          @if (pwa.push() === 'on') {
-            <kj-button kjVariant="ghost" (click)="pwa.disable()">Turn off</kj-button>
-          } @else if (pwa.push() === 'off' || pwa.push() === 'busy') {
-            <kj-button kjVariant="default" [kjLoading]="pwa.push() === 'busy'" (click)="pwa.enable()">Turn on</kj-button>
+        <orr-set-group heading="This phone">
+          <orr-row label="Notifications" [hint]="pushLine()">
+            @if (pwa.push() === 'on') {
+              <kj-button kjVariant="ghost" (click)="pwa.disable()">Turn off</kj-button>
+            } @else if (pwa.push() === 'off' || pwa.push() === 'busy') {
+              <kj-button kjVariant="default" [kjLoading]="pwa.push() === 'busy'" (click)="pwa.enable()">Turn on</kj-button>
+            }
+          </orr-row>
+          @if (pwa.canInstall()) {
+            <orr-row label="Install Orrery on this phone"><kj-button kjVariant="outline" (click)="install()">Install</kj-button></orr-row>
           }
-        </div>
-        @if (pwa.canInstall()) {
-          <div class="o-item o-item--tap p-row"><span class="grow">Install Orrery on this phone</span><kj-button kjVariant="outline" (click)="install()">Install</kj-button></div>
-        }
-        <div class="p-eyebrow">Notify me when</div>
-        @for (n of notif(); track n.id) {
-          <div class="o-item o-item--tap p-row toggle"><span class="grow">{{ n.label }}</span>
-            <kj-toggle appearance="switch" size="sm" [ariaLabel]="n.label" [pressed]="n.on" (pressedChange)="setNotify(n.key, $event)" /></div>
-        }
-        <div class="o-item o-item--tap p-row toggle"><span class="grow col"><span>Quiet hours</span><span class="p-sub">{{ quietLine() }} · Needs you still comes through</span></span>
-          <kj-toggle appearance="switch" size="sm" ariaLabel="Quiet hours" [pressed]="quiet()" (pressedChange)="setNotify(QUIET_KEY, $event)" /></div>
-        @if (quiet()) { <div class="p-pad"><ng-container [ngTemplateOutlet]="quietTimes" /></div> }
-        <div class="p-eyebrow">Theme</div>
-        <div class="p-seg"><orr-seg label="Theme" block size="tap" [options]="themeOptions" [value]="theme.pref()" (valueChange)="theme.set($any($event))" /></div>
-        <div class="p-eyebrow">Instances &amp; billing</div>
-        @for (m of instances(); track m.id) {
-          <div class="o-item o-item--tap p-row inst"><orr-dot [state]="dot(m.presence)" [pulse]="pulses(m.presence)" /><span class="w500">{{ m.name }}</span><span class="push price-tag">{{ m.price }}</span></div>
-        }
-        <div class="o-item o-item--tap p-row small muted"><span>{{ nextInvoice() }}</span><span class="push mono ink">{{ monthlyLabel() }}</span></div>
-        <div class="p-eyebrow">This device</div>
-        <div class="o-item o-item--tap p-row"><span class="muted">Relay</span><span class="push mono small ink2 trunc">{{ relayHost() }}</span></div>
-        <div class="o-item o-item--tap p-row"><span class="muted">Encryption</span><span class="push ink2">{{ secure() ? 'TLS to the relay' : 'no TLS (local)' }}</span></div>
-        <div class="o-item o-item--tap p-row"><span class="muted">Signed in</span><span class="push ink2 trunc">{{ signedInAs() }}</span></div>
-        <div class="p-pad"><button type="button" (click)="signOut()" class="o-btn o-btn--destructive o-btn--tap o-btn--block">Sign out of this device</button></div>
-        <div class="p-eyebrow">Account</div>
-        <div class="o-item o-item--tap p-row legal-links"><a href="/legal/terms">Terms</a><a href="/legal/privacy">Privacy</a><a href="/legal/refunds">Refunds</a></div>
-        <div class="o-item o-item--tap p-row tall"><span class="grow col"><span>Close account</span><span class="p-sub">Destroys your instances, stops billing, deletes your data</span></span>
-          <kj-button kjVariant="destructive" (click)="openClose()">Close…</kj-button></div>
+        </orr-set-group>
+        <orr-set-group heading="Notify me when">
+          @for (n of notif(); track n.id) {
+            <orr-row [label]="n.label" [config]="n.key">
+              <kj-toggle appearance="switch" size="sm" [ariaLabel]="n.label" [pressed]="n.on" (pressedChange)="setNotify(n.key, $event)" />
+            </orr-row>
+          }
+          <orr-row label="Quiet hours" [hint]="quietLine() + ' · Needs you still comes through'">
+            <kj-toggle appearance="switch" size="sm" ariaLabel="Quiet hours" [pressed]="quiet()" (pressedChange)="setNotify(QUIET_KEY, $event)" />
+          </orr-row>
+          @if (quiet()) { <ng-container [ngTemplateOutlet]="quietTimes" /> }
+        </orr-set-group>
+        <orr-set-group heading="Theme">
+          <div class="p-seg"><orr-seg label="Theme" block size="tap" [options]="themeOptions" [value]="theme.pref()" (valueChange)="theme.set($any($event))" /></div>
+        </orr-set-group>
+        <orr-set-group heading="Instances &amp; billing">
+          @for (m of instances(); track m.id) {
+            <orr-row [label]="m.name"><orr-dot [state]="dot(m.presence)" [pulse]="pulses(m.presence)" /><span class="mono small ink2">{{ m.price }}</span></orr-row>
+          }
+          <orr-row [label]="nextInvoice()"><span class="mono ink">{{ monthlyLabel() }}</span></orr-row>
+        </orr-set-group>
+        <orr-set-group heading="This device">
+          <orr-row label="Relay"><span class="mono small ink2 trunc">{{ relayHost() }}</span></orr-row>
+          <orr-row label="Encryption"><span class="ink2">{{ secure() ? 'TLS to the relay' : 'no TLS (local)' }}</span></orr-row>
+          <orr-row label="Signed in"><span class="ink2 trunc">{{ signedInAs() }}</span></orr-row>
+          <div class="p-pad"><button type="button" (click)="signOut()" class="o-btn o-btn--destructive o-btn--tap o-btn--block">Sign out of this device</button></div>
+        </orr-set-group>
+        <orr-set-group heading="Account">
+          <orr-row label="Legal"><span class="legal-links"><a href="/legal/terms">Terms</a><a href="/legal/privacy">Privacy</a><a href="/legal/refunds">Refunds</a></span></orr-row>
+          <orr-row label="Close account" hint="Destroys your instances, stops billing, deletes your data">
+            <kj-button kjVariant="destructive" (click)="openClose()">Close…</kj-button>
+          </orr-row>
+        </orr-set-group>
       </div>
     } @else {
       <div class="page-head">
@@ -138,120 +150,117 @@ export function validTime(t: string): boolean {
       </div>
       <div class="cw-scroll settings-grid">
         <section class="cw-card set-card" aria-label="Instances and billing">
-          <div class="set-head"><span class="eyebrow small">Instances &amp; billing</span><span class="push mono accent w500">{{ monthlyLabel() }}</span></div>
-          @if (store.billing()?.status === 'past_due') {
-            <div class="err-line" role="alert">The last invoice was not paid. Update your card so your instances keep running.</div>
-          }
-          @for (m of instances(); track m.id) {
-            <div class="set-row"><orr-dot [state]="dot(m.presence)" [pulse]="pulses(m.presence)" /><span class="w500">{{ m.name }}</span><span class="muted">{{ m.size }}</span><span class="push mono ink2">{{ m.price }}</span></div>
-          } @empty {
-            <div class="set-row muted">No instances. Your own computers are free.</div>
-          }
-          <div class="set-row" aria-label="Card on file">
-            <orr-icon name="key" size="md" color="var(--ink-3)" />
-            @if (store.billing()?.card; as c) {
-              <span class="grow">{{ c.brand }} •••• {{ c.last4 }}</span><span class="muted small mono">exp {{ c.exp_month }}/{{ c.exp_year }}</span>
-              <kj-button kjVariant="ghost" [kjLoading]="cardBusy()" (click)="addCard()">Replace</kj-button>
-            } @else {
-              <span class="grow muted">{{ cardRequired() ? 'No card on file: add one before creating an instance' : 'No card on file' }}</span>
-              @if (store.billing()?.provider !== 'mock' || cardRequired()) {
+          <orr-set-group heading="Instances &amp; billing">
+            @if (store.billing()?.status === 'past_due') {
+              <div class="err-line" role="alert">The last invoice was not paid. Update your card so your instances keep running.</div>
+            }
+            @for (m of instances(); track m.id) {
+              <orr-row [label]="m.name"><orr-dot [state]="dot(m.presence)" [pulse]="pulses(m.presence)" /><span class="muted">{{ m.size }}</span><span class="mono ink2">{{ m.price }}</span></orr-row>
+            } @empty {
+              <orr-empty line>No instances. Your own computers are free.</orr-empty>
+            }
+            <orr-row label="Card on file" [hint]="cardLine()">
+              @if (store.billing()?.card; as c) {
+                <span class="muted small mono">exp {{ c.exp_month }}/{{ c.exp_year }}</span>
+                <kj-button kjVariant="ghost" [kjLoading]="cardBusy()" (click)="addCard()">Replace</kj-button>
+              } @else if (store.billing()?.provider !== 'mock' || cardRequired()) {
                 <kj-button kjVariant="outline" [kjLoading]="cardBusy()" (click)="addCard()">Add a card</kj-button>
               }
-            }
-          </div>
-          <div class="set-row">
-            <span class="grow">Show prices in</span>
-            <div class="currency-select">
-              <kj-select aria-label="Display currency" [value]="store.displayCurrency()" (valueChange)="setCurrency($any($event))">
-                @for (c of currencies(); track c) { <kj-option [value]="c" [kjLabel]="c">{{ c }}</kj-option> }
-              </kj-select>
-            </div>
-          </div>
-          <div class="set-line muted">
-            <span>{{ nextInvoice() }}</span>
-            <kj-button kjVariant="outline" class="kj-push" (click)="go('/add')"><orr-icon name="plus" size="sm" />Create an instance</kj-button>
-          </div>
-          <span class="small faint">Each instance is its provider's price plus the Orrery service, billed in EUR{{ store.displayCurrency() !== 'EUR' ? '; ' + store.displayCurrency() + ' figures are estimates at a fixed rate' : '' }}. Your own computers are free.</span>
+            </orr-row>
+            <orr-row label="Show prices in" [hint]="pricesNote()">
+              <div class="currency-select">
+                <kj-select aria-label="Display currency" [value]="store.displayCurrency()" (valueChange)="setCurrency($any($event))">
+                  @for (c of currencies(); track c) { <kj-option [value]="c" [kjLabel]="c">{{ c }}</kj-option> }
+                </kj-select>
+              </div>
+            </orr-row>
+            <orr-row [label]="nextInvoice()">
+              <span class="mono accent w500">{{ monthlyLabel() }}</span>
+              <kj-button kjVariant="outline" (click)="go('/add')"><orr-icon name="plus" size="sm" />Create an instance</kj-button>
+            </orr-row>
+          </orr-set-group>
         </section>
 
-        <section class="cw-card set-card relay-card" aria-label="Relay">
-          <span class="eyebrow small">Relay</span>
-          <div class="set-relay"><orr-dot [state]="dot(store.reachable() ? 'online' : 'offline')" [pulse]="pulses(store.reachable() ? 'online' : 'offline')" /><b class="w500 trunc">{{ relayHost() }}</b><span class="push mono small muted">{{ secure() ? 'TLS' : 'no TLS' }}@if (store.version(); as v) { · {{ v }}}</span></div>
-          <p class="muted lh">The relay carries one thing: each session's live stream, so every screen you open sees the same session. Configuration and keys go straight to your machines, never through it. Machines join it with <code>orrery node join {{ relayHost() }}</code>.</p>
+        <section class="cw-card set-card" aria-label="Relay">
+          <orr-set-group heading="Relay">
+            <orr-row [label]="relayHost()">
+              <span orrRowHint class="o-set-row__hint">The relay carries one thing: each session's live stream, so every screen you open sees the same session. Configuration and keys go straight to your machines, never through it. Machines join it with <code>orrery node join {{ relayHost() }}</code>.</span>
+              <orr-dot [state]="dot(store.reachable() ? 'online' : 'offline')" [pulse]="pulses(store.reachable() ? 'online' : 'offline')" /><span class="mono small muted">{{ secure() ? 'TLS' : 'no TLS' }}@if (store.version(); as v) { · {{ v }}}</span>
+            </orr-row>
+          </orr-set-group>
         </section>
 
-        <section class="cw-card set-card tight" id="notifications" aria-label="Notifications">
-          <span class="eyebrow small">Notifications · phone and browser</span>
-          <div class="set-row tall">
-            <div class="col grow"><span>This browser</span><span class="small muted">{{ pushLine() }}</span></div>
-            @if (pwa.push() === 'on') {
-              <kj-button kjVariant="ghost" (click)="pwa.disable()">Turn off</kj-button>
-            } @else if (pwa.push() === 'off' || pwa.push() === 'busy') {
-              <kj-button kjVariant="default" [kjLoading]="pwa.push() === 'busy'" (click)="pwa.enable()"><orr-icon name="bell" size="sm" />Turn on</kj-button>
-            }
-          </div>
-          @if (pwa.canInstall()) {
-            <div class="set-row tall"><div class="col grow"><span>Install the app</span><span class="small muted">Opens in its own window; on a phone, pushes reach the lock screen.</span></div>
-              <kj-button kjVariant="outline" (click)="install()">Install</kj-button></div>
-          }
-          @for (n of notif(); track n.id) {
-            <div class="set-row tall">
-              <div class="col grow"><span>{{ n.label }}</span><span class="mono small faint">{{ n.key }}</span></div>
-              <kj-toggle appearance="switch" size="sm" [ariaLabel]="n.label" [pressed]="n.on" (pressedChange)="setNotify(n.key, $event)" />
-            </div>
-          }
-          <div class="set-row tall">
-            <div class="col grow"><span>Quiet hours</span><span class="small muted">{{ quietLine() }} · “Needs you” still comes through</span></div>
-            <kj-toggle appearance="switch" size="sm" ariaLabel="Quiet hours" [pressed]="quiet()" (pressedChange)="setNotify(QUIET_KEY, $event)" />
-          </div>
-          @if (quiet()) { <ng-container [ngTemplateOutlet]="quietTimes" /> }
-        </section>
-
-        <section class="cw-card set-card tight" id="sign-in" aria-label="Sign-in and paired screens">
-          <span class="eyebrow small">Sign-in &amp; paired screens</span>
-          <div class="set-row"><orr-icon name="user" size="md" color="var(--ink-3)" /><span>{{ signedInAs() }}</span><span class="push faint">magic link · passkeys soon</span></div>
-          @for (t of screens(); track t.id) {
-            <div class="set-row tall">
-              <orr-icon [name]="t.icon" size="md" color="var(--ink-3)" />
-              <div class="col grow"><span>{{ t.title }}</span><span class="small muted">{{ t.sub }}</span></div>
-              @if (t.current) {
-                <kj-button kjVariant="ghost" (click)="signOut()">Sign out</kj-button>
-              } @else {
-                <kj-button kjVariant="ghost" (click)="revoke(t.id, t.title)">Revoke</kj-button>
+        <section class="cw-card set-card" id="notifications" aria-label="Notifications">
+          <orr-set-group heading="Notifications · phone and browser">
+            <orr-row label="This browser" [hint]="pushLine()">
+              @if (pwa.push() === 'on') {
+                <kj-button kjVariant="ghost" (click)="pwa.disable()">Turn off</kj-button>
+              } @else if (pwa.push() === 'off' || pwa.push() === 'busy') {
+                <kj-button kjVariant="default" [kjLoading]="pwa.push() === 'busy'" (click)="pwa.enable()"><orr-icon name="bell" size="sm" />Turn on</kj-button>
               }
-            </div>
-          }
+            </orr-row>
+            @if (pwa.canInstall()) {
+              <orr-row label="Install the app" hint="Opens in its own window; on a phone, pushes reach the lock screen.">
+                <kj-button kjVariant="outline" (click)="install()">Install</kj-button>
+              </orr-row>
+            }
+            @for (n of notif(); track n.id) {
+              <orr-row [label]="n.label" [config]="n.key">
+                <kj-toggle appearance="switch" size="sm" [ariaLabel]="n.label" [pressed]="n.on" (pressedChange)="setNotify(n.key, $event)" />
+              </orr-row>
+            }
+            <orr-row label="Quiet hours" [hint]="quietLine() + ' · “Needs you” still comes through'">
+              <kj-toggle appearance="switch" size="sm" ariaLabel="Quiet hours" [pressed]="quiet()" (pressedChange)="setNotify(QUIET_KEY, $event)" />
+            </orr-row>
+            @if (quiet()) { <ng-container [ngTemplateOutlet]="quietTimes" /> }
+          </orr-set-group>
         </section>
 
-        <section class="cw-card set-card tight" id="ssh" aria-label="SSH keys">
-          <span class="eyebrow small">SSH keys · your instances</span>
-          @for (k of store.sshKeys(); track k.id) {
-            <div class="set-row tall">
-              <orr-icon name="key" size="md" color="var(--ink-3)" />
-              <div class="col grow"><span>{{ k.name }}</span><span class="mono small faint trunc">{{ k.fingerprint }}</span></div>
-              <kj-button kjVariant="ghost" (click)="removeKey(k.id, k.name)">Remove</kj-button>
-            </div>
-          } @empty {
-            <div class="set-row muted">No keys. Instances accept no SSH at all until you add one and pick it on the instance.</div>
-          }
-          <label class="o-label field-label" for="ssh-new">Add a public key</label>
-          <kj-textarea id="ssh-new" class="mono" [kjRows]="2" kjResize="none" kjPlaceholder="ssh-ed25519 AAAA… you@laptop" [kjValue]="newKey()" (input)="newKey.set($any($event.target).value)" />
-          <div class="row-gap">
-            <kj-button kjVariant="outline" [kjDisabled]="!newKey().trim()" [kjLoading]="keyBusy()" (click)="addKey()"><orr-icon name="plus" size="sm" />Add key</kj-button>
-            <span class="small faint">Keys only, no passwords. Removing one takes it off every instance.</span>
-          </div>
+        <section class="cw-card set-card" id="sign-in" aria-label="Sign-in and paired screens">
+          <orr-set-group heading="Sign-in &amp; paired screens">
+            <orr-row [label]="signedInAs()"><orr-icon name="user" size="md" color="var(--ink-3)" /><span class="faint">magic link · passkeys soon</span></orr-row>
+            @for (t of screens(); track t.id) {
+              <orr-row [label]="t.title" [hint]="t.sub">
+                <orr-icon [name]="t.icon" size="md" color="var(--ink-3)" />
+                @if (t.current) {
+                  <kj-button kjVariant="ghost" (click)="signOut()">Sign out</kj-button>
+                } @else {
+                  <kj-button kjVariant="ghost" (click)="revoke(t.id, t.title)">Revoke</kj-button>
+                }
+              </orr-row>
+            }
+          </orr-set-group>
         </section>
 
-        <section class="cw-card set-card tight set-wide" id="account" aria-label="Account">
-          <span class="eyebrow small">Account</span>
-          <div class="set-row legal-links">
-            <orr-icon name="info" size="md" color="var(--ink-3)" />
-            <a href="/legal/terms">Terms of Service</a><a href="/legal/privacy">Privacy notice</a><a href="/legal/refunds">Refund policy</a>
-          </div>
-          <div class="set-row tall">
-            <div class="col grow"><span>Close account</span><span class="small muted">Destroys your instances, stops billing and deletes your account data. Code on your own computers is untouched.</span></div>
-            <kj-button kjVariant="destructive" (click)="openClose()">Close account…</kj-button>
-          </div>
+        <section class="cw-card set-card" id="ssh" aria-label="SSH keys">
+          <orr-set-group heading="SSH keys · your instances">
+            @for (k of store.sshKeys(); track k.id) {
+              <orr-row [label]="k.name" [hint]="k.fingerprint">
+                <orr-icon name="key" size="md" color="var(--ink-3)" />
+                <kj-button kjVariant="ghost" (click)="removeKey(k.id, k.name)">Remove</kj-button>
+              </orr-row>
+            } @empty {
+              <orr-empty line>No keys. Instances accept no SSH at all until you add one and pick it on the instance.</orr-empty>
+            }
+            <orr-row wide label="Add a public key" hint="Keys only, no passwords. Removing one takes it off every instance.">
+              <div class="key-add">
+                <kj-textarea id="ssh-new" aria-label="Add a public key" class="mono" [kjRows]="2" kjResize="none" kjPlaceholder="ssh-ed25519 AAAA… you@laptop" [kjValue]="newKey()" (input)="newKey.set($any($event.target).value)" />
+                <div><kj-button kjVariant="outline" [kjDisabled]="!newKey().trim()" [kjLoading]="keyBusy()" (click)="addKey()"><orr-icon name="plus" size="sm" />Add key</kj-button></div>
+              </div>
+            </orr-row>
+          </orr-set-group>
+        </section>
+
+        <section class="cw-card set-card set-wide" id="account" aria-label="Account">
+          <orr-set-group heading="Account">
+            <orr-row label="Legal">
+              <orr-icon name="info" size="md" color="var(--ink-3)" />
+              <span class="legal-links"><a href="/legal/terms">Terms of Service</a><a href="/legal/privacy">Privacy notice</a><a href="/legal/refunds">Refund policy</a></span>
+            </orr-row>
+            <orr-row label="Close account" hint="Destroys your instances, stops billing and deletes your account data. Code on your own computers is untouched.">
+              <kj-button kjVariant="destructive" (click)="openClose()">Close account…</kj-button>
+            </orr-row>
+          </orr-set-group>
         </section>
       </div>
     }
@@ -317,6 +326,15 @@ export class SettingsPage {
   });
   protected readonly cardRequired = computed(() => this.store.billing()?.card_required ?? this.store.me()?.billing?.card_required ?? false);
   protected readonly cardBusy = signal(false);
+  protected readonly cardLine = computed(() => {
+    const c = this.store.billing()?.card;
+    if (c) return `${c.brand} •••• ${c.last4}`;
+    return this.cardRequired() ? "No card on file: add one before creating an instance" : "No card on file";
+  });
+  protected readonly pricesNote = computed(() => {
+    const c = this.store.displayCurrency();
+    return `Each instance is its provider's price plus the Orrery service, billed in EUR${c !== "EUR" ? "; " + c + " figures are estimates at a fixed rate" : ""}. Your own computers are free.`;
+  });
   protected readonly currencies = computed(() => this.store.me()?.currencies ?? this.store.sizes()?.display_currencies ?? ["EUR"]);
   protected readonly signedInAs = computed(() => {
     const a = this.store.me()?.account;

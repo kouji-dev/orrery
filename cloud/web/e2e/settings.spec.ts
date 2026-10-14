@@ -20,6 +20,10 @@ test("settings: quiet hours saved as one batch of notify.* keys; prices in the d
   await notifications.getByRole("button", { name: "Save hours" }).click();
   await expect(page.locator(".cw-toast", { hasText: "Quiet hours 23:30 – 08:00 saved" })).toBeVisible();
 
+  // Every setting is a shared row (`orr-row` in an `orr-set-group`), the config key beside its label.
+  await expect(notifications.locator("orr-set-group orr-row .o-set-row__key").first()).toContainText("notify.");
+  await expect(page.getByRole("region", { name: "SSH keys" }).getByLabel("Add a public key")).toBeVisible();
+
   // The relay address comes from /me.
   await expect(page.getByRole("region", { name: "Relay" })).toContainText("relay.orrery.test");
 
