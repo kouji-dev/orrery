@@ -1,9 +1,12 @@
 import { OrrIconComponent } from "@orrery/ui";
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from "@angular/core";
+import { ChangeDetectionStrategy, Component, DestroyRef, Injector, computed, effect, inject, input, signal, untracked } from "@angular/core";
 import { KjButtonComponent, KjSkeletonComponent } from "@kouji-ui/components";
 import { session } from "@orrery/cells";
-import { type ChatState, type ChatTheme, OrreryChatComponent, OrrerySessionRailComponent, chatHead } from "@orrery/chat";
+import { type ChatReview, type ChatState, type ChatTheme, OrreryChatComponent, OrrerySessionRailComponent, chatHead } from "@orrery/chat";
 
+import { AgentReviewService, HARNESS_REVIEW_PREFIX } from "../agents/agent-review.service";
+import { ReviewStore } from "../agents/review.store";
+import { groupByFile } from "../workspace/review/send-review.component";
 import { DeckService } from "../deck/deck.service";
 import { setupLabel } from "../deck/deck-model";
 import type { ChatTabTarget } from "../models";
@@ -64,7 +67,8 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
           <app-session-changes class="hc-changes" [state]="st" [readDiff]="readDiff()" [(path)]="changesPath" (back)="view.set('chat')" />
         }
         <orrery-chat class="hc-chat" [class.hc-away]="view() === 'changes'" [banner]="!session()" [theme]="chatTheme()" [connection]="o.connection" [address]="o.address" [machine]="o.machine"
-          [changesView]="!!session()" (openChanges)="openChanges($event)" (ready)="onReady($event)">
+          [changesView]="!!session()" (openChanges)="openChanges($event)" (ready)="onReady($event)"
+          [review]="reviewQueue()" (reviewEdit)="editReview($event)" (reviewRemove)="removeReview($event)" (reviewNote)="reviewNote.set($event)" (reviewSend)="sendReview($event)" (reviewDiscard)="discardReview()">
           <orrery-session-rail [theme]="chatTheme()" [state]="chat()" [openIn]="openIn()" [machine]="machine()" (openChange)="openChanges($event)" />
         </orrery-chat>
       } @else {
@@ -102,6 +106,9 @@ export class HarnessChatPanelComponent {
   private readonly ui = inject(UiStore);
   private readonly harness = inject(HarnessChatService);
   private readonly deck = inject(DeckService);
+  private readonly reviews = inject(ReviewStore);
+  /** Read on send only: the service reaches the agents store, which a chat tab does not otherwise need. */
+  private readonly injector = inject(Injector);
 
   protected readonly target = computed<ChatTabTarget | null>(() => this.session() ?? this.ui.tabs().find((t) => t.id === this.tabId())?.chat ?? null, {
     equal: (a, b) => a === b || (!!a && !!b && a.via === b.via && a.address === b.address),
@@ -141,6 +148,56 @@ export class HarnessChatPanelComponent {
     const ws = this.harness.sessions().find((r) => r.id === t.address)?.label;
     return ws ? (path: string) => this.harness.fileDiff(ws, path) : null;
   });
+
+  /**
+   * The Agent-mode thread's review card (App-00 `rv.has`): the line comments queued on this session's
+   * changes (`ReviewStore`, key `harness:<address>`), sent as one turn. Chat tabs outside the deck
+   * have no changes column to comment in, so no queue.
+   */
+  private readonly reviewKey = computed(() => {
+    const t = this.target();
+    return this.session() && t ? HARNESS_REVIEW_PREFIX + t.address : null;
+  });
+  protected readonly reviewNote = signal("");
+  protected readonly reviewQueue = computed<ChatReview | null>(() => {
+    const key = this.reviewKey();
+    const t = this.target();
+    if (!key || !t) return null;
+    const comments = this.reviews.list(key);
+    if (comments.length === 0) return null;
+    return {
+      agent: t.address.split("/").pop() ?? t.address,
+      note: this.reviewNote(),
+      files: groupByFile(comments).map((g) => ({
+        path: g.file,
+        rows: g.items.map((c) => ({ id: c.id, line: c.fromLine === c.toLine ? `L${c.fromLine}` : `L${c.fromLine}-${c.toLine}`, text: c.note })),
+      })),
+    };
+  });
+
+  protected editReview(e: { id: string; text: string }): void {
+    const key = this.reviewKey();
+    if (key) this.reviews.update(key, e.id, e.text);
+  }
+
+  protected removeReview(id: string): void {
+    const key = this.reviewKey();
+    if (key) this.reviews.remove(key, id);
+  }
+
+  protected sendReview(note: string): void {
+    const key = this.reviewKey();
+    if (!key) return;
+    this.injector.get(AgentReviewService).sendReview(key, this.reviews.buildPayload(key, note));
+    this.reviews.clear(key);
+    this.reviewNote.set("");
+  }
+
+  protected discardReview(): void {
+    const key = this.reviewKey();
+    if (key) this.reviews.clear(key);
+    this.reviewNote.set("");
+  }
 
   /** A first message waiting for its new session's chat. */
   private pendingFirst: { address: string; text: string } | null = null;

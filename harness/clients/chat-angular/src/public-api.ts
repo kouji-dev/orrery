@@ -27,6 +27,7 @@ export { OrreryChatComponent } from "./lib/chat.component";
 export { OrrerySessionRailComponent } from "./lib/session-rail.component";
 export { OrreryConsentComponent, CONSENT_KEYS } from "./lib/consent.component";
 export { type ChatVariant, EDIT_CHIPS, type MessageAction, OrreryTranscriptItemComponent } from "./lib/transcript-item.component";
+export { type ChatReview, type ChatReviewFile, type ChatReviewRow, OrreryReviewCardComponent, reviewTitle } from "./lib/review-card.component";
 export { OrreryMarkComponent } from "./lib/mark.component";
 export { OrreryMarkdownComponent } from "./lib/markdown.component";
 export { OrrerySurfaceComponent, type SurfaceLike } from "./lib/surface.component";

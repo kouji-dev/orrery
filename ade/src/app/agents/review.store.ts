@@ -120,6 +120,15 @@ export class ReviewStore {
     });
   }
 
+  /** Edit a queued comment's note in place (the thread's review card). */
+  update(agentId: string, id: string, note: string): void {
+    this.state.update((m) => {
+      const slot = m[agentId];
+      if (!slot) return m;
+      return { ...m, [agentId]: { ...slot, comments: slot.comments.map((x) => (x.id === id ? { ...x, note } : x)) } };
+    });
+  }
+
   clear(agentId: string): void {
     this.state.update((m) => {
       if (!m[agentId]) return m;

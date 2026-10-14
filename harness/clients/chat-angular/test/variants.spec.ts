@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Frame } from "@orrery/client";
 
-import { type ChatState, type ChatVariant, FixtureConnection, type MessageAction, OrreryChatComponent, changedFiles } from "../src/public-api";
+import { type ChatReview, type ChatState, type ChatVariant, FixtureConnection, type MessageAction, OrreryChatComponent, changedFiles } from "../src/public-api";
 import { MARK, settle } from "./fixtures";
 import { apiRefactor } from "./script";
 
@@ -29,6 +29,12 @@ import { apiRefactor } from "./script";
       (openChanges)="opened.push($event)"
       (messageAction)="actions.push($event)"
       (commandsRequest)="commands.push($event)"
+      [review]="review()"
+      (reviewEdit)="log.push(['edit', $event])"
+      (reviewRemove)="log.push(['remove', $event])"
+      (reviewNote)="log.push(['note', $event])"
+      (reviewSend)="log.push(['send', $event])"
+      (reviewDiscard)="log.push(['discard', null])"
     />
   `,
 })
@@ -36,6 +42,8 @@ class Host {
   readonly connection = signal<FixtureConnection | null>(null);
   readonly variant = signal<ChatVariant | null>(null);
   readonly changesView = signal(false);
+  readonly review = signal<ChatReview | null>(null);
+  readonly log: [string, unknown][] = [];
   readonly state = signal<ChatState | null>(null);
   readonly opened: (string | null)[] = [];
   readonly actions: MessageAction[] = [];
@@ -217,5 +225,65 @@ describe("changedFiles", () => {
     expect(files[0]!.lines.some((l) => l.t === "add" && typeof l.b === "number")).toBe(true);
     expect(files.every((f) => f.status === "A" || f.status === "M")).toBe(true);
     expect(host.state()!.changes().map((f) => f.path)).toEqual(files.map((f) => f.path));
+  });
+});
+
+describe("orrery-chat review card (App-00 rv.has)", () => {
+  const queue: ChatReview = {
+    agent: "claude",
+    note: "",
+    files: [
+      { path: "src/a.ts", rows: [{ id: "r1", line: "L12", text: "rename this" }, { id: "r2", line: "L20-24", text: "extract" }] },
+      { path: "src/b.ts", rows: [{ id: "r3", line: "L3", text: "why?" }] },
+    ],
+  };
+
+  it("draws nothing without a queue, and nothing for an empty one", async () => {
+    const { el, host, refresh } = await mount("agent");
+    expect(el.querySelector("orrery-review-card section")).toBeNull();
+    host.review.set({ agent: "claude", note: "", files: [{ path: "src/a.ts", rows: [] }] });
+    await refresh();
+    expect(el.querySelector("orrery-review-card section")).toBeNull();
+  });
+
+  it("shows the queue above the composer: title, a row per comment, the note, Send review to <agent>, Discard", async () => {
+    const { el, host, refresh } = await mount("agent");
+    host.review.set(queue);
+    await refresh();
+    const card = el.querySelector("orrery-review-card section")!;
+    expect(card.querySelector(".title")!.textContent).toBe("Review · 3 comments in 2 files");
+    expect(card.querySelector(".sub")!.textContent).toBe("sent as one turn");
+    expect([...card.querySelectorAll(".file")].map((f) => f.textContent!.trim())).toEqual(["src/a.ts", "src/b.ts"]);
+    expect([...card.querySelectorAll(".ln")].map((l) => l.textContent)).toEqual(["L12", "L20-24", "L3"]);
+    expect([...card.querySelectorAll<HTMLInputElement>(".row .field")].map((i) => i.value)).toEqual(["rename this", "extract", "why?"]);
+    expect(card.querySelector<HTMLInputElement>(".note")!.placeholder).toBe("overall note (optional)");
+    expect([...card.querySelectorAll(".acts kj-button")].map((b) => b.textContent!.trim())).toEqual(["Send review to claude", "Discard"]);
+    // above the composer, in the dock
+    const dock = el.querySelector(".dockwrap")!;
+    expect(dock.contains(card)).toBe(true);
+    expect(card.compareDocumentPosition(dock.querySelector(".input")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("edit, remove, note, send (with the note as typed) and discard reach the host", async () => {
+    const { el, host, refresh } = await mount("agent");
+    host.review.set({ ...queue, files: [queue.files[0]!] });
+    await refresh();
+    const card = el.querySelector("orrery-review-card section")!;
+    const first = card.querySelector<HTMLInputElement>(".row .field")!;
+    first.value = "rename it";
+    first.dispatchEvent(new Event("change", { bubbles: true }));
+    card.querySelectorAll<HTMLButtonElement>(".rm")[1]!.click();
+    const note = card.querySelector<HTMLInputElement>(".note")!;
+    note.value = "mind the tests";
+    note.dispatchEvent(new Event("change", { bubbles: true }));
+    card.querySelectorAll<HTMLElement>(".acts kj-button")[0]!.click();
+    card.querySelectorAll<HTMLElement>(".acts kj-button")[1]!.click();
+    expect(host.log).toEqual([
+      ["edit", { id: "r1", text: "rename it" }],
+      ["remove", "r2"],
+      ["note", "mind the tests"],
+      ["send", "mind the tests"],
+      ["discard", null],
+    ]);
   });
 });

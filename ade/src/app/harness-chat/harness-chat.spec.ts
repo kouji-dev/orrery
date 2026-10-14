@@ -6,7 +6,7 @@
  */
 
 import { OrrDiffComponent, OrrDotComponent, OrrIconComponent } from "@orrery/ui";
-import { type ChatHead, OrreryChatComponent, OrreryConsentComponent, OrreryTranscriptItemComponent } from "@orrery/chat";
+import { type ChatHead, OrreryChatComponent, OrreryReviewCardComponent, OrreryConsentComponent, OrreryTranscriptItemComponent } from "@orrery/chat";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +30,8 @@ import { HarnessSessionPickerComponent } from "./session-picker.component";
 import { CloudMachinesComponent } from "../cloud/cloud-machines.component";
 import { CloudSignInComponent } from "../cloud/cloud-sign-in.component";
 import { DeckService } from "../deck/deck.service";
+import { assembleReviewMessage, ReviewStore, type ReviewPayload } from "../agents/review.store";
+import { AgentReviewService } from "../agents/agent-review.service";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = join(here, "../../../../harness/clients/conformance");
@@ -516,6 +518,74 @@ describe("chat panel", () => {
     expect(el.querySelector("app-session-changes")).toBeNull();
     f.destroy();
     expect(chatLive()).toBeNull();
+  });
+
+  it("in the thread (Agent mode): the review queue is the card above the composer; edit, remove, send (one turn) and discard use the ReviewStore", async () => {
+    backend = new FixtureHarnessBackend({ sessions: SESSIONS });
+    const sent: { address: string; text: string }[] = [];
+    TestBed.configureTestingModule({
+      imports: [HarnessChatPanelComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: HARNESS_BACKEND, useValue: backend },
+        { provide: ProjectsStore, useValue: { all: signal([]) } },
+        { provide: DeckService, useValue: { chatLive, chatHead, openChanges: () => undefined } },
+        // the real service delivers the message as one turn (agent-review.service.ts); here: what it is handed
+        {
+          provide: AgentReviewService,
+          useValue: { sendReview: (key: string, p: ReviewPayload) => sent.push({ address: key.slice("harness:".length), text: assembleReviewMessage(p) }) },
+        },
+      ],
+    });
+    TestBed.overrideComponent(HarnessChatPanelComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
+    TestBed.overrideComponent(OrreryReviewCardComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
+    const reviews = TestBed.inject(ReviewStore);
+    const key = "harness:api-refactor";
+    const base = { view: "diff" as const, lang: "rust", side: "new" as const, snippet: "", lines: [] as string[] };
+    reviews.add(key, { ...base, file: "src/a.rs", fromLine: 12, toLine: 12, note: "rename this" });
+    reviews.add(key, { ...base, file: "src/a.rs", fromLine: 20, toLine: 24, note: "extract" });
+    reviews.add(key, { ...base, file: "src/b.rs", fromLine: 3, toLine: 3, note: "why?" });
+    const f = TestBed.createComponent(HarnessChatPanelComponent);
+    f.componentRef.setInput("session", { via: "local", address: "api-refactor" });
+    await render(f);
+    const el = f.nativeElement as HTMLElement;
+
+    const card = el.querySelector("orrery-review-card section")!;
+    expect(card.querySelector(".title")!.textContent).toBe("Review · 3 comments in 2 files");
+    expect(card.querySelector(".sub")!.textContent).toBe("sent as one turn");
+    expect([...card.querySelectorAll(".ln")].map((x) => x.textContent)).toEqual(["L12", "L20-24", "L3"]);
+    expect(el.querySelector(".dockwrap")!.contains(card)).toBe(true);
+    expect([...card.querySelectorAll(".acts kj-button")].map((b) => b.textContent!.trim())).toEqual(["Send review to api-refactor", "Discard"]);
+
+    // edit one, remove one
+    const first = card.querySelector<HTMLInputElement>(".row .field")!;
+    first.value = "rename it";
+    first.dispatchEvent(new Event("change", { bubbles: true }));
+    card.querySelectorAll<HTMLButtonElement>(".rm")[1]!.click();
+    await render(f);
+    expect(reviews.list(key).map((c) => c.note)).toEqual(["rename it", "why?"]);
+    expect(el.querySelector("orrery-review-card .title")!.textContent).toBe("Review · 2 comments in 2 files");
+
+    // send: one turn to the session, the queue empties, the card goes
+    const note = el.querySelector<HTMLInputElement>("orrery-review-card .note")!;
+    note.value = "mind the tests";
+    note.dispatchEvent(new Event("change", { bubbles: true }));
+    el.querySelectorAll<HTMLElement>("orrery-review-card .acts kj-button")[0]!.click();
+    await render(f);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.address).toBe("api-refactor");
+    expect(sent[0]!.text).toContain("[general] mind the tests");
+    expect(sent[0]!.text).toContain("src/a.rs:12");
+    expect(reviews.list(key)).toEqual([]);
+    expect(el.querySelector("orrery-review-card section")).toBeNull();
+
+    // discard empties the queue without sending
+    reviews.add(key, { ...base, file: "src/c.rs", fromLine: 1, toLine: 1, note: "x" });
+    await render(f);
+    el.querySelectorAll<HTMLElement>("orrery-review-card .acts kj-button")[1]!.click();
+    await render(f);
+    expect(reviews.list(key)).toEqual([]);
+    expect(sent).toHaveLength(1);
   });
 
   it("in the deck: the chat draws no banner, the deck's header gets its facts; a chat tab keeps its banner", async () => {

@@ -55,6 +55,7 @@ import { ChatState } from "./chat-state";
 import { type ChatConnection, type ConsentAnswer, refusalFix } from "./connection";
 import { holdsFocus } from "./focus";
 import { OrreryMarkComponent } from "./mark.component";
+import { type ChatReview, OrreryReviewCardComponent } from "./review-card.component";
 import { chatHead } from "./head";
 import { footerNode } from "./rail";
 import { type ChatTheme, TOKENS_CSS, animTheme, hostTheme, pageTheme } from "./theme";
@@ -82,6 +83,7 @@ function prefersDark(): boolean {
     OrreryMarkComponent,
     OrreryTranscriptItemComponent,
     OrreryUiNodeComponent,
+    OrreryReviewCardComponent,
     OrrIconComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -198,6 +200,16 @@ function prefersDark(): boolean {
           }
           <div class="dockwrap">
             <div class="column">
+              @if (review(); as rv) {
+                <orrery-review-card
+                  [review]="rv"
+                  (edit)="reviewEdit.emit($event)"
+                  (remove)="reviewRemove.emit($event)"
+                  (noteChange)="reviewNote.emit($event)"
+                  (send)="reviewSend.emit($event)"
+                  (discard)="reviewDiscard.emit()"
+                />
+              }
               @if (s.ui(); as doc) {
                 @for (id of notices(); track id) {
                   <orrery-ui-node [doc]="doc" [id]="id" (act)="onAct($event)" (intent)="onIntent($event)" />
@@ -430,6 +442,11 @@ export class OrreryChatComponent {
   readonly changesView = input(false, { transform: booleanAttribute });
   /** Where else the session is open, for the phone's meta line (`also in narut-desktop`). */
   readonly alsoIn = input<string | null>(null);
+  /**
+   * The host's review queue (Agent mode, App-00 `rv.has`): drawn as the review card above the composer
+   * while it holds a comment. The chat keeps no queue; the host answers the five `review*` outputs.
+   */
+  readonly review = input<ChatReview | null>(null);
 
   /** The state this chat draws, so a rail can share it. */
   readonly ready = output<ChatState>();
@@ -442,6 +459,16 @@ export class OrreryChatComponent {
    * resend put it back in the composer; Retry sent the turn's message again.
    */
   readonly messageAction = output<MessageAction>();
+  /** The review card: a comment's text was edited. */
+  readonly reviewEdit = output<{ id: string; text: string }>();
+  /** The review card: a comment was removed from the queue. */
+  readonly reviewRemove = output<string>();
+  /** The review card: the overall note was edited. */
+  readonly reviewNote = output<string>();
+  /** The review card: `Send review to <agent>`, with the overall note as typed. */
+  readonly reviewSend = output<string>();
+  /** The review card: `Discard`. */
+  readonly reviewDiscard = output<void>();
   /** The phone's `/` button: the host shows the commands (a sheet); `pick` puts one in the composer. */
   readonly commandsRequest = output<{ commands: { name: string; summary: string }[]; pick: (name: string) => void }>();
 
