@@ -36,6 +36,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const r = spawnSync(cmd, args, { cwd, env, stdio: "inherit", shell: process.platform === "win32" });
     if (r.status !== 0) process.exit(r.status ?? 1);
   };
-  run("cargo", ["build", "-p", "orrery-cli"], REPO);
+  // The same providers a release carries (harness-release.yml FEATURES), so the dev picker offers them.
+  run("cargo", ["build", "-p", "orrery-cli", "--features", "providers"], REPO);
   run("pnpm", ["exec", "tauri", "dev", "--config", "src-tauri/tauri.dev.conf.json", ...process.argv.slice(2)], ADE);
 }
