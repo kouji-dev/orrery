@@ -7,6 +7,14 @@
 //! acknowledges each (`POST /node/commands/:id/ack`). A node that missed the
 //! hint sees `pending_commands` in its next heartbeat answer.
 //!
+//! `install_extension {source}` is "Install from a source" (plan 03): the node
+//! runs its own `orrery install <source>`, marks the command `running` with
+//! its first line of output (`POST /node/commands/:id/progress`), posts the
+//! rest as it comes, and acknowledges with its fresh extension inventory. The
+//! web app reads it back with `GET /machines/:id/commands/:cid`. The relay
+//! still carries only the wake hint; the source and the output never go
+//! through it (platform invariant 5).
+//!
 //! A start's first message is the person's words: it is sealed by the vault
 //! (the account's data key, bound to the command id), handed only to the
 //! node, and erased when the node acknowledges or the command expires.
@@ -43,8 +51,20 @@ pub fn expire(conn: &Connection, machine_id: &str, now: i64) -> rusqlite::Result
          WHERE machine_id = ?1 AND state = 'pending' AND created_at <= ?3",
         params![machine_id, now, now - COMMAND_TTL],
     )?;
+    conn.execute(
+        "UPDATE node_commands SET state = 'failed',
+           failure = 'the install did not finish in time: see `orrery ext list` on the machine', acked_at = ?2
+         WHERE machine_id = ?1 AND state = 'running' AND started_at <= ?3",
+        params![machine_id, now, now - INSTALL_TTL],
+    )?;
     Ok(())
 }
+
+/// How long a started install may run before it is called failed.
+pub const INSTALL_TTL: i64 = 900;
+/// Lines of an install's output kept for the web app, and their length.
+const MAX_PROGRESS_LINES: usize = 200;
+const MAX_PROGRESS_LINE: usize = 500;
 
 /// The machine, if it is the account's: `(presence, kind)`.
 fn machine_state(
@@ -381,6 +401,200 @@ pub async fn restart(
     ))
 }
 
+/// A source `orrery install` takes: a path, a git URL, a registry name. Never
+/// an option, and never a URL carrying credentials (platform invariant 2: the
+/// source is stored and shown back, so a token in it would leak).
+fn source_arg(v: &str) -> ApiResult<String> {
+    let t = bounded("source", v, 512)?;
+    if t.starts_with('-') {
+        return Err(ApiError::bad_request(
+            "bad_source",
+            "`source` must be a path, a git URL or a registry name, not start with `-`",
+        ));
+    }
+    if let Some((_, rest)) = t.split_once("://") {
+        let authority = rest.split('/').next().unwrap_or_default();
+        if authority.contains('@') {
+            return Err(ApiError::bad_request(
+                "source_has_credentials",
+                "the source carries credentials (`user:token@`): drop them and let the machine's git \
+                 credential helper (or SSH key) sign in, so no secret is stored with the install",
+            ));
+        }
+    }
+    Ok(t)
+}
+
+#[derive(Deserialize)]
+pub struct Install {
+    source: String,
+}
+
+/// `POST /machines/:id/extensions/install {source}`: the node runs
+/// `orrery install <source>`. 202 with the command's id; read it back with
+/// `GET /machines/:id/commands/:cid`.
+pub async fn install_extension(
+    State(state): State<AppState>,
+    User(p): User,
+    Path(id): Path<String>,
+    Json(b): Json<Install>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let source = source_arg(&b.source)?;
+    let now = state.now();
+    let cid = new_id();
+    let (acct, mid, c2, src) = (
+        p.account_id.clone(),
+        id.clone(),
+        cid.clone(),
+        source.clone(),
+    );
+    state
+        .db
+        .call(move |c| {
+            let (presence, _) = machine_state(c, &acct, &mid, now)?;
+            if presence == "offline" {
+                return Err(ApiError::conflict(
+                    "machine_offline",
+                    "that machine is offline: start `orrery node` on it (or power the instance on), then install",
+                ));
+            }
+            c.execute(
+                "INSERT INTO node_commands (id, account_id, machine_id, kind, args, state, created_at)
+                 VALUES (?1, ?2, ?3, 'install_extension', ?4, 'pending', ?5)",
+                params![c2, acct, mid, json!({ "source": src }).to_string(), now],
+            )?;
+            Ok(())
+        })
+        .await?;
+    let woken = state.svc.relay.hint(&id, "commands").await.is_ok();
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({
+            "id": cid,
+            "machine_id": id,
+            "kind": "install_extension",
+            "source": source,
+            "state": "pending",
+            // false: the relay could not reach the node now; it installs at the next heartbeat.
+            "woken": woken,
+        })),
+    ))
+}
+
+/// `GET /machines/:id/commands/:cid`: where a command is, with the output the
+/// node posted so far (an install's lines) and why it failed.
+pub async fn command_status(
+    State(state): State<AppState>,
+    User(p): User,
+    Path((machine_id, cid)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let now = state.now();
+    state
+        .db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            machine_state(&tx, &p.account_id, &machine_id, now)?;
+            expire(&tx, &machine_id, now)?;
+            type Row = (
+                String,
+                String,
+                String,
+                Option<String>,
+                String,
+                i64,
+                Option<i64>,
+                Option<i64>,
+            );
+            let row: Option<Row> = tx
+                .query_row(
+                    "SELECT kind, args, state, failure, progress, created_at, started_at, acked_at
+                     FROM node_commands WHERE id = ?1 AND machine_id = ?2 AND account_id = ?3",
+                    params![cid, machine_id, p.account_id],
+                    |r| {
+                        Ok((
+                            r.get(0)?,
+                            r.get(1)?,
+                            r.get(2)?,
+                            r.get(3)?,
+                            r.get(4)?,
+                            r.get(5)?,
+                            r.get(6)?,
+                            r.get(7)?,
+                        ))
+                    },
+                )
+                .optional()?;
+            tx.commit()?;
+            let (kind, args, st, failure, progress, created, started, acked) =
+                row.ok_or_else(|| ApiError::not_found("command"))?;
+            Ok(Json(json!({
+                "id": cid,
+                "machine_id": machine_id,
+                "kind": kind,
+                "args": serde_json::from_str::<Value>(&args).unwrap_or(json!({})),
+                "state": st,
+                "failure": failure,
+                "progress": serde_json::from_str::<Value>(&progress).unwrap_or(json!([])),
+                "created_at": created,
+                "started_at": started,
+                "done_at": acked,
+            })))
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+pub struct Progress {
+    #[serde(default)]
+    lines: Vec<String>,
+}
+
+/// `POST /node/commands/:id/progress {lines}`: the node started the command
+/// (it turns `running`, so a later fetch does not hand it out again) and
+/// these are the next lines of its output. The last 200 are kept.
+pub async fn node_progress(
+    State(state): State<AppState>,
+    node: NodeAuth,
+    Path(id): Path<String>,
+    Json(b): Json<Progress>,
+) -> ApiResult<Json<Value>> {
+    let now = state.now();
+    state
+        .db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            let held: Option<(String, String)> = tx
+                .query_row(
+                    "SELECT state, progress FROM node_commands
+                     WHERE id = ?1 AND machine_id = ?2 AND state IN ('pending', 'running')",
+                    params![id, node.machine_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let Some((_, progress)) = held else {
+                return Err(ApiError::not_found("pending or running command"));
+            };
+            let mut lines: Vec<String> = serde_json::from_str(&progress).unwrap_or_default();
+            lines.extend(b.lines.into_iter().map(|l| {
+                l.chars()
+                    .filter(|ch| !ch.is_control() || *ch == '\t')
+                    .take(MAX_PROGRESS_LINE)
+                    .collect::<String>()
+            }));
+            if lines.len() > MAX_PROGRESS_LINES {
+                lines.drain(..lines.len() - MAX_PROGRESS_LINES);
+            }
+            tx.execute(
+                "UPDATE node_commands SET state = 'running', progress = ?1, started_at = COALESCE(started_at, ?2)
+                 WHERE id = ?3",
+                params![serde_json::to_string(&lines)?, now, id],
+            )?;
+            tx.commit()?;
+            Ok(Json(json!({ "id": id, "state": "running", "lines": lines.len() })))
+        })
+        .await
+}
+
 /// The node's pending commands, a start's first message opened for it.
 pub async fn node_commands(
     State(state): State<AppState>,
@@ -465,6 +679,9 @@ pub struct Ack {
     error: Option<String>,
     /// A `logs` command's answer: the lines after its `since`.
     logs: Option<super::observe::LogBatch>,
+    /// An install's answer: the node's inventory after it, so the machine's
+    /// extension list shows what landed without waiting for a heartbeat.
+    extensions: Option<Vec<super::machines::ExtensionReport>>,
 }
 
 fn ok() -> bool {
@@ -486,13 +703,15 @@ pub async fn node_ack(
             .take(500)
             .collect::<String>()
     });
+    let extensions = super::machines::extensions_json(&b.extensions)?;
     state
         .db
         .call(move |c| {
             let tx = c.transaction()?;
             let row: Option<(String, Option<String>)> = tx
                 .query_row(
-                    "SELECT kind, session_id FROM node_commands WHERE id = ?1 AND machine_id = ?2 AND state = 'pending'",
+                    "SELECT kind, session_id FROM node_commands WHERE id = ?1 AND machine_id = ?2
+                       AND state IN ('pending', 'running')",
                     params![id, node.machine_id],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
@@ -531,6 +750,12 @@ pub async fn node_ack(
             if let (true, Some(s), Some(batch), None) = (kind == "logs", &session_id, &b.logs, &failure) {
                 super::observe::store_logs(&tx, &node.machine_id, s, batch)?;
             }
+            if let (Some(ext), "install_extension") = (&extensions, kind.as_str()) {
+                tx.execute(
+                    "UPDATE machines SET extensions = ?1 WHERE id = ?2",
+                    params![ext, node.machine_id],
+                )?;
+            }
             if kind == "restart" && failure.is_none() {
                 tx.execute("UPDATE machines SET uptime_s = 0 WHERE id = ?1", [&node.machine_id])?;
             }
@@ -542,7 +767,31 @@ pub async fn node_ack(
 
 #[cfg(test)]
 mod tests {
-    use super::{branch_name, repo_arg};
+    use super::{branch_name, repo_arg, source_arg};
+
+    #[test]
+    fn an_install_source_is_never_an_option_nor_carries_credentials() {
+        for ok in [
+            "./ext/buildgraph",
+            "C:\\work\\my ext",
+            "buildgraph",
+            "https://github.com/acme/ext.git",
+            "git@github.com:acme/ext.git",
+            "https://github.com/acme/ext@v1.2.0",
+        ] {
+            assert!(source_arg(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "",
+            "--yes",
+            "-x",
+            "https://user:ghp_secret@github.com/acme/ext.git",
+            "https://ghp_secret@github.com/acme/ext.git",
+            "a\nb",
+        ] {
+            assert!(source_arg(bad).is_err(), "{bad:?}");
+        }
+    }
 
     #[test]
     fn repo_and_branch_are_never_git_options() {

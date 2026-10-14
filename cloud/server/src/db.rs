@@ -37,6 +37,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0008_session_hibernated",
         include_str!("../migrations/0008_session_hibernated.sql"),
     ),
+    (
+        "0009_install_extension",
+        include_str!("../migrations/0009_install_extension.sql"),
+    ),
 ];
 
 #[derive(Clone)]

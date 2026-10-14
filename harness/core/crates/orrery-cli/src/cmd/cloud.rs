@@ -26,7 +26,10 @@
 //! `/node/config` at start, every 5 min and when the relay hints, merging it
 //! into the user layer (`~/.orrery/config.toml`). A node token the cloud
 //! refuses is traded for a fresh one with a signature by the node's key
-//! (`/node/auth`).
+//! (`/node/auth`). It runs what the cloud queued (`/node/commands`): a
+//! session's start and stop, a restart, a session's log, and "Install from a
+//! source" — its own `orrery install <source>`, the output posted as it comes
+//! (`/node/commands/:id/progress`), the inventory after it in the ack.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -655,6 +658,7 @@ pub fn start(
     sessions: Arc<Sessions>,
     tick: Duration,
     extensions: Vec<ExtensionReport>,
+    install: NodeInstall,
 ) -> Option<Joined> {
     let enrolment = node_cloud(dir)?;
     let key = match NodeKey::load_or_create(dir) {
@@ -669,6 +673,11 @@ pub fn start(
     let fetch_now = Arc::new(tokio::sync::Notify::new());
     let commands_now = Arc::new(tokio::sync::Notify::new());
     let dir = dir.to_path_buf();
+    let installs = Arc::new(Installs {
+        node: install,
+        extensions: Arc::new(Mutex::new(extensions)),
+        running: Mutex::default(),
+    });
 
     let renew = {
         let (cloud, key, dir, machine) = (
@@ -713,16 +722,17 @@ pub fn start(
     });
 
     let commands = {
-        let (cloud, token, sessions, commands_now) = (
+        let (cloud, token, sessions, commands_now, installs) = (
             cloud.clone(),
             Arc::clone(&token),
             Arc::clone(&sessions),
             Arc::clone(&commands_now),
+            Arc::clone(&installs),
         );
         tokio::spawn(async move {
             loop {
                 let held = token.lock().expect("token").clone();
-                run_commands(&cloud, &held, &sessions).await;
+                run_commands(&cloud, &held, &sessions, &installs).await;
                 tokio::select! {
                     () = tokio::time::sleep(CONFIG_REFRESH) => {}
                     () = commands_now.notified() => {}
@@ -733,6 +743,7 @@ pub fn start(
     let heartbeat = {
         let (cloud, token, renew) = (cloud.clone(), Arc::clone(&token), renew.clone());
         let commands_now = Arc::clone(&commands_now);
+        let inventory = Arc::clone(&installs.extensions);
         tokio::spawn(async move {
             // Every HEARTBEAT, and at once when a session's state changes
             // (a consent opens: the machine shows `needs` now, not in 30 s).
@@ -783,6 +794,7 @@ pub fn start(
                     // The numbers ride along, but only a change of state
                     // makes a heartbeat early (CPU moves every sample).
                     let full = with_activity(reports.clone(), activity);
+                    let extensions = inventory.lock().expect("inventory").clone();
                     let answered = cloud.heartbeat(&held, &full, &extensions).await;
                     // A node that missed a hint learns from the heartbeat's answer.
                     if let Ok(answer) = &answered
@@ -835,6 +847,226 @@ pub fn start(
     })
 }
 
+/// How an `install_extension` runs on this node: this binary, with the
+/// global flags the node itself runs with, so the install lands in the layers
+/// the node reads.
+#[derive(Clone, Debug)]
+pub struct NodeInstall {
+    /// This `orrery` binary.
+    pub exe: PathBuf,
+    /// The node's workspace (the install's working directory, and where the
+    /// inventory is read again).
+    pub workspace: PathBuf,
+    /// `--state-dir`, when the node has one.
+    pub state_dir: Option<PathBuf>,
+    /// `--profile`, when the node has one.
+    pub profile: Option<String>,
+}
+
+impl NodeInstall {
+    /// From the node's own flags.
+    #[must_use]
+    pub fn of(cli: &Cli) -> Self {
+        Self {
+            exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("orrery")),
+            workspace: cli
+                .workspace
+                .clone()
+                .or_else(|| std::env::current_dir().ok())
+                .unwrap_or_else(|| PathBuf::from(".")),
+            state_dir: cli.state_dir.clone(),
+            profile: cli.profile.clone(),
+        }
+    }
+
+    /// `orrery [--workspace W] [--state-dir S] [--profile P] install <source>`.
+    /// No `--yes`: nothing is granted without the person on the machine
+    /// (platform invariant 3); requests are denied by default, as for any
+    /// `orrery install` without a terminal, and the output says how to grant
+    /// them.
+    #[must_use]
+    pub fn args(&self, source: &str) -> Vec<String> {
+        let mut out = vec![
+            "--workspace".to_owned(),
+            self.workspace.display().to_string(),
+        ];
+        if let Some(s) = &self.state_dir {
+            out.extend(["--state-dir".to_owned(), s.display().to_string()]);
+        }
+        if let Some(p) = &self.profile {
+            out.extend(["--profile".to_owned(), p.clone()]);
+        }
+        out.extend(["install".to_owned(), source.to_owned()]);
+        out
+    }
+}
+
+/// The node's installs: how to run one, the inventory its heartbeat sends,
+/// and the commands running now.
+pub struct Installs {
+    node: NodeInstall,
+    extensions: Arc<Mutex<Vec<ExtensionReport>>>,
+    running: Mutex<std::collections::HashSet<String>>,
+}
+
+/// How long an install may run on the node (the cloud calls it failed after
+/// 15 minutes).
+const INSTALL_LIMIT: Duration = Duration::from_secs(14 * 60);
+
+/// A line of `orrery install`'s output, without colour codes.
+fn plain(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\u{1b}' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for c in chars.by_ref() {
+                    if c.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+    out.trim_end().to_owned()
+}
+
+/// "Install from a source": run `orrery install <source>` here, post its
+/// output as it comes, and acknowledge with the result and the inventory
+/// after it. The command is marked running first, so it is not handed out
+/// again.
+async fn install_extension(
+    cloud: Cloud,
+    token: String,
+    id: String,
+    source: String,
+    installs: Arc<Installs>,
+) {
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    let args = installs.node.args(&source);
+    if let Err(e) = cloud
+        .node_progress(&token, &id, &[format!("orrery install {source}")])
+        .await
+    {
+        tracing::warn!(command = %id, error = %e, "could not mark the install started");
+    }
+    tracing::info!(command = %id, %source, "install from the cloud");
+    let mut cmd = tokio::process::Command::new(&installs.node.exe);
+    cmd.args(&args)
+        .current_dir(&installs.node.workspace)
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    let failed: Option<String> = match cmd.spawn() {
+        Err(e) => Some(format!(
+            "could not run `orrery install` on the machine: {e}"
+        )),
+        Ok(mut child) => {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(bool, String)>();
+            if let Some(out) = child.stdout.take() {
+                let tx = tx.clone();
+                tokio::spawn(async move {
+                    let mut lines = BufReader::new(out).lines();
+                    while let Ok(Some(l)) = lines.next_line().await {
+                        let _ = tx.send((false, plain(&l)));
+                    }
+                });
+            }
+            if let Some(err) = child.stderr.take() {
+                let tx = tx.clone();
+                tokio::spawn(async move {
+                    let mut lines = BufReader::new(err).lines();
+                    while let Ok(Some(l)) = lines.next_line().await {
+                        let _ = tx.send((true, plain(&l)));
+                    }
+                });
+            }
+            drop(tx);
+            // The output, posted in batches; stderr kept for the reason.
+            let forward = async {
+                let mut errors: Vec<String> = Vec::new();
+                let mut batch: Vec<String> = Vec::new();
+                loop {
+                    tokio::select! {
+                        line = rx.recv() => match line {
+                            Some((is_err, l)) => {
+                                if l.trim().is_empty() {
+                                    continue;
+                                }
+                                if is_err {
+                                    errors.push(l.clone());
+                                }
+                                batch.push(l);
+                            }
+                            None => break,
+                        },
+                        () = tokio::time::sleep(Duration::from_millis(300)), if !batch.is_empty() => {
+                            let _ = cloud.node_progress(&token, &id, &batch).await;
+                            batch.clear();
+                        }
+                    }
+                }
+                if !batch.is_empty() {
+                    let _ = cloud.node_progress(&token, &id, &batch).await;
+                }
+                errors
+            };
+            match tokio::time::timeout(INSTALL_LIMIT, async { tokio::join!(child.wait(), forward) })
+                .await
+            {
+                Err(_) => Some(format!(
+                    "`orrery install {source}` ran past {} minutes and was stopped",
+                    INSTALL_LIMIT.as_secs() / 60
+                )),
+                Ok((Err(e), _)) => Some(format!("`orrery install` did not finish: {e}")),
+                Ok((Ok(status), _)) if status.success() => None,
+                Ok((Ok(status), errors)) => {
+                    let why = errors
+                        .iter()
+                        .rev()
+                        .take(6)
+                        .rev()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    Some(if why.is_empty() {
+                        format!("`orrery install {source}` failed ({status})")
+                    } else {
+                        why
+                    })
+                }
+            }
+        }
+    };
+    // What the node has now, for the ack and every heartbeat after it.
+    let (workspace, profile) = (
+        installs.node.workspace.clone(),
+        installs.node.profile.clone(),
+    );
+    let now = tokio::task::spawn_blocking(move || {
+        crate::cmd::ext::inventory_at(&workspace, profile.as_deref())
+    })
+    .await
+    .unwrap_or_default();
+    if !now.is_empty() {
+        *installs.extensions.lock().expect("inventory") = now.clone();
+    }
+    if let Err(e) = cloud
+        .node_ack_install(&token, &id, failed.as_deref(), &now)
+        .await
+    {
+        tracing::warn!(command = %id, error = %e, "could not acknowledge an install");
+    }
+    installs.running.lock().expect("installs").remove(&id);
+}
+
 /// Whether a heartbeat's `pending_commands` says there is work: a count, or
 /// a list.
 fn pending(v: &serde_json::Value) -> bool {
@@ -845,7 +1077,12 @@ fn pending(v: &serde_json::Value) -> bool {
 /// 0046 §2): `start_session` is `sessions.new` under the id the cloud gave
 /// it, `stop_session` is `sessions.end`. Each is acknowledged, with the
 /// reason when it failed.
-pub async fn run_commands(cloud: &Cloud, token: &str, sessions: &Arc<Sessions>) {
+pub async fn run_commands(
+    cloud: &Cloud,
+    token: &str,
+    sessions: &Arc<Sessions>,
+    installs: &Arc<Installs>,
+) {
     let list = match cloud.node_commands(token).await {
         Ok(list) => list,
         Err(e) => {
@@ -910,6 +1147,31 @@ pub async fn run_commands(cloud: &Cloud, token: &str, sessions: &Arc<Sessions>) 
                     None => Some(format!("this node holds no session `{s}`")),
                 }
             }
+            Some("install_extension") => match text("source") {
+                None => Some("install_extension names no source".to_owned()),
+                // Never an option to `orrery install` (the cloud refuses one too).
+                Some(source) if source.starts_with('-') => Some(format!(
+                    "`{source}` is not a source: a path, a git URL or a registry name"
+                )),
+                Some(source) => {
+                    // Fetched again while it runs (a hint, a heartbeat): run it once.
+                    if installs
+                        .running
+                        .lock()
+                        .expect("installs")
+                        .insert(id.to_owned())
+                    {
+                        tokio::spawn(install_extension(
+                            cloud.clone(),
+                            token.to_owned(),
+                            id.to_owned(),
+                            source,
+                            Arc::clone(installs),
+                        ));
+                    }
+                    continue;
+                }
+            },
             Some("stop_session") => match session {
                 Some(s) => sessions.end(&s).err(),
                 None => Some("stop_session names no session".to_owned()),

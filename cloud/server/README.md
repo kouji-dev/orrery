@@ -97,8 +97,11 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | GET | `/sessions` | person | session summaries across machines, each with `metrics` |
 | GET | `/sessions/:machine/:session/metrics` | person | turns, tokens, cost, `duration_s`, `idle_s`, the container's CPU and memory, `last_error` (from the heartbeat) |
 | GET | `/sessions/:machine/:session/logs?since=<seq>` | person | the stored log tail (500 lines) after `since`; asks the node for newer lines with a `logs` command (see below) |
-| GET | `/node/commands` | node | pending commands: `start_session` (with `prompt`), `stop_session`, `restart`, `logs {since}` |
-| POST | `/node/commands/:id/ack` `{ok, error?, logs?}` | node | done or why not; a `logs` ack carries `{lines: [{seq, at, level, source, text}]}` |
+| POST | `/machines/:id/extensions/install` `{source}` | person | "Install from a source": 202 `{id, state: "pending", woken}`; the node runs `orrery install <source>` (no `--yes`: capability requests are denied by default). 409 `machine_offline`; 400 `bad_source` (empty, too long, starts with `-`) or `source_has_credentials` (`https://user:token@…`) |
+| GET | `/machines/:id/commands/:cid` | person | a command as it goes: `state` (`pending` → `running` → `done`/`failed`), `failure`, `progress` (the node's last 200 lines); a started install not done in 15 min fails |
+| GET | `/node/commands` | node | pending commands: `start_session` (with `prompt`), `stop_session`, `restart`, `logs {since}`, `install_extension {source}` |
+| POST | `/node/commands/:id/progress` `{lines}` | node | the command started (`running`, no longer handed out) and its next lines of output |
+| POST | `/node/commands/:id/ack` `{ok, error?, logs?, extensions?}` | node | done or why not; a `logs` ack carries `{lines: [{seq, at, level, source, text}]}`; an install's ack carries the node's inventory after it, stored as the machine's `extensions` |
 | GET / PUT | `/config` `{key, value, secret?}` | person | user layer; secrets masked (`••••wxyz`), never returned |
 | DELETE | `/config/keys/:key` | person | |
 | GET / PUT | `/machines/:id/config` | person | machine layer + `merged_toml` (masked) |

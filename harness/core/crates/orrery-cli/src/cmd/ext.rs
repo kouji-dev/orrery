@@ -875,6 +875,34 @@ fn grant_strings(capabilities: &[Capability]) -> Vec<String> {
 /// here and reported by `orrery ext list`.
 #[must_use]
 pub fn inventory(cli: &Cli) -> Vec<orrery_relay::cloud::ExtensionReport> {
+    let resolved = layers::resolve_quietly(cli, cli.profile.as_deref());
+    reports(&resolved.manifest.extensions)
+}
+
+/// The same inventory, read again later by a running node (after an install
+/// from the cloud): the layers of `workspace` as they are on disk now, with
+/// the trust answer already stored. Never asks and never exits: a layer that
+/// no longer parses leaves only the compiled-in bundles.
+#[must_use]
+pub fn inventory_at(
+    workspace: &Path,
+    profile: Option<&str>,
+) -> Vec<orrery_relay::cloud::ExtensionReport> {
+    let mut ctx =
+        orrery_config::StartupCtx::new(orrery_config::ConfigPaths::for_workspace(workspace));
+    if let Some(profile) = profile {
+        ctx = ctx.with_profile(profile.to_owned());
+    }
+    match orrery_config::resolve(&ctx) {
+        Ok(resolved) => reports(&resolved.manifest.extensions),
+        Err(e) => {
+            tracing::warn!(error = %e, "the layers do not resolve; reporting the compiled-in extensions only");
+            reports(&[])
+        }
+    }
+}
+
+fn reports(found: &[orrery_config::Discovered]) -> Vec<orrery_relay::cloud::ExtensionReport> {
     let mut out: Vec<orrery_relay::cloud::ExtensionReport> = compiled_in()
         .into_iter()
         .map(|m| orrery_relay::cloud::ExtensionReport {
@@ -883,8 +911,7 @@ pub fn inventory(cli: &Cli) -> Vec<orrery_relay::cloud::ExtensionReport> {
             source: "builtin".to_owned(),
         })
         .collect();
-    let resolved = layers::resolve_quietly(cli, cli.profile.as_deref());
-    for found in &resolved.manifest.extensions {
+    for found in found {
         let file = if found.source.is_dir() {
             found.source.join("orrery.toml")
         } else {

@@ -45,6 +45,8 @@ struct Cloud {
     last_heartbeat: Option<Value>,
     commands: Vec<Value>,
     acks: Vec<(String, Value)>,
+    /// `POST /node/commands/:id/progress`: each command's lines, in order.
+    progress: Vec<(String, String)>,
     /// `instances/join` hands out [`STALE_TOKEN`], which nothing accepts.
     stale_join: bool,
     /// Sign-in challenges handed out and not spent yet.
@@ -134,6 +136,23 @@ async fn node_ack(
     }
     c.lock().unwrap().acks.push((id.clone(), b));
     Json(json!({ "id": id, "state": "done" })).into_response()
+}
+
+async fn node_progress(
+    State(c): State<Shared>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    h: HeaderMap,
+    Json(b): Json<Value>,
+) -> Response {
+    if bearer(&h).as_deref() != Some(NODE_TOKEN) {
+        return api_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    let mut c = c.lock().unwrap();
+    for line in b["lines"].as_array().cloned().unwrap_or_default() {
+        c.progress
+            .push((id.clone(), line.as_str().unwrap_or_default().to_owned()));
+    }
+    Json(json!({ "id": id, "state": "running" })).into_response()
 }
 
 async fn instance_join(State(c): State<Shared>, Json(b): Json<Value>) -> Response {
@@ -287,6 +306,7 @@ async fn cloud_and_relay() -> (String, String, Shared) {
         .route("/node/auth", post(node_auth))
         .route("/node/commands", get(node_commands))
         .route("/node/commands/:id/ack", post(node_ack))
+        .route("/node/commands/:id/progress", post(node_progress))
         .route("/node/config", get(node_config))
         .route("/node/register", post(node_ok))
         .route("/node/heartbeat", post(heartbeat))
@@ -1130,4 +1150,164 @@ async fn a_node_reports_session_metrics_and_answers_logs_commands() {
     let body = ack_of("l-3").await;
     assert_eq!(body["ok"], false, "{body}");
     assert!(body["error"].as_str().unwrap().contains("nobody"), "{body}");
+}
+
+/// "Install from a source" in the cloud (platform plan 03): a queued
+/// `install_extension` runs the node's own `orrery install <source>` with no
+/// terminal and no `--yes` (a capability request is denied by default and
+/// the output says how to grant it), posts the output as it comes, and
+/// acknowledges once with the inventory after it, which the next heartbeat
+/// carries too. A source that is not one fails with the installer's words.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_node_installs_an_extension_the_cloud_queued() {
+    let (_cloud, relay, shared) = cloud_and_relay().await;
+    let (dir, home) = (workspace(), home_with(""));
+    let out = orrery(dir.path(), home.path(), &["node", "join", &relay]).await;
+    assert!(out.status.success(), "{}", said(&out));
+    let mut args = base(dir.path(), &["text-turn.jsonl"]);
+    args.extend(["node".to_owned(), "run".to_owned()]);
+    let mut child = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home.path())
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the node runs");
+    let mut first = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut first)
+        .unwrap();
+    let _node = Node(child);
+    let started = Instant::now();
+    while !shared.lock().unwrap().online || shared.lock().unwrap().heartbeats == 0 {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "it never heartbeat"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    // A package on disk, asking for one capability.
+    let src = tempfile::tempdir().unwrap();
+    let pkg = src.path().join("buildgraph");
+    std::fs::create_dir_all(pkg.join("src")).unwrap();
+    std::fs::write(
+        pkg.join("orrery.toml"),
+        "api = \"orrery-ext/1\"\nruntime = \"native\"\n\n[extension]\nid = \"buildgraph\"\nversion = \"1.2.0\"\n\n[provides]\ntools = [\"build\"]\n\n[requires]\nread = [\"./**\"]\n",
+    )
+    .unwrap();
+    std::fs::write(pkg.join("src/lib.rs"), "// an extension\n").unwrap();
+
+    let queue = |id: &str, source: &str| {
+        shared.lock().unwrap().commands.push(json!({
+            "id": id, "kind": "install_extension", "session_id": null,
+            "args": { "source": source },
+        }));
+    };
+    let hint = || async {
+        let r = reqwest_post(
+            &format!("{relay}/hint"),
+            RELAY_TOKEN,
+            &json!({ "machine_id": MACHINE, "what": "commands" }),
+        )
+        .await;
+        assert!(r.starts_with("HTTP/1.1 2"), "{r}");
+    };
+    let ack_of = |id: &'static str| {
+        let shared = Arc::clone(&shared);
+        async move {
+            let started = Instant::now();
+            loop {
+                if let Some((_, body)) = shared.lock().unwrap().acks.iter().find(|(a, _)| a == id) {
+                    return body.clone();
+                }
+                assert!(
+                    started.elapsed() < Duration::from_secs(60),
+                    "`{id}` was never acknowledged"
+                );
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+    };
+
+    queue("i-1", &pkg.display().to_string());
+    hint().await;
+    // A second wake while it runs does not run it twice.
+    hint().await;
+    let body = ack_of("i-1").await;
+    assert_eq!(body["ok"], json!(true), "{body}");
+    let landed = home
+        .path()
+        .join(".orrery/extensions/buildgraph/orrery.toml");
+    assert!(landed.exists(), "the package is in the user layer");
+    let inventory = body["extensions"].as_array().cloned().unwrap_or_default();
+    assert!(
+        inventory
+            .iter()
+            .any(|e| e["id"] == "buildgraph" && e["version"] == "1.2.0" && e["source"] == "user"),
+        "{body}"
+    );
+    let lines: Vec<String> = shared
+        .lock()
+        .unwrap()
+        .progress
+        .iter()
+        .filter(|(id, _)| id == "i-1")
+        .map(|(_, l)| l.clone())
+        .collect();
+    let text = lines.join("\n");
+    assert!(lines[0].starts_with("orrery install "), "{text}");
+    assert!(text.contains("installed buildgraph 1.2.0"), "{text}");
+    // Nothing granted without the person: denied by default, and how to grant it.
+    assert!(
+        text.contains("denied by default") && text.contains("--yes"),
+        "{text}"
+    );
+    assert!(!text.contains('\u{1b}'), "no colour codes: {text}");
+
+    // The next heartbeat carries it too.
+    let beats = shared.lock().unwrap().heartbeats;
+    let started = Instant::now();
+    loop {
+        let last = shared
+            .lock()
+            .unwrap()
+            .last_heartbeat
+            .clone()
+            .unwrap_or_default();
+        if shared.lock().unwrap().heartbeats > beats
+            && last["extensions"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|e| e["id"] == "buildgraph"))
+        {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(45),
+            "no heartbeat carried the install: {last}"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    // A source that is not one: failed, with the installer's own words.
+    let missing = src.path().join("no-such-package");
+    queue("i-2", &missing.display().to_string());
+    hint().await;
+    let body = ack_of("i-2").await;
+    assert_eq!(body["ok"], json!(false), "{body}");
+    assert!(
+        body["error"].as_str().is_some_and(|e| !e.trim().is_empty()),
+        "{body}"
+    );
+    assert_eq!(
+        shared
+            .lock()
+            .unwrap()
+            .acks
+            .iter()
+            .filter(|(a, _)| a == "i-1")
+            .count(),
+        1,
+        "one install, acknowledged once"
+    );
 }

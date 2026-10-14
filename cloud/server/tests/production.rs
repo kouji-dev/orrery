@@ -304,6 +304,162 @@ async fn start_session_reaches_the_node_and_its_row_waits_for_the_report() {
     assert_eq!(r.status, StatusCode::NOT_FOUND);
 }
 
+/// "Install from a source" (plan 03): queued for the node, woken by the
+/// relay hint, `running` from its first progress line (never handed out
+/// twice), its output and the node's inventory read back by the web app.
+#[tokio::test]
+async fn install_from_a_source_runs_on_the_node_and_reports_back() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "i@example.com").await;
+    let (node, mid) = pair_node(&app, &web, "pc").await;
+    let install = format!("/api/v1/machines/{mid}/extensions/install");
+
+    // Offline: refused with what to do.
+    let r = post(&app, &install, Some(&web), json!({ "source": "./ext" })).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text);
+    assert_eq!(r.body["error"], "machine_offline");
+
+    heartbeat(
+        &app,
+        &node,
+        json!({ "sessions": [], "extensions": [{ "id": "git", "version": "0.1.0" }] }),
+    )
+    .await;
+    // Never an option, never credentials in the source.
+    for (bad, code) in [
+        ("--yes", "bad_source"),
+        (
+            "https://me:ghp_x@github.com/a/b.git",
+            "source_has_credentials",
+        ),
+    ] {
+        let r = post(&app, &install, Some(&web), json!({ "source": bad })).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+        assert_eq!(r.body["error"], code, "{}", r.text);
+    }
+    let r = post(
+        &app,
+        &install,
+        Some(&web),
+        json!({ "source": "./ext/buildgraph" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    assert_eq!(r.body["state"], "pending");
+    assert_eq!(r.body["woken"], true);
+    let cid = r.body["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        app.hint.sent.lock().unwrap().last().unwrap(),
+        &(mid.clone(), "commands".to_string())
+    );
+    let status = format!("/api/v1/machines/{mid}/commands/{cid}");
+
+    // The node fetches it; another account cannot read it.
+    let r = get(&app, "/api/v1/node/commands", Some(&node)).await;
+    let cmd = &r.body["commands"][0];
+    assert_eq!(cmd["kind"], "install_extension");
+    assert_eq!(cmd["args"]["source"], "./ext/buildgraph");
+    let other = sign_in(&app, "o@example.com").await;
+    assert_eq!(
+        get(&app, &status, Some(&other)).await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Its first lines: running, and no longer handed out.
+    let progress = format!("/api/v1/node/commands/{cid}/progress");
+    let r = post(
+        &app,
+        &progress,
+        Some(&node),
+        json!({ "lines": ["installing ./ext/buildgraph"] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let r = get(&app, "/api/v1/node/commands", Some(&node)).await;
+    assert!(
+        r.body["commands"].as_array().unwrap().is_empty(),
+        "{}",
+        r.text
+    );
+    post(
+        &app,
+        &progress,
+        Some(&node),
+        json!({ "lines": ["installed buildgraph 1.2.0 into the user layer"] }),
+    )
+    .await;
+    let r = get(&app, &status, Some(&web)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.body["state"], "running");
+    assert_eq!(r.body["progress"].as_array().unwrap().len(), 2);
+    // A web token cannot post a node's progress.
+    assert_eq!(
+        post(&app, &progress, Some(&web), json!({ "lines": ["x"] }))
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+
+    // Done, with the inventory after it: the machine's list shows it at once.
+    let r = post(
+        &app,
+        &format!("/api/v1/node/commands/{cid}/ack"),
+        Some(&node),
+        json!({ "ok": true, "extensions": [{ "id": "git", "version": "0.1.0", "source": "builtin" }, { "id": "buildgraph", "version": "1.2.0", "source": "user" }] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let r = get(&app, &status, Some(&web)).await;
+    assert_eq!(r.body["state"], "done");
+    assert!(r.body["failure"].is_null());
+    let m = get(&app, &format!("/api/v1/machines/{mid}"), Some(&web)).await;
+    assert_eq!(m.body["extensions"][1]["id"], "buildgraph");
+
+    // A refusal is the node's words.
+    let r = post(&app, &install, Some(&web), json!({ "source": "nope" })).await;
+    let cid = r.body["id"].as_str().unwrap().to_string();
+    post(
+        &app,
+        &format!("/api/v1/node/commands/{cid}/ack"),
+        Some(&node),
+        json!({ "ok": false, "error": "nope: not in the registry index; pass --index <path>" }),
+    )
+    .await;
+    let r = get(
+        &app,
+        &format!("/api/v1/machines/{mid}/commands/{cid}"),
+        Some(&web),
+    )
+    .await;
+    assert_eq!(r.body["state"], "failed");
+    assert!(r.body["failure"].as_str().unwrap().contains("--index"));
+
+    // A started install that never finishes fails by itself.
+    let r = post(&app, &install, Some(&web), json!({ "source": "./slow" })).await;
+    let cid = r.body["id"].as_str().unwrap().to_string();
+    post(
+        &app,
+        &format!("/api/v1/node/commands/{cid}/progress"),
+        Some(&node),
+        json!({ "lines": ["cloning"] }),
+    )
+    .await;
+    app.state.clock.advance(901);
+    let r = get(
+        &app,
+        &format!("/api/v1/machines/{mid}/commands/{cid}"),
+        Some(&web),
+    )
+    .await;
+    assert_eq!(r.body["state"], "failed", "{}", r.text);
+    assert!(
+        r.body["failure"]
+            .as_str()
+            .unwrap()
+            .contains("did not finish")
+    );
+}
+
 #[tokio::test]
 async fn unacknowledged_start_expires_and_fails_its_session() {
     let app = TestApp::new();

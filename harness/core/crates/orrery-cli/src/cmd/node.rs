@@ -1013,7 +1013,13 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
     // keep the configuration fresh. Lives as long as the node.
     let inventory = crate::cmd::ext::inventory(cli);
     let joined = rt.block_on(async {
-        crate::cmd::cloud::start(&dir, Arc::clone(&table), crate::cmd::serve::TICK, inventory)
+        crate::cmd::cloud::start(
+            &dir,
+            Arc::clone(&table),
+            crate::cmd::serve::TICK,
+            inventory,
+            crate::cmd::cloud::NodeInstall::of(cli),
+        )
     });
     let relayed = joined
         .as_ref()

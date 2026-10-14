@@ -204,7 +204,7 @@ pub(crate) fn short(field: &str, v: &Option<String>, max: usize) -> ApiResult<()
 }
 
 /// The node's extension inventory, as stored: `[{id, version, enabled, kind}]`.
-fn extensions_json(ext: &Option<Vec<ExtensionReport>>) -> ApiResult<Option<String>> {
+pub(crate) fn extensions_json(ext: &Option<Vec<ExtensionReport>>) -> ApiResult<Option<String>> {
     let Some(ext) = ext else { return Ok(None) };
     if ext.len() > MAX_EXTENSIONS {
         return Err(ApiError::bad_request(

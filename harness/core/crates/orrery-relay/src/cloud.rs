@@ -586,6 +586,47 @@ impl Cloud {
         .await
     }
 
+    /// `POST /node/commands/<id>/progress`: the command started (it is no
+    /// longer handed out) and these are the next lines of its output.
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn node_progress(
+        &self,
+        node_token: &str,
+        command: &str,
+        lines: &[String],
+    ) -> Result<Value, CloudError> {
+        self.post(
+            &format!("/node/commands/{command}/progress"),
+            Some(node_token),
+            &json!({ "lines": lines }),
+        )
+        .await
+    }
+
+    /// `POST /node/commands/<id>/ack` for an `install_extension`: done (with
+    /// the node's inventory after it), or why not.
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn node_ack_install(
+        &self,
+        node_token: &str,
+        command: &str,
+        error: Option<&str>,
+        extensions: &[ExtensionReport],
+    ) -> Result<Value, CloudError> {
+        self.post(
+            &format!("/node/commands/{command}/ack"),
+            Some(node_token),
+            &json!({ "ok": error.is_none(), "error": error, "extensions": extensions }),
+        )
+        .await
+    }
+
     /// `POST /node/commands/<id>/ack`: done, or why not.
     ///
     /// # Errors

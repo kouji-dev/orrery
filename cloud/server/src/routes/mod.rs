@@ -32,6 +32,12 @@ fn production() -> Router<AppState> {
         .route("/sessions/:machine/:session/metrics", get(observe::metrics))
         .route("/node/commands", get(commands::node_commands))
         .route("/node/commands/:id/ack", post(commands::node_ack))
+        .route("/node/commands/:id/progress", post(commands::node_progress))
+        .route(
+            "/machines/:id/extensions/install",
+            post(commands::install_extension),
+        )
+        .route("/machines/:id/commands/:cid", get(commands::command_status))
         .route("/node/ssh-keys", get(ssh::node_keys))
         .route("/ssh-keys", get(ssh::list).post(ssh::add))
         .route("/ssh-keys/:id", delete(ssh::remove))
