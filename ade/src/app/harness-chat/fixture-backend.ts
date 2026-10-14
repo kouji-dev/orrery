@@ -94,6 +94,9 @@ export interface CloudFixture {
   nodes?: Record<string, { sessions?: NodeSessionRow[]; script?: Frame[]; history?: Record<string, Frame[]>; noSessionsNew?: boolean }>;
 }
 
+/** What a scripted `workspace.commit` answers. */
+export const FIXTURE_COMMIT_SHA = "abc1234def5678";
+
 const CONSENT_REQUEST = "orrery.consent.request";
 const CONSENT_RESOLVED = "orrery.consent.resolved";
 
@@ -159,6 +162,11 @@ export class FixtureNode {
           return null;
         }
         throw new Error(`prompt \`${prompt}\` is already answered (the first answer wins)`);
+      }
+      case "workspace.commit": {
+        // The person's own commit on the session's workspace (decision 0051): answers a sha.
+        if (!String(req["message"] ?? "").trim()) throw new Error("bad_request: a commit needs a message");
+        return { sha: FIXTURE_COMMIT_SHA };
       }
       default:
         return null;
