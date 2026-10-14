@@ -105,7 +105,7 @@ const STEP_LABEL: Record<NewSessionStep, string> = { machine: "Machine", repo: "
                 @if (f.endpoint(); as ep) {
                   <label class="o-field">
                     <span class="o-label">Endpoint{{ ep === 'optional' ? ' (optional)' : '' }} <code class="ns-key">baseUrl</code></span>
-                    <input class="o-input o-input--mono" data-testid="ns-base-url" placeholder="http://localhost:8080/v1" [value]="f.baseUrl()" (input)="f.baseUrl.set($any($event.target).value)" />
+                    <input class="o-input o-input--mono" data-testid="ns-base-url" [placeholder]="f.endpointPlaceholder()" [value]="f.baseUrl()" (input)="f.baseUrl.set($any($event.target).value)" />
                   </label>
                 }
                 @if (f.needsKey()) {

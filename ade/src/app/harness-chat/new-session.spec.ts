@@ -135,6 +135,8 @@ describe("New session", () => {
     flow.kind.set("openai-compat");
     flow.reasoning.set("high");
     expect(flow.endpoint()).toBe("required");
+    // "none needed" (the harness's word), yet some endpoints are keyed: the key stays, optional
+    expect(flow.needsKey()).toBe(true);
     expect(flow.hasReasoning()).toBe(false);
     expect(flow.canSave()).toBe(false);
     flow.baseUrl.set("http://gpu:8000/v1");
@@ -145,6 +147,7 @@ describe("New session", () => {
     flow.kind.set("ollama");
     flow.apiKey.set("ignored");
     expect(flow.needsKey()).toBe(false);
+    expect(flow.endpointPlaceholder()).toBe("http://localhost:11434");
     await flow.saveProvider();
     expect(backend.providerWrites.at(-1)).toMatchObject({ kind: "ollama", apiKey: null });
   });

@@ -70,9 +70,9 @@ function kind(id: string, label: string, reads: string[], key = "none"): Provide
 export const FIXTURE_PROVIDER_KINDS: ProviderKind[] = [
   kind("anthropic", "Anthropic", ["ANTHROPIC_API_KEY"]),
   kind("gemini", "Google Gemini", ["GEMINI_API_KEY"]),
-  kind("ollama", "Ollama, on its own machine", [], "not needed"),
+  kind("ollama", "Ollama, on its own machine", [], "none needed"),
   kind("openai", "OpenAI", ["OPENAI_API_KEY"]),
-  kind("openai-compat", "Any OpenAI-compatible endpoint", []),
+  kind("openai-compat", "Any OpenAI-compatible endpoint", [], "none needed"),
 ];
 
 const NO_HARNESS = "harness_missing: no harness `orrery` found: install the Orrery Harness CLI, or set ORRERY_HARNESS_BIN to its path";

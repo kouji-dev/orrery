@@ -39,6 +39,7 @@ export const REASONING_LEVELS = ["off", "low", "medium", "high"] as const;
 const NO_REASONING = new Set(["openai-compat", "vllm", "fixture"]);
 /** Provider kinds that take an endpoint (`baseUrl`): required, or optional (a local default). */
 const ENDPOINT: Record<string, "required" | "optional"> = { "openai-compat": "required", vllm: "required", ollama: "optional" };
+const ENDPOINT_HINT: Record<string, string> = { ollama: "http://localhost:11434", vllm: "http://localhost:8000/v1" };
 /** What each kind's model field suggests. Free text: the harness takes any id the provider serves. */
 const MODEL_HINT: Record<string, string> = {
   anthropic: "claude-sonnet-4-5",
@@ -175,10 +176,14 @@ export class NewSessionFlow {
   readonly steps = computed<NewSessionStep[]>(() => (this.needsProvider() ? ["machine", "repo", "provider", "prompt"] : ["machine", "repo", "prompt"]));
   readonly kinds = computed<ProviderKind[]>(() => this.providers()?.kinds ?? []);
   readonly picked = computed(() => this.kinds().find((k) => k.id === this.kind()) ?? null);
+  /** A key field: unless the harness says the provider needs none (`orrery providers`: "none needed");
+   *  an OpenAI-compatible endpoint keeps an optional one, since some are keyed. */
   readonly needsKey = computed(() => {
     const k = this.picked();
-    return !!k && k.key !== "not needed";
+    return !!k && (!/^n(one|ot) needed$/.test(k.key) || k.kind === "openai-compat");
   });
+  /** The endpoint field's example, for the provider picked. */
+  readonly endpointPlaceholder = computed(() => ENDPOINT_HINT[this.picked()?.kind ?? ""] ?? "http://localhost:8080/v1");
   readonly endpoint = computed(() => ENDPOINT[this.picked()?.kind ?? ""] ?? null);
   readonly hasReasoning = computed(() => !NO_REASONING.has(this.picked()?.kind ?? ""));
   readonly keyPlaceholder = computed(() => {
