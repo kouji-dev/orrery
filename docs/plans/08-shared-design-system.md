@@ -143,7 +143,9 @@ Decisions taken without the owner:
 - The ADE keeps its 6 Settings sections; T06 was rebuilt from them.
 - In IDE mode, Ctrl+Enter / Ctrl+Shift+K open the Commit / Push dialogs.
 
-Open (nothing in the code to build on):
+Formerly open, now built:
+- [x] Extension download Cancel (a98cd3d) and "orchestrator: healthy" (fefeb8a: agent runtime + job object).
+- [x] Status bar right in T00 order (d6c6df9, 5ce36b5).
 - [x] Attach a file — built (harness decision 0050): composer button, chips, AG-UI content parts the kernel resolves; `orrery run --attach`.
 - [x] Cloud "Install from a source" — built (plan 03): primary, runs `orrery install <source>` on the selected node through its command channel; progress, error and success on the page; off with the reason when the machine is offline.
 - [x] Reasoning effort in Cloud Agent defaults — built (harness decision 0049): `providers.<id>.reasoning`.
@@ -152,6 +154,8 @@ Since: Cloud Agent defaults (`providers.default`, `providers.<id>.model`); platf
 (Landing-05, canvas v81); landing, Ink and ratatui read `ui/styles` directly, no committed copies
 (`gen-palette.mjs` removed); `cargo clippy -p orrery-ade -D warnings` clean; tray verified in the
 debug ADE; Cloud `real-stack.spec.ts` 3/3.
+
+Gap list: 0 open. Not in scope of this plan: attaching a file from the TUI (`run --attach` and `turn.submit` cover the CLI).
 
 ## §8 · Execution: agent tree (max 3 parents × max 2 children)
 
