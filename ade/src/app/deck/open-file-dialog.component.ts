@@ -93,7 +93,7 @@ export function browseRows(paths: readonly string[], changed: ReadonlyMap<string
   styles: [
     `
       .of-sub { font-size: var(--fs-meta); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; }
-      .of-body { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: min(66vh, 600px); margin: -14px -18px; border-top: 1px solid var(--hair); }
+      .of-body { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: min(66vh, 600px); margin: round(calc(-14px * var(--density)), 1px) round(calc(-18px * var(--density)), 1px); border-top: 1px solid var(--hair); }
       .of-list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--hair); }
       .of-filter { padding: var(--sp-4); flex: none; }
       .of-list > orr-filetree { flex: 1; min-height: 0; }

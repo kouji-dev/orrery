@@ -59,7 +59,7 @@ const READ_AHEAD = 3;
       :host { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
       :host([data-state="collapsed"]) { display: none; }
       orr-changes-panel { flex: 1; }
-      .dc-wt { display: inline-flex; align-items: center; gap: var(--sp-3); min-width: 0; height: var(--ctl-h-sm); padding: 0 var(--sp-3) 0 7px; border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--panel-2); color: var(--ink-2); font: var(--fs-badge) var(--font-mono); cursor: pointer; }
+      .dc-wt { display: inline-flex; align-items: center; gap: var(--sp-3); min-width: 0; height: var(--ctl-h-sm); padding: 0 var(--sp-3) 0 round(calc(7px * var(--density)), 1px); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--panel-2); color: var(--ink-2); font: var(--fs-badge) var(--font-mono); cursor: pointer; }
       .dc-wt:hover:not(:disabled) { border-color: var(--hair-2); color: var(--ink); }
       .dc-wt:disabled { cursor: default; }
       .dc-wt:focus-visible { outline: none; box-shadow: var(--ui-ring); }

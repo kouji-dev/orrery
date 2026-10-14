@@ -208,7 +208,7 @@ import { DeckService } from "./deck.service";
       .deck-link[data-state="disconnected"], .deck-link[data-state="refused"], .deck-setup[data-failed] { color: var(--sem-del); }
       .deck-setup { color: var(--st-running); }
       .deck-tools { display: flex; align-items: center; gap: var(--sp-4); height: round(calc(34px * var(--density)), 1px); padding: 0 var(--sp-6); background: var(--panel); border-bottom: 1px solid var(--hair); flex: none; overflow: hidden; }
-      .deck-tool { padding: 0 7px; gap: 5px; }
+      .deck-tool { padding: 0 round(calc(7px * var(--density)), 1px); gap: round(calc(5px * var(--density)), 1px); }
       .deck-tool:disabled { opacity: 0.4; cursor: default; }
       .deck-count { display: inline-flex; align-items: center; padding: 1px var(--sp-2); border: 1px solid var(--hair); border-radius: 4px; color: var(--ink-3); font: var(--fs-micro) / 1 var(--font-mono); }
       .deck-sep { width: 1px; height: var(--sp-7); background: var(--hair); flex: none; }
