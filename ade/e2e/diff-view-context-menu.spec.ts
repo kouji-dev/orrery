@@ -127,7 +127,7 @@ test("a folder row scopes the create INSIDE it", async ({ page }) => {
 test("empty space below the rows is the worktree root — creates only", async ({ page }) => {
   await openDiff(page, "flat");
   // the listing's own padding, well below the last row
-  const list = page.locator("app-diff-view .scroll-y").first();
+  const list = page.locator("app-diff-view .o-changes__list");
   const box = (await list.boundingBox())!;
   await list.click({ button: "right", position: { x: 40, y: box.height - 4 } });
 

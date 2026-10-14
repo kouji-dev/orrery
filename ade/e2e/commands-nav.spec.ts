@@ -134,7 +134,8 @@ test("Ctrl+K and Shift Shift open Search Everywhere; Ctrl+Shift+P shows all comm
 const tokens = `(() => {
   const p = document.createElement("div");
   p.style.background = "var(--panel)";
-  p.style.borderColor = "var(--hair)";
+  // .o-palette's edge is the stronger hairline (@orrery/styles kouji.css)
+  p.style.borderColor = "var(--hair-2)";
   document.body.appendChild(p);
   const cs = getComputedStyle(p);
   const v = { panel: cs.backgroundColor, hair: cs.borderTopColor };
@@ -213,12 +214,13 @@ test("Search Everywhere: Actions default; Files is lazy, grouped PER WORKTREE wi
   await expect(se.locator("input")).toBeVisible();
 
   // Actions first + default (design commands.jsx); no "All" tab anymore
-  await expect(se.getByRole("button", { name: /^Actions/ })).toBeVisible();
-  await expect(se.getByRole("button", { name: /^All/ })).toHaveCount(0);
+  // the type switch is an .o-tabs tablist (role=tab), Actions selected
+  await expect(se.getByRole("tab", { name: /^Actions/ })).toHaveAttribute("aria-selected", "true");
+  await expect(se.getByRole("tab", { name: /^All/ })).toHaveCount(0);
   await expect(se).toContainText("Show All Commands"); // commands render with no query
 
   // Files is LAZY: blank until the first character is typed
-  await se.getByRole("button", { name: /^Files/ }).click();
+  await se.getByRole("tab", { name: /^Files/ }).click();
   await expect(se).toContainText("start typing to search files");
 
   // seed the LIVE component's corpora directly (signal write — no close/reopen

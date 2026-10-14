@@ -49,7 +49,9 @@ async function openSpawn(page: Page): Promise<void> {
   await page.evaluate(seed);
   await page.evaluate(bar(`.ui.openSpawn(null)`));
   await page.waitForSelector("app-spawn-modal", { state: "attached" });
-  await expect(page.getByRole("heading", { name: "Spawn agent" })).toBeVisible();
+  // orr-dialog-shell titles the dialog with a span (.o-dialog__title), not a heading
+  await expect(page.getByRole("dialog", { name: "Spawn agent" }).locator(".o-dialog__title")).toHaveText("Spawn agent");
+  await expect(page.locator("app-spawn-modal .o-dialog__title")).toBeVisible();
 }
 
 /** The four pickers in template order: project, branch, ticket, model. */

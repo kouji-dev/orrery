@@ -50,7 +50,8 @@ test("closing a workspace tab with unsaved edits raises the guard dialog", async
 
   // the workspace tab's × → dialog, not a silent close
   await page.locator("app-top-bar .tab-x").click();
-  const card = page.locator(".tcg-card");
+  // the guard is an o-dialog alertdialog now (was .tcg-card)
+  const card = page.getByRole("alertdialog", { name: "Unsaved changes" });
   await expect(card).toBeVisible();
   await expect(card).toContainText("src/demo.ts");
 
@@ -59,7 +60,7 @@ test("closing a workspace tab with unsaved edits raises the guard dialog", async
   await expect(page.locator("app-top-bar .tab-x")).toHaveCount(1); // tab survived
 
   await page.locator("app-top-bar .tab-x").click();
-  await page.locator(".tcg-card").getByRole("button", { name: "Discard all" }).click();
+  await card.getByRole("button", { name: "Discard all" }).click();
   await expect(page.locator("app-top-bar .tab-x")).toHaveCount(0); // tab closed
 });
 
