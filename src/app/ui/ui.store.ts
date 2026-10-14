@@ -589,4 +589,6 @@ export class UiStore {
   closeDeleteWorktree() {
     this.deletingWorktree.set(null);
   }
+  /** "Send feedback" dialog, opened from the status bar. */
+  readonly feedbackOpen = signal(false);
 }
