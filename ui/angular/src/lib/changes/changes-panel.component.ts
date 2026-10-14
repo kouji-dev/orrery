@@ -99,10 +99,12 @@ export function nextChangesState(s: ChangesState): ChangesState {
               <span class="orr-cp__path" [attr.title]="f.path">{{ f.path }}</span>
               <orr-addel [add]="stat().add" [del]="stat().del" />
               <kj-button kjVariant="ghost" kjSize="sm" (click)="openExpand()">Expand<orr-kbd keys="E" [inline]="true" /></kj-button>
-              <kj-button kjVariant="ghost" kjSize="sm" (click)="openFile.emit(f.path)">Open file</kj-button>
+              @if (openable()) {
+                <kj-button kjVariant="ghost" kjSize="sm" (click)="openFile.emit(f.path)">Open file</kj-button>
+              }
             </div>
             <orr-diff [lines]="f.lines" [file]="f.path" [fileHead]="false" [(current)]="currentChange" [commentable]="commentable()"
-              [notes]="notesFor(f.path)" (comment)="comment.emit($event)" />
+              [notes]="notesFor(f.path)" [emptyText]="emptyText()" (comment)="comment.emit($event)" />
           </div>
         }
       }
@@ -120,6 +122,10 @@ export class OrrChangesPanelComponent {
   /** The dialog's title, e.g. `Review · stripe-retry`. */
   readonly reviewTitle = input("Review changes");
   readonly commentable = input(false, { transform: booleanAttribute });
+  /** The host can open a file (an editor, a browser): the diff bar offers Open file (`openFile`). */
+  readonly openable = input(true, { transform: booleanAttribute });
+  /** What the diff says for a file with no lines (e.g. changed by a command, so no diff reached the client). */
+  readonly emptyText = input("No changes");
   /** Commented line numbers per path (shown as "in review"). */
   readonly notes = input<Readonly<Record<string, readonly number[]>>>({});
   readonly comment = output<DiffComment>();

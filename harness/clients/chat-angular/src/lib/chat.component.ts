@@ -192,6 +192,7 @@ function prefersDark(): boolean {
                 <span class="o-workbar__queued">{{ s.queue().length }} queued</span>
               }
               <span>The agent is working</span>
+              <span class="o-composer__spacer"></span>
               <kj-button kjVariant="outline" kjSize="sm" kjAriaLabel="Stop the turn (Esc)" (click)="stop()"><orr-icon name="stop" [size]="15" />Stop</kj-button>
             </div>
           }
@@ -387,7 +388,6 @@ function prefersDark(): boolean {
       :host([data-variant="phone"]) .thread { padding: 14px 14px 18px; }
       :host([data-variant="phone"]) .dockwrap { padding: 8px 10px 22px; }
       :host([data-variant="phone"]) .dockwrap .column { gap: 6px; }
-      .slash { font: 600 17px var(--font-mono); }
       /* A phone (360–430 px): no side gutters, the banner wraps, the rail is the host's to hide. */
       @container (max-width: 600px) {
         :host(:not([data-variant="phone"])) .thread { padding: 12px 16px 16px; }
@@ -518,11 +518,15 @@ export class OrreryChatComponent {
   protected readonly inputMode = computed(() => this.inputNode()?.mode ?? "prompt");
   protected readonly inputLabel = computed(() => this.inputNode()?.label ?? null);
   protected readonly inputHint = computed(() => this.inputNode()?.hint ?? null);
-  protected readonly placeholder = computed(
-    () =>
-      this.inputNode()?.placeholder ??
-      (this.look() === "phone" ? "Steer the agent…" : this.look() === "agent" ? `Message ${this.title()} · / command · ↵ send · ⇧↵ newline` : "Message…   / commands · Enter to send"),
-  );
+  /**
+   * The host's placeholder; with none, the design's. The phone always says "Steer the agent…"
+   * (PhoneApp-00) unless a flow is asking (the input has a label): the composer steers the run.
+   */
+  protected readonly placeholder = computed(() => {
+    const host = this.inputNode()?.placeholder;
+    if (this.look() === "phone") return this.inputLabel() && host ? host : "Steer the agent…";
+    return host ?? (this.look() === "agent" ? `Message ${this.title()} · / command · ↵ send · ⇧↵ newline` : "Message…   / commands · Enter to send");
+  });
   /** The host offers `/model`: the model chip opens its picker. */
   protected readonly canPickModel = computed(() => (this.inputNode()?.commands ?? []).some((c) => c.name === "/model"));
   protected readonly ctxPct = computed(() => this.head()?.ctxPct ?? null);

@@ -185,7 +185,12 @@ describe("orrery-chat variant=phone (PhoneApp-00)", () => {
     expect(conn.sent.some((x) => x.t === "cancel")).toBe(true);
   });
 
-  it("the host's placeholder wins; with none the phone says Steer the agent…", async () => {
+  it("the phone says Steer the agent… (the host's generic placeholder gives way)", async () => {
+    const { el } = await mount("phone");
+    expect(el.querySelector(".dockwrap textarea")!.getAttribute("placeholder")).toBe("Steer the agent…");
+  });
+
+  it("with no input node the phone still says Steer the agent…", async () => {
     const { el } = await mount("phone", { frames: [{ seq: 1, type: "RUN_STARTED", threadId: "s", runId: "t1" } as Frame] });
     expect(el.querySelector(".dockwrap textarea")!.getAttribute("placeholder")).toBe("Steer the agent…");
     expect(el.querySelector(".o-workbar")).not.toBeNull();

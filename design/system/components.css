@@ -558,6 +558,7 @@
 .o-diff__file { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-6); background: var(--panel); border-bottom: 1px solid var(--hair); font: var(--fs-meta) / 1.4 var(--font-mono); color: var(--ink); }
 .o-diff__line { display: grid; grid-template-columns: 44px 44px 16px minmax(0, 1fr); min-width: max-content; white-space: pre; }
 .o-diff--split .o-diff__line { grid-template-columns: 44px 16px minmax(0, 1fr) 44px 16px minmax(0, 1fr); }
+.o-diff--nonum .o-diff__line { grid-template-columns: 16px minmax(0, 1fr); }
 .o-diff__num { padding: 0 var(--sp-3); text-align: right; color: var(--ink-4); user-select: none; font-variant-numeric: tabular-nums; }
 .o-diff__sign { text-align: center; color: var(--ink-4); user-select: none; }
 .o-diff__text { padding-right: var(--sp-7); min-width: 0; }
@@ -717,7 +718,6 @@ button.o-composer__chip:focus-visible { outline: none; box-shadow: var(--ui-ring
 /* phone (PhoneApp-00): the working bar over the composer, and the meta line under it */
 .o-workbar { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-6); border-top: 1px solid var(--hair); background: var(--panel-2); color: var(--ink-3); font-size: var(--fs-meta); }
 .o-workbar__queued { padding: 2px var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--panel); color: var(--ink-2); font: var(--fs-badge) / normal var(--font-mono); white-space: nowrap; }
-.o-workbar > :last-child { margin-left: auto; }
 .o-composer__foot { display: flex; gap: var(--sp-5); padding: 0 var(--sp-2); color: var(--ink-4); font: 11.5px / normal var(--font-mono); white-space: nowrap; overflow: hidden; }
 .o-composer__foot > .o-composer__also { margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
 
@@ -829,7 +829,7 @@ button.o-composer__chip:focus-visible { outline: none; box-shadow: var(--ui-ring
 .o-tool--row .o-tool__head { min-height: 19px; height: 19px; padding: 1px 0; gap: 7px; font: var(--fs-meta) / normal var(--font-ui); letter-spacing: normal; color: var(--ink-3); }
 .o-tool--row .o-tool__head:hover { background: transparent; color: var(--ink); }
 .o-tool--row .o-tool__name { font-family: var(--font-ui); font-weight: var(--fw-normal); color: var(--ink-2); }
-.o-tool--row .o-tool__arg { flex: 0 1 auto; min-width: 0; padding: 0; font: var(--fs-badge) / normal var(--font-mono); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.o-tool--row .o-tool__arg { flex: 0 1 auto; min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font: var(--fs-badge) / normal var(--font-mono); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .o-tool__meta { flex: none; color: var(--ink-4); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .o-tool--row .o-tool__chev { width: 11px; height: 11px; color: var(--ink-4); }
 .o-tool--row .o-tool__body { margin: var(--sp-2) 0 var(--sp-3) var(--sp-6); border: 1px solid var(--hair); border-radius: var(--r-sm); }

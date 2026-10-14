@@ -60,6 +60,7 @@ export function stepChange(starts: readonly number[], current: number, dir: 1 | 
   host: {
     class: "o-diff",
     "[class.o-diff--syn]": "!!language()",
+    "[class.o-diff--nonum]": "nonum()",
     tabindex: "0",
     role: "region",
     "[attr.aria-label]": "'Diff ' + path()",
@@ -80,12 +81,12 @@ export function stepChange(starts: readonly number[], current: number, dir: 1 | 
         </button>
       } @else if (b.line.t === 'hunk') {
         <div class="o-diff__line o-diff__line--hunk" [attr.data-i]="b.i">
-          <span class="o-diff__num"></span><span class="o-diff__num"></span><span class="o-diff__sign"></span>
+          @if (!nonum()) {<span class="o-diff__num"></span><span class="o-diff__num"></span>}<span class="o-diff__sign"></span>
           <span class="o-diff__text">{{ b.line.text }}</span>
         </div>
       } @else {
         <div class="o-diff__line o-diff__line--{{ b.line.t }}" [attr.data-i]="b.i" [attr.data-current]="inCurrent(b.i) ? '1' : null" (click)="lineSelect.emit({ index: b.i, line: b.line })">
-          @for (side of sides; track side) {
+          @for (side of nonum() ? [] : sides; track side) {
             @if (commentable() && gutterSide(b.line) === side) {
               <button type="button" class="o-diff__num" style="background:none;border:0;padding:0 var(--sp-3);font:inherit;color:inherit;cursor:pointer"
                 [attr.aria-label]="'Comment on ' + path() + ' line ' + lineNo(b.line)" [attr.title]="'Comment on line ' + lineNo(b.line)"
@@ -127,6 +128,8 @@ export class OrrDiffComponent {
   readonly context = input(3, { transform: numberAttribute });
   /** The file header row (`.o-diff__file`). */
   readonly fileHead = input(true, { transform: booleanAttribute });
+  /** No line-number gutters: sign and text only (a config fragment, e.g. Cloud's pending `config.toml` change). */
+  readonly nonum = input(false, { transform: booleanAttribute });
   /** The current change: its first line's index, -1 for none. n / p move it. */
   readonly current = model(-1);
   readonly commentable = input(false, { transform: booleanAttribute });

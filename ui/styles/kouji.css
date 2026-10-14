@@ -961,7 +961,7 @@ kj-select { display: block; min-width: 0; }
 .kj-prompt-host.o-composer--thread, .kj-prompt-host.o-composer--row, .kj-prompt-host.o-composer--tap { display: block; min-width: 0; }
 :is(.o-composer--thread, .o-composer--row, .o-composer--tap) .kj-prompt__btn { display: none; }
 :is(.o-composer--thread, .o-composer--row, .o-composer--tap) .kj-prompt__textarea { color: var(--ink); font-family: var(--font-ui); letter-spacing: normal; }
-:is(.o-composer--thread, .o-composer--row, .o-composer--tap) .kj-prompt__textarea::placeholder { color: var(--ink-4); }
+:is(.o-composer--thread, .o-composer--row, .o-composer--tap) .kj-prompt__textarea::placeholder { color: var(--ink-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :is(.o-composer--thread, .o-composer--row, .o-composer--tap) .kj-prompt__slash { background: var(--elev); border-color: var(--hair-2); border-radius: var(--r-md); box-shadow: var(--shadow); }
 :is(.o-composer--thread, .o-composer--row, .o-composer--tap) .kj-prompt__slash-item.is-active,
 :is(.o-composer--thread, .o-composer--row, .o-composer--tap) .kj-prompt__slash-item:hover { background: var(--elev-hover); color: var(--ink); }
@@ -980,10 +980,11 @@ kj-select { display: block; min-width: 0; }
 .o-composer--tap .kj-prompt__actions, .o-composer--tap .kj-prompt__attachments { display: contents; }
 .o-composer--tap .kj-prompt__textarea { order: 0; min-width: 0; min-height: var(--tap); padding: 11px var(--sp-6); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--panel-2); font-size: var(--fs-phone); line-height: 20px; }
 .o-composer--tap .kj-prompt__textarea:focus { border-color: var(--ui-focus); box-shadow: var(--ui-ring); }
-.o-composer--tap .o-composer__lead { order: -1; }
-.o-composer--tap .o-composer__send { order: 1; }
+/* kj-button's host is display: contents: the inner .kj-button is the flex item */
+.o-composer--tap .o-composer__lead > .kj-button { order: -1; font: var(--fw-strong) 17px / 1 var(--font-mono); }
+.o-composer--tap .o-composer__send > .kj-button { order: 1; }
 .o-composer--tap .kj-button { --kj-button-height: var(--tap); flex: none; }
 .o-composer--tap .kj-button[data-size="icon"] { width: var(--tap); --kj-button-padding-x: 0; --kj-button-padding-y: 0; justify-content: center; }
 /* Stop in red ink (App-00 composer, PhoneApp-00 working bar); consent answers 29 px (App-00) */
-.kj-button.o-stop, .kj-button.o-stop:hover:not([aria-disabled="true"]) { --kj-button-fg: var(--sem-del); }
+.o-stop > .kj-button, .o-stop > .kj-button:hover:not([aria-disabled="true"]) { --kj-button-fg: var(--sem-del); }
 .o-consent--flat .kj-button { --kj-button-height: 29px; --kj-button-padding-x: var(--sp-5); --kj-button-gap: 7px; }

@@ -74,9 +74,10 @@ describe("fileLines / diffLines", () => {
 @Component({
   standalone: true,
   imports: [OrrDiffComponent],
-  template: `<orr-diff [text]="text()" [lines]="lines()" [whole]="whole()" [commentable]="commentable()" [(current)]="current" (comment)="comments.push($event)" />`,
+  template: `<orr-diff [text]="text()" [lines]="lines()" [whole]="whole()" [commentable]="commentable()" [nonum]="nonum()" [(current)]="current" (comment)="comments.push($event)" />`,
 })
 class Host {
+  readonly nonum = signal(false);
   readonly text = signal(UNIFIED);
   readonly lines = signal<DiffLine[] | null>(null);
   readonly whole = signal(false);
@@ -110,6 +111,14 @@ describe("orr-diff", () => {
     expect(el.querySelector('[data-i="2"]')!.classList).toContain("o-diff__line--del");
     expect(el.querySelector('[data-i="2"] .o-diff__sign')!.textContent).toBe("−");
     expect(el.querySelector(".o-diff__line--hunk .o-diff__text")!.textContent).toBe("@@ -1,4 +1,5 @@");
+  });
+
+  it("nonum: no gutters, the sign and the text only", () => {
+    const { el } = mount((h) => h.nonum.set(true));
+    expect(el.classList).toContain("o-diff--nonum");
+    expect(el.querySelector(".o-diff__num")).toBeNull();
+    expect(el.querySelector('[data-i="3"] .o-diff__sign')!.textContent).toBe("+");
+    expect(el.querySelector('[data-i="3"] .o-diff__text')!.textContent).toBe("const b = 3;");
   });
 
   it("syntax: tokens as .tk-* spans over the add / del ground", () => {

@@ -79,9 +79,11 @@ class FakeDialog {
 @Component({
   standalone: true,
   imports: [OrrChangesPanelComponent],
-  template: `<orr-changes-panel [files]="files()" [(state)]="state" [(selected)]="selected" reviewTitle="Review · stripe-retry" commentable />`,
+  template: `<orr-changes-panel [files]="files()" [(state)]="state" [(selected)]="selected" reviewTitle="Review · stripe-retry" commentable [openable]="openable()" [emptyText]="emptyText()" />`,
 })
 class Host {
+  readonly openable = signal(true);
+  readonly emptyText = signal("No changes");
   readonly files = signal<ReviewFile[]>(FILES);
   readonly state = signal<ChangesState>("column");
   readonly selected = signal<string | null>(null);
@@ -118,6 +120,20 @@ describe("orr-changes-panel", () => {
     panel.cycle();
     fixture.detectChanges();
     expect(host.state()).toBe("column");
+  });
+
+  it("Open file only when the host can open one; a file with no lines says the host's empty text", () => {
+    const { fixture, el, host } = mount();
+    host.state.set("expanded");
+    host.selected.set("assets/logo.png");
+    fixture.detectChanges();
+    const labels = () => [...el.querySelectorAll(".orr-cp__diff-head kj-button")].map((b) => b.textContent!.trim());
+    expect(labels()).toContain("Open file");
+    host.openable.set(false);
+    host.emptyText.set("No diff of this file reached this screen");
+    fixture.detectChanges();
+    expect(labels()).not.toContain("Open file");
+    expect(el.querySelector(".orr-cp__diff orr-diff")!.textContent).toContain("No diff of this file reached this screen");
   });
 
   it("picking a file in the column shows its diff beside the list", () => {
