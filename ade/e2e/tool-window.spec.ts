@@ -190,18 +190,21 @@ test("the close affordance hides the dock", async ({ page }) => {
   await expect(page.locator("app-tool-window")).toHaveCount(0);
 });
 
-test("status-bar Git Graph item toggles the dock", async ({ page }) => {
+test("Git Graph left the status bar: Ctrl+G toggles the dock instead", async ({ page }) => {
   await ready(page);
   const bar = page.locator("app-status-bar");
-  // one dock trigger in the footer: Git Graph (branch icon); the other panels
-  // stay a tab-switch away once the dock is open
-  const btn = bar.getByRole("button", { name: "Git Graph" });
-  await expect(btn).toBeVisible();
+  // T00: no dock triggers in the footer any more — Git Graph moved to Ctrl+G
+  // (and the graph strip's "expand graph"); the other panels stay a tab-switch
+  // away once the dock is open
+  await expect(bar).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Git Graph" })).toHaveCount(0);
   await expect(bar.getByRole("button", { name: "Branches" })).toHaveCount(0);
-  await btn.click();
   const dock = page.locator("app-tool-window");
+  await expect(dock).toHaveCount(0);
+  await page.keyboard.press("Control+G");
   await expect(dock).toHaveCount(1);
+  await expect(dock.getByRole("tab", { name: "Git Graph" })).toHaveAttribute("aria-selected", "true");
   // second press = IntelliJ toggle semantics — hides the dock
-  await btn.click();
+  await page.keyboard.press("Control+G");
   await expect(dock).toHaveCount(0);
 });

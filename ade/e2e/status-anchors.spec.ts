@@ -12,34 +12,36 @@ async function ready(page: Page): Promise<void> {
   await page.waitForSelector("app-status-bar");
 }
 
-test("the FAB rail is gone; Tweaks and Dev live in the status bar as pill chips", async ({ page }) => {
+async function openTweaks(page: Page): Promise<void> {
+  // Tweaks left the status bar (T00): it is a command now
+  await page.keyboard.press("Control+Shift+P");
+  await page.keyboard.type("Tweaks");
+  await page.keyboard.press("Enter");
+}
+
+test("the FAB rail is gone; Dev is an outline pill in the status bar, Tweaks a command (T00)", async ({ page }) => {
   await ready(page);
   await expect(page.locator(".fab")).toHaveCount(0);
-  const tweaks = page.locator(".sb-chip", { hasText: "Tweaks" });
-  const dev = page.locator(".sb-chip", { hasText: "Dev" });
-  await expect(tweaks).toBeVisible();
+  await expect(page.locator("app-status-bar button", { hasText: "Tweaks" })).toHaveCount(0);
+  const dev = page.locator("app-status-bar .sb-dev");
   await expect(dev).toBeVisible();
-  // the chips read as controls: bordered pill, not quiet footer text
-  await expect(tweaks).toHaveCSS("border-radius", "999px");
+  // the chip reads as a control: bordered pill, not quiet footer text
+  await expect(dev).toHaveCSS("border-radius", "999px");
 });
 
-test("the Tweaks chip toggles its panel; the chip's own click never insta-reopens", async ({ page }) => {
+test("the Tweaks command opens its panel; Esc dismisses it", async ({ page }) => {
   await ready(page);
-  const chip = page.locator(".sb-chip", { hasText: "Tweaks" });
-  await chip.click();
+  await openTweaks(page);
   await expect(page.locator(".tweak-panel")).toBeVisible();
-  await expect(chip).toHaveClass(/on/);
-  // toggling from the chip must CLOSE (the light-dismiss ignores the chip's
-  // mousedown — without that the dismiss+click pair reopened it immediately)
-  await chip.click();
+  await page.keyboard.press("Escape");
   await expect(page.locator(".tweak-panel")).toHaveCount(0);
 });
 
 test("the Dev chip toggles the console, anchored above the status bar", async ({ page }) => {
   await ready(page);
-  const chip = page.locator(".sb-chip", { hasText: "Dev" });
+  const chip = page.locator("app-status-bar .sb-dev");
   await chip.click();
-  const panel = page.locator(".dvcon");
+  const panel = page.locator(".dvcon .o-dialog");
   await expect(panel).toBeVisible();
   // pops up from the footer: the panel's bottom edge sits above the status bar
   const [panelBox, footBox] = await Promise.all([

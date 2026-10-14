@@ -24,6 +24,13 @@ const readTokens = `(() => {
   };
 })()`;
 
+async function openTweaks(page: Page): Promise<void> {
+  // Tweaks left the status bar (T00): it is a command now
+  await page.keyboard.press("Control+Shift+P");
+  await page.keyboard.type("Tweaks");
+  await page.keyboard.press("Enter");
+}
+
 test("graphite ramp + fixed accent in dark", async ({ page }) => {
   await ready(page);
   const t = await page.evaluate(readTokens);
@@ -36,7 +43,7 @@ test("graphite ramp + fixed accent in dark", async ({ page }) => {
 
 test("light mode uses the paper ramp with its own accent", async ({ page }) => {
   await ready(page);
-  await page.locator(".sb-chip", { hasText: "Tweaks" }).click();
+  await openTweaks(page);
   await page.locator(".seg button", { hasText: "light" }).click();
   await expect
     .poll(() => page.evaluate(() => document.documentElement.getAttribute("data-theme")))

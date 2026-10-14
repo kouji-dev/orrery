@@ -84,7 +84,7 @@ async function boot(page: Page): Promise<void> {
   await page.evaluate(seedRegistry(VIEW));
   await expect(page.locator(".tb-extensions")).toBeVisible();
   // the seed landed → the dot shows (an update + a pending restart)
-  await expect(page.locator(".tb-extensions .ext-dot")).toBeVisible();
+  await expect(page.locator(".tb-extensions .tb-dot")).toBeVisible();
 }
 
 const dialog = (page: Page) => page.locator("app-extensions-modal[role=dialog]");
@@ -95,21 +95,21 @@ const flat = (l: ReturnType<Page["locator"]>) => l.evaluate((el) => (el.textCont
 
 test("puzzle button sits immediately left of the settings gear and opens the panel", async ({ page }) => {
   await boot(page);
-  // DOM order inside the action pill: … · divider · extensions · divider · settings
+  // DOM order inside the workspace-controls .o-btn-group: … · extensions · settings (last)
   const order = await page.evaluate(() => {
     const ext = document.querySelector(".tb-extensions")!;
-    const a = ext.nextElementSibling!;
-    const b = a.nextElementSibling!;
-    return [ext.previousElementSibling?.classList.contains("pill-div"), a.classList.contains("pill-div"), b.classList.contains("tb-settings"), b.nextElementSibling === null];
+    const next = ext.nextElementSibling!;
+    return [ext.parentElement?.classList.contains("o-btn-group"), next.classList.contains("tb-settings"), next.nextElementSibling === null];
   });
-  expect(order).toEqual([true, true, true, true]);
+  expect(order).toEqual([true, true, true]);
   await expect(page.locator(".tb-extensions")).toHaveAttribute("title", /Extensions · Ctrl\+Shift\+X/);
 
   await page.locator(".tb-extensions").click();
   await expect(dialog(page)).toBeVisible();
   await expect(dialog(page).locator(".set-head-t .o-dialog__title")).toHaveText("Grammars");
   const nav = dialog(page).locator(".set-nav-item");
-  await expect(nav).toHaveText(["Grammars", "Language servers", "Updates1"]);
+  // Library sources joined the nav (Extensions gained the section)
+  await expect(nav).toHaveText(["Grammars", "Language servers", "Library sources", "Updates1"]);
   await expect(dialog(page).locator(".ext-count")).toHaveText("1");
 });
 
@@ -135,7 +135,8 @@ test("rows render per state", async ({ page }) => {
   await expect(row(page, "java")).toHaveClass(/dim/);
   await expect(row(page, "java").locator(".kj-toggle")).toHaveAttribute("aria-pressed", "false");
   await expect(row(page, "cpp")).toHaveAttribute("data-state", "downloading");
-  await expect(row(page, "cpp").locator(".ext-bar .kj-progress-bar")).toBeVisible();
+  // the download bar is an @orrery/ui orr-meter (.o-meter, role=meter)
+  await expect(row(page, "cpp").locator(".ext-bar orr-meter[role=meter]")).toBeVisible();
   await expect(row(page, "kotlin").getByRole("button", { name: "Install" })).toBeVisible();
   await expect(row(page, "go").locator(".ext-badge")).toHaveText("restart to activate");
   await expect(row(page, "go").getByRole("button", { name: "Restart now" })).toBeVisible();
@@ -192,9 +193,9 @@ test("Install invokes ext_install; a progress tick fills the bar", async ({ page
   // …then progress ticks
   await page.evaluate(emit("ext://progress", { id: "kotlin", downloaded: 12.3 * MB, total: 40 * MB, phase: "download" }));
   await expect(row(page, "kotlin").locator(".ext-fig")).toHaveText("12.3 / 40 MB");
-  await expect(row(page, "kotlin").locator("[role=progressbar]")).toHaveAttribute("aria-valuenow", "31");
-  // the fill is real: it grew past zero width
-  const width = await row(page, "kotlin").locator(".kj-progress-bar__fill").evaluate((el) => el.getBoundingClientRect().width);
+  await expect(row(page, "kotlin").locator("[role=meter]")).toHaveAttribute("aria-valuenow", "31");
+  // the fill is real: the meter's ::after fill grew past zero width
+  const width = await row(page, "kotlin").locator("[role=meter]").evaluate((el) => parseFloat(getComputedStyle(el, "::after").width));
   expect(width).toBeGreaterThan(0);
   // a status that says installed drops the bar and shows the toggle
   const installed = {
@@ -254,7 +255,7 @@ test("a server install streams its runtime first: the bar names the step", async
   // step 1: the dependency, under the REQUESTED pack's id
   await page.evaluate(emit("ext://progress", { id: "tsserver", dependency: "runtime.node", stepIndex: 1, stepCount: 2, downloaded: 12.3 * MB, total: 32 * MB, phase: "download" }));
   await expect(ts.locator(".ext-fig")).toHaveText("1/2 · Node runtime 22 · 12.3 / 32 MB");
-  await expect(ts.locator("[role=progressbar]")).toHaveAttribute("aria-valuenow", "38");
+  await expect(ts.locator("[role=meter]")).toHaveAttribute("aria-valuenow", "38");
   // step 2: the server itself
   await page.evaluate(emit("ext://progress", { id: "tsserver", dependency: null, stepIndex: 2, stepCount: 2, downloaded: 3.1 * MB, total: 12 * MB, phase: "download" }));
   await expect(ts.locator(".ext-fig")).toHaveText("2/2 · TypeScript language server · 3.1 / 12 MB");
@@ -276,7 +277,7 @@ test("'Use system servers' persists lspUseSystemServers and reveals a found-on-P
   await boot(page);
   await page.locator(".tb-extensions").click();
   await dialog(page).locator(".set-nav-item", { hasText: "Language servers" }).click();
-  await expect(dialog(page).locator(".set-row", { hasText: "Use system servers" })).toContainText("Fall back to servers found on PATH");
+  await expect(dialog(page).locator(".o-set-row", { hasText: "Use system servers" })).toContainText("Fall back to servers found on PATH");
   await expect(systemToggle(page)).toHaveAttribute("aria-pressed", "false");
   const go = row(page, "gopls");
   await expect(go.locator(".ext-line.mute")).toHaveText("system copy ignored — enable ‘Use system servers’");

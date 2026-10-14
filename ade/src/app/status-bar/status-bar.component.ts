@@ -120,7 +120,7 @@ import { KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
 
       <span class="sb-sep">·</span>
       <!-- T00: Orrery's memory · the agents' memory · CPU; the process tree lives in the dev console's Resources tab -->
-      <button type="button" class="sb-link mono tnum" (click)="devPanel.openResources()" [title]="'Orrery ' + appMem() + ' · agents ' + agentsMem() + ' · CPU ' + totalCpu() + '% — open the process tree'">
+      <button type="button" class="sb-link sb-mem mono tnum" (click)="devPanel.openResources()" [title]="'Orrery ' + appMem() + ' · agents ' + agentsMem() + ' · CPU ' + totalCpu() + '% — open the process tree'">
         <orr-icon [size]="13" name="cpu" />
         <span>{{ appMem() }}<span class="sb-sep"> · </span>{{ agentsMem() }}<span class="sb-sep"> · </span><span style="color:var(--ink-2)">{{ totalCpu() }}%</span></span>
       </button>

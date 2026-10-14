@@ -18,7 +18,7 @@ async function ready(page: Page): Promise<void> {
 
 test("the status-bar Dev chip opens the panel with the merged tab set (no Processes tab)", async ({ page }) => {
   await ready(page);
-  await page.locator(".sb-chip", { hasText: "Dev" }).click();
+  await page.locator("app-status-bar .sb-dev").click();
   const panel = page.locator(".dvcon");
   await expect(panel).toBeVisible();
 
@@ -30,19 +30,18 @@ test("the status-bar Dev chip opens the panel with the merged tab set (no Proces
 
 test("Resources tab activates without a backend (empty tree state, no crash)", async ({ page }) => {
   await ready(page);
-  await page.locator(".sb-chip", { hasText: "Dev" }).click();
+  await page.locator("app-status-bar .sb-dev").click();
   const tab = page.locator(".dvc-tab", { hasText: "Resources" });
   await tab.click();
-  // the dev-console tabs are <kj-button [kjPressed]> now — active state is
-  // aria-pressed on the inner button, not an `.on` class on the host
-  await expect(tab.locator("button")).toHaveAttribute("aria-pressed", "true");
+  // the dev-console tabs are an .o-seg radiogroup (T08): the active one is aria-checked
+  await expect(tab).toHaveAttribute("aria-checked", "true");
   await expect(page.locator(".dvcon")).toBeVisible(); // still alive after the failed poll
   await expect(page.locator(".dvcon")).toContainText("No process tree yet");
 });
 
 test("Emits tab carries the telemetry privacy contract in its footer", async ({ page }) => {
   await ready(page);
-  await page.locator(".sb-chip", { hasText: "Dev" }).click();
+  await page.locator("app-status-bar .sb-dev").click();
   await page.locator(".dvc-tab", { hasText: "Emits" }).click();
   // A0.7 non-negotiable, stated in the UI itself
   await expect(page.locator(".dvcon")).toContainText(
@@ -50,14 +49,12 @@ test("Emits tab carries the telemetry privacy contract in its footer", async ({ 
   );
 });
 
-test("status bar readout is agents-only and stays hidden with no agent samples", async ({ page }) => {
+test("status bar readout is T00's Orrery · agents · CPU, and it deep-links to Resources", async ({ page }) => {
   await ready(page);
-  const bar = page.locator("app-status-bar");
-  // the deep-link gauge button is always there…
-  await expect(bar.locator(".gauge")).toBeVisible();
-  // …but with no backend (no agent subtree samples) the readout text is hidden,
-  // and the old CPU/Orrery split is gone for good
-  await expect(bar.locator(".gauge")).not.toContainText("agents");
-  await expect(bar).not.toContainText("Orrery");
-  await expect(bar).not.toContainText("CPU");
+  const mem = page.locator("app-status-bar .sb-mem");
+  await expect(mem).toBeVisible();
+  await expect(mem).toHaveAttribute("title", /^Orrery .* · agents .* · CPU .*% — open the process tree$/);
+  await expect(mem).toContainText("%");
+  await mem.click();
+  await expect(page.locator(".dvc-tab", { hasText: "Resources" })).toHaveAttribute("aria-checked", "true");
 });

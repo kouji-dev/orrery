@@ -160,7 +160,8 @@ test("libsrc://status drives the footer chip; the dev console lists the sources 
   await expect.poll(async () => norm(await chip(page).textContent())).toBe("library · indexing Cargo · orrery · 12,000 / 23,010");
 
   // the dev console (Projects tab): one status line per source
-  await page.locator(".sb-chip", { hasText: "Dev" }).click();
+  // the Dev chip is an outline .o-btn now (.sb-dev), not an .sb-chip
+  await page.locator("app-status-bar .sb-dev").click();
   const panel = page.locator(".dvcon");
   await expect(panel).toBeVisible();
   await panel.locator(".dvc-tab", { hasText: "Projects" }).click();
