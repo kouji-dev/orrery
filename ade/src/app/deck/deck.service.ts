@@ -5,7 +5,7 @@ import { CloudService } from "../cloud/cloud.service";
 import { ProjectsStore } from "../stores/projects.store";
 import { UiStore } from "../ui/ui.store";
 import { from, session } from "@orrery/cells";
-import type { ChatHead, ChatState } from "@orrery/chat";
+import { type ChatHead, type ChatState, sameData } from "@orrery/chat";
 import { type ChangesState, nextChangesState } from "@orrery/ui";
 
 import { type DeckCard, harnessStatus, nextBlocked, orderDeck, setupLabel, walk } from "./deck-model";
@@ -18,6 +18,24 @@ function setupOf(v: session.SetupView | undefined): DeckCard["setup"] | undefine
 }
 
 export type Face = "deck" | "ide";
+
+/**
+ * `next`, with every card equal to the one of the same id in `prev` replaced
+ * by that one — and `prev` itself when nothing changed. The fleet polls every
+ * few seconds and builds every card anew; without this the rail, the order
+ * and everything under them redrew on each poll.
+ */
+export function keepCards(prev: readonly DeckCard[], next: DeckCard[]): DeckCard[] {
+  const old = new Map(prev.map((c) => [c.id, c]));
+  let same = prev.length === next.length;
+  const out = next.map((c, i) => {
+    const was = old.get(c.id);
+    const v = was !== undefined && sameData(was, c) ? was : c;
+    if (v !== prev[i]) same = false;
+    return v;
+  });
+  return same ? (prev as DeckCard[]) : out;
+}
 
 const FACE_KEY = "orrery.face";
 const CHANGES_KEY = "orrery.deck.changes";
@@ -59,6 +77,9 @@ export class DeckService {
   readonly face = signal<Face>(loadFace());
   readonly selected = signal<string | null>(null);
 
+  /** The cards last handed out: a poll that changed nothing hands out the same ones. */
+  private kept: DeckCard[] = [];
+
   /**
    * Agent mode's rail: Orrery harness sessions only (decision 0011 §1, §3) —
    * this machine's node and the account's other machines, whoever started
@@ -91,7 +112,8 @@ export class DeckService {
         ...(cost !== undefined ? { cost: from.usd(Math.round(cost * 1_000_000)) } : {}),
       });
     }
-    return out;
+    this.kept = keepCards(this.kept, out);
+    return this.kept;
   });
 
   readonly order = computed(() => orderDeck(this.cards()));

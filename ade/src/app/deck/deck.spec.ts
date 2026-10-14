@@ -283,6 +283,25 @@ describe("live changes and setup on the deck", () => {
     expect(svc.totals(c!)).toEqual({ files: 0, add: 0, del: 0 });
   });
 
+  it("a poll that changes nothing keeps the cards and their order: the rail does not redraw", () => {
+    const { svc } = deck([{ changes: { files: 1, add: 2, del: 0 } }, { running: true }]);
+    const fleet = TestBed.inject(HarnessFleetService) as unknown as { sessions: ReturnType<typeof signal<Partial<FleetSession>[]>> };
+    const cards = svc.cards();
+    const order = svc.order();
+    // The fleet polls and builds every row anew, equal to the last.
+    fleet.sessions.set(structuredClone(fleet.sessions()));
+    expect(svc.cards()).toBe(cards);
+    expect(svc.order()).toBe(order);
+    // One row changed: a new list, the other card kept as it was.
+    const next = structuredClone(fleet.sessions());
+    next[1] = { ...next[1], running: false, finished: true };
+    fleet.sessions.set(next);
+    expect(svc.cards()).not.toBe(cards);
+    expect(svc.cards()[0]).toBe(cards[0]);
+    expect(svc.cards()[1]).not.toBe(cards[1]);
+    expect(svc.cards()[1]!.status).not.toBe(cards[1]!.status);
+  });
+
   it("Agent mode lists harness sessions only: a CLI agent never gets a card", () => {
     const { svc } = deck([{}, { machine: "laptop", key: "relay:m/s9", target: { via: "relay", address: "m/s9" } }], [{ id: "ag1", branch: "agent/s7", tool: "claude" }]);
     expect(svc.cards().map((c) => c.source)).toEqual(["harness", "harness"]);
