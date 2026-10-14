@@ -1,4 +1,4 @@
-import { OrrIconComponent } from "@orrery/ui";
+import { OrrIconComponent, VCS_STATE_NAMES } from "@orrery/ui";
 import { ScrollingModule } from "@angular/cdk/scrolling";
 import {
   ChangeDetectionStrategy,
@@ -33,8 +33,8 @@ function msgOf(e: unknown): string {
 
 /**
  * The sidebar files tree (v2): a QUIET navigation tree — name, chevron, muted
- * type glyph, and a small modified dot. No ± counts or state letters; those
- * belong to the center's changed-file list. Rooted at any worktree via
+ * type glyph, and the VCS letter of a changed file (T00: A M D R C U ? !, in
+ * its --vcs-* colour; a deleted name dimmed and struck). No ± counts. Rooted at any worktree via
  * `rootKey` (an agent id, or `proj:<id>` for a repo's main worktree — see
  * AgentWorkStore). File CRUD / drag / open are agent-root features for now
  * (the backend file commands are agent-scoped until project tabs land).
@@ -61,6 +61,7 @@ function msgOf(e: unknown): string {
             [class.dir]="row.node.isDir"
             [class.ignored]="row.node.ignored"
             [class.sel]="isActive(row.node)"
+            [attr.data-status]="row.node.isDir ? null : stateOf(row.node.path)"
             (click)="onRow(row.node, $event)"
             (dblclick)="onRowDbl(row.node)"
             (contextmenu)="onContext($event, row.node)"
@@ -77,8 +78,9 @@ function msgOf(e: unknown): string {
               <orr-icon name="file" size="sm" color="var(--ink-4)" />
             }
             <span class="tree-name">{{ row.node.name }}{{ row.node.isDir ? '/' : '' }}</span>
-            @if (!row.node.isDir && isModified(row.node.path)) {
-              <span class="tree-dot" title="modified in this worktree"></span>
+            @if (!row.node.isDir && stateOf(row.node.path); as st) {
+              <!-- T00: the VCS letter in its --vcs-* colour (A M D R C U ? !) -->
+              <span class="o-tree__status" [attr.data-status]="st" [title]="stateName(st) + ' in this worktree'">{{ st }}</span>
             }
           </div>
         </cdk-virtual-scroll-viewport>
@@ -307,14 +309,16 @@ export class SidebarFileTreeComponent {
 
   // changed paths of the AGENT root → the quiet modified dot. Project roots
   // have no per-file change feed yet (arrives with project tabs) — no dots.
-  readonly changedSet = computed<Set<string>>(() => {
+  readonly changedMap = computed<Map<string, string>>(() => {
     const id = this.agentId();
-    if (!id) return new Set();
-    return new Set(this.work.changesFor(id).data.map((f) => f.path.replace(/\\/g, "/")));
+    if (!id) return new Map();
+    return new Map(this.work.changesFor(id).data.map((f) => [f.path.replace(/\\/g, "/"), f.state || "M"]));
   });
-  isModified(path: string): boolean {
-    return this.changedSet().has(path.replace(/\\/g, "/"));
+  /** The file's VCS letter in the agent's worktree, or null when unchanged. */
+  stateOf(path: string): string | null {
+    return this.changedMap().get(path.replace(/\\/g, "/")) ?? null;
   }
+  readonly stateName = (s: string): string => VCS_STATE_NAMES[s] ?? s;
 
   // flatten the open tree into the list of visible rows (depth carries indentation)
   readonly rows = computed<FlatRow[]>(() => {

@@ -141,17 +141,17 @@ test("the file list is the shared one: folders collapse", async ({ page }) => {
   await openCompare(page);
 
   const list = page.locator("app-range-diff-view app-diff-file-list");
-  await expect(list.locator(".diff-dir", { hasText: "deep" })).toBeVisible();
-  await expect(list.locator(".diff-file", { hasText: "two.ts" })).toBeVisible();
+  await expect(list.locator(".o-changes__row--dir", { hasText: "deep" })).toBeVisible();
+  await expect(list.locator(".o-changes__row:not(.o-changes__row--dir)", { hasText: "two.ts" })).toBeVisible();
 
   // collapsing src takes its whole subtree off screen — the compare view had
   // no chevrons at all before
-  await list.locator(".diff-dir", { hasText: "src" }).first().click();
-  await expect(list.locator(".diff-file", { hasText: "two.ts" })).toHaveCount(0);
-  await expect(list.locator(".diff-file", { hasText: "README.md" })).toBeVisible();
+  await list.locator(".o-changes__row--dir", { hasText: "src" }).first().click();
+  await expect(list.locator(".o-changes__row:not(.o-changes__row--dir)", { hasText: "two.ts" })).toHaveCount(0);
+  await expect(list.locator(".o-changes__row:not(.o-changes__row--dir)", { hasText: "README.md" })).toBeVisible();
 
-  await list.locator(".diff-dir", { hasText: "src" }).first().click();
-  await expect(list.locator(".diff-file", { hasText: "two.ts" })).toBeVisible();
+  await list.locator(".o-changes__row--dir", { hasText: "src" }).first().click();
+  await expect(list.locator(".o-changes__row:not(.o-changes__row--dir)", { hasText: "two.ts" })).toBeVisible();
 });
 
 test("the file column resizes, on the same width as the working-changes list", async ({ page }) => {
@@ -188,8 +188,8 @@ test("collapsing every folder does not shrink the split — the pane keeps its f
   const before = (await grid.boundingBox())!;
 
   // collapse the whole tree: nothing left but folder rows
-  await page.locator("app-range-diff-view .diff-dir", { hasText: "src" }).first().click();
-  await expect(page.locator("app-range-diff-view .diff-file", { hasText: "two.ts" })).toHaveCount(0);
+  await page.locator("app-range-diff-view .o-changes__row--dir", { hasText: "src" }).first().click();
+  await expect(page.locator("app-range-diff-view .o-changes__row:not(.o-changes__row--dir)", { hasText: "two.ts" })).toHaveCount(0);
 
   const after = (await grid.boundingBox())!;
   // regression: <app-diff-split>'s host was an in-flow inline box, so the grid

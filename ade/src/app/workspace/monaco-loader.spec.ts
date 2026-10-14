@@ -31,8 +31,9 @@ describe("applyMonacoTheme", () => {
   it("defines + activates a theme built from resolved CSS tokens", () => {
     const root = document.documentElement;
     root.setAttribute("data-theme", "dark");
-    root.style.setProperty("--panel", "#0e1018");
+    root.style.setProperty("--well", "#0e1018");
     root.style.setProperty("--ink", "#e8ebf2");
+    root.style.setProperty("--syn-kw", "#569cd6");
     root.style.setProperty("--code-add-bg", "rgba(52, 224, 161, 0.1)");
     const { api, defineTheme, setTheme } = fakeMonaco();
 
@@ -41,12 +42,15 @@ describe("applyMonacoTheme", () => {
     expect(defineTheme).toHaveBeenCalledTimes(1);
     const [name, data] = defineTheme.mock.calls[0] as [
       string,
-      { base: string; colors: Record<string, string> },
+      { base: string; colors: Record<string, string>; rules: { token: string; foreground: string }[] },
     ];
     expect(name).toBe("orrery-dark");
     expect(data.base).toBe("vs-dark");
+    // code sits on the --well ground; keywords take --syn-kw
     expect(data.colors["editor.background"]).toBe("#0e1018");
+    expect(data.colors["editorGutter.background"]).toBe("#0e1018");
     expect(data.colors["editor.foreground"]).toBe("#e8ebf2");
+    expect(data.rules).toContainEqual({ token: "keyword", foreground: "569cd6" });
     // rgba() tokens become #rrggbbaa
     expect(data.colors["diffEditor.insertedTextBackground"]).toBe("#34e0a11a");
     expect(setTheme).toHaveBeenCalledWith("orrery-dark");
@@ -55,7 +59,8 @@ describe("applyMonacoTheme", () => {
   it("uses the vs base for light mode and skips unresolvable tokens", () => {
     const root = document.documentElement;
     root.setAttribute("data-theme", "light");
-    root.style.removeProperty("--panel");
+    root.style.removeProperty("--well");
+    root.style.removeProperty("--syn-kw");
     root.style.removeProperty("--ink");
     root.style.removeProperty("--code-add-bg");
     const { api, defineTheme } = fakeMonaco();

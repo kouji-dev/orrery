@@ -52,19 +52,19 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
         style="flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--panel-2);position:relative;border-radius:var(--r-md);overflow:hidden"
       >
         <!-- pane header -->
-        <div style="display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-4);background:var(--panel);border-bottom:1px solid var(--hair);position:relative;flex:none">
-          <kj-button kjVariant="ghost" kjSize="xs" style="--kj-button-fg: var(--ink)" (click)="$event.stopPropagation(); pickOpen.set(!pickOpen())">
+        <div class="pn-head">
+          <button type="button" class="o-btn o-btn--ghost pn-btn" style="color:var(--ink)" aria-haspopup="listbox" [attr.aria-expanded]="pickOpen()" (click)="$event.stopPropagation(); pickOpen.set(!pickOpen())">
             @if (ag) {
               <span [style.background]="dot(ag.status)" style="width:var(--sp-3);height:var(--sp-3);border-radius:50%;flex:none"></span>
             } @else {
               <orr-icon name="agent" size="sm" color="var(--ink-4)" />
             }
             <span class="trunc" style="max-width: round(calc(130px * var(--density)), 1px)">{{ ag ? ag.name : 'Assign agent' }}</span>
-            <orr-icon size="md" name="chevronD" color="var(--ink-4)" />
-          </kj-button>
+            <orr-icon [size]="13" name="chevron-down" color="var(--ink-4)" />
+          </button>
 
           @if (pickOpen()) {
-            <div #picker class="popover rise" style="position:absolute;top:calc(100% + 4px);left:6px;z-index:40;width: round(calc(230px * var(--density)), 1px);padding:var(--sp-2);max-height: round(calc(320px * var(--density)), 1px);overflow-y:auto">
+            <div #picker class="o-popover rise" role="listbox" aria-label="Assign agent" style="position:absolute;top:calc(100% + 4px);left:6px;z-index:40;width:round(calc(230px * var(--density)), 1px);padding:var(--sp-2);max-height:round(calc(320px * var(--density)), 1px);overflow-y:auto;gap:1px">
               @for (p of ctx().projects(); track p.id) {
                 @let pa = agentsOf(p.id);
                 @if (pa.length) {
@@ -73,11 +73,11 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
                     <span class="up" style="color:var(--ink-3)">{{ p.name }}</span>
                   </div>
                   @for (a of pa; track a.id) {
-                    <kj-button kjVariant="ghost" kjSize="xs" style="--kj-button-fg: var(--ink)" (click)="ctx().onAgent(lf.id, a.id); pickOpen.set(false)" [style.--kj-button-bg]="lf.agentId === a.id ? 'var(--panel-3)' : 'transparent'">
+                    <button type="button" role="option" class="o-btn o-btn--ghost pn-btn" style="width:100%;color:var(--ink)" [attr.aria-pressed]="lf.agentId === a.id" (click)="ctx().onAgent(lf.id, a.id); pickOpen.set(false)">
                       <span [style.background]="dot(a.status)" style="width:var(--sp-3);height:var(--sp-3);border-radius:50%;flex:none"></span>
                       <span class="trunc" style="flex:1">{{ a.name }}</span>
                       <orr-tool-badge [tool]="a.tool" [size]="13" />
-                    </kj-button>
+                    </button>
                   }
                 }
               }
@@ -85,14 +85,11 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
           }
 
           @if (ag) {
-            <kj-tabs variant="pills" class="tabs-xs" style="margin-left:var(--sp-2)"
-                     [value]="lf.view" (valueChange)="ctx().onView(lf.id, $any($event))" (click)="$event.stopPropagation()">
-              <kj-tab-list aria-label="Pane view">
-                @for (v of views; track v.k) {
-                  <kj-tab [value]="v.k" [title]="v.k"><orr-icon size="md" [name]="v.icon" [color]="lf.view === v.k ? 'var(--ui-ink)' : null" /></kj-tab>
-                }
-              </kj-tab-list>
-            </kj-tabs>
+            <div class="o-seg o-seg--xs" role="radiogroup" aria-label="Pane view" (click)="$event.stopPropagation()">
+              @for (v of views; track v.k) {
+                <button type="button" class="o-seg__opt" role="radio" [attr.aria-checked]="lf.view === v.k" [title]="v.k" [attr.aria-label]="v.k" (click)="ctx().onView(lf.id, $any(v.k))"><orr-icon [size]="13" [name]="v.icon" /></button>
+              }
+            </div>
           }
 
           <!-- open-file tabs, inline beside the view toggle; scrolls with an
@@ -120,18 +117,18 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
                 >
                   <orr-icon size="md" [name]="virt ? 'box' : 'file'" [color]="onf ? 'var(--ui-ink)' : 'var(--ink-4)'" />
                   <span class="fn trunc">{{ virt ? vname(f) : fname(f) }}</span>
-                  @if (virt) { <kj-badge class="lib-badge" variant="outline">library</kj-badge> }
+                  @if (virt) { <span class="o-badge o-badge--neutral lib-badge">library</span> }
                   <span class="fdot" aria-label="unsaved changes"></span>
-                  <kj-button kjSize="icon" class="fx" kjVariant="ghost" title="Close file" (click)="$event.stopPropagation(); requestFileClose(lf, f)">
-                    <orr-icon size="sm" name="x" />
-                  </kj-button>
+                  <button type="button" class="o-btn o-btn--ghost fx" title="Close file" aria-label="Close file" (click)="$event.stopPropagation(); requestFileClose(lf, f)">
+                    <orr-icon [size]="11" name="x" />
+                  </button>
                 </div>
               }
             </div>
           }
           @if (ag) {
             @if (ag.worktree) {
-              <kj-button kjSize="xs" kjVariant="ghost" (click)="$event.stopPropagation(); diagnostics.openWorktree(ag.worktree)" title="Open worktree folder"><orr-icon size="lg" name="folderOpen" /></kj-button>
+              <button type="button" class="o-btn o-btn--ghost pn-btn" (click)="$event.stopPropagation(); diagnostics.openWorktree(ag.worktree)" title="Open worktree folder" aria-label="Open worktree folder"><orr-icon [size]="14" name="folderOpen" /></button>
             }
             <!-- the agent's tool/model/effort were frozen at spawn and every
                  launch AND resume forwarded them; this is the one place in the
@@ -140,17 +137,17 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
                  has no stored record to patch, and its "tool" is a plain shell
                  with no model or effort to choose. -->
             @if (ag.tool !== 'shell') {
-              <kj-button kjSize="xs" kjVariant="ghost" (click)="$event.stopPropagation(); ui.openEditAgent(ag.id)" [title]="'Edit agent · ' + ag.tool + ' / ' + ag.model"><orr-icon size="lg" name="rename" /></kj-button>
+              <button type="button" class="o-btn o-btn--ghost pn-btn" (click)="$event.stopPropagation(); ui.openEditAgent(ag.id)" [title]="'Edit agent · ' + ag.tool + ' / ' + ag.model" aria-label="Edit agent"><orr-icon [size]="14" name="rename" /></button>
             }
             @if (ag.sessionId && ag.status !== 'running') {
-              <kj-button kjSize="xs" kjVariant="ghost" (click)="$event.stopPropagation(); continueSession(ag.id)" [title]="'Continue last session · ' + ag.tool + ' (' + ag.sessionId + ')'"><orr-icon size="lg" name="refresh" /></kj-button>
+              <button type="button" class="o-btn o-btn--ghost pn-btn" (click)="$event.stopPropagation(); continueSession(ag.id)" [title]="'Continue last session · ' + ag.tool + ' (' + ag.sessionId + ')'" aria-label="Continue last session"><orr-icon [size]="14" name="refresh" /></button>
             }
-            <kj-button kjSize="xs" kjVariant="default" (click)="$event.stopPropagation(); toggleRun(ag)" [kjDisabled]="ag.status === 'done'" [title]="runTitle(ag)"><orr-icon size="lg" [name]="ag.status === 'running' ? 'pause' : 'play'" /></kj-button>
+            <button type="button" class="o-btn o-btn--default pn-run" (click)="$event.stopPropagation(); toggleRun(ag)" [disabled]="ag.status === 'done'" [title]="runTitle(ag)" [attr.aria-label]="runTitle(ag)"><orr-icon [size]="14" [name]="ag.status === 'running' ? 'pause' : 'play'" /></button>
           }
-          <kj-button kjSize="xs" kjVariant="ghost" style="margin-left:auto" (click)="$event.stopPropagation(); ctx().onSplit(lf.id, 'v')" title="Split right"><orr-icon size="lg" name="splitCol" /></kj-button>
-          <kj-button kjSize="xs" kjVariant="ghost" (click)="$event.stopPropagation(); ctx().onSplit(lf.id, 'h')" title="Split down"><orr-icon size="lg" name="splitRow" /></kj-button>
+          <button type="button" class="o-btn o-btn--ghost pn-btn" style="margin-left:auto" (click)="$event.stopPropagation(); ctx().onSplit(lf.id, 'v')" title="Split right" aria-label="Split right"><orr-icon [size]="14" name="splitCol" /></button>
+          <button type="button" class="o-btn o-btn--ghost pn-btn" (click)="$event.stopPropagation(); ctx().onSplit(lf.id, 'h')" title="Split down" aria-label="Split down"><orr-icon [size]="14" name="splitRow" /></button>
           @if (ctx().canClose()) {
-            <kj-button kjSize="xs" kjVariant="ghost" (click)="$event.stopPropagation(); ctx().onClose(lf.id)" title="Close pane"><orr-icon size="lg" name="x" /></kj-button>
+            <button type="button" class="o-btn o-btn--ghost pn-btn" (click)="$event.stopPropagation(); ctx().onClose(lf.id)" title="Close pane" aria-label="Close pane"><orr-icon [size]="14" name="x" /></button>
           }
         </div>
 
@@ -289,6 +286,7 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
       }
       /* close × — hidden until the tab is hovered or active */
       .file-tab .fx {
+        width: round(calc(18px * var(--density)), 1px); height: round(calc(18px * var(--density)), 1px); padding: 0; border-radius: 4px; color: var(--ink-4);
         flex: none;
         opacity: 0;
       }

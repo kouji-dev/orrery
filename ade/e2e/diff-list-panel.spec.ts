@@ -42,7 +42,7 @@ async function openDiff(page: Page, agentId: string): Promise<void> {
 }
 
 const rowHeights = (page: Page) =>
-  page.$$eval(".diff-file", (els) => els.map((el) => (el as HTMLElement).offsetHeight));
+  page.$$eval(".o-changes__row:not(.o-changes__row--dir)", (els) => els.map((el) => (el as HTMLElement).offsetHeight));
 
 test("tree and flat rows share one density-derived height", async ({ page }) => {
   await page.goto("/");
@@ -69,7 +69,7 @@ test("tree and flat rows share one density-derived height", async ({ page }) => 
   const flatHeights = await rowHeights(page);
   expect(flatHeights).toHaveLength(3);
   for (const h of flatHeights) expect(Math.abs(h - (rowH as number))).toBeLessThanOrEqual(1);
-  await expect(page.locator(".diff-file .fdir").first()).toBeVisible();
+  await expect(page.locator(".o-changes__row:not(.o-changes__row--dir) .o-changes__dir").first()).toBeVisible();
 });
 
 test("the list width defaults to 300 and a resize persists across a relaunch", async ({ page }) => {

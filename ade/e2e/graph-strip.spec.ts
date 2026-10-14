@@ -57,20 +57,17 @@ test("with no agent scoped, the strip still renders and invites scoping", async 
   await expect(strip).toContainText("select an agent to scope the graph");
 });
 
-test("the expand shortcut is a row of xs kouji key chips, inset from the strip's edges", async ({ page }) => {
+test("the expand shortcut is a quiet inline hint (T00: Ctrl+G), inside the strip", async ({ page }) => {
   await page.goto("/");
   await page.waitForSelector("app-top-bar");
   const strip = page.locator("app-graph-strip .graph-strip");
-  const chips = strip.locator("kj-kbd kbd");
-  await expect(chips).toHaveText(["Ctrl", "Shift", "G"]);
-  await expect(chips.first()).toHaveAttribute("data-size", "xs");
-  // the chips are smaller than the strip's own text and never touch its edges
+  const hint = strip.locator(".o-kbd--inline");
+  await expect(hint.locator("kbd")).toHaveText(["Ctrl", "G"]);
+  // quiet: no box of its own, and it stays inside the strip
+  const border = await hint.locator("kbd").first().evaluate((el) => getComputedStyle(el).borderTopWidth);
+  expect(border).toBe("0px");
   const stripBox = (await strip.boundingBox())!;
-  const chipBox = (await chips.last().boundingBox())!;
-  const stripFs = await strip.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-  const chipFs = await chips.last().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-  expect(chipFs).toBeLessThan(stripFs);
-  expect(chipBox.y).toBeGreaterThan(stripBox.y + 2);
-  expect(chipBox.y + chipBox.height).toBeLessThan(stripBox.y + stripBox.height - 2);
-  expect(chipBox.x).toBeGreaterThan(stripBox.x);
+  const hintBox = (await hint.boundingBox())!;
+  expect(hintBox.y).toBeGreaterThanOrEqual(stripBox.y);
+  expect(hintBox.y + hintBox.height).toBeLessThanOrEqual(stripBox.y + stripBox.height);
 });
