@@ -69,7 +69,7 @@ export const workspaceRequest = {
   },
   commit(ask: WorkspaceCommitAsk): Request {
     const req: Request = { t: WORKSPACE_COMMIT, id: requestId(), session: ask.session, message: ask.message };
-    if (ask.paths !== undefined) req.paths = ask.paths;
+    if (ask.paths !== undefined) req["paths"] = ask.paths;
     return req;
   },
   push(ask: WorkspacePushAsk): Request {
