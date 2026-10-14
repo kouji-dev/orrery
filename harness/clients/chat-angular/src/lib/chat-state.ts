@@ -13,6 +13,7 @@ import type { ReviewFile } from "@orrery/ui";
 
 import { type ChatConnection, type ConsentAnswer, refusalOf } from "./connection";
 import { type RailModel, changedFiles, rail } from "./rail";
+import { sameData, share, shareByKey } from "./share";
 import { type TranscriptItem, pendingPrompts, statusNode, steerable, transcript } from "./transcript";
 
 /** A message typed while a run that does not take input is in flight. */
@@ -26,7 +27,8 @@ export interface QueuedMessage {
 
 export class ChatState {
   private readonly store = new SurfaceStore();
-  private readonly _state = signal<StoreState>(this.store.state());
+  // A copy, never the store's own object: the store mutates it in place.
+  private readonly _state = signal<StoreState>(share(undefined, this.store.state()));
   private readonly _toggled = signal<ReadonlySet<string>>(new Set());
   private readonly _echoes = signal<ReadonlyMap<string, string>>(new Map());
   /** The names of the files each echoed message carried, by turn. */
@@ -45,6 +47,9 @@ export class ChatState {
   private clock: { host: number; local: number } | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private stopped = false;
+  /** A publish is waiting for the next animation frame. */
+  private scheduled: { cancel: () => void } | null = null;
+  private lastItems: TranscriptItem[] = [];
 
   /** The store's state, as of the last frame. */
   readonly state: Signal<StoreState> = this._state.asReadonly();
@@ -63,18 +68,24 @@ export class ChatState {
   /** The first frame arrived. */
   readonly connected: Signal<boolean> = this._connected.asReadonly();
 
-  readonly items: Signal<TranscriptItem[]> = computed(() =>
-    transcript(this._state(), {
+  /**
+   * The transcript. An item that did not change keeps its identity (matched
+   * by key), so the chat redraws only the items that did.
+   */
+  readonly items: Signal<TranscriptItem[]> = computed(() => {
+    const next = transcript(this._state(), {
       toggled: this._toggled(),
       echoes: this._echoes(),
       echoFiles: this._echoFiles(),
       answering: this._answering(),
       ...(this._now() !== null ? { nowMs: this._now()! } : {}),
-    }),
-  );
-  readonly rail: Signal<RailModel> = computed(() => rail(this._state(), { setup: this._setup() }));
+    });
+    this.lastItems = shareByKey(this.lastItems, next);
+    return this.lastItems;
+  });
+  readonly rail: Signal<RailModel> = computed(() => rail(this._state(), { setup: this._setup() }), { equal: sameData });
   /** The changed files with their diffs, for a changes view (`orr-changes-panel`). */
-  readonly changes: Signal<ReviewFile[]> = computed(() => changedFiles(this._state()));
+  readonly changes: Signal<ReviewFile[]> = computed(() => changedFiles(this._state()), { equal: sameData });
   /** Fold keys a person toggled (an App-00 tool row's is `<card key>#<row id>`). */
   readonly toggled: Signal<ReadonlySet<string>> = this._toggled.asReadonly();
   /**
@@ -93,30 +104,70 @@ export class ChatState {
 
   constructor(readonly connection: ChatConnection) {}
 
-  /** Read frames until the stream ends or [`stop`] is called. */
+  /**
+   * Read frames until the stream ends or [`stop`] is called. The frames that
+   * arrive within one animation frame are drawn together: a streaming answer
+   * sends a frame per few characters, and drawing each one is what made the
+   * main thread stall.
+   */
   async run(): Promise<void> {
     try {
       for await (const frame of this.connection.frames()) {
         if (this.stopped) return;
-        this.apply(frame);
+        this.ingest(frame);
+        this.schedule();
       }
+      this.publish();
       this._ended.set(true);
     } catch (e) {
+      this.publish();
       this.fail(e);
     } finally {
       this.stopTimer();
     }
   }
 
-  /** Apply one frame. Public for a host that feeds frames itself. */
+  /** Apply one frame and draw it at once. Public for a host that feeds frames itself. */
   apply(frame: Frame): void {
+    this.ingest(frame);
+    this.publish();
+  }
+
+  /** Draw what the store holds now: unchanged parts keep their identity. */
+  private publish(): void {
+    this.scheduled?.cancel();
+    this.scheduled = null;
+    this._state.set(share(this._state(), this.store.state()));
+    this.syncClock();
+  }
+
+  /** Publish on the next animation frame (or soon, when the page is hidden and frames stop). */
+  private schedule(): void {
+    if (this.scheduled !== null) return;
+    const go = () => {
+      if (this.scheduled === null) return;
+      this.scheduled = null;
+      if (!this.stopped) this.publish();
+    };
+    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame(go) : null;
+    // A hidden page gets no animation frames; without any, a frame's length.
+    const t = setTimeout(go, raf === null ? 16 : 100);
+    this.scheduled = {
+      cancel: () => {
+        if (raf !== null) cancelAnimationFrame(raf);
+        clearTimeout(t);
+      },
+    };
+  }
+
+  /** Fold one frame into the store and this client's bookkeeping, without drawing it. */
+  private ingest(frame: Frame): void {
     if (frame.type === "CUSTOM" && (frame as { name?: string }).name === session.SETUP_EVENT) {
       const next = session.applySetup(this._setup(), (frame as { value?: unknown }).value);
       if (next !== this._setup()) this._setup.set(next);
     }
     const changes = this.store.apply(frame);
     this._connected.set(true);
-    this._state.set(structuredClone(this.store.state()));
     for (const c of changes) {
       if (c.kind === "turn-started") {
         const shown = session.setupTurnStarted(this._setup());
@@ -140,13 +191,12 @@ export class ChatState {
         this.flushQueue();
       }
     }
-    this.syncClock();
   }
 
   /** A frame this build cannot parse: it still consumes its `seq` (the conformance rule). */
   applyUnknown(seq: number, what: string): void {
     this.store.applyUnknown(seq, what);
-    this._state.set(structuredClone(this.store.state()));
+    this.publish();
   }
 
   /**
@@ -157,7 +207,7 @@ export class ChatState {
   async send(text: string, parts: readonly ContentPart[] = []): Promise<void> {
     const t = text.trim();
     if (t === "" && parts.length === 0) return;
-    if (!steerable(this._state())) {
+    if (!steerable(this.store.state())) {
       this._queue.set([...this._queue(), parts.length > 0 ? { text: t, parts, state: "queued" } : { text: t, state: "queued" }]);
       return;
     }
@@ -184,7 +234,7 @@ export class ChatState {
 
   /** Stop the run in flight. */
   async cancel(): Promise<void> {
-    const live = this._state().live;
+    const live = this.store.state().live;
     if (live) await this.connection.cancel(live);
   }
 
@@ -220,6 +270,8 @@ export class ChatState {
   /** Stop reading and stop the clock. */
   stop(): void {
     this.stopped = true;
+    this.scheduled?.cancel();
+    this.scheduled = null;
     this.stopTimer();
   }
 
@@ -246,7 +298,7 @@ export class ChatState {
 
   private flushQueue(): void {
     const q = this._queue();
-    if (q.length === 0 || !steerable(this._state())) return;
+    if (q.length === 0 || !steerable(this.store.state())) return;
     const [head, ...rest] = q;
     this._queue.set(rest);
     void this.deliver(head!.text, head!.parts ?? []);

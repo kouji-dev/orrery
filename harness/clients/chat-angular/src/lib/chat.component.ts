@@ -26,6 +26,7 @@ import {
   Component,
   DestroyRef,
   afterNextRender,
+  afterRenderEffect,
   ElementRef,
   booleanAttribute,
   computed,
@@ -172,7 +173,7 @@ function prefersDark(): boolean {
                 <orrery-transcript-item
                   [attr.data-key]="it.key"
                   [item]="it"
-                  [doc]="s.ui()"
+                  [doc]="it.kind === 'node' ? s.ui() : undefined"
                   [markDef]="markDef()"
                   [animTheme]="markTheme()"
                   [mono]="mono()"
@@ -180,8 +181,8 @@ function prefersDark(): boolean {
                   [consentKeys]="it.kind === 'consent' && it.prompt.id === firstPending()"
                   [variant]="look()"
                   [changesView]="changesView()"
-                  [prompt]="it.kind === 'asst' ? promptOf(it.turn) : null"
-                  [openRows]="it.kind === 'tools' ? openRows(it.key) : noRows"
+                  [prompt]="it.kind === 'asst' ? (prompts().get(it.turn) ?? null) : null"
+                  [openRows]="it.kind === 'tools' ? (rowsOpen().get(it.key) ?? noRows) : noRows"
                   (toggle)="s.toggle($event)"
                   (openChanges)="openChanges.emit($event)"
                   (message)="onMessage($event)"
@@ -639,11 +640,20 @@ export class OrreryChatComponent {
       const conn = this.connection();
       untracked(() => this.attach(shared, conn));
     });
-    // Follow the newest item unless the person scrolled up.
-    effect(() => {
-      this._state()?.items();
-      if (!untracked(this.following)) return;
-      queueMicrotask(() => this.toBottom());
+    // Follow the newest item unless the person scrolled up: measured once
+    // after the render, written in the write phase (no read after a write).
+    afterRenderEffect({
+      earlyRead: () => {
+        this._state()?.items();
+        const el = this.threadEl()?.nativeElement;
+        if (!el || !untracked(this.following)) return null;
+        return el.scrollHeight - el.clientHeight - el.scrollTop > 1 ? el.scrollHeight : null;
+      },
+      write: (to) => {
+        const v = to();
+        const el = this.threadEl()?.nativeElement;
+        if (el && v !== null) el.scrollTop = v;
+      },
     });
     // The rail asked for a file's diff: bring its edits into view.
     effect(() => {
@@ -758,20 +768,35 @@ export class OrreryChatComponent {
     this.secret.set("");
   }
 
-  /** The message that started `turn`: what Retry sends again. */
-  protected promptOf(turn: string): string | null {
-    const u = this._state()?.items().find((i) => i.kind === "user" && i.turn === turn && !i.steer);
-    return u && u.kind === "user" ? u.text : null;
-  }
-
-  /** Tool rows of the card `key` a person opened (App-00 rows fold one by one). */
-  protected openRows(key: string): ReadonlySet<string> {
-    const t = this._state()?.toggled();
-    if (!t || t.size === 0) return this.noRows;
-    const out = new Set<string>();
-    for (const k of t) if (k.startsWith(`${key}#`)) out.add(k.slice(key.length + 1));
+  /** The message that started each turn: what Retry sends again. */
+  protected readonly prompts = computed(() => {
+    const out = new Map<string, string>();
+    for (const i of this._state()?.items() ?? []) if (i.kind === "user" && !i.steer && !out.has(i.turn)) out.set(i.turn, i.text);
     return out;
-  }
+  });
+
+  /** Tool rows a person opened, by card key (App-00 rows fold one by one); one set per card, kept while it holds. */
+  private openSets = new Map<string, ReadonlySet<string>>();
+  protected readonly rowsOpen = computed(() => {
+    const s = this._state();
+    const t = s?.toggled() ?? new Set<string>();
+    const grouped = new Map<string, Set<string>>();
+    if (s && t.size > 0) {
+      for (const it of s.items()) {
+        if (it.kind !== "tools") continue;
+        const rows = new Set<string>();
+        for (const k of t) if (k.startsWith(`${it.key}#`)) rows.add(k.slice(it.key.length + 1));
+        if (rows.size > 0) grouped.set(it.key, rows);
+      }
+    }
+    const out = new Map<string, ReadonlySet<string>>();
+    for (const [card, rows] of grouped) {
+      const was = this.openSets.get(card);
+      out.set(card, was && was.size === rows.size && [...rows].every((r) => was.has(r)) ? was : rows);
+    }
+    this.openSets = out;
+    return out;
+  });
 
   protected onMessage(m: MessageAction): void {
     if (m.action === "copy") {

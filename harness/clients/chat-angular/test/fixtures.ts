@@ -30,7 +30,9 @@ export const MARK: AnimDef = JSON.parse(
   readFileSync(join(here, "../../../core/crates/orrery-client-host/assets/orrery.anim.json"), "utf8"),
 ) as AnimDef;
 
-/** Let the chat's frame loop and Angular's scheduler run. */
+/** Let the chat's frame loop (it draws once per animation frame) and Angular's scheduler run. */
 export async function settle(ms = 0): Promise<void> {
   for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, ms));
+  await new Promise<void>((r) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => r()) : setTimeout(r, 16)));
+  for (let i = 0; i < 2; i += 1) await new Promise((r) => setTimeout(r, ms));
 }

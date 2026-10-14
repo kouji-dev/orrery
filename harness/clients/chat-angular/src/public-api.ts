@@ -30,5 +30,6 @@ export { type ChatVariant, EDIT_CHIPS, type MessageAction, OrreryTranscriptItemC
 export { type ChatReview, type ChatReviewFile, type ChatReviewRow, OrreryReviewCardComponent, reviewTitle } from "./lib/review-card.component";
 export { OrreryMarkComponent } from "./lib/mark.component";
 export { OrreryMarkdownComponent } from "./lib/markdown.component";
+export { sameData, share, shareByKey } from "./lib/share";
 export { OrrerySurfaceComponent, type SurfaceLike } from "./lib/surface.component";
 export { OrreryUiNodeComponent, type UiAction } from "./lib/ui-node.component";
