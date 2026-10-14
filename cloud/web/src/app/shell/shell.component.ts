@@ -59,6 +59,7 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
   host: {
     class: "app",
     "[class.phone]": "layout.phone()",
+    "[class.o-app]": "!layout.phone()",
     "(document:keydown)": "onKey($event)",
   },
   template: `
@@ -120,7 +121,7 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
         </div>
       }
     } @else {
-    <header class="topbar">
+    <header class="o-topbar cw-top">
       <div class="brand">
         <orr-mark [size]="24" plate />
         <span class="word"><span class="o">O</span>rrery</span>
@@ -148,8 +149,7 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
       </div>
     </header>
 
-    <div class="frame">
-      <aside class="sidebar" aria-label="Navigation">
+    <aside class="o-sidebar cw-side" aria-label="Navigation">
         <a class="o-item" routerLink="/machines" [attr.aria-current]="nav() === 'machines' ? 'page' : null"><orr-icon name="monitor" size="sm" /><span class="o-item__text"><span class="o-item__title">Machines</span></span></a>
         <a class="o-item" [routerLink]="sessionsLink()" [attr.aria-current]="nav() === 'sessions' ? 'page' : null"><orr-icon name="menu" size="sm" /><span class="o-item__text"><span class="o-item__title">Sessions</span></span></a>
         <a class="o-item" routerLink="/extensions" [attr.aria-current]="nav() === 'extensions' ? 'page' : null"><orr-icon name="layers" size="sm" /><span class="o-item__text"><span class="o-item__title">Extensions &amp; agents</span></span></a>
@@ -185,12 +185,11 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
         }
 
         <a class="o-item side-add-machine" routerLink="/add"><orr-icon name="plus" size="sm" /><span class="o-item__text"><span class="o-item__title">Add a machine</span></span></a>
-      </aside>
-      <main class="app-main" id="main">
-        <ng-container [ngTemplateOutlet]="offlineTpl" />
-        <router-outlet />
-      </main>
-    </div>
+    </aside>
+    <main class="o-main app-main" id="main">
+      <ng-container [ngTemplateOutlet]="offlineTpl" />
+      <router-outlet />
+    </main>
 
     <footer class="o-status statusbar">
       <span class="relay"><orr-dot [state]="store.reachable() ? 'online' : 'waiting'" [pulse]="!store.reachable()" />{{ store.reachable() ? 'relay connected' : 'relay unreachable · retrying' }}</span>

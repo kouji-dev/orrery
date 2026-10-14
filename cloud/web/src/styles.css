@@ -61,11 +61,12 @@ cw-shell.app {
   position: relative;
   height: 100dvh;
   display: grid;
-  grid-template-rows: var(--topbar-h) minmax(0, 1fr) var(--statusbar-h);
   background: var(--bg);
   overflow: hidden;
 }
-.topbar { display: flex; align-items: stretch; height: var(--topbar-h); background: var(--panel); border-bottom: 1px solid var(--hair); min-width: 0; }
+/* Desktop is the shared frame (.o-app > .o-topbar .o-sidebar .o-main .o-status, ui/styles layout.css);
+   these three only reproduce C00's cells on top of it. */
+.cw-top { align-items: stretch; gap: 0; padding: 0; }
 .brand { width: var(--sidebar-w); flex-shrink: 0; display: flex; align-items: center; gap: 11px; padding: 0 14px; border-right: 1px solid var(--hair); }
 .word { font-size: var(--fs-sm); font-weight: var(--fw-strong); color: var(--ink); }
 .word .o, .boot-word .o { color: var(--ui-ink); }
@@ -80,18 +81,7 @@ cw-shell.app {
 .top-btns { display: flex; align-items: center; gap: var(--sp-1); }
 .avatar-link { display: inline-flex; border-radius: 50%; }
 
-.frame { display: flex; min-height: 0; }
-.sidebar {
-  width: var(--sidebar-w);
-  flex-shrink: 0;
-  background: var(--panel);
-  border-right: 1px solid var(--hair);
-  padding: var(--sp-6) var(--sp-4) var(--sp-6) var(--sp-7);
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  overflow: auto;
-}
+.cw-side { padding: var(--sp-6) var(--sp-4) var(--sp-6) var(--sp-7); gap: 3px; }
 .side-head { margin: var(--sp-7) 0 var(--sp-2) 9px; display: flex; align-items: center; }
 .side-machine .price { font: var(--fs-tag) var(--font-mono); color: var(--ui-ink); }
 .side-machine .off { font-size: var(--fs-badge); color: var(--ink-4); }
@@ -315,18 +305,10 @@ cw-shell.app {
 .phone-list { display: flex; flex-direction: column; }
 .home-page .phone-list { padding-bottom: var(--sp-9); }
 .p-eyebrow { padding: 18px var(--sp-7) var(--sp-4); font-size: var(--fs-badge); letter-spacing: 1.44px; text-transform: uppercase; color: var(--ink-3); }
-.s-row {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-6);
-  min-height: 64px;
-  padding: var(--sp-4) var(--sp-6) var(--sp-4) var(--sp-7);
-  border-bottom: 1px solid var(--hair);
-  color: var(--ink);
-  font-size: var(--fs-phone);
-  text-decoration: none;
-}
-.s-row:hover { background: var(--panel); color: var(--ink); text-decoration: none; }
+/* The phone's tap rows are the shared `.o-item.o-item--tap` (ui/styles); these two only set the row's own
+   density: sessions 64 / machines 56, ink text, a hairline under each. */
+.s-row { gap: var(--sp-6); min-height: 64px; padding: var(--sp-4) var(--sp-6) var(--sp-4) var(--sp-7); border-radius: 0; border-bottom: 1px solid var(--hair); color: var(--ink); }
+.s-row:hover { background: var(--panel); }
 .s-row.m-row { min-height: 56px; }
 .s-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .s-top { display: flex; align-items: center; gap: var(--sp-4); }
@@ -350,7 +332,8 @@ cw-shell.app {
 .needs-card .lh { font-size: var(--fs-phone); line-height: 22px; }
 .p-pad { padding: var(--sp-7); }
 .p-note { margin: var(--sp-7); font-size: var(--fs-meta); line-height: 21px; color: var(--ink-3); }
-.p-row { display: flex; align-items: center; gap: var(--sp-5); min-height: var(--tap); padding: 0 var(--sp-7); border-bottom: 1px solid var(--hair); font-size: var(--fs-phone); }
+.p-row { gap: var(--sp-5); padding: 0 var(--sp-7); border-radius: 0; border-bottom: 1px solid var(--hair); color: var(--ink); cursor: default; }
+.p-row:hover { background: transparent; color: var(--ink); }
 .p-row.tall { min-height: 56px; }
 /* PhoneApp-14: a toggle row is 52, an instance row 48. */
 .p-row.toggle { min-height: 52px; }

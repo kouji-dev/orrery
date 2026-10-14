@@ -96,7 +96,7 @@ export function splitSessions(list: readonly SessionView[]): { active: SessionVi
       }
       @if (store.load() === 'loading') {
         <div aria-busy="true" aria-label="Loading sessions">
-          @for (i of [1, 2, 3]; track i) { <div class="s-row skel-row"><orr-skeleton [lines]="3" /></div> }
+          @for (i of [1, 2, 3]; track i) { <div class="o-item o-item--tap s-row skel-row"><orr-skeleton [lines]="3" /></div> }
         </div>
       } @else if (store.sessions().length === 0 && store.load() === 'ready') {
         <p class="p-empty">No sessions yet. Start one below, or run <code>orrery</code> on any of your machines.</p>
@@ -104,7 +104,7 @@ export function splitSessions(list: readonly SessionView[]): { active: SessionVi
         @if (groups().active.length > 0) {
           <div class="p-eyebrow">Active</div>
           @for (x of groups().active; track x.key) {
-            <a class="s-row" [routerLink]="['/sessions', x.machine, x.id]">
+            <a class="o-item o-item--tap s-row" [routerLink]="['/sessions', x.machine, x.id]">
               <orr-dot [state]="dot(x.state)" [pulse]="pulses(x.state)" />
               <span class="s-text">
                 <span class="s-top"><b class="w500">{{ x.id }}</b><span class="st small" [attr.data-state]="x.state">{{ x.label }}</span></span>
@@ -119,7 +119,7 @@ export function splitSessions(list: readonly SessionView[]): { active: SessionVi
         @if (groups().earlier.length > 0) {
           <div class="p-eyebrow">Earlier</div>
           @for (x of groups().earlier; track x.key) {
-            <a class="s-row" [routerLink]="['/sessions', x.machine, x.id]">
+            <a class="o-item o-item--tap s-row" [routerLink]="['/sessions', x.machine, x.id]">
               <orr-dot [state]="dot(x.state)" [pulse]="pulses(x.state)" />
               <span class="s-text">
                 <span class="s-top"><b class="w500">{{ x.id }}</b><span class="st small" [attr.data-state]="x.state">{{ x.label }}</span></span>

@@ -94,7 +94,7 @@ export function validTime(t: string): boolean {
     @if (layout.phone()) {
       <div class="cw-scroll phone-list">
         <div class="p-eyebrow">This phone</div>
-        <div class="p-row tall"><span class="grow col"><span>Notifications</span><span class="p-sub">{{ pushLine() }}</span></span>
+        <div class="o-item o-item--tap p-row tall"><span class="grow col"><span>Notifications</span><span class="p-sub">{{ pushLine() }}</span></span>
           @if (pwa.push() === 'on') {
             <kj-button kjVariant="ghost" (click)="pwa.disable()">Turn off</kj-button>
           } @else if (pwa.push() === 'off' || pwa.push() === 'busy') {
@@ -102,31 +102,31 @@ export function validTime(t: string): boolean {
           }
         </div>
         @if (pwa.canInstall()) {
-          <div class="p-row"><span class="grow">Install Orrery on this phone</span><kj-button kjVariant="outline" (click)="install()">Install</kj-button></div>
+          <div class="o-item o-item--tap p-row"><span class="grow">Install Orrery on this phone</span><kj-button kjVariant="outline" (click)="install()">Install</kj-button></div>
         }
         <div class="p-eyebrow">Notify me when</div>
         @for (n of notif(); track n.id) {
-          <div class="p-row toggle"><span class="grow">{{ n.label }}</span>
+          <div class="o-item o-item--tap p-row toggle"><span class="grow">{{ n.label }}</span>
             <kj-toggle appearance="switch" size="sm" [ariaLabel]="n.label" [pressed]="n.on" (pressedChange)="setNotify(n.key, $event)" /></div>
         }
-        <div class="p-row toggle"><span class="grow col"><span>Quiet hours</span><span class="p-sub">{{ quietLine() }} · Needs you still comes through</span></span>
+        <div class="o-item o-item--tap p-row toggle"><span class="grow col"><span>Quiet hours</span><span class="p-sub">{{ quietLine() }} · Needs you still comes through</span></span>
           <kj-toggle appearance="switch" size="sm" ariaLabel="Quiet hours" [pressed]="quiet()" (pressedChange)="setNotify(QUIET_KEY, $event)" /></div>
         @if (quiet()) { <div class="p-pad"><ng-container [ngTemplateOutlet]="quietTimes" /></div> }
         <div class="p-eyebrow">Theme</div>
         <div class="p-seg"><orr-seg label="Theme" block size="tap" [options]="themeOptions" [value]="theme.pref()" (valueChange)="theme.set($any($event))" /></div>
         <div class="p-eyebrow">Instances &amp; billing</div>
         @for (m of instances(); track m.id) {
-          <div class="p-row inst"><orr-dot [state]="dot(m.presence)" [pulse]="pulses(m.presence)" /><span class="w500">{{ m.name }}</span><span class="push price-tag">{{ m.price }}</span></div>
+          <div class="o-item o-item--tap p-row inst"><orr-dot [state]="dot(m.presence)" [pulse]="pulses(m.presence)" /><span class="w500">{{ m.name }}</span><span class="push price-tag">{{ m.price }}</span></div>
         }
-        <div class="p-row small muted"><span>{{ nextInvoice() }}</span><span class="push mono ink">{{ monthlyLabel() }}</span></div>
+        <div class="o-item o-item--tap p-row small muted"><span>{{ nextInvoice() }}</span><span class="push mono ink">{{ monthlyLabel() }}</span></div>
         <div class="p-eyebrow">This device</div>
-        <div class="p-row"><span class="muted">Relay</span><span class="push mono small ink2 trunc">{{ relayHost() }}</span></div>
-        <div class="p-row"><span class="muted">Encryption</span><span class="push ink2">{{ secure() ? 'TLS to the relay' : 'no TLS (local)' }}</span></div>
-        <div class="p-row"><span class="muted">Signed in</span><span class="push ink2 trunc">{{ signedInAs() }}</span></div>
+        <div class="o-item o-item--tap p-row"><span class="muted">Relay</span><span class="push mono small ink2 trunc">{{ relayHost() }}</span></div>
+        <div class="o-item o-item--tap p-row"><span class="muted">Encryption</span><span class="push ink2">{{ secure() ? 'TLS to the relay' : 'no TLS (local)' }}</span></div>
+        <div class="o-item o-item--tap p-row"><span class="muted">Signed in</span><span class="push ink2 trunc">{{ signedInAs() }}</span></div>
         <div class="p-pad"><button type="button" (click)="signOut()" class="o-btn o-btn--destructive o-btn--tap o-btn--block">Sign out of this device</button></div>
         <div class="p-eyebrow">Account</div>
-        <div class="p-row legal-links"><a href="/legal/terms">Terms</a><a href="/legal/privacy">Privacy</a><a href="/legal/refunds">Refunds</a></div>
-        <div class="p-row tall"><span class="grow col"><span>Close account</span><span class="p-sub">Destroys your instances, stops billing, deletes your data</span></span>
+        <div class="o-item o-item--tap p-row legal-links"><a href="/legal/terms">Terms</a><a href="/legal/privacy">Privacy</a><a href="/legal/refunds">Refunds</a></div>
+        <div class="o-item o-item--tap p-row tall"><span class="grow col"><span>Close account</span><span class="p-sub">Destroys your instances, stops billing, deletes your data</span></span>
           <kj-button kjVariant="destructive" (click)="openClose()">Close…</kj-button></div>
       </div>
     } @else {

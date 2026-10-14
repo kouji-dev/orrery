@@ -49,20 +49,20 @@ import { UiStore } from "../state/ui.store";
       <div class="cw-scroll phone-list">
         @if (sel(); as m) {
           <div class="p-eyebrow">Machine</div>
-          <div class="p-row"><span class="muted">Size</span><span class="push ink2">{{ m.size }}</span></div>
-          @if (m.isInstance) { <div class="p-row"><span class="muted">Price</span><span class="push mono accent">{{ m.price }}</span></div> }
+          <div class="o-item o-item--tap p-row"><span class="muted">Size</span><span class="push ink2">{{ m.size }}</span></div>
+          @if (m.isInstance) { <div class="o-item o-item--tap p-row"><span class="muted">Price</span><span class="push mono accent">{{ m.price }}</span></div> }
           @if (m.uptime && m.uptime !== '—') {
-            <div class="p-row"><span class="muted">Up</span><span class="push mono small ink2">{{ m.uptime }}</span></div>
-            <div class="p-row"><span class="muted">Latency</span><span class="push mono small ink2">{{ m.latency }}</span></div>
+            <div class="o-item o-item--tap p-row"><span class="muted">Up</span><span class="push mono small ink2">{{ m.uptime }}</span></div>
+            <div class="o-item o-item--tap p-row"><span class="muted">Latency</span><span class="push mono small ink2">{{ m.latency }}</span></div>
           } @else {
-            <div class="p-row"><span class="muted">Seen</span><span class="push ink2">{{ m.seen }}</span></div>
+            <div class="o-item o-item--tap p-row"><span class="muted">Seen</span><span class="push ink2">{{ m.seen }}</span></div>
           }
-          <div class="p-row"><span class="muted">Node</span><span class="push mono small ink2">orrery {{ m.node }}</span></div>
-          <div class="p-row"><span class="muted">Providers</span><span class="push ink2 trunc">{{ m.providers }}</span></div>
-          <div class="p-row"><span class="muted">Repos</span><span class="push mono small ink2 trunc">{{ m.repoList }}</span></div>
+          <div class="o-item o-item--tap p-row"><span class="muted">Node</span><span class="push mono small ink2">orrery {{ m.node }}</span></div>
+          <div class="o-item o-item--tap p-row"><span class="muted">Providers</span><span class="push ink2 trunc">{{ m.providers }}</span></div>
+          <div class="o-item o-item--tap p-row"><span class="muted">Repos</span><span class="push mono small ink2 trunc">{{ m.repoList }}</span></div>
           <div class="p-eyebrow">Sessions</div>
           @for (x of selSessions(); track x.key) {
-            <a class="s-row" [routerLink]="['/sessions', x.machine, x.id]">
+            <a class="o-item o-item--tap s-row" [routerLink]="['/sessions', x.machine, x.id]">
               <orr-dot [state]="dot(x.state)" [pulse]="pulses(x.state)" />
               <span class="s-text"><span class="s-top"><b class="w500">{{ x.id }}</b><span class="st small" [attr.data-state]="x.state">{{ x.label }}</span></span>
                 <span class="s-prev">{{ x.title }}</span><span class="mono small faint">{{ x.repo }} · {{ x.agent }}</span></span>
@@ -81,11 +81,11 @@ import { UiStore } from "../state/ui.store";
           }
           @if (store.load() === 'loading' || store.load() === 'idle') {
             <div aria-busy="true" aria-label="Loading machines">
-              @for (i of [1, 2, 3]; track i) { <div class="s-row m-row skel-row"><orr-skeleton [lines]="2" /></div> }
+              @for (i of [1, 2, 3]; track i) { <div class="o-item o-item--tap s-row m-row skel-row"><orr-skeleton [lines]="2" /></div> }
             </div>
           }
           @for (m of store.machines(); track m.id) {
-            <a class="s-row m-row" [routerLink]="['/machines', m.id]">
+            <a class="o-item o-item--tap s-row m-row" [routerLink]="['/machines', m.id]">
               <orr-dot [state]="dot(m.presence)" [pulse]="pulses(m.presence)" />
               <span class="s-text">
                 <span class="s-top"><b class="w500" [class.muted]="m.presence === 'offline'">{{ m.name }}</b>@if (m.isInstance) { <orr-badge tone="accent">instance</orr-badge> }</span>
