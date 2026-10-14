@@ -28,7 +28,8 @@ test("push: subscribe with the server's VAPID key; a needs-you push opens the se
   await context.grantPermissions(["notifications"], { origin: new URL(test.info().project.use.baseURL ?? "http://127.0.0.1:4311").origin });
 
   await page.goto("/settings");
-  await page.getByRole("button", { name: "Skip" }).click();
+  // The boot screen lasts ~1.2 s from the first render: skip it if it is still up.
+  await page.getByRole("button", { name: "Skip" }).click({ timeout: 2_000 }).catch(() => undefined);
   await page.getByRole("button", { name: "Turn on" }).first().click();
 
   // The browser's push service decides whether a subscription is possible:

@@ -6,10 +6,16 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
 test("phone: boot → Home → a waiting session → consent bottom sheet → answered", async ({ page }) => {
   await mockCloud(page, { scenario: "consent-prompt", stopAfter: "orrery.consent.request" });
+  // The boot screen shows for ~1.2 s from the first render, shorter than a locator's polling once the
+  // page is slow to load: the page itself notes the "Skip" button when it appears.
+  await page.addInitScript(() => {
+    const seen = () => document.querySelector('button.boot[aria-label="Skip"]') && ((window as unknown as { bootSeen: boolean }).bootSeen = true);
+    new MutationObserver(seen).observe(document, { childList: true, subtree: true });
+  });
   await page.goto("/");
 
   // The boot screen, then the phone's Home (sessions) with its tab bar.
-  await expect(page.getByRole("button", { name: "Skip" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { bootSeen?: boolean }).bootSeen === true), { timeout: 15_000 }).toBe(true);
   await expect(page).toHaveURL(/\/sessions$/);
   await expect(page.getByRole("heading", { name: "Sessions" })).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible();
