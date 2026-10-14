@@ -98,7 +98,7 @@ export function validTime(t: string): boolean {
           @if (pwa.push() === 'on') {
             <kj-button kjVariant="ghost" (click)="pwa.disable()">Turn off</kj-button>
           } @else if (pwa.push() === 'off' || pwa.push() === 'busy') {
-            <kj-button kjVariant="outline" [kjLoading]="pwa.push() === 'busy'" (click)="pwa.enable()">Turn on</kj-button>
+            <kj-button kjVariant="default" [kjLoading]="pwa.push() === 'busy'" (click)="pwa.enable()">Turn on</kj-button>
           }
         </div>
         @if (pwa.canInstall()) {
@@ -187,7 +187,7 @@ export function validTime(t: string): boolean {
             @if (pwa.push() === 'on') {
               <kj-button kjVariant="ghost" (click)="pwa.disable()">Turn off</kj-button>
             } @else if (pwa.push() === 'off' || pwa.push() === 'busy') {
-              <kj-button kjVariant="outline" [kjLoading]="pwa.push() === 'busy'" (click)="pwa.enable()"><orr-icon name="bell" size="sm" />Turn on</kj-button>
+              <kj-button kjVariant="default" [kjLoading]="pwa.push() === 'busy'" (click)="pwa.enable()"><orr-icon name="bell" size="sm" />Turn on</kj-button>
             }
           </div>
           @if (pwa.canInstall()) {
